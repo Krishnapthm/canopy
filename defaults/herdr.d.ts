@@ -224,7 +224,7 @@ export interface CanvasPane {
    *  for any other pane. Wire keys use the same ids. */
   id: string;
   kind: "terminal" | "sub" | "file" | "image" | "pdf" | "browser" | `mod:${string}`;
-  /** Kind fields: terminal { size? }, sub { parent, sub }, file/image { path }, pdf { path, highlights? }, browser (see CanvasBrowserPane), mod:<name> { what the mod saved }. */
+  /** Kind fields include terminal { size, view }, sub { parent, sub }, file { path, role? }, image { path }, pdf { path, highlights? }, browser (see CanvasBrowserPane), and mod:<name> { what the mod saved }. */
   props: any;
   /** World pixels: [x, y, width, height]. */
   rect: [number, number, number, number];
