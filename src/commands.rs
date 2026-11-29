@@ -105,6 +105,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.clear_finished", &[req("terminal"), opt("id")], "Clear finished sub-agent cells and their labels, optionally one id."),
     cmd("wire.connect", &[req("a"), req("b")], "Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:<parent>:<id>, or p<N> for a file pane). Panes in different spaces, and two file panes, are refused."),
     cmd("wire.remove", &[req("a"), req("b")], "Remove a drawn Wire edge between two cells."),
+    cmd("quote.send", &[req("path"), opt("start"), opt("end"), req("text"), opt("message"), opt("terminal"), opt("argv"), opt("pane"), opt("kind"), opt("page"), opt("region"), opt("crop"), opt("source"), opt("images")], "Paste a quote and optional message into an agent prompt without submitting it. Browser and simulator annotations use canvas.pane_comment_send."),
     cmd("canvas.expand", &[opt("terminal")], "Expand the named or last selected terminal cell into a live terminal in place, or collapse it."),
     cmd("panel.open", &[req("terminal")], "Expand a terminal's cell in the canvas, as canvas.expand does (it no longer opens the side panel)."),
     cmd("panel.close", &[], "Close the canvas file panel."),

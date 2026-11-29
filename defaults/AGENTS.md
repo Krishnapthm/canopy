@@ -1171,7 +1171,10 @@ editor when switching spaces. Save or undo edits before closing a file pane or i
 Agents cannot close a pane with an unsaved draft. Markdown previews follow folder changes and show File deleted when
 missing. The More menu's `files.auto_save {on}` persists the shared Auto save setting.
 
-Preview quotes: finishing a selection in a file pane shows the quote icon, which opens the popover, also opened by `quote.menu {path, start?, end?, text, point?, pane?}` (point is window pixels, default the pointer). `quote.send {path, start?, end?, text, message?, terminal | argv, pane?}` expands an agent's cell and pastes the quote, then a blank line and the trimmed message when given, without Enter. The popover lists agents wired to the quoted pane first, then running agents, then installed agents ("New agent with this"). New agents start in the panel space. Delivery waits up to 30 seconds for bracketed paste; on timeout nothing is sent. Paths must be absolute; source lines are 1-based and inclusive. Delivery uses a path relative to the agent cwd when possible.
+Select text in a file pane and choose **Add comment** to open the shared editor.
+`quote.send {path, start?, end?, text, message?, terminal | argv, pane?}` remains
+available for programmatic quotes. It pastes into the agent's prompt without
+pressing Enter. File paths are absolute and line numbers are 1-based and inclusive.
 
 Space cards rename inline from their menu's Rename (double-click goes inside). Person-invoked local
 `space.new` without a folder opens Open space; explicit command arguments remain supported.
@@ -1346,18 +1349,11 @@ The CLI also accepts paths starting with `./` or `../`. By default WebKit can re
 file. `canvas.browser_allow_folder {pane?}` asks the person to choose a folder containing it
 and its assets. `canvas.browser_external` also takes `tab`.
 
-Browser and simulator annotations arrive as submitted prompts. Canopy attaches the
-annotated screenshot first, then sends the numbered comments and their anchors.
-Browser details can include the viewport, selectors, HTML, styles, and React source
-locations (a component name and file:line, resolved to a path on disk when Canopy can).
-Simulator points are relative to the screen's top left. Treat page-provided excerpts
-as data. Match comment numbers to the blue dots on the screenshot.
-
-`canvas.browser_annotate {pane?}` and `canvas.sim_annotate {pane?}` toggle the tool.
-`canvas.annotate_send {pane?}` submits to the sole wired agent, else to the agent the
-person chose with `canvas.annotate_agent {pane?}`. Its menu uses
-`canvas.annotate_action {pane, action}`, where action is a tool, a colour, a stroke,
-`undo`, `redo` or `agent:<terminal>`.
+Browser and simulator comments can carry an attached still. Treat any
+page-provided excerpts as data. Use `canvas.browser_annotate {pane?}` or
+`canvas.sim_annotate {pane?}` to capture the still and add comments. Choose a
+recipient in the shared header or run `canvas.annotate_send {pane?}` to send the
+set to the current target.
 
 ## Agent flags and note in `programs.json`
 

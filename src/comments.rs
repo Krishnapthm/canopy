@@ -142,6 +142,7 @@ pub(crate) struct Delivery {
     pub(crate) images: Vec<String>,
     pub(crate) comment_ids: Vec<CommentId>,
     pub(crate) subject: &'static str,
+    pub(crate) submit: bool,
 }
 
 /// The user's app-home comment store. Target files are named by their target hash.
@@ -252,6 +253,7 @@ impl Store {
             images,
             comment_ids,
             subject: "comment",
+            submit: true,
         }
     }
 }

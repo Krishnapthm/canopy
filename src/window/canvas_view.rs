@@ -2608,6 +2608,10 @@ impl AppWindow {
                     self.canvas_state
                         .pending_points
                         .insert(addr.to_owned(), point);
+                    if let Some(mut quote) = args["quote"].as_object().cloned() {
+                        quote.insert("terminal".into(), json!(addr));
+                        self.quote_send(&Value::Object(quote), person, window, cx);
+                    }
                     // Terminals first: a new cell opens as a full terminal pane (collapse it by hand).
                     let size = self.default_pane_size(window);
                     let cascade = args["cascade"] == true;
@@ -2955,6 +2959,39 @@ impl AppWindow {
         }
         for id in helpers { self.toast_out_of_view(&id, window, cx); }
     }
+    /// Keeps the released programmatic quote action paste-only.
+    pub(super) fn quote_send(&mut self, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(path), Some(text)) = (args["path"].as_str(), args["text"].as_str()) else {
+            return self.fail("quote needs path and text");
+        };
+        if args["kind"] == "annotation" { return self.fail("Use canvas.pane_comment_send for annotations"); }
+        if args["kind"] != "browser" && (!Path::new(path).is_absolute() || text.is_empty()) {
+            return self.fail("quote needs an absolute path and non-empty text");
+        }
+        if args.get("argv").is_some() && args.get("terminal").is_none() {
+            let mut create = json!({"argv":args["argv"],"quote":args});
+            if let Some(space) = &self.canvas_state.doc.panel.space { create["space"] = json!(space); }
+            return self.create_canvas(create, person, window, cx);
+        }
+        let Some(addr) = args["terminal"].as_str() else { return self.fail("quote.send needs terminal or argv"); };
+        let cwd = self.live.get(addr).and_then(|record| {
+            record.pointer("/foreground/cwd").and_then(Value::as_str).or_else(|| record["cwd"].as_str())
+        });
+        let delivery = crate::comments::Delivery {
+            to: crate::comments::AgentAddr(addr.to_owned()),
+            text: format_quote(args, cwd),
+            images: Vec::new(),
+            comment_ids: Vec::new(),
+            subject: "quote",
+            submit: false,
+        };
+        self.paste_comment_message(delivery, addr.to_owned(), Rc::new(()), |_, _, _| true,
+            |this, _, _, _, _, result, window, cx| {
+                if let Err(error) = result { this.command_error("Paste quote", &error, window, cx); }
+            }, window, cx);
+        self.answer(Ok(json!({})));
+    }
+
     fn open_agent_for_quote(&mut self, addr: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.canvas_state.popped.contains_key(addr) { self.pop_canvas(addr.to_owned(), true, window, cx); }
         self.dispatch("panel.open", &json!({"terminal":addr}), true, window, cx);
@@ -2977,6 +3014,7 @@ impl AppWindow {
     {
         let addr = outgoing.to.0;
         let subject = outgoing.subject;
+        let submit = outgoing.submit;
         let comment_ids = outgoing.comment_ids;
         cx.spawn_in(window, async move |this, cx| {
             let result = async {
@@ -3037,6 +3075,7 @@ impl AppWindow {
                     if let Some(ready) = ready { break ready; }
                     cx.background_executor().timer(Duration::from_millis(100)).await;
                 };
+                if !submit { return Ok(()); }
                 // From here the text sits in the agent's prompt: a failure must not invite a second paste.
                 let start = Instant::now();
                 // The settle counts from the paste's first echo, so a slow echo cannot be mistaken for a settled screen.
