@@ -14,7 +14,7 @@ fn skill_prints_the_window_manual() {
         assert!(skill.lines().nth(2).unwrap().contains(trigger), "{trigger}");
     }
     assert!(skill.contains("## Show and check things in Canopy"));
-    assert!(skill.contains("instead of opening an external Chrome window or a Chrome DevTools"));
+    assert!(skill.contains("window or a Chrome DevTools MCP page"));
     assert!(skill.contains("`--no-wire` to opt out"));
     assert!(skill.contains("hc --skill"));
     for reference in ["simulator", "browser", "panes-and-canvas", "mods", "customize"] {
