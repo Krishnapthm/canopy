@@ -1,4 +1,4 @@
-//! Image pane rendering and region quotes. See docs/wiki/Images-and-PDFs.md.
+//! Image pane rendering and region comments. See docs/wiki/Images-and-PDFs.md.
 use super::*;
 use gpui::{ObjectFit, StyledImage, img};
 use std::path::Path;
@@ -330,7 +330,7 @@ impl AppWindow {
         }
     }
 
-    /// Opens the quote menu for the last selected image pane.
+    /// Opens the shared comment editor for the last selected image pane.
     pub(in crate::window) fn quote_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self
             .canvas_state

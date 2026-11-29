@@ -61,6 +61,7 @@ pub(crate) enum Anchor {
         page: u32,
         rect: [f32; 4],
     },
+    /// A selected passage on a PDF page, identified by its occurrence on that page.
     PageQuote {
         page: u32,
         quote: String,
