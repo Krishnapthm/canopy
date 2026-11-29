@@ -1234,20 +1234,22 @@ them now, and Canopy never deletes them.
 ## Panes
 
 ```sh
-canopy pane new file ./README.md --wire   # a file pane beside you, wired to you; prints its id
-canopy pane new mod:note --wire            # a note beside you, wired to you
+canopy pane new file ./README.md          # a file pane beside you, wired to you; prints its id
+canopy pane new mod:note                  # a note beside you, wired to you
 canopy pane read p1                        # its text inside a <pane-content> envelope
 canopy pane shot p1 [file.png]             # the pane as drawn, as a PNG; prints the path
 canopy pane close p1                       # close a file pane
 ```
 
 `canopy wire` lists the panes wired to you with their ids and verbs. A quote the person sends you arrives pasted in your prompt as `@path:start-end` followed by the lines (a `> ` quote for Markdown, a fenced block otherwise); the path is relative to your folder when it can be.
+Panes opened from a Canopy terminal are placed beside and wired to it by
+default; pass `--no-wire` to leave a new pane unwired.
 
 Simulator panes (a Mac with Xcode) show an iOS Simulator live in Xcode's bezel while the pane
 is on screen or popped out: its frames, and the person's taps, swipes, typing and hardware
 buttons. A shut down or unreachable simulator shows a screenshot instead.
 `canopy pane devices` (every available simulator: udid, name, runtime, booted or shutdown),
-`canopy pane new sim [<udid>|booted] [--url <url>] [--wire]` (on the canvas unless `--place`
+`canopy pane new sim [<udid>|booted] [--url <url>] [--no-wire]` (on the canvas unless `--place`
 says otherwise), `canopy pane open pN <udid>|booted` (shows it, booting it), `canopy pane open
 pN <url>` (opens an http(s) page in Safari, or an app link, on its device; the device cannot
 read the Mac's files, so serve them over loopback). `new` with a simulator and `open` reply once
@@ -1294,16 +1296,19 @@ and spaces without a canvas card. Use `theme()["tint-" + color]` to draw a hue.
 
 ### Browser panes
 
-A browser pane holds tabs. `canopy pane read`, `shot`, and `open` act on its
-active tab. Use `canvas.browser_tab_new {pane?, url?}` to open a tab and get
-its id, `canvas.browser_tab_select {pane?, tab}` to switch by id, or
+A browser pane holds tabs. When showing or checking a page inside Canopy, use
+this pane instead of opening an external Chrome window or a Chrome DevTools MCP
+page; use DevTools MCP when the person asks or the pane lacks a needed capability,
+such as performance traces or heap inspection. `canopy pane read`, `shot`, and
+`open` act on its active tab. Use `canvas.browser_tab_new {pane?, url?}` to
+open a tab and get its id, `canvas.browser_tab_select {pane?, tab}` to switch by id, or
 `canvas.browser_tab_close {pane?, tab?}` to close a tab (the active tab by
 default). Closing the last tab closes the browser pane. Clicked HTTP and HTTPS
 terminal links open in a built-in browser tab when `browser_open_links` is
 `built_in`.
 
 ```sh
-canopy pane new browser localhost:3000 --wire   # a web page beside you, wired to you
+canopy pane new browser localhost:3000          # a web page beside you, wired to you
 canopy pane open p2 http://localhost:3000/pricing  # load another page there
 canopy pane read p2                             # URL, title and page text in the envelope
 canopy pane shot p2 [file.png]                  # the page as a PNG, even off screen

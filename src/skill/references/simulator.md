@@ -26,8 +26,8 @@ Never shut down a device you did not boot unless the person asks.
 ## Open it
 
 ```sh
-canopy pane new sim booted --wire                                  # the booted device, beside you
-canopy pane new sim <udid> --url http://127.0.0.1:8000/ --wire     # boots it if needed, opens the page
+canopy pane new sim booted                                         # the booted device, beside you
+canopy pane new sim <udid> --url http://127.0.0.1:8000/            # boots it if needed, opens the page
 canopy pane open p4 http://127.0.0.1:8000/pricing                  # another page on the same device
 canopy pane open p4 myapp://settings                               # an app link
 canopy pane open p4 <udid>                                         # show another device in this pane

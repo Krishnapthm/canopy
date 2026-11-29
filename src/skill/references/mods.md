@@ -33,7 +33,7 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
    exits nonzero with the exact error. Never call a mod done without a pass.
 4. Saving reloads it in the running window. `canopy status` shows a load error; a
    broken save keeps the old version running, so a working screen proves nothing.
-5. Show it: a pane kind with `canopy pane new mod:<name> --wire`; then
+5. Show it: a pane kind with `canopy pane new mod:<name>`; then
    `canopy shot /tmp/mod.png` (or `canopy pane shot <pane>`) and look at the picture.
 
 ## Example: a pane kind with helper bar buttons
@@ -147,7 +147,7 @@ Icons are paths from the app home. `stroke="currentColor"` makes them follow the
 ```
 
 Then `canopy check ~/.config/canopy/mods/countdown` and
-`canopy pane new mod:countdown --wire`.
+`canopy pane new mod:countdown`.
 
 What it shows:
 
