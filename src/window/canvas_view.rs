@@ -1,5 +1,6 @@
 // Modified for Canopy.
 use super::*;
+use crate::menu::MenuTab;
 use crate::canophy;
 use crate::canvas::{self, Document, PILL_WIDTH};
 use gpui::AnimationExt as _;
@@ -36,6 +37,7 @@ pub(super) enum Rename {
 
 pub(super) struct State {
     pub doc: Document,
+    paused_remote: Option<canvas::PausedRemote>,
     /// The canvas size and its uncovered part, measured each frame (`sync_viewport`); every
     /// canvas rule reads this one value.
     pub(super) viewport: canophy::Viewport,
@@ -81,6 +83,7 @@ pub(super) struct State {
     modes: HashMap<(FileHost, String), FileMode>,
     /// Canvas file panes (by id) with unsaved text. The panel's draft is `dirty`.
     card_drafts: HashSet<String>,
+    switching_branches: HashSet<std::path::PathBuf>,
     outline: bool,
     /// The Files editor reports transitions between saved and unsaved text.
     pub(super) dirty: Option<String>,
@@ -249,12 +252,14 @@ impl State {
             ),
         };
         let mut doc = doc;
+        let paused_remote = (!crate::hc::REMOTE_ENABLED).then(|| canvas::PausedRemote::take(&mut doc));
         let panes: Vec<_> = doc.panes.iter().map(|p| p.id.clone()).collect();
         doc.panel.tabs.retain(|t| t.pane_id().is_none_or(|id| panes.contains(id)));
         // A docked pane lives only in the panel, so the panel opens on it.
         let file = doc.panel.tabs.iter().find(|t| t.pane_id().is_some()).cloned();
         Self {
             doc,
+            paused_remote,
             // The first render measures the real one (`sync_viewport`).
             viewport: canophy::Viewport::whole([1200., 800.]),
             // The canvas has the keyboard until a cell is entered (double-click or Enter).
@@ -291,6 +296,7 @@ impl State {
             file,
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
+            switching_branches: HashSet::new(),
             outline: false,
             dirty: None,
             dirty_generation: 0,
@@ -454,6 +460,12 @@ impl State {
         self.resizing = false;
         changed
     }
+    fn document_to_save(&self) -> Document {
+        let mut doc = self.doc.clone();
+        if let Some(paused) = &self.paused_remote { paused.restore_into(&mut doc); }
+        doc
+    }
+
     pub fn flush(&mut self) {
         self.save_task = None;
         self.save.pending = false;
@@ -462,7 +474,7 @@ impl State {
             self.save.dirty = true;
         }
         if self.save.dirty && self.writable {
-            match self.doc.save(&file("canvas.json")) {
+            match self.document_to_save().save(&file("canvas.json")) {
                 Ok(()) => {
                     self.save.dirty = false;
                 }
@@ -521,7 +533,7 @@ impl AppWindow {
         let target = json!({"terminal":addr,"id":tab,"popped":self.canvas_state.popped.contains_key(addr),"toolbar":toolbar,
             "expanded":self.canvas_state.doc.panes.iter().any(|c| c.id == addr && c.size().is_some()),
             "finished":self.canvas_state.subs.get(addr).is_some_and(|subs| subs.iter().any(|s| s.done))});
-        self.open_menu("canvas-card", target, Some(at), window, cx);
+        self.open_menu(MenuTab::CanvasCard, target, Some(at), window, cx);
     }
 
     fn begin_layout(&mut self) {
@@ -910,7 +922,7 @@ impl AppWindow {
     ) {
         if args["picker"] == true {
             self.open_menu(
-                "canvas-arrange",
+                MenuTab::CanvasArrange,
                 json!({"space":args["space"]}),
                 None,
                 window,
@@ -1439,6 +1451,89 @@ impl AppWindow {
         self.focus.focus(window, cx);
         self.sync(window, cx);
         cx.notify();
+    }
+
+    /// Switch a local checkout after checking both the panel and canvas editors.
+    pub(super) fn switch_files_branch(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = args["root"].as_str().filter(|root| Path::new(root).is_absolute()) else {
+            return self.fail("Choose an absolute checkout folder");
+        };
+        let Some(branch) = args["branch"].as_str().filter(|branch| !branch.is_empty() && !branch.starts_with('-')) else {
+            return self.fail("Choose a local branch");
+        };
+        let Ok(checkout) = Path::new(root).canonicalize() else { return self.fail("The checkout folder is unavailable"); };
+        let within = |path: &str| Path::new(path).starts_with(root)
+            || Path::new(path).canonicalize().is_ok_and(|path| path.starts_with(&checkout));
+        let state = &mut self.canvas_state;
+        let drafts = state.dirty.iter().map(String::as_str).chain(
+            state.doc.panes.iter().filter(|p| state.card_drafts.contains(&p.id)).filter_map(|p| p.file()),
+        );
+        if drafts.into_iter().any(within) { return self.fail("Save your edits in this checkout before switching branches"); }
+        if !state.switching_branches.insert(checkout.clone()) { return self.fail("A branch switch is already running in this checkout"); }
+        let (root, branch) = (root.to_owned(), branch.to_owned());
+        let reply = self.held_reply.take();
+        let task_checkout = checkout.clone();
+        let work = cx.background_executor().spawn(async move {
+            let git = |args: &[&str]| {
+                let args = args.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+                let (code, out, error) = mods::run_blocking("git", &args, Some(root.clone()), std::time::Duration::from_secs(30))?;
+                if code == 0 { Ok(out) } else if error.trim().is_empty() { Err("Git could not switch branches".into()) } else { Err(error.trim().to_owned()) }
+            };
+            let mut attempted = false;
+            let result = (|| {
+                let actual = git(&["rev-parse", "--show-toplevel"])?;
+                if Path::new(actual.trim_end_matches(['\r', '\n'])).canonicalize().ok().as_ref() != Some(&task_checkout) {
+                    return Err("Choose the checkout shown in Files".into());
+                }
+                git(&["show-ref", "--verify", "--", &format!("refs/heads/{branch}")])?;
+                attempted = true;
+                git(&["switch", "--no-guess", "--", &branch]).map(|_| ())
+            })();
+            (result, attempted.then_some(root))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (result, refresh_root) = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.canvas_state.switching_branches.remove(&checkout);
+                // A post-checkout hook can fail after Git changed HEAD and the working tree.
+                if let Some(root) = refresh_root {
+                    let affected = |path: &str| {
+                        let path = Path::new(path);
+                        path.starts_with(&root) || path.starts_with(&checkout)
+                            || path.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| p.starts_with(&checkout))
+                    };
+                    let state = &mut this.canvas_state;
+                    let paths = state.doc.panes.iter().filter_map(|pane| pane.path())
+                        .chain(state.file_path().map(String::as_str))
+                        .filter(|path| affected(path)).map(str::to_owned).collect::<HashSet<_>>();
+                    mods::send_command("files", &json!({"name":"branch_changed","args":{"root":root,"paths":paths}}).to_string());
+                    for path in &paths {
+                        state.previews.remove(path);
+                        state.image_sizes.remove(path);
+                        state.image_errors.remove(path);
+                        if matches!(previewable(Path::new(path)), Some(Previewable::Svg))
+                            || canvas::file_kind(Path::new(path)) == "image"
+                        {
+                            super::invalidate_image(&gpui::Resource::Path(Path::new(path).into()), window, cx);
+                        }
+                    }
+                    for pane in &state.doc.panes {
+                        if pane.path().is_some_and(|path| paths.contains(path))
+                            && let Some(pdf) = state.pdfs.remove(&pane.id)
+                        {
+                            state.pdf_drops.push(pdf);
+                        }
+                    }
+                    this.release_pdf_drops(window, cx);
+                    this.load_previews(None, window, cx);
+                    cx.notify();
+                }
+                if let Err(error) = &result { this.command_error("Switch branch", error, window, cx); }
+            });
+            if let Some(reply) = reply {
+                let _ = reply.send(result.map_or_else(|e| json!({"error":e}), |_| json!({"ok":true})));
+            }
+        }).detach();
     }
 
     pub(super) fn panel_editor(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
@@ -2309,6 +2404,7 @@ impl AppWindow {
 
     /// One wheel or trackpad event on the canvas: Cmd (Ctrl) zooms at the pointer, else it pans.
     fn canvas_wheel(&mut self, e: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(window, cx);
         let zoom = wheel_zooms(e.modifiers);
         let delta = e.delta.pixel_delta(px(20.));
         if zoom && delta.y != px(0.) {
@@ -2346,6 +2442,7 @@ impl AppWindow {
 
     /// Pinch uses the same pointer-anchored zoom as a modified wheel on every platform.
     fn canvas_pinch(&mut self, e: &PinchEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(window, cx);
         self.canvas_state.wheel_zoom = None;
         let anchor = self.wire_local(e.position);
         if e.delta != 0. {
@@ -2651,7 +2748,7 @@ impl AppWindow {
                 let (tx, rx) = std::sync::mpsc::channel();
                 this.canvas_state.write_result = Some(rx);
                 this.canvas_state.save.dirty = false;
-                (this.canvas_state.doc.clone(), file("canvas.json"), tx)
+                (this.canvas_state.document_to_save(), file("canvas.json"), tx)
             }) else {
                 return;
             };
@@ -3311,7 +3408,7 @@ impl AppWindow {
             .tooltip(strip_tooltip("Pane color".into(), None))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                this.open_menu("canvas-colors", json!({"pane":id,"color":value,"palette":palette}), Some(e.position()), window, cx);
+                this.open_menu(MenuTab::CanvasColors, json!({"pane":id,"color":value,"palette":palette}), Some(e.position()), window, cx);
             }))
     }
 
@@ -3361,7 +3458,7 @@ impl AppWindow {
                         }
                         this.canvas_state.selected = vec![pane_menu.clone()];
                         this.canvas_state.wire.selected = None;
-                        this.open_menu("canvas-pane", json!({"pane":pane_menu,"items":items}), Some(e.position), window, cx);
+                        this.open_menu(MenuTab::CanvasPane, json!({"pane":pane_menu,"items":items}), Some(e.position), window, cx);
                         cx.stop_propagation();
                     })))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -3379,7 +3476,7 @@ impl AppWindow {
         let card_element = card_element
                 .when(layout.header > 0., |d| d.child(Self::pane_header().debug_selector(|| "pane-header".into()).h(wpx(canvas::header_height(&card.kind))).flex_none().border_b_1().border_color(c("border"))
                     .when(browser, |head| head.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        this.open_menu("canvas-colors", json!({"pane":color_menu}), Some(e.position), window, cx);
+                        this.open_menu(MenuTab::CanvasColors, json!({"pane":color_menu}), Some(e.position), window, cx);
                         cx.stop_propagation();
                     })))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -3697,7 +3794,7 @@ impl AppWindow {
                         .and_then(|s| this.model.space(s))
                         .and_then(|s| s.machine.clone());
                     this.open_menu(
-                        "canvas-empty",
+                        MenuTab::CanvasEmpty,
                         json!({"point":point,"space":space,"machine":machine}),
                         Some(e.position),
                         window,
@@ -3893,7 +3990,7 @@ impl AppWindow {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                            this.open_menu("canvas-space", json!({"id":menu_id}), Some(e.position), window, cx);
+                            this.open_menu(MenuTab::CanvasSpace, json!({"id":menu_id}), Some(e.position), window, cx);
                             cx.stop_propagation();
                         }),
                     ),
@@ -4018,7 +4115,7 @@ impl AppWindow {
                 cx.stop_propagation();
             }));
             pill = pill.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                this.open_menu("canvas-colors", json!({"pane":color_menu}), Some(e.position), window, cx);
+                this.open_menu(MenuTab::CanvasColors, json!({"pane":color_menu}), Some(e.position), window, cx);
                 cx.stop_propagation();
             }));
             pills.push((paint_order(&card), ScaledPane::new(layout.scale, pill).into_any_element()));
@@ -4540,7 +4637,7 @@ impl AppWindow {
                         .on_click(cx.listener(|this, _, window, cx| {
                             let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
                             let label = if on { "✓ Auto save" } else { "Auto save" };
-                            this.open_menu("primary", json!({"items":[[label,"files.auto_save",{"on":!on}]]}), None, window, cx);
+                            this.open_menu(MenuTab::Primary, json!({"items":[[label,"files.auto_save",{"on":!on}]]}), None, window, cx);
                         })))
                     // An agent transcript is read, not edited.
                     .when(state.file_path().is_some_and(|f| previewable(Path::new(f)) != Some(Previewable::Jsonl)), |d| {
@@ -4564,7 +4661,7 @@ impl AppWindow {
                                 .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("hover")))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let editors: Vec<Value> = this.panel_editors().iter().map(|e| json!({"key":e.key,"name":e.name,"icon":e.icon,"tint":e.tint})).collect();
-                                    this.open_menu("canvas-editors", json!({"path":menu_path,"editors":editors}), None, window, cx);
+                                    this.open_menu(MenuTab::CanvasEditors, json!({"path":menu_path,"editors":editors}), None, window, cx);
                                     this.check_editors(window, cx);
                                 }))
                                 .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground")))))
