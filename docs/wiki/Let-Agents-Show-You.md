@@ -18,7 +18,7 @@ The agent runs:
 canopy pane new file ./docs/migration.md
 ```
 
-A file pane appears on the canvas, wired to the agent. `--wire` is optional: panes opened by a terminal are wired automatically. Add `--no-wire` when you want the pane left unwired. If the file already has a pane, Canopy moves that pane instead of opening a second one. You can read it in place, quote lines from it back to the agent, or click **Open as tab** in its helper bar to edit it in the [Files panel](Files-Panel).
+A file pane appears on the canvas, wired to the agent. `--wire` is optional: panes opened by a terminal are wired automatically. Add `--no-wire` to skip automatic wiring for this open. If the file already has a pane, Canopy moves that pane instead of opening a second one. You can read it in place, quote lines from it back to the agent, or click **Open as tab** in its helper bar to edit it in the [Files panel](Files-Panel).
 
 ## Show me the running app
 

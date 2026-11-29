@@ -44,4 +44,4 @@ See [herdr-core](herdr-core) for terminal data.
 
 - `HERDR_APP_HOME`: Selects the app home directly, before `XDG_CONFIG_HOME`.
 - `CANOPY_SKILL_HOME`: Replaces `~` when Canopy resolves agent skill folders. See [Agent Setup](Agent-Setup).
-- `HC_TERMINAL_ID`: Your core terminal address, used to identify the caller for `--wire`.
+- `HC_TERMINAL_ID`: Your core terminal address, used to identify the caller for automatic pane wiring.

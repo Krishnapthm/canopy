@@ -12,7 +12,7 @@ canopy pane new mod:note          # open a note beside the calling terminal
 ```
 
 - `--place panel|canvas|pinned` chooses where a browser or simulator opens. From `canopy pane` the default is `canvas`, beside the calling terminal. Browsers and simulators you open yourself from the toolbar start in the [files panel](Files-Panel).
-- A pane opened from a Canopy terminal is wired to that terminal when the two panes can connect. This also applies to the person's own terminal. `--wire` is accepted for older instructions; `--no-wire` leaves the pane unwired. Outside Canopy there is no caller to wire to.
+- A pane opened from a Canopy terminal is wired to that terminal when the two panes can connect. This also applies to the person's own terminal. `--wire` is accepted for older instructions; `--no-wire` skips automatic wiring for this open. Outside Canopy there is no caller to wire to.
 - `new` prints the pane ID, its path, URL or kind, and a command to read it. It says `wired to you` when this call connects the panes. For a web page it waits until the page loads and adds its title. For a named simulator it waits until the device is ready and adds its name, state and a screenshot path.
 - See [Browser Pane](Browser-Pane) and [Simulator Devices](Simulator-Devices) for their opening commands.
 

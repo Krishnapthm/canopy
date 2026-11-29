@@ -23,7 +23,7 @@ With the keyboard, in canvas mode:
 
 File panes can be wired to terminals and agents, but not to other file panes.
 
-When a terminal opens a pane with `canopy pane new`, Canopy wires it to that terminal when the two panes can connect. This works for the person's terminal as well as an agent's. Pass `--no-wire` to leave the pane unwired. Clicking a terminal link that opens a Canopy browser pane also connects that browser pane to the terminal when they can connect.
+When a terminal opens a pane with `canopy pane new`, Canopy wires it to that terminal when the two panes can connect. This works for the person's terminal as well as an agent's. Pass `--no-wire` to skip automatic wiring for this open. Clicking a terminal link that opens a Canopy browser pane also connects that browser pane to the terminal when they can connect.
 
 ## Remove a wire
 
