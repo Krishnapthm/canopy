@@ -250,6 +250,7 @@ impl AppWindow {
                 PdfView::with_parsed_document(path.clone(), style, Rc::new(|| 1.), parsed, cx)
             });
             let weak = cx.weak_entity();
+            let id = pane.id.clone();
             view.update(cx, |view, cx| {
                 view.set_show_header(false, cx);
                 // Panes rest fit to width: the helper bar's reset zoom and Cmd+0 come back to it.
@@ -257,6 +258,7 @@ impl AppWindow {
                 view.set_highlights(initial_marks, cx);
                 let owner = weak.clone();
                 let target = target.clone();
+                let id = id.clone();
                 view.set_on_create_highlight(Rc::new(
                     move |page, quote, occurrence, _, window, app| {
                         let (owner, at) = (owner.clone(), window.mouse_position());
@@ -270,7 +272,7 @@ impl AppWindow {
                                 else {
                                     return;
                                 };
-                                this.add_comment_draft(
+                                if let Err(error) = this.add_comment_draft(
                                     target.clone(),
                                     Anchor::PageQuote {
                                         page,
@@ -281,7 +283,10 @@ impl AppWindow {
                                     at,
                                     window,
                                     cx,
-                                );
+                                ) {
+                                    this.pdf_comment_error(&id, error, window, cx);
+                                    return;
+                                }
                                 this.refresh_pdf_comment_highlights(&target, cx);
                             });
                         });
