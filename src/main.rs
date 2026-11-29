@@ -5,6 +5,7 @@
 mod bench;
 mod app_menu;
 mod commands;
+mod comments;
 mod control;
 mod core_bin;
 mod file_ops;

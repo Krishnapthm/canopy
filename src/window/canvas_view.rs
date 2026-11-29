@@ -2829,9 +2829,43 @@ impl AppWindow {
         self.sync(window, cx);
     }
 
-    /// Pastes each image separately, then submits after the target's visible prompt settles.
+    /// Pastes an annotation through the shared prompt sender.
     #[cfg(target_os = "macos")]
     fn paste_annotation(&mut self, addr: String, pane: String, session: Rc<()>, outgoing: annotate::Outgoing, window: &mut Window, cx: &mut Context<Self>) {
+        self.paste_comment_message(
+            crate::comments::Delivery {
+                to: crate::comments::AgentAddr(addr),
+                text: outgoing.text,
+                images: outgoing.images,
+                comment_ids: Vec::new(),
+                subject: "annotation",
+            },
+            pane,
+            session,
+            |this, pane, session| this.annotation_sending(pane, session),
+            |this, addr, pane, session, _, result, window, cx| this.annotation_delivered(addr, pane, session, result, window, cx),
+            window,
+            cx,
+        );
+    }
+
+    /// Pastes optional stills and text, then submits after the visible prompt settles.
+    fn paste_comment_message<Current, Delivered>(
+        &mut self,
+        outgoing: crate::comments::Delivery,
+        pane: String,
+        session: Rc<()>,
+        is_current: Current,
+        delivered: Delivered,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        Current: Fn(&Self, &str, &Rc<()>) -> bool + 'static,
+        Delivered: Fn(&mut Self, &str, &str, &Rc<()>, &[crate::comments::CommentId], Result<(), String>, &mut Window, &mut Context<Self>) + 'static,
+    {
+        let addr = outgoing.to.0;
+        let subject = outgoing.subject;
+        let comment_ids = outgoing.comment_ids;
         cx.spawn_in(window, async move |this, cx| {
             let result = async {
                 let mut paths = outgoing.images;
@@ -2840,14 +2874,14 @@ impl AppWindow {
                     paths = cx.background_executor().spawn(async move {
                         paths.into_iter().map(|path| {
                             let out = crate::spawn::command(crate::core_bin::path()).args(["put", "--json", &addr, &path])
-                                .output().map_err(|e| format!("Cannot copy the annotation to {addr}: {e}"))?;
+                                .output().map_err(|e| format!("Cannot copy the {subject} to {addr}: {e}"))?;
                             if !out.status.success() {
-                                return Err(format!("Cannot copy the annotation to {addr}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+                                return Err(format!("Cannot copy the {subject} to {addr}: {}", String::from_utf8_lossy(&out.stderr).trim()));
                             }
                             serde_json::from_slice::<Value>(&out.stdout).ok()
                                 .and_then(|v| v["path"].as_str().map(str::to_owned))
                                 .filter(|p| std::path::Path::new(p).is_absolute() && !p.chars().any(char::is_control))
-                                .ok_or_else(|| format!("The annotation copy to {addr} returned no absolute path"))
+                                .ok_or_else(|| format!("The {subject} copy to {addr} returned no absolute path"))
                         }).collect::<Result<Vec<_>, _>>()
                     }).await?;
                 }
@@ -2860,10 +2894,11 @@ impl AppWindow {
                 // An agent asking for approval would take the Enter as its answer.
                 let asking = |app: &Self| app.live.get(&addr).is_some_and(|rec| rec["status"] == "blocked");
                 const ASKING: &str = "The agent is waiting for an approval: answer it, then send again";
+                let landed = |e: String| format!("{e}. {}", crate::comments::not_submitted(subject));
                 let (view, paste_at, mut screen) = loop {
                     if started.elapsed() >= Duration::from_secs(30) { return Err("The agent did not get ready for a paste".into()); }
                     let ready = this.update_in(cx, |this, window, cx| {
-                        if !this.annotation_sending(&pane, &session) { return Err("The annotation closed".to_owned()); }
+                        if !is_current(this, &pane, &session) { return Err(format!("The {subject} closed")); }
                         if !agent(this) { return Ok(None); }
                         if asking(this) { return Err(ASKING.to_owned()); }
                         if !opened {
@@ -2872,12 +2907,17 @@ impl AppWindow {
                         }
                         let Some(term) = this.terms.get(&cell_slot(&addr)) else { return Ok(None) };
                         let view = term.view.read(cx);
-                        // Once the first paste succeeds, all pastes run in this same window update.
-                        if !view.paste_own(&paths[0]) { return Ok(None); }
-                        if !paths[1..].iter().all(|p| view.paste_own(p)) || !view.paste_own(&outgoing.text) {
-                            return Err("The agent stopped accepting the annotation".into());
+                        // A rejected first paste has landed nothing, so retry until the agent is ready.
+                        if let Some((first, rest)) = paths.split_first() {
+                            if !view.paste_own(first) { return Ok(None); }
+                            if !rest.iter().all(|p| view.paste_own(p)) {
+                                return Err(landed(format!("The agent stopped accepting the {subject}")));
+                            }
                         }
-                        let stamped = view.annotation_input().ok_or("The agent stopped accepting the annotation")?;
+                        if !view.paste_own(&outgoing.text) {
+                            return if paths.is_empty() { Ok(None) } else { Err(landed(format!("The agent stopped accepting the {subject}"))) };
+                        }
+                        let stamped = view.annotation_input().ok_or_else(|| landed(format!("The agent stopped accepting the {subject}")))?;
                         let screen = view.screen_text();
                         term.focus.focus(window, cx);
                         Ok(Some((term.view.clone(), stamped, screen)))
@@ -2886,7 +2926,6 @@ impl AppWindow {
                     cx.background_executor().timer(Duration::from_millis(100)).await;
                 };
                 // From here the text sits in the agent's prompt: a failure must not invite a second paste.
-                let landed = |e: String| format!("{e}. {}", annotate::NOT_SUBMITTED);
                 let start = Instant::now();
                 // The settle counts from the paste's first echo, so a slow echo cannot be mistaken for a settled screen.
                 let mut changed: Option<Instant> = None;
@@ -2895,10 +2934,10 @@ impl AppWindow {
                     let submitted = this.update_in(cx, |this, _, cx| {
                         let current = this.terms.get(&cell_slot(&addr)).is_some_and(|term| term.view == view);
                         let target = view.read(cx);
-                        if !this.annotation_sending(&pane, &session) || !current || !agent(this)
+                        if !is_current(this, &pane, &session) || !current || !agent(this)
                             || target.annotation_input() != Some(paste_at)
                         {
-                            return Err(landed("The agent's prompt changed before the annotation could be submitted".into()));
+                            return Err(landed(format!("The agent's prompt changed before the {subject} could be submitted")));
                         }
                         if asking(this) { return Err(landed(ASKING.into())); }
                         let next = target.screen_text();
@@ -2914,7 +2953,7 @@ impl AppWindow {
                     if submitted { return Ok(()); }
                 }
             }.await;
-            let _ = this.update_in(cx, |this, window, cx| this.annotation_delivered(&addr, &pane, &session, result, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| delivered(this, &addr, &pane, &session, &comment_ids, result, window, cx));
         }).detach();
     }
 
