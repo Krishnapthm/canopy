@@ -152,7 +152,8 @@ impl AppWindow {
         if mode == FileMode::Preview && !can_preview(Path::new(path)) {
             return Err(format!("No preview available for {path}"));
         }
-        let file_tab = canvas::PanelTab::File(path.into());
+        let file_tab = self.canvas_state.doc.panel.tabs.iter().find(|tab| tab.file().is_some_and(|file| file == path))
+            .cloned().unwrap_or_else(|| canvas::PanelTab::doc(path));
         let panel_browser = if pane.is_none() {
             self.html_panel_tab(path)
         } else {
@@ -236,13 +237,9 @@ impl AppWindow {
                             }
                             self.close_boxed_panes(&[id.into()], cx);
                         } else {
-                            state
-                                .doc
-                                .panes
-                                .iter_mut()
-                                .find(|p| p.id == id)
-                                .unwrap()
-                                .kind = canvas::Kind::File { path: path.into() };
+                            let pane = state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+                            let role = match &pane.kind { canvas::Kind::File { role, .. } => *role, _ => canvas::FileRole::Doc };
+                            pane.kind = canvas::Kind::File { path: path.into(), role };
                         }
                         self.canvas_changed(cx);
                     }
@@ -300,16 +297,26 @@ impl AppWindow {
                 .child("Loading file")
                 .into_any_element();
         };
-        let pane = match host {
+        let pane = match &host {
             FileHost::Panel => None,
-            FileHost::Card { pane } => Some(pane),
+            FileHost::Card { pane } => Some(pane.clone()),
+        };
+        let is_plan = match &host {
+            FileHost::Panel => self.canvas_state.file.as_ref().is_some_and(|tab| matches!(tab,
+                canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == path)),
+            FileHost::Card { pane } => self.canvas_state.doc.panes.iter().any(|card| card.id == *pane
+                && matches!(&card.kind, canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == path)),
+        };
+        let target = if is_plan {
+            crate::comments::Target::Plan(Path::new(path).to_owned())
+        } else {
+            crate::comments::Target::File(Path::new(path).to_owned())
         };
         let app = cx.weak_entity();
         let path = path.to_owned();
         let link_path = path.clone();
         let quote_view = view.clone();
-        body.child(
-            gpui_base::TextView::new(view)
+        let preview = gpui_base::TextView::new(view)
                 .scrollable(true)
                 .px(x)
                 .py(y)
@@ -354,15 +361,41 @@ impl AppWindow {
                             );
                         }
                     });
-                }),
-        )
-        .on_mouse_up(
+                });
+        let preview = div().size_full().child(preview).on_mouse_up(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseUpEvent, window, cx| {
                 this.quote_selection(&path, pane.as_deref(), &quote_view, e.position, window, cx);
             }),
-        )
-        .into_any_element()
+        );
+        let key = format!("file-comments:{target:?}");
+        let bounds = self.bounds.clone();
+        let marker_key = key.clone();
+        let marker = canvas(move |b, _, _| { bounds.borrow_mut().insert(marker_key, b); }, |_, _, _, _| {})
+            .absolute().top_0().left_0().size_full();
+        body.relative().child(preview).child(marker)
+            .when_some(self.file_comment_layer(&target, &key, cx), |body, layer| body.child(layer))
+            .into_any_element()
+    }
+
+    fn file_comment_layer(&self, target: &crate::comments::Target, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let set = self.canvas_state.comment_sets.get(target)?;
+        if set.comments.is_empty() && !self.canvas_state.comment_drafts.contains_key(target) { return None; }
+        let header = self.comment_header(target, cx);
+        let cards = self.comment_cards(target, cx);
+        let bounds = self.bounds.borrow().get(key).copied();
+        let point = self.canvas_state.comment_points.get(target).copied();
+        let origin = bounds.map(|bounds| [f32::from(bounds.origin.x), f32::from(bounds.origin.y)]).unwrap_or([0., 0.]);
+        let at = point.map(|point| [point[0] - origin[0], point[1] - origin[1]]).unwrap_or([12., 46.]);
+        let width = bounds.map_or(316., |bounds| f32::from(bounds.size.width));
+        let card_width = (width - 16.).clamp(0., 300.);
+        let left = at[0].clamp(8., (width - card_width - 8.).max(8.));
+        Some(div().absolute().top_0().left_0().size_full()
+            .when_some(header, |layer, header| layer.child(div().absolute().top(px(6.)).right(px(8.)).child(header)))
+            .children(cards.into_iter().enumerate().map(|(index, card)| {
+                div().absolute().left(px(left)).top(px((at[1] + index as f32 * 54.).clamp(8., 1200.)))
+                    .max_w(px(card_width)).child(card)
+            })).into_any_element())
     }
 
     pub(super) fn file_outline(&self, path: &str, cx: &mut Context<Self>) -> Option<AnyElement> {

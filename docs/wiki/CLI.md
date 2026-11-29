@@ -13,6 +13,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy hook <event>` | Used by agent session hooks. |
 | `canopy wire` | Lists your wired peers and panes. See [Wiring](Wiring). |
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
+| `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
 | `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
 | `canopy config` | Prints settings defaults and explanations. |

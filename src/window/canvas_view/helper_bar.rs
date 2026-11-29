@@ -16,7 +16,7 @@ pub(super) struct BarAction {
 pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, docked: bool, mode: Option<FileMode>) -> Vec<BarAction> {
     let mut actions = kind_actions(pane, hint);
     match &pane.kind {
-        canvas::Kind::File { path } if file_view::can_preview(Path::new(path)) => {
+        canvas::Kind::File { path, .. } if file_view::can_preview(Path::new(path)) => {
             actions.insert(0, file_view::mode_action(path, file_view::file_host_mode(path, mode.unwrap_or_else(|| FileMode::default_for(Path::new(path)))), Some(&pane.id)));
         }
         canvas::Kind::Browser { source: Some(path), .. } => {
@@ -57,13 +57,13 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ],
-        canvas::Kind::File { path } => vec![
+        canvas::Kind::File { path, .. } => vec![
             BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ],
         canvas::Kind::Image { .. } => vec![
-            BarAction { icon: "icons/quote.svg".into(), label: "Quote image".into(), command: "canvas.pane_quote".into(), args: json!({}) },
+            BarAction { icon: "icons/message-square-plus.svg".into(), label: "Comment on image".into(), command: "canvas.pane_quote".into(), args: json!({}) },
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ],
@@ -193,7 +193,21 @@ impl AppWindow {
 
     fn helper_actions(&self, pane: &canvas::Pane, cx: &App) -> Vec<BarAction> {
         let hint = pane.mod_name().and_then(|name| self.folders.get(name)).and_then(|f| f.hint.pane.as_ref());
-        let actions = pane_actions(pane, hint, false, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
+        let mut actions = pane_actions(pane, hint, false, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
+        if let canvas::Kind::Pdf { path, highlights } = &pane.kind {
+            let target = crate::comments::Target::Pdf(Path::new(path).to_owned());
+            if !highlights.is_empty() || self.canvas_state.comment_sets.get(&target).is_some_and(|set| !set.comments.is_empty()) {
+                if !actions.iter().any(|action| action.command == "canvas.pdf_clear") {
+                    let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
+                    actions.insert(at, BarAction {
+                        icon: "icons/eraser.svg".into(),
+                        label: "Clear highlights".into(),
+                        command: "canvas.pdf_clear".into(),
+                        args: json!({"pane":pane.id}),
+                    });
+                }
+            }
+        }
         #[cfg(target_os = "macos")]
         let actions = self.sim_relabel(&pane.id, actions, cx);
         #[cfg(not(target_os = "macos"))]
@@ -281,7 +295,7 @@ mod helper_bar_tests {
         assert_eq!(commands(&pane), ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]);
         pane.set_term_view(canvas::TermView::Open);
         assert_eq!(commands(&pane)[1], "canvas.collapse");
-        pane.kind = canvas::Kind::File { path: "/tmp/a.md".into() };
+        pane.kind = canvas::Kind::File { path: "/tmp/a.md".into(), role: canvas::FileRole::Doc };
         assert_eq!(commands(&pane), ["file.mode", "preview.open", "canvas.connect", "canvas.close"]);
         assert_eq!(pane_actions(&pane, None, false, None)[0].args, json!({"path":"/tmp/a.md","mode":"source","pane":pane.id}));
         pane.kind = canvas::Kind::Mod { kind: "mod:note".into(), props: Default::default() };

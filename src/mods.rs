@@ -645,6 +645,8 @@ pub struct Snapshot {
     pub panes: Value,
     /// Every canvas pane, as canvas.json saves it.
     pub canvas_panes: Value,
+    /// Loaded comment sets, keyed by their typed pane target.
+    pub pane_comments: Value,
     pub terminals: Value,
     pub focused: Value,
     /// Floating blocks by id: { edge, align, vertical }.
@@ -656,7 +658,7 @@ pub struct Snapshot {
 impl Default for Snapshot {
     /// Lists start empty, never null, so mods can map over them right away.
     fn default() -> Self {
-        Snapshot { layout: Value::Null, spaces: json!([]), machines: json!([]), agents: json!([]), panes: json!([]), canvas_panes: json!([]), terminals: json!([]), focused: Value::Null, floats: json!({}), window: Value::Null }
+        Snapshot { layout: Value::Null, spaces: json!([]), machines: json!([]), agents: json!([]), panes: json!([]), canvas_panes: json!([]), pane_comments: json!([]), terminals: json!([]), focused: Value::Null, floats: json!({}), window: Value::Null }
     }
 }
 
@@ -721,6 +723,12 @@ pub fn publish_panes(v: Value) -> bool {
 }
 pub fn publish_canvas_panes(v: Value) -> bool {
     publish("canvas_panes", |s| (std::mem::replace(&mut s.canvas_panes, v.clone()), v))
+}
+/// Publishes every comment set loaded by this window. Call after a target loads,
+/// changes, or unloads so `paneComments` subscribers receive the current state.
+pub(crate) fn publish_pane_comments(sets: &[crate::comments::CommentSet]) -> bool {
+    let v = serde_json::to_value(sets).unwrap_or_else(|_| json!([]));
+    publish("pane_comments", |s| (std::mem::replace(&mut s.pane_comments, v.clone()), v))
 }
 pub fn publish_terminals(v: Value) -> bool {
     publish("terminals", |s| (std::mem::replace(&mut s.terminals, v.clone()), v))
@@ -867,6 +875,11 @@ fn strings(v: Option<&HostValue>) -> Vec<String> {
 
 fn opt_str(v: Option<&HostValue>, key: &str) -> Option<String> {
     v.and_then(|o| o.get(key)).and_then(HostValue::as_str).map(str::to_owned)
+}
+
+fn comment_target(value: Option<&HostValue>) -> Result<crate::comments::Target, HostError> {
+    serde_json::from_value(value.map(from_host).unwrap_or(Value::Null))
+        .map_err(|e| HostError::new(format!("invalid pane comment target: {e}")))
 }
 
 const EXEC_LIMIT: Duration = Duration::from_secs(30);
@@ -1144,6 +1157,43 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("agents", reader(reads.clone(), "agents", |s| &s.agents))
         .function("panes", reader(reads.clone(), "panes", |s| &s.panes))
         .function("canvasPanes", reader(reads.clone(), "canvas_panes", |s| &s.canvas_panes))
+        .function("paneComments", {
+            let reads = reads.clone();
+            move |a| {
+                let target = comment_target(a.get(0))?;
+                let target = serde_json::to_value(target).unwrap_or(Value::Null);
+                REVISIONS.with_borrow(|r| reads.borrow_mut().record("pane_comments", r));
+                let comments = SNAPSHOT.with_borrow(|s| {
+                    s.pane_comments.as_array().and_then(|sets| sets.iter().find(|set| set["target"] == target))
+                        .map(|set| set["comments"].clone()).unwrap_or_else(|| json!([]))
+                });
+                Ok(to_host(&comments))
+            }
+        })
+        .function("addPaneComment", |a| {
+            let target = comment_target(a.get(0))?;
+            let anchor = serde_json::from_value::<crate::comments::Anchor>(a.get(1).map(from_host).unwrap_or(Value::Null))
+                .map_err(|e| HostError::new(format!("invalid comment anchor: {e}")))?;
+            let text = a.string(2)?.to_owned();
+            request(Request::Run { name: "canvas.pane_comment_add".into(), args: json!({
+                "target": target, "anchor": anchor, "text": text
+            }) });
+            Ok(HostValue::Null)
+        })
+        .function("sendPaneComments", |a| {
+            let target = comment_target(a.get(0))?;
+            let optional = |index, name| match a.get(index) {
+                None | Some(HostValue::Null) => Ok(None),
+                Some(HostValue::Str(s)) => Ok(Some(s.clone())),
+                _ => Err(HostError::new(format!("{name} must be a string"))),
+            };
+            let to = optional(1, "recipient")?;
+            let id = optional(2, "comment id")?;
+            request(Request::Run { name: "canvas.pane_comment_send".into(), args: json!({
+                "target": target, "to": to, "id": id
+            }) });
+            Ok(HostValue::Null)
+        })
         .function("paneKinds", |_| {
             let mut kinds: Vec<_> = crate::canvas::PANE_KINDS.iter().filter(|(kind, _)| *kind != "sim" || crate::sim::available()).map(|(kind, verbs)| json!({"kind":kind,"verbs":verbs})).collect();
             kinds.extend(scan().into_iter().filter_map(|f| f.hint.pane.map(|p| json!({"kind":format!("mod:{}", f.id),"verbs":crate::canvas::MOD_VERBS,"label":p.label,"icon":p.icon}))));
@@ -1319,6 +1369,13 @@ pub fn prepare_load(inst: &Instance) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_comment_target_parses_the_typed_tagged_shape() {
+        let value = to_host(&json!({"kind":"plan","value":"/work/plan.md"}));
+        assert_eq!(comment_target(Some(&value)).unwrap(), crate::comments::Target::Plan("/work/plan.md".into()));
+        assert!(comment_target(Some(&to_host(&json!({"kind":"plan"})))).is_err());
+    }
 
     #[test]
     fn mod_pane_shape_uses_world_sizes_and_falls_back_as_a_unit() {

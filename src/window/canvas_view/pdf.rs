@@ -1,7 +1,12 @@
 //! PDF pane rendering, highlights and page text. See docs/wiki/Images-and-PDFs.md.
 use super::*;
-use gpui_pdf::{FitMode, Highlight, PdfEvent, PdfStyle, PdfView};
-use std::{io::Read, path::Path, rc::Rc};
+use crate::comments::{Anchor, Target};
+use gpui_pdf::{FitMode, Highlight, NormRect, PdfEvent, PdfStyle, PdfView};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 /// Checks the signature without opening the PDF for writing.
 pub(super) fn has_pdf_header(path: &Path) -> bool {
@@ -69,21 +74,71 @@ pub(super) fn read_pdf(id: &str, path: &str) -> Result<String, String> {
     ))
 }
 
-fn view_marks(marks: &[canvas::PdfMark]) -> Vec<Highlight> {
-    marks
-        .iter()
-        .enumerate()
-        .filter_map(|(id, mark)| {
-            Some(Highlight {
-                id: id as u64,
-                page: mark.page.checked_sub(1)?,
+fn view_marks(comments: &[crate::comments::Comment], legacy: &[canvas::PdfMark]) -> Vec<Highlight> {
+    let mut marks = Vec::new();
+    for comment in comments {
+        let (page, quote, occurrence, region) = match &comment.anchor {
+            Anchor::PageQuote {
+                page,
+                quote,
+                occurrence,
+            } => (
+                usize::try_from(*page)
+                    .ok()
+                    .and_then(|page| page.checked_sub(1)),
+                quote.clone(),
+                *occurrence,
+                None,
+            ),
+            Anchor::Page { page, rect } => (
+                usize::try_from(*page)
+                    .ok()
+                    .and_then(|page| page.checked_sub(1)),
+                String::new(),
+                0,
+                Some(NormRect {
+                    x: rect[0],
+                    y: rect[1],
+                    w: rect[2],
+                    h: rect[3],
+                }),
+            ),
+            Anchor::Text { .. } | Anchor::Region { .. } | Anchor::Element { .. } => continue,
+        };
+        let Some(page) = page else { continue };
+        marks.push(Highlight {
+            id: marks.len() as u64,
+            page,
+            quote,
+            occurrence,
+            color: hsla(50. / 360., 0.95, 0.55, 1.),
+            region,
+        });
+    }
+    for mark in legacy {
+        if comments.iter().any(|comment| {
+            matches!(
+                &comment.anchor,
+                Anchor::PageQuote { page, quote, occurrence }
+                    if usize::try_from(*page).ok() == Some(mark.page)
+                        && quote == &mark.quote
+                        && *occurrence == mark.occurrence
+            )
+        }) {
+            continue;
+        }
+        if let Some(page) = mark.page.checked_sub(1) {
+            marks.push(Highlight {
+                id: marks.len() as u64,
+                page,
                 quote: mark.quote.clone(),
                 occurrence: mark.occurrence,
                 color: hsla(50. / 360., 0.95, 0.55, 1.),
                 region: None,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    marks
 }
 
 impl AppWindow {
@@ -95,6 +150,73 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         self.prune_pdf_views();
+        let pending: Vec<_> = self
+            .canvas_state
+            .doc
+            .panes
+            .iter()
+            .filter_map(|pane| {
+                if self.canvas_state.pdfs.contains_key(&pane.id) {
+                    return None;
+                }
+                let canvas::Kind::Pdf { path, highlights } = &pane.kind else {
+                    return None;
+                };
+                Some((pane.id.clone(), path.clone(), highlights.clone()))
+            })
+            .collect();
+        for (id, path, legacy) in pending {
+            let target = Target::Pdf(PathBuf::from(&path));
+            if let Err(error) = self.load_comment_set(target.clone(), window, cx) {
+                self.pdf_comment_error(&id, error, window, cx);
+                continue;
+            }
+            let mut migrated = true;
+            for mark in &legacy {
+                let Some(page) = u32::try_from(mark.page).ok() else {
+                    self.pdf_comment_error(
+                        &id,
+                        "The PDF page number is out of range".into(),
+                        window,
+                        cx,
+                    );
+                    migrated = false;
+                    break;
+                };
+                if let Err(error) = self.persist_migrated_comment(
+                    target.clone(),
+                    Anchor::PageQuote {
+                        page,
+                        quote: mark.quote.clone(),
+                        occurrence: mark.occurrence,
+                    },
+                    window,
+                    cx,
+                ) {
+                    self.pdf_comment_error(&id, error, window, cx);
+                    migrated = false;
+                    break;
+                }
+            }
+            if migrated && !legacy.is_empty() {
+                let cleared = if let Some(pane) = self
+                    .canvas_state
+                    .doc
+                    .panes
+                    .iter_mut()
+                    .find(|pane| pane.id == id)
+                    && let canvas::Kind::Pdf { highlights, .. } = &mut pane.kind
+                {
+                    highlights.clear();
+                    true
+                } else {
+                    false
+                };
+                if cleared {
+                    self.canvas_changed(cx);
+                }
+            }
+        }
         for pane in &self.canvas_state.doc.panes {
             let canvas::Kind::Pdf { path, highlights } = &pane.kind else {
                 continue;
@@ -117,6 +239,13 @@ impl AppWindow {
                 None
             };
             let path = std::path::PathBuf::from(path);
+            let target = Target::Pdf(path.clone());
+            let comments = self
+                .canvas_state
+                .comment_sets
+                .get(&target)
+                .map_or_else(Vec::new, |set| set.comments.clone());
+            let initial_marks = view_marks(&comments, highlights);
             let view = cx.new(|cx| {
                 PdfView::with_parsed_document(path.clone(), style, Rc::new(|| 1.), parsed, cx)
             });
@@ -126,50 +255,44 @@ impl AppWindow {
                 view.set_show_header(false, cx);
                 // Panes rest fit to width: the helper bar's reset zoom and Cmd+0 come back to it.
                 view.set_home_fit(FitMode::Width, cx);
-                view.set_highlights(view_marks(highlights), cx);
-                let (owner, pane) = (weak.clone(), id.clone());
+                view.set_highlights(initial_marks, cx);
+                let owner = weak.clone();
+                let target = target.clone();
+                let id = id.clone();
                 view.set_on_create_highlight(Rc::new(
                     move |page, quote, occurrence, _, window, app| {
-                        let (owner, pane, at) =
-                            (owner.clone(), pane.clone(), window.mouse_position());
-                        // The callback runs while PdfView is borrowed.
-                        app.defer(move |app| {
-                            let _ = owner.update(app, |this, cx| {
-                                this.add_pdf_mark(
-                                    &pane,
-                                    canvas::PdfMark {
-                                        page: page + 1,
+                        let (owner, at) = (owner.clone(), window.mouse_position());
+                        let target = target.clone();
+                        let id = id.clone();
+                        // The callback runs while PdfView is borrowed, so defer through its window.
+                        window.defer(app, move |_, app| {
+                            let _ = owner.update_in(app, |this, window, cx| {
+                                let Some(page) = page
+                                    .checked_add(1)
+                                    .and_then(|page| u32::try_from(page).ok())
+                                else {
+                                    return;
+                                };
+                                if let Err(error) = this.add_comment_draft(
+                                    target.clone(),
+                                    Anchor::PageQuote {
+                                        page,
                                         quote,
                                         occurrence,
                                     },
-                                    at,
+                                    String::new(),
+                                    [f32::from(at.x), f32::from(at.y)],
+                                    window,
                                     cx,
-                                );
+                                ) {
+                                    this.pdf_comment_error(&id, error, window, cx);
+                                    return;
+                                }
+                                this.refresh_pdf_comment_highlights(&target, cx);
                             });
                         });
                     },
                 ));
-                view.set_on_highlight(Rc::new(move |mark, window, app| {
-                    let (owner, pane, at) = (weak.clone(), id.clone(), window.mouse_position());
-                    app.defer(move |app| {
-                        let _ = owner.update(app, |this, cx| {
-                            let Some(card) =
-                                this.canvas_state.doc.panes.iter().find(|p| p.id == pane)
-                            else {
-                                return;
-                            };
-                            let canvas::Kind::Pdf { path, highlights } = &card.kind else {
-                                return;
-                            };
-                            let Some(mark) = highlights.get(mark as usize) else {
-                                return;
-                            };
-                            this.canvas_state.quote_chip =
-                                Some((pdf_quote(path, &pane, mark, at), None));
-                            cx.notify();
-                        });
-                    });
-                }));
                 view.set_on_open_external(Rc::new(move |_, _| {
                     crate::links::open(&crate::links::Target::File(path.clone()));
                 }));
@@ -249,45 +372,109 @@ impl AppWindow {
             .to_string_lossy()
             .into_owned();
         let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
+        let target = Target::Pdf(path.to_path_buf());
         // `sync_panes` set the page scale to the pane's.
         let body = div()
+            .relative()
             .size_full()
             .child(view.clone())
+            .children(self.comment_cards(&target, cx))
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation());
+        let header = self.comment_header(&target, cx).map(|comments| {
+            div()
+                .flex()
+                .items_center()
+                .gap(wpx(6.))
+                .child(
+                    svg()
+                        .path("icons/file-text.svg")
+                        .size(wpx(16.))
+                        .text_color(c("foreground")),
+                )
+                .child(div().min_w_0().truncate().child(title.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(c("muted-foreground"))
+                        .child(detail.clone()),
+                )
+                .child(comments)
+                .child(self.pane_color_swatch(&card.id, cx))
+                .into_any_element()
+        });
         Some(self.pane_card(
             card,
             "icons/file-text.svg".into(),
             title,
             detail,
-            None,
+            header,
             body.into_any_element(),
             camera,
             cx,
         ))
     }
 
-    /// Saves a selection as a highlight and offers it as a quote.
-    pub(super) fn add_pdf_mark(
+    /// Rebuilds a PDF viewer's visible marks after its typed comments change.
+    pub(super) fn refresh_pdf_comment_highlights(
         &mut self,
-        id: &str,
-        mark: canvas::PdfMark,
-        at: Point<Pixels>,
+        target: &Target,
         cx: &mut Context<Self>,
     ) {
-        let Some(card) = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id) else {
-            return;
-        };
-        let canvas::Kind::Pdf { path, highlights } = &mut card.kind else {
-            return;
-        };
-        self.canvas_state.quote_chip = Some((pdf_quote(path, id, &mark, at), None));
-        highlights.push(mark);
-        let marks = view_marks(highlights);
-        self.canvas_changed(cx);
-        if let Some(view) = self.canvas_state.pdfs.get(id) {
+        let Target::Pdf(path) = target else { return };
+        let comments = self
+            .canvas_state
+            .comment_sets
+            .get(target)
+            .map_or_else(Vec::new, |set| set.comments.clone());
+        let viewers: Vec<_> = self
+            .canvas_state
+            .doc
+            .panes
+            .iter()
+            .filter_map(|pane| {
+                let canvas::Kind::Pdf {
+                    path: pane_path,
+                    highlights,
+                } = &pane.kind
+                else {
+                    return None;
+                };
+                (Path::new(pane_path) == path.as_path())
+                    .then(|| (pane.id.clone(), highlights.clone()))
+            })
+            .filter_map(|(id, legacy)| {
+                self.canvas_state
+                    .pdfs
+                    .get(&id)
+                    .cloned()
+                    .map(|view| (view, legacy))
+            })
+            .collect();
+        for (view, legacy) in viewers {
+            let marks = view_marks(&comments, &legacy);
             view.update(cx, |view, cx| view.set_highlights(marks, cx));
         }
-        cx.notify();
+    }
+
+    fn pdf_comment_error(
+        &mut self,
+        id: &str,
+        error: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast(
+            Toast {
+                title: "PDF comments could not be saved".into(),
+                body: Some(error),
+                level: Level::Error,
+                action: Some(("pane.focus".into(), json!({"pane": id}))),
+            },
+            window,
+            cx,
+        );
     }
 
     /// Runs a PDF helper action on the last selected pane.
@@ -297,30 +484,60 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(card) = self
-            .canvas_state
-            .selected
-            .last()
-            .and_then(|id| self.canvas_state.doc.panes.iter_mut().find(|p| p.id == *id))
-        else {
+        let Some(id) = self.canvas_state.selected.last().cloned() else {
             return self.fail("Select a PDF pane first");
         };
-        let canvas::Kind::Pdf { highlights, .. } = &mut card.kind else {
-            return self.fail("Select a PDF pane first");
-        };
-        let view = self.canvas_state.pdfs.get(&card.id).cloned();
-        if name == "canvas.pdf_clear" {
-            let count = highlights.len();
-            if count > 0 {
-                highlights.clear();
-                self.canvas_changed(cx);
-                if let Some(view) = view {
-                    view.update(cx, |view, cx| view.set_highlights(vec![], cx));
-                }
-                cx.notify();
+        let Some(path) = self.canvas_state.doc.panes.iter().find_map(|pane| {
+            if pane.id != id {
+                return None;
             }
-            self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":format!("Cleared {count} highlight{}", if count == 1 { "" } else { "s" })}}), window, cx);
-        } else if let Some(view) = view {
+            let canvas::Kind::Pdf { path, .. } = &pane.kind else {
+                return None;
+            };
+            Some(path.clone())
+        }) else {
+            return self.fail("Select a PDF pane first");
+        };
+        let target = Target::Pdf(PathBuf::from(&path));
+        if name == "canvas.pdf_clear" {
+            if let Err(error) = self.load_comment_set(target.clone(), window, cx) {
+                return self.pdf_comment_error(&id, error, window, cx);
+            }
+            if let Err(error) = self.clear_comment_set(&target, window, cx) {
+                return self.pdf_comment_error(&id, error, window, cx);
+            }
+            let mut cleared = false;
+            for pane in &mut self.canvas_state.doc.panes {
+                let canvas::Kind::Pdf {
+                    path: pane_path,
+                    highlights,
+                } = &mut pane.kind
+                else {
+                    continue;
+                };
+                if Path::new(pane_path) == Path::new(&path) {
+                    highlights.clear();
+                    cleared = true;
+                }
+            }
+            if cleared {
+                self.canvas_changed(cx);
+                self.refresh_pdf_comment_highlights(&target, cx);
+            }
+            self.toast(
+                Toast {
+                    title: "PDF comments and highlights cleared".into(),
+                    body: None,
+                    level: Level::Success,
+                    action: Some(("pane.focus".into(), json!({"pane": id}))),
+                },
+                window,
+                cx,
+            );
+            return;
+        }
+        let view = self.canvas_state.pdfs.get(&id).cloned();
+        if let Some(view) = view {
             view.update(cx, |view, cx| match name {
                 "canvas.pdf_find" => view.toggle_search(cx),
                 "canvas.pdf_highlight" => view.toggle_select_mode(cx),
@@ -335,9 +552,4 @@ impl AppWindow {
             self.fail("The PDF pane is still loading");
         }
     }
-}
-
-fn pdf_quote(path: &str, id: &str, mark: &canvas::PdfMark, at: Point<Pixels>) -> Value {
-    json!({"kind":"pdf","path":path,"pane":id,"page":mark.page,"text":mark.quote,
-        "point":{"x":f32::from(at.x),"y":f32::from(at.y)}})
 }

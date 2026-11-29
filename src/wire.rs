@@ -376,7 +376,7 @@ mod tests {
     fn file_panes_wire_to_terminals_and_round_trip() {
         let mut d = doc(serde_json::json!({}));
         for id in ["p1", "p2"] {
-            d.panes.push(crate::canvas::Pane { id: id.into(), kind: crate::canvas::Kind::File { path: format!("/tmp/{id}.md") }, rect: [0., 0., 560., 420.].into(), z: 0, space: None, color: None, pinned: None });
+            d.panes.push(crate::canvas::Pane { id: id.into(), kind: crate::canvas::Kind::File { path: format!("/tmp/{id}.md"), role: crate::canvas::FileRole::Doc }, rect: [0., 0., 560., 420.].into(), z: 0, space: None, color: None, pinned: None });
         }
         assert!(d.connect("t1", "p1"));
         assert!(!d.connect("p1", "p2"));
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn file_peers_describe_their_verbs() {
         let mut d = doc(serde_json::json!({}));
-        d.panes.push(crate::canvas::Pane { id: "p1".into(), kind: crate::canvas::Kind::File { path: "/tmp/a.md".into() }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None });
+        d.panes.push(crate::canvas::Pane { id: "p1".into(), kind: crate::canvas::Kind::File { path: "/tmp/a.md".into(), role: crate::canvas::FileRole::Doc }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None });
         let peer = Peer::new("p1", &d);
         assert_eq!(peer.name, "a.md");
         assert!(peer.rec.is_none());

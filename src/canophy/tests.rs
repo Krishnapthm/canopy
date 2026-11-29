@@ -33,7 +33,7 @@ fn opening_eases_to_full_size_centered_in_the_open_part() {
 
 fn entry_doc() -> Document {
     let mut doc = Document { camera: Camera::new(0., 0., 0.5), ..Document::default() };
-    doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into() },
+    doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into(), role: crate::canvas::FileRole::Doc },
         rect: [1000., 100., 200., 100.].into(), z: 1, space: None, color: None, pinned: None });
     doc
 }
@@ -323,7 +323,7 @@ fn traits_keep_the_sizes_the_app_used() {
     use crate::canvas::{Kind, header_height};
     let browser = Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None };
     let unknown = Kind::Mod { kind: "mod:unknown-traits-test".into(), props: Default::default() };
-    let file = Kind::File { path: "/a.md".into() };
+    let file = Kind::File { path: "/a.md".into(), role: crate::canvas::FileRole::Doc };
     let terminal = Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open };
     assert_eq!(<[f32; 2]>::from(traits(&terminal).min), [330., 108.]);
     assert_eq!(<[f32; 2]>::from(traits(&file).min), [240., 120.]);
@@ -382,7 +382,7 @@ fn column_open_size_uses_the_canvas_height_and_fixed_size_uses_the_default() {
     use super::{WorldSize, open::OPEN_MARGIN, open_size, traits};
     use super::traits::TEXT_COLUMN;
 
-    let file = traits(&Kind::File { path: String::new() });
+    let file = traits(&Kind::File { path: String::new(), role: crate::canvas::FileRole::Doc });
     let terminal = traits(&Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open });
     for size in [[1440., 900.], [800., 600.], [500., 600.], [100., 80.]] {
         let view = Viewport::whole(size);
@@ -447,7 +447,7 @@ const MIN: Point = [240., 120.];
 fn world(rects: &[Rect], view: Point) -> (Document, Viewport) {
     let mut doc = Document::default();
     for (i, r) in rects.iter().enumerate() {
-        doc.panes.push(Pane { id: format!("p{i}"), kind: Kind::File { path: format!("/{i}.md") }, rect: (*r).into(), z: i as u64, space: None, color: None, pinned: None });
+        doc.panes.push(Pane { id: format!("p{i}"), kind: Kind::File { path: format!("/{i}.md"), role: crate::canvas::FileRole::Doc }, rect: (*r).into(), z: i as u64, space: None, color: None, pinned: None });
     }
     (doc, Viewport::whole(view))
 }

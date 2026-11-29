@@ -1,6 +1,6 @@
 // Modified for Canopy.
 //! Canvas geometry and document storage, independent of the window toolkit.
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, ser::SerializeStruct};
 use crate::canophy::traits::PREVIEW;
 use crate::canophy::{Camera, Point, Rect, WorldRect, WorldSize, child_position, traits, union, visible};
 use std::{io, path::Path};
@@ -320,8 +320,8 @@ pub enum Kind {
     Terminal { size: Point, view: TermView },
     /// A sub-agent cell under its parent terminal.
     Sub { parent: String, sub: String },
-    /// A text file preview.
-    File { path: String },
+    /// A text file preview, optionally opened as an agent plan.
+    File { path: String, #[serde(default, skip_serializing_if = "FileRole::is_doc")] role: FileRole },
     /// An image file, drawn whole; a dragged region can be quoted.
     Image { path: String },
     /// A PDF; highlights live here, never in the file.
@@ -384,7 +384,7 @@ enum Builtin {
         #[serde(default, skip_serializing_if = "Option::is_none")] view: Option<TermView>,
     },
     Sub { parent: String, sub: String },
-    File { path: String },
+    File { path: String, #[serde(default, skip_serializing_if = "FileRole::is_doc")] role: FileRole },
     Browser {
         #[serde(default)]
         url: String,
@@ -435,7 +435,7 @@ impl TryFrom<RawKind> for Kind {
                 (None, Some(_)) => return Err("terminal view requires a saved size".into()),
             },
             Builtin::Sub { parent, sub } => Self::Sub { parent, sub },
-            Builtin::File { path } => Self::File { path },
+            Builtin::File { path, role } => Self::File { path, role },
             Builtin::Browser { url, mut tabs, active, home, viewport, source } => {
                 if tabs.is_empty() {
                     tabs.push(Tab { id: "t1".into(), url, title: String::new() });
@@ -461,7 +461,7 @@ impl From<Kind> for RawKind {
             Kind::Mod { kind, props } => return Self { kind, props: serde_json::Value::Object(props) },
             Kind::Terminal { size, view } => Builtin::Terminal { size: Some(size), view: Some(view) },
             Kind::Sub { parent, sub } => Builtin::Sub { parent, sub },
-            Kind::File { path } => Builtin::File { path },
+            Kind::File { path, role } => Builtin::File { path, role },
             Kind::Browser { tabs, active, home, viewport, source } => {
                 let active = active.min(tabs.len() - 1);
                 let url = tabs[active].url.clone();
@@ -554,14 +554,14 @@ impl Pane {
     /// The source path for a text, image or PDF pane.
     pub fn path(&self) -> Option<&str> {
         match &self.kind {
-            Kind::File { path } | Kind::Image { path } | Kind::Pdf { path, .. } => Some(path),
+            Kind::File { path, .. } | Kind::Image { path } | Kind::Pdf { path, .. } => Some(path),
             _ => None,
         }
     }
 
     /// The path for a file pane.
     pub fn file(&self) -> Option<&str> {
-        if let Kind::File { path } = &self.kind { Some(path) } else { None }
+        if let Kind::File { path, .. } = &self.kind { Some(path) } else { None }
     }
     /// The tab a browser pane shows.
     pub fn active_tab(&self) -> Option<&Tab> {
@@ -610,36 +610,88 @@ impl Pane {
     }
 }
 
-/// A tab in the Files panel: a file, or a pane docked there. Saved as the file's absolute
-/// path, or `pane:<id>` for a pane (an absolute path never starts with "pane:").
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A tab in the Files panel: a file, or a pane docked there. Ordinary files keep their legacy
+/// absolute-path string; plan files save their role, opener, and hidden pane id.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileRole {
+    #[default]
+    Doc,
+    Plan,
+}
+
+impl FileRole {
+    fn is_doc(&self) -> bool { *self == Self::Doc }
+}
+
+#[derive(Clone, Debug)]
 pub enum PanelTab {
-    File(String),
+    File { path: String, role: FileRole, opener: Option<crate::comments::AgentAddr>, pane_id: Option<String> },
     Pane(String),
+}
+impl PartialEq for PanelTab {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::File { path: a, .. }, Self::File { path: b, .. }) | (Self::Pane(a), Self::Pane(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+impl Eq for PanelTab {}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PanelTabRepr {
+    Legacy(String),
+    File {
+        path: String,
+        #[serde(default)] role: FileRole,
+        #[serde(default)] opener: Option<crate::comments::AgentAddr>,
+        #[serde(default)] pane_id: Option<String>,
+    },
 }
 impl Serialize for PanelTab {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
-            PanelTab::File(path) => s.serialize_str(path),
+            PanelTab::File { path, role: FileRole::Doc, opener: None, pane_id: None } => s.serialize_str(path),
+            PanelTab::File { path, role, opener, pane_id } => {
+                let mut state = s.serialize_struct("FileTab", 2 + opener.is_some() as usize + pane_id.is_some() as usize)?;
+                state.serialize_field("path", path)?;
+                state.serialize_field("role", role)?;
+                if let Some(opener) = opener { state.serialize_field("opener", opener)?; }
+                if let Some(pane_id) = pane_id { state.serialize_field("pane_id", pane_id)?; }
+                state.end()
+            }
             PanelTab::Pane(id) => s.serialize_str(&format!("pane:{id}")),
         }
     }
 }
 impl<'de> Deserialize<'de> for PanelTab {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(d)?;
-        Ok(match text.strip_prefix("pane:") {
-            Some(id) => PanelTab::Pane(id.to_owned()),
-            None => PanelTab::File(text),
+        Ok(match PanelTabRepr::deserialize(d)? {
+            PanelTabRepr::Legacy(text) => match text.strip_prefix("pane:") {
+                Some(id) => PanelTab::Pane(id.to_owned()),
+                None => PanelTab::File { path: text, role: FileRole::Doc, opener: None, pane_id: None },
+            },
+            PanelTabRepr::File { path, role, opener, pane_id } => PanelTab::File { path, role, opener, pane_id },
         })
     }
 }
 impl PanelTab {
+    pub fn doc(path: impl Into<String>) -> Self {
+        Self::File { path: path.into(), role: FileRole::Doc, opener: None, pane_id: None }
+    }
+    pub fn plan(path: impl Into<String>, opener: Option<crate::comments::AgentAddr>, pane_id: Option<String>) -> Self {
+        Self::File { path: path.into(), role: FileRole::Plan, opener, pane_id }
+    }
     pub fn file(&self) -> Option<&String> {
-        match self { PanelTab::File(path) => Some(path), PanelTab::Pane(_) => None }
+        match self { PanelTab::File { path, .. } => Some(path), PanelTab::Pane(_) => None }
     }
     pub fn pane(&self) -> Option<&String> {
-        match self { PanelTab::Pane(id) => Some(id), PanelTab::File(_) => None }
+        match self { PanelTab::Pane(id) => Some(id), PanelTab::File { .. } => None }
+    }
+    pub fn pane_id(&self) -> Option<&String> {
+        match self { PanelTab::Pane(id) => Some(id), PanelTab::File { pane_id, .. } => pane_id.as_ref() }
     }
 }
 
@@ -813,7 +865,7 @@ impl Document {
     }
     /// Whether a pane is docked in the Files panel (it has no place on the canvas).
     pub fn docked(&self, id: &str) -> bool {
-        self.panel.tabs.iter().any(|t| t.pane().is_some_and(|p| p == id))
+        self.panel.tabs.iter().any(|t| t.pane_id().is_some_and(|p| p == id))
     }
     /// Whether the canvas draws this pane: it is in the current place and not docked.
     pub fn shown(&self, pane: &Pane) -> bool {
@@ -827,7 +879,11 @@ impl Document {
     /// Puts a docked pane back on the canvas at its saved rect, or centered on `center` when it
     /// never had one (an empty rect).
     pub fn undock(&mut self, id: &str, center: Point) {
-        self.panel.tabs.retain(|t| t.pane().is_none_or(|p| p != id));
+        self.panel.tabs.retain_mut(|tab| match tab {
+            PanelTab::Pane(pane) => pane != id,
+            PanelTab::File { pane_id, .. } if pane_id.as_deref() == Some(id) => { *pane_id = None; true }
+            PanelTab::File { .. } => true,
+        });
         if let Some(p) = self.panes.iter_mut().find(|p| p.id == id).filter(|p| p.rect.w <= 0. || p.rect.h <= 0.) {
             let WorldSize { w, h } = PREVIEW;
             p.rect = WorldRect::new(center[0] - w / 2., center[1] - h / 2., w, h);
@@ -999,7 +1055,7 @@ impl Document {
         let max_z = self.panes.iter().map(|p| p.z).max().unwrap_or(0);
         self.file_ids = self.old_previews.len() as u64;
         for (i, Preview { path, rect, space }) in self.old_previews.drain(..).enumerate() {
-            self.panes.push(Pane { id: format!("p{}", i + 1), kind: Kind::File { path }, rect: rect.into(), z: max_z + 1 + i as u64, space, color: None, pinned: None });
+            self.panes.push(Pane { id: format!("p{}", i + 1), kind: Kind::File { path, role: FileRole::Doc }, rect: rect.into(), z: max_z + 1 + i as u64, space, color: None, pinned: None });
         }
         self.version = 3;
     }
@@ -1066,7 +1122,7 @@ mod tests {
     fn browser_panes_have_the_taller_header() {
         let browser = Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None };
         assert_eq!(header_height(&browser), BROWSER_HEADER);
-        assert_eq!(header_height(&Kind::File { path: "/a.md".into() }), HEADER);
+        assert_eq!(header_height(&Kind::File { path: "/a.md".into(), role: FileRole::Doc }), HEADER);
     }
 
     #[test]
@@ -1133,7 +1189,7 @@ mod tests {
 
     #[test]
     fn pane_kinds_and_verbs() {
-        let mut pane = Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into() }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None };
+        let mut pane = Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into(), role: FileRole::Doc }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None };
         assert_eq!(pane.kind_name(), "file");
         assert_eq!(pane.verbs(), ["read", "shot", "close"]);
         pane.kind = Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed };
@@ -1178,8 +1234,8 @@ mod tests {
         assert_eq!(doc.panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["t1", "sub:t1:a", "p1", "p2"]);
         assert_eq!(doc.panes[0].kind, Kind::Terminal { size: [800., 500.], view: TermView::Open });
         assert_eq!(doc.panes[1].kind, Kind::Sub { parent: "t1".into(), sub: "a".into() });
-        assert_eq!(doc.panes[2].kind, Kind::File { path: "/tmp/a.md".into() });
-        assert_eq!(doc.panes[3].kind, Kind::File { path: "/tmp/b.md".into() });
+        assert_eq!(doc.panes[2].kind, Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc });
+        assert_eq!(doc.panes[3].kind, Kind::File { path: "/tmp/b.md".into(), role: FileRole::Doc });
         assert_eq!((doc.panes[2].z, doc.panes[3].z), (5, 6));
         assert_eq!(doc.panes.iter().map(|p| p.space.as_deref()).collect::<Vec<_>>(), [Some("s"), None, Some("s"), None]);
         assert_eq!(doc.spaces[0].rect, [0., 0., 260., 120.]);
@@ -1220,12 +1276,12 @@ mod tests {
         let mut doc = Document::default();
         let id = doc.next_file_id();
         assert_eq!(id, "p1");
-        doc.panes.push(Pane { id, kind: Kind::File { path: "/tmp/a.md".into() }, rect: [0., 0., 560., 420.].into(), z: 1, space: None, color: None, pinned: None });
+        doc.panes.push(Pane { id, kind: Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc }, rect: [0., 0., 560., 420.].into(), z: 1, space: None, color: None, pinned: None });
         doc.panes.remove(0);
         assert_eq!(doc.next_file_id(), "p2");
         let mut doc = Document::default();
         for id in ["p1", "p3"] {
-            doc.panes.push(Pane { id: id.into(), kind: Kind::File { path: "/tmp/a.md".into() }, rect: [0., 0., 560., 420.].into(), z: 1, space: None, color: None, pinned: None });
+            doc.panes.push(Pane { id: id.into(), kind: Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc }, rect: [0., 0., 560., 420.].into(), z: 1, space: None, color: None, pinned: None });
         }
         assert_eq!(doc.next_file_id(), "p4");
     }
@@ -1271,7 +1327,7 @@ mod tests {
         let mut doc = Document::default();
         doc.place("a",[0.,0.],[100.,50.]);
         doc.spaces.push(Space { space:"s".into(),rect:[0.,0.,200.,200.],color:Hue::Blue,frame:true });
-        doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/tmp/plan.md".into() }, rect: [24.,24.,100.,80.].into(), z: 2, space: None, color: None, pinned: None });
+        doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/tmp/plan.md".into(), role: FileRole::Doc }, rect: [24.,24.,100.,80.].into(), z: 2, space: None, color: None, pinned: None });
         let rest = Rest::capture(&doc);
         doc.spaces[0].rect = [500.,500.,900.,900.];
         doc.panes[1].rect.x = 600.;
@@ -1600,7 +1656,13 @@ mod tests {
 }
 
 pub fn open_panel_tab(tabs: &mut Vec<PanelTab>, item: &PanelTab) {
-    if !tabs.contains(item) {
+    if let Some(existing) = tabs.iter_mut().find(|tab| **tab == *item) {
+        if let (PanelTab::File { role, opener, pane_id, .. }, PanelTab::File { role: FileRole::Plan, opener: incoming, pane_id: incoming_id, .. }) = (existing, item) {
+            *role = FileRole::Plan;
+            if incoming.is_some() { *opener = incoming.clone(); }
+            if incoming_id.is_some() { *pane_id = incoming_id.clone(); }
+        }
+    } else {
         tabs.push(item.clone());
     }
 }
@@ -1637,7 +1699,7 @@ mod panel_tests {
     #[test]
     fn tabs_activate_without_duplicates_and_close_to_neighbor() {
         let mut tabs = vec![];
-        let [a, b] = ["/tmp/a.rs", "/tmp/b.rs"].map(|p| PanelTab::File(p.into()));
+        let [a, b] = ["/tmp/a.rs", "/tmp/b.rs"].map(PanelTab::doc);
         open_panel_tab(&mut tabs, &b);
         open_panel_tab(&mut tabs, &a);
         open_panel_tab(&mut tabs, &b);
@@ -1648,11 +1710,46 @@ mod panel_tests {
     #[test]
     fn panel_tabs_keep_the_old_string_form() {
         let tabs: Vec<PanelTab> = serde_json::from_str(r#"["/tmp/a.rs","pane:p3"]"#).unwrap();
-        assert_eq!(tabs, [PanelTab::File("/tmp/a.rs".into()), PanelTab::Pane("p3".into())]);
+        assert_eq!(tabs, [PanelTab::doc("/tmp/a.rs"), PanelTab::Pane("p3".into())]);
         assert_eq!(serde_json::to_string(&tabs).unwrap(), r#"["/tmp/a.rs","pane:p3"]"#);
         // A document saved before panel tabs existed still loads.
         let panel: Panel = serde_json::from_str(r#"{"width":null}"#).unwrap();
         assert!(panel.tabs.is_empty());
+    }
+    #[test]
+    fn plan_tabs_keep_role_and_opener_without_changing_tab_identity() {
+        let mut tabs = vec![PanelTab::doc("/tmp/plan.md")];
+        let plan = PanelTab::File {
+            path: "/tmp/plan.md".into(),
+            role: FileRole::Plan,
+            opener: Some(crate::comments::AgentAddr("t1".into())),
+            pane_id: Some("p1".into()),
+        };
+        open_panel_tab(&mut tabs, &plan);
+        assert_eq!(tabs.len(), 1);
+        assert!(matches!(&tabs[0], PanelTab::File { role: FileRole::Plan, opener: Some(crate::comments::AgentAddr(id)), pane_id: Some(pane_id), .. } if id == "t1" && pane_id == "p1"));
+        let saved = serde_json::to_string(&tabs).unwrap();
+        let loaded: Vec<PanelTab> = serde_json::from_str(&saved).unwrap();
+        assert!(matches!(&loaded[0], PanelTab::File { role: FileRole::Plan, opener: Some(crate::comments::AgentAddr(id)), pane_id: Some(pane_id), .. } if id == "t1" && pane_id == "p1"));
+    }
+    #[test]
+    fn plan_tab_docks_its_file_pane_and_undock_keeps_the_tab() {
+        let mut doc = Document::default();
+        doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/tmp/plan.md".into(), role: FileRole::Plan }, rect: [0., 0., 560., 420.].into(), z: 0, space: None, color: None, pinned: None });
+        doc.panel.tabs.push(PanelTab::plan("/tmp/plan.md", None, Some("p1".into())));
+        assert!(doc.docked("p1"));
+        doc.undock("p1", [10., 10.]);
+        assert!(!doc.docked("p1"));
+        assert!(matches!(&doc.panel.tabs[0], PanelTab::File { role: FileRole::Plan, pane_id: None, .. }));
+    }
+    #[test]
+    fn file_role_defaults_to_doc_and_plan_kind_round_trips() {
+        let doc = serde_json::from_value::<Kind>(serde_json::json!({"kind":"file","props":{"path":"/tmp/a.md"}})).unwrap();
+        assert_eq!(doc, Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc });
+        let plan = Kind::File { path: "/tmp/p.md".into(), role: FileRole::Plan };
+        let raw = serde_json::to_value(RawKind::from(plan.clone())).unwrap();
+        assert_eq!(raw["props"]["role"], "plan");
+        assert_eq!(serde_json::from_value::<Kind>(raw).unwrap(), plan);
     }
     #[test]
     fn docking_keeps_the_rect_and_hides_the_pane_from_the_canvas() {

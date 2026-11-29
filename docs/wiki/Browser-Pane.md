@@ -1,6 +1,6 @@
 # Browser Pane
 
-A browser pane keeps web pages in tabs on the canvas, right next to the agent working on it. Its main use is your own app: put the dev server beside the agent, watch changes land, and when something looks wrong, click the element and quote it to the agent with its component and source file. Browser panes run on macOS only.
+A browser pane keeps web pages in tabs on the canvas, right next to the agent working on it. Its main use is your own app: put the dev server beside the agent, watch changes land, and when something looks wrong, select the element and leave a comment for the agent. Browser panes run on macOS only.
 
 ## Open a page
 
@@ -164,40 +164,28 @@ A page you rested keeps running out of sight, so a video can keep playing. When 
 
 ## Annotate
 
-When a layout bug is easier to point at than describe, click **Annotate** in the header. The same control is available when the pane is docked in the Files panel. It is one tool for pointing at an element, drawing on the page and sending the result to an agent. Canopy takes a still of the page while you work, so the page does not move under your pen. A popped-out page is annotated the same way in its own window.
+Use **Annotate** when a layout bug is easier to point at than describe. Canopy freezes a still of the page while you select an element, mark a region or draw on the page. The same control is available in the Files panel and in a popped-out browser window.
 
-The bar sits at the bottom of the pane. It has four icon tools and an **x** to stop:
+The bar sits at the bottom of the still:
 
 | Tool | What it does |
 |---|---|
-| **Select** | Hover to see the element under the pointer, outlined with its tag and class. Click it to drop a numbered blue pin and open the comment box next to it. Drag from text to comment on a range, or drag elsewhere to comment on an area. |
+| **Select** | Hover to see the element under the pointer. Click it to open a shared comment card, drag across text to select a text region, or drag elsewhere to comment on an area. |
 | **Pen** | Draws freehand on the still. |
 | **Box** | Draws a rectangle. |
 | **Text** | Click, type a label, then press `Enter`. |
 
-colour and stroke width appear in the bar only while **Pen**, **Box** or **Text** is on (**Text** has no stroke). each comment appears on a one-line card beside its numbered pin. click the pin or card to edit it, or use the **Delete comment** button on the card. `Cmd+Z` undoes a change, including a deletion, and `Shift+Cmd+Z` redoes it. pins outside the still sit at its nearest edge.
+Choose a page element or region to open the shared comment card. Type a note and press `Enter` to add it. The card's buttons delete the comment or send it by itself. Use the comment header to choose a running agent and send all saved comments. Canopy lists agents wired to the pane first, then other running agents; when exactly one agent is available, it uses that agent automatically. Comments survive closing the still and reopening **Annotate**.
 
-click the **x** or press `Esc` with the comment box closed to return to the page. **Annotate** reopens the same still with its marks and comments. to send them while using the live page, click **Send annotations (N)** in the header, where N counts all marks and comments. use **Send** in the annotation bar while working on the still. the batch stays with the pane until you send it or close the pane. if sending fails before it reaches the agent’s prompt, you can edit or send the batch again.
+The page remains available while you work. Hold `Space` to temporarily interact with it, then release to capture an updated still. **Pen**, **Box** and **Text** add marks to the still; `Cmd+Z` and `Shift+Cmd+Z` undo and redo those marks. Press `Esc` or click the close control to leave annotation mode. The comments remain with the pane until sent or deleted.
 
-### The comment box
-
-the comment box grows when you press `Shift+Enter` for a new line. press `Enter` or click **Add** to save the comment. `Cmd+Enter` saves it and sends the batch. if you already have marks or comments, hover over the dimmed **Send** button to see **Finish the comment**. for a selected element, **Copy reference** copies the page URL and the element’s source file and line when available, or its CSS selector when the source file is unavailable. `Esc` closes the box and keeps the existing annotations. saving an edited comment with no text deletes it.
-
-hold `Space` to scroll or interact with the live page. release it to take a fresh still. element pins follow their elements. area and text annotations keep their original page coordinates.
-
-### Choose the agent
-
-with exactly one agent wired to the pane, **Send** goes to it. with several wired agents or only unwired agents available, **Choose agent** appears in the header next to **Annotate** until you pick one. it lists agents wired to the pane first, then the other running agents. if **Send** shows **Wire or pick an agent**, wire the pane to an agent or pick a recipient. if the recipient changes while Canopy saves the screenshot, check the agent and press **Send** again.
-
-the agent receives the annotated screenshot, then the URL, viewport and numbered comments. element comments include the selector, visible text, a short HTML excerpt and styles. text labels are listed with their coordinates in the message.
+When you send a comment, Canopy attaches the annotated still and formats its URL and element or region anchor with your note. See [Comments](Comments) for the message shape and delivery behavior.
 
 Run `canvas.browser_pick` to start annotating with **Select** already on. It is the same tool, so there is no separate picker.
 
-### How Canopy finds the source file
+### Element anchors
 
-React development builds report each component's source file and starting line. An element comment lists them as `Component: PricingCard (src/components/PricingCard.tsx:42)`. Canopy turns the file the page reports into a path on disk by looking in this order: the folders of agents wired to the pane, the pane's space folder, then every space's folder. If it finds no file, the message keeps the path the page gave.
-
-The fallback search skips dependency, version control and build folders, and stops after 50,000 entries.
+An element comment records the page URL, its selector and its rectangle in the page. The annotated still gives the agent the visual context. Canopy renders page content as untrusted text and does not treat it as markup or commands.
 
 ## What agents can do with a browser pane
 
@@ -225,7 +213,7 @@ See [Security and Privacy](Security-and-Privacy) for the app as a whole.
 ## Troubleshooting
 
 - **The page is blank or did not load.** Check that the server is running, then click **Reload**.
-- **The quote has no component or file.** The page is not a React development build, or Canopy could not find the file in any space folder. Wire the browser pane to an agent whose folder holds the source.
+- **The agent needs component source details.** A browser comment records the element selector and attaches the annotated still. Include the component path in your note when the selector is not enough.
 
 ## See also
 

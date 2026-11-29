@@ -56,7 +56,7 @@ mod tests {
     fn wheel_scrolls_entered_content_and_pans_otherwise() {
         let pdf = traits(&Kind::Pdf { path: String::new(), highlights: vec![] });
         assert_eq!(wheel_owner(&pdf, Placement::Canvas { entered: false }), Owner::Canvas);
-        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::File { path: String::new() }, Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open }] {
+        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::File { path: String::new(), role: crate::canvas::FileRole::Doc }, Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open }] {
             assert_eq!(wheel_owner(&traits(&kind), Placement::Canvas { entered: true }), Owner::Content);
         }
         let image = traits(&Kind::Image { path: String::new() });

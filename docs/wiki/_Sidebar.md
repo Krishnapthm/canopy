@@ -36,6 +36,7 @@
 - [Sub-Agents](Sub-Agents)
 - [Wiring](Wiring)
 - [Quotes](Quotes)
+- [Comments](Comments)
 - [Agent Setup](Agent-Setup)
 - [Agent Pane Commands](Agent-Pane-Commands)
 

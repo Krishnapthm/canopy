@@ -67,7 +67,7 @@ impl AppWindow {
     pub(super) fn wire_cell_rect(&self, card: &canvas::Pane) -> Option<canophy::Rect> {
         let state = &self.canvas_state;
         match &card.kind {
-            canvas::Kind::File { path } => return state.previews.contains_key(path).then_some(card.rect.array()),
+            canvas::Kind::File { path, .. } => return state.previews.contains_key(path).then_some(card.rect.array()),
             canvas::Kind::Pdf { .. } => return state.pdfs.contains_key(&card.id).then_some(card.rect.array()),
             canvas::Kind::Sub { parent, sub } => return (state.doc.view != canvas::View::Terminals
                 && state.subs.get(parent).is_some_and(|subs| subs.iter().any(|item| &item.id == sub)))
