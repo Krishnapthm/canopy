@@ -97,7 +97,8 @@ section only), and `src/settings.rs` (B adds one setting; C may add none).
 Reference: `docs/canopy/plans/agent-reach/img/inline-comment.png` (Krishna's screenshot,
 he places it there). It shows a "Plan" preview: a dim hint line at the top ("Select any
 text to leave a comment for <agent>" with a speech icon), the rendered markdown (headings,
-lists, a table, checkboxes), a selected phrase underlined in the accent color, and right
+lists, a table, checkboxes), a selected phrase with both an accent-tinted highlight and
+an accent-colored underline, and right
 under it a lean dark rounded card holding the comment text with two icon buttons: delete
 (trash) and send (speech bubble). No avatar, no title, no agent picker in the card. Header
 icons: reveal in folder, copy, expand, close. Draw it with Canopy theme tokens.
@@ -244,8 +245,9 @@ them, so every surface shares one typed model:
 >      zooms to 100% and leave restores the exact camera; pan while entered then leave
 >      stays; setting off never moves the camera.
 >   C: an agent runs `canopy pane new plan <file>`: it opens docked in the current window
->      and space as a rendered preview; select text, "Add comment", card matches
->      `img/inline-comment.png`; send one, send all; switch the target to another agent;
+>      and space as a rendered preview; select text, "Add comment", and check the accent
+>      highlight, underline, and card against `img/inline-comment.png`; send one, send all;
+>      switch the target to another agent;
 >      quit and relaunch: unsent comments return; edit the plan file: comments clear with a
 >      toast. Repeat comment add/send on a browser, PDF, sim and plain file pane.
 >   Close the window, then `scripts/dev-stop`. Never leave a core running.
