@@ -8,6 +8,7 @@ use std::path::Path;
 mod wire_view;
 mod keyboard;
 mod helper_bar;
+mod comments_ui;
 mod file_view;
 use file_view::{FileHost, FileMode, Previewable, previewable};
 mod chrome;
