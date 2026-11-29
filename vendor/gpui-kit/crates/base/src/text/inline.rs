@@ -21,7 +21,7 @@ use crate::{
     input::Selection,
     text::TextViewMultiClickKind,
     text::node::LinkMark,
-    text::range_highlight::RevealAt,
+    text::range_highlight::{RangeHighlightStyle, RevealAt},
     text::selection::word_range_at,
     text::state::LineSpan,
     text::text_view::{LinkClickHandlerFn, handle_link_click},
@@ -218,8 +218,8 @@ pub(super) struct Inline {
     paint_origin: Option<Point<Pixels>>,
     selection_bounds: Option<Bounds<Pixels>>,
     selection_source: Option<(Arc<Mutex<InlineState>>, Range<usize>)>,
-    /// Range highlight backgrounds, painted behind the text.
-    range_backgrounds: Vec<(Range<usize>, Hsla)>,
+    /// Range highlight paint styles, resolved without changing text layout.
+    range_backgrounds: Vec<(Range<usize>, RangeHighlightStyle)>,
     /// The start of a pending reveal, when it is in this text.
     reveal: Option<RevealAt>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
@@ -418,7 +418,10 @@ impl Inline {
 
     /// Paint `backgrounds` behind the text. They are not part of the text
     /// runs, so changing them does not shape the text again.
-    pub(super) fn range_backgrounds(mut self, backgrounds: Vec<(Range<usize>, Hsla)>) -> Self {
+    pub(super) fn range_backgrounds(
+        mut self,
+        backgrounds: Vec<(Range<usize>, RangeHighlightStyle)>,
+    ) -> Self {
         self.range_backgrounds = backgrounds;
         self
     }
@@ -839,14 +842,44 @@ impl Inline {
         );
         let origin = text_layout.bounds().origin;
         let line_height = text_layout.line_height();
-        for (range, color) in &self.range_backgrounds {
+        for (range, style) in &self.range_backgrounds {
             for (row, left, right) in range_boxes(&glyphs, range.clone()) {
                 window.paint_quad(gpui::fill(
                     Bounds::from_corners(
                         point(origin.x + left, origin.y + line_height * row as f32),
                         point(origin.x + right, origin.y + line_height * (row + 1) as f32),
                     ),
-                    *color,
+                    style.background,
+                ));
+            }
+        }
+    }
+
+    /// Paint each range underline over the text and selection, one line per wrapped row.
+    fn paint_range_underlines(&self, text_layout: &TextLayout, window: &mut Window) {
+        let glyphs = glyph_boxes(
+            text_layout,
+            window.text_style().text_align,
+            text_layout.bounds().size.width,
+        );
+        let origin = text_layout.bounds().origin;
+        let line_height = text_layout.line_height();
+        let thickness = px(1.5);
+        for (range, style) in &self.range_backgrounds {
+            let Some(color) = style.underline else {
+                continue;
+            };
+            for (row, left, right) in range_boxes(&glyphs, range.clone()) {
+                if right <= left {
+                    continue;
+                }
+                let bottom = origin.y + line_height * (row + 1) as f32;
+                window.paint_quad(gpui::fill(
+                    Bounds::from_corners(
+                        point(origin.x + left, bottom - thickness),
+                        point(origin.x + right, bottom),
+                    ),
+                    color,
                 ));
             }
         }
@@ -1014,6 +1047,14 @@ impl Element for Inline {
 
         self.styled_text
             .paint(global_id, None, bounds, &mut (), &mut (), window, cx);
+
+        if self
+            .range_backgrounds
+            .iter()
+            .any(|(_, style)| style.underline.is_some())
+        {
+            self.paint_range_underlines(&text_layout, window);
+        }
 
         if is_selectable {
             if let Some(text_view_state) = GlobalState::global(cx).text_view_state() {
