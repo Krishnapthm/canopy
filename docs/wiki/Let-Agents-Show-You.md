@@ -15,10 +15,10 @@ Write the migration plan to docs/migration.md and open it next to you.
 The agent runs:
 
 ```sh
-canopy pane new file ./docs/migration.md --wire
+canopy pane new file ./docs/migration.md
 ```
 
-A file pane appears on the canvas, wired to the agent. If the file already has a pane, Canopy moves that pane instead of opening a second one. You can read it in place, quote lines from it back to the agent, or click **Open as tab** in its helper bar to edit it in the [Files panel](Files-Panel).
+A file pane appears on the canvas, wired to the agent. `--wire` is optional: panes opened by a terminal are wired automatically. Add `--no-wire` when you want the pane left unwired. If the file already has a pane, Canopy moves that pane instead of opening a second one. You can read it in place, quote lines from it back to the agent, or click **Open as tab** in its helper bar to edit it in the [Files panel](Files-Panel).
 
 ## Show me the running app
 
@@ -32,7 +32,7 @@ the pricing page renders after your change.
 The agent starts the server in its own terminal, then opens a browser pane:
 
 ```sh
-canopy pane new browser localhost:3000 --wire
+canopy pane new browser localhost:3000
 ```
 
 Now both of you can see the page. The agent can check its work without asking you to look:
@@ -58,7 +58,7 @@ to you and walk through sign-up. Tell me anything that looks wrong.
 The agent builds and installs with Xcode's own tools (`xcodebuild`, `xcrun simctl install` and `launch`), then:
 
 ```sh
-canopy pane new sim booted --wire   # the booted simulator, wired to the agent
+canopy pane new sim booted          # the booted simulator, wired to the agent
 canopy pane open p3 http://127.0.0.1:8000/   # a web page in its Safari, no typing
 canopy pane tap p3 200 640          # tap at device points (x, y)
 canopy pane type p3 "test@example.com"
@@ -72,7 +72,7 @@ You see every tap happen live. You can take over with the mouse at any moment, a
 A note pane is a scratchpad you and your agents share. Ask an agent to open one for its plan:
 
 ```sh
-canopy pane new mod:note --wire
+canopy pane new mod:note
 ```
 
 You can also create a note yourself (**Note** on the toolbar), type a checklist, and wire it to an agent. The agent reads it with `canopy pane read`. Agents cannot close a note that has text in it. Only you can.
@@ -95,7 +95,7 @@ This matters because pages and files can contain text written to manipulate an a
 - Agents cannot read terminal panes with `canopy pane read`. They use `hc read` instead, which works for any terminal (see [Wiring](Wiring#talk-to-peers)).
 - `canopy pane shot` captures a non-browser pane as drawn on the canvas, so the pane must be on screen in the current space. Browser panes are captured directly and can be anywhere.
 - Text that an agent reads from a pane is cut at 256 KiB.
-- `--wire` works only from a terminal inside Canopy, because Canopy uses the terminal's address (`HC_TERMINAL_ID`) to know whom to wire.
+- A pane opened from a terminal inside Canopy is wired to that terminal by default, including the person's own terminal. `--wire` remains accepted for older instructions. Use `--no-wire` to opt out. Outside Canopy, the command has no terminal to wire to.
 
 ## See also
 

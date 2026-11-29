@@ -7,13 +7,13 @@ This page is the reference for every verb. Simulator-only verbs (`tap`, `swipe`,
 ## Open a pane
 
 ```sh
-canopy pane new file ./README.md --wire  # open a file beside the calling agent
-canopy pane new mod:note --wire         # open a note beside the calling agent
+canopy pane new file ./README.md  # open a file beside the calling terminal
+canopy pane new mod:note          # open a note beside the calling terminal
 ```
 
-- `--place panel|canvas|pinned` chooses where a browser or simulator opens. From `canopy pane` the default is `canvas`, beside the agent's work. Browsers and simulators you open yourself from the toolbar start in the [files panel](Files-Panel).
-- `--wire` wires the pane to the calling terminal, using `HC_TERMINAL_ID`. It requires a Canopy terminal.
-- `new` prints the pane ID, its path, URL or kind, and a command to read it. Wired panes add `wired to you`. For a web page it waits until the page loads and adds its title. For a named simulator it waits until the device is ready and adds its name, state and a screenshot path.
+- `--place panel|canvas|pinned` chooses where a browser or simulator opens. From `canopy pane` the default is `canvas`, beside the calling terminal. Browsers and simulators you open yourself from the toolbar start in the [files panel](Files-Panel).
+- A pane opened from a Canopy terminal is wired to that terminal when the two panes can connect. This also applies to the person's own terminal. `--wire` is accepted for older instructions; `--no-wire` leaves the pane unwired. Outside Canopy there is no caller to wire to.
+- `new` prints the pane ID, its path, URL or kind, and a command to read it. It says `wired to you` when this call connects the panes. For a web page it waits until the page loads and adds its title. For a named simulator it waits until the device is ready and adds its name, state and a screenshot path.
 - See [Browser Pane](Browser-Pane) and [Simulator Devices](Simulator-Devices) for their opening commands.
 
 `canopy pane open <pane> <target>` changes a browser or simulator pane's target. File panes refuse `open`.

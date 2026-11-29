@@ -141,12 +141,10 @@ impl AppWindow {
             Home::Canvas if browser_or_sim => self.solve_layout(Some(&id), None, cx),
             Home::Canvas => {}
         }
-        if let Some(t) = a["wire"].as_str() {
-            self.canvas_state.doc.connect(&id, t);
-            self.canvas_changed(cx);
-        }
+        let wired = a["wire"].as_str().is_some_and(|t| self.canvas_state.doc.connect(&id, t));
+        if wired { self.canvas_changed(cx); }
         if person { self.show_full_size(&id, window, cx); } else { self.toast_out_of_view(&id, window, cx); }
-        let mut reply = json!({"pane":id,"kind":kind,"wired":a["wire"].is_string()});
+        let mut reply = json!({"pane":id,"kind":kind,"wired":wired});
         if home == Home::Pinned { reply["pinned"] = json!(true); }
         if home == Home::Panel { reply["docked"] = json!(true); }
         if let Some(path) = path { reply["path"] = json!(path); }
@@ -477,6 +475,9 @@ export default class extends View { render() { return div(); } }
             let id = reply["pane"].as_str().unwrap();
             assert_eq!(reply["wired"], true);
             assert_eq!(crate::wire::neighbors(&this.canvas_state.doc.wires, "t1"), [id]);
+            let refused = this.pane_new(&json!({"kind":"file","path":path,"wire":"t1"}), false, window, cx).unwrap();
+            assert_eq!(refused["pane"], id);
+            assert_eq!(refused["wired"], false, "connect refuses the already-existing wire");
             let read = this.pane_read(&json!({"pane":id}), cx).unwrap();
             assert_eq!(read["text"], canvas::envelope(id, "file", &[("path", reply["path"].as_str().unwrap())], &canvas::read_preview(&path).unwrap()));
             assert_eq!(this.pane_read(&json!({"pane":"missing"}), cx).unwrap_err(), "no pane missing");
