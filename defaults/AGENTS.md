@@ -1246,6 +1246,14 @@ canopy pane close p1                       # close a file pane
 Panes opened from a Canopy terminal are placed beside and wired to it by
 default; pass `--no-wire` to leave a new pane unwired.
 
+### Plans and comments
+
+Write a plan to a Markdown file and open it for review with
+`canopy pane new plan <path>`. Select text in the plan pane to add a comment.
+Unsent comments survive restarts; changing the plan clears its old comments.
+When sent, a text comment includes `@<absolute path>` on its own line, then the
+quoted passage and the note. Use the quote to identify the text.
+
 Simulator panes (a Mac with Xcode) show an iOS Simulator live in Xcode's bezel while the pane
 is on screen or popped out: its frames, and the person's taps, swipes, typing and hardware
 buttons. A shut down or unreachable simulator shows a screenshot instead.

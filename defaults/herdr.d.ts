@@ -249,6 +249,37 @@ export interface CanvasBrowserPane extends CanvasPane {
   };
 }
 
+export type PaneCommentTarget = {
+  kind: "file" | "plan" | "browser" | "pdf" | "image" | "sim";
+  /** File path, browser URL, or simulator device identifier. */
+  value: string;
+};
+
+/** Where a pane comment points; text ranges are UTF-8 byte offsets into the target content. */
+export type PaneCommentAnchor =
+  | { kind: "text"; /** UTF-8 byte offsets into the target content. */ start: number; end: number; quote: string }
+  | { kind: "region"; rect: [number, number, number, number] }
+  | { kind: "element"; selector: string; rect: [number, number, number, number] }
+  | { kind: "page"; page: number; rect: [number, number, number, number] }
+  | { kind: "page_quote"; page: number; quote: string; occurrence: number };
+
+export interface PaneComment {
+  id: string;
+  anchor: PaneCommentAnchor;
+  text: string;
+  /** Seconds since the Unix epoch. */
+  created: number;
+}
+
+/** Lists comments loaded for a pane target in this window. Use the target's tagged kind/value shape; the list refreshes when its loaded set changes. */
+export function paneComments(target: PaneCommentTarget): PaneComment[];
+
+/** Adds a comment to a pane target. Pass its target, anchor and text; Canopy queues the add in the current window and shows action errors as toasts. */
+export function addPaneComment(target: PaneCommentTarget, anchor: PaneCommentAnchor, text: string): null;
+
+/** Sends comments to a running agent. Pass `id` to send one comment or omit it for the full set; Canopy queues the send in the current window and shows action errors as toasts. */
+export function sendPaneComments(target: PaneCommentTarget, to?: string, id?: string): null;
+
 /** Every pane on the canvas, as canvas.json saves it. Live. Not panes(), which lists
  *  the panes of tab layouts. */
 export function canvasPanes(): CanvasPane[];

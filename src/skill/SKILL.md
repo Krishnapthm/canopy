@@ -70,6 +70,27 @@ canopy pane read p4                     # 5. the sim pane id step 4 printed: see
 More: [references/browser.md](references/browser.md),
 [references/simulator.md](references/simulator.md).
 
+## Plans and comments
+
+Write a plan to a Markdown file and open it as a rendered plan pane:
+
+```sh
+canopy pane new plan docs/plan.md
+```
+
+Select text in the pane to add a comment. Canopy keeps unsent comments across
+restarts, and clears them when the plan's content changes. A comment sent to an
+agent is plain text with a source reference, the quoted text and your note:
+
+```text
+@/work/docs/plan.md
+> Check the retry behavior
+
+Please cover the offline case too.
+```
+
+The path names the source, and the quoted text identifies the passage.
+
 ## Start helpers the person can see
 
 When the person asks for sub-agents, helpers, a team or peers:
