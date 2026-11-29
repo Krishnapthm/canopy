@@ -4947,9 +4947,9 @@ mod files_button_tests {
     #[test]
     fn files_button_restores_file_tabs_and_cycles_through_the_tree() {
         use super::files_button;
-        use crate::canvas::PanelTab::{File, Pane};
+        use crate::canvas::PanelTab::{self, Pane};
 
-        let file = File("/tmp/example.txt".into());
+        let file = PanelTab::doc("/tmp/example.txt");
         let browser = Pane("browser".into());
         let tabs = [file.clone(), browser.clone()];
         assert_eq!(files_button(false, None, None, &tabs), (true, None));

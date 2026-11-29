@@ -299,7 +299,7 @@ impl AppWindow {
         };
         let pane = match &host {
             FileHost::Panel => None,
-            FileHost::Card { pane } => Some(pane.as_str()),
+            FileHost::Card { pane } => Some(pane.clone()),
         };
         let is_plan = match &host {
             FileHost::Panel => self.canvas_state.file.as_ref().is_some_and(|tab| matches!(tab,
@@ -361,8 +361,8 @@ impl AppWindow {
                             );
                         }
                     });
-                })
-        .on_mouse_up(
+                });
+        let preview = div().size_full().child(preview).on_mouse_up(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseUpEvent, window, cx| {
                 this.quote_selection(&path, pane.as_deref(), &quote_view, e.position, window, cx);
@@ -387,11 +387,14 @@ impl AppWindow {
         let point = self.canvas_state.comment_points.get(target).copied();
         let origin = bounds.map(|bounds| [f32::from(bounds.origin.x), f32::from(bounds.origin.y)]).unwrap_or([0., 0.]);
         let at = point.map(|point| [point[0] - origin[0], point[1] - origin[1]]).unwrap_or([12., 46.]);
+        let width = bounds.map_or(316., |bounds| f32::from(bounds.size.width));
+        let card_width = (width - 16.).clamp(0., 300.);
+        let left = at[0].clamp(8., (width - card_width - 8.).max(8.));
         Some(div().absolute().top_0().left_0().size_full()
             .when_some(header, |layer, header| layer.child(div().absolute().top(px(6.)).right(px(8.)).child(header)))
             .children(cards.into_iter().enumerate().map(|(index, card)| {
-                div().absolute().left(px(at[0].clamp(8., 600.))).top(px((at[1] + index as f32 * 54.).clamp(8., 1200.)))
-                    .max_w(px(300.)).child(card)
+                div().absolute().left(px(left)).top(px((at[1] + index as f32 * 54.).clamp(8., 1200.)))
+                    .max_w(px(card_width)).child(card)
             })).into_any_element())
     }
 

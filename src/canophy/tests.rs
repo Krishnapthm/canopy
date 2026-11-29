@@ -33,7 +33,7 @@ fn opening_eases_to_full_size_centered_in_the_open_part() {
 
 fn entry_doc() -> Document {
     let mut doc = Document { camera: Camera::new(0., 0., 0.5), ..Document::default() };
-    doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into() },
+    doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into(), role: crate::canvas::FileRole::Doc },
         rect: [1000., 100., 200., 100.].into(), z: 1, space: None, color: None, pinned: None });
     doc
 }

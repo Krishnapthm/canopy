@@ -499,7 +499,7 @@ impl AppWindow {
             }
         }).collect();
         for (path, set) in text_targets {
-            let Some(view) = self.canvas_state.previews.get(&path).map(|(view, _)| view.clone()) else { continue };
+            let Some(view) = self.canvas_state.previews.get(path.to_string_lossy().as_ref()).map(|(view, _)| view.clone()) else { continue };
             view.update(cx, |state, cx| {
                 let rendered = state.rendered_text();
                 let highlights = set.comments.iter().filter_map(|comment| match &comment.anchor {
@@ -821,7 +821,7 @@ impl AppWindow {
             Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) => self.model.spaces
                 .iter()
                 .filter(|space| path.starts_with(&space.folder))
-                .max_by_key(|space| space.folder.as_os_str().len())
+                .max_by_key(|space| space.folder.len())
                 .map(|space| space.id.clone()),
             Target::Browser(_) | Target::Sim(_) => None,
         });
@@ -888,7 +888,7 @@ impl AppWindow {
         let pick_target = target.clone();
         Some(comments_ui::header(
             &key,
-            ui,
+            &ui,
             &agents,
             count,
             move |this, _, cx| {
@@ -932,12 +932,12 @@ impl AppWindow {
             cards.push(comments_ui::card(
                 &comment,
                 input,
-                cx.listener(move |this, _, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx)),
-                cx.listener(move |this, _, window, cx| {
+                move |this, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx),
+                move |this, window, cx| {
                     if let Err(error) = this.send_comments(&target_for_send, None, Some(id_for_send.clone()), window, cx) {
                         this.fail(error);
                     }
-                }),
+                },
                 cx,
             ));
         }

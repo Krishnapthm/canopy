@@ -1744,12 +1744,12 @@ mod panel_tests {
     }
     #[test]
     fn file_role_defaults_to_doc_and_plan_kind_round_trips() {
-        let doc = Kind::try_from(serde_json::from_value(serde_json::json!({"kind":"file","props":{"path":"/tmp/a.md"}})).unwrap()).unwrap();
+        let doc = serde_json::from_value::<Kind>(serde_json::json!({"kind":"file","props":{"path":"/tmp/a.md"}})).unwrap();
         assert_eq!(doc, Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc });
         let plan = Kind::File { path: "/tmp/p.md".into(), role: FileRole::Plan };
         let raw = serde_json::to_value(RawKind::from(plan.clone())).unwrap();
         assert_eq!(raw["props"]["role"], "plan");
-        assert_eq!(Kind::try_from(serde_json::from_value(raw).unwrap()).unwrap(), plan);
+        assert_eq!(serde_json::from_value::<Kind>(raw).unwrap(), plan);
     }
     #[test]
     fn docking_keeps_the_rect_and_hides_the_pane_from_the_canvas() {

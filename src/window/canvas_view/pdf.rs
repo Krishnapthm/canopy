@@ -263,8 +263,9 @@ impl AppWindow {
                     move |page, quote, occurrence, _, window, app| {
                         let (owner, at) = (owner.clone(), window.mouse_position());
                         let target = target.clone();
+                        let id = id.clone();
                         // The callback runs while PdfView is borrowed, so defer through its window.
-                        window.defer(app, move |window, app| {
+                        window.defer(app, move |_, app| {
                             let _ = owner.update_in(app, |this, window, cx| {
                                 let Some(page) = page
                                     .checked_add(1)
@@ -280,7 +281,7 @@ impl AppWindow {
                                         occurrence,
                                     },
                                     String::new(),
-                                    at,
+                                    [f32::from(at.x), f32::from(at.y)],
                                     window,
                                     cx,
                                 ) {

@@ -377,6 +377,34 @@ fn cut(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) { Some((at, _)) => format!("{}…", &text[..at]), None => text.to_owned() }
 }
 
+const TAG_CUT: usize = 80;
+const TEXT_CUT: usize = 200;
+
+/// Formats a `quote.send` browser pointer as a URL and its element or source reference.
+pub(in crate::window) fn format_quote(quote: &Value, cwd: Option<&str>) -> String {
+    let source = &quote["source"];
+    let s = |k: &str| source[k].as_str().or(quote[k].as_str()).unwrap_or_default();
+    let mut out = format!("@{}", s("url"));
+    if let Some(file) = source["file"].as_str() {
+        let path = std::path::Path::new(file);
+        let file = cwd.and_then(|cwd| path.strip_prefix(cwd).ok()).unwrap_or(path).display().to_string();
+        if !s("component").is_empty() { out.push_str(&format!(" <{}>", s("component"))); }
+        out.push_str(&format!(" {file}"));
+        if let Some(start) = quote["start"].as_u64() {
+            out.push_str(&format!(":{start}"));
+            if let Some(end) = quote["end"].as_u64().filter(|e| *e != start) { out.push_str(&format!("-{end}")); }
+        }
+        out.push_str(&format!(" {}", serde_json::to_string(&cut(s("tag"), TAG_CUT)).unwrap()));
+    } else {
+        out.push_str(&format!(" {}", s("selector")));
+        if !s("text").is_empty() { out.push_str(&format!(" {}", serde_json::to_string(&cut(s("text"), TEXT_CUT)).unwrap())); }
+    }
+    match quote["message"].as_str().map(str::trim).filter(|m| !m.is_empty()) {
+        Some(message) => format!("{out}\n\n{message}"),
+        None => out,
+    }
+}
+
 /// The file react-grab named (a path, a dev-server URL, a bundler URL or, from Vite's source
 /// maps, a bare file name), found on disk: as an absolute path, else under each root,
 /// dropping leading parts one at a time, else by searching each root for a file ending in it.

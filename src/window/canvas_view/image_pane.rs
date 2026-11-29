@@ -139,6 +139,7 @@ impl AppWindow {
         let key = bounds_key(&id);
         let target = crate::comments::Target::Image(path.to_owned());
         let maps = self.bounds.clone();
+        let marker_maps = maps.clone();
         let selection = self
             .canvas_state
             .region
@@ -190,7 +191,7 @@ impl AppWindow {
             .child(
                 canvas(
                     move |b, _, _| {
-                        maps.borrow_mut().insert(key, b);
+                        marker_maps.borrow_mut().insert(key, b);
                     },
                     |_, _, _, _| {},
                 )
@@ -309,7 +310,7 @@ impl AppWindow {
             return;
         };
         let scale = canophy::layout(doc.camera, pane).scale;
-        let Some(region @ [x, y, w, h]) = image_rect(bounds, dimensions, scale, start, end) else {
+        let Some(region) = image_rect(bounds, dimensions, scale, start, end) else {
             return;
         };
         let [x, y, w, h] = region;
