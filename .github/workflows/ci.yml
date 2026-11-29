@@ -114,7 +114,14 @@ jobs:
               name=$(basename "$t" .rs)
               [ "$name" = shot_pixels ] || only+=(--test "$name")
             done
-            cargo test --locked "${profile[@]}" "${only[@]}"
+            if [ "$RUNNER_OS" = Windows ]; then
+              # Keep host scheduling of other tests out of the render deadline.
+              settings_test=mods::render_tests::settings_sections
+              cargo test --locked "${profile[@]}" "${only[@]}" -- --skip "$settings_test"
+              cargo test --locked "${profile[@]}" --bin canopy "$settings_test" -- --exact
+            else
+              cargo test --locked "${profile[@]}" "${only[@]}"
+            fi
           fi
       - name: Screenshot pixels
         if: runner.os == 'macOS'
