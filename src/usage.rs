@@ -435,7 +435,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("canopy-usage-test-{}", objc2_foundation::NSUUID::UUID().UUIDString()));
         std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         let executable = dir.join("usage-cli");
-        let script = "#!/bin/sh\nprintf '❯ '\nIFS= read -r cmd\n[ \"$cmd\" = /usage ] || exit 2\nprintf 'Current session\\n████ 87%% used\\n'\n/bin/sleep 0.05\nprintf 'Resets 2pm (UTC)\\nCurrent week (all models)\\n████ 0%% used\\n'\n";
+        let script = r#"#!/bin/sh
+printf '❯ '
+IFS= read -r cmd
+[ "$cmd" = /usage ] || exit 2
+printf 'Loading\nCurrent session\n████ 87%% used\n'
+/bin/sleep 0.25
+printf '\033[2J\033[HCurrent session\n████ 87%% used\nResets 2pm (UTC)\nCurrent week (all models)\n████ 0%% used\n'
+"#;
         std::fs::write(&executable, script).unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
         let quotas = claude_pty(&executable, &dir, Duration::from_secs(3));
