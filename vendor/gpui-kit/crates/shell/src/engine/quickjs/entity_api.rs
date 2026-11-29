@@ -515,7 +515,7 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
             let value = state.value().to_string();
             let start = value[..range.start].bytes().filter(|b| *b == b'\n').count() + 1;
             let end = start + value[range.clone()].strip_suffix('\n').unwrap_or(&value[range.clone()]).bytes().filter(|b| *b == b'\n').count();
-            serde_json::json!({"text":state.selected_value().to_string(),"start":start,"end":end}).to_string()
+            serde_json::json!({"text":state.selected_value().to_string(),"start":start,"end":end,"startByte":range.start,"endByte":range.end}).to_string()
         }).ok_or_else(|| needs_call(&ctx, "selection()"))
     }))?;
 

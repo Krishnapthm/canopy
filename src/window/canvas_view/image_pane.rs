@@ -30,18 +30,6 @@ fn image_rect(
     (wide && tall).then_some([x, y, w.min(iw - x), h.min(ih - y)])
 }
 
-fn save_region(source: &Path, [x, y, w, h]: [u32; 4], destination: &Path) -> anyhow::Result<()> {
-    let image = image::ImageReader::open(source)?
-        .with_guessed_format()?
-        .decode()?;
-    anyhow::ensure!(
-        x + w <= image.width() && y + h <= image.height(),
-        "the image size changed"
-    );
-    std::fs::create_dir_all(destination.parent().unwrap())?;
-    crate::control::save_png(&image.crop_imm(x, y, w, h).into_rgba8(), destination)
-}
-
 /// An image's pixel size, read from its bytes (the extension may lie).
 fn image_size(path: &Path) -> image::ImageResult<(u32, u32)> {
     image::ImageReader::open(path)?.with_guessed_format()?.into_dimensions()
@@ -91,6 +79,13 @@ impl AppWindow {
 
     /// Measures restored images once and reports unavailable sources.
     pub(super) fn sync_image_sizes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let targets: Vec<_> = self.canvas_state.doc.panes.iter().filter_map(|pane| match &pane.kind {
+            canvas::Kind::Image { path } => Some(crate::comments::Target::Image(Path::new(path).to_owned())),
+            _ => None,
+        }).filter(|target| !self.canvas_state.comment_sets.contains_key(target)).collect();
+        for target in targets {
+            if let Err(error) = self.load_comment_set(target, window, cx) { self.fail(error); }
+        }
         let state = &mut self.canvas_state;
         let mut errors = Vec::new();
         for pane in &state.doc.panes {
@@ -142,6 +137,7 @@ impl AppWindow {
         let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
         let id = card.id.clone();
         let key = bounds_key(&id);
+        let target = crate::comments::Target::Image(path.to_owned());
         let maps = self.bounds.clone();
         let selection = self
             .canvas_state
@@ -204,6 +200,20 @@ impl AppWindow {
                 .size_full(),
             )
             .children(selection)
+            .when(self.canvas_state.comment_sets.get(&target).is_some_and(|set| !set.comments.is_empty())
+                || self.canvas_state.comment_drafts.contains_key(&target), |body| {
+                let bounds = maps.borrow().get(&bounds_key(&id)).copied();
+                let point = self.canvas_state.comment_points.get(&target).copied();
+                let origin = bounds.map(|b| [f32::from(b.origin.x), f32::from(b.origin.y)]).unwrap_or([0., 0.]);
+                let at = point.map(|p| [p[0] - origin[0], p[1] - origin[1]]).unwrap_or([12., 40.]);
+                let cards = self.comment_cards(&target, cx);
+                body.when_some(self.comment_header(&target, cx), |body, header| {
+                    body.child(div().absolute().top(px(4.)).right(px(4.)).child(header))
+                }).children(cards.into_iter().enumerate().map(|(index, card)| {
+                    div().absolute().left(px(at[0].clamp(8., 600.))).top(px((at[1] + index as f32 * 54.).clamp(8., 1200.)))
+                        .max_w(px(300.)).child(card)
+                }))
+            })
             .when(dimensions.is_some(), |body| {
                 body.on_mouse_down(
                     MouseButton::Left,
@@ -302,25 +312,20 @@ impl AppWindow {
         let Some(region @ [x, y, w, h]) = image_rect(bounds, dimensions, scale, start, end) else {
             return;
         };
-        let filename_id = id.replace(['/', '\\', ':'], "-");
-        let crop = std::env::temp_dir()
-            .join("canopy")
-            .join(format!("{filename_id}-region-{x}-{y}-{w}x{h}.png"));
-        // shortcut: crop and encode on mouse-up, move it off-thread if large crops stall the canvas.
-        match save_region(Path::new(path), region, &crop) {
-            Ok(()) => {
-                let quote = json!({"kind":"image-region","path":path,"pane":id,"text":format!("region {x},{y} {w}x{h}"),
-                    "region":region,"crop":crop,"point":{"x":f32::from(end.x),"y":f32::from(end.y)}});
-                self.canvas_state.quote_chip = Some((quote, None));
-            }
-            Err(error) => self.open_overlay(
-                mods::new_overlay_id(),
-                json!({"kind":"toast","notification":{
-                    "title":format!("Can't quote region: {error}"),"level":"error"
-                }}),
-                window,
-                cx,
-            ),
+        let [x, y, w, h] = region;
+        let target = crate::comments::Target::Image(path.into());
+        let anchor = crate::comments::Anchor::Region {
+            rect: [x as f32, y as f32, w as f32, h as f32],
+        };
+        if let Err(error) = self.add_comment_draft(
+            target,
+            anchor,
+            String::new(),
+            [f32::from(end.x), f32::from(end.y)],
+            window,
+            cx,
+        ) {
+            self.fail(error);
         }
     }
 
@@ -337,22 +342,27 @@ impl AppWindow {
         let canvas::Kind::Image { path } = &card.kind else {
             return self.fail("Select an image pane first");
         };
-        let text = Path::new(path)
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
         let at = window.mouse_position();
-        let quote = json!({"kind":"image","path":path,"pane":card.id,"text":text,
-            "point":{"x":f32::from(at.x),"y":f32::from(at.y)}});
-        self.clear_quote_mark(cx);
-        self.canvas_state.quote_chip = None;
-        self.quote_menu(&quote, window, cx);
+        let Some((width, height)) = self.canvas_state.image_sizes.get(path).copied() else {
+            return self.fail("The image size is not available");
+        };
+        let result = self.add_comment_draft(
+            crate::comments::Target::Image(path.into()),
+            crate::comments::Anchor::Region {
+                rect: [0., 0., width as f32, height as f32],
+            },
+            String::new(),
+            [f32::from(at.x), f32::from(at.y)],
+            window,
+            cx,
+        );
+        if let Err(error) = result { self.fail(error); }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, image_rect, point, px, save_region, size};
+    use super::{Bounds, image_rect, point, px, size};
 
     #[test]
     fn image_rect_clamps_contained_images() {
@@ -376,15 +386,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn image_crop_writes_requested_pixels() {
-        let dir = std::env::temp_dir().join(format!("canopy-image-crop-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let source = dir.join("source.png");
-        let destination = dir.join("crop.png");
-        image::RgbaImage::new(10, 6).save(&source).unwrap();
-        save_region(&source, [2, 1, 4, 3], &destination).unwrap();
-        assert_eq!(image::image_dimensions(destination).unwrap(), (4, 3));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
 }

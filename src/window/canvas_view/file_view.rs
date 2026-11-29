@@ -297,16 +297,26 @@ impl AppWindow {
                 .child("Loading file")
                 .into_any_element();
         };
-        let pane = match host {
+        let pane = match &host {
             FileHost::Panel => None,
-            FileHost::Card { pane } => Some(pane),
+            FileHost::Card { pane } => Some(pane.as_str()),
+        };
+        let is_plan = match &host {
+            FileHost::Panel => self.canvas_state.file.as_ref().is_some_and(|tab| matches!(tab,
+                canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == path)),
+            FileHost::Card { pane } => self.canvas_state.doc.panes.iter().any(|card| card.id == *pane
+                && matches!(&card.kind, canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == path)),
+        };
+        let target = if is_plan {
+            crate::comments::Target::Plan(Path::new(path).to_owned())
+        } else {
+            crate::comments::Target::File(Path::new(path).to_owned())
         };
         let app = cx.weak_entity();
         let path = path.to_owned();
         let link_path = path.clone();
         let quote_view = view.clone();
-        body.child(
-            gpui_base::TextView::new(view)
+        let preview = gpui_base::TextView::new(view)
                 .scrollable(true)
                 .px(x)
                 .py(y)
@@ -351,15 +361,38 @@ impl AppWindow {
                             );
                         }
                     });
-                }),
-        )
+                })
         .on_mouse_up(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseUpEvent, window, cx| {
                 this.quote_selection(&path, pane.as_deref(), &quote_view, e.position, window, cx);
             }),
-        )
-        .into_any_element()
+        );
+        let key = format!("file-comments:{target:?}");
+        let bounds = self.bounds.clone();
+        let marker_key = key.clone();
+        let marker = canvas(move |b, _, _| { bounds.borrow_mut().insert(marker_key, b); }, |_, _, _, _| {})
+            .absolute().top_0().left_0().size_full();
+        body.relative().child(preview).child(marker)
+            .when_some(self.file_comment_layer(&target, &key, cx), |body, layer| body.child(layer))
+            .into_any_element()
+    }
+
+    fn file_comment_layer(&self, target: &crate::comments::Target, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let set = self.canvas_state.comment_sets.get(target)?;
+        if set.comments.is_empty() && !self.canvas_state.comment_drafts.contains_key(target) { return None; }
+        let header = self.comment_header(target, cx);
+        let cards = self.comment_cards(target, cx);
+        let bounds = self.bounds.borrow().get(key).copied();
+        let point = self.canvas_state.comment_points.get(target).copied();
+        let origin = bounds.map(|bounds| [f32::from(bounds.origin.x), f32::from(bounds.origin.y)]).unwrap_or([0., 0.]);
+        let at = point.map(|point| [point[0] - origin[0], point[1] - origin[1]]).unwrap_or([12., 46.]);
+        Some(div().absolute().top_0().left_0().size_full()
+            .when_some(header, |layer, header| layer.child(div().absolute().top(px(6.)).right(px(8.)).child(header)))
+            .children(cards.into_iter().enumerate().map(|(index, card)| {
+                div().absolute().left(px(at[0].clamp(8., 600.))).top(px((at[1] + index as f32 * 54.).clamp(8., 1200.)))
+                    .max_w(px(300.)).child(card)
+            })).into_any_element())
     }
 
     pub(super) fn file_outline(&self, path: &str, cx: &mut Context<Self>) -> Option<AnyElement> {

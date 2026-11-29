@@ -81,7 +81,6 @@ pub(super) struct Annotate {
     session: Rc<()>,
     was_live: bool,
     hint: bool,
-    /// The agent the person picked next to the Annotate button; unused while exactly one is wired.
     target: Option<String>,
     /// The element under the pointer while Select is active: its page box and short name.
     hover: Option<(Rect, String)>,
@@ -425,6 +424,670 @@ impl Drop for Held {
 }
 
 impl AppWindow {
+    fn save_annotation_stills(&self, target: &crate::comments::Target, set: &crate::comments::CommentSet) -> Result<(), String> {
+        if !matches!(target, crate::comments::Target::Browser(_) | crate::comments::Target::Sim(_)) { return Ok(()) }
+        let pane = self.comment_context(target).0.ok_or("The annotated pane is closed")?;
+        let Some(annotation) = self.canvas_state.annotations.get(&pane) else { return Ok(()) };
+        let marks: Vec<_> = annotation.items().into_iter().filter_map(|item| match item {
+            Item::Mark(mark) => Some(mark.clone()),
+            Item::Comment(..) => None,
+        }).collect();
+        let pins: Vec<_> = set.comments.iter().filter_map(|comment| {
+            let rect = match &comment.anchor {
+                crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => *rect,
+                crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => return None,
+            };
+            Some(annotation.pin_position(rect))
+        }).collect();
+        let still = burn(annotation.still.clone(), annotation.page_size, &marks, &pins)
+            .map_err(|error| format!("Cannot prepare annotated screenshot: {error:#}"))?;
+        let store = crate::comments::Store::app_home();
+        for comment in &set.comments {
+            let path = store.still_path(&comment.id);
+            std::fs::create_dir_all(path.parent().unwrap()).map_err(|error| format!("Cannot save annotated screenshot: {error}"))?;
+            crate::control::save_png(&still, &path).map_err(|error| format!("Cannot save annotated screenshot: {error}"))?;
+        }
+        Ok(())
+    }
+
+    fn annotation_comment_target(&self, id: &str) -> Option<crate::comments::Target> {
+        let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id)?;
+        match &pane.kind {
+            canvas::Kind::Browser { .. } => pane.url().map(|url| crate::comments::Target::Browser(url.to_owned())),
+            canvas::Kind::Sim { .. } => pane.sim().map(|device| crate::comments::Target::Sim(device.to_owned())),
+            _ => None,
+        }
+    }
+
+    fn typed_annotation_anchor(anchor: Anchor) -> crate::comments::Anchor {
+        match anchor {
+            Anchor::Element(value) => crate::comments::Anchor::Element {
+                selector: value["selector"].as_str().unwrap_or_default().to_owned(),
+                rect: numbers(&value["rect"]).unwrap_or([0.; 4]),
+            },
+            Anchor::Area(rect) => crate::comments::Anchor::Region { rect },
+            Anchor::Text { rects, .. } => {
+                let mut union = [0.; 4];
+                if let Some(first) = rects.first() {
+                    union = *first;
+                    for [x, y, w, h] in rects.iter().skip(1) {
+                        let right = (union[0] + union[2]).max(x + w);
+                        let bottom = (union[1] + union[3]).max(y + h);
+                        union[0] = union[0].min(*x);
+                        union[1] = union[1].min(*y);
+                        union[2] = right - union[0];
+                        union[3] = bottom - union[1];
+                    }
+                }
+                crate::comments::Anchor::Region { rect: union }
+            }
+            Anchor::Point([x, y]) => crate::comments::Anchor::Region { rect: [x, y, 0., 0.] },
+        }
+    }
+
+    pub(super) fn publish_comment_sets(&mut self, cx: &mut Context<Self>) {
+        let pdf_targets: Vec<_> = self.canvas_state.comment_sets.keys().filter(|target| {
+            matches!(target, crate::comments::Target::Pdf(_))
+        }).cloned().collect();
+        for target in pdf_targets {
+            self.refresh_pdf_comment_highlights(&target, cx);
+        }
+        let text_targets: Vec<_> = self.canvas_state.comment_sets.iter().filter_map(|(target, set)| {
+            match target {
+                crate::comments::Target::File(path) | crate::comments::Target::Plan(path) => Some((path.clone(), set.clone())),
+                crate::comments::Target::Browser(_) | crate::comments::Target::Pdf(_) | crate::comments::Target::Image(_) | crate::comments::Target::Sim(_) => None,
+            }
+        }).collect();
+        for (path, set) in text_targets {
+            let Some(view) = self.canvas_state.previews.get(&path).map(|(view, _)| view.clone()) else { continue };
+            view.update(cx, |state, cx| {
+                let rendered = state.rendered_text();
+                let highlights = set.comments.iter().filter_map(|comment| match &comment.anchor {
+                    crate::comments::Anchor::Text { start, end, .. } => rendered.range_for_source(*start..*end),
+                    crate::comments::Anchor::Region { .. } | crate::comments::Anchor::Element { .. }
+                    | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
+                }).map(|range| gpui_base::RangeHighlight::new(range, c("accent").opacity(0.18)).with_underline(c("accent")));
+                let _ = state.set_range_highlights(highlights, cx);
+            });
+        }
+        let sets: Vec<_> = self.canvas_state.comment_sets.values().cloned().collect();
+        if mods::publish_pane_comments(&sets) {
+            self.refresh_snapshot_mods(cx);
+        }
+    }
+
+    pub(super) fn ensure_comment_input(
+        &mut self,
+        target: crate::comments::Target,
+        id: crate::comments::CommentId,
+        initial: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<gpui_base::input::TextareaState> {
+        if let Some(input) = self.canvas_state.comment_inputs.get(&id) {
+            return input.clone();
+        }
+        let input = comments_ui::input(window, cx);
+        input.update(cx, |state, cx| state.set_value(initial, window, cx));
+        let comment_id = id.clone();
+        let comment_target = target.clone();
+        let enter = comments_ui::on_enter(&input, window, cx, move |this, window, cx| {
+            if let Err(error) = this.commit_comment(&comment_target, &comment_id, window, cx) {
+                this.fail(error);
+            }
+        });
+        self.canvas_state.comment_inputs.insert(id.clone(), input.clone());
+        self.canvas_state.comment_enters.insert(id, enter);
+        input
+    }
+
+    pub(super) fn load_comment_set(
+        &mut self,
+        target: crate::comments::Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.canvas_state.comment_sets.contains_key(&target) {
+            return Ok(());
+        }
+        let loaded = crate::comments::Store::app_home()
+            .load(target.clone(), None)
+            .map_err(|error| format!("Cannot load comments: {error}"))?;
+        let comments = loaded.set.comments.clone();
+        self.canvas_state.comment_sets.insert(target.clone(), loaded.set);
+        let (_, _, origin) = self.comment_context(&target);
+        self.canvas_state.comment_ui.entry(target.clone()).or_insert_with(|| {
+            comments_ui::State::for_origin(origin)
+        });
+        for comment in comments {
+            self.ensure_comment_input(
+                target.clone(),
+                comment.id,
+                &comment.text,
+                window,
+                cx,
+            );
+        }
+        self.publish_comment_sets(cx);
+        Ok(())
+    }
+
+    pub(super) fn comment_targets_for_panes(&self, ids: &[String]) -> Vec<crate::comments::Target> {
+        self.canvas_state.doc.panes.iter().filter(|pane| ids.contains(&pane.id)).filter_map(|pane| match &pane.kind {
+            canvas::Kind::File { path, role: canvas::FileRole::Plan } => Some(crate::comments::Target::Plan(Path::new(path).to_owned())),
+            canvas::Kind::File { path, role: canvas::FileRole::Doc } => Some(crate::comments::Target::File(Path::new(path).to_owned())),
+            canvas::Kind::Browser { .. } => pane.url().map(|url| crate::comments::Target::Browser(url.to_owned())),
+            canvas::Kind::Pdf { path, .. } => Some(crate::comments::Target::Pdf(Path::new(path).to_owned())),
+            canvas::Kind::Image { path } => Some(crate::comments::Target::Image(Path::new(path).to_owned())),
+            canvas::Kind::Sim { .. } => pane.sim().map(|device| crate::comments::Target::Sim(device.to_owned())),
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } => None,
+        }).collect()
+    }
+
+    pub(super) fn unload_comment_targets(&mut self, targets: Vec<crate::comments::Target>, cx: &mut Context<Self>) {
+        use crate::comments::Target;
+        let is_open = |target: &Target, this: &Self| this.canvas_state.doc.panes.iter().any(|pane| match target {
+            Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) => pane.path().is_some_and(|open| Path::new(open) == path),
+            Target::Browser(url) => pane.url() == Some(url.as_str()),
+            Target::Sim(device) => pane.sim() == Some(device.as_str()),
+        }) || this.canvas_state.doc.panel.tabs.iter().any(|tab| match (target, tab) {
+            (Target::File(path), canvas::PanelTab::File { path: open, role: canvas::FileRole::Doc, .. }) => Path::new(open) == path,
+            (Target::Plan(path), canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. }) => Path::new(open) == path,
+            _ => false,
+        });
+        let mut removed = false;
+        for target in targets {
+            if is_open(&target, self) { continue; }
+            if let Some(set) = self.canvas_state.comment_sets.remove(&target) {
+                for comment in set.comments {
+                    self.canvas_state.comment_inputs.remove(&comment.id);
+                    self.canvas_state.comment_enters.remove(&comment.id);
+                }
+                removed = true;
+            }
+            if let Some((id, _)) = self.canvas_state.comment_drafts.remove(&target) {
+                self.canvas_state.comment_inputs.remove(&id);
+                self.canvas_state.comment_enters.remove(&id);
+                removed = true;
+            }
+            self.canvas_state.comment_points.remove(&target);
+            self.canvas_state.comment_ui.remove(&target);
+            self.canvas_state.comment_sending.remove(&target);
+        }
+        if removed { self.publish_comment_sets(cx); }
+    }
+
+    /// Persists a legacy highlight before its old mark is removed. Exact anchor
+    /// equality makes a retry safe if shutdown interrupts the migration.
+    pub(super) fn persist_migrated_comment(
+        &mut self,
+        target: crate::comments::Target,
+        anchor: crate::comments::Anchor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.load_comment_set(target.clone(), window, cx)?;
+        let Some(mut set) = self.canvas_state.comment_sets.get(&target).cloned() else {
+            return Err("Cannot load comments for the highlighted passage".into());
+        };
+        if set.comments.iter().any(|comment| comment.anchor == anchor) {
+            return Ok(());
+        }
+        let comment = crate::comments::Comment::new(anchor, String::new());
+        let id = comment.id.clone();
+        set.comments.push(comment);
+        crate::comments::Store::app_home()
+            .save(&set)
+            .map_err(|error| format!("Cannot save migrated highlight: {error}"))?;
+        self.canvas_state.comment_sets.insert(target.clone(), set);
+        self.ensure_comment_input(target, id, "", window, cx);
+        self.publish_comment_sets(cx);
+        cx.notify();
+        Ok(())
+    }
+
+    pub(super) fn clear_comment_set(
+        &mut self,
+        target: &crate::comments::Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.load_comment_set(target.clone(), window, cx)?;
+        let Some(mut set) = self.canvas_state.comment_sets.get(target).cloned() else { return Ok(()) };
+        let mut ids: Vec<_> = set.comments.iter().map(|comment| comment.id.clone()).collect();
+        if let Some((draft_id, _)) = self.canvas_state.comment_drafts.get(target)
+            && !ids.contains(draft_id)
+        {
+            ids.push(draft_id.clone());
+        }
+        set.comments.clear();
+        crate::comments::Store::app_home().save(&set).map_err(|error| format!("Cannot clear comments: {error}"))?;
+        self.canvas_state.comment_sets.insert(target.clone(), set);
+        self.canvas_state.comment_drafts.remove(target);
+        self.canvas_state.comment_sending.remove(target);
+        let mut removal_error = None;
+        for id in ids {
+            self.canvas_state.comment_inputs.remove(&id);
+            self.canvas_state.comment_enters.remove(&id);
+            if let Err(error) = crate::comments::Store::app_home().remove_still(&id) {
+                removal_error.get_or_insert_with(|| format!("Cannot remove comment image: {error}"));
+            }
+        }
+        self.publish_comment_sets(cx);
+        cx.notify();
+        let _ = window;
+        removal_error.map_or(Ok(()), Err)
+    }
+
+    /// Opens the shared inline editor for a new anchor, or stores a nonempty mod comment.
+    pub(super) fn add_comment_draft(
+        &mut self,
+        target: crate::comments::Target,
+        anchor: crate::comments::Anchor,
+        text: String,
+        point: [f32; 2],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.load_comment_set(target.clone(), window, cx)?;
+        let text = text.trim().to_owned();
+        self.canvas_state.comment_points.insert(target.clone(), point);
+        if text.is_empty() {
+            let comment = crate::comments::Comment::new(anchor.clone(), String::new());
+            let id = comment.id;
+            self.canvas_state.comment_drafts.insert(target.clone(), (id.clone(), anchor));
+            let input = self.ensure_comment_input(target, id, "", window, cx);
+            input.read(cx).focus_handle(cx).focus(window, cx);
+        } else {
+            let comment = crate::comments::Comment::new(anchor, text.clone());
+            let id = comment.id.clone();
+            let mut set = self.canvas_state.comment_sets.get(&target).unwrap().clone();
+            set.comments.push(comment);
+            crate::comments::Store::app_home()
+                .save(&set)
+                .map_err(|error| format!("Cannot save comment: {error}"))?;
+            self.save_annotation_stills(&target, &set)?;
+            self.canvas_state.comment_sets.insert(target.clone(), set);
+            self.ensure_comment_input(target.clone(), id, &text, window, cx);
+            self.publish_comment_sets(cx);
+        }
+        cx.notify();
+        Ok(())
+    }
+
+    fn commit_comment(
+        &mut self,
+        target: &crate::comments::Target,
+        id: &crate::comments::CommentId,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let Some(input) = self.canvas_state.comment_inputs.get(id) else { return Ok(()) };
+        let text = input.read(cx).value().to_string().trim().to_owned();
+        if text.is_empty() {
+            return Err("Enter some text first".into());
+        }
+        let Some(mut set) = self.canvas_state.comment_sets.get(target).cloned() else { return Ok(()) };
+        let draft = if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(target)
+            && draft_id == id
+        {
+            let mut comment = crate::comments::Comment::new(anchor.clone(), text);
+            comment.id = id.clone();
+            set.comments.push(comment);
+            true
+        } else if let Some(comment) = set.comments.iter_mut().find(|comment| &comment.id == id) {
+            comment.text = text;
+            false
+        } else {
+            return Ok(());
+        };
+        crate::comments::Store::app_home().save(&set).map_err(|error| format!("Cannot save comment: {error}"))?;
+        self.save_annotation_stills(target, &set)?;
+        self.canvas_state.comment_sets.insert(target.clone(), set);
+        if draft { self.canvas_state.comment_drafts.remove(target); }
+        self.publish_comment_sets(cx);
+        cx.notify();
+        Ok(())
+    }
+
+    fn delete_comment(
+        &mut self,
+        target: &crate::comments::Target,
+        id: &crate::comments::CommentId,
+        cx: &mut Context<Self>,
+    ) {
+        self.canvas_state.comment_drafts.retain(|draft_target, (draft_id, _)| {
+            draft_target != target || draft_id != id
+        });
+        let Some(mut set) = self.canvas_state.comment_sets.get(target).cloned() else { return };
+        set.comments.retain(|comment| &comment.id != id);
+        if let Err(error) = crate::comments::Store::app_home().save(&set) {
+            return self.fail(format!("Cannot save comments: {error}"));
+        }
+        self.canvas_state.comment_sets.insert(target.clone(), set);
+        self.canvas_state.comment_inputs.remove(id);
+        self.canvas_state.comment_enters.remove(id);
+        if let Err(error) = crate::comments::Store::app_home().remove_still(id) {
+            self.fail(format!("Cannot remove comment image: {error}"));
+        }
+        self.publish_comment_sets(cx);
+        cx.notify();
+    }
+
+    pub(super) fn cancel_comment_draft(
+        &mut self,
+        target: &crate::comments::Target,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((id, _)) = self.canvas_state.comment_drafts.remove(target) else { return false };
+        self.canvas_state.comment_inputs.remove(&id);
+        self.canvas_state.comment_enters.remove(&id);
+        self.canvas_state.comment_points.remove(target);
+        cx.notify();
+        true
+    }
+
+    fn comment_context(
+        &self,
+        target: &crate::comments::Target,
+    ) -> (Option<String>, Option<String>, Option<String>) {
+        use crate::comments::Target;
+        let plan = match target {
+            Target::Plan(path) => self.canvas_state.doc.panel.tabs.iter().find_map(|tab| match tab {
+                canvas::PanelTab::File {
+                    path: open,
+                    role: canvas::FileRole::Plan,
+                    opener,
+                    pane_id,
+                } if std::path::Path::new(open) == path => {
+                    Some((pane_id.clone(), opener.as_ref().map(|a| a.0.clone())))
+                }
+                _ => None,
+            }),
+            _ => None,
+        };
+        let pane = plan.as_ref().and_then(|(pane, _)| pane.clone()).or_else(|| {
+            self.canvas_state.doc.panes.iter().find(|pane| match target {
+                Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) => {
+                    pane.path().is_some_and(|open| std::path::Path::new(open) == path)
+                }
+                Target::Browser(url) => pane.url() == Some(url.as_str()),
+                Target::Sim(device) => pane.sim() == Some(device.as_str()),
+            }).map(|pane| pane.id.clone())
+        });
+        let home = pane.as_deref().and_then(|id| {
+            self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).and_then(|pane| pane.space.clone())
+        }).or_else(|| match target {
+            Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) => self.model.spaces
+                .iter()
+                .filter(|space| path.starts_with(&space.folder))
+                .max_by_key(|space| space.folder.as_os_str().len())
+                .map(|space| space.id.clone()),
+            Target::Browser(_) | Target::Sim(_) => None,
+        });
+        let origin = plan.and_then(|(_, opener)| opener).or_else(|| {
+            let agent = self.ranked_agents(pane.as_deref(), home.as_deref()).into_iter()
+                .find(|(_, wired, _)| *wired).map(|(address, _, _)| address);
+            agent
+        });
+        (pane, home, origin)
+    }
+
+    fn set_comment_target(
+        &mut self,
+        target: &crate::comments::Target,
+        address: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(state) = self.canvas_state.comment_ui.get_mut(target) {
+            state.target = Some(address);
+            state.picker_open = false;
+            cx.notify();
+        }
+    }
+
+    fn comment_jump_action(&self, target: &crate::comments::Target) -> Option<(String, Value)> {
+        let (pane, _, _) = self.comment_context(target);
+        if let Some(pane) = pane {
+            return Some(("pane.focus".into(), json!({"pane": pane})));
+        }
+        match target {
+            crate::comments::Target::File(path) | crate::comments::Target::Plan(path) => {
+                Some(("preview.open".into(), json!({"path": path})))
+            }
+            crate::comments::Target::Pdf(path) | crate::comments::Target::Image(path) => {
+                Some(("preview.open".into(), json!({"path": path})))
+            }
+            crate::comments::Target::Browser(_) | crate::comments::Target::Sim(_) => None,
+        }
+    }
+
+    pub(super) fn comment_header(
+        &self,
+        target: &crate::comments::Target,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (pane, home, _) = self.comment_context(target);
+        let mut ui = self.canvas_state.comment_ui.get(target)?.clone();
+        let agents = self.ranked_agents(pane.as_deref(), home.as_deref()).into_iter().map(|(address, wired, row)| {
+            comments_ui::Agent {
+                address,
+                name: row["name"].as_str().unwrap_or_default().to_owned(),
+                wired,
+            }
+        }).collect::<Vec<_>>();
+        if ui.target.as_ref().is_none_or(|address| !agents.iter().any(|agent| &agent.address == address))
+            && agents.len() == 1
+        {
+            ui.target = Some(agents[0].address.clone());
+        }
+        let count = self.canvas_state.comment_sets.get(target).map_or(0, |set| set.comments.len());
+        let key = serde_json::to_string(target).unwrap_or_default();
+        let choose_target = target.clone();
+        let send_target = target.clone();
+        let pick_target = target.clone();
+        Some(comments_ui::header(
+            &key,
+            ui,
+            &agents,
+            count,
+            move |this, _, cx| {
+                if let Some(state) = this.canvas_state.comment_ui.get_mut(&choose_target) {
+                    state.picker_open = !state.picker_open;
+                    cx.notify();
+                }
+            },
+            move |address, this, _, cx| this.set_comment_target(&pick_target, address, cx),
+            move |this, window, cx| {
+                if let Err(error) = this.send_comments(&send_target, None, None, window, cx) {
+                    this.fail(error);
+                }
+            },
+            cx,
+        ).into_any_element())
+    }
+
+    pub(super) fn comment_cards(
+        &self,
+        target: &crate::comments::Target,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(set) = self.canvas_state.comment_sets.get(target) else { return Vec::new() };
+        let mut cards = Vec::new();
+        let mut comments = set.comments.clone();
+        if let Some((id, anchor)) = self.canvas_state.comment_drafts.get(target) {
+            comments.push(crate::comments::Comment {
+                id: id.clone(),
+                anchor: anchor.clone(),
+                text: String::new(),
+                created: 0,
+            });
+        }
+        for comment in comments {
+            let Some(input) = self.canvas_state.comment_inputs.get(&comment.id) else { continue };
+            let target_for_delete = target.clone();
+            let id_for_delete = comment.id.clone();
+            let target_for_send = target.clone();
+            let id_for_send = comment.id.clone();
+            cards.push(comments_ui::card(
+                &comment,
+                input,
+                cx.listener(move |this, _, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx)),
+                cx.listener(move |this, _, window, cx| {
+                    if let Err(error) = this.send_comments(&target_for_send, None, Some(id_for_send.clone()), window, cx) {
+                        this.fail(error);
+                    }
+                }),
+                cx,
+            ));
+        }
+        cards
+    }
+
+    fn send_comments(
+        &mut self,
+        target: &crate::comments::Target,
+        recipient: Option<String>,
+        only: Option<crate::comments::CommentId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.load_comment_set(target.clone(), window, cx)?;
+        if let Some(id) = &only
+            && self.canvas_state.comment_drafts.get(target).is_some_and(|(draft, _)| draft == id)
+        {
+            self.commit_comment(target, id, window, cx)?;
+        }
+        let (pane, home, _) = self.comment_context(target);
+        let agents = self.ranked_agents(pane.as_deref(), home.as_deref());
+        let explicit = self.canvas_state.comment_ui.get(target).and_then(|state| state.target.as_deref())
+            .filter(|address| agents.iter().any(|agent| &agent.0 == address));
+        let sole_agent = (agents.len() == 1).then(|| agents[0].0.as_str());
+        let chosen = recipient.as_deref().or(explicit).or(sole_agent);
+        let to = crate::comments::recipient(&agents, chosen).map_err(str::to_owned)?;
+        let set = self.canvas_state.comment_sets.get(target).ok_or("No comments to send")?;
+        let mut selected = set.clone();
+        if let Some(id) = &only {
+            selected.comments.retain(|comment| &comment.id == id);
+        }
+        if selected.comments.is_empty() {
+            return Err("Add a comment before sending".into());
+        }
+        if self.canvas_state.comment_sending.contains_key(target) {
+            return Err("These comments are already being sent".into());
+        }
+        let store = crate::comments::Store::app_home();
+        let delivery = store.send(&selected, to);
+        let ids = delivery.comment_ids.clone();
+        let current_target = target.clone();
+        let current_ids = ids.clone();
+        let send_target = target.clone();
+        let session = Rc::new(());
+        self.canvas_state.comment_sending.insert(target.clone(), session.clone());
+        let pane_key = pane.unwrap_or_else(|| format!("comment:{target:?}"));
+        self.paste_comment_message(
+            delivery,
+            pane_key,
+            session,
+            move |this, _, session| this.canvas_state.comment_sending.get(&current_target)
+                .is_some_and(|current| Rc::ptr_eq(current, session))
+                && this.canvas_state.comment_sets.get(&current_target)
+                    .is_some_and(|set| current_ids.iter().all(|id| set.comments.iter().any(|comment| &comment.id == id))),
+            move |this, _, _, session, ids, result, window, cx| {
+                if this.canvas_state.comment_sending.get(&send_target).is_some_and(|current| Rc::ptr_eq(current, session)) {
+                    this.canvas_state.comment_sending.remove(&send_target);
+                }
+                if let Err(error) = result {
+                    if error.contains("not submitted") {
+                        this.remove_sent_comments(&send_target, ids, window, cx);
+                    }
+                    this.toast(Toast {
+                        title: if error.contains("not submitted") { "Comment is in the prompt, not submitted" } else { "Comment was not sent" }.into(),
+                        body: Some(error),
+                        level: Level::Error,
+                        action: this.comment_jump_action(&send_target),
+                    }, window, cx);
+                    return;
+                }
+                this.remove_sent_comments(&send_target, ids, window, cx);
+            },
+            window,
+            cx,
+        );
+        Ok(())
+    }
+
+    fn remove_sent_comments(
+        &mut self,
+        target: &crate::comments::Target,
+        ids: &[crate::comments::CommentId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut set) = self.canvas_state.comment_sets.get(target).cloned() else { return };
+        set.comments.retain(|comment| !ids.contains(&comment.id));
+        if let Err(error) = crate::comments::Store::app_home().save(&set) {
+            self.toast(Toast {
+                title: "Sent comment could not be removed from storage".into(),
+                body: Some(error.to_string()),
+                level: Level::Error,
+                action: self.comment_jump_action(target),
+            }, window, cx);
+        }
+        self.canvas_state.comment_sets.insert(target.clone(), set);
+        for id in ids {
+            self.canvas_state.comment_inputs.remove(id);
+            self.canvas_state.comment_enters.remove(id);
+            if let Err(error) = crate::comments::Store::app_home().remove_still(id) {
+                self.toast(Toast {
+                    title: "Comment image could not be removed".into(),
+                    body: Some(error.to_string()),
+                    level: Level::Error,
+                    action: self.comment_jump_action(target),
+                }, window, cx);
+            }
+        }
+        self.publish_comment_sets(cx);
+        cx.notify();
+    }
+
+    /// Parses the mods API payload once at the command boundary.
+    pub(in crate::window) fn pane_comment_command(
+        &mut self,
+        name: &str,
+        args: &Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let target = serde_json::from_value::<crate::comments::Target>(args["target"].clone())
+            .map_err(|error| format!("invalid comment target: {error}"))?;
+        match name {
+            "canvas.pane_comment_add" => {
+                let anchor = serde_json::from_value::<crate::comments::Anchor>(args["anchor"].clone())
+                    .map_err(|error| format!("invalid comment anchor: {error}"))?;
+                let text = args["text"].as_str().ok_or("comment text must be a string")?.to_owned();
+                let point = args.get("point").and_then(|point| {
+                    let x = point["x"].as_f64()? as f32;
+                    let y = point["y"].as_f64()? as f32;
+                    (x.is_finite() && y.is_finite()).then_some([x, y])
+                }).unwrap_or_else(|| {
+                    let at = window.mouse_position();
+                    [f32::from(at.x), f32::from(at.y)]
+                });
+                self.add_comment_draft(target, anchor, text, point, window, cx)
+            }
+            "canvas.pane_comment_send" => {
+                let recipient = args["to"].as_str().map(str::to_owned);
+                let only = args.get("id").filter(|id| !id.is_null()).map(|id| {
+                    serde_json::from_value::<crate::comments::CommentId>(id.clone())
+                        .map_err(|error| format!("invalid comment id: {error}"))
+                }).transpose()?;
+                self.send_comments(&target, recipient, only, window, cx)
+            }
+            _ => Err("unknown pane comment action".into()),
+        }
+    }
+
     pub(in crate::window) fn annotation_command(&mut self, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(not(target_os = "macos"))]
         {
@@ -445,9 +1108,8 @@ impl AppWindow {
             };
             let Some(id) = id else { return self.fail("Select a browser or simulator pane, or name one with pane") };
             let result = match name {
-                "canvas.annotate_send" => self.send_annotation(&id, window, cx),
+                "canvas.annotate_send" => self.send_pane_comments(&id, window, cx),
                 "canvas.annotate_action" => self.annotation_action(&id, args["action"].as_str().unwrap_or_default(), window, cx),
-                "canvas.annotate_agent" => self.annotation_agent_menu(&id, window, cx),
                 _ => self.annotate_toggle(&id, window, cx),
             };
             self.answer(result.map(|()| json!({})));
@@ -525,6 +1187,9 @@ impl AppWindow {
         let docked = self.canvas_state.doc.docked(id);
         let needs_room = !docked && (width < 520. || zoom < 0.75);
         let url = pane.url().unwrap_or_default().to_owned();
+        if let Some(target) = self.annotation_comment_target(id) {
+            self.load_comment_set(target, window, cx)?;
+        }
         match pane.kind {
             canvas::Kind::Browser { viewport, .. } => {
                 use wry::WebViewExtMacOS as _;
@@ -642,7 +1307,7 @@ impl AppWindow {
             done: vec![], undone: vec![], tool: Tool::Select, color: COLORS[0].1, width: STROKES[1].1,
             mode: Mode::Annotating, phase: Phase::Still, drag: None, measured: HashMap::new(),
             focus, session: Rc::new(()), was_live, hint: !annotation_hint_file().exists(),
-            target: None, hover: None, probe: Probe::Idle, outgoing: None, held: None,
+        target: None, hover: None, probe: Probe::Idle, outgoing: None, held: None,
         };
         self.canvas_state.annotations.insert(pane, a);
         cx.notify();
@@ -660,12 +1325,14 @@ impl AppWindow {
     }
 
     fn end_annotation(&mut self, id: &str, sent: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let has_comments = self.annotation_comment_target(id).and_then(|target| self.canvas_state.comment_sets.get(&target))
+            .is_some_and(|set| !set.comments.is_empty());
         let Some(a) = self.canvas_state.annotations.get_mut(id) else { return Ok(()) };
         let annotating = a.annotating();
         let browser = matches!(a.host, Host::Browser { .. });
         let wake = sent || a.was_live;
         let live = matches!(a.phase, Phase::Live);
-        if sent || a.items().is_empty() {
+        if sent || (a.items().is_empty() && !has_comments) {
             let a = self.canvas_state.annotations.remove(id).unwrap();
             cx.defer(move |cx| cx.drop_image(a.image, None));
         } else {
@@ -932,7 +1599,38 @@ impl AppWindow {
     /// `[w, h]` is the body's screen size: a card's (`canophy::Layout::body`) or the pop-out window's.
     pub(super) fn annotate_body(&self, pane: &canvas::Pane, native: AnyElement, [w, h]: Pos, cx: &mut Context<Self>) -> AnyElement {
         let id = &pane.id;
-        let Some(a) = self.canvas_state.annotations.get(id).filter(|a| a.annotating()) else { return native };
+        let Some(a) = self.canvas_state.annotations.get(id) else {
+            let Some(target) = self.annotation_comment_target(id) else { return native };
+            let Some(set) = self.canvas_state.comment_sets.get(&target) else { return native };
+            if set.comments.is_empty() && !self.canvas_state.comment_drafts.contains_key(&target) { return native; }
+            let mut comments = set.comments.clone();
+            if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
+                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0 });
+            }
+            let cards = self.comment_cards(&target, cx);
+            return div().relative().size_full().child(native).children(comments.iter().zip(cards).enumerate().map(|(index, (_, card))| {
+                div().absolute().left(px(8.)).top(px(8. + index as f32 * 54.)).max_w(px(288.)).child(card)
+            })).into_any_element();
+        };
+        if !a.annotating() {
+            let Some(target) = self.annotation_comment_target(id) else { return native };
+            let Some(set) = self.canvas_state.comment_sets.get(&target) else { return native };
+            if set.comments.is_empty() { return native; }
+            let cards = self.comment_cards(&target, cx);
+            let (scale, [ox, oy]) = fit([0., 0., w, h], a.page_size);
+            let mut comments = set.comments.clone();
+            if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
+                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0 });
+            }
+            return div().relative().size_full().child(native).children(comments.iter().zip(cards).filter_map(|(comment, card)| {
+                let rect = match &comment.anchor {
+                    crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => Some(*rect),
+                    crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
+                };
+                rect.map(|[x, y, ..]| div().absolute().left(px((ox + x * scale + 12.).clamp(4., (w - 300.).max(0.))))
+                    .top(px((oy + y * scale + 12.).clamp(4., (h - 70.).max(0.)))).max_w(px(288.)).child(card))
+            })).into_any_element();
+        }
         // The simulator still uses the same screen rectangle and bezel as the live phone.
         let sim_frame = if matches!(a.host, Host::Sim { .. }) {
             self.canvas_state.sims.get(id).and_then(|view| view.live.as_ref()).and_then(|screen| {
@@ -959,12 +1657,14 @@ impl AppWindow {
             }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 let mods = e.keystroke.modifiers;
-                let drafting = this.canvas_state.annotations.get(&target).is_some_and(|a| matches!(a.phase, Phase::Composing(_)));
+                let comment_target = this.annotation_comment_target(&target);
+                let drafting = this.canvas_state.annotations.get(&target).is_some_and(|a| matches!(a.phase, Phase::Composing(_)))
+                    || comment_target.as_ref().is_some_and(|target| this.canvas_state.comment_drafts.contains_key(target));
                 // The composer's own input handles undo, Cmd+Enter and Space while it is open.
                 let result = if mods.platform && !mods.alt && !mods.control {
                     match e.keystroke.key.as_str() {
                         "z" if !drafting => this.annotation_action(&target, if mods.shift { "redo" } else { "undo" }, window, cx),
-                        "enter" if !drafting => this.send_annotation(&target, window, cx),
+                        "enter" if !drafting => this.send_pane_comments(&target, window, cx),
                         _ => return,
                     }
                 } else if mods.modified() {
@@ -973,7 +1673,8 @@ impl AppWindow {
                     match e.keystroke.key.as_str() {
                         "space" if !drafting => if e.is_held { Ok(()) } else { this.annotation_hold(&target, window, cx) },
                         // The main window catches Esc first (`annotation_escape`); this serves the pop-out.
-                        "escape" => if this.annotation_cancel_draft(&target, window, cx) { Ok(()) } else { this.annotation_close(&target, window, cx) },
+                        "escape" => if comment_target.as_ref().is_some_and(|target| this.cancel_comment_draft(target, cx))
+                            || this.annotation_cancel_draft(&target, window, cx) { Ok(()) } else { this.annotation_close(&target, window, cx) },
                         _ => return,
                     }
                 };
@@ -1116,6 +1817,29 @@ impl AppWindow {
                 }
             }
             root = root.children(cards);
+            if let Some(target) = self.annotation_comment_target(id) {
+                let mut comments = self.canvas_state.comment_sets.get(&target).map(|set| set.comments.clone()).unwrap_or_default();
+                if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
+                    comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0 });
+                }
+                let cards = self.comment_cards(&target, cx);
+                let (comment_scale, [comment_ox, comment_oy]) = fit([0., 0., w, h], a.page_size);
+                for (comment, card) in comments.iter().zip(cards) {
+                    let rect = match &comment.anchor {
+                        crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => Some(*rect),
+                        crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
+                    };
+                    let point = rect.map(|[x, y, ..]| [comment_ox + x * comment_scale, comment_oy + y * comment_scale])
+                        .or_else(|| self.canvas_state.comment_points.get(&target).map(|point| {
+                            let body = self.bounds.borrow().get(&format!("annotate-body:{id}")).copied();
+                            [point[0] - body.map_or(0., |bounds| f32::from(bounds.origin.x)), point[1] - body.map_or(0., |bounds| f32::from(bounds.origin.y))]
+                        }));
+                    if let Some([x, y]) = point {
+                        root = root.child(div().absolute().left(px((x + 12.).clamp(0., (w - 260.).max(0.))))
+                            .top(px((y + 12.).clamp(0., (h - 60.).max(0.)))).max_w(px(248.)).child(card));
+                    }
+                }
+            }
             if let Phase::Composing(draft) = &a.phase {
                 let mut at = screen(draft.at);
                 if let DraftKind::Comment { anchor } = &draft.kind {
@@ -1285,8 +2009,30 @@ impl AppWindow {
     }
 
     fn annotation_draft(&mut self, id: &str, at: Pos, kind: DraftKind, editing: Option<usize>, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let kind = match kind {
+            DraftKind::Comment { anchor } => {
+                if let Some(target) = self.annotation_comment_target(id) {
+                    let anchor = Self::typed_annotation_anchor(anchor);
+                let point = window.mouse_position();
+                if let Err(error) = self.add_comment_draft(
+                    target,
+                    anchor,
+                    value.to_owned(),
+                    [f32::from(point.x), f32::from(point.y)],
+                    window,
+                    cx,
+                ) {
+                    self.annotation_error(error, window, cx);
+                }
+                }
+                let _ = (at, editing);
+                return;
+            }
+            kind @ DraftKind::Label { .. } => kind,
+        };
+        let DraftKind::Label { color } = kind else { unreachable!() };
         let Some(a) = self.canvas_state.annotations.get_mut(id) else { return };
-        let placeholder = if matches!(kind, DraftKind::Label { .. }) { "Type a label" } else { "Add a comment" };
+        let placeholder = "Type a label";
         let input = cx.new(|cx| {
             // Enter submits; Shift+Enter adds a line, and the pill grows up to four.
             let mut input = gpui_base::input::TextareaState::new(window, cx).auto_grow(1, 4).submit_on_enter(true).placeholder(placeholder);
@@ -1301,7 +2047,7 @@ impl AppWindow {
             }
         });
         a.hover = None;
-        a.phase = Phase::Composing(Draft { at, editing, kind, input, _enter: enter });
+        a.phase = Phase::Composing(Draft { at, editing, kind: DraftKind::Label { color }, input, _enter: enter });
         cx.notify();
     }
 
@@ -1337,7 +2083,7 @@ impl AppWindow {
         }
         a.focus.focus(window, cx);
         cx.notify();
-        if send && let Err(error) = self.send_annotation(id, window, cx) { self.annotation_error(error, window, cx); }
+        if send && let Err(error) = self.send_pane_comments(id, window, cx) { self.annotation_error(error, window, cx); }
     }
 
     /// Inline actions add a draft to the undo history, send the batch, or copy its element reference.
@@ -1394,26 +2140,9 @@ impl AppWindow {
     fn annotation_action(&mut self, id: &str, action: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(a) = self.canvas_state.annotations.get_mut(id) else { return Ok(()) };
         if matches!(a.phase, Phase::Sending(_)) && action != "send" { return Err("The annotation is being sent".into()); }
-        if let Some(addr) = action.strip_prefix("agent:") {
-            if !self.annotation_agents(id).iter().any(|agent| agent.0 == addr) {
-                return Err("That agent is no longer running".into());
-            }
-            self.canvas_state.selected = vec![id.to_owned()];
-            let a = self.canvas_state.annotations.get_mut(id).unwrap();
-            a.target = Some(addr.to_owned());
-            if a.annotating() {
-                if let Phase::Composing(draft) = &a.phase {
-                    draft.input.read(cx).focus_handle(cx).focus(window, cx);
-                } else if a.shows_still() {
-                    a.focus.focus(window, cx);
-                }
-            }
-            cx.notify();
-            return Ok(());
-        }
         match action {
             "close" => return self.annotation_close(id, window, cx),
-            "send" => return self.send_annotation(id, window, cx),
+            "send" => return self.send_pane_comments(id, window, cx),
             "hint" => {
                 let path = annotation_hint_file();
                 std::fs::create_dir_all(path.parent().unwrap()).and_then(|()| std::fs::write(path, []))
@@ -1479,9 +2208,10 @@ impl AppWindow {
         Some(button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
     }
 
-    pub(super) fn kept_annotation_send(&self, id: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let a = self.canvas_state.annotations.get(id).filter(|a| matches!(a.mode, Mode::Kept))?;
-        self.annotation_send_button(id, format!("Send annotations ({})", a.items().len()), cx)
+    pub(super) fn kept_annotation_send(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating()) { return None; }
+        let target = self.annotation_comment_target(id)?;
+        self.comment_header(&target, cx)
     }
 
     fn annotation_bar(&self, id: &str, a: &Annotate, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1516,7 +2246,11 @@ impl AppWindow {
             }
         }
         bar = bar.child(gap());
-        bar = bar.children(self.annotation_send_button(id, "Send", cx));
+        if let Some(target) = self.annotation_comment_target(id)
+            && let Some(header) = self.comment_header(&target, cx)
+        {
+            bar = bar.child(header);
+        }
         bar = bar.child(annotation_button("close", "icons/x.svg", "Stop annotating", false).on_click(self.annotation_click(id, "close", cx)));
         if matches!(a.phase, Phase::Live) && matches!(a.host, Host::Browser { .. }) {
             let bounds = self.bounds.clone();
@@ -1550,6 +2284,7 @@ impl AppWindow {
         if key.key != "escape" || key.modifiers.modified() || self.overlays.iter().any(|o| o.kind.modal_keys()) { return false; }
         let Some(id) = self.canvas_state.annotations.iter()
             .find(|(_, a)| a.annotating() && a.focus.contains_focused(window, cx)).map(|(id, _)| id.clone()) else { return false };
+        if self.annotation_comment_target(&id).as_ref().is_some_and(|target| self.cancel_comment_draft(target, cx)) { return true; }
         if self.annotation_cancel_draft(&id, window, cx) { return true; }
         if let Err(error) = self.annotation_close(&id, window, cx) { self.annotation_error(error, window, cx); }
         true
@@ -1634,128 +2369,9 @@ impl AppWindow {
 
 #[cfg(target_os = "macos")]
 impl AppWindow {
-    fn send_annotation(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let addr = match self.send_state(id, cx) {
-            SendState::Hidden => return Err("Add a mark or comment before sending".into()),
-            SendState::Disabled(reason) => return Err(reason.into()),
-            SendState::Ready(addr) => addr,
-        };
-        let a = self.canvas_state.annotations.get_mut(id).unwrap();
-        if a.outgoing.is_some() { return self.offer_annotation(id, addr, window, cx); }
-        let items = a.items();
-        let mut marks = Vec::new();
-        let mut pins = Vec::new();
-        for item in items {
-            match item {
-                Item::Mark(mark) => marks.push(mark.clone()),
-                Item::Comment(_, comment) => {
-                    if let Some(&rect) = a.anchor_rects(&comment.anchor).first() { pins.push(a.pin_position(rect)); }
-                }
-            }
-        }
-        let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let pane: String = a.pane.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
-        let dir = std::env::temp_dir().join("canopy");
-        let base = format!("annotate-{pane}-{stamp}");
-        let path = dir.join(format!("{base}.png"));
-        let images = vec![path.to_string_lossy().into_owned()];
-        let text = message(a);
-        let (still, page_size, session) = (a.still.clone(), a.page_size, a.session.clone());
-        a.phase = Phase::Sending(Outgoing { text, images });
-        a.drag = None;
-        let id = id.to_owned();
-        cx.spawn_in(window, async move |this, cx| {
-            let saved = cx.background_executor().spawn(async move {
-                let write = || -> anyhow::Result<()> {
-                    let shot = burn(still, page_size, &marks, &pins)?;
-                    std::fs::create_dir_all(dir)?;
-                    crate::control::save_png(&shot, &path)?;
-                    Ok(())
-                };
-                let result = write();
-                if result.is_err() { let _ = std::fs::remove_file(&path); }
-                result
-            }).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if !this.annotation_is(&id, &session) { return; }
-                let a = this.canvas_state.annotations.get_mut(&id).unwrap();
-                let Phase::Sending(outgoing) = std::mem::replace(&mut a.phase, Phase::Still) else { unreachable!() };
-                match saved {
-                    Ok(()) => {
-                        a.outgoing = Some(outgoing);
-                        if let Err(error) = this.offer_annotation(&id, addr, window, cx) {
-                            this.annotation_error(error, window, cx);
-                        }
-                    }
-                    Err(error) => this.annotation_error(format!("Cannot save the annotation: {error:#}"), window, cx),
-                }
-                cx.notify();
-            });
-        }).detach();
-        cx.notify();
-        Ok(())
-    }
-
-    fn offer_annotation(&mut self, id: &str, addr: String, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        // Saving takes time. A wire or agent change must never redirect a Send already pressed.
-        if self.annotation_target(id).as_deref() != Ok(addr.as_str()) {
-            return Err("The annotation recipient changed. Confirm the agent and press Send again".into());
-        }
-        let outgoing = self.canvas_state.annotations.get(id).and_then(|a| a.outgoing.as_ref())
-            .ok_or("The annotation changed. Press Send again")?;
-        let quote = json!({"kind":"annotation","pane":id,"text":outgoing.text,"path":outgoing.images[0],"images":outgoing.images});
-        self.route_annotation(addr, &quote, window, cx)
-    }
-
-    pub(super) fn route_annotation(&mut self, addr: String, quote: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let id = quote["pane"].as_str().ok_or("The annotation pane is missing")?;
-        let a = self.canvas_state.annotations.get_mut(id).ok_or("The annotation is closed")?;
-        if !matches!(a.phase, Phase::Still) { return Err("The annotation is busy. Choose Send again".into()); }
-        let prepared = a.outgoing.as_ref().filter(|o| quote["path"].as_str() == o.images.first().map(String::as_str))
-            .ok_or("The annotation changed. Choose Send again")?;
-        if !self.canvas_state.annotation_targets.insert(addr.clone()) { return Err("This agent is already receiving an annotation".into()); }
-        let mut outgoing = prepared.clone();
-        a.phase = Phase::Sending(a.outgoing.take().unwrap());
-        if let Some(message) = quote["message"].as_str().map(str::trim).filter(|m| !m.is_empty()) {
-            outgoing.text.push_str("\n\n");
-            outgoing.text.extend(message.chars().filter(|&c| c == '\n' || c == '\t' || !c.is_control()));
-        }
-        let session = a.session.clone();
-        self.paste_annotation(addr, id.to_owned(), session, outgoing, window, cx);
-        cx.notify();
-        Ok(())
-    }
-
-    pub(super) fn annotation_sending(&self, id: &str, session: &Rc<()>) -> bool {
-        self.annotation_is(id, session)
-            && matches!(self.canvas_state.annotations[id].phase, Phase::Sending(_))
-    }
-
-    pub(super) fn annotation_delivered(&mut self, addr: &str, id: &str, session: &Rc<()>, result: Result<(), String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.canvas_state.annotation_targets.remove(addr);
-        if result.is_ok() {
-            if self.annotation_is(id, session) && let Err(error) = self.end_annotation(id, true, window, cx) {
-                self.annotation_error(error, window, cx);
-            }
-            self.toast(Toast {
-                title: format!("Sent to {}", self.pill_name(addr)), body: None, level: Level::Success,
-                action: Some(("agent.focus".into(), json!({"terminal":addr}))),
-            }, window, cx);
-        } else if let Err(error) = result
-            && self.annotation_is(id, session)
-        {
-            // Pasted but not submitted: ending here keeps a second Send from pasting it again.
-            if error.ends_with(NOT_SUBMITTED) {
-                if let Err(e) = self.end_annotation(id, true, window, cx) { self.annotation_error(e, window, cx); }
-            } else {
-                let a = self.canvas_state.annotations.get_mut(id).unwrap();
-                if let Phase::Sending(outgoing) = std::mem::replace(&mut a.phase, Phase::Still) {
-                    a.outgoing = Some(outgoing);
-                }
-            }
-            self.annotation_error(error, window, cx);
-        }
-        cx.notify();
+    fn send_pane_comments(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let target = self.annotation_comment_target(id).ok_or("This pane has no comment target")?;
+        self.send_comments(&target, None, None, window, cx)
     }
 }
 

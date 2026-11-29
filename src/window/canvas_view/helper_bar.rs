@@ -193,7 +193,21 @@ impl AppWindow {
 
     fn helper_actions(&self, pane: &canvas::Pane, cx: &App) -> Vec<BarAction> {
         let hint = pane.mod_name().and_then(|name| self.folders.get(name)).and_then(|f| f.hint.pane.as_ref());
-        let actions = pane_actions(pane, hint, false, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
+        let mut actions = pane_actions(pane, hint, false, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
+        if let canvas::Kind::Pdf { path, highlights } = &pane.kind {
+            let target = crate::comments::Target::Pdf(Path::new(path).to_owned());
+            if !highlights.is_empty() || self.canvas_state.comment_sets.get(&target).is_some_and(|set| !set.comments.is_empty()) {
+                if !actions.iter().any(|action| action.command == "canvas.pdf_clear") {
+                    let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
+                    actions.insert(at, BarAction {
+                        icon: "icons/eraser.svg".into(),
+                        label: "Clear highlights".into(),
+                        command: "canvas.pdf_clear".into(),
+                        args: json!({"pane":pane.id}),
+                    });
+                }
+            }
+        }
         #[cfg(target_os = "macos")]
         let actions = self.sim_relabel(&pane.id, actions, cx);
         #[cfg(not(target_os = "macos"))]

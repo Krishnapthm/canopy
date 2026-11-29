@@ -67,6 +67,7 @@ pub(super) struct State {
     comment_enters: HashMap<crate::comments::CommentId, Subscription>,
     comment_drafts: HashMap<crate::comments::Target, (crate::comments::CommentId, crate::comments::Anchor)>,
     comment_points: HashMap<crate::comments::Target, [f32; 2]>,
+    comment_sending: HashMap<crate::comments::Target, Rc<()>>,
     sims: HashMap<String, sim::SimView>,
     /// A shutdown owns its device across panes until simctl replies.
     shutting_down_sims: HashSet<String>,
@@ -112,8 +113,8 @@ pub(super) struct State {
     motion: Motion,
     /// The name being edited inline: a space label's or a cell header's.
     rename: Option<(Rename, Entity<gpui_base::input::InputState>, Subscription)>,
-    /// The preview text a quote popover was opened from, kept highlighted, and that popover's id.
-    quote_mark: Option<(Entity<gpui_base::TextViewState>, String)>,
+    /// A selected text range, retained after its inline comment editor takes focus.
+    quote_mark: Option<Entity<gpui_base::TextViewState>>,
     /// A finished selection waiting behind a small quote icon: the quote (with its
     /// window `point`) and the TextView it came from, None for the Files code viewer.
     quote_chip: Option<(Value, Option<Entity<gpui_base::TextViewState>>)>,
@@ -281,6 +282,7 @@ impl State {
             comment_enters: HashMap::new(),
             comment_drafts: HashMap::new(),
             comment_points: HashMap::new(),
+            comment_sending: HashMap::new(),
             sims: HashMap::new(),
             shutting_down_sims: HashSet::new(),
             bar_hover: None,
@@ -1164,6 +1166,7 @@ impl AppWindow {
     /// Removes file and mod panes, their selection and previews no longer in use.
     pub(super) fn close_boxed_panes(&mut self, ids: &[String], cx: &mut Context<Self>) {
         if self.refuse_to_close_drafts(ids) { return; }
+        let comment_targets = self.comment_targets_for_panes(ids);
         self.forget_annotations(ids, cx);
         let state = &mut self.canvas_state;
         let paths: Vec<_> = state.doc.panes.iter().filter(|p| ids.contains(&p.id)).filter_map(|p| match &p.kind {
@@ -1184,6 +1187,7 @@ impl AppWindow {
                 state.previews.remove(&path);
             }
         }
+        self.unload_comment_targets(comment_targets, cx);
         self.sync_browsers(cx);
         self.prune_images(ids);
         self.prune_pdf_views();
@@ -1690,6 +1694,7 @@ impl AppWindow {
                 }
             }
             self.canvas_state.comment_drafts.remove(&target);
+            self.canvas_state.comment_sending.remove(&target);
             self.toast(Toast {
                 title: "Comments cleared: the plan changed".into(), body: None, level: Level::Info,
                 action: Some(("preview.open".into(), json!({"path":path}))),
@@ -1802,6 +1807,12 @@ impl AppWindow {
             if self.canvas_state.file.as_ref() != Some(&tab) { self.canvas_state.dirty = None; }
             self.canvas_state.file = Some(tab);
             if role == canvas::FileRole::Plan && !was_plan { self.canvas_state.previews.remove(&path); }
+            let target = if role == canvas::FileRole::Plan {
+                crate::comments::Target::Plan(Path::new(&path).to_owned())
+            } else {
+                crate::comments::Target::File(Path::new(&path).to_owned())
+            };
+            if let Err(error) = self.load_comment_set(target, window, cx) { self.fail(error); }
             if previewable(Path::new(&path)) == Some(Previewable::Html)
                 && self.canvas_state.file_mode(&FileHost::Panel, &path) == FileMode::Preview
             {
@@ -1826,6 +1837,12 @@ impl AppWindow {
                     self.canvas_state.doc.undock(&id, point);
                     self.canvas_changed(cx);
                 }
+                let target = if role == canvas::FileRole::Plan {
+                    crate::comments::Target::Plan(Path::new(path).to_owned())
+                } else {
+                    crate::comments::Target::File(Path::new(path).to_owned())
+                };
+                if let Err(error) = self.load_comment_set(target, window, cx) { self.fail(error); }
                 if person { self.show_full_size(&id, window, cx) } else { self.toast_out_of_view(&id, window, cx) }
             },
             Err(e) => self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":e}}), window, cx),
@@ -2077,11 +2094,38 @@ impl AppWindow {
                                         this.canvas_state.comment_enters.remove(&comment.id);
                                     }
                                 }
+                                this.canvas_state.comment_sending.remove(&target);
                                 this.canvas_state.comment_drafts.remove(&target);
                                 this.toast(Toast {
                                     title: "Comments cleared: the plan changed".into(), body: None, level: Level::Info,
                                     action: Some(("preview.open".into(), json!({"path":path}))),
                                 }, window, cx);
+                                this.publish_comment_sets(cx);
+                            } else if !is_plan {
+                                let target = crate::comments::Target::File(Path::new(&path).to_owned());
+                                if this.canvas_state.comment_sets.contains_key(&target) {
+                                    match crate::comments::Store::app_home().load(target.clone(), None) {
+                                        Ok(load) => {
+                                            let retained: HashSet<_> = load.set.comments.iter().map(|comment| comment.id.clone()).collect();
+                                            let removed: Vec<_> = this.canvas_state.comment_sets.get(&target).into_iter()
+                                                .flat_map(|set| set.comments.iter()).filter(|comment| !retained.contains(&comment.id))
+                                                .map(|comment| comment.id.clone()).collect();
+                                            for id in removed {
+                                                this.canvas_state.comment_inputs.remove(&id);
+                                                this.canvas_state.comment_enters.remove(&id);
+                                            }
+                                            for comment in &load.set.comments {
+                                                this.ensure_comment_input(target.clone(), comment.id.clone(), &comment.text, window, cx);
+                                            }
+                                            this.canvas_state.comment_sets.insert(target, load.set);
+                                            this.publish_comment_sets(cx);
+                                        }
+                                        Err(error) => this.toast(Toast {
+                                            title: "File comments could not be updated".into(), body: Some(error.to_string()), level: Level::Error,
+                                            action: Some(("preview.open".into(), json!({"path":path}))),
+                                        }, window, cx),
+                                    }
+                                }
                             }
                             cx.notify();
                         })
@@ -2564,12 +2608,6 @@ impl AppWindow {
                     self.canvas_state
                         .pending_points
                         .insert(addr.to_owned(), point);
-                    if let Some(quote) = args.get("quote") {
-                        let mut quote = quote.clone();
-                        quote.as_object_mut().unwrap().remove("argv");
-                        quote["terminal"] = json!(addr);
-                        self.quote_command("quote.send", &quote, person, window, cx);
-                    }
                     // Terminals first: a new cell opens as a full terminal pane (collapse it by hand).
                     let size = self.default_pane_size(window);
                     let cascade = args["cascade"] == true;
@@ -2917,89 +2955,10 @@ impl AppWindow {
         }
         for id in helpers { self.toast_out_of_view(&id, window, cx); }
     }
-    pub(super) fn quote_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(path), Some(text)) = (a["path"].as_str(), a["text"].as_str()) else { return self.fail("quote needs path and text"); };
-        // A browser pick points at a URL and may have no text.
-        if a["kind"] != "browser" && (!std::path::Path::new(path).is_absolute() || text.is_empty()) { return self.fail("quote needs an absolute path and non-empty text"); }
-        if name == "quote.menu" {
-            // The selection stays live (copyable) until the person opens the menu from its icon.
-            self.clear_quote_mark(cx);
-            self.canvas_state.quote_chip = Some((a.clone(), None));
-            cx.notify();
-            return;
-        }
-        if a.get("argv").is_some() && a.get("terminal").is_none() {
-            let mut args = json!({"argv":a["argv"],"space":self.canvas_state.doc.panel.space,"quote":a});
-            if args["space"].is_null() { args.as_object_mut().unwrap().remove("space"); }
-            self.create_canvas(args, person, window, cx);
-            return;
-        }
-        let Some(addr) = a["terminal"].as_str().map(str::to_owned) else { return self.fail("quote.send needs terminal or argv"); };
-        if a["kind"] == "annotation" {
-            #[cfg(target_os = "macos")]
-            {
-                let result = self.route_annotation(addr, a, window, cx);
-                return self.answer(result.map(|()| json!({})));
-            }
-            #[cfg(not(target_os = "macos"))]
-            return self.fail("Browser and simulator annotations need macOS");
-        }
-        self.paste_agent(addr, a.clone(), window, cx);
-    }
-
-    fn paste_agent(&mut self, addr: String, quote: Value, window: &mut Window, cx: &mut Context<Self>) {
-        cx.spawn_in(window, async move |this, cx| {
-            let started = Instant::now();
-            let mut opened = false;
-            loop {
-                let done = this.update_in(cx, |this, window, cx| {
-                    if started.elapsed() >= Duration::from_secs(30) {
-                        this.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":"Text not pasted: the agent did not get ready for a paste"}}), window, cx);
-                        return true;
-                    }
-                    let Some(rec) = this.live.get(&addr).filter(|rec| canvas_agent(rec) || crate::programs::agent_program(&rec["program"])) else { return false };
-                    let text = quote.as_str().map(str::to_owned).unwrap_or_else(|| format_quote(&quote, rec.pointer("/foreground/cwd").and_then(Value::as_str).or_else(|| rec["cwd"].as_str())));
-                    // Open once: the person may collapse the cell or pick another pill while the agent starts.
-                    if !opened {
-                        opened = true;
-                        this.open_agent_for_quote(&addr, window, cx);
-                    }
-                    // Paste only into the target's own view.
-                    let Some(term) = this.terms.get(&cell_slot(&addr)) else { return false };
-                    if !term.view.read(cx).paste_quote(&text) { return false; }
-                    term.focus.focus(window, cx);
-                    true
-                });
-                if !matches!(done, Ok(false)) { break; }
-                cx.background_executor().timer(Duration::from_millis(100)).await;
-            }
-        }).detach();
-    }
-
     fn open_agent_for_quote(&mut self, addr: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.canvas_state.popped.contains_key(addr) { self.pop_canvas(addr.to_owned(), true, window, cx); }
         self.dispatch("panel.open", &json!({"terminal":addr}), true, window, cx);
         self.sync(window, cx);
-    }
-
-    /// Pastes an annotation through the shared prompt sender.
-    #[cfg(target_os = "macos")]
-    fn paste_annotation(&mut self, addr: String, pane: String, session: Rc<()>, outgoing: annotate::Outgoing, window: &mut Window, cx: &mut Context<Self>) {
-        self.paste_comment_message(
-            crate::comments::Delivery {
-                to: crate::comments::AgentAddr(addr),
-                text: outgoing.text,
-                images: outgoing.images,
-                comment_ids: Vec::new(),
-                subject: "annotation",
-            },
-            pane,
-            session,
-            |this, pane, session| this.annotation_sending(pane, session),
-            |this, addr, pane, session, _, result, window, cx| this.annotation_delivered(addr, pane, session, result, window, cx),
-            window,
-            cx,
-        );
     }
 
     /// Pastes optional stills and text, then submits after the visible prompt settles.
@@ -3125,31 +3084,37 @@ impl AppWindow {
         rows.into_iter().map(|r| r.1).collect()
     }
 
-    /// Opens the quote popover: agents wired to the quoted pane first, then other
-    /// running agents (the quoted file's space first).
+    /// Opens the one-action menu that adds a shared pane comment.
     fn quote_menu(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> String {
-        let path = std::path::Path::new(a["path"].as_str().unwrap_or_default());
-        let home = self.model.spaces.iter().filter(|s| path.starts_with(&s.folder)).max_by_key(|s| s.folder.len()).map(|s| s.id.as_str());
-        let rows = self.ranked_agents(a["pane"].as_str(), home);
         let mut quote = a.clone();
         quote.as_object_mut().unwrap().remove("point");
-        let mut spec = json!({"mod":"quote","kind":"popup","width":280,
-            "props":{"quote":quote,"agents":rows.into_iter().map(|r| r.2).collect::<Vec<_>>()}});
+        let mut spec = json!({"mod":"quote","kind":"popup","width":200,
+            "props":{"quote":quote}});
         if let Some(p) = a.get("point").filter(|p| p.get("x").is_some()) { spec["at"] = p.clone(); }
         let id = mods::new_overlay_id();
         self.open_overlay(id.clone(), spec, window, cx);
         id
     }
 
-    /// A finished selection in a preview TextView shows the quote icon at the mouse-up
-    /// point; the selection stays live, so it can still be copied.
+    /// A finished TextView selection becomes a typed file or plan anchor.
     fn quote_selection(&mut self, path: &str, pane: Option<&str>, view: &Entity<gpui_base::TextViewState>, position: Point<Pixels>, _window: &mut Window, cx: &mut Context<Self>) {
-        let text = view.read(cx).selected_text();
-        if text.trim().is_empty() { return; }
-        let mut quote = if matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)) {
-            markdown_quote(path, &preview_source(path), &text)
-        } else { code_quote(path, &text) };
-        if let Some(pane) = pane { quote["pane"] = json!(pane); }
+        let state = view.read(cx);
+        let Some(range) = state.selected_source_range() else { return };
+        let source = preview_source(path);
+        let Some(text) = source.get(range.clone()).filter(|text| !text.trim().is_empty()) else { return };
+        let plan = self.canvas_state.doc.panes.iter().any(|candidate| {
+            Some(candidate.id.as_str()) == pane
+                && matches!(&candidate.kind, canvas::Kind::File { role: canvas::FileRole::Plan, .. })
+        }) || self.canvas_state.doc.panel.tabs.iter().any(|tab| matches!(tab,
+            canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == path));
+        let target = if plan {
+            crate::comments::Target::Plan(Path::new(path).to_owned())
+        } else {
+            crate::comments::Target::File(Path::new(path).to_owned())
+        };
+        let anchor = crate::comments::Anchor::Text { start: range.start, end: range.end, quote: text.to_owned() };
+        let quote = json!({"target":target,"anchor":anchor});
+        let mut quote = quote;
         quote["point"] = json!({"x": f32::from(position.x), "y": f32::from(position.y)});
         self.clear_quote_mark(cx);
         self.canvas_state.quote_chip = Some((quote, Some(view.clone())));
@@ -3175,7 +3140,7 @@ impl AppWindow {
     }
 
     fn clear_quote_mark(&mut self, cx: &mut Context<Self>) {
-        if let Some((view, _)) = self.canvas_state.quote_mark.take() {
+        if let Some(view) = self.canvas_state.quote_mark.take() {
             view.update(cx, |v, cx| v.clear_range_highlights(cx));
         }
     }
@@ -3187,21 +3152,18 @@ impl AppWindow {
         if let Some((quote, view)) = self.canvas_state.quote_chip.take() {
             cx.notify();
             if Self::quote_chip_bounds(&quote).is_some_and(|b| b.contains(&position)) {
-                let id = self.quote_menu(&quote, window, cx);
+                self.quote_menu(&quote, window, cx);
                 let marked = view.as_ref().is_some_and(|view| {
                     let range = view.read(cx).selected_source_range().and_then(|r| view.read(cx).rendered_text().range_for_source(r));
                     range.is_some_and(|range| view.update(cx, |v, cx| {
-                        let ok = v.set_range_highlights([gpui_base::RangeHighlight::new(range, c("selection"))], cx).is_ok();
+                        let ok = v.set_range_highlights([gpui_base::RangeHighlight::new(range, c("accent").opacity(0.18)).with_underline(c("accent"))], cx).is_ok();
                         if ok { v.clear_selection(cx); }
                         ok
                     }))
                 });
-                if marked { self.canvas_state.quote_mark = Some((view.unwrap(), id)); }
+                if marked { self.canvas_state.quote_mark = view; }
                 return;
             }
-        }
-        if self.canvas_state.quote_mark.as_ref().is_some_and(|(_, id)| !self.overlays.iter().any(|o| &o.id == id)) {
-            self.clear_quote_mark(cx);
         }
     }
 

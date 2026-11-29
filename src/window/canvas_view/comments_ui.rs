@@ -12,7 +12,7 @@ pub(super) struct Agent {
 }
 
 /// The small amount of per-target state needed by the shared target strip.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct State {
     pub target: Option<String>,
     pub picker_open: bool,

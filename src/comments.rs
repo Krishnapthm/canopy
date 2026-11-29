@@ -61,6 +61,11 @@ pub(crate) enum Anchor {
         page: u32,
         rect: [f32; 4],
     },
+    PageQuote {
+        page: u32,
+        quote: String,
+        occurrence: usize,
+    },
 }
 
 /// One unsent note attached to a pane target.
@@ -270,14 +275,9 @@ pub(crate) fn format(set: &CommentSet) -> String {
                 Target::Sim(device) => device.clone(),
             };
             let anchor = match (&set.target, &comment.anchor) {
-                (_, Anchor::Text { start, end, quote }) => {
-                    let range = if end == start {
-                        format!(":{start}")
-                    } else {
-                        format!(":{start}-{end}")
-                    };
+                (_, Anchor::Text { quote, .. }) => {
                     format!(
-                        "@{source}{range}\n> {}",
+                        "@{source}\n> {}",
                         quote.lines().collect::<Vec<_>>().join("\n> ")
                     )
                 }
@@ -288,6 +288,12 @@ pub(crate) fn format(set: &CommentSet) -> String {
                     },
                 ) => format!("@{source} region {x},{y} {width}x{height}"),
                 (_, Anchor::Element { selector, .. }) => format!("@{source} {selector}"),
+                (Target::Pdf(path), Anchor::PageQuote { page, quote, .. }) => {
+                    format!("@{} page {page}\n> {}", path.display(), quote.lines().collect::<Vec<_>>().join("\n> "))
+                }
+                (_, Anchor::PageQuote { page, quote, .. }) => {
+                    format!("@{source} page {page}\n> {}", quote.lines().collect::<Vec<_>>().join("\n> "))
+                }
                 (Target::Pdf(path), Anchor::Page { page, .. }) => {
                     format!("@{} page {page}", path.display())
                 }
@@ -532,14 +538,23 @@ mod tests {
                 },
                 "page",
             ),
+            comment(
+                Anchor::PageQuote {
+                    page: 4,
+                    quote: "selected passage".into(),
+                    occurrence: 2,
+                },
+                "",
+            ),
         ];
         assert_eq!(
             format(&set),
             concat!(
-                "@phone:2-7\n> hello\n> world\n\nchange this\n\n---\n\n",
+                "@phone\n> hello\n> world\n\nchange this\n\n---\n\n",
                 "@phone region 2,3 4x5\n\narea\n\n---\n\n",
                 "@phone #buy\n\nelement\n\n---\n\n",
-                "@phone page 3\n\npage",
+                "@phone page 3\n\npage\n\n---\n\n",
+                "@phone page 4\n> selected passage\n\n",
             )
         );
     }
@@ -547,14 +562,14 @@ mod tests {
     #[test]
     fn formatter_names_file_plan_browser_pdf_and_image_targets() {
         let targets = [
-            (Target::File("/work/a.md".into()), "@/work/a.md:1-2"),
-            (Target::Plan("/work/plan.md".into()), "@/work/plan.md:1-2"),
+            (Target::File("/work/a.md".into()), "@/work/a.md\n> x"),
+            (Target::Plan("/work/plan.md".into()), "@/work/plan.md\n> x"),
             (
                 Target::Browser("https://example.test/".into()),
-                "@https://example.test/:1-2",
+                "@https://example.test/\n> x",
             ),
             (Target::Pdf("/work/a.pdf".into()), "@/work/a.pdf page 2"),
-            (Target::Image("/work/a.png".into()), "@/work/a.png:1-2"),
+            (Target::Image("/work/a.png".into()), "@/work/a.png\n> x"),
         ];
         for (target, expected) in targets {
             let mut set = CommentSet::empty(target, Revision::default());

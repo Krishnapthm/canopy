@@ -10,6 +10,9 @@ impl AppWindow {
     pub(in crate::window) fn pane_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut r = match name {
             "canvas.pane_new" => self.pane_new(a, person, window, cx),
+            "canvas.pane_comment_add" | "canvas.pane_comment_send" => self
+                .pane_comment_command(name, a, window, cx)
+                .map(|()| json!({})),
             "canvas.pane_pin" => {
                 let id = a["pane"].as_str().map(str::to_owned).or_else(|| self.canvas_state.selected.last().cloned());
                 match id {
@@ -603,20 +606,15 @@ export default class extends View { render() { return div(); } }
             assert!(text.contains("pages=\"1\""), "{text}");
             assert!(text.contains("[page 1]\nHello canvas"), "{text}");
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
-            let mark = canvas::PdfMark { page: 1, quote: "Hello canvas".into(), occurrence: 0 };
-            this.add_pdf_mark(id, mark.clone(), point(px(10.), px(10.)), cx);
-            let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap();
-            assert!(matches!(&pane.kind, canvas::Kind::Pdf { highlights, .. } if highlights == &[mark]));
+            let target = crate::comments::Target::Pdf(pdf.clone());
+            let anchor = crate::comments::Anchor::PageQuote { page: 1, quote: "Hello canvas".into(), occurrence: 0 };
+            this.persist_migrated_comment(target.clone(), anchor, window, cx).unwrap();
+            assert!(this.canvas_state.comment_sets[&target].comments.iter().any(|comment| comment.text.is_empty()));
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
-            let quote = &this.canvas_state.quote_chip.as_ref().unwrap().0;
-            assert_eq!(quote["page"], 1);
-            assert_eq!(quote["text"], "Hello canvas");
-            let mut send = quote.clone();
-            send.as_object_mut().unwrap().remove("point");
-            crate::commands::validate_args(crate::commands::find("quote.send").unwrap(), &send).unwrap();
             // Clear removes the saved marks of the selected pane and never touches the file.
             this.canvas_state.selected = vec![id.to_owned()];
             this.pdf_command("canvas.pdf_clear", window, cx);
+            assert!(this.canvas_state.comment_sets[&target].comments.is_empty());
             assert!(this.canvas_state.doc.panes.iter().any(|p| p.id == id && matches!(&p.kind, canvas::Kind::Pdf { highlights, .. } if highlights.is_empty())));
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
             this.close_canvas_cell(&json!({"pane":id}), window, cx);
