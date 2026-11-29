@@ -316,9 +316,8 @@ pub struct Pane {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RawKind", into = "RawKind")]
 pub enum Kind {
-    /// A core terminal or agent. `size`: set while expanded into a live
-    /// terminal, world px at zoom 1, header included.
-    Terminal { size: Option<Point> },
+    /// A core terminal or agent. `size` is its last open size in world px at zoom 1, header included.
+    Terminal { size: Point, view: TermView },
     /// A sub-agent cell under its parent terminal.
     Sub { parent: String, sub: String },
     /// A text file preview.
@@ -334,6 +333,15 @@ pub enum Kind {
     /// An iOS Simulator's screen. udid: the simulator; empty until the person picks one.
     Sim { udid: String },
 }
+
+/// Whether a terminal pane shows its grid or only its pill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TermView { Open, Collapsed }
+
+/// The shipped 100 × 30 terminal grid at 100% used when migrating a collapsed pane with no
+/// saved open size. New terminals use the current font and terminal-size settings instead.
+pub(crate) const MIGRATED_TERMINAL_SIZE: Point = [800., 500.];
 
 /// One tab of a browser pane. Its id is unique within that pane.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -371,7 +379,10 @@ pub struct PdfMark {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", content = "props", rename_all = "lowercase")]
 enum Builtin {
-    Terminal { #[serde(default, skip_serializing_if = "Option::is_none")] size: Option<Point> },
+    Terminal {
+        #[serde(default, skip_serializing_if = "Option::is_none")] size: Option<Point>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] view: Option<TermView>,
+    },
     Sub { parent: String, sub: String },
     File { path: String },
     Browser {
@@ -417,7 +428,12 @@ impl TryFrom<RawKind> for Kind {
         }
         let builtin = serde_json::from_value::<Builtin>(serde_json::json!({"kind":kind,"props":props})).map_err(|e| e.to_string())?;
         Ok(match builtin {
-            Builtin::Terminal { size } => Self::Terminal { size },
+            Builtin::Terminal { size, view } => match (size, view) {
+                (Some(size), Some(view)) => Self::Terminal { size, view },
+                (Some(size), None) => Self::Terminal { size, view: TermView::Open },
+                (None, None) => Self::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed },
+                (None, Some(_)) => return Err("terminal view requires a saved size".into()),
+            },
             Builtin::Sub { parent, sub } => Self::Sub { parent, sub },
             Builtin::File { path } => Self::File { path },
             Builtin::Browser { url, mut tabs, active, home, viewport, source } => {
@@ -443,7 +459,7 @@ impl From<Kind> for RawKind {
     fn from(kind: Kind) -> Self {
         let builtin = match kind {
             Kind::Mod { kind, props } => return Self { kind, props: serde_json::Value::Object(props) },
-            Kind::Terminal { size } => Builtin::Terminal { size },
+            Kind::Terminal { size, view } => Builtin::Terminal { size: Some(size), view: Some(view) },
             Kind::Sub { parent, sub } => Builtin::Sub { parent, sub },
             Kind::File { path } => Builtin::File { path },
             Kind::Browser { tabs, active, home, viewport, source } => {
@@ -569,13 +585,28 @@ impl Pane {
     pub fn sim(&self) -> Option<&str> {
         if let Kind::Sim { udid } = &self.kind { Some(udid) } else { None }
     }
-    /// The expanded terminal size, if any.
-    pub fn size(&self) -> Option<Point> {
-        if let Kind::Terminal { size } = self.kind { size } else { None }
+    /// The terminal's saved open size, regardless of its current view.
+    pub fn saved_size(&self) -> Option<Point> {
+        if let Kind::Terminal { size, .. } = self.kind { Some(size) } else { None }
     }
-    /// The terminal's saved expansion state.
-    pub fn size_mut(&mut self) -> Option<&mut Option<Point>> {
-        if let Kind::Terminal { size } = &mut self.kind { Some(size) } else { None }
+    /// Mutable terminal size, including while collapsed.
+    pub fn saved_size_mut(&mut self) -> Option<&mut Point> {
+        if let Kind::Terminal { size, .. } = &mut self.kind { Some(size) } else { None }
+    }
+    /// The terminal's saved open size, if currently open.
+    pub fn size(&self) -> Option<Point> {
+        if let Kind::Terminal { size, view: TermView::Open } = self.kind { Some(size) } else { None }
+    }
+    /// The terminal's saved open size, if currently open.
+    pub fn size_mut(&mut self) -> Option<&mut Point> {
+        if let Kind::Terminal { size, view: TermView::Open } = &mut self.kind { Some(size) } else { None }
+    }
+    /// Changes whether a terminal shows its grid while preserving its open size.
+    pub fn set_term_view(&mut self, next: TermView) -> bool {
+        let Kind::Terminal { view, .. } = &mut self.kind else { return false };
+        if *view == next { return false; }
+        *view = next;
+        true
     }
 }
 
@@ -877,7 +908,7 @@ impl Document {
         } else {
             self.panes.push(Pane {
                 id: terminal.into(),
-                kind: Kind::Terminal { size: None },
+                kind: Kind::Terminal { size, view: TermView::Open },
                 rect: WorldRect::new(point[0], point[1], size[0], size[1]),
                 z,
                 space: self.room.clone(),
@@ -939,7 +970,7 @@ impl Document {
         if doc.version == 1 { doc.into_rooms(); }
         if doc.version == 2 { doc.into_panes(); }
         let valid = doc.camera.is_finite()
-            && doc.panes.iter().all(|c| valid_rect(c.rect.array()) && c.size().is_none_or(|s| valid_rect([0., 0., s[0], s[1]])))
+            && doc.panes.iter().all(|c| valid_rect(c.rect.array()) && c.saved_size().is_none_or(|s| valid_rect([0., 0., s[0], s[1]])))
             && doc.spaces.iter().all(|s| valid_rect(s.rect))
             && doc.panel.width.is_none_or(|w| w.is_finite() && w > 0.);
         doc.camera = doc.camera.clamped();
@@ -960,7 +991,7 @@ impl Document {
         for Card { terminal, sub, parent, rect, z, size, space } in self.old_cards.drain(..) {
             let (id, kind) = match (sub, parent) {
                 (Some(sub), Some(parent)) => (format!("sub:{parent}:{sub}"), Kind::Sub { parent, sub }),
-                (None, _) => (terminal, Kind::Terminal { size }),
+                (None, _) => (terminal, Kind::Terminal { size: size.unwrap_or(MIGRATED_TERMINAL_SIZE), view: if size.is_some() { TermView::Open } else { TermView::Collapsed } }),
                 _ => continue,
             };
             self.panes.push(Pane { id, kind, rect: rect.into(), z, space, color: None, pinned: None });
@@ -1076,7 +1107,7 @@ mod tests {
     fn stack_raises_one_pane_to_the_front() {
         let mut doc = Document::default();
         for (i, id) in ["a", "b", "c"].into_iter().enumerate() {
-            doc.panes.push(Pane { id: id.into(), kind: Kind::Terminal { size: None }, rect: [0.; 4].into(), z: i as u64, space: None, color: None, pinned: None });
+            doc.panes.push(Pane { id: id.into(), kind: Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed }, rect: [0.; 4].into(), z: i as u64, space: None, color: None, pinned: None });
         }
         assert!(doc.stack(&["a".into()], true));
         assert_eq!(doc.panes.iter().find(|p| p.id == "a").unwrap().z, 2);
@@ -1105,7 +1136,7 @@ mod tests {
         let mut pane = Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into() }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None };
         assert_eq!(pane.kind_name(), "file");
         assert_eq!(pane.verbs(), ["read", "shot", "close"]);
-        pane.kind = Kind::Terminal { size: None };
+        pane.kind = Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed };
         assert_eq!(pane.kind_name(), "terminal");
         assert!(pane.verbs().is_empty());
         pane.kind = Kind::Sub { parent: "t1".into(), sub: "a".into() };
@@ -1145,7 +1176,7 @@ mod tests {
         let doc = version_2_fixture("pane-migration");
         assert_eq!(doc.version, 3);
         assert_eq!(doc.panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["t1", "sub:t1:a", "p1", "p2"]);
-        assert_eq!(doc.panes[0].kind, Kind::Terminal { size: Some([800., 500.]) });
+        assert_eq!(doc.panes[0].kind, Kind::Terminal { size: [800., 500.], view: TermView::Open });
         assert_eq!(doc.panes[1].kind, Kind::Sub { parent: "t1".into(), sub: "a".into() });
         assert_eq!(doc.panes[2].kind, Kind::File { path: "/tmp/a.md".into() });
         assert_eq!(doc.panes[3].kind, Kind::File { path: "/tmp/b.md".into() });
@@ -1272,13 +1303,13 @@ mod tests {
         let solved = solve(&rest, 0, expanded, GAP, |_| false);
         assert_eq!(solved[0], expanded);
         for (card, r) in doc.panes.iter_mut().zip(&solved) { card.rect = (*r).into(); }
-        *doc.panes[0].size_mut().unwrap() = Some([600., 400.]);
+        *doc.panes[0].size_mut().unwrap() = [600., 400.];
         for i in 1..3 { assert!(check::apart(&[solved[0], solved[i]], GAP).is_ok()); }
         let moved = base.changed(&Rest::capture(&doc));
         // A neighbour dragged since is left where the person put it.
         doc.panes[2].rect.x += 500.;
         let dragged = doc.panes[2].rect;
-        *doc.panes[0].size_mut().unwrap() = None;
+        doc.panes[0].set_term_view(TermView::Collapsed);
         base.put_back(&moved, &mut doc);
         assert_eq!(doc.panes[1].rect.array(), pill(244., 0.));
         assert_eq!(doc.panes[2].rect, dragged);
@@ -1286,15 +1317,19 @@ mod tests {
     }
 
     #[test]
-    fn expanded_size_loads_from_old_and_new_files() {
-        let mut doc = Document::default();
-        doc.place("a", [0., 0.], [220., 36.]);
-        let old = serde_json::to_string(&doc).unwrap();
-        assert!(!old.contains("size"));
-        assert_eq!(serde_json::from_str::<Document>(&old).unwrap().panes[0].size(), None);
-        *doc.panes[0].size_mut().unwrap() = Some([600., 400.]);
-        let saved = serde_json::to_string(&doc).unwrap();
-        assert_eq!(serde_json::from_str::<Document>(&saved).unwrap().panes[0].size(), Some([600., 400.]));
+    fn terminal_view_migrates_and_round_trips_its_last_open_size() {
+        let old_open: Kind = serde_json::from_value(serde_json::json!({"kind":"terminal","props":{"size":[600.,400.]}})).unwrap();
+        assert_eq!(old_open, Kind::Terminal { size: [600., 400.], view: TermView::Open });
+        let old_collapsed: Kind = serde_json::from_value(serde_json::json!({"kind":"terminal","props":{"size":null}})).unwrap();
+        assert_eq!(old_collapsed, Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed });
+
+        let mut pane = Pane { id: "t1".into(), kind: old_open, rect: [0., 0., 600., 400.].into(), z: 0, space: None, color: None, pinned: None };
+        pane.set_term_view(TermView::Collapsed);
+        assert_eq!(pane.saved_size(), Some([600., 400.]));
+        assert_eq!(pane.size(), None);
+        pane.set_term_view(TermView::Open);
+        let saved = serde_json::to_string(&pane).unwrap();
+        assert_eq!(serde_json::from_str::<Pane>(&saved).unwrap().size(), Some([600., 400.]));
     }
 
     #[test]

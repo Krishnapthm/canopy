@@ -82,6 +82,7 @@ impl AppWindow {
         match name {
             "canvas.mode" => {
                 // Leaves the entered cell (it stays selected), or gives the canvas the keyboard.
+                if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.space_down = false;
                 if selected.is_none() {
@@ -93,6 +94,7 @@ impl AppWindow {
                 self.focus.focus(window, cx);
             }
             "canvas.leave" => {
+                if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 // Esc ends sync input first. Then, like Figma: cancel a connection, else clear the selection, else go Home.
                 if !self.canvas_state.synced.borrow().is_empty() {
                     self.canvas_state.synced.borrow_mut().clear();
@@ -140,6 +142,9 @@ impl AppWindow {
                         self.open_preview(json!({"path":path}), true, window, cx);
                     }
                     self.canvas_state.mode = false;
+                    if self.canvas_state.doc.panes.iter().any(|pane| pane.id == key && canophy::traits(&pane.kind).scrolls) {
+                        self.enter_zoom(&key, person, window, cx);
+                    }
                 } else { self.canvas_state.mode = false; }
             }
             "canvas.go" => {
@@ -182,6 +187,7 @@ impl AppWindow {
             "canvas.collapse" => if let Some(key) = selected { self.set_expanded(&key, false, window, cx); },
             "canvas.connect" => {
                 let Some(key) = selected.filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k)) else { return self.fail("select a cell first"); };
+                if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.connecting = Some(key);
             }

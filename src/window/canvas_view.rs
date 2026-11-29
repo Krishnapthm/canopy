@@ -42,6 +42,8 @@ pub(super) struct State {
     connecting: Option<String>,
     /// The camera before a focus fit and the camera that fit produced.
     previous_camera: Option<(canophy::Camera, canophy::Camera)>,
+    /// The camera before entering each place and the 100% view the entry produced.
+    entry_camera: HashMap<Option<String>, (canophy::Camera, canophy::Camera)>,
     rest: Option<canvas::Rest>,
     pending_layout: Option<(Option<String>, Option<String>)>,
     undo: Option<canvas::Rest>,
@@ -251,6 +253,7 @@ impl State {
             mode: true,
             connecting: None,
             previous_camera: None,
+            entry_camera: HashMap::new(),
             rest: None,
             pending_layout: None,
             undo: None,
@@ -354,14 +357,14 @@ impl State {
             let Some((_, r, size)) = back(&c.id) else { continue };
             if c.size().is_some() == size.is_some() {
                 places.push((c.id.clone(), (*r).into()));
-                if c.size().is_some() { sizes.push((c.id.clone(), *size)); }
+                if c.size().is_some() && let Some(size) = size { sizes.push((c.id.clone(), *size)); }
             } else {
                 places.push((c.id.clone(), canophy::WorldRect { x: r[0], y: r[1], ..c.rect }));
                 flipped.push(c.id.clone());
             }
         }
         self.step(canophy::Intent::Place(places));
-        for (id, size) in sizes { self.step(canophy::Intent::Expand { id, size }); }
+        for (id, size) in sizes { self.step(canophy::Intent::TerminalSize { id, size }); }
         for s in &mut self.doc.spaces { if let Some((_, r, _)) = back(&s.space) { s.rect = *r; } }
         flipped
     }
@@ -369,6 +372,9 @@ impl State {
     /// Runs one change through canophy (see `canophy::step`). The copy drawn mid-animation keeps
     /// its pinned panes under the same camera.
     pub(super) fn step(&mut self, intent: canophy::Intent) -> canophy::Effects {
+        if matches!(&intent, canophy::Intent::Pan(_) | canophy::Intent::ZoomAt { .. }) {
+            self.entry_camera.remove(&self.doc.room);
+        }
         let effects = canophy::step(&mut self.doc, intent, &self.viewport);
         if let Some(shown) = &mut self.shown { canophy::derive_pinned(shown, self.doc.camera, &self.viewport); }
         effects
@@ -1060,7 +1066,7 @@ impl AppWindow {
         let mut places = vec![];
         for ((id, _, i), r) in tiles.iter().zip(placed) {
             places.push((id.clone(), r.into()));
-            if state.doc.panes[*i].size().is_some() { state.step(canophy::Intent::Expand { id: id.clone(), size: Some([r[2], r[3]]) }); }
+            if state.doc.panes[*i].size().is_some() { state.step(canophy::Intent::TerminalSize { id: id.clone(), size: [r[2], r[3]] }); }
         }
         for ((id, _, i), r) in lined_up.iter().zip(lined) {
             if *i < count {
@@ -1301,7 +1307,10 @@ impl AppWindow {
         let targets = self.targets(window);
         let mut changed = false;
         let ids: Vec<_> = self.canvas_state.doc.panes.iter().filter(|c| c.terminal().is_some() && targets.contains(&c.id)).map(|c| c.id.clone()).collect();
-        for id in ids { changed |= self.canvas_state.step(canophy::Intent::Expand { id, size: Some(size) }).panes; }
+        for id in ids {
+            changed |= self.canvas_state.step(canophy::Intent::TerminalSize { id: id.clone(), size }).panes;
+            changed |= self.canvas_state.step(canophy::Intent::TerminalView { id, view: canvas::TermView::Open }).panes;
+        }
         if self.canvas_state.tile.is_some() { return self.tile_canvas(false, window, cx); }
         if changed {
             if let Some(first) = targets.first() { self.solve_layout(Some(first), None, cx); }
@@ -1746,7 +1755,7 @@ impl AppWindow {
         for card in doc.panes.iter().filter(|p| doc.shown(p)) {
             let layout = canophy::layout(camera, card);
             match &card.kind {
-                canvas::Kind::Terminal { size: Some(_) } if !state.popped.contains_key(&card.id) => {
+                canvas::Kind::Terminal { view: canvas::TermView::Open, .. } if !state.popped.contains_key(&card.id) => {
                     let Some(t) = self.terms.get(&cell_slot(&card.id)) else { continue };
                     let resizing = state.cell_resize.as_ref().is_some_and(|(key, _)| key == &card.id);
                     // A pinch or a corner drag reflows the program once, when it settles.
@@ -2034,10 +2043,9 @@ impl AppWindow {
         if state.shown.is_none() { state.shown = Some(state.doc.clone()); }
         if expand {
             let before = canvas::Rest::capture(&state.doc);
-            let size = self.default_pane_size(window);
             let state = &mut self.canvas_state;
             let z = state.doc.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
-            state.step(canophy::Intent::Expand { id: addr.to_owned(), size: Some(size) });
+            state.step(canophy::Intent::TerminalView { id: addr.to_owned(), view: canvas::TermView::Open });
             let state = &mut self.canvas_state;
             state.doc.panes[i].z = z;
             state.selected = vec![addr.to_owned()];
@@ -2051,7 +2059,7 @@ impl AppWindow {
         } else {
             let tiled = state.tile.is_some();
             if let Some((base, moved)) = state.moves.remove(addr) && !tiled { state.step(canophy::Intent::PutBack { base, moved }); }
-            state.step(canophy::Intent::Expand { id: addr.to_owned(), size: None });
+            state.step(canophy::Intent::TerminalView { id: addr.to_owned(), view: canvas::TermView::Collapsed });
             if !tiled { self.solve_layout(Some(addr), None, cx); }
         }
         self.animate_layout(window, cx);
@@ -2208,6 +2216,34 @@ impl AppWindow {
     /// where the person sees it.
     pub(super) fn show_full_size(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.glide_to(id, 1., window, cx);
+    }
+
+    /// The person enters a pane at 100%, remembering this place's prior camera until they leave.
+    pub(super) fn enter_zoom(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.canvas_state.popped.contains_key(id) { return; }
+        let from = self.canvas_state.doc.camera;
+        let enabled = person && self.person.zoom_on_enter;
+        let effects = self.canvas_state.step(canophy::Intent::EnterZoom { id: id.to_owned(), enabled });
+        if !effects.camera { return; }
+        let to = self.canvas_state.doc.camera;
+        self.canvas_state.entry_camera.entry(self.canvas_state.doc.room.clone())
+            .and_modify(|(_, fitted)| *fitted = to)
+            .or_insert((from, to));
+        self.canvas_state.motion.camera = canophy::Motion::ease(from, to, self.canvas_state.viewport.center(), std::time::Instant::now());
+        self.animate_camera(window, cx);
+    }
+
+    /// Restore the saved view only while the camera still matches the entry zoom.
+    pub(super) fn leave_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((before, fitted)) = self.canvas_state.entry_camera.remove(&self.canvas_state.doc.room) else { return };
+        let from = self.canvas_state.doc.camera;
+        let entering = self.canvas_state.motion.camera.target() == Some(fitted);
+        if from != fitted && !entering { return; }
+        if entering && from != fitted { self.canvas_state.step(canophy::Intent::Camera(fitted)); }
+        let effects = self.canvas_state.step(canophy::Intent::LeaveZoom { before, fitted });
+        if !effects.camera { return; }
+        self.canvas_state.motion.camera = canophy::Motion::ease(from, before, self.canvas_state.viewport.center(), std::time::Instant::now());
+        self.animate_camera(window, cx);
     }
 
     /// A pane an agent opened leaves the camera where it is (the `Open` law), so when the pane
@@ -2384,11 +2420,10 @@ impl AppWindow {
                     // Terminals first: a new cell opens as a full terminal pane (collapse it by hand).
                     let size = self.default_pane_size(window);
                     let cascade = args["cascade"] == true;
-                    if let Err(error) = self.place_canvas_card(addr, point, !cascade, cx) {
+                    if let Err(error) = self.place_canvas_card(addr, point, size, !cascade, cx) {
                         self.fail(error);
                     } else if let Some(rect) = self.canvas_state.doc.panes.iter().find(|c| c.id == addr).map(|c| c.rect) {
                         let state = &mut self.canvas_state;
-                        state.step(canophy::Intent::Expand { id: addr.to_owned(), size: Some(size) });
                         state.step(canophy::Intent::Place(vec![(addr.to_owned(), canophy::WorldRect { w: size[0], h: size[1], ..rect })]));
                         if !cascade { self.solve_layout(Some(addr), None, cx); }
                         self.canvas_changed(cx);
@@ -2487,6 +2522,7 @@ impl AppWindow {
         &mut self,
         terminal: &str,
         point: canophy::Point,
+        size: canophy::Point,
         push: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
@@ -2498,21 +2534,7 @@ impl AppWindow {
         {
             return Err("no running terminal".into());
         }
-        let card = self
-            .canvas_state
-            .doc
-            .panes
-            .iter()
-            .find(|c| c.id == terminal)
-            .cloned()
-            .unwrap_or(canvas::Pane { id: terminal.into(), kind: canvas::Kind::Terminal { size: None },
-                rect: canophy::WorldRect::new(point[0], point[1], PILL_WIDTH, canvas::HEADER),
-                z: 0, space: None, color: None, pinned: None,
-            });
-        let mut r = self.pill_rect(&card, cx);
-        r[0] = point[0];
-        r[1] = point[1];
-        self.canvas_state.step(canophy::Intent::Adopt { id: terminal.into(), point: [r[0], r[1]], size: [card.rect.w, card.rect.h] });
+        self.canvas_state.step(canophy::Intent::Adopt { id: terminal.into(), point, size });
         if push && self.canvas_state.rest.is_none() { self.solve_layout(Some(terminal),None,cx); }
         self.canvas_changed(cx);
         Ok(())
@@ -2579,28 +2601,27 @@ impl AppWindow {
             .filter(|(addr, _)| self.live.contains_key(*addr))
             .map(|(a, p)| (a.clone(), *p))
             .collect();
+        let default_size = self.default_pane_size(window);
         for (addr, point) in ready {
             self.canvas_state.pending_points.remove(&addr);
-            if let Err(error) = self.place_canvas_card(&addr, point, true, cx) {
+            if let Err(error) = self.place_canvas_card(&addr, point, default_size, true, cx) {
                 self.canvas_state.error = Some(error);
             }
         }
-        let sizes: HashMap<_, _> = self
+        let pill_sizes: HashMap<_, _> = self
             .live
             .keys()
             .map(|a| {
-                let r = self.pill_rect(
-                    &canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: None },
-                        rect: canophy::WorldRect::new(0., 0., PILL_WIDTH, canvas::HEADER),
-                        z: 0, space: None, color: None, pinned: None,
-                    },
-                    cx,
-                );
-                (a.clone(), [r[2], r[3]])
+                let pill = canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed },
+                    rect: canophy::WorldRect::new(0., 0., PILL_WIDTH, canvas::HEADER),
+                    z: 0, space: None, color: None, pinned: None,
+                };
+                let rect = self.pill_rect(&pill, cx);
+                (a.clone(), [rect[2], rect[3]])
             })
             .collect();
         let effective = |c: &canvas::Pane| {
-            let size = c.size().or_else(|| sizes.get(&c.id).copied()).unwrap_or([PILL_WIDTH, canvas::HEADER]);
+            let size = c.size().or_else(|| pill_sizes.get(&c.id).copied()).unwrap_or([PILL_WIDTH, canvas::HEADER]);
             [c.rect.x, c.rect.y, size[0], size[1]]
         };
         self.canvas_state
@@ -2697,11 +2718,11 @@ impl AppWindow {
                         })
                         .map(effective)
                         .collect();
-                    canophy::child_position(effective(p), &siblings, sizes[addr])
+                    canophy::child_position(effective(p), &siblings, default_size)
                 } else {
-                    canophy::free_spot(area, &occupied, sizes[addr])
+                    canophy::free_spot(area, &occupied, default_size)
                 };
-                state.step(canophy::Intent::Adopt { id: addr.clone(), point: [r[0], r[1]], size: [r[2], r[3]] });
+                state.step(canophy::Intent::Adopt { id: addr.clone(), point: [r[0], r[1]], size: default_size });
                 if parent.is_some_and(|p| p != addr) { helpers.push(addr.clone()); }
                 if let Some(card) = state.doc.panes.iter_mut().find(|c| c.terminal() == Some(addr.as_str())) { card.space = room; }
                 progress = true;
@@ -3043,6 +3064,9 @@ impl AppWindow {
             "canvas.fit" | "canvas.fit_all" => canophy::focus_fit(&mut to, &mut state.previous_camera, &fit_rects, open),
             _ => to.step(if name == "canvas.zoom_in" { 1 } else { -1 }, anchor, canophy::widen(range, from.zoom())),
         }
+        if to != from && state.entered().is_some() && (name.starts_with("canvas.zoom") || name.starts_with("canvas.fit")) {
+            state.entry_camera.remove(&state.doc.room);
+        }
         if name.starts_with("canvas.") {
             state.motion.camera = canophy::Motion::ease(from, to, anchor, std::time::Instant::now());
             self.animate_camera(window, cx);
@@ -3123,14 +3147,16 @@ impl AppWindow {
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if e.button != MouseButton::Left { return; }
                     this.canvas_state.close_panel_focus = false;
-                    // A click leaves the entered pane; a double-click enters a pane that scrolls (law 9).
+                    // A click leaves the entered pane; a double-click enters a pane that scrolls (law 10).
                     if this.canvas_state.entered() != Some(raise.as_str()) {
+                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                         this.canvas_state.mode = !(scrolls && e.click_count == 2);
                     }
                     this.raise_pane(&raise, cx);
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![raise.clone()];
                     this.canvas_state.wire.selected = None;
+                    if scrolls && e.click_count == 2 { this.enter_zoom(&raise, true, window, cx); }
                     if browser { this.select_browser_pane(&raise); }
                     cx.notify();
                 }))
@@ -3494,6 +3520,7 @@ impl AppWindow {
                 // (Shift adds to the selection). Space+drag, middle drag and scrolling pan.
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     if this.wire_click(e.position, window, cx) { return; }
+                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     let base = if e.modifiers.shift { this.canvas_state.selected.clone() } else { vec![] };
@@ -3911,6 +3938,7 @@ impl AppWindow {
                     } else if !this.canvas_state.selected.contains(&drag_addr) { this.canvas_state.selected = vec![drag_addr.clone()]; }
                     this.canvas_state.drag = Some((Some(drag_addr.clone()), e.position));
                     cx.stop_propagation();
+                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     if e.click_count == 2 {
@@ -3948,6 +3976,7 @@ impl AppWindow {
                     let entered = this.canvas_state.entered() == Some(mode_addr.as_str());
                     if !entered && e.button == MouseButton::Left {
                         this.raise_pane(&mode_addr, cx);
+                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                         this.canvas_state.mode = true;
                         this.focus.focus(window, cx);
                         if e.click_count == 2 {
@@ -5072,7 +5101,7 @@ mod input_tests {
         cx.simulate_event(pinch);
         assert_eq!(camera(cx), before, "an entered browser owns the pinch");
 
-        // Law 9: a file pane pans the canvas until it is entered, then scrolls its text.
+        // Law 10: a file pane pans the canvas until it is entered, then scrolls its text.
         let path = std::env::temp_dir().join(format!("canopy-wheel-{}.md", std::process::id()));
         std::fs::write(&path, "# Notes\n").unwrap();
         view.update_in(cx, |this, window, cx| {
@@ -5302,7 +5331,7 @@ mod settings_tests {
                 this.begin_layout();
                 if resize {
                     this.canvas_state.cell_resize = Some(("t1".into(), point(px(0.),px(0.))));
-                    *this.canvas_state.doc.panes[0].size_mut().unwrap() = Some([500.,100.]);
+                    *this.canvas_state.doc.panes[0].size_mut().unwrap() = [500.,100.];
                 } else {
                     this.canvas_state.drag = Some((Some("t1".into()), point(px(0.),px(0.))));
                     this.canvas_state.doc.panes[0].rect.x = 400.;
@@ -5315,12 +5344,11 @@ mod settings_tests {
                 assert!(this.canvas_state.pending_layout.is_none());
             }
             // A click expansion has no active drag, so release solves immediately.
-            *this.canvas_state.doc.panes[0].size_mut().unwrap() = None;
+            this.canvas_state.doc.panes[0].set_term_view(canvas::TermView::Collapsed);
             this.live.insert("t1".into(), json!({}));
             this.person.terminal_size = [140,45];
             this.set_expanded("t1", true, window, cx);
-            let body = crate::terminal::size_of_grid(140,45,window);
-            assert_eq!(this.canvas_state.doc.panes[0].size(), Some([f32::from(body.width)+2., f32::from(body.height)+canvas::HEADER+2.]));
+            assert_eq!(this.canvas_state.doc.panes[0].size(), Some([500., 100.]));
             assert!(this.canvas_state.pending_layout.is_none());
         });
     }

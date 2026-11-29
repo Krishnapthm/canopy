@@ -55,7 +55,7 @@ pub fn layout(camera: Camera, pane: &Pane) -> Layout {
     Layout { screen: [x, y, sw, sh], header, body, scale, body_world }
 }
 
-/// The scale a pane will rest at (law 7). Rasterized content can use the
+/// The scale a pane will rest at (law 8). Rasterized content can use the
 /// destination of an ease for its first bitmap. A moving gesture keeps the current bitmaps.
 pub fn rest_scale(motion: &Motion, camera: Camera, pane: &Pane, now: Instant) -> Option<f32> {
     match motion {
