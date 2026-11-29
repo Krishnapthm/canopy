@@ -30,20 +30,23 @@ entered pane when the panel covers it.
 **4. Zoom and collapse never change a terminal's grid.** Resizing reflows it once, on release.
 Collapsing hides the grid but keeps its last open size for expansion.
 
-**5. A new file-backed pane fits its content to the visible canvas at 100%.** Images and
+**5. With Zoom on pane entry enabled, entering a pane eases the camera to 100%.** Leaving
+restores the view from before entry unless you pan or zoom while inside.
+
+**6. A new file-backed pane fits its content to the visible canvas at 100%.** Images and
 first PDF pages keep their proportions, and a text preview opens as a reading column. The
 pane's minimum size takes priority when space runs out.
 
-**6. Content you're working in gets the pinch.** A pane that handles pinch gets it when
+**7. Content you're working in gets the pinch.** A pane that handles pinch gets it when
 entered on the canvas, docked or popped out. Otherwise, the pinch zooms the canvas.
 
-**7. Rasterized content draws for its resting scale.** A PDF rasterizes for the ease's
+**8. Rasterized content draws for its resting scale.** A PDF rasterizes for the ease's
 destination from its first bitmap and keeps its current raster during a gesture.
 
-**8. Closing the last browser tab closes its pane.** This applies on the canvas, in the
+**9. Closing the last browser tab closes its pane.** This applies on the canvas, in the
 Files panel and in a pop-out.
 
-**9. Plain scroll moves the content you're working in.** A pane that scrolls gets the wheel
+**10. Plain scroll moves the content you're working in.** A pane that scrolls gets the wheel
 when entered on the canvas (double-click), docked or popped out. Over any other pane, plain
 scroll pans the canvas, and Cmd/Ctrl+wheel always zooms it.
 
@@ -69,7 +72,7 @@ each live view what it needs from the layout: a terminal its scale and `body_wor
 grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size,
 display scale and raster scale.
 
-Who asked matters for law 2. Commands carry `person`: true for clicks, keys and mods, false
+Who asked matters for laws 2 and 5. Commands carry `person`: true for clicks, keys and mods, false
 for the control socket (agents and scripts). Paths that open panes take it and call
 `show_full_size` for the person or `toast_out_of_view` for an agent.
 

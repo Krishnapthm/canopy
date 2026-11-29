@@ -14,7 +14,7 @@ pub enum Owner {
     Content,
 }
 
-/// Law 6: a pinch zooms content with its own zoom when the person is working in it.
+/// Law 7: a pinch zooms content with its own zoom when the person is working in it.
 pub fn pinch_owner(t: &Traits, at: Placement) -> Owner {
     match at {
         Placement::Canvas { entered: false } => Owner::Canvas,
@@ -24,7 +24,7 @@ pub fn pinch_owner(t: &Traits, at: Placement) -> Owner {
     }
 }
 
-/// Law 9: a plain wheel scrolls content when the person is working in it. Over any other pane
+/// Law 10: a plain wheel scrolls content when the person is working in it. Over any other pane
 /// it pans the canvas. Cmd/Ctrl+wheel zooms the canvas before this is asked.
 pub fn wheel_owner(t: &Traits, at: Placement) -> Owner {
     match at {

@@ -30,6 +30,10 @@ pub enum Intent {
     /// Pinch or a modified wheel: zoom to `zoom` with screen point `anchor` held still, kept
     /// inside `range`.
     ZoomAt { zoom: f32, anchor: Point, range: [f32; 2] },
+    /// Center a pane at 100% when the person enters it and zoom-on-enter is enabled.
+    EnterZoom { id: String, enabled: bool },
+    /// Restore the saved camera only if it still matches the entry zoom.
+    LeaveZoom { before: Camera, fitted: Camera },
     /// Put the camera exactly here: one frame of an ease, a restore, or a computed fit.
     Camera(Camera),
     /// Show another place: a space, or Home for None. Each place keeps its own camera.
@@ -84,6 +88,14 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     match &intent {
         Intent::Pan(d) => doc.camera.pan(*d),
         Intent::ZoomAt { zoom, anchor, range } => doc.camera.zoom_at(zoom.clamp(range[0], range[1]), *anchor),
+        Intent::EnterZoom { id, enabled } if *enabled => {
+            if let Some(pane) = doc.panes.iter().find(|p| &p.id == id && p.pinned.is_none() && doc.shown(p)) {
+                if let Some(camera) = super::camera::reveal(doc.camera, pane.rect, view.open, 1.) { doc.camera = camera; }
+            }
+        }
+        Intent::EnterZoom { .. } => {}
+        Intent::LeaveZoom { before, fitted } if doc.camera == *fitted => doc.camera = *before,
+        Intent::LeaveZoom { .. } => {}
         Intent::Camera(camera) => doc.camera = *camera,
         Intent::Go(room) => doc.go(room.clone()),
         Intent::Move { ids, world, screen } => {

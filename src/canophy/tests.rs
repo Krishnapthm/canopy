@@ -31,6 +31,46 @@ fn opening_eases_to_full_size_centered_in_the_open_part() {
     assert_eq!(reveal(to, [100., 100., 200., 100.], open, 1.), None);
 }
 
+fn entry_doc() -> Document {
+    let mut doc = Document { camera: Camera::new(0., 0., 0.5), ..Document::default() };
+    doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into() },
+        rect: [1000., 100., 200., 100.].into(), z: 1, space: None, color: None, pinned: None });
+    doc
+}
+
+#[test]
+fn entering_then_leaving_restores_the_exact_camera() {
+    let mut doc = entry_doc();
+    let before = doc.camera;
+    let view = Viewport::whole([800., 600.]);
+    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: true }, &view);
+    let fitted = doc.camera;
+    assert_eq!(fitted.zoom(), 1.);
+    step(&mut doc, Intent::LeaveZoom { before, fitted }, &view);
+    assert_eq!(doc.camera, before);
+}
+
+#[test]
+fn leaving_after_a_pan_keeps_the_new_camera() {
+    let mut doc = entry_doc();
+    let before = doc.camera;
+    let view = Viewport::whole([800., 600.]);
+    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: true }, &view);
+    let fitted = doc.camera;
+    step(&mut doc, Intent::Pan([40., 0.]), &view);
+    let moved = doc.camera;
+    step(&mut doc, Intent::LeaveZoom { before, fitted }, &view);
+    assert_eq!(doc.camera, moved);
+}
+
+#[test]
+fn disabled_zoom_on_enter_keeps_the_camera() {
+    let mut doc = entry_doc();
+    let before = doc.camera;
+    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: false }, &Viewport::whole([800., 600.]));
+    assert_eq!(doc.camera, before);
+}
+
 #[test]
 fn spacing_is_deterministic_pinned_and_returns_to_rest() {
     let rest = [[0.,0.,100.,50.],[124.,0.,100.,50.],[248.,0.,100.,50.],[124.,74.,100.,50.]];
@@ -384,10 +424,11 @@ fn a_saved_canvas_round_trips_byte_for_byte() {
 }
 
 /// One action on the canvas, as the window would run it through `step`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum Op {
     Pan(Point),
     ZoomAt(f32, Point),
+    EntryZoom(bool, Option<Point>),
     Step(bool, Point),
     Fit,
     Reveal(usize),
@@ -439,6 +480,15 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
         Op::ZoomAt(zoom, anchor) => {
             step(doc, Intent::ZoomAt { zoom, anchor, range }, view);
             check::anchored(before, doc.camera, anchor)?;
+        }
+        Op::EntryZoom(enabled, pan) => {
+            let saved = doc.camera;
+            step(doc, Intent::EnterZoom { id: "p0".into(), enabled }, view);
+            let fitted = doc.camera;
+            if let Some(delta) = pan { step(doc, Intent::Pan(delta), view); }
+            let after = doc.camera;
+            step(doc, Intent::LeaveZoom { before: saved, fitted }, view);
+            assert_eq!(doc.camera, if pan.is_some_and(|delta| delta != [0., 0.]) { after } else { saved });
         }
         Op::Step(up, anchor) => {
             // The window eases to this target; the last frame is an exact `Camera` intent.
@@ -492,7 +542,7 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
         }
     }
     // I12: camera-only actions never touch panes on the canvas.
-    if matches!(op, Op::Pan(_) | Op::ZoomAt(..) | Op::Step(..) | Op::Fit | Op::Reveal(_) | Op::Tile(..) | Op::Resized(..)) {
+    if matches!(op, Op::Pan(_) | Op::ZoomAt(..) | Op::EntryZoom(..) | Op::Step(..) | Op::Fit | Op::Reveal(_) | Op::Tile(..) | Op::Resized(..)) {
         check::untouched(&rects_before, &rects(doc))?;
         // I10: pinned panes keep their screen rect while the camera moves.
         if screens(doc) != pinned_before { return Err(Violation::PanesMoved); }
@@ -517,6 +567,7 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         point().prop_map(Op::Pan),
         (ZOOMS[0]..=ZOOMS[11], screen()).prop_map(|(z, a)| Op::ZoomAt(z, a)),
+        (any::<bool>(), proptest::option::of(point())).prop_map(|(enabled, pan)| Op::EntryZoom(enabled, pan)),
         (any::<bool>(), screen()).prop_map(|(up, a)| Op::Step(up, a)),
         Just(Op::Fit),
         (0usize..16).prop_map(Op::Reveal),

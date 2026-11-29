@@ -42,6 +42,8 @@ pub(super) struct State {
     connecting: Option<String>,
     /// The camera before a focus fit and the camera that fit produced.
     previous_camera: Option<(canophy::Camera, canophy::Camera)>,
+    /// The camera before entering each place and the 100% view the entry produced.
+    entry_camera: HashMap<Option<String>, (canophy::Camera, canophy::Camera)>,
     rest: Option<canvas::Rest>,
     pending_layout: Option<(Option<String>, Option<String>)>,
     undo: Option<canvas::Rest>,
@@ -251,6 +253,7 @@ impl State {
             mode: true,
             connecting: None,
             previous_camera: None,
+            entry_camera: HashMap::new(),
             rest: None,
             pending_layout: None,
             undo: None,
@@ -369,6 +372,9 @@ impl State {
     /// Runs one change through canophy (see `canophy::step`). The copy drawn mid-animation keeps
     /// its pinned panes under the same camera.
     pub(super) fn step(&mut self, intent: canophy::Intent) -> canophy::Effects {
+        if matches!(&intent, canophy::Intent::Pan(_) | canophy::Intent::ZoomAt { .. }) {
+            self.entry_camera.remove(&self.doc.room);
+        }
         let effects = canophy::step(&mut self.doc, intent, &self.viewport);
         if let Some(shown) = &mut self.shown { canophy::derive_pinned(shown, self.doc.camera, &self.viewport); }
         effects
@@ -2212,6 +2218,34 @@ impl AppWindow {
         self.glide_to(id, 1., window, cx);
     }
 
+    /// The person enters a pane at 100%, remembering this place's prior camera until they leave.
+    pub(super) fn enter_zoom(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.canvas_state.popped.contains_key(id) { return; }
+        let from = self.canvas_state.doc.camera;
+        let enabled = person && self.person.zoom_on_enter;
+        let effects = self.canvas_state.step(canophy::Intent::EnterZoom { id: id.to_owned(), enabled });
+        if !effects.camera { return; }
+        let to = self.canvas_state.doc.camera;
+        self.canvas_state.entry_camera.entry(self.canvas_state.doc.room.clone())
+            .and_modify(|(_, fitted)| *fitted = to)
+            .or_insert((from, to));
+        self.canvas_state.motion.camera = canophy::Motion::ease(from, to, self.canvas_state.viewport.center(), std::time::Instant::now());
+        self.animate_camera(window, cx);
+    }
+
+    /// Restore the saved view only while the camera still matches the entry zoom.
+    pub(super) fn leave_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((before, fitted)) = self.canvas_state.entry_camera.remove(&self.canvas_state.doc.room) else { return };
+        let from = self.canvas_state.doc.camera;
+        let entering = self.canvas_state.motion.camera.target() == Some(fitted);
+        if from != fitted && !entering { return; }
+        if entering && from != fitted { self.canvas_state.step(canophy::Intent::Camera(fitted)); }
+        let effects = self.canvas_state.step(canophy::Intent::LeaveZoom { before, fitted });
+        if !effects.camera { return; }
+        self.canvas_state.motion.camera = canophy::Motion::ease(from, before, self.canvas_state.viewport.center(), std::time::Instant::now());
+        self.animate_camera(window, cx);
+    }
+
     /// A pane an agent opened leaves the camera where it is (the `Open` law), so when the pane
     /// lands out of view one toast says so, with a jump to it.
     pub(super) fn toast_out_of_view(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -3031,6 +3065,9 @@ impl AppWindow {
             "canvas.fit" | "canvas.fit_all" => canophy::focus_fit(&mut to, &mut state.previous_camera, &fit_rects, open),
             _ => to.step(if name == "canvas.zoom_in" { 1 } else { -1 }, anchor, canophy::widen(range, from.zoom())),
         }
+        if to != from && state.entered().is_some() && (name.starts_with("canvas.zoom") || name.starts_with("canvas.fit")) {
+            state.entry_camera.remove(&state.doc.room);
+        }
         if name.starts_with("canvas.") {
             state.motion.camera = canophy::Motion::ease(from, to, anchor, std::time::Instant::now());
             self.animate_camera(window, cx);
@@ -3111,14 +3148,16 @@ impl AppWindow {
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if e.button != MouseButton::Left { return; }
                     this.canvas_state.close_panel_focus = false;
-                    // A click leaves the entered pane; a double-click enters a pane that scrolls (law 9).
+                    // A click leaves the entered pane; a double-click enters a pane that scrolls (law 10).
                     if this.canvas_state.entered() != Some(raise.as_str()) {
+                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                         this.canvas_state.mode = !(scrolls && e.click_count == 2);
                     }
                     this.raise_pane(&raise, cx);
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![raise.clone()];
                     this.canvas_state.wire.selected = None;
+                    if scrolls && e.click_count == 2 { this.enter_zoom(&raise, true, window, cx); }
                     if browser { this.select_browser_pane(&raise); }
                     cx.notify();
                 }))
@@ -3482,6 +3521,7 @@ impl AppWindow {
                 // (Shift adds to the selection). Space+drag, middle drag and scrolling pan.
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     if this.wire_click(e.position, window, cx) { return; }
+                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     let base = if e.modifiers.shift { this.canvas_state.selected.clone() } else { vec![] };
@@ -3899,6 +3939,7 @@ impl AppWindow {
                     } else if !this.canvas_state.selected.contains(&drag_addr) { this.canvas_state.selected = vec![drag_addr.clone()]; }
                     this.canvas_state.drag = Some((Some(drag_addr.clone()), e.position));
                     cx.stop_propagation();
+                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     if e.click_count == 2 {
@@ -3936,6 +3977,7 @@ impl AppWindow {
                     let entered = this.canvas_state.entered() == Some(mode_addr.as_str());
                     if !entered && e.button == MouseButton::Left {
                         this.raise_pane(&mode_addr, cx);
+                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                         this.canvas_state.mode = true;
                         this.focus.focus(window, cx);
                         if e.click_count == 2 {
@@ -5060,7 +5102,7 @@ mod input_tests {
         cx.simulate_event(pinch);
         assert_eq!(camera(cx), before, "an entered browser owns the pinch");
 
-        // Law 9: a file pane pans the canvas until it is entered, then scrolls its text.
+        // Law 10: a file pane pans the canvas until it is entered, then scrolls its text.
         let path = std::env::temp_dir().join(format!("canopy-wheel-{}.md", std::process::id()));
         std::fs::write(&path, "# Notes\n").unwrap();
         view.update_in(cx, |this, window, cx| {

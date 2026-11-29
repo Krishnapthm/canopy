@@ -9,11 +9,12 @@
 //! - Law 3. The Files panel shrinks the visible canvas.
 //! - Law 4. Terminal grids reflow on resize, once on release.
 //! - A terminal's collapsed view keeps its last open size and never changes its grid.
-//! - Law 5. New file-backed panes use `open_size` to fit their content to the visible canvas at 100%.
-//! - Law 6. Content with its own zoom gets the pinch when entered, docked or popped out (`input::pinch_owner`).
-//! - Law 7. Rasterized panes use `rest_scale` to draw for the scale at which they will rest.
-//! - Law 8. Closing a browser pane's last tab closes the pane.
-//! - Law 9. A plain wheel scrolls content the person has entered, and pans the canvas elsewhere (`input::wheel_owner`).
+//! - Law 5. Entering with zoom-on-enter enabled eases to 100%; leaving restores the prior view unless it changed.
+//! - Law 6. New file-backed panes use `open_size` to fit their content to the visible canvas at 100%.
+//! - Law 7. Content with its own zoom gets the pinch when entered, docked or popped out (`input::pinch_owner`).
+//! - Law 8. Rasterized panes use `rest_scale` to draw for the scale at which they will rest.
+//! - Law 9. Closing a browser pane's last tab closes the pane.
+//! - Law 10. A plain wheel scrolls content the person has entered, and pans the canvas elsewhere (`input::wheel_owner`).
 //!
 //! # Step order
 //!
@@ -27,8 +28,8 @@
 //! 4. **camera laws**: the zoom stays inside `ZOOMS` and the place's `zoom_range`, and a
 //!    viewport change brings the entered pane back into the uncovered part
 //!    (`Intent::ViewportChanged`). The `Open` law (a pane the person opens eases the camera to
-//!    100%; an agent's pane never moves it) is an ease over time, so the window starts it with
-//!    `camera::reveal` and `Motion`, and each frame lands as an `Intent::Camera`.
+//!    100%; an agent's pane never moves it) and Law 5 are eases over time, so the window starts
+//!    them with an intent and `Motion`, and each frame lands as an `Intent::Camera`.
 //! 5. **check**: debug builds run `check::document` after every step. A broken invariant
 //!    panics with the violation, the intent that broke it and the last 256 intents (the
 //!    replay ring), so the bug can be reproduced by feeding those intents to `step`. Release

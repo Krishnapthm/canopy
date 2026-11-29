@@ -24,6 +24,8 @@ the last tab removes its pane. See [Browser Pane](Browser-Pane#use-the-page).
 
 Each space, and Home, remembers its own pan and zoom.
 
+By default, when a pane takes input, the canvas eases to 100%. Double-click a terminal, PDF or file pane, click a browser page, or select a pane and press `Enter` to enter it. Leaving restores the view from before entry. If you pan or zoom while inside, Canopy keeps your new view when you leave. Turn off **Zoom on pane entry** in Settings to keep the camera where it is.
+
 ## Select and move panes
 
 In canvas mode, a click on a pane selects it. Selection is how you tell Canopy which panes an action applies to.
@@ -131,6 +133,7 @@ Edit these in `settings.json` (see [Settings and Themes](Settings-and-Themes)).
 | `space_fill` | `0.04` | How strongly space cards on Home are tinted with their color, from 0 to 1. |
 | `tile_gap` | `0` | Space between panes in tile view, in canvas pixels. |
 | `tile_focus_grows` | `false` | Lets the selected pane take more room in tile view. |
+| `zoom_on_enter` | `true` | Zooms to 100% when you enter a pane, then restores the previous view when you leave unless you panned or zoomed while inside. |
 
 ## The status strip
 
