@@ -609,7 +609,7 @@ export default class extends View { render() { return div(); } }
             assert!(text.contains("pages=\"1\""), "{text}");
             assert!(text.contains("[page 1]\nHello canvas"), "{text}");
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
-            let target = crate::comments::Target::Pdf(pdf.clone());
+            let target = crate::comments::Target::Pdf(pdf.canonicalize().unwrap());
             let anchor = crate::comments::Anchor::PageQuote { page: 1, quote: "Hello canvas".into(), occurrence: 0 };
             this.persist_migrated_comment(target.clone(), anchor, window, cx).unwrap();
             assert!(this.canvas_state.comment_sets[&target].comments.iter().any(|comment| comment.text.is_empty()));

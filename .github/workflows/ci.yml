@@ -26,6 +26,10 @@ env:
   # CI builds each commit once, so incremental state only bloats the cache.
   CARGO_INCREMENTAL: "0"
   UNOPTIMIZED: 'profile.dev.package."*".opt-level=0'
+  # Keep the mod renderer and interpreter on the normal dev optimization
+  # level so the full shortcuts render exercises its real frame budget.
+  MOD_RENDERER: 'profile.dev.package.gpui-shell.opt-level=2'
+  MOD_INTERPRETER: 'profile.dev.package.quickjs-jit-sys.opt-level=2'
 
 jobs:
   test:
@@ -78,14 +82,14 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**', 'crates/**', '.gitattributes') }}
+          key: build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**', 'crates/**', '.gitattributes', '.github/workflows/ci.yml') }}
           restore-keys: build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
       # Checkout makes every file new; this marks unchanged ones old so Cargo
       # keeps their cached build.
       - run: scripts/ci-sources restore
       # Unoptimized dependencies: a cold build takes minutes less.
       - name: Build tests
-        run: cargo test --locked --config "$UNOPTIMIZED" --no-run
+        run: cargo test --locked --config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER" --no-run
       # Saved before the tests run, so a failing test still leaves a warm cache.
       - name: Save build cache
         if: steps.cache.outputs.cache-hit != 'true'
@@ -101,22 +105,23 @@ jobs:
       # Windows runners have no desktop.
       - name: Tests
         run: |
+          profile=(--config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER")
           if [ "$RUNNER_OS" = Linux ]; then
-            cargo test --locked --config "$UNOPTIMIZED" -- --test-threads 4
+            cargo test --locked "${profile[@]}" -- --test-threads 4
           else
             only=(--bins)
             for t in tests/*.rs; do
               name=$(basename "$t" .rs)
               [ "$name" = shot_pixels ] || only+=(--test "$name")
             done
-            cargo test --locked --config "$UNOPTIMIZED" "${only[@]}"
+            cargo test --locked "${profile[@]}" "${only[@]}"
           fi
       - name: Screenshot pixels
         if: runner.os == 'macOS'
         timeout-minutes: 5
         env:
           CANOPY_SHOT_NATIVE_TEST: "1"
-        run: cargo test --locked --config "$UNOPTIMIZED" --test shot_pixels
+        run: cargo test --locked --config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER" --test shot_pixels
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: runner.os == 'Linux'
