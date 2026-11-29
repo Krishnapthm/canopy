@@ -693,6 +693,7 @@ when there is one); the rest of the file still applies. The corresponding `.erro
 - `canvas_gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
 - `tile_gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
 - `tile_focus_grows`: false (default) keeps every tile the same size; true lets the selected tile take more room.
+- `zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
 - `canvas_push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
 - `run_in_background` is on by default on macOS. it shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
 - `browser_keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
