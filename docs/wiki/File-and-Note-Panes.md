@@ -32,8 +32,8 @@ rule applies when closing its space or when an agent runs `canopy pane close`.
 
 ## Plan previews
 
-When an agent writes a plan to Markdown, open it with `canopy pane new plan
-<path>`. Canopy shows the rendered file in a tab in the Files panel, switches
+When an agent writes a plan to Markdown, open it with `canopy pane new plan <path>`.
+Canopy shows the rendered file in a tab in the Files panel, switches
 the panel to the current space, and remembers the calling agent as the first
 comment target. Select text to add a comment. If the plan changes on disk,
 Canopy clears its comments and shows a toast because their anchors no longer
