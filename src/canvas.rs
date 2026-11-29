@@ -1166,7 +1166,7 @@ mod tests {
         doc.panes[0].space = Some(room.clone());
         let mut note = doc.panes[0].clone();
         note.id = "p12".into();
-        note.kind = Kind::File { path: "/example.md".into() };
+        note.kind = Kind::File { path: "/example.md".into(), role: FileRole::Doc };
         doc.panes.push(note);
         doc.dock("p12");
         assert!(doc.connect("host/t1", "p12"));
