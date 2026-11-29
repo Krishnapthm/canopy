@@ -36,20 +36,23 @@ zooming the canvas scales the page with the pane, like a picture, so you see the
 2. Click the PDF so it has the keyboard.
 3. Type what you are looking for.
 
-### Highlight and quote
+### Comment on a passage
 
 1. Click **Highlight text** in the helper bar, or press `m`.
 2. Drag across the text you want.
-3. Click the quote icon to send it to an agent with the file name and page number.
+3. Type your note in the comment card and press `Enter` to add it. `Shift+Enter` starts a new line.
+4. Choose the recipient in the PDF header, then click **Send comment** on the card or **Send all (n)** in the header.
 
-Highlights stay on the pane, so you can mark up a spec as you read it and quote each passage when you need it. Click a saved highlight to bring its quote icon back. Highlights are saved in `canvas.json`, never in the PDF file itself.
+The selected passage stays highlighted on the pane, so you can mark a spec as you read it and send several comments together. A comment includes the PDF name, page number and selected text. Canopy stores comments with the PDF target, not inside the PDF. See [Comments](Comments) for recipient choices and the message format.
+
+Existing PDF highlights stay visible when you first reopen a pane. Canopy carries each one forward as an empty-note comment.
 
 ### Move around
 
 - Double-click the PDF to enter it, then scroll with the wheel or two fingers. Click empty canvas or another pane to leave it. Until you enter it, scrolling over the PDF pans the canvas.
 - Click **Zoom out**, **Reset zoom**, or **Zoom in** to change the PDF zoom. Reset returns the page to fit the pane's width.
 - Click **Previous page** or **Next page**, or press `[` and `]` with the pane selected.
-- Click **Clear highlights**, or press `Shift+M`, to remove every highlight. The button shows only when there are some.
+- Click **Clear highlights**, or press `Shift+M`, to remove every PDF comment and highlight. The button shows only when there are some.
 
 The PDF helper bar also has **Connect** and **Close**.
 
@@ -62,7 +65,7 @@ With a PDF pane selected in canvas mode:
 | `/` | Turn **Find** on or off. |
 | `m` | Turn **Highlight text** on or off. |
 | `[` / `]` | Previous / next page. |
-| `Shift+M` | Clear all highlights. |
+| `Shift+M` | Clear all PDF comments and highlights. |
 
 ## What agents can read
 
