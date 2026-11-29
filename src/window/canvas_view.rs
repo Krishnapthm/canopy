@@ -2601,10 +2601,10 @@ impl AppWindow {
             .filter(|(addr, _)| self.live.contains_key(*addr))
             .map(|(a, p)| (a.clone(), *p))
             .collect();
+        let default_size = self.default_pane_size(window);
         for (addr, point) in ready {
             self.canvas_state.pending_points.remove(&addr);
-            let size = self.default_pane_size(window);
-            if let Err(error) = self.place_canvas_card(&addr, point, size, true, cx) {
+            if let Err(error) = self.place_canvas_card(&addr, point, default_size, true, cx) {
                 self.canvas_state.error = Some(error);
             }
         }
@@ -2703,7 +2703,6 @@ impl AppWindow {
                 let room = space.filter(|s| !root_space(s)).map(|s| s.id.clone());
                 let occupied: Vec<_> = state.doc.panes.iter().filter(|c| !c.boxed() && c.space == room).map(effective).collect();
                 let area = canophy::union(&occupied).map_or([0., 0., 960., 640.], |u| [u[0] - 24., u[1] - 24., u[2].max(912.) + 48., u[3] + 48.]);
-                let size = self.default_pane_size(window);
                 let r = if let Some(p) =
                     parent.and_then(|p| state.doc.panes.iter().find(|c| c.terminal() == Some(p)))
                 {
@@ -2719,11 +2718,11 @@ impl AppWindow {
                         })
                         .map(effective)
                         .collect();
-                    canophy::child_position(effective(p), &siblings, size)
+                    canophy::child_position(effective(p), &siblings, default_size)
                 } else {
-                    canophy::free_spot(area, &occupied, size)
+                    canophy::free_spot(area, &occupied, default_size)
                 };
-                state.step(canophy::Intent::Adopt { id: addr.clone(), point: [r[0], r[1]], size });
+                state.step(canophy::Intent::Adopt { id: addr.clone(), point: [r[0], r[1]], size: default_size });
                 if parent.is_some_and(|p| p != addr) { helpers.push(addr.clone()); }
                 if let Some(card) = state.doc.panes.iter_mut().find(|c| c.terminal() == Some(addr.as_str())) { card.space = room; }
                 progress = true;
