@@ -3162,7 +3162,7 @@ const BASE: &str = r#"  /** A row. */
     /** A gutter drag yields inclusive one-based lines and the release point in window pixels. */
     on(event: "gutter_quote", handler: (event: { start: number; end: number; x: number; y: number }, cx: Context) => void): boolean;
     // HERDR: null when empty; source lines are 1-based and inclusive.
-    selection(): { text: string; start: number; end: number } | null;
+    selection(): { text: string; start: number; end: number; startByte: number; endByte: number } | null;
     value(): string;
     /** Programmatic replacement works even in readonly mode. */
     set_value(value: string): void;

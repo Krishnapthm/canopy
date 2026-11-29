@@ -4,8 +4,9 @@
 //! Ranges address the rendered text, the string plain copy produces: an
 //! application searches [`TextViewState::rendered_text`] and hands the ranges
 //! it found back. Each range is split into the text leaves it covers (a
-//! paragraph, a heading, a code block, a table cell), which paint it as a
-//! background behind their glyphs, so a highlight never changes layout. Text
+//! paragraph, a heading, a code block, a table cell), which paint its
+//! background and optional underline around their glyphs, so a highlight
+//! never changes layout. Text
 //! outside every leaf (the separators between blocks and cells, custom blocks,
 //! HTML blocks, inline objects) is left unpainted.
 //!
@@ -171,14 +172,16 @@ impl PartialEq for RenderedText {
 
 impl Eq for RenderedText {}
 
-/// A background painted behind one range of a [`RenderedText`].
+/// A background and optional underline painted over one range of a [`RenderedText`].
 ///
-/// It is painted under the text and under the selection, and never changes
-/// layout. Where highlights overlap, the later one paints over the earlier.
+/// The background is painted behind the text and selection. The optional
+/// underline is painted over both. Neither changes layout. Where highlights
+/// overlap, the later one paints over the earlier.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RangeHighlight {
     range: Range<usize>,
     background: Hsla,
+    underline: Option<Hsla>,
 }
 
 impl RangeHighlight {
@@ -187,7 +190,14 @@ impl RangeHighlight {
         Self {
             range,
             background: background.into(),
+            underline: None,
         }
+    }
+
+    /// Paint a thin underline over the range, above text and selection.
+    pub fn with_underline(mut self, color: impl Into<Hsla>) -> Self {
+        self.underline = Some(color.into());
+        self
     }
 
     pub fn range(&self) -> Range<usize> {
@@ -597,7 +607,14 @@ fn paragraph_source_end(paragraph: &Paragraph) -> Option<usize> {
 pub(crate) struct RangeHighlightFrame {
     /// Sorted by key. A leaf's backgrounds keep the order the application
     /// gave them in, so a later one paints over an earlier one.
-    leaves: Vec<(TextLeafKey, Vec<(Range<usize>, Hsla)>)>,
+    leaves: Vec<(TextLeafKey, Vec<(Range<usize>, RangeHighlightStyle)>)>,
+}
+
+/// Paint-only range colors carried to the text leaf without affecting shaping.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RangeHighlightStyle {
+    pub background: Hsla,
+    pub underline: Option<Hsla>,
 }
 
 impl RangeHighlightFrame {
@@ -612,27 +629,32 @@ impl RangeHighlightFrame {
                 .index()
                 .resolve(&highlight.range)
                 .ok_or(RangeHighlightError::InvalidRange(ix))?;
-            pieces.extend(
-                leaf_ranges
-                    .into_iter()
-                    .map(|(key, range)| (key, range, highlight.background)),
-            );
+            pieces.extend(leaf_ranges.into_iter().map(|(key, range)| {
+                (
+                    key,
+                    range,
+                    RangeHighlightStyle {
+                        background: highlight.background,
+                        underline: highlight.underline,
+                    },
+                )
+            }));
         }
 
         // Stable, so each leaf keeps the application's order.
         pieces.sort_by_key(|(key, _, _)| *key);
-        let mut leaves: Vec<(TextLeafKey, Vec<(Range<usize>, Hsla)>)> = Vec::new();
-        for (key, range, background) in pieces {
+        let mut leaves: Vec<(TextLeafKey, Vec<(Range<usize>, RangeHighlightStyle)>)> = Vec::new();
+        for (key, range, style) in pieces {
             match leaves.last_mut() {
-                Some((last, backgrounds)) if *last == key => backgrounds.push((range, background)),
-                _ => leaves.push((key, vec![(range, background)])),
+                Some((last, styles)) if *last == key => styles.push((range, style)),
+                _ => leaves.push((key, vec![(range, style)])),
             }
         }
         Ok((!leaves.is_empty()).then_some(Self { leaves }))
     }
 
-    /// The backgrounds of leaf `key`, in its rendered byte space.
-    pub(crate) fn backgrounds(&self, key: TextLeafKey) -> &[(Range<usize>, Hsla)] {
+    /// The paint styles of leaf `key`, in its rendered byte space.
+    pub(crate) fn backgrounds(&self, key: TextLeafKey) -> &[(Range<usize>, RangeHighlightStyle)] {
         self.leaves
             .binary_search_by_key(&key, |(leaf, _)| *leaf)
             .map_or(&[], |ix| self.leaves[ix].1.as_slice())
@@ -645,12 +667,12 @@ impl RangeHighlightFrame {
         let mut leaves = self
             .leaves
             .iter()
-            .filter_map(|(key, backgrounds)| {
+            .filter_map(|(key, styles)| {
                 let (new_key, unchanged) = remap.leaf(*key)?;
-                let clipped = backgrounds
+                let clipped = styles
                     .iter()
                     .filter(|(range, _)| range.start < unchanged)
-                    .map(|(range, background)| (range.start..range.end.min(unchanged), *background))
+                    .map(|(range, style)| (range.start..range.end.min(unchanged), *style))
                     .collect::<Vec<_>>();
                 (!clipped.is_empty()).then_some((new_key, clipped))
             })
@@ -822,7 +844,10 @@ mod tests {
 
     use gpui::{EntityId, hsla};
 
-    use super::{LeafRemap, RangeHighlight, RangeHighlightFrame, RenderedText, TextLeafKey};
+    use super::{
+        LeafRemap, RangeHighlight, RangeHighlightFrame, RangeHighlightStyle, RenderedText,
+        TextLeafKey,
+    };
     use crate::text::{
         document::ParsedDocument,
         format,
@@ -899,7 +924,18 @@ mod tests {
                 leaves: remap
                     .old_leaves
                     .iter()
-                    .map(|(key, _)| (*key, vec![(0..1, hsla(0.15, 1., 0.5, 0.4))]))
+                    .map(|(key, _)| {
+                        (
+                            *key,
+                            vec![(
+                                0..1,
+                                RangeHighlightStyle {
+                                    background: hsla(0.15, 1., 0.5, 0.4),
+                                    underline: Some(hsla(0.6, 1., 0.5, 1.)),
+                                },
+                            )],
+                        )
+                    })
                     .collect(),
             };
             assert_eq!(frame.leaves.len(), (rows + 1) * columns);
@@ -908,7 +944,13 @@ mod tests {
             for column in 0..columns {
                 assert_eq!(
                     kept.backgrounds(TextLeafKey::table_cell(0, column)),
-                    &[(0..1, hsla(0.15, 1., 0.5, 0.4))],
+                    &[(
+                        0..1,
+                        RangeHighlightStyle {
+                            background: hsla(0.15, 1., 0.5, 0.4),
+                            underline: Some(hsla(0.6, 1., 0.5, 1.)),
+                        },
+                    )],
                 );
             }
         }
@@ -948,11 +990,37 @@ mod tests {
     }
 
     #[test]
-    fn range_highlight_requires_a_background() {
+    fn range_highlight_keeps_background_and_underline() {
         let color = hsla(0.15, 1., 0.5, 0.4);
-        let highlight = RangeHighlight::new(2..5, color);
+        let underline = hsla(0.6, 1., 0.5, 1.);
+        let highlight = RangeHighlight::new(2..5, color).with_underline(underline);
         assert_eq!(highlight.range(), 2..5);
         assert_eq!(highlight.background(), color);
+        assert_eq!(highlight.underline, Some(underline));
+    }
+
+    #[test]
+    fn range_highlight_frame_keeps_the_underline_style() {
+        let text = rendered(parse("hello"));
+        let background = hsla(0.15, 1., 0.5, 0.4);
+        let underline = hsla(0.6, 1., 0.5, 1.);
+        let frame = RangeHighlightFrame::new(
+            &text,
+            [RangeHighlight::new(1..4, background).with_underline(underline)],
+        )
+        .unwrap()
+        .unwrap();
+        let key = text.index().leaves[0].key;
+        assert_eq!(
+            frame.backgrounds(key),
+            &[(
+                1..4,
+                RangeHighlightStyle {
+                    background,
+                    underline: Some(underline),
+                },
+            )],
+        );
     }
 
     fn rendered(document: ParsedDocument) -> RenderedText {

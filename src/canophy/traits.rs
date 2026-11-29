@@ -36,7 +36,7 @@ pub enum Fit {
 /// A pane kind's declared behavior.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Traits {
-    /// The default or fallback world size (a terminal starts as a collapsed pill).
+    /// The default or fallback world size (a terminal pill uses the shared pill dimensions).
     pub default: WorldSize,
     /// How a new pane of this kind gets its size (see `open::open_size`).
     pub fit: Fit,

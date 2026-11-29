@@ -27,7 +27,7 @@ use crate::{
             point_in_text_selection, text_runs, text_size_ranges,
         },
         inline_flow::{InlineFlow, InlineFlowItem, slice_ranges},
-        range_highlight::{RangeHighlightFrame, RevealAt, RevealRequest},
+        range_highlight::{RangeHighlightFrame, RangeHighlightStyle, RevealAt, RevealRequest},
         stream_fade::{StreamFadeFrame, TextLeafKey},
         text_view::handle_link_click,
     },
@@ -2364,7 +2364,10 @@ impl NodeContext {
 
     /// The range highlight backgrounds of the text leaf `key`, in its
     /// rendered byte space.
-    fn range_backgrounds(&self, key: Option<TextLeafKey>) -> &[(Range<usize>, Hsla)] {
+    fn range_backgrounds(
+        &self,
+        key: Option<TextLeafKey>,
+    ) -> &[(Range<usize>, RangeHighlightStyle)] {
         match (&self.range_highlights, key) {
             (Some(frame), Some(key)) => frame.backgrounds(key),
             _ => &[],
@@ -2665,7 +2668,7 @@ impl Paragraph {
         &self,
         leaf_key: Option<TextLeafKey>,
         fades: &[(Range<usize>, f32)],
-        backgrounds: &[(Range<usize>, Hsla)],
+        backgrounds: &[(Range<usize>, RangeHighlightStyle)],
         node_cx: &NodeContext,
         cx: &mut App,
     ) -> Vec<InlineFlowItem> {
@@ -2675,7 +2678,7 @@ impl Paragraph {
         let mut links: Vec<(Range<usize>, LinkMark)> = vec![];
         let mut offset = 0;
         // Where `text` starts in the paragraph's whole rendered text, which
-        // is the byte space the fade and background ranges use.
+        // is the byte space the fade and range-paint ranges use.
         let mut consumed = 0;
 
         for inline_node in &self.children {
@@ -2929,11 +2932,11 @@ fn slice_fades(
 /// The range highlight backgrounds overlapping `start..end`, rebased to
 /// start at `start`.
 fn slice_backgrounds(
-    backgrounds: &[(Range<usize>, Hsla)],
+    backgrounds: &[(Range<usize>, RangeHighlightStyle)],
     start: usize,
     end: usize,
-) -> Vec<(Range<usize>, Hsla)> {
-    slice_ranges(backgrounds, start, end, |range, color| (range, *color))
+) -> Vec<(Range<usize>, RangeHighlightStyle)> {
+    slice_ranges(backgrounds, start, end, |range, style| (range, *style))
 }
 
 /// A table column's cell widths for layout, excluding the divider after it.

@@ -68,7 +68,7 @@ impl AppWindow {
     pub(super) fn wire_cell_rect(&self, card: &canvas::Pane) -> Option<canophy::Rect> {
         let state = &self.canvas_state;
         match &card.kind {
-            canvas::Kind::File { path } => return state.previews.contains_key(path).then_some(card.rect.array()),
+            canvas::Kind::File { path, .. } => return state.previews.contains_key(path).then_some(card.rect.array()),
             canvas::Kind::Pdf { .. } => return state.pdfs.contains_key(&card.id).then_some(card.rect.array()),
             canvas::Kind::Sub { parent, sub } => return (state.doc.view != canvas::View::Terminals
                 && state.subs.get(parent).is_some_and(|subs| subs.iter().any(|item| &item.id == sub)))
@@ -260,6 +260,7 @@ impl AppWindow {
         };
         self.canvas_state.selected.clear();
         // The canvas takes the keyboard so Escape can cancel.
+        if !self.canvas_state.mode { self.leave_zoom(window, cx); }
         self.canvas_state.mode = true;
         self.focus.focus(window, cx);
         self.canvas_state.wire.drag = Some((key.to_owned(), anchor, position));
@@ -331,6 +332,7 @@ impl AppWindow {
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     this.canvas_state.selected.clear();
                     // Focus the canvas so Escape can cancel a wire that ends up following the pointer.
+                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     this.canvas_state.wire.drag = Some((key.clone(), start, e.position));

@@ -149,21 +149,6 @@ Open the installed agent list beside the selected cell.
 
 No arguments.
 
-## `quote.menu`
-
-Open the quote popover at point or the pointer: agents wired to the quoted pane first, then other running agents, then installed agents to start with the quote.
-
-| Argument | Required |
-|---|---|
-| `path` | yes |
-| `start` | no |
-| `end` | no |
-| `text` | yes |
-| `point` | no |
-| `pane` | no |
-| `kind` | no |
-| `source` | no |
-
 ## `canvas.close_focused`
 
 Close the focused Files panel tab, or the one selected canvas pane. A browser closes its active tab, and its last tab closes the pane; with several or no panes selected, nothing closes. Only the person can run it.
@@ -193,7 +178,7 @@ Open a sticky note on the canvas. The optional point is in world coordinates.
 
 ## `canvas.pane_new`
 
-Open a file, browser, sim (on a Mac with Xcode), or mod:<name> pane. Files require path. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers and sims), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
+Open a file, browser, sim (on a Mac with Xcode), plan preview, or mod:<name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers and sims), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
 
 | Argument | Required |
 |---|---|
@@ -205,6 +190,28 @@ Open a file, browser, sim (on a Mac with Xcode), or mod:<name> pane. Files requi
 | `point` | no |
 | `place` | no |
 | `pinned` | no |
+| `opener` | no |
+
+## `canvas.pane_comment_add`
+
+Add a pane comment or open its shared inline editor when text is empty. Targets and anchors use the typed shapes in paneComments and addPaneComment; the optional point is in window coordinates.
+
+| Argument | Required |
+|---|---|
+| `target` | yes |
+| `anchor` | yes |
+| `text` | yes |
+| `point` | no |
+
+## `canvas.pane_comment_send`
+
+Send one pane comment by id, or the full target set when id is omitted, to a running agent. Pass to to choose the recipient; otherwise Canopy uses the live choice or sole wire.
+
+| Argument | Required |
+|---|---|
+| `target` | yes |
+| `to` | no |
+| `id` | no |
 
 ## `canvas.pane_dock`
 
@@ -498,7 +505,7 @@ Start or stop annotating a still of a simulator screen. Acts on pane, else the s
 
 ## `canvas.annotate_send`
 
-Submit the annotated screenshot and comments to the sole wired agent, or the one chosen with canvas.annotate_agent. Acts on pane, else the selected annotation.
+Send all comments for the selected browser or simulator pane.
 
 | Argument | Required |
 |---|---|
@@ -512,14 +519,6 @@ Run a tool, colour, stroke, undo or redo in an active annotation, or choose its 
 |---|---|
 | `pane` | yes |
 | `action` | yes |
-
-## `canvas.annotate_agent`
-
-Open the menu that chooses which agent an annotation is sent to (wired agents first). Acts on pane, else the selected annotation.
-
-| Argument | Required |
-|---|---|
-| `pane` | no |
 
 ## `canvas.sim_zoom`
 
@@ -636,7 +635,7 @@ Remove a drawn Wire edge between two cells.
 
 ## `quote.send`
 
-Paste a quote and optional message, waiting up to 30 seconds for bracketed paste. Annotations also submit the prompt.
+Paste a quote and optional message into an agent prompt without submitting it. Browser and simulator annotations use canvas.pane_comment_send.
 
 | Argument | Required |
 |---|---|
@@ -1339,7 +1338,7 @@ No arguments.
 
 ## `canvas.pane_quote`
 
-Open the quote menu for the last selected image pane.
+Add a comment to the last selected image pane.
 
 No arguments.
 

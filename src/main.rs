@@ -5,6 +5,7 @@
 mod bench;
 mod app_menu;
 mod commands;
+mod comments;
 mod control;
 mod core_bin;
 mod file_ops;
@@ -68,8 +69,9 @@ Usage:
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
   canopy hook sub-start|sub-stop|session-end|wire|idle  report a session hook (JSON on stdin, best effort)
   canopy wire                   who you are, and the peers and panes wired to you
-  canopy pane new file <path> [--wire] | read|shot|close <pane> | open <pane> <target>  canvas panes
-  canopy pane new browser <url> | new sim [<device>] [--url <url>]  on the canvas; --place panel|canvas|pinned moves it
+  canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
+  canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  on the canvas; --place panel|canvas|pinned moves it
+  canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
   canopy check <mod folder>     load a mod once and report what's wrong

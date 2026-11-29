@@ -20,7 +20,7 @@ use super::{
     inline::{Inline, InlineHighlight, InlineState, text_runs, text_size_ranges},
     inline_object::{InlineObject, MeasuredInlineObject},
     node::LinkMark,
-    range_highlight::RevealAt,
+    range_highlight::{RangeHighlightStyle, RevealAt},
 };
 
 const IMAGE_LEN: usize = 1;
@@ -51,9 +51,9 @@ pub(super) enum InlineFlowItem {
         text: SharedString,
         links: Vec<(Range<usize>, LinkMark)>,
         highlights: Vec<(Range<usize>, InlineHighlight)>,
-        /// Range highlight backgrounds, in this item's byte space. They are
-        /// only painted, so unlike `highlights` they take no part in layout.
-        backgrounds: Vec<(Range<usize>, Hsla)>,
+        /// Range highlight paint styles, in this item's byte space. They take
+        /// no part in shaping or layout.
+        backgrounds: Vec<(Range<usize>, RangeHighlightStyle)>,
         /// The start of a pending reveal, when it is in this item.
         reveal: Option<RevealAt>,
     },
@@ -570,7 +570,7 @@ impl Element for InlineFlow {
                         backgrounds,
                         source_range.start,
                         source_range.end,
-                        |range, color| (range, *color),
+                        |range, style| (range, *style),
                     ))
                     .reveal(
                         reveal

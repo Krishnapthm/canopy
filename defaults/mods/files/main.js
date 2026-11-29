@@ -2,7 +2,7 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "herdr";
 
 const autoSave = () => shared("files.auto_save") !== false;
 
@@ -52,6 +52,19 @@ function icon(entry) {
   if (entry.dir) return "folder";
   const ext = entry.name.includes(".") ? entry.name.split(".").pop().toLowerCase() : "";
   return ext === "md" || ext === "mdx" ? "sticky-note" : CODE.has(ext) ? "code" : "file";
+}
+
+const byteLength = text => encodeURIComponent(text).replace(/%[0-9A-F]{2}/gi, "x").length;
+
+function fileLineRange(value, text, startLine, endLine) {
+  const lines = value.split("\n");
+  const first = Math.max(0, startLine - 1);
+  const prefix = lines.slice(0, first).join("\n") + (first ? "\n" : "");
+  return [byteLength(prefix), byteLength(prefix) + byteLength(text)];
+}
+
+function addFileComment(path, text, start, end) {
+  addPaneComment({ kind: "file", value: path }, { kind: "text", start, end, quote: text }, "");
 }
 
 /** @typedef {{kind: "file" | "dir", path: string, on?: string | null, canvas?: boolean}} TreeTarget */
@@ -395,10 +408,11 @@ export default class Files extends View {
         });
         this.reportDirty();
         if (viewer) {
-          code.on("gutter_quote", e => run("quote.menu", {
-            text: code.value().split("\n").slice(e.start - 1, e.end).join("\n"),
-            start: e.start, end: e.end, path: `${root}/${path}`, point: { x: e.x, y: e.y },
-          }));
+          code.on("gutter_quote", e => {
+            const text = code.value().split("\n").slice(e.start - 1, e.end).join("\n");
+            const range = fileLineRange(code.value(), text, e.start, e.end);
+            addFileComment(`${root}/${path}`, text, ...range);
+          });
           cx.notify();
           const marks = await fileMarks(path, text, { cwd: root, on });
           if (this.code === code && this.original === text) code.set_line_marks(marks);
@@ -611,11 +625,12 @@ export default class Files extends View {
           .when(!autoSave() || Boolean(this.conflict), bar => bar.child(div().id("file-Save").px(8).py(3).rounded(ui.size.radiusSm).border_1().border_color(t.border)
             .cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => this.save(true, cx)).child("Save")))))
         .when(Boolean(this.saveError), el => el.child(div().px(12).py(6).text_size(12).text_color(t.foreground).child(this.saveError)))
-        // A finished selection opens the quote popover where the mouse came up.
-        .on_mouse_up("left", (e) => {
+        // A finished selection opens the shared comment card at the selected text.
+        .on_mouse_up("left", () => {
           if (props()?.editing) return;
-          const quote = this.code?.selection();
-          if (quote?.text.trim()) run("quote.menu", { ...quote, path: `${this.root}/${this.file}`, point: e.position });
+          const selection = this.code?.selection();
+          if (!selection?.text.trim()) return;
+          addFileComment(`${this.root}/${this.file}`, selection.text, selection.startByte, selection.endByte);
         })
         .child(this.code ? Editor.new(this.code).flex_1().min_h(0) : div().p(16).text_color(t.dim).child(this.fileError || "Loading file"))
         .when(Boolean(props()?.editing) && autoSave() && shared("files.auto_save_tip") !== "seen", el =>

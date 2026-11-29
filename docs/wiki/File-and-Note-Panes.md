@@ -30,6 +30,26 @@ Auto save in the pane's editor while it is hidden.
 To close a pane with unsaved changes, save or undo the edits first. The same
 rule applies when closing its space or when an agent runs `canopy pane close`.
 
+## Plan previews
+
+When an agent writes a plan to Markdown, open it with `canopy pane new plan <path>`.
+Canopy shows the rendered file in a tab in the Files panel, switches
+the panel to the current space, and remembers the calling agent as the first
+comment target. Select text to add a comment. If the plan changes on disk,
+Canopy clears its comments and shows a toast because their anchors no longer
+refer to the same plan. See [Comments](Comments) for how comments are stored
+and sent.
+
+```sh
+canopy pane new plan ./docs/plan.md
+```
+
+From a Canopy terminal, the plan pane is wired to the caller by default; pass
+`--no-wire` to skip that connection while keeping the caller as the first
+comment target. The command prints the pane id, so the agent can read the plan
+with `canopy pane read <id>` or close it with `canopy pane close <id>`. The
+opener is optional, so the same command works from a shell outside Canopy.
+
 ## Note panes
 
 ### Make a note

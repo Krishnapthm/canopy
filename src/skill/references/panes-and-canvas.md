@@ -8,8 +8,8 @@ addresses like `t7`), sub-agent cells (`sub:<parent>:<id>`), and panes opened wi
 such as `mod:note` (ids `p<N>`, never reused).
 
 ```sh
-canopy pane new file /abs/or/relative/path.md [--wire]
-canopy pane new mod:note [--wire]
+canopy pane new file /abs/or/relative/path.md [--no-wire]
+canopy pane new mod:note [--no-wire]
 canopy pane read p1        # <pane-content pane=... kind=...> text </pane-content>, cut at 256 KiB
 canopy pane shot p1 [file.png]   # needs the pane on screen (browsers excepted)
 canopy pane close p1       # a note holding text refuses: only the person closes it
@@ -17,7 +17,8 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 
 - `read` on a PDF gives its page text; on an image, its path and pixel size.
 - A note's text is what `read` returns; mods save it with `canvas.pane_set`.
-- `--wire` places the pane beside your terminal and wires it to you.
+- Panes opened from a Canopy terminal are placed beside and wired to it by default; pass
+  `--no-wire` to leave the new pane unwired.
 - Panes you open never move the person's camera. One far off screen gets a toast.
 
 ## Where a pane goes

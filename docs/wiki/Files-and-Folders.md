@@ -23,6 +23,7 @@ Paths below are relative to the app home.
 | `mods/<name>/` | Mod code. See [Layouts and Mods](Layouts-and-Mods). |
 | `programs.json` | Program definitions that override the built-in table. See [Agents](Agents). |
 | `canvas.json` | Saved canvas data. See [Panes](Panes). |
+| `comments/` | Saved comment sets and their image stills. See [Comments](Comments). |
 | `shared.json` | State shared between mods. |
 | `data/<name>/` | A mod's saved data. |
 | `view.json` | This screen's focus, zoom and recent spaces. |
@@ -44,4 +45,4 @@ See [herdr-core](herdr-core) for terminal data.
 
 - `HERDR_APP_HOME`: Selects the app home directly, before `XDG_CONFIG_HOME`.
 - `CANOPY_SKILL_HOME`: Replaces `~` when Canopy resolves agent skill folders. See [Agent Setup](Agent-Setup).
-- `HC_TERMINAL_ID`: Your core terminal address, used to identify the caller for `--wire`.
+- `HC_TERMINAL_ID`: Your core terminal address, used to identify the caller for automatic pane wiring.

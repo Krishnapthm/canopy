@@ -31,6 +31,46 @@ fn opening_eases_to_full_size_centered_in_the_open_part() {
     assert_eq!(reveal(to, [100., 100., 200., 100.], open, 1.), None);
 }
 
+fn entry_doc() -> Document {
+    let mut doc = Document { camera: Camera::new(0., 0., 0.5), ..Document::default() };
+    doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into(), role: crate::canvas::FileRole::Doc },
+        rect: [1000., 100., 200., 100.].into(), z: 1, space: None, color: None, pinned: None });
+    doc
+}
+
+#[test]
+fn entering_then_leaving_restores_the_exact_camera() {
+    let mut doc = entry_doc();
+    let before = doc.camera;
+    let view = Viewport::whole([800., 600.]);
+    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: true }, &view);
+    let fitted = doc.camera;
+    assert_eq!(fitted.zoom(), 1.);
+    step(&mut doc, Intent::LeaveZoom { before, fitted }, &view);
+    assert_eq!(doc.camera, before);
+}
+
+#[test]
+fn leaving_after_a_pan_keeps_the_new_camera() {
+    let mut doc = entry_doc();
+    let before = doc.camera;
+    let view = Viewport::whole([800., 600.]);
+    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: true }, &view);
+    let fitted = doc.camera;
+    step(&mut doc, Intent::Pan([40., 0.]), &view);
+    let moved = doc.camera;
+    step(&mut doc, Intent::LeaveZoom { before, fitted }, &view);
+    assert_eq!(doc.camera, moved);
+}
+
+#[test]
+fn disabled_zoom_on_enter_keeps_the_camera() {
+    let mut doc = entry_doc();
+    let before = doc.camera;
+    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: false }, &Viewport::whole([800., 600.]));
+    assert_eq!(doc.camera, before);
+}
+
 #[test]
 fn spacing_is_deterministic_pinned_and_returns_to_rest() {
     let rest = [[0.,0.,100.,50.],[124.,0.,100.,50.],[248.,0.,100.,50.],[124.,74.,100.,50.]];
@@ -283,8 +323,8 @@ fn traits_keep_the_sizes_the_app_used() {
     use crate::canvas::{Kind, header_height};
     let browser = Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None };
     let unknown = Kind::Mod { kind: "mod:unknown-traits-test".into(), props: Default::default() };
-    let file = Kind::File { path: "/a.md".into() };
-    let terminal = Kind::Terminal { size: None };
+    let file = Kind::File { path: "/a.md".into(), role: crate::canvas::FileRole::Doc };
+    let terminal = Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open };
     assert_eq!(<[f32; 2]>::from(traits(&terminal).min), [330., 108.]);
     assert_eq!(<[f32; 2]>::from(traits(&file).min), [240., 120.]);
     assert_eq!(<[f32; 2]>::from(traits(&browser).default), [960., 680.]);
@@ -342,8 +382,8 @@ fn column_open_size_uses_the_canvas_height_and_fixed_size_uses_the_default() {
     use super::{WorldSize, open::OPEN_MARGIN, open_size, traits};
     use super::traits::TEXT_COLUMN;
 
-    let file = traits(&Kind::File { path: String::new() });
-    let terminal = traits(&Kind::Terminal { size: None });
+    let file = traits(&Kind::File { path: String::new(), role: crate::canvas::FileRole::Doc });
+    let terminal = traits(&Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open });
     for size in [[1440., 900.], [800., 600.], [500., 600.], [100., 80.]] {
         let view = Viewport::whole(size);
         let w = TEXT_COLUMN.min(size[0] - 2. * OPEN_MARGIN).max(file.min.w);
@@ -384,10 +424,11 @@ fn a_saved_canvas_round_trips_byte_for_byte() {
 }
 
 /// One action on the canvas, as the window would run it through `step`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum Op {
     Pan(Point),
     ZoomAt(f32, Point),
+    EntryZoom(bool, Option<Point>),
     Step(bool, Point),
     Fit,
     Reveal(usize),
@@ -406,7 +447,7 @@ const MIN: Point = [240., 120.];
 fn world(rects: &[Rect], view: Point) -> (Document, Viewport) {
     let mut doc = Document::default();
     for (i, r) in rects.iter().enumerate() {
-        doc.panes.push(Pane { id: format!("p{i}"), kind: Kind::File { path: format!("/{i}.md") }, rect: (*r).into(), z: i as u64, space: None, color: None, pinned: None });
+        doc.panes.push(Pane { id: format!("p{i}"), kind: Kind::File { path: format!("/{i}.md"), role: crate::canvas::FileRole::Doc }, rect: (*r).into(), z: i as u64, space: None, color: None, pinned: None });
     }
     (doc, Viewport::whole(view))
 }
@@ -439,6 +480,15 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
         Op::ZoomAt(zoom, anchor) => {
             step(doc, Intent::ZoomAt { zoom, anchor, range }, view);
             check::anchored(before, doc.camera, anchor)?;
+        }
+        Op::EntryZoom(enabled, pan) => {
+            let saved = doc.camera;
+            step(doc, Intent::EnterZoom { id: "p0".into(), enabled }, view);
+            let fitted = doc.camera;
+            if let Some(delta) = pan { step(doc, Intent::Pan(delta), view); }
+            let after = doc.camera;
+            step(doc, Intent::LeaveZoom { before: saved, fitted }, view);
+            assert_eq!(doc.camera, if pan.is_some_and(|delta| delta != [0., 0.]) { after } else { saved });
         }
         Op::Step(up, anchor) => {
             // The window eases to this target; the last frame is an exact `Camera` intent.
@@ -492,7 +542,7 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
         }
     }
     // I12: camera-only actions never touch panes on the canvas.
-    if matches!(op, Op::Pan(_) | Op::ZoomAt(..) | Op::Step(..) | Op::Fit | Op::Reveal(_) | Op::Tile(..) | Op::Resized(..)) {
+    if matches!(op, Op::Pan(_) | Op::ZoomAt(..) | Op::EntryZoom(..) | Op::Step(..) | Op::Fit | Op::Reveal(_) | Op::Tile(..) | Op::Resized(..)) {
         check::untouched(&rects_before, &rects(doc))?;
         // I10: pinned panes keep their screen rect while the camera moves.
         if screens(doc) != pinned_before { return Err(Violation::PanesMoved); }
@@ -517,6 +567,7 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         point().prop_map(Op::Pan),
         (ZOOMS[0]..=ZOOMS[11], screen()).prop_map(|(z, a)| Op::ZoomAt(z, a)),
+        (any::<bool>(), proptest::option::of(point())).prop_map(|(enabled, pan)| Op::EntryZoom(enabled, pan)),
         (any::<bool>(), screen()).prop_map(|(up, a)| Op::Step(up, a)),
         Just(Op::Fit),
         (0usize..16).prop_map(Op::Reveal),
@@ -584,5 +635,21 @@ fn resize_never_shrinks_a_pane_below_its_kind() {
     let (mut doc, view) = world(&[[0., 0., 300., 200.]], [1200., 800.]);
     step(&mut doc, Intent::Resize { id: "p0".into(), zone: (1, 1), world: [-1000., -1000.], screen: [0., 0.] }, &view);
     assert_eq!([doc.panes[0].rect.w, doc.panes[0].rect.h], MIN);
+}
+
+#[test]
+fn terminal_view_collapse_keeps_its_saved_size() {
+    use crate::canvas::{Document, TermView};
+
+    let view = Viewport::whole([1200., 800.]);
+    let mut doc = Document::default();
+    doc.place("t1", [20., 30.], [800., 500.]);
+    let rect = doc.panes[0].rect;
+    step(&mut doc, Intent::TerminalView { id: "t1".into(), view: TermView::Collapsed }, &view);
+    assert_eq!(doc.panes[0].size(), None);
+    assert_eq!(doc.panes[0].saved_size(), Some([800., 500.]));
+    assert_eq!(doc.panes[0].rect, rect);
+    step(&mut doc, Intent::TerminalView { id: "t1".into(), view: TermView::Open }, &view);
+    assert_eq!(doc.panes[0].size(), Some([800., 500.]));
 }
 

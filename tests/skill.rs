@@ -10,6 +10,12 @@ fn skill_prints_the_window_manual() {
     // The loaded part stays short; references hold the depth.
     assert!(include_str!("../src/skill/SKILL.md").lines().count() < 200, "SKILL.md must stay under 200 lines");
     assert!(skill.starts_with("---\nname: canopy\n"));
+    for trigger in ["open a page", "check a UI", "screenshot", "localhost", "devtools", "browser"] {
+        assert!(skill.lines().nth(2).unwrap().contains(trigger), "{trigger}");
+    }
+    assert!(skill.contains("## Show and check things in Canopy"));
+    assert!(skill.contains("window or a Chrome DevTools MCP page"));
+    assert!(skill.contains("`--no-wire` to opt out"));
     assert!(skill.contains("hc --skill"));
     for reference in ["simulator", "browser", "panes-and-canvas", "mods", "customize"] {
         assert!(skill.contains(&format!("<!-- references/{reference}.md -->")), "{reference}");

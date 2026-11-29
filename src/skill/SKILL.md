@@ -1,6 +1,6 @@
 ---
 name: canopy
-description: Drive Canopy, the canvas of terminals, agents and panes you are running in. Use whenever HC_TERMINAL_ID is set or the person mentions Canopy, panes, the canvas, wiring, quotes, peers or helper agents, and whenever they ask you to show them something (a site, a localhost dev server, a file, a note, an image), open a page in the browser or the iOS simulator, start helpers they can see, message another agent, or make or change a Canopy mod, panel, pane kind, layout, key or setting, even if they never say "Canopy".
+description: Drive Canopy, the canvas of terminals, agents and panes you are running in. Use whenever HC_TERMINAL_ID is set or the person mentions Canopy, panes, the canvas, wiring, quotes, peers or helper agents, and whenever they ask to open a page, check a UI, take a screenshot, inspect localhost, use devtools or a browser, show them something (a site, a localhost dev server, a file, a note, an image), open a page in the browser or the iOS simulator, start helpers they can see, message another agent, or make or change a Canopy mod, panel, pane kind, layout, key or setting, even if they never say "Canopy".
 ---
 
 # Canopy
@@ -31,13 +31,24 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 - Clean up what you started (servers, helpers you no longer need); leave alone
   what you did not start (devices already booted, the person's panes).
 
+## Show and check things in Canopy
+
+Inside Canopy, use `canopy pane new browser <url>` to show a page, then
+`canopy pane read <pane>` or `canopy pane shot <pane>` to check it. Use
+`canopy pane new sim <udid>` for iOS and `canopy pane new file <path>` for a
+local file. These are the default tools instead of opening an external Chrome
+window or a Chrome DevTools MCP page. Use DevTools MCP when the person asks for
+it or when a pane lacks the needed capability, such as performance traces or
+heap inspection. A pane opened from your Canopy terminal is wired to you by
+default; pass `--no-wire` to opt out.
+
 ## Show the person a site, in the browser and on the iOS simulator
 
 ```sh
 curl -sI http://127.0.0.1:8000/ | head -1           # 1. is a server already answering?
 python3 -m http.server 8000 -b 127.0.0.1 &          # 2. if not, and it is a static folder
-canopy pane new browser http://127.0.0.1:8000/ --wire              # 3. browser, beside you
-canopy pane new sim booted --url http://127.0.0.1:8000/ --wire     # 4. simulator, same page
+canopy pane new browser http://127.0.0.1:8000/                     # 3. browser, beside you
+canopy pane new sim booted --url http://127.0.0.1:8000/            # 4. simulator, same page
 canopy pane read p4                     # 5. the sim pane id step 4 printed: see the page
 ```
 
@@ -58,6 +69,27 @@ canopy pane read p4                     # 5. the sim pane id step 4 printed: see
 
 More: [references/browser.md](references/browser.md),
 [references/simulator.md](references/simulator.md).
+
+## Plans and comments
+
+Write a plan to a Markdown file and open it as a rendered plan pane:
+
+```sh
+canopy pane new plan docs/plan.md
+```
+
+Select text in the pane to add a comment. Canopy keeps unsent comments across
+restarts, and clears them when the plan's content changes. A comment sent to an
+agent is plain text with a source reference, the quoted text and your note:
+
+```text
+@/work/docs/plan.md
+> Check the retry behavior
+
+Please cover the offline case too.
+```
+
+The path names the source, and the quoted text identifies the passage.
 
 ## Start helpers the person can see
 
@@ -92,9 +124,9 @@ A peer's message arrives as `<hc from="t4 name">...</hc>`. Point at files with
 ## Open files, notes, images and PDFs
 
 ```sh
-canopy pane new file ./README.md --wire     # a file beside you, wired to you
+canopy pane new file ./README.md            # a file beside you, wired to you
 canopy pane new file ./diagram.png          # images and PDFs too
-canopy pane new mod:note --wire             # a note you both can write in
+canopy pane new mod:note                    # a note you both can write in
 canopy pane read p1                         # its text in a <pane-content> envelope
 canopy pane close p1
 ```

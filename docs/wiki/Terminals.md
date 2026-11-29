@@ -12,7 +12,8 @@ Terminal panes come in two sizes:
 - Click **Terminal** on the toolbar, press `n` in canvas mode, or press `Cmd+T` (`Ctrl+Shift+T` on Linux and Windows).
 - To start another copy of what the selected pane runs, such as a second Claude Code, press `Cmd+Shift+T` (`Ctrl+Alt+T` on Linux and Windows). If that program cannot be started again, you get a plain terminal.
 
-New terminals start in the space's folder and appear near the last one you opened.
+New terminals start expanded at the configured terminal size, in the space's folder, and
+appear near the last one you opened.
 
 ## Enter a terminal and type
 
@@ -29,6 +30,7 @@ While you are in a terminal, the wheel over *other* terminals still pans the can
 - Select a terminal and press `Cmd+Enter` (`Ctrl+Shift+Enter` on Linux and Windows) to switch between expanded and collapsed. In canvas mode, `x` collapses the selected terminal.
 - Or right-click the terminal and choose **Expand** or **Collapse**.
 - Drag an expanded pane's edge or corner to resize it. When you let go, the program's columns and rows refit to the new size, once.
+- Collapsing hides the grid without changing its columns or rows. Expanding restores the last open size, including any resize you made before collapsing.
 
 Zooming the canvas never changes a terminal's columns and rows: the text scales with the pane like a picture, so a program keeps its layout at 25% and at 200%. A pinned terminal keeps its screen size.
 

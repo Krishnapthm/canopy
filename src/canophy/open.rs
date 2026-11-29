@@ -13,7 +13,7 @@ pub struct Natural {
 /// Margin per side between a new pane and the uncovered canvas edge, in px at 100%.
 pub const OPEN_MARGIN: f32 = 32.;
 
-/// Size a new pane at 100% (law 5). Shrink natural content uniformly, then add its
+/// Size a new pane at 100% (law 6). Shrink natural content uniformly, then add its
 /// chrome, the header and the frame. The kind's minimum takes priority if space runs out.
 /// Fixed panes and natural panes without dimensions use the kind's default.
 pub fn open_size(t: &Traits, natural: Option<Natural>, view: &Viewport) -> WorldSize {

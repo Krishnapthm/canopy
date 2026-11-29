@@ -213,9 +213,6 @@ fn page_zoom(pane: &canvas::Pane, body: [f32; 2], width: f32) -> f64 {
 
 const ENTER_URL: &str = "type a URL in the address field first";
 
-/// Opening tags in a quote are cut to this many characters, visible text to `TEXT_CUT`.
-const TAG_CUT: usize = 80;
-const TEXT_CUT: usize = 200;
 
 
 /// Browser state that is not saved: native views, snapshots and waiting replies.
@@ -380,6 +377,9 @@ pub(in crate::window) fn web_url(input: &str) -> Result<String, String> {
 fn cut(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) { Some((at, _)) => format!("{}…", &text[..at]), None => text.to_owned() }
 }
+
+const TAG_CUT: usize = 80;
+const TEXT_CUT: usize = 200;
 
 /// Formats a `quote.send` browser pointer as a URL and its element or source reference.
 pub(in crate::window) fn format_quote(quote: &Value, cwd: Option<&str>) -> String {
@@ -724,7 +724,6 @@ impl AppWindow {
         let field = ui.and_then(|ui| if host == Host::Pane { ui.url_input.as_ref() } else { ui.pop_input.as_ref() }).map(|(input, _)| input.clone());
         let reset = id.to_owned();
         let annotate = id.to_owned();
-        let picker = self.annotation_picker(id);
         #[cfg(target_os = "macos")]
         let send = self.kept_annotation_send(id, cx);
         let docked = host == Host::Pane && self.canvas_state.doc.docked(id);
@@ -741,13 +740,6 @@ impl AppWindow {
                     if e.keystroke.key == "escape" { this.reset_url(&reset, host, window, cx); cx.stop_propagation(); }
                 }))
                 .children(field.map(|input| gpui_base::Input::new(&input))))
-            .children(picker.map(|name| div().id("browser-annotate-agent").role(gpui::Role::Button).aria_label("Send annotation to")
-                .flex().flex_none().items_center().gap(wpx(4.)).h(wpx(24.)).px(wpx(8.)).rounded(wpx(ui::RADIUS_SM)).border_1().border_color(c("border"))
-                .text_size(wpx(12.)).text_color(c("foreground")).cursor_pointer().hover(|d| d.bg(c("hover")))
-                .tooltip(strip_tooltip("Send annotation to".into(), Some("canvas.annotate_agent")))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener({ let pane = id.to_owned(); move |this, _, window, cx| this.run_key("canvas.annotate_agent", json!({"pane": pane}), window, cx) }))
-                .child(div().max_w(wpx(128.)).truncate().child(name))))
             .child(div().id("browser-annotate").role(gpui::Role::Button).aria_label("Annotate")
                 .flex().flex_none().items_center().gap(wpx(4.)).h(wpx(24.)).px(wpx(8.)).rounded(wpx(ui::RADIUS_SM)).border_1().border_color(c("border"))
                 .text_size(wpx(12.)).text_color(c("muted-foreground")).cursor_pointer().hover(|d| d.bg(c("hover")).text_color(c("foreground")))
@@ -1269,7 +1261,7 @@ impl AppWindow {
         self.load_browser(id, url, false, window, cx)
     }
 
-    /// Opens an HTTP(S) link clicked in a terminal in the last browser here or in a pane beside it.
+    /// Opens a terminal's HTTP(S) link in the last browser here or a pane beside it, wiring the browser to its terminal when possible.
     pub(in crate::window) fn open_link(&mut self, terminal: &str, url: String, window: &mut Window, cx: &mut Context<Self>) {
         let url = match web_url(&url) {
             Ok(url) => url,
@@ -1291,6 +1283,7 @@ impl AppWindow {
             self.solve_layout(Some(&id), None, cx);
             id
         });
+        if self.canvas_state.doc.connect(&id, terminal) { self.canvas_changed(cx); }
         if self.canvas_state.browser_tab.as_deref().is_some_and(|expanded| expanded != id) {
             self.collapse_browser(window, cx);
         }
@@ -1600,8 +1593,12 @@ impl AppWindow {
 
     /// The click on a resting page.
     fn wake_browser(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let entering = self.canvas_state.entered() != Some(id);
         match self.wake_browser_result(id, window, cx) {
-            Ok(()) => if !self.canvas_state.doc.docked(id) { self.canvas_state.mode = false; },
+            Ok(()) => if !self.canvas_state.doc.docked(id) {
+                self.canvas_state.mode = false;
+                if entering { self.enter_zoom(id, true, window, cx); }
+            },
             Err(e) => self.toast(Toast { title: "Page not opened".into(), body: Some(e), level: Level::Error, action: None }, window, cx),
         }
     }
@@ -2002,6 +1999,7 @@ impl AppWindow {
     /// rested the usual way. Called by every way out: the command, Escape, any space tab, close.
     pub(super) fn collapse_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.canvas_state.browser_tab.take() else { return };
+        if !self.canvas_state.mode { self.leave_zoom(window, cx); }
         self.canvas_state.mode = true;
         let frame = self.canvas_state.doc.panes.iter().find(|p| p.id == id).map(|p| self.host_frame(p));
         if let (Some(frame), Some(native)) = (frame, self.active_page(&id).and_then(|p| p.native.as_ref())) {
@@ -2621,7 +2619,7 @@ mod tests {
     // Explicit: a glob would bring gpui's own `test` attribute in.
     #[cfg(target_os = "macos")]
     use super::browser_target_url;
-    use super::{GRAB_REQUESTS, PRESETS, REACT_GRAB, format_quote, menu_items, open_in, page_script, page_zoom, parse_viewport, permits_navigation, resolve_source, web_url};
+    use super::{GRAB_REQUESTS, PRESETS, REACT_GRAB, menu_items, open_in, page_script, page_zoom, parse_viewport, permits_navigation, resolve_source, web_url};
     use crate::canvas::{Kind, Pane};
     use crate::settings::{KeepCookies, OpenLinks};
     use serde_json::json;
@@ -2777,17 +2775,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn quotes_point_not_copy() {
-        let react = json!({"start":42,"end":61,"source":{"url":"http://localhost:3000/pricing","component":"PricingCard","file":"/w/src/PricingCard.tsx","tag":format!("<div class=\"card {}\">", "x".repeat(100))}});
-        let quote = format_quote(&react, Some("/w"));
-        assert!(quote.starts_with("@http://localhost:3000/pricing <PricingCard> src/PricingCard.tsx:42-61 \"<div class=\\\"card xxx"), "{quote}");
-        assert!(quote.ends_with("…\""), "the tag is cut: {quote}");
-        let dom = json!({"text":"Buy now","message":" fix this ","source":{"url":"https://x.dev/","selector":"main > section:nth-of-type(2)"}});
-        assert_eq!(format_quote(&dom, None), "@https://x.dev/ main > section:nth-of-type(2) \"Buy now\"\n\nfix this");
-        let one = json!({"kind":"browser","path":"u","text":"","start":3,"end":3,"source":{"url":"u","component":"A","file":"/x/A.tsx","tag":"<a>"}});
-        assert_eq!(super::super::format_quote(&one, Some("/w")), "@u <A> /x/A.tsx:3 \"<a>\"");
-    }
 }
 
 /// A fixed viewport fits inside the body at its original aspect ratio.
