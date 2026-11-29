@@ -126,7 +126,7 @@ impl CommentSet {
 }
 
 /// A terminal address selected for comment delivery.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) struct AgentAddr(pub(crate) String);
 
 /// Plain-text payload and optional stills for the canvas sender.
@@ -231,11 +231,12 @@ impl Store {
     /// Builds the payload that the shared canvas sender pastes into an agent prompt.
     pub(crate) fn send(&self, set: &CommentSet, to: AgentAddr) -> Delivery {
         let mut images = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut comment_ids = Vec::with_capacity(set.comments.len());
         for comment in &set.comments {
             comment_ids.push(comment.id.clone());
             let path = self.still_path(&comment.id);
-            if path.is_file() {
+            if path.is_file() && seen.insert(path.clone()) {
                 images.push(path.to_string_lossy().into_owned());
             }
         }

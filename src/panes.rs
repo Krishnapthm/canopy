@@ -10,7 +10,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: canopy pane new file <path> [--no-wire] | new browser <url|path> [--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
+const USAGE: &str = "usage: canopy pane new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
 
 /// The app command and its arguments for `canopy pane <args>`; `caller` is
 /// `$HC_TERMINAL_ID`, which identifies the terminal to wire to by default.
@@ -29,9 +29,11 @@ fn request(args: &[String], caller: Option<&str>) -> Result<(&'static str, Value
     let no_wire = words.first() == Some(&"new") && words.contains(&"--no-wire");
     if words.first() == Some(&"new") { words.retain(|word| *word != "--no-wire" && *word != "--wire"); }
     let (name, mut a) = plain_request(&words)?;
-    if name == "canvas.pane_new" && !no_wire
-        && let Some(caller) = caller.filter(|s| !s.is_empty())
-    { a["wire"] = json!(caller); }
+    if a["kind"] == "plan" && place.is_some() { return Err("plans always open in the Files panel".into()); }
+    if name == "canvas.pane_new" && let Some(caller) = caller.filter(|s| !s.is_empty()) {
+        if a["kind"] == "plan" { a["opener"] = json!(caller); }
+        if !no_wire { a["wire"] = json!(caller); }
+    }
     if let Some(url) = url {
         if a["kind"] != "sim" { return Err("--url is for sim panes; a browser takes its address directly: canopy pane new browser <url>".into()); }
         a["url"] = json!(url);
@@ -118,6 +120,12 @@ fn answer(name: &str, args: &Value, reply: &Value) -> String {
             list.iter().map(|d| format!("{}\t{} ({})\t{}", d.udid, d.name, d.runtime, d.state)).collect::<Vec<_>>().join("\n")
         }
         "canvas.pane_new" => {
+            if reply["kind"] == "plan" {
+                let pane = reply["pane"].as_str().unwrap_or_default();
+                let path = reply["path"].as_str().unwrap_or_default();
+                let wired = if reply["wired"] == true { ", wired to you" } else { "" };
+                return format!("{pane}: {path} (plan){wired}. Read it with canopy pane read {pane}");
+            }
             let pane = reply["pane"].as_str().unwrap_or_default();
             let path = reply["path"].as_str().or(reply["url"].as_str()).or(reply["kind"].as_str()).unwrap_or_default();
             let wired = if reply["wired"] == true { ", wired to you" } else { "" };
@@ -156,6 +164,12 @@ mod tests {
         assert_eq!(answer("canvas.pane_new", &json!({}), &json!({"pane":"p2","kind":"mod:note","wired":true})), "p2: mod:note, wired to you. Read it with canopy pane read p2");
         let path = std::path::absolute("README.md").unwrap();
         assert_eq!(req(&["new", "file", "README.md"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path,"wire":"t1"})));
+        assert_eq!(req(&["new", "file", "README.md"], None).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path})));
+        assert_eq!(req(&["new", "plan", "README.md"], None).unwrap(), ("canvas.pane_new", json!({"kind":"plan","path":path})));
+        assert_eq!(req(&["new", "plan", "README.md"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"plan","path":path,"opener":"t1","wire":"t1"})));
+        assert_eq!(req(&["new", "plan", "README.md", "--no-wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"plan","path":path,"opener":"t1"})));
+        assert_eq!(req(&["new", "plan", "README.md", "--wire"], None).unwrap(), ("canvas.pane_new", json!({"kind":"plan","path":path})));
+        assert_eq!(answer("canvas.pane_new", &Value::Null, &json!({"kind":"plan","pane":"p3","path":"/tmp/plan.md","wired":true})), "p3: /tmp/plan.md (plan), wired to you. Read it with canopy pane read p3");
         assert_eq!(req(&["new", "file", "README.md", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path,"wire":"t1"})));
         assert_eq!(req(&["new", "file", "README.md", "--no-wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path})));
         assert_eq!(req(&["new", "file", "README.md", "--wire"], None).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path})));

@@ -3179,7 +3179,7 @@ impl AppWindow {
             "panel.close_tab" => {
                 if !person { return self.fail("only the person can close a file tab"); }
                 if let Some(path) = a["path"].as_str() {
-                    let tab = canvas::PanelTab::File(path.to_owned());
+                    let tab = canvas::PanelTab::doc(path.to_owned());
                     let state = &mut self.canvas_state;
                     if a["confirmed"] == true && state.dirty.as_deref() == Some(path) {
                         // The draft changed after the dialog opened, so the person has not seen this one.

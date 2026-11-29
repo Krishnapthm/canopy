@@ -101,9 +101,15 @@ impl AppWindow {
                 "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":self.canvas_state.dirty_generation}}}}), window, cx);
             return;
         }
+        if let PanelTab::File { pane_id: Some(id), .. } = tab {
+            self.close_boxed_panes(std::slice::from_ref(id), cx);
+            self.sync(window, cx);
+            cx.notify();
+            return;
+        }
         let state = &mut self.canvas_state;
         match tab {
-            PanelTab::File(path) => {
+            PanelTab::File { path, .. } => {
                 state.modes.remove(&(FileHost::Panel, path.clone()));
                 if !state.doc.panes.iter().any(|pane| pane.file() == Some(path)) {
                     state.previews.remove(path);

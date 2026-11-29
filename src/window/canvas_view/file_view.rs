@@ -152,7 +152,8 @@ impl AppWindow {
         if mode == FileMode::Preview && !can_preview(Path::new(path)) {
             return Err(format!("No preview available for {path}"));
         }
-        let file_tab = canvas::PanelTab::File(path.into());
+        let file_tab = self.canvas_state.doc.panel.tabs.iter().find(|tab| tab.file().is_some_and(|file| file == path))
+            .cloned().unwrap_or_else(|| canvas::PanelTab::doc(path));
         let panel_browser = if pane.is_none() {
             self.html_panel_tab(path)
         } else {
@@ -236,13 +237,9 @@ impl AppWindow {
                             }
                             self.close_boxed_panes(&[id.into()], cx);
                         } else {
-                            state
-                                .doc
-                                .panes
-                                .iter_mut()
-                                .find(|p| p.id == id)
-                                .unwrap()
-                                .kind = canvas::Kind::File { path: path.into() };
+                            let pane = state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+                            let role = match &pane.kind { canvas::Kind::File { role, .. } => *role, _ => canvas::FileRole::Doc };
+                            pane.kind = canvas::Kind::File { path: path.into(), role };
                         }
                         self.canvas_changed(cx);
                     }

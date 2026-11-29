@@ -1,6 +1,9 @@
 //! The canvas.pane_* commands: open, read, shoot and point canvas panes. See docs/wiki/Agent-Pane-Commands.md.
 use super::*;
 
+#[derive(serde::Deserialize)]
+struct PlanArgs { path: String, opener: Option<crate::comments::AgentAddr>, wire: Option<crate::comments::AgentAddr> }
+
 impl AppWindow {
     /// Runs one canvas.pane_* command and answers the caller. `person` is false for agents and
     /// scripts on the control socket.
@@ -79,10 +82,15 @@ impl AppWindow {
     }
 
     fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
+        let kind = a["kind"].as_str().unwrap_or_default();
+        if kind == "plan" {
+            let PlanArgs { path, opener, wire } = serde_json::from_value(json!({"path":a["path"],"opener":a["opener"],"wire":a["wire"]}))
+                .map_err(|_| "canvas.pane_new: plan needs an absolute path and an optional terminal opener")?;
+            return self.open_plan_tab(&path, opener, wire, window, cx);
+        }
         let mut kinds = vec!["file".to_owned(), "browser".to_owned()];
         if crate::sim::available() { kinds.push("sim".to_owned()); }
         kinds.extend(self.folders.iter().filter(|(_, f)| f.hint.pane.is_some()).map(|(id, _)| format!("mod:{id}")));
-        let kind = a["kind"].as_str().unwrap_or_default();
         if !kinds.iter().any(|k| k == kind) {
             return Err(format!("canvas.pane_new: kind must be one of: {}", kinds.join(", ")));
         }
@@ -127,7 +135,7 @@ impl AppWindow {
             (self.add_browser_pane(url, point, space, None, cx), None, kind.to_owned())
         } else if kind == "file" {
             let path = a["path"].as_str().filter(|p| std::path::Path::new(p).is_absolute()).ok_or("canvas.pane_new: path must be absolute")?;
-            let (id, path, kind) = self.add_file_pane(std::path::Path::new(path), point, space, window, cx)?;
+            let (id, path, kind) = self.add_file_pane(std::path::Path::new(path), point, space, canvas::FileRole::Doc, window, cx)?;
             (id, Some(path), kind)
         } else if kind == "sim" {
             (self.add_sim_pane(target, sim_url, point, space, window, cx), None, kind.to_owned())
@@ -216,7 +224,7 @@ impl AppWindow {
         let Some(id) = a["pane"].as_str() else { return Err("canvas.pane_read needs pane".into()); };
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         match &pane.kind {
-            canvas::Kind::File { path } => {
+            canvas::Kind::File { path, .. } => {
                 let text = canvas::read_preview(std::path::Path::new(path)).map_err(|e| format!("cannot read {path}: {e}"))?;
                 Ok(json!({"text":canvas::envelope(id, "file", &[("path", path)], &text)}))
             }
@@ -440,7 +448,7 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.pane_dock(&did, None, window, cx), Ok(false));
             assert!(!this.canvas_state.doc.docked(&did) && this.canvas_state.file.is_none());
             let draft_path = path.to_str().unwrap().to_owned();
-            let draft = canvas::PanelTab::File(draft_path.clone());
+            let draft = canvas::PanelTab::doc(draft_path.clone());
             this.canvas_state.doc.panel.tabs.push(draft.clone());
             this.canvas_state.file = Some(draft.clone());
             this.canvas_state.modes.insert((FileHost::Panel, draft_path.clone()), FileMode::Source);
@@ -536,15 +544,15 @@ export default class extends View { render() { return div(); } }
             if cfg!(target_os = "macos") {
                 assert!(matches!(kind(this), Some(canvas::Kind::Browser { source: Some(s), .. }) if s == html));
                 assert_eq!(this.run_as("file.mode", json!({"path":html,"pane":id,"mode":"source"}), false, window, cx)["ok"], true);
-                assert!(matches!(kind(this), Some(canvas::Kind::File { path }) if path == html));
+                assert!(matches!(kind(this), Some(canvas::Kind::File { path, .. }) if path == html));
                 assert!(has_mode_action(this));
                 assert_eq!(this.run_as("file.mode", preview, false, window, cx)["ok"], true);
                 assert!(matches!(kind(this), Some(canvas::Kind::Browser { source: Some(s), .. }) if s == html));
             } else {
-                assert!(matches!(kind(this), Some(canvas::Kind::File { path }) if path == html));
+                assert!(matches!(kind(this), Some(canvas::Kind::File { path, .. }) if path == html));
                 assert!(!has_mode_action(this));
                 assert!(this.run_as("file.mode", preview, false, window, cx)["error"].is_string());
-                assert!(matches!(kind(this), Some(canvas::Kind::File { path }) if path == html));
+                assert!(matches!(kind(this), Some(canvas::Kind::File { path, .. }) if path == html));
             }
             assert_eq!(this.pane_new(&json!({"kind":"file","path":html}), false, window, cx).unwrap()["pane"], id.as_str());
             assert_eq!(this.canvas_state.doc.panes.len(), panes, "no pane added or left behind");
