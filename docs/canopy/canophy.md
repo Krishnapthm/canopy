@@ -27,7 +27,8 @@ the camera. When one lands out of view, a toast with a jump action says so.
 **3. The Files panel shrinks the canvas.** The canvas keeps its left edge and reveals the
 entered pane when the panel covers it.
 
-**4. Zoom never changes a terminal's grid.** Resizing reflows it once, on release.
+**4. Zoom and collapse never change a terminal's grid.** Resizing reflows it once, on release.
+Collapsing hides the grid but keeps its last open size for expansion.
 
 **5. A new file-backed pane fits its content to the visible canvas at 100%.** Images and
 first PDF pages keep their proportions, and a text preview opens as a reading column. The

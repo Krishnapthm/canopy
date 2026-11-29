@@ -47,9 +47,9 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
 
 fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAction> {
     match &pane.kind {
-        canvas::Kind::Terminal { size } => vec![
+        canvas::Kind::Terminal { view, .. } => vec![
             BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
-            if size.is_some() {
+            if *view == canvas::TermView::Open {
                 BarAction { icon: "icons/minimize-2.svg".into(), label: "Collapse".into(), command: "canvas.collapse".into(), args: json!({}) }
             } else {
                 BarAction { icon: "icons/maximize-2.svg".into(), label: "Expand".into(), command: "canvas.expand".into(), args: json!({}) }
@@ -276,10 +276,10 @@ mod helper_bar_tests {
 
     #[test]
     fn actions_follow_the_pane_kind() {
-        let mut pane = canvas::Pane { id: "t1".into(), kind: canvas::Kind::Terminal { size: None }, rect: [0., 0., 220., 36.].into(), z: 1, space: None, color: None, pinned: None };
+        let mut pane = canvas::Pane { id: "t1".into(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed }, rect: [0., 0., 220., 36.].into(), z: 1, space: None, color: None, pinned: None };
         let commands = |pane: &canvas::Pane| pane_actions(pane, None, false, None).into_iter().map(|a| a.command).collect::<Vec<_>>();
         assert_eq!(commands(&pane), ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]);
-        *pane.size_mut().unwrap() = Some([800., 500.]);
+        pane.set_term_view(canvas::TermView::Open);
         assert_eq!(commands(&pane)[1], "canvas.collapse");
         pane.kind = canvas::Kind::File { path: "/tmp/a.md".into() };
         assert_eq!(commands(&pane), ["file.mode", "preview.open", "canvas.connect", "canvas.close"]);

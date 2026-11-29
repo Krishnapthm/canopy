@@ -354,14 +354,14 @@ impl State {
             let Some((_, r, size)) = back(&c.id) else { continue };
             if c.size().is_some() == size.is_some() {
                 places.push((c.id.clone(), (*r).into()));
-                if c.size().is_some() { sizes.push((c.id.clone(), *size)); }
+                if c.size().is_some() && let Some(size) = size { sizes.push((c.id.clone(), *size)); }
             } else {
                 places.push((c.id.clone(), canophy::WorldRect { x: r[0], y: r[1], ..c.rect }));
                 flipped.push(c.id.clone());
             }
         }
         self.step(canophy::Intent::Place(places));
-        for (id, size) in sizes { self.step(canophy::Intent::Expand { id, size }); }
+        for (id, size) in sizes { self.step(canophy::Intent::TerminalSize { id, size }); }
         for s in &mut self.doc.spaces { if let Some((_, r, _)) = back(&s.space) { s.rect = *r; } }
         flipped
     }
@@ -1060,7 +1060,7 @@ impl AppWindow {
         let mut places = vec![];
         for ((id, _, i), r) in tiles.iter().zip(placed) {
             places.push((id.clone(), r.into()));
-            if state.doc.panes[*i].size().is_some() { state.step(canophy::Intent::Expand { id: id.clone(), size: Some([r[2], r[3]]) }); }
+            if state.doc.panes[*i].size().is_some() { state.step(canophy::Intent::TerminalSize { id: id.clone(), size: [r[2], r[3]] }); }
         }
         for ((id, _, i), r) in lined_up.iter().zip(lined) {
             if *i < count {
@@ -1301,7 +1301,10 @@ impl AppWindow {
         let targets = self.targets(window);
         let mut changed = false;
         let ids: Vec<_> = self.canvas_state.doc.panes.iter().filter(|c| c.terminal().is_some() && targets.contains(&c.id)).map(|c| c.id.clone()).collect();
-        for id in ids { changed |= self.canvas_state.step(canophy::Intent::Expand { id, size: Some(size) }).panes; }
+        for id in ids {
+            changed |= self.canvas_state.step(canophy::Intent::TerminalSize { id: id.clone(), size }).panes;
+            changed |= self.canvas_state.step(canophy::Intent::TerminalView { id, view: canvas::TermView::Open }).panes;
+        }
         if self.canvas_state.tile.is_some() { return self.tile_canvas(false, window, cx); }
         if changed {
             if let Some(first) = targets.first() { self.solve_layout(Some(first), None, cx); }
@@ -1746,7 +1749,7 @@ impl AppWindow {
         for card in doc.panes.iter().filter(|p| doc.shown(p)) {
             let layout = canophy::layout(camera, card);
             match &card.kind {
-                canvas::Kind::Terminal { size: Some(_) } if !state.popped.contains_key(&card.id) => {
+                canvas::Kind::Terminal { view: canvas::TermView::Open, .. } if !state.popped.contains_key(&card.id) => {
                     let Some(t) = self.terms.get(&cell_slot(&card.id)) else { continue };
                     let resizing = state.cell_resize.as_ref().is_some_and(|(key, _)| key == &card.id);
                     // A pinch or a corner drag reflows the program once, when it settles.
@@ -2034,10 +2037,9 @@ impl AppWindow {
         if state.shown.is_none() { state.shown = Some(state.doc.clone()); }
         if expand {
             let before = canvas::Rest::capture(&state.doc);
-            let size = self.default_pane_size(window);
             let state = &mut self.canvas_state;
             let z = state.doc.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
-            state.step(canophy::Intent::Expand { id: addr.to_owned(), size: Some(size) });
+            state.step(canophy::Intent::TerminalView { id: addr.to_owned(), view: canvas::TermView::Open });
             let state = &mut self.canvas_state;
             state.doc.panes[i].z = z;
             state.selected = vec![addr.to_owned()];
@@ -2051,7 +2053,7 @@ impl AppWindow {
         } else {
             let tiled = state.tile.is_some();
             if let Some((base, moved)) = state.moves.remove(addr) && !tiled { state.step(canophy::Intent::PutBack { base, moved }); }
-            state.step(canophy::Intent::Expand { id: addr.to_owned(), size: None });
+            state.step(canophy::Intent::TerminalView { id: addr.to_owned(), view: canvas::TermView::Collapsed });
             if !tiled { self.solve_layout(Some(addr), None, cx); }
         }
         self.animate_layout(window, cx);
@@ -2384,11 +2386,10 @@ impl AppWindow {
                     // Terminals first: a new cell opens as a full terminal pane (collapse it by hand).
                     let size = self.default_pane_size(window);
                     let cascade = args["cascade"] == true;
-                    if let Err(error) = self.place_canvas_card(addr, point, !cascade, cx) {
+                    if let Err(error) = self.place_canvas_card(addr, point, size, !cascade, cx) {
                         self.fail(error);
                     } else if let Some(rect) = self.canvas_state.doc.panes.iter().find(|c| c.id == addr).map(|c| c.rect) {
                         let state = &mut self.canvas_state;
-                        state.step(canophy::Intent::Expand { id: addr.to_owned(), size: Some(size) });
                         state.step(canophy::Intent::Place(vec![(addr.to_owned(), canophy::WorldRect { w: size[0], h: size[1], ..rect })]));
                         if !cascade { self.solve_layout(Some(addr), None, cx); }
                         self.canvas_changed(cx);
@@ -2487,6 +2488,7 @@ impl AppWindow {
         &mut self,
         terminal: &str,
         point: canophy::Point,
+        size: canophy::Point,
         push: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
@@ -2498,21 +2500,7 @@ impl AppWindow {
         {
             return Err("no running terminal".into());
         }
-        let card = self
-            .canvas_state
-            .doc
-            .panes
-            .iter()
-            .find(|c| c.id == terminal)
-            .cloned()
-            .unwrap_or(canvas::Pane { id: terminal.into(), kind: canvas::Kind::Terminal { size: None },
-                rect: canophy::WorldRect::new(point[0], point[1], PILL_WIDTH, canvas::HEADER),
-                z: 0, space: None, color: None, pinned: None,
-            });
-        let mut r = self.pill_rect(&card, cx);
-        r[0] = point[0];
-        r[1] = point[1];
-        self.canvas_state.step(canophy::Intent::Adopt { id: terminal.into(), point: [r[0], r[1]], size: [card.rect.w, card.rect.h] });
+        self.canvas_state.step(canophy::Intent::Adopt { id: terminal.into(), point, size });
         if push && self.canvas_state.rest.is_none() { self.solve_layout(Some(terminal),None,cx); }
         self.canvas_changed(cx);
         Ok(())
@@ -2581,26 +2569,25 @@ impl AppWindow {
             .collect();
         for (addr, point) in ready {
             self.canvas_state.pending_points.remove(&addr);
-            if let Err(error) = self.place_canvas_card(&addr, point, true, cx) {
+            let size = self.default_pane_size(window);
+            if let Err(error) = self.place_canvas_card(&addr, point, size, true, cx) {
                 self.canvas_state.error = Some(error);
             }
         }
-        let sizes: HashMap<_, _> = self
+        let pill_sizes: HashMap<_, _> = self
             .live
             .keys()
             .map(|a| {
-                let r = self.pill_rect(
-                    &canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: None },
-                        rect: canophy::WorldRect::new(0., 0., PILL_WIDTH, canvas::HEADER),
-                        z: 0, space: None, color: None, pinned: None,
-                    },
-                    cx,
-                );
-                (a.clone(), [r[2], r[3]])
+                let pill = canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed },
+                    rect: canophy::WorldRect::new(0., 0., PILL_WIDTH, canvas::HEADER),
+                    z: 0, space: None, color: None, pinned: None,
+                };
+                let rect = self.pill_rect(&pill, cx);
+                (a.clone(), [rect[2], rect[3]])
             })
             .collect();
         let effective = |c: &canvas::Pane| {
-            let size = c.size().or_else(|| sizes.get(&c.id).copied()).unwrap_or([PILL_WIDTH, canvas::HEADER]);
+            let size = c.size().or_else(|| pill_sizes.get(&c.id).copied()).unwrap_or([PILL_WIDTH, canvas::HEADER]);
             [c.rect.x, c.rect.y, size[0], size[1]]
         };
         self.canvas_state
@@ -2682,6 +2669,7 @@ impl AppWindow {
                 let room = space.filter(|s| !root_space(s)).map(|s| s.id.clone());
                 let occupied: Vec<_> = state.doc.panes.iter().filter(|c| !c.boxed() && c.space == room).map(effective).collect();
                 let area = canophy::union(&occupied).map_or([0., 0., 960., 640.], |u| [u[0] - 24., u[1] - 24., u[2].max(912.) + 48., u[3] + 48.]);
+                let size = self.default_pane_size(window);
                 let r = if let Some(p) =
                     parent.and_then(|p| state.doc.panes.iter().find(|c| c.terminal() == Some(p)))
                 {
@@ -2697,11 +2685,11 @@ impl AppWindow {
                         })
                         .map(effective)
                         .collect();
-                    canophy::child_position(effective(p), &siblings, sizes[addr])
+                    canophy::child_position(effective(p), &siblings, size)
                 } else {
-                    canophy::free_spot(area, &occupied, sizes[addr])
+                    canophy::free_spot(area, &occupied, size)
                 };
-                state.step(canophy::Intent::Adopt { id: addr.clone(), point: [r[0], r[1]], size: [r[2], r[3]] });
+                state.step(canophy::Intent::Adopt { id: addr.clone(), point: [r[0], r[1]], size });
                 if parent.is_some_and(|p| p != addr) { helpers.push(addr.clone()); }
                 if let Some(card) = state.doc.panes.iter_mut().find(|c| c.terminal() == Some(addr.as_str())) { card.space = room; }
                 progress = true;
@@ -5302,7 +5290,7 @@ mod settings_tests {
                 this.begin_layout();
                 if resize {
                     this.canvas_state.cell_resize = Some(("t1".into(), point(px(0.),px(0.))));
-                    *this.canvas_state.doc.panes[0].size_mut().unwrap() = Some([500.,100.]);
+                    *this.canvas_state.doc.panes[0].size_mut().unwrap() = [500.,100.];
                 } else {
                     this.canvas_state.drag = Some((Some("t1".into()), point(px(0.),px(0.))));
                     this.canvas_state.doc.panes[0].rect.x = 400.;
@@ -5315,12 +5303,11 @@ mod settings_tests {
                 assert!(this.canvas_state.pending_layout.is_none());
             }
             // A click expansion has no active drag, so release solves immediately.
-            *this.canvas_state.doc.panes[0].size_mut().unwrap() = None;
+            this.canvas_state.doc.panes[0].set_term_view(canvas::TermView::Collapsed);
             this.live.insert("t1".into(), json!({}));
             this.person.terminal_size = [140,45];
             this.set_expanded("t1", true, window, cx);
-            let body = crate::terminal::size_of_grid(140,45,window);
-            assert_eq!(this.canvas_state.doc.panes[0].size(), Some([f32::from(body.width)+2., f32::from(body.height)+canvas::HEADER+2.]));
+            assert_eq!(this.canvas_state.doc.panes[0].size(), Some([500., 100.]));
             assert!(this.canvas_state.pending_layout.is_none());
         });
     }

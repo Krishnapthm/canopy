@@ -284,7 +284,7 @@ fn traits_keep_the_sizes_the_app_used() {
     let browser = Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None };
     let unknown = Kind::Mod { kind: "mod:unknown-traits-test".into(), props: Default::default() };
     let file = Kind::File { path: "/a.md".into() };
-    let terminal = Kind::Terminal { size: None };
+    let terminal = Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open };
     assert_eq!(<[f32; 2]>::from(traits(&terminal).min), [330., 108.]);
     assert_eq!(<[f32; 2]>::from(traits(&file).min), [240., 120.]);
     assert_eq!(<[f32; 2]>::from(traits(&browser).default), [960., 680.]);
@@ -343,7 +343,7 @@ fn column_open_size_uses_the_canvas_height_and_fixed_size_uses_the_default() {
     use super::traits::TEXT_COLUMN;
 
     let file = traits(&Kind::File { path: String::new() });
-    let terminal = traits(&Kind::Terminal { size: None });
+    let terminal = traits(&Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open });
     for size in [[1440., 900.], [800., 600.], [500., 600.], [100., 80.]] {
         let view = Viewport::whole(size);
         let w = TEXT_COLUMN.min(size[0] - 2. * OPEN_MARGIN).max(file.min.w);
@@ -584,5 +584,21 @@ fn resize_never_shrinks_a_pane_below_its_kind() {
     let (mut doc, view) = world(&[[0., 0., 300., 200.]], [1200., 800.]);
     step(&mut doc, Intent::Resize { id: "p0".into(), zone: (1, 1), world: [-1000., -1000.], screen: [0., 0.] }, &view);
     assert_eq!([doc.panes[0].rect.w, doc.panes[0].rect.h], MIN);
+}
+
+#[test]
+fn terminal_view_collapse_keeps_its_saved_size() {
+    use crate::canvas::{Document, TermView};
+
+    let view = Viewport::whole([1200., 800.]);
+    let mut doc = Document::default();
+    doc.place("t1", [20., 30.], [800., 500.]);
+    let rect = doc.panes[0].rect;
+    step(&mut doc, Intent::TerminalView { id: "t1".into(), view: TermView::Collapsed }, &view);
+    assert_eq!(doc.panes[0].size(), None);
+    assert_eq!(doc.panes[0].saved_size(), Some([800., 500.]));
+    assert_eq!(doc.panes[0].rect, rect);
+    step(&mut doc, Intent::TerminalView { id: "t1".into(), view: TermView::Open }, &view);
+    assert_eq!(doc.panes[0].size(), Some([800., 500.]));
 }
 

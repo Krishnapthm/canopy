@@ -4,7 +4,7 @@ use super::camera::Camera;
 use super::rules::resize_from;
 use super::traits::traits;
 use super::units::{Point, Rect, WorldRect};
-use crate::canvas::{Document, Rest};
+use crate::canvas::{Document, Rest, TermView};
 
 /// The canvas as the person sees it: its size and the part no floating chrome covers, both in
 /// screen px relative to the canvas's top-left. Every rule that asks "how big is the view"
@@ -46,8 +46,10 @@ pub enum Intent {
     /// Collapse: put the panes `moved` made room for back where `base` had them, unless they
     /// moved again since.
     PutBack { base: Rest, moved: Rest },
-    /// Set or clear an expanded terminal's size (world px, header included).
-    Expand { id: String, size: Option<Point> },
+    /// Show or hide a terminal's grid while keeping its last open size.
+    TerminalView { id: String, view: TermView },
+    /// Set a terminal's saved open size in world px, header included.
+    TerminalSize { id: String, size: Point },
     /// Put a core terminal on the canvas at `point` (or move it there when it already is).
     Adopt { id: String, point: Point, size: Point },
     /// Bring a docked pane back to the canvas, centered on `center` when it never had a rect.
@@ -99,7 +101,7 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
                 if let Some(size) = p.size() {
                     let ([x, y], size) = resize_from([p.rect.x, p.rect.y], size, *zone, *world, min);
                     (p.rect.x, p.rect.y) = (x, y);
-                    *p.size_mut().unwrap() = Some(size);
+                    *p.size_mut().unwrap() = size;
                 } else {
                     let ([x, y, w, h], d) = p.pinned.map_or((p.rect.array(), *world), |r| (r, *screen));
                     let ([x, y], [w, h]) = resize_from([x, y], [w, h], *zone, d, min);
@@ -116,8 +118,16 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
                 if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) { p.rect = *rect; panes = true; }
             }
         }
-        Intent::Expand { id, size } => {
-            if let Some(slot) = doc.panes.iter_mut().find(|p| &p.id == id).and_then(|p| p.size_mut()) { *slot = *size; panes = true; }
+        Intent::TerminalView { id, view } => {
+            if let Some(pane) = doc.panes.iter_mut().find(|p| &p.id == id) {
+                panes = pane.set_term_view(*view);
+            }
+        }
+        Intent::TerminalSize { id, size } => {
+            if let Some(slot) = doc.panes.iter_mut().find(|p| &p.id == id).and_then(|p| p.saved_size_mut()) {
+                *slot = *size;
+                panes = true;
+            }
         }
         Intent::Restore(rest) => { rest.restore(doc); panes = true; }
         Intent::PutBack { base, moved } => { base.put_back(moved, doc); panes = true; }
@@ -153,7 +163,7 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
 fn at_least_min(doc: &mut Document, id: &str) {
     let Some(p) = doc.panes.iter_mut().find(|p| p.id == id && p.pinned.is_none()) else { return };
     let min = traits(&p.kind).min;
-    if let Some(Some(size)) = p.size_mut() {
+    if let Some(size) = p.size_mut() {
         *size = [size[0].max(min.w), size[1].max(min.h)];
     } else if p.boxed() {
         (p.rect.w, p.rect.h) = (p.rect.w.max(min.w), p.rect.h.max(min.h));
