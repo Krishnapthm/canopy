@@ -505,19 +505,20 @@ impl AppWindow {
             if let Err(error) = self.clear_comment_set(&target, window, cx) {
                 return self.pdf_comment_error(&id, error, window, cx);
             }
-            let cleared = if let Some(pane) = self
-                .canvas_state
-                .doc
-                .panes
-                .iter_mut()
-                .find(|pane| pane.id == id)
-                && let canvas::Kind::Pdf { highlights, .. } = &mut pane.kind
-            {
-                highlights.clear();
-                true
-            } else {
-                false
-            };
+            let mut cleared = false;
+            for pane in &mut self.canvas_state.doc.panes {
+                let canvas::Kind::Pdf {
+                    path: pane_path,
+                    highlights,
+                } = &mut pane.kind
+                else {
+                    continue;
+                };
+                if Path::new(pane_path) == Path::new(&path) {
+                    highlights.clear();
+                    cleared = true;
+                }
+            }
             if cleared {
                 self.canvas_changed(cx);
                 self.refresh_pdf_comment_highlights(&target, cx);
