@@ -1,6 +1,6 @@
 ---
 name: canopy
-description: Use inside a reachable Canopy terminal when the person asks about panes, the canvas, wiring, quotes, peers or helper agents, or asks to open or inspect a page, file, simulator or screenshot. Check HC_TERMINAL_ID and canopy ping first.
+description: Use inside a reachable Canopy terminal for panes, canvas, wiring, quotes, peers or helper agents. Use when asked to open a page, check a UI, take a screenshot, inspect localhost, use a browser or devtools, or show a file or simulator. Check HC_TERMINAL_ID and canopy ping first.
 ---
 
 # Canopy
