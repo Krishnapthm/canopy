@@ -19,6 +19,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
 | `canopy skill remove` | Removes the skill Canopy installed. See [Agent Setup](Agent-Setup). |
+| `canopy ping` | Exits 0 when the window knows the calling terminal, even if it is parked. Exits 3 if the window or terminal is unavailable. |
 | `canopy --version` | Prints the Canopy version. |
 | `canopy --help` | Prints CLI help. |
 

@@ -660,7 +660,14 @@ impl AppWindow {
         mods::warm_known_agents();
         // Test windows run this startup too; they must never write the person's harness folders.
         #[cfg(not(test))]
-        crate::skill::install_for_installed();
+        if let Err(error) = crate::skill::install_for_installed() {
+            w.toast(Toast {
+                title: "Could not install the Canopy skill".into(),
+                body: Some(error.to_string()),
+                level: Level::Error,
+                action: None,
+            }, window, cx);
+        }
         w.check_editors(window, cx);
         install_layouts();
         let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
@@ -2591,7 +2598,8 @@ impl AppWindow {
         let task = task.map(str::trim).filter(|t| !t.is_empty());
         argv.filter(|a| !a.is_empty()).map(|mut cmd| {
             if on.is_none() && !cfg!(windows) && let Ok(exe) = std::env::current_exe() {
-                crate::programs::append_flags(&mut cmd, &exe.to_string_lossy());
+                let env = crate::programs::session_launch(&mut cmd, &exe.to_string_lossy());
+                cmd = crate::programs::env_argv(cmd, env);
             }
             cmd.extend(task.map(str::to_owned));
             if on.is_some() {
@@ -4223,6 +4231,9 @@ impl AppWindow {
     }
 
     fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        if let Some(terminal) = cmd.get("ping").and_then(Value::as_str) {
+            return json!({ "live": self.live.contains_key(terminal) });
+        }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             let args = cmd.get("args").cloned().unwrap_or(Value::Null);
             return self.run_as(name, args, false, window, cx);

@@ -24,6 +24,9 @@ from the same parts you have.
 
 `canopy` controls this app; `hc` controls herdr-core.
 
+From a terminal in Canopy, `canopy ping` exits 0 when that terminal can
+reach its window and 3 when it cannot. Use it before driving the window.
+
 ## What you can and can't do
 
 You can: rearrange and restyle the whole window (layouts), rebind any key,
@@ -686,6 +689,7 @@ when there is one); the rest of the file still applies. The corresponding `.erro
 - `run_in_background` is on by default on macOS. it shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
 - `browser_keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
 - `browser_open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
+- `open_plans_in_canopy`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
 - `space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal_size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
   These four are hand-edited only, never in Settings.

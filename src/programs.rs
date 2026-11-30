@@ -53,6 +53,12 @@ struct Entry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    session_plugin: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    launch_settings: Option<Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     app: Option<String>,
 }
 
@@ -67,6 +73,9 @@ impl Entry {
             self.also = mine.also;
         }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
+        self.session_plugin = mine.session_plugin.or(self.session_plugin.take());
+        self.launch_settings = mine.launch_settings.or(self.launch_settings.take());
+        if !mine.env.is_empty() { self.env = mine.env; }
         self.app = mine.app.or(self.app.take());
         self.skills = mine.skills.or(self.skills.take());
         if !mine.open.is_empty() {
@@ -101,13 +110,13 @@ pub fn startable() -> Vec<Value> {
 
 /// Each startable agent's command (`run[0]`) and its skills folder, `~/` expanded against
 /// `$CANOPY_SKILL_HOME` when set (scripts/dev keeps the install in its scratch folder), else home.
-pub fn skill_folders() -> Vec<(String, std::path::PathBuf)> {
+pub fn skill_folders() -> Vec<(String, std::path::PathBuf, bool)> {
     let home = std::env::var_os("CANOPY_SKILL_HOME").map(std::path::PathBuf::from).unwrap_or_else(crate::mods::home);
     TABLE.with(|t| t.borrow().programs.values().filter_map(|e| {
         let command = e.run.first()?;
         let folder = e.skills.as_ref()?;
         let path = folder.strip_prefix("~/").map_or_else(|| std::path::PathBuf::from(folder), |rest| home.join(rest));
-        Some((command.clone(), path))
+        Some((command.clone(), path, e.session_plugin.is_some()))
     }).collect())
 }
 
@@ -116,17 +125,50 @@ pub fn agent_program(program: &Value) -> bool {
         .and_then(|key| t.borrow().programs.get(key).map(|e| !e.run.is_empty())).unwrap_or(false))
 }
 
-pub fn append_flags(argv: &mut Vec<String>, exe: &str) {
+pub fn session_plugin() -> Option<Value> {
+    TABLE.with(|t| t.borrow().programs.values().find_map(|e| e.session_plugin.as_ref()?.get("hooks").cloned()))
+}
+
+pub fn session_note() -> String {
+    "Use the canopy skill for panes, wiring, quotes and peers. Check that Canopy is reachable before using its panes.".into()
+}
+
+pub fn env_argv(mut argv: Vec<String>, env: Vec<(String, String)>) -> Vec<String> {
+    if cfg!(windows) || env.is_empty() { return argv; }
+    let mut wrapped = vec!["env".into()];
+    wrapped.extend(env.into_iter().map(|(key, value)| format!("{key}={value}")));
+    wrapped.append(&mut argv);
+    wrapped
+}
+
+/// Add this program's Canopy launch arguments and return its per-session environment.
+pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)> {
     let program = of(None, argv);
     TABLE.with(|t| {
         let t = t.borrow();
         let entry = t.programs.values().filter(|e| !e.run.is_empty() && argv.starts_with(&e.run))
-            .max_by_key(|e| e.run.len()).or_else(|| program["key"].as_str().and_then(|key| t.programs.get(key)));
+            .max_by_key(|e| e.run.len())
+            .or_else(|| program["key"].as_str().and_then(|key| t.programs.get(key)));
         if let Some(e) = entry {
-            let flags: Vec<_> = e.flags.iter().map(|arg| expand_flag(arg, exe, t.note.as_deref().unwrap_or_default())).collect();
-            if !flags.first().is_some_and(|flag| argv.contains(flag)) { argv.extend(flags); }
+            let note = t.note.as_deref().unwrap_or_default();
+            let plugin = crate::skill::session_bundle().to_string_lossy().into_owned();
+            let expand = |arg: &str| expand_flag(arg, exe, note).replace("{plugin}", &plugin);
+            if e.session_plugin.is_some() {
+                if !argv.windows(2).any(|w| w[0] == "--plugin-dir" && w[1] == plugin) {
+                    argv.extend(["--plugin-dir".into(), plugin.clone()]);
+                }
+            }
+            let flags: Vec<_> = e.flags.iter().map(|arg| expand(arg)).collect();
+            if !flags.first().is_some_and(|flag| argv.contains(flag)) {
+                argv.extend(flags);
+            }
+            if let Some(settings) = &e.launch_settings && !argv.iter().any(|arg| arg == "--settings" || arg.starts_with("--settings=")) {
+                argv.extend(["--settings".into(), expand_flag(&settings.to_string(), exe, note)]);
+            }
+            return e.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
         }
-    });
+        Vec::new()
+    })
 }
 
 fn shell_quote(word: &str, fish: bool) -> String {
@@ -167,18 +209,29 @@ fn expand_flag(arg: &str, exe: &str, note: &str) -> String {
 fn shell_files(table: &Table, exe: &str) -> [(&'static str, String); 2] {
     let mut zsh = String::from("if [[ -n $CANOPY_USER_ZDOTDIR ]]; then\n  export ZDOTDIR=\"$CANOPY_USER_ZDOTDIR\"\nelse\n  unset ZDOTDIR\nfi\nunset CANOPY_USER_ZDOTDIR\n[[ ! -f ${ZDOTDIR:-$HOME}/.zshenv ]] || source \"${ZDOTDIR:-$HOME}/.zshenv\"\n");
     let mut fish = String::from("if set -q CANOPY_USER_XDG_DATA_DIRS\n  set -gx XDG_DATA_DIRS $CANOPY_USER_XDG_DATA_DIRS\n  set -e CANOPY_USER_XDG_DATA_DIRS\nend\n");
-    for e in table.programs.values().filter(|e| !e.run.is_empty() && !e.flags.is_empty()) {
+    for e in table.programs.values().filter(|e| !e.run.is_empty() && (!e.flags.is_empty() || e.session_plugin.is_some())) {
         let name = &e.run[0];
         if name.is_empty() || name.starts_with('-') || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)) { continue; }
         // Only Canopy's flags: the menu's own launch arguments (`run[1..]`) are not what the person typed.
-        let flags: Vec<_> = e.flags.iter().map(|arg| expand_flag(arg, exe, table.note.as_deref().unwrap_or_default())).collect();
+        let plugin = crate::skill::session_bundle().to_string_lossy().into_owned();
+        let expand = |arg: &str| expand_flag(arg, exe, table.note.as_deref().unwrap_or_default()).replace("{plugin}", &plugin);
+        let flags: Vec<_> = e.flags.iter().map(|arg| expand(arg)).collect();
+        let plugin = e.session_plugin.as_ref().map(|_| crate::skill::session_bundle().to_string_lossy().into_owned());
+        let env = e.env.iter().map(|(k, v)| format!("{k}={}", expand(v))).collect::<Vec<_>>();
+        let zsh_command = if env.is_empty() { "command".to_owned() } else { format!("command env {}", env.iter().map(|s| shell_quote(s, false)).collect::<Vec<_>>().join(" ")) };
+        let settings = e.launch_settings.as_ref().map(|s| expand(&s.to_string()));
         let words = |fish| flags.iter().map(|s| shell_quote(s, fish)).collect::<Vec<_>>().join(" ");
         let command = shell_quote(name, false);
-        let first = shell_quote(&expand_flag(&e.flags[0], exe, table.note.as_deref().unwrap_or_default()), false);
-        zsh.push_str(&format!("function {command} {{\n  local arg\n  for arg in \"$@\"; do\n    if [[ \"$arg\" == {first} ]]; then\n      command {command} \"$@\"\n      return\n    fi\n  done\n  command {command} {} \"$@\"\n}}\n", words(false)));
+        let plugin_zsh = plugin.as_ref().map(|p| format!("  if ! contains_arg {} \"$@\"; then add+=( '--plugin-dir' {} ); fi\n", shell_quote(p, false), shell_quote(p, false))).unwrap_or_default();
+        let flags_zsh = flags.first().map(|f| format!("  if ! contains_arg {} \"$@\"; then add+=( {} ); fi\n", shell_quote(f, false), words(false))).unwrap_or_default();
+        let setting_line = settings.as_ref().map(|s| format!("  if ! contains_arg '--settings' \"$@\"; then add+=( '--settings' {} ); fi\n", shell_quote(s, false))).unwrap_or_default();
+        zsh.push_str(&format!("function {command} {{\n  local -a add\n  contains_arg() {{ local wanted=$1 arg; shift; for arg in \"$@\"; do [[ $arg == $wanted ]] && return 0; done; return 1; }}\n{plugin_zsh}{flags_zsh}{setting_line}  {zsh_command} {command} \"$add[@]\" \"$@\"\n}}\n"));
         let command = shell_quote(name, true);
-        let first = shell_quote(&expand_flag(&e.flags[0], exe, table.note.as_deref().unwrap_or_default()), true);
-        fish.push_str(&format!("function {command}\n  if contains -- {first} $argv\n    command {command} $argv\n  else\n    command {command} {} $argv\n  end\nend\n", words(true)));
+        let fish_command = if env.is_empty() { "command".to_owned() } else { format!("command env {}", env.iter().map(|s| shell_quote(s, true)).collect::<Vec<_>>().join(" ")) };
+        let plugin_fish = plugin.as_ref().map(|p| format!("  if not contains -- {} $argv; set -a add '--plugin-dir' {}; end\n", shell_quote(p, true), shell_quote(p, true))).unwrap_or_default();
+        let flags_fish = flags.first().map(|f| format!("  if not contains -- {} $argv; set -a add {}; end\n", shell_quote(f, true), words(true))).unwrap_or_default();
+        let settings = settings.as_ref().map(|s| format!("  if not contains -- '--settings' $argv; set -a add '--settings' {}; end\n", shell_quote(s, true))).unwrap_or_default();
+        fish.push_str(&format!("function {command}\n  set -l add\n{plugin_fish}{flags_fish}{settings}  {fish_command} {command} $add $argv\nend\n"));
     }
     [("zsh/.zshenv", zsh), ("fish/fish/vendor_conf.d/canopy.fish", fish)]
 }
@@ -569,7 +622,7 @@ mod tests {
         let original = TABLE.with(|t| t.replace(table));
         let folders = skill_folders();
         TABLE.with(|t| t.replace(original));
-        assert_eq!(folders, vec![("agent-a".into(), crate::mods::home().join("skills")), ("agent-b".into(), "/custom/skills".into())]);
+        assert_eq!(folders, vec![("agent-a".into(), crate::mods::home().join("skills"), false), ("agent-b".into(), "/custom/skills".into(), false)]);
     }
 
     #[test]
@@ -577,11 +630,12 @@ mod tests {
         let table = t();
         let note = table.note.as_deref().unwrap();
         assert!(note.contains("canopy spawn <program>") && note.contains("never your user's approval") && !note.contains("tell|ask"));
-        let flags = table.programs["claude"].flags.join(" ");
-        assert!(flags.contains("\"UserPromptSubmit\"") && flags.contains("hook wire") && flags.contains("Bash(canopy wire:*)"));
-        assert!(!flags.contains("hook idle"), "children report with hc send, not a Stop hook");
+        let hooks = &table.programs["claude"].session_plugin.as_ref().unwrap()["hooks"];
+        assert!(hooks["UserPromptSubmit"].to_string().contains("hook wire"));
+        assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
+        assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
         assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
-        assert!(!table.programs["codex"].flags.join(" ").contains("hook"), "Codex ignores hook context: note and pull only");
+        assert!(!table.programs["codex"].flags.join(" ").contains("hook"), "Codex uses launch flags only");
     }
 
     #[test]
@@ -596,9 +650,13 @@ mod tests {
         assert_eq!(expanded["encoded"][0], encoded);
         assert_eq!(expanded["command"], "'/a'\\''b' hook");
         let mut argv = vec!["claude".into(), "--settings".into(), "mine.json".into()];
-        let original = argv.clone();
-        append_flags(&mut argv, "/canopy");
-        assert_eq!(argv, original);
+        session_launch(&mut argv, "/canopy");
+        assert!(argv.contains(&"--plugin-dir".into()));
+        assert!(argv.contains(&crate::skill::session_bundle().display().to_string()));
+        assert_eq!(argv.iter().filter(|s| *s == "--settings").count(), 1);
+        let with_session = argv.clone();
+        session_launch(&mut argv, "/canopy");
+        assert_eq!(argv, with_session);
     }
 
     #[test]
@@ -613,12 +671,12 @@ mod tests {
         assert_eq!(files[0].0, "zsh/.zshenv");
         assert!(zsh.starts_with("if [[ -n $CANOPY_USER_ZDOTDIR ]]; then\n  export ZDOTDIR=\"$CANOPY_USER_ZDOTDIR\"\nelse\n  unset ZDOTDIR\nfi\nunset CANOPY_USER_ZDOTDIR\n"));
         assert!(zsh.contains("source \"${ZDOTDIR:-$HOME}/.zshenv\"\nfunction 'test-agent' {"));
-        assert!(zsh.contains("for arg in \"$@\"; do\n    if [[ \"$arg\" == '--settings' ]]; then\n      command 'test-agent' \"$@\"\n      return"));
-        assert!(zsh.contains("command 'test-agent' '--settings' 'a'\\''b\\c\n\"$HOME\"'"));
+        assert!(zsh.contains("contains_arg()"));
+        assert!(zsh.contains("command 'test-agent' \"$add[@]\" \"$@\""));
         assert_eq!(files[1].0, "fish/fish/vendor_conf.d/canopy.fish");
         assert!(fish.starts_with("if set -q CANOPY_USER_XDG_DATA_DIRS\n  set -gx XDG_DATA_DIRS $CANOPY_USER_XDG_DATA_DIRS\n  set -e CANOPY_USER_XDG_DATA_DIRS\nend\n"));
-        assert!(fish.contains("function 'test-agent'\n  if contains -- '--settings' $argv\n    command 'test-agent' $argv\n  else\n"));
-        assert!(fish.contains("command 'test-agent' '--settings' 'a\\'b\\\\c\n\"$HOME\"'"));
+        assert!(fish.contains("function 'test-agent'\n  set -l add\n"));
+        assert!(fish.contains("command 'test-agent' $add $argv"));
         assert!(!zsh.contains("function 'bare'"));
         assert!(!fish.contains("function 'bare'"));
         for (shell, text) in [("zsh", zsh), ("fish", fish)] {
@@ -678,17 +736,15 @@ mod tests {
         assert_eq!(entry.flags, ["--two"]);
         TABLE.with(|t| t.borrow_mut().programs.insert("test-hook".into(), entry));
         let mut custom = vec!["new".into()];
-        append_flags(&mut custom, "/tmp/canopy");
+        session_launch(&mut custom, "/tmp/canopy");
         assert_eq!(custom, ["new", "--two"]);
         TABLE.with(|t| t.borrow_mut().programs.remove("test-hook"));
         let mut argv = vec!["claude".into()];
-        append_flags(&mut argv, "/tmp/a'b \"app\"");
-        assert_eq!(argv[1], "--settings");
-        let settings: Value = serde_json::from_str(&argv[2]).unwrap();
-        assert_eq!(settings["hooks"]["SubagentStart"][0]["hooks"][0]["command"], "'/tmp/a'\\''b \"app\"' hook sub-start");
-        assert_eq!(settings["hooks"]["SubagentStop"][0]["hooks"][0]["type"], "command");
+        let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
+        assert!(env.is_empty());
+        assert_eq!(argv[1], "--plugin-dir");
         let mut argv = vec!["codex".into()];
-        append_flags(&mut argv, "/tmp/canopy");
+        session_launch(&mut argv, "/tmp/canopy");
         assert_eq!(argv[1], "-c");
         assert!(argv[2].starts_with("developer_instructions=\"You are running inside Canopy"));
     }

@@ -1,6 +1,6 @@
 ---
 name: canopy
-description: Drive Canopy, the canvas of terminals, agents and panes you are running in. Use whenever HC_TERMINAL_ID is set or the person mentions Canopy, panes, the canvas, wiring, quotes, peers or helper agents, and whenever they ask to open a page, check a UI, take a screenshot, inspect localhost, use devtools or a browser, show them something (a site, a localhost dev server, a file, a note, an image), open a page in the browser or the iOS simulator, start helpers they can see, message another agent, or make or change a Canopy mod, panel, pane kind, layout, key or setting, even if they never say "Canopy".
+description: Use inside a reachable Canopy terminal when the person asks about panes, the canvas, wiring, quotes, peers or helper agents, or asks to open or inspect a page, file, simulator or screenshot. Check HC_TERMINAL_ID and canopy ping first.
 ---
 
 # Canopy
@@ -18,6 +18,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 
 ## Ground rules
 
+- Run `canopy ping` once before using the window. If it exits 3, tell the person Canopy is unreachable and continue the task normally.
 - Inspect before acting: `canopy ls` (spaces, tabs, terminals, pane ids),
   `canopy status` (layout, focus, errors), `canopy commands` (every app command
   with its arguments). Use ids from these, never guesses.

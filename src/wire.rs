@@ -237,7 +237,8 @@ pub fn hook_idle() {}
 /// (the terminal that spawned it) with `hc send` (nothing is added without a first message).
 fn spawn_argv(run: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
     let mut argv = run.to_vec();
-    crate::programs::append_flags(&mut argv, exe);
+    let env = crate::programs::session_launch(&mut argv, exe);
+    argv = crate::programs::env_argv(argv, env);
     if let Some(m) = model {
         argv.extend(["--model".into(), m.into()]);
     }
@@ -345,7 +346,13 @@ pub fn hook() {
     let payload: Value = serde_json::from_slice(&bytes).unwrap_or_default();
     let event = payload["hook_event_name"].as_str().unwrap_or("UserPromptSubmit");
     let fresh = event == "SessionStart";
-    let Ok(doc) = load_doc() else { return };
+    let session_note = fresh.then(crate::programs::session_note);
+    let Ok(doc) = load_doc() else {
+        if let Some(note) = session_note {
+            println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": note}}));
+        }
+        return;
+    };
     let keys = neighbors(&doc.wires, &terminal);
     let told: std::collections::BTreeMap<String, String> = std::fs::read_to_string(&told_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     // The common case costs a file read: same peers as last time, no `hc` call, no output.
@@ -362,8 +369,10 @@ pub fn hook() {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = crate::persist::write_atomic(&told_file, serde_json::to_string(&now).unwrap_or_default());
-    if let Some(line) = told_line(&told, &now, fresh) {
-        println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": line}}));
+    let line = told_line(&told, &now, fresh);
+    let context = [session_note, line].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    if !context.is_empty() {
+        println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}));
     }
 }
 

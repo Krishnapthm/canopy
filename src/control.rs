@@ -88,6 +88,12 @@ pub fn call(cmd: &Value) -> Result<Value, String> {
 
 /// The client side; returns the process exit code.
 pub fn client(args: &[String]) -> i32 {
+    if args == ["ping"] {
+        return if std::env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty())
+            .and_then(|id| call(&json!({ "ping": id })).ok())
+            .is_some_and(|reply| reply["live"] == true)
+        { 0 } else { 3 };
+    }
     if args == ["commands"] {
         println!("{}", serde_json::to_string_pretty(&crate::commands::listing()).unwrap());
         return 0;
@@ -110,7 +116,7 @@ pub fn client(args: &[String]) -> i32 {
             Ok(a) => json!({ "do": command, "args": a }),
             Err(e) => return fail(&e),
         },
-        _ => return fail("usage: canopy ls | canopy commands | canopy status | canopy shot [file.png] | canopy do <command> [--arg value ... | json]"),
+        _ => return fail("usage: canopy ping | canopy ls | canopy commands | canopy status | canopy shot [file.png] | canopy do <command> [--arg value ... | json]"),
     };
     let reply = match call(&cmd) { Ok(r) => r, Err(e) => return fail(&e) };
     if args.first().is_some_and(|v| v == "shot") {

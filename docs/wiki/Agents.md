@@ -60,7 +60,7 @@ Every agent works in Canopy as a terminal program with states and notifications.
 | | Claude Code | Codex | Other agents |
 |---|---|---|---|
 | States and notifications | Yes | Yes | Yes |
-| `canopy` skill installed | Yes | Yes | No |
+| Canopy skill | Session plugin | Global skill | See the program catalog |
 | Launch note about Canopy | Yes | Yes | No |
 | Told when wires change | Yes | No, runs `canopy wire` | No |
 | In-process sub-agents shown | Yes | No | No |

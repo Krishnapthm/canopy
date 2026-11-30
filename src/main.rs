@@ -63,6 +63,7 @@ canopy: the Canopy desktop app. With no arguments it opens the window.
 Usage:
   canopy                        open the window
   canopy ls                     spaces, their tabs and terminals, in the open window
+  canopy ping                   report whether this terminal can reach its Canopy window by exit code
   canopy do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
   canopy commands               every command, its arguments, what it does
   canopy status                 what the window shows, and any errors
@@ -145,7 +146,7 @@ fn main() {
         gpui_shell::host::main_with_components(gpui_shell::FrozenComponentRegistry::default());
         return;
     }
-    if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "shot")) {
+    if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "shot" | "ping")) {
         std::process::exit(control::client(&args[1..]));
     }
     // Anything else from a shell answers in the shell; only a bare launch opens the window.
