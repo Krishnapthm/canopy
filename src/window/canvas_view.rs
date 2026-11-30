@@ -1741,7 +1741,7 @@ impl AppWindow {
         }
         if self.canvas_state.file.is_none() && !self.canvas_state.files { return slots; }
         let space = self.panel_space();
-        if !self.canvas_state.doc.panel.tree_hidden {
+        if self.panel_tree_visible() {
             slots.push((
                 "canvas-tree".into(),
                 Instance {
@@ -1819,6 +1819,10 @@ impl AppWindow {
         cx.notify();
     }
 
+    fn panel_tree_visible(&self) -> bool {
+        !self.canvas_state.doc.panel.tree_hidden && !self.canvas_state.file.as_ref().is_some_and(|tab| matches!(tab,
+            canvas::PanelTab::File { role: canvas::FileRole::Plan, .. }))
+    }
     /// Opens a Markdown plan as a panel tab and remembers the calling terminal as its first target.
     pub(super) fn open_plan_tab(
         &mut self,
@@ -4643,6 +4647,9 @@ impl AppWindow {
             if let Some((header, body)) = docked {
                 panel = panel.child(header).child(body);
             } else {
+            let is_plan = state.file.as_ref().is_some_and(|tab| matches!(tab,
+                canvas::PanelTab::File { role: canvas::FileRole::Plan, .. }));
+            let tree_visible = self.panel_tree_visible();
             let root = self.panel_space().map(|s| s.folder.clone());
             let path = state.file_path().map(String::as_str).or(root.as_deref()).unwrap_or("");
             // Outside the tree's folder, paths read from home.
@@ -4692,7 +4699,7 @@ impl AppWindow {
                             this.canvas_state.outline = !this.canvas_state.outline;
                             cx.notify();
                         }))))
-                    .when(!state.doc.panel.tree_hidden, |d| d.child(panel_button("panel-collapse-folders", "icons/chevrons-down-up.svg", c("muted-foreground"), c("hover"))
+                    .when(tree_visible, |d| d.child(panel_button("panel-collapse-folders", "icons/chevrons-down-up.svg", c("muted-foreground"), c("hover"))
                         .aria_label("Collapse folders")
                         .tooltip(strip_tooltip("Collapse folders".into(), None))
                         .on_click(cx.listener(|this, _, window, cx| this.run("files.collapse_all", json!({}), window, cx)))))
@@ -4752,7 +4759,7 @@ impl AppWindow {
                             })),
                         )
                     })
-                    .child(
+                    .when(!is_plan, |d| d.child(
                         panel_button(
                             "panel-tree",
                             "mods/workspace-chrome/panel-right.svg",
@@ -4766,7 +4773,7 @@ impl AppWindow {
                             this.sync(window, cx);
                             cx.notify();
                         })),
-                    ),
+                    )),
             );
             let mut body = div().flex().flex_1().min_h_0();
             if let Some(path) = state.file_path() {
@@ -4777,8 +4784,6 @@ impl AppWindow {
                     canvas::PanelTab::File { role: canvas::FileRole::Plan, opener, .. } => opener.as_ref(),
                     canvas::PanelTab::File { .. } | canvas::PanelTab::Pane(_) => None,
                 }).filter(|address| self.live.get(&address.0).is_some_and(canvas_agent));
-                let is_plan = state.file.as_ref().is_some_and(|tab| matches!(tab,
-                    canvas::PanelTab::File { role: canvas::FileRole::Plan, .. }));
                 if is_plan && state.shown_mode(&FileHost::Panel, path) == FileMode::Preview {
                     let hint = plan_opener.map_or_else(
                         || "Select any text to leave a comment".to_owned(),
@@ -4811,7 +4816,7 @@ impl AppWindow {
                         .text_color(c("muted-foreground")).child("Select a file to preview it"),
                 );
             }
-            if !state.doc.panel.tree_hidden {
+            if tree_visible {
                 body = body.child(
                     div()
                         .w(px(275.))
@@ -5517,6 +5522,8 @@ mod input_tests {
     const PANEL_WHEEL: &str = "window::canvas_view::input_tests::wheel_over_file_panel";
     const PLAN_REVIEW: &str = "window::canvas_view::input_tests::review_event_selects_the_plan";
 
+    const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
+
     #[test]
     fn file_panel_scrolls() { in_own_process(PANEL_WHEEL); }
 
@@ -5554,6 +5561,41 @@ mod input_tests {
         });
         assert!(matches!(response.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn plan_panel_uses_full_panel() { in_own_process(PLAN_PANEL); }
+
+    #[gpui::test]
+    fn plan_uses_full_panel(cx: &mut TestAppContext) {
+        if !running_alone(PLAN_PANEL) { return; }
+        let (view, cx) = panes(cx);
+        let doc_path = std::env::temp_dir().join(format!("canopy-panel-doc-{}.md", std::process::id()));
+        let plan_path = std::env::temp_dir().join(format!("canopy-panel-plan-{}.md", std::process::id()));
+        std::fs::write(&doc_path, "# Notes\n").unwrap();
+        std::fs::write(&plan_path, "# Plan\n").unwrap();
+        let doc_path = doc_path.canonicalize().unwrap().to_string_lossy().into_owned();
+        let plan_path = plan_path.canonicalize().unwrap().to_string_lossy().into_owned();
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = false;
+            this.canvas_state.doc.panel.tree_hidden = false;
+            this.open_preview(json!({"path":doc_path}), true, window, cx);
+            this.open_preview(json!({"path":plan_path,"role":"plan"}), true, window, cx);
+        });
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |this, _| this.panel_mods().iter().all(|(slot, _)| slot != "canvas-tree")));
+        view.update_in(cx, |this, window, cx| {
+            this.select_panel_tab(Some(crate::canvas::PanelTab::doc(doc_path.clone())), window, cx);
+        });
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |this, _| this.panel_mods().iter().any(|(slot, _)| slot == "canvas-tree")));
+        view.update_in(cx, |this, window, cx| {
+            this.select_panel_tab(Some(crate::canvas::PanelTab::plan(plan_path.clone(), None, None)), window, cx);
+        });
+        cx.run_until_parked();
+        assert!(!view.read_with(cx, |this, _| this.canvas_state.doc.panel.tree_hidden));
+        let _ = std::fs::remove_file(doc_path);
+        let _ = std::fs::remove_file(plan_path);
     }
 
     #[gpui::test]
