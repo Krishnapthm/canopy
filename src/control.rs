@@ -38,7 +38,7 @@ pub fn listen(tx: async_channel::Sender<Request>) {
     });
 }
 
-fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
+pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
     let mut line = String::new();
     if BufReader::new(&stream).read_line(&mut line).is_err() {
         return;

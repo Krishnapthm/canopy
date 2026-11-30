@@ -5520,6 +5520,7 @@ mod input_tests {
     }
 
     const PANEL_WHEEL: &str = "window::canvas_view::input_tests::wheel_over_file_panel";
+    #[cfg(unix)]
     const PLAN_REVIEW: &str = "window::canvas_view::input_tests::review_event_selects_the_plan";
 
     const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
@@ -5527,11 +5528,15 @@ mod input_tests {
     #[test]
     fn file_panel_scrolls() { in_own_process(PANEL_WHEEL); }
 
+    #[cfg(unix)]
     #[test]
     fn review_event_opens_docked_plan() { in_own_process(PLAN_REVIEW); }
 
+    #[cfg(unix)]
     #[gpui::test]
     fn review_event_selects_the_plan(cx: &mut TestAppContext) {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
         if !running_alone(PLAN_REVIEW) { return; }
         let (view, cx) = panes(cx);
         let path = std::env::temp_dir().join(format!("canopy-review-{}.md", std::process::id()));
@@ -5543,11 +5548,14 @@ mod input_tests {
         });
         let request = crate::plan_review::claude_request(&event, "t2").unwrap().unwrap();
         let canonical = request.path.clone();
-        let id = crate::plan_review::ReviewId(42);
-        let (reply, response) = std::sync::mpsc::channel();
+        let (mut hook, socket) = UnixStream::pair().unwrap();
+        let (requests, incoming) = async_channel::unbounded();
+        let server = std::thread::spawn(move || crate::control::serve(socket, requests));
+        writeln!(hook, "{}", json!({"do":"plan.review","args":request})).unwrap();
+        let opening = incoming.recv_blocking().unwrap();
         view.update_in(cx, |this, window, cx| {
             this.live.insert("t2".into(), json!({"state":"live","pid":2}));
-            this.handle(crate::mods::Request::PlanReview { id, request, reply }, window, cx);
+            this.handle(opening, window, cx);
             let Some(canvas::PanelTab::File { path, role, opener, pane_id }) = this.canvas_state.file.clone() else {
                 panic!("review should select a plan tab");
             };
@@ -5556,10 +5564,14 @@ mod input_tests {
             assert_eq!(opener, Some(crate::comments::AgentAddr("t2".into())));
             let reply = this.run_as("canvas.pane_read", json!({"pane":pane_id.unwrap()}), false, window, cx);
             assert!(reply["text"].as_str().unwrap().contains("Fixture plan for terminal two"));
-            this.handle(crate::mods::Request::PlanReviewClosed(id), window, cx);
+        });
+        drop(hook);
+        let closing = incoming.recv_blocking().unwrap();
+        view.update_in(cx, |this, window, cx| {
+            this.handle(closing, window, cx);
             assert!(this.plan_reviews.is_empty());
         });
-        assert!(matches!(response.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
+        server.join().unwrap();
         std::fs::remove_file(path).unwrap();
     }
 
