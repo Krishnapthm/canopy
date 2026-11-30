@@ -4797,7 +4797,7 @@ impl AppWindow {
                             .when_some(self.plan_reviews.get(path).map(|review| review.id), |bar, id| {
                                 let approve_path = path.clone();
                                 let changes_path = path.clone();
-                                let button = |id, label| div().id(id).flex_none().px(px(8.)).py(px(4.))
+                                let button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
                                     .rounded(px(ui::RADIUS_SM)).text_color(c("foreground")).cursor_pointer()
                                     .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
                                 bar.child(button("plan-review-changes", "Request changes")
@@ -5559,7 +5559,7 @@ mod input_tests {
             let Some(canvas::PanelTab::File { path, role, opener, pane_id }) = this.canvas_state.file.clone() else {
                 panic!("review should select a plan tab");
             };
-            assert_eq!(Path::new(&path), canonical);
+            assert_eq!(std::path::Path::new(&path), canonical);
             assert_eq!(role, canvas::FileRole::Plan);
             assert_eq!(opener, Some(crate::comments::AgentAddr("t2".into())));
             let reply = this.run_as("canvas.pane_read", json!({"pane":pane_id.unwrap()}), false, window, cx);
