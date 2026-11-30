@@ -209,6 +209,17 @@ docked `review.md` tab. This confirms the shared baseline can open that plan
 once it reaches the dock opener. The earlier implementation was not found
 in the local checkouts, refs, reflog, or tested binary.
 
+**Canopy 0.1.6 development build and herdr-core 0.1.22 (isolated macOS
+processes, synthetic Claude Code 2.1.332 event).** From `t2`, ran
+`canopy hook plan claude <event.json` with the supported `PermissionRequest`
+for `ExitPlanMode`. The app wrote a `role: "plan"` tab with `opener: "t2"`
+and the fixture path. `canopy pane read p1` returned the fixture text.
+The hook was still waiting when the plan appeared. `canopy do panel.close`
+released it with exit 0 and empty stdout. This check used no manual pane
+command. The GPUI socket regression also asserts that the app selects the
+plan and renders the expected Markdown. A separate GPUI check verifies
+that selecting a plan hides the tree without changing the Files preference.
+
 **Canopy 0.1.6 and herdr-core 0.1.22 (isolated macOS app restart, G6/G15).**
 From the same running terminal, recorded `HC_TERMINAL_ID`, `HC_SOCKET`,
 `HERDR_APP_HOME` and `command -v canopy`, then ran `canopy status`.
