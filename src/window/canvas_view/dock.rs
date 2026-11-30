@@ -101,6 +101,9 @@ impl AppWindow {
                 "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":self.canvas_state.dirty_generation}}}}), window, cx);
             return;
         }
+        if let Some(path) = tab.file() {
+            self.plan_reviews.remove(path);
+        }
         if let PanelTab::File { pane_id: Some(id), .. } = tab {
             self.close_boxed_panes(std::slice::from_ref(id), cx);
             self.sync(window, cx);

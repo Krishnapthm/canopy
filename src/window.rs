@@ -456,6 +456,8 @@ pub struct AppWindow {
     /// The control socket caller of the command running now. A command that answers later
     /// (a browser pane's read or shot) takes it and sends its reply when ready.
     held_reply: Option<std::sync::mpsc::Sender<Value>>,
+    /// A plan-review hook stays blocked until the person decides in the rendered plan tab.
+    plan_reviews: HashMap<String, PlanReviewWait>,
     /// The `where` label last written per terminal address.
     written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
@@ -518,6 +520,12 @@ pub struct AppWindow {
     place_write: Option<Task<()>>,
 }
 
+struct PlanReviewWait {
+    id: crate::plan_review::ReviewId,
+    request: crate::plan_review::Request,
+    reply: std::sync::mpsc::Sender<Value>,
+}
+
 impl AppWindow {
     pub fn new(core: Arc<Core>, requests: async_channel::Receiver<Request>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let runtime = ShellRuntime::new(cx).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
@@ -563,6 +571,7 @@ impl AppWindow {
             person: settings::Person::default(),
             reply: None,
             held_reply: None,
+            plan_reviews: HashMap::new(),
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
             looked: HashMap::new(),
@@ -4221,6 +4230,18 @@ impl AppWindow {
             #[cfg(target_os = "macos")]
             Request::NotificationToast { notification } => {
                 self.open_overlay(mods::new_overlay_id(), json!({"kind": "toast", "notification": notification}), window, cx);
+            }
+            Request::PlanReview { id, request, reply } => {
+                if !self.person.open_plans_in_canopy {
+                    let _ = reply.send(json!({"decision":"cancel"}));
+                } else if let Err(error) = self.begin_plan_review(id, request, reply.clone(), window, cx) {
+                    let _ = reply.send(json!({"error":error}));
+                    self.command_error("Open plan review", &error, window, cx);
+                }
+            }
+            Request::PlanReviewClosed(id) => {
+                self.plan_reviews.retain(|_, review| review.id != id);
+                cx.notify();
             }
             Request::Control { cmd, reply } => {
                 self.held_reply = Some(reply);

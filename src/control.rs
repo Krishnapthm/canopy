@@ -5,7 +5,8 @@
 
 use crate::mods::{self, Request};
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::Shutdown;
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 #[cfg(windows)]
@@ -43,6 +44,9 @@ fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         return;
     }
     let reply = match serde_json::from_str::<Value>(&line) {
+        Ok(cmd) if cmd["do"].as_str() == Some("plan.review") => {
+            return serve_plan_review(stream, tx, cmd["args"].clone());
+        }
         Ok(cmd) => {
             // A shot, a page loading, or a simulator booting or listing can take a while.
             let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "canvas.sim_shutdown" | "canvas.sim_devices"));
@@ -57,6 +61,31 @@ fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         Err(e) => json!({ "error": format!("bad request: {e}") }),
     };
     let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
+}
+
+/// A held request ends when the person answers, the hook disconnects, or the deadline expires.
+fn serve_plan_review(mut stream: UnixStream, tx: async_channel::Sender<Request>, args: Value) {
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let request = match serde_json::from_value::<crate::plan_review::Request>(args) {
+        Ok(request) => request,
+        Err(error) => {
+            let _ = writeln!(stream, "{}", json!({"error": format!("bad plan review request: {error}")}));
+            return;
+        }
+    };
+    let Ok(mut observer) = stream.try_clone() else { return; };
+    let id = crate::plan_review::ReviewId(NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let (reply, response) = std::sync::mpsc::channel();
+    if tx.send_blocking(Request::PlanReview { id, request, reply }).is_err() { return; }
+    let close = tx.clone();
+    std::thread::spawn(move || {
+        let _ = observer.read(&mut [0]);
+        let _ = close.send_blocking(Request::PlanReviewClosed(id));
+    });
+    let reply = response.recv_timeout(crate::plan_review::WAIT)
+        .unwrap_or_else(|_| json!({"decision":"cancel"}));
+    let _ = writeln!(stream, "{reply}");
+    let _ = stream.shutdown(Shutdown::Both);
 }
 
 /// One Canopy per home: a second launch brings the running window to the
@@ -77,8 +106,12 @@ fn raise_running_at(path: &std::path::Path) -> bool {
 
 /// Sends one command to the window and reads its reply.
 pub fn call(cmd: &Value) -> Result<Value, String> {
+    call_timeout(cmd, Duration::from_secs(35))
+}
+
+pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, String> {
     let mut stream = UnixStream::connect(socket()).map_err(|e| format!("no Canopy window at {}: {e}", socket().display()))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(35)));
+    let _ = stream.set_read_timeout(Some(timeout));
     let mut line = String::new();
     if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || BufReader::new(&stream).read_line(&mut line).is_err() {
         return Err("the window hung up".into());

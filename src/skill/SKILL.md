@@ -73,7 +73,9 @@ More: [references/browser.md](references/browser.md),
 
 ## Plans and comments
 
-Write a plan to a Markdown file and open it as a rendered plan pane:
+If your harness sends a plan approval event, Canopy opens the plan with its
+review controls. For a plan that has already been written to Markdown, open
+it as a rendered plan pane:
 
 ```sh
 canopy pane new plan docs/plan.md

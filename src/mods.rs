@@ -475,6 +475,12 @@ pub enum Request {
     NotificationToast { notification: Value },
     /// From `canopy do` / `canopy status` (control.rs); answer on `reply`.
     Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
+    PlanReview {
+        id: crate::plan_review::ReviewId,
+        request: crate::plan_review::Request,
+        reply: std::sync::mpsc::Sender<Value>,
+    },
+    PlanReviewClosed(crate::plan_review::ReviewId),
 }
 
 static REQUESTS: OnceLock<async_channel::Sender<Request>> = OnceLock::new();

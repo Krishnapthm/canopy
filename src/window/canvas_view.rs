@@ -1755,6 +1755,70 @@ impl AppWindow {
         }
         slots
     }
+    /// Starts a pending review and selects the matching plan tab in the dock.
+    pub(super) fn begin_plan_review(
+        &mut self,
+        id: crate::plan_review::ReviewId,
+        mut request: crate::plan_review::Request,
+        reply: std::sync::mpsc::Sender<Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if !self.has_canvas() { return Err("Open the Canvas layout to review plans in Canopy".into()); }
+        if !self.live.contains_key(&request.terminal.0) { return Err("The plan's terminal is unavailable".into()); }
+        if self.canvas_state.dirty.is_some() { return Err("Finish the open editor draft before reviewing a plan".into()); }
+        if !request.path.is_absolute() { return Err("The plan path must be absolute".into()); }
+        request.path = request.path.canonicalize().map_err(|error| format!("Cannot find the plan: {error}"))?;
+        let path = request.path.to_str().ok_or("The plan path must be UTF-8")?.to_owned();
+        if self.plan_reviews.contains_key(&path) { return Err("This plan already has a pending review".into()); }
+        let content = canvas::read_preview(&request.path).map_err(|error| format!("Cannot read the plan: {error}"))?;
+        if crate::comments::Revision::from_bytes(content.as_bytes()) != request.sha256 {
+            return Err("The plan changed before Canopy opened it".into());
+        }
+        let terminal = request.terminal.clone();
+        self.open_plan_tab(&path, Some(terminal.clone()), Some(terminal), window, cx)?;
+        self.set_file_mode(&path, FileMode::Preview, None, window, cx)?;
+        if let Some((view, _)) = self.canvas_state.previews.get(&path) {
+            view.update(cx, |view, cx| view.set_text(&content, cx));
+        }
+        self.plan_reviews.insert(path, super::PlanReviewWait { id, request, reply });
+        cx.notify();
+        Ok(())
+    }
+
+    fn decide_plan_review(
+        &mut self,
+        path: &str,
+        id: crate::plan_review::ReviewId,
+        approve: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::plan_review::Decision;
+        if self.plan_reviews.get(path).is_none_or(|review| review.id != id) { return; }
+        let review = self.plan_reviews.remove(path).unwrap();
+        let revision_matches = canvas::read_preview(&review.request.path).is_ok_and(|content|
+            crate::comments::Revision::from_bytes(content.as_bytes()) == review.request.sha256);
+        let decision = if !revision_matches {
+            self.toast(Toast {
+                title: "Plan changed during review".into(),
+                body: Some("Use the terminal to review the current plan.".into()),
+                level: Level::Error,
+                action: Some(("pane.focus".into(), json!({"pane": review.request.terminal.0}))),
+            }, window, cx);
+            Decision::Cancel
+        } else if approve {
+            Decision::Approve
+        } else {
+            let target = crate::comments::Target::Plan(review.request.path);
+            let comments = self.canvas_state.comment_sets.get(&target)
+                .map(crate::comments::format).filter(|text| !text.trim().is_empty());
+            Decision::Changes { message: comments.unwrap_or_else(|| "Please revise the plan and ask for review again.".into()) }
+        };
+        let _ = review.reply.send(json!(decision));
+        cx.notify();
+    }
+
     /// Opens a Markdown plan as a panel tab and remembers the calling terminal as its first target.
     pub(super) fn open_plan_tab(
         &mut self,
@@ -3343,6 +3407,7 @@ impl AppWindow {
                 self.focus.focus(window, cx);
             }
             "panel.close" => {
+                self.plan_reviews.clear();
                 state.dirty = None;
                 // The tabs stay, including any docked panes.
                 if let Some(tab) = state.file.take() { state.closed = Some(tab); }
@@ -4723,7 +4788,18 @@ impl AppWindow {
                         .child(div().flex().flex_none().items_center().gap(px(7.)).h(px(34.)).px(px(14.))
                             .border_b_1().border_color(c("border")).text_size(px(12.)).text_color(c("muted-foreground"))
                             .child(svg().path("icons/message-square-plus.svg").size(px(14.)).text_color(c("muted-foreground")))
-                            .child(hint))
+                            .child(div().flex_1().min_w_0().truncate().child(hint))
+                            .when_some(self.plan_reviews.get(path).map(|review| review.id), |bar, id| {
+                                let approve_path = path.clone();
+                                let changes_path = path.clone();
+                                let button = |id, label| div().id(id).flex_none().px(px(8.)).py(px(4.))
+                                    .rounded(px(ui::RADIUS_SM)).text_color(c("foreground")).cursor_pointer()
+                                    .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
+                                bar.child(button("plan-review-changes", "Request changes")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.decide_plan_review(&changes_path, id, false, window, cx))))
+                                    .child(button("plan-review-approve", "Approve").bg(c("hover"))
+                                    .on_click(cx.listener(move |this, _, window, cx| this.decide_plan_review(&approve_path, id, true, window, cx))))
+                            }))
                         .child(self.file_body(path, FileHost::Panel, cx));
                     body = body.child(rendered);
                 } else {
@@ -5439,9 +5515,46 @@ mod input_tests {
     }
 
     const PANEL_WHEEL: &str = "window::canvas_view::input_tests::wheel_over_file_panel";
+    const PLAN_REVIEW: &str = "window::canvas_view::input_tests::review_event_selects_the_plan";
 
     #[test]
     fn file_panel_scrolls() { in_own_process(PANEL_WHEEL); }
+
+    #[test]
+    fn review_event_opens_docked_plan() { in_own_process(PLAN_REVIEW); }
+
+    #[gpui::test]
+    fn review_event_selects_the_plan(cx: &mut TestAppContext) {
+        if !running_alone(PLAN_REVIEW) { return; }
+        let (view, cx) = panes(cx);
+        let path = std::env::temp_dir().join(format!("canopy-review-{}.md", std::process::id()));
+        let content = "# Fixture plan for terminal two\n";
+        std::fs::write(&path, content).unwrap();
+        let event = json!({
+            "hook_event_name":"PermissionRequest", "tool_name":"ExitPlanMode", "session_id":"fixture-session",
+            "tool_input":{"planFilePath":path,"plan":content},
+        });
+        let request = crate::plan_review::claude_request(&event, "t2").unwrap().unwrap();
+        let canonical = request.path.clone();
+        let id = crate::plan_review::ReviewId(42);
+        let (reply, response) = std::sync::mpsc::channel();
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t2".into(), json!({"state":"live","pid":2}));
+            this.handle(crate::mods::Request::PlanReview { id, request, reply }, window, cx);
+            let Some(canvas::PanelTab::File { path, role, opener, pane_id }) = this.canvas_state.file.clone() else {
+                panic!("review should select a plan tab");
+            };
+            assert_eq!(Path::new(&path), canonical);
+            assert_eq!(role, canvas::FileRole::Plan);
+            assert_eq!(opener, Some(crate::comments::AgentAddr("t2".into())));
+            let reply = this.run_as("canvas.pane_read", json!({"pane":pane_id.unwrap()}), false, window, cx);
+            assert!(reply["text"].as_str().unwrap().contains("Fixture plan for terminal two"));
+            this.handle(crate::mods::Request::PlanReviewClosed(id), window, cx);
+            assert!(this.plan_reviews.is_empty());
+        });
+        assert!(matches!(response.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[gpui::test]
     fn wheel_over_file_panel(cx: &mut TestAppContext) {
