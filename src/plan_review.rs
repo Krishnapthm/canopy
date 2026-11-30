@@ -9,13 +9,13 @@ use std::time::Duration;
 pub(crate) const WAIT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ReviewId(pub(crate) u64);
+pub struct ReviewId(pub(crate) u64);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub(crate) struct SessionId(String);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(crate) struct Request {
+pub struct Request {
     pub(crate) terminal: AgentAddr,
     pub(crate) session_id: SessionId,
     pub(crate) path: PathBuf,
@@ -23,7 +23,7 @@ pub(crate) struct Request {
 }
 
 #[derive(Deserialize, Serialize)]
-pub(crate) struct EditRequest {
+pub struct EditRequest {
     pub(crate) terminal: AgentAddr,
     pub(crate) path: PathBuf,
 }

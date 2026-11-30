@@ -198,12 +198,11 @@ Installed: Claude Code **2.1.332**, Codex CLI **0.172.0**.
 - **Duplicates and other plugins**: the app dedupes by key. With another
   ExitPlanMode reviewer installed, both run, `deny` wins, and docs tell the
   person to turn one off.
-- **Missed integration**: if an agent is detected (OSC 7501) and no SessionStart
-  check-in from `canopy hook wire` arrives for that terminal, raise one toast
-  per terminal: "Claude in t3 started without Canopy integration; plans stay
-  in the terminal. Start it from + to fix." It includes a jump action. Claude
-  only: Codex has no reliable check-in. No timers: the check runs on the
-  agent-detected event.
+- **Missed integration**: show a toast when a review event reaches Canopy but
+  the app cannot open it. A detection event alone cannot distinguish a
+  missing SessionStart hook from one that has yet to run, including while
+  Claude waits for project trust. Defer the startup toast until a reliable
+  event establishes that startup completed without the hook.
 - **Cleanup**: no per-session files except Codex plan copies, which are deleted
   when their review ends. Uninstall removes the bundle.
 
@@ -260,9 +259,12 @@ format requires code. Future entries use the same catalog and review flow.
   `src/window/canvas_view/*`, `src/comments.rs`, `src/wire.rs`. Run
   ponytail-audit after this phase.
 - **P3 Codex review**: gated on P0 trust results.
-- **P4 Manual launches**: bash integration (`--rcfile` that sources
-  `~/.bashrc` and then defines the functions). Document gaps: remote,
-  Windows, absolute paths, `env`, scripts.
+- **P4 Manual launches**: for an explicit local `bash` or `bash -i`, add an
+  `--rcfile` that sources `~/.bashrc` and defines the functions. herdr-core
+  0.1.22 can override the shell for an empty launch command and exposes no
+  effective-shell query. Preserve that choice and leave core-selected Bash
+  without a wrapper. Document gaps for remote and Windows terminals, absolute
+  agent paths, `env`, and scripts.
 - **Docs in each phase**: `docs/wiki/Agent-Setup.md`,
   `docs/wiki/File-and-Note-Panes.md`, a new wiki "Plan review" page plus
   `_Sidebar.md`, `src/skill/references/*`, harness notes,
