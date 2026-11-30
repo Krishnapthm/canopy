@@ -458,7 +458,12 @@ mod tests {
     fn spawn_runs_the_program_with_flags_model_and_task() {
         let run = vec!["claude".to_owned()];
         let argv = spawn_argv(&run, Some("haiku"), Some("review src/x.rs"), "t7", "/c");
-        assert_eq!(argv[0], "claude");
+        let program = argv.iter().position(|arg| arg == "claude").unwrap();
+        if cfg!(unix) {
+            assert_eq!(argv[0], "env");
+            assert!(argv[..program].iter().any(|arg| arg == "VISUAL='/c' edit"));
+        }
+        assert_eq!(argv[program + 1], "--plugin-dir");
         assert_eq!(argv[argv.len() - 3..argv.len() - 1], ["--model", "haiku"]);
         let task = argv.last().unwrap();
         assert!(task.starts_with("review src/x.rs\n\n") && task.contains("hc send t7 "), "{task}");
