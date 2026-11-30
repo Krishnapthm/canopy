@@ -1565,6 +1565,30 @@ impl AppWindow {
             return;
         }
         if done {
+            if let Some(id) = args["plan_edit"].as_u64() {
+                if self.plan_editors.get(&path).is_none_or(|editor| editor.id.0 != id) {
+                    return;
+                }
+                match canvas::read_preview(Path::new(&path)) {
+                    Ok(text) => {
+                        if let Err(error) = self.set_file_mode(&path, FileMode::Preview, None, window, cx) {
+                            self.command_error("Finish plan edit", &error, window, cx);
+                            return;
+                        }
+                        if let Some(review) = self.plan_reviews.get_mut(&path) {
+                            review.request.sha256 = crate::comments::Revision::from_bytes(text.as_bytes());
+                        }
+                        if let Some((view, _)) = self.canvas_state.previews.get(&path) {
+                            view.update(cx, |view, cx| view.set_text(&text, cx));
+                        }
+                        if let Some(editor) = self.plan_editors.remove(&path) {
+                            let _ = editor.reply.send(json!({"edit":"saved"}));
+                        }
+                    }
+                    Err(error) => self.command_error("Finish plan edit", &error.to_string(), window, cx),
+                }
+                return;
+            }
             if file_view::can_preview(Path::new(&path)) {
                 if let Err(error) = self.set_file_mode(&path, FileMode::Preview, pane.as_deref(), window, cx) {
                     self.command_error("panel.editor", &error, window, cx);
@@ -1751,7 +1775,11 @@ impl AppWindow {
             ));
         }
         if let Some(path) = self.canvas_state.file_path().filter(|path| self.canvas_state.shown_mode(&FileHost::Panel, path) == FileMode::Source) {
-            slots.push(file_view::viewer_slot(path, FileHost::Panel));
+            let (slot, mut instance) = file_view::viewer_slot(path, FileHost::Panel);
+            if let Some(editor) = self.plan_editors.get(path) {
+                instance.props["plan_edit"] = json!(editor.id.0);
+            }
+            slots.push((slot, instance));
         }
         slots
     }
@@ -1786,6 +1814,34 @@ impl AppWindow {
         Ok(())
     }
 
+    /// Selects Source for an editor handoff from the terminal reviewing this file.
+    pub(super) fn begin_plan_edit(
+        &mut self,
+        id: crate::plan_review::ReviewId,
+        request: crate::plan_review::EditRequest,
+        reply: std::sync::mpsc::Sender<Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(path) = request.path.to_str() else { return false; };
+        if self.canvas_state.dirty.is_some() || self.plan_editors.contains_key(path)
+            || self.plan_reviews.get(path).is_none_or(|review| review.request.terminal != request.terminal)
+        {
+            return false;
+        }
+        let Some(tab) = self.canvas_state.doc.panel.tabs.iter().find(|tab| tab.file().is_some_and(|p| p == path)).cloned() else {
+            return false;
+        };
+        self.select_panel_tab(Some(tab), window, cx);
+        self.plan_editors.insert(path.into(), super::PlanEditWait { id, reply });
+        if let Err(error) = self.set_file_mode(path, FileMode::Source, None, window, cx) {
+            self.plan_editors.remove(path);
+            self.command_error("Open plan editor", &error, window, cx);
+            return false;
+        }
+        true
+    }
+
     fn decide_plan_review(
         &mut self,
         path: &str,
@@ -1797,9 +1853,18 @@ impl AppWindow {
         use crate::plan_review::Decision;
         if self.plan_reviews.get(path).is_none_or(|review| review.id != id) { return; }
         let review = self.plan_reviews.remove(path).unwrap();
-        let revision_matches = canvas::read_preview(&review.request.path).is_ok_and(|content|
+        let content = canvas::read_preview(&review.request.path).ok().filter(|content|
             crate::comments::Revision::from_bytes(content.as_bytes()) == review.request.sha256);
-        let decision = if !revision_matches {
+        let decision = if let Some(plan) = content {
+            if approve {
+                Decision::Approve { plan }
+            } else {
+                let target = crate::comments::Target::Plan(review.request.path);
+                let comments = self.canvas_state.comment_sets.get(&target)
+                    .map(crate::comments::format).filter(|text| !text.trim().is_empty());
+                Decision::Changes { message: comments.unwrap_or_else(|| "Please revise the plan and ask for review again.".into()) }
+            }
+        } else {
             self.toast(Toast {
                 title: "Plan changed during review".into(),
                 body: Some("Use the terminal to review the current plan.".into()),
@@ -1807,13 +1872,6 @@ impl AppWindow {
                 action: Some(("pane.focus".into(), json!({"pane": review.request.terminal.0}))),
             }, window, cx);
             Decision::Cancel
-        } else if approve {
-            Decision::Approve
-        } else {
-            let target = crate::comments::Target::Plan(review.request.path);
-            let comments = self.canvas_state.comment_sets.get(&target)
-                .map(crate::comments::format).filter(|text| !text.trim().is_empty());
-            Decision::Changes { message: comments.unwrap_or_else(|| "Please revise the plan and ask for review again.".into()) }
         };
         let _ = review.reply.send(json!(decision));
         cx.notify();
@@ -3412,6 +3470,7 @@ impl AppWindow {
             }
             "panel.close" => {
                 self.plan_reviews.clear();
+                self.plan_editors.clear();
                 state.dirty = None;
                 // The tabs stay, including any docked panes.
                 if let Some(tab) = state.file.take() { state.closed = Some(tab); }
@@ -4685,7 +4744,7 @@ impl AppWindow {
                             .tooltip(strip_tooltip("Open in Preview".into(), Some("preview.external")))
                             .on_click(cx.listener(move |this, _, window, cx| this.run("preview.external", json!({"path":path}), window, cx))))
                     })
-                    .when_some(state.file_path().filter(|path| file_view::can_preview(Path::new(path))), |d, path| {
+                    .when_some(state.file_path().filter(|path| file_view::can_preview(Path::new(path)) && !self.plan_editors.contains_key(*path)), |d, path| {
                         let action = file_view::mode_action(path, state.shown_mode(&FileHost::Panel, path), None);
                         d.child(panel_button("panel-file-mode", action.icon, c("muted-foreground"), c("hover"))
                             .aria_label(action.label.clone())
@@ -5562,8 +5621,12 @@ mod input_tests {
             assert_eq!(std::path::Path::new(&path), canonical);
             assert_eq!(role, canvas::FileRole::Plan);
             assert_eq!(opener, Some(crate::comments::AgentAddr("t2".into())));
-            let reply = this.run_as("canvas.pane_read", json!({"pane":pane_id.unwrap()}), false, window, cx);
-            assert!(reply["text"].as_str().unwrap().contains("Fixture plan for terminal two"));
+            assert!(pane_id.is_some());
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |this, cx| {
+            let (preview, _) = &this.canvas_state.previews[canonical.to_str().unwrap()];
+            assert_eq!(preview.read(cx).rendered_text().as_str().trim(), "Fixture plan for terminal two");
         });
         drop(hook);
         let closing = incoming.recv_blocking().unwrap();

@@ -165,7 +165,10 @@ pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)
             if let Some(settings) = &e.launch_settings && !argv.iter().any(|arg| arg == "--settings" || arg.starts_with("--settings=")) {
                 argv.extend(["--settings".into(), expand_flag(&settings.to_string(), exe, note)]);
             }
-            return e.env.iter().map(|(k, v)| (k.clone(), expand(v))).collect();
+            return e.env.iter().map(|(key, value)| {
+                let value = env_source(value).map_or_else(|| expand(value), |source| std::env::var(source).unwrap_or_default());
+                (key.clone(), value)
+            }).collect();
         }
         Vec::new()
     })
@@ -174,6 +177,15 @@ pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)
 fn shell_quote(word: &str, fish: bool) -> String {
     let word = if fish { word.replace('\\', "\\\\").replace('\'', "\\'") } else { word.replace('\'', "'\\''") };
     format!("'{word}'")
+}
+
+/// An environment mapping can preserve an inherited variable before another mapping replaces it.
+fn env_source(value: &str) -> Option<&str> {
+    let name = value.strip_prefix("{env:")?.strip_suffix('}')?;
+    let mut bytes = name.bytes();
+    let first = bytes.next()?;
+    (first.is_ascii_alphabetic() || first == b'_')
+        .then_some(name).filter(|_| bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
 }
 
 fn expand_flag(arg: &str, exe: &str, note: &str) -> String {
@@ -217,8 +229,18 @@ fn shell_files(table: &Table, exe: &str) -> [(&'static str, String); 2] {
         let expand = |arg: &str| expand_flag(arg, exe, table.note.as_deref().unwrap_or_default()).replace("{plugin}", &plugin);
         let flags: Vec<_> = e.flags.iter().map(|arg| expand(arg)).collect();
         let plugin = e.session_plugin.as_ref().map(|_| crate::skill::session_bundle().to_string_lossy().into_owned());
-        let env = e.env.iter().map(|(k, v)| format!("{k}={}", expand(v))).collect::<Vec<_>>();
-        let zsh_command = if env.is_empty() { "command".to_owned() } else { format!("command env {}", env.iter().map(|s| shell_quote(s, false)).collect::<Vec<_>>().join(" ")) };
+        let with_env = |fish| {
+            if e.env.is_empty() { return "command".to_owned(); }
+            let values = e.env.iter().map(|(key, value)| match env_source(value) {
+                Some(source) => {
+                    let inherited = if fish { format!("\"${source}\"") } else { format!("\"${{{source}-}}\"") };
+                    format!("{}{inherited}", shell_quote(&format!("{key}="), fish))
+                }
+                None => shell_quote(&format!("{key}={}", expand(value)), fish),
+            }).collect::<Vec<_>>().join(" ");
+            format!("command env {values}")
+        };
+        let zsh_command = with_env(false);
         let settings = e.launch_settings.as_ref().map(|s| expand(&s.to_string()));
         let words = |fish| flags.iter().map(|s| shell_quote(s, fish)).collect::<Vec<_>>().join(" ");
         let command = shell_quote(name, false);
@@ -227,7 +249,7 @@ fn shell_files(table: &Table, exe: &str) -> [(&'static str, String); 2] {
         let setting_line = settings.as_ref().map(|s| format!("  if ! contains_arg '--settings' \"$@\"; then add+=( '--settings' {} ); fi\n", shell_quote(s, false))).unwrap_or_default();
         zsh.push_str(&format!("function {command} {{\n  local -a add\n  contains_arg() {{ local wanted=$1 arg; shift; for arg in \"$@\"; do [[ $arg == $wanted ]] && return 0; done; return 1; }}\n{plugin_zsh}{flags_zsh}{setting_line}  {zsh_command} {command} \"$add[@]\" \"$@\"\n}}\n"));
         let command = shell_quote(name, true);
-        let fish_command = if env.is_empty() { "command".to_owned() } else { format!("command env {}", env.iter().map(|s| shell_quote(s, true)).collect::<Vec<_>>().join(" ")) };
+        let fish_command = with_env(true);
         let plugin_fish = plugin.as_ref().map(|p| format!("  if not contains -- {} $argv; set -a add '--plugin-dir' {}; end\n", shell_quote(p, true), shell_quote(p, true))).unwrap_or_default();
         let flags_fish = flags.first().map(|f| format!("  if not contains -- {} $argv; set -a add {}; end\n", shell_quote(f, true), words(true))).unwrap_or_default();
         let settings = settings.as_ref().map(|s| format!("  if not contains -- '--settings' $argv; set -a add '--settings' {}; end\n", shell_quote(s, true))).unwrap_or_default();
@@ -741,7 +763,7 @@ mod tests {
         TABLE.with(|t| t.borrow_mut().programs.remove("test-hook"));
         let mut argv = vec!["claude".into()];
         let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
-        assert!(env.is_empty());
+        assert!(env.iter().any(|(key, value)| key == "VISUAL" && value.ends_with(" edit")));
         assert_eq!(argv[1], "--plugin-dir");
         let mut argv = vec!["codex".into()];
         session_launch(&mut argv, "/tmp/canopy");

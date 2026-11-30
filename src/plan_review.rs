@@ -22,10 +22,16 @@ pub(crate) struct Request {
     pub(crate) sha256: Revision,
 }
 
+#[derive(Deserialize, Serialize)]
+pub(crate) struct EditRequest {
+    pub(crate) terminal: AgentAddr,
+    pub(crate) path: PathBuf,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "decision", rename_all = "snake_case")]
 pub(crate) enum Decision {
-    Approve,
+    Approve { plan: String },
     Changes { message: String },
     Cancel,
 }
@@ -63,9 +69,10 @@ pub(crate) fn claude_request(payload: &Value, terminal: &str) -> Result<Option<R
     }))
 }
 
-pub(crate) fn claude_reply(decision: Decision, tool_input: &Value) -> Value {
+pub(crate) fn claude_reply(decision: Decision, mut tool_input: Value) -> Value {
     match decision {
-        Decision::Approve => {
+        Decision::Approve { plan } => {
+            tool_input["plan"] = json!(plan);
             json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":tool_input}}})
         }
         Decision::Changes { message } => {
@@ -107,10 +114,60 @@ pub(crate) fn hook_claude() {
     let Ok(decision) = serde_json::from_value::<Decision>(response) else {
         return;
     };
-    let reply = claude_reply(decision, &tool_input);
+    let reply = claude_reply(decision, tool_input);
     if !reply.is_null() {
         println!("{reply}");
     }
+}
+
+/// Acts as a waiting editor only for the calling terminal's current plan.
+#[cfg(unix)]
+pub(crate) fn edit_cli(args: &[String]) -> i32 {
+    use std::os::unix::process::CommandExt;
+    let Some(path) = args.first() else {
+        return 2;
+    };
+    if let Ok(terminal) = std::env::var("HC_TERMINAL_ID")
+        && let Ok(path) = Path::new(path).canonicalize()
+        && let Ok(reply) = crate::control::call_timeout(
+            &json!({"do":"plan.edit","args":EditRequest { terminal: AgentAddr(terminal), path }}),
+            WAIT + Duration::from_secs(5),
+        )
+    {
+        match reply["edit"].as_str() {
+            Some("saved") => return 0,
+            Some("cancel") => return 1,
+            _ => {}
+        }
+    }
+    let configured = ["CANOPY_USER_VISUAL", "CANOPY_USER_EDITOR"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.trim().is_empty());
+    let available = |name: &str| {
+        use std::os::unix::fs::PermissionsExt;
+        std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|dir| {
+                dir.join(name).metadata().is_ok_and(|metadata| {
+                    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                })
+            })
+        })
+    };
+    let editor = match configured.as_deref() {
+        Some("code") => "code -w",
+        Some("subl") => "subl --wait",
+        Some(editor) => editor,
+        None if available("code") => "code -w",
+        None if available("vi") => "vi",
+        None => "nano",
+    };
+    let error = std::process::Command::new("/bin/sh")
+        .args(["-c", &format!("exec {editor} \"$@\""), "canopy-editor"])
+        .args(args)
+        .exec();
+    eprintln!("canopy edit: {error}");
+    1
 }
 
 #[cfg(test)]
@@ -128,21 +185,31 @@ mod tests {
     #[test]
     fn decisions_use_permission_request_wire_shape() {
         let input = json!({"plan":"abc","planFilePath":"/tmp/plan.md"});
-        let allow = claude_reply(Decision::Approve, &input);
+        let allow = claude_reply(Decision::Approve { plan: "abc".into() }, input.clone());
         assert_eq!(allow["hookSpecificOutput"]["decision"]["behavior"], "allow");
         assert_eq!(
             allow["hookSpecificOutput"]["decision"]["updatedInput"],
             input
+        );
+        let edited = claude_reply(
+            Decision::Approve {
+                plan: "saved edit".into(),
+            },
+            input.clone(),
+        );
+        assert_eq!(
+            edited["hookSpecificOutput"]["decision"]["updatedInput"]["plan"],
+            "saved edit"
         );
         assert_eq!(
             claude_reply(
                 Decision::Changes {
                     message: "Fix it".into()
                 },
-                &input
+                input.clone()
             )["hookSpecificOutput"]["decision"]["message"],
             "Fix it"
         );
-        assert_eq!(claude_reply(Decision::Cancel, &input), Value::Null);
+        assert_eq!(claude_reply(Decision::Cancel, input), Value::Null);
     }
 }

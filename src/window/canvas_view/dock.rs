@@ -103,6 +103,7 @@ impl AppWindow {
         }
         if let Some(path) = tab.file() {
             self.plan_reviews.remove(path);
+            self.plan_editors.remove(path);
         }
         if let PanelTab::File { pane_id: Some(id), .. } = tab {
             self.close_boxed_panes(std::slice::from_ref(id), cx);

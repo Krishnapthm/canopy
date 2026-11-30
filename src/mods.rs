@@ -481,6 +481,11 @@ pub enum Request {
         reply: std::sync::mpsc::Sender<Value>,
     },
     PlanReviewClosed(crate::plan_review::ReviewId),
+    PlanEdit {
+        id: crate::plan_review::ReviewId,
+        request: crate::plan_review::EditRequest,
+        reply: std::sync::mpsc::Sender<Value>,
+    },
 }
 
 static REQUESTS: OnceLock<async_channel::Sender<Request>> = OnceLock::new();

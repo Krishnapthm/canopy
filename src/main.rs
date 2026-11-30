@@ -128,6 +128,10 @@ fn main() {
         }
         return;
     }
+    #[cfg(unix)]
+    if args.get(1).is_some_and(|s| s == "edit") {
+        std::process::exit(plan_review::edit_cli(&args[2..]));
+    }
     if args.get(1).is_some_and(|s| s == "wire") {
         std::process::exit(wire::cli(&args[2..]));
     }

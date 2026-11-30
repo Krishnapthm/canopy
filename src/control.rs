@@ -44,8 +44,8 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         return;
     }
     let reply = match serde_json::from_str::<Value>(&line) {
-        Ok(cmd) if cmd["do"].as_str() == Some("plan.review") => {
-            return serve_plan_review(stream, tx, cmd["args"].clone());
+        Ok(cmd) if matches!(cmd["do"].as_str(), Some("plan.review" | "plan.edit")) => {
+            return serve_plan(stream, tx, cmd["args"].clone(), cmd["do"] == "plan.edit");
         }
         Ok(cmd) => {
             // A shot, a page loading, or a simulator booting or listing can take a while.
@@ -64,9 +64,16 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
 }
 
 /// A held request ends when the person answers, the hook disconnects, or the deadline expires.
-fn serve_plan_review(mut stream: UnixStream, tx: async_channel::Sender<Request>, args: Value) {
+fn serve_plan(mut stream: UnixStream, tx: async_channel::Sender<Request>, args: Value, editing: bool) {
     static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let request = match serde_json::from_value::<crate::plan_review::Request>(args) {
+    let id = crate::plan_review::ReviewId(NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let (reply, response) = std::sync::mpsc::channel();
+    let request = if editing {
+        serde_json::from_value(args).map(|request| Request::PlanEdit { id, request, reply })
+    } else {
+        serde_json::from_value(args).map(|request| Request::PlanReview { id, request, reply })
+    };
+    let request = match request {
         Ok(request) => request,
         Err(error) => {
             let _ = writeln!(stream, "{}", json!({"error": format!("bad plan review request: {error}")}));
@@ -74,16 +81,14 @@ fn serve_plan_review(mut stream: UnixStream, tx: async_channel::Sender<Request>,
         }
     };
     let Ok(mut observer) = stream.try_clone() else { return; };
-    let id = crate::plan_review::ReviewId(NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    let (reply, response) = std::sync::mpsc::channel();
-    if tx.send_blocking(Request::PlanReview { id, request, reply }).is_err() { return; }
+    if tx.send_blocking(request).is_err() { return; }
     let close = tx.clone();
     std::thread::spawn(move || {
         let _ = observer.read(&mut [0]);
         let _ = close.send_blocking(Request::PlanReviewClosed(id));
     });
-    let reply = response.recv_timeout(crate::plan_review::WAIT)
-        .unwrap_or_else(|_| json!({"decision":"cancel"}));
+    let reply = response.recv_timeout(crate::plan_review::WAIT).unwrap_or_else(|_|
+        if editing { json!({"edit":"cancel"}) } else { json!({"decision":"cancel"}) });
     let _ = writeln!(stream, "{reply}");
     let _ = stream.shutdown(Shutdown::Both);
 }

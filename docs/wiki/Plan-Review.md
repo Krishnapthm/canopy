@@ -10,6 +10,10 @@ changes** to send your comments to Claude and keep it in Plan Mode.
 Choose **Approve** to approve the displayed revision. You can also answer
 Claude's own approval chooser in its terminal.
 
+Press `Ctrl+G` in Claude's chooser to edit the plan in **Source**. Choose
+**Done** to save and return to the plan. If the save fails, the editor
+stays open. Claude resumes after the save succeeds.
+
 Turn off **Open plans in Canopy** in Settings to review plans in the
 terminal. Closing a pending review tab returns control to the terminal.
 If the file changes during review, answer in the terminal to review the

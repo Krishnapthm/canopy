@@ -458,6 +458,7 @@ pub struct AppWindow {
     held_reply: Option<std::sync::mpsc::Sender<Value>>,
     /// A plan-review hook stays blocked until the person decides in the rendered plan tab.
     plan_reviews: HashMap<String, PlanReviewWait>,
+    plan_editors: HashMap<String, PlanEditWait>,
     /// The `where` label last written per terminal address.
     written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
@@ -526,6 +527,11 @@ struct PlanReviewWait {
     reply: std::sync::mpsc::Sender<Value>,
 }
 
+struct PlanEditWait {
+    id: crate::plan_review::ReviewId,
+    reply: std::sync::mpsc::Sender<Value>,
+}
+
 impl AppWindow {
     pub fn new(core: Arc<Core>, requests: async_channel::Receiver<Request>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let runtime = ShellRuntime::new(cx).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
@@ -572,6 +578,7 @@ impl AppWindow {
             reply: None,
             held_reply: None,
             plan_reviews: HashMap::new(),
+            plan_editors: HashMap::new(),
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
             looked: HashMap::new(),
@@ -3229,7 +3236,7 @@ impl AppWindow {
                 Some(on) => mods::set_shared("files.auto_save".into(), json!(on)),
                 None => self.fail("files.auto_save requires a boolean on"),
             },
-            "panel.editor" if !person && a["dirty"].is_boolean() => return self.fail("only the editor can report unsaved changes"),
+            "panel.editor" if !person && (a["dirty"].is_boolean() || a["plan_edit"].is_number()) => return self.fail("only the editor can report a save or unsaved changes"),
             "panel.editor" => self.panel_editor(a, window, cx),
             "file.rename" => self.file_operation(crate::file_ops::Operation::Rename, a, window, cx),
             "file.copy" => self.file_operation(crate::file_ops::Operation::Copy, a, window, cx),
@@ -4241,7 +4248,14 @@ impl AppWindow {
             }
             Request::PlanReviewClosed(id) => {
                 self.plan_reviews.retain(|_, review| review.id != id);
+                self.plan_editors.retain(|_, editor| editor.id != id);
+                self.sync(window, cx);
                 cx.notify();
+            }
+            Request::PlanEdit { id, request, reply } => {
+                if !self.person.open_plans_in_canopy || !self.begin_plan_edit(id, request, reply.clone(), window, cx) {
+                    let _ = reply.send(json!({"edit":"unavailable"}));
+                }
             }
             Request::Control { cmd, reply } => {
                 self.held_reply = Some(reply);
