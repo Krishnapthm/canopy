@@ -1,5 +1,5 @@
 // Modified for Canopy.
-// Context menus (Canopy's items). Opened with openMenu({ tab, target }) (MenuTab in herdr.d.ts,
+// In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in herdr.d.ts,
 // src/menu.rs), which makes it a popup with props { tab, target }; the host sizes, flips and scrolls it.
 // ↑/↓ move, Enter runs, → opens a submenu, ← or Esc closes. An item is
 // [label, command, args, program?]; a command "worktree" opens the worktree
@@ -136,7 +136,7 @@ function agentItems(agents, at) {
 }
 
 // One menu box's width and row heights, so a submenu can line up with its row.
-const WIDTH = 220, ROW = 32, LABEL = 25;
+const WIDTH = 220, ROW = 32, LABEL = 25, INSET = 5;
 
 // A rule above row i: before closing, help and the first theme.
 function rule(list, i) {
@@ -205,22 +205,22 @@ export default class Menu extends View {
     cx.notify();
   }
 
-  // One menu box: the rows of `list`, `at` highlighted.
+  // One menu box: the rows of `list`, `at` highlighted. Rows own the side inset so it responds to the pointer.
   box(t, list, at, row, part) {
-    return v_flex().id(`canopy-menu-cover:${props()?.overlay}:${part}`).w(WIDTH).p(5).bg(t.popover).border_1().border_color(t.border).rounded(ui.size.radius).shadow_lg().text_size(ui.size.text)
+    return v_flex().id(`canopy-menu-cover:${props()?.overlay}:${part}`).w(WIDTH).py(INSET).bg(t.popover).border_1().border_color(t.border).rounded(ui.size.radius).shadow_lg().text_size(ui.size.text)
       // Clicks inside the box never reach the root, which closes the menu.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .children(list.map((it, i) => !it[1]
         // shadcn ContextMenuSeparator + ContextMenuLabel; a note is a dim row. A label with no text is a bare rule.
         ? v_flex()
-          .when(it[2].label, el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-          .when(it[0] || !it[2].label, el => el.child(div().h(it[2].label ? LABEL : ROW).px(8).flex().items_center().text_size(it[2].label ? 11.5 : 12.8).text_color(t.dim)
+          .when(it[2].label, el => el.child(div().mx(INSET + 7).my(4).h(1).bg(t.border)))
+          .when(it[0] || !it[2].label, el => el.child(div().h(it[2].label ? LABEL : ROW).px(INSET + 8).flex().items_center().text_size(it[2].label ? 11.5 : 12.8).text_color(t.dim)
             .when(it[2].label, el => el.font_semibold()).child(it[0])))
         : v_flex()
-          .when(rule(list, i), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .when(rule(list, i), el => el.child(div().mx(INSET + 7).my(4).h(1).bg(t.border)))
           .child(row(h_flex()
             .id(`mi-${list === this.list ? "" : "s"}${i}`)
-            .h(ROW).px(8).gap(9).rounded(ui.size.radiusSm).items_center().justify_between()
+            .h(ROW).px(INSET + 8).gap(9).items_center().justify_between()
             .text_color(t.foreground)
             .when(i === at, (el) => el.bg(t.selected))
             .hover((s) => s.bg(t.hover))
