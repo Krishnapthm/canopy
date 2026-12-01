@@ -81,7 +81,8 @@ it as a rendered plan pane:
 canopy pane new plan docs/plan.md
 ```
 
-Select text in the pane to add a comment. Canopy keeps unsent comments across
+Select text in the pane to open the comment editor. Click an underline to edit
+an existing comment. Canopy keeps unsent comments across
 restarts, and clears them when the plan's content changes. A comment sent to an
 agent is plain text with a source reference, the quoted text and your note:
 

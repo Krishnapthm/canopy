@@ -67,6 +67,7 @@ pub(super) struct State {
     comment_ui: HashMap<crate::comments::Target, comments_ui::State>,
     comment_inputs: HashMap<crate::comments::CommentId, Entity<gpui_base::input::TextareaState>>,
     comment_enters: HashMap<crate::comments::CommentId, Subscription>,
+    text_comment_editor: Option<(crate::comments::Target, crate::comments::CommentId)>,
     comment_drafts: HashMap<crate::comments::Target, (crate::comments::CommentId, crate::comments::Anchor)>,
     comment_points: HashMap<crate::comments::Target, [f32; 2]>,
     comment_sending: HashMap<crate::comments::Target, Rc<()>>,
@@ -285,6 +286,7 @@ impl State {
             comment_ui: HashMap::new(),
             comment_inputs: HashMap::new(),
             comment_enters: HashMap::new(),
+            text_comment_editor: None,
             comment_drafts: HashMap::new(),
             comment_points: HashMap::new(),
             comment_sending: HashMap::new(),
@@ -1441,6 +1443,7 @@ impl AppWindow {
             }).detach();
             return;
         }
+        if !self.finish_open_text_comment(window, cx) { return; }
         let state = &mut self.canvas_state;
         if tab.is_none() {
             state.files = true;
@@ -1852,15 +1855,18 @@ impl AppWindow {
     ) {
         use crate::plan_review::Decision;
         if self.plan_reviews.get(path).is_none_or(|review| review.id != id) { return; }
+        let request = &self.plan_reviews[path].request;
+        let content = canvas::read_preview(&request.path).ok().filter(|content|
+            crate::comments::Revision::from_bytes(content.as_bytes()) == request.sha256);
+        let target = crate::comments::Target::Plan(request.path.clone());
+        if content.is_some() && !self.finish_text_comment_for(&target, window, cx) { return; }
         let review = self.plan_reviews.remove(path).unwrap();
-        let content = canvas::read_preview(&review.request.path).ok().filter(|content|
-            crate::comments::Revision::from_bytes(content.as_bytes()) == review.request.sha256);
         let decision = if let Some(plan) = content {
             if approve {
                 Decision::Approve { plan }
             } else {
-                let target = crate::comments::Target::Plan(review.request.path);
                 let comments = self.canvas_state.comment_sets.get(&target)
+                    .filter(|set| set.revision == review.request.sha256)
                     .map(crate::comments::format).filter(|text| !text.trim().is_empty());
                 Decision::Changes { message: comments.unwrap_or_else(|| "Please revise the plan and ask for review again.".into()) }
             }
@@ -2262,6 +2268,21 @@ impl AppWindow {
             let is_plan = plan_paths.contains(&path);
             let text = preview_source(&path);
             let view = cx.new(|cx| gpui_base::TextViewState::markdown(&text, cx));
+            if is_plan {
+                let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
+                if let Err(error) = self.load_comment_set(target.clone(), window, cx) {
+                    self.command_error("Load plan comments", &error, window, cx);
+                }
+                self.refresh_text_comment_highlights(&target, &view, cx);
+                let mut revision = view.read(cx).rendered_text().revision();
+                cx.observe(&view, move |this, view, cx| {
+                    let committed = view.read(cx).rendered_text().revision();
+                    if revision != committed {
+                        revision = committed;
+                        this.refresh_text_comment_highlights(&target, &view, cx);
+                    }
+                }).detach();
+            }
             let cache_path = path.clone();
             let folder = std::path::Path::new(&path)
                 .parent()
@@ -2285,43 +2306,43 @@ impl AppWindow {
                     }
                     let read = path.clone();
                     let check_path = path.clone();
-                    let (text, plan_changed, plan_error) = cx.background_executor().spawn(async move {
+                    let (text, plan_load) = cx.background_executor().spawn(async move {
                         let text = preview_source(&read);
-                        if is_plan {
-                            match crate::comments::Store::app_home().load(
-                                crate::comments::Target::Plan(Path::new(&check_path).to_owned()), None,
-                            ) {
-                                Ok(load) => (text, load.plan_changed, None),
-                                Err(error) => (text, false, Some(error.to_string())),
-                            }
-                        } else { (text, false, None) }
+                        let plan_load = is_plan.then(|| crate::comments::Store::app_home().load(
+                            crate::comments::Target::Plan(Path::new(&check_path).to_owned()), None,
+                        ));
+                        (text, plan_load)
                     }).await;
                     if this
                         .update_in(cx, |this, window, cx| {
-                            if let Some((view, _)) = this.canvas_state.previews.get(&path) {
-                                view.update(cx, |view, cx| view.set_text(&text, cx));
-                            }
                             let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
-                            if let Some(error) = plan_error {
-                                this.toast(Toast {
-                                    title: "Plan comments could not be checked".into(), body: Some(error), level: Level::Error,
-                                    action: Some(("preview.open".into(), json!({"path":path}))),
-                                }, window, cx);
-                            }
-                            if plan_changed {
-                                if let Some(set) = this.canvas_state.comment_sets.remove(&target) {
-                                    for comment in set.comments {
-                                        this.canvas_state.comment_inputs.remove(&comment.id);
-                                        this.canvas_state.comment_enters.remove(&comment.id);
+                            if let Some(load) = plan_load {
+                                let (plan_changed, revision) = match load {
+                                    Ok(load) => (load.plan_changed, Some(load.set.revision)),
+                                    Err(error) => {
+                                        this.toast(Toast {
+                                            title: "Plan comments could not be checked".into(), body: Some(error.to_string()), level: Level::Error,
+                                            action: Some(("preview.open".into(), json!({"path":path}))),
+                                        }, window, cx);
+                                        (false, None)
                                     }
+                                };
+                                let stale = this.canvas_state.comment_sets.get(&target)
+                                    .is_some_and(|set| revision.as_ref() != Some(&set.revision));
+                                if stale {
+                                    if let Some((view, _)) = this.canvas_state.previews.get(&path) {
+                                        view.update(cx, |view, cx| view.clear_range_highlights(cx));
+                                    }
+                                    this.canvas_state.comment_sending.remove(&target);
+                                    this.forget_comment_set(&target, cx);
+                                    this.publish_comment_sets(cx);
                                 }
-                                this.canvas_state.comment_sending.remove(&target);
-                                this.canvas_state.comment_drafts.remove(&target);
-                                this.toast(Toast {
-                                    title: "Comments cleared: the plan changed".into(), body: None, level: Level::Info,
-                                    action: Some(("preview.open".into(), json!({"path":path}))),
-                                }, window, cx);
-                                this.publish_comment_sets(cx);
+                                if plan_changed {
+                                    this.toast(Toast {
+                                        title: "Comments cleared: the plan changed".into(), body: None, level: Level::Info,
+                                        action: Some(("preview.open".into(), json!({"path":path}))),
+                                    }, window, cx);
+                                }
                             } else if !is_plan {
                                 let target = crate::comments::Target::File(Path::new(&path).to_owned());
                                 if this.canvas_state.comment_sets.contains_key(&target) {
@@ -2347,6 +2368,9 @@ impl AppWindow {
                                         }, window, cx),
                                     }
                                 }
+                            }
+                            if let Some((view, _)) = this.canvas_state.previews.get(&path) {
+                                view.update(cx, |view, cx| view.set_text(&text, cx));
                             }
                             cx.notify();
                         })
@@ -3359,22 +3383,23 @@ impl AppWindow {
     }
 
     /// A finished TextView selection becomes a typed file or plan anchor.
-    fn quote_selection(&mut self, path: &str, pane: Option<&str>, view: &Entity<gpui_base::TextViewState>, position: Point<Pixels>, _window: &mut Window, cx: &mut Context<Self>) {
+    fn quote_selection(&mut self, target: crate::comments::Target, view: &Entity<gpui_base::TextViewState>, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let state = view.read(cx);
         let Some(range) = state.selected_source_range() else { return };
-        let source = preview_source(path);
-        let Some(text) = source.get(range.clone()).filter(|text| !text.trim().is_empty()) else { return };
-        let plan = self.canvas_state.doc.panes.iter().any(|candidate| {
-            Some(candidate.id.as_str()) == pane
-                && matches!(&candidate.kind, canvas::Kind::File { role: canvas::FileRole::Plan, .. })
-        }) || self.canvas_state.doc.panel.tabs.iter().any(|tab| matches!(tab,
-            canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == path));
-        let target = if plan {
-            crate::comments::Target::Plan(Path::new(path).to_owned())
-        } else {
-            crate::comments::Target::File(Path::new(path).to_owned())
-        };
+        let rendered = state.rendered_text();
+        let Some(text) = rendered.source().get(range.clone()).filter(|text| !text.trim().is_empty()) else { return };
+        let plan = matches!(target, crate::comments::Target::Plan(_));
         let anchor = crate::comments::Anchor::Text { start: range.start, end: range.end, quote: text.to_owned() };
+        if plan {
+            if let Err(error) = self.add_comment_draft(target, anchor, String::new(),
+                [f32::from(position.x), f32::from(position.y)], window, cx)
+            {
+                self.command_error("Add comment", &error, window, cx);
+            } else {
+                view.update(cx, |view, cx| view.clear_selection(cx));
+            }
+            return;
+        }
         let quote = json!({"target":target,"anchor":anchor});
         let mut quote = quote;
         quote["point"] = json!({"x": f32::from(position.x), "y": f32::from(position.y)});
@@ -3452,6 +3477,7 @@ impl AppWindow {
             let all = name == "canvas.fit_all" || self.canvas_state.selected.is_empty();
             self.place_rects(|key| all || self.canvas_state.selected.contains(key), cx)
         } else { vec![] };
+        if name == "panel.close" && !self.finish_open_text_comment(window, cx) { return; }
         let range = self.zoom_range(window, cx);
         let state = &mut self.canvas_state;
         // A key during an ease eases from here to a step past where that ease was going.
@@ -4655,7 +4681,11 @@ impl AppWindow {
                 let dirty = tab.file().is_some_and(|path| state.dirty.as_ref() == Some(path));
                 // A pane tab: its kind's icon, its title, and a dot while it is wired.
                 let (icon, label, tint, tip) = match &tab {
-                    canvas::PanelTab::File { path, .. } => ("mods/files/file.svg", crate::subs::transcript_title(path).unwrap_or_else(|| std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned()), None, path.clone()),
+                    canvas::PanelTab::File { path, role, .. } => {
+                        let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
+                        let tip = if *role == canvas::FileRole::Plan { label.clone() } else { path.clone() };
+                        ("mods/files/file.svg", label, None, tip)
+                    }
                     canvas::PanelTab::Pane(id) => { let (icon, title, tint) = self.docked_tab(id, cx); (icon, title.clone(), tint, title) }
                 };
                 let key = match &tab { canvas::PanelTab::File { path, .. } => path.clone(), canvas::PanelTab::Pane(id) => format!("pane:{id}") };
@@ -4706,17 +4736,29 @@ impl AppWindow {
             if let Some((header, body)) = docked {
                 panel = panel.child(header).child(body);
             } else {
-            let is_plan = state.file.as_ref().is_some_and(|tab| matches!(tab,
-                canvas::PanelTab::File { role: canvas::FileRole::Plan, .. }));
+            let plan = match state.file.as_ref() {
+                Some(canvas::PanelTab::File { path, role: canvas::FileRole::Plan, opener, .. }) => Some((path, opener.as_ref())),
+                _ => None,
+            };
+            let plan_preview = plan.filter(|(path, _)| state.shown_mode(&FileHost::Panel, path) == FileMode::Preview);
             let tree_visible = self.panel_tree_visible();
             let root = self.panel_space().map(|s| s.folder.clone());
             let path = state.file_path().map(String::as_str).or(root.as_deref()).unwrap_or("");
-            // Outside the tree's folder, paths read from home.
-            // A sub-agent reads as itself, not as a file in its agent's data folder.
-            let breadcrumb = match crate::subs::transcript_title(path) {
-                Some(_) => "Sub-agent · read-only".to_owned(),
-                None => canvas::breadcrumb(path, root.as_deref().filter(|r| std::path::Path::new(path).starts_with(r)).or(Some(&home()))),
+            let header = if let Some((_, opener)) = plan_preview {
+                opener.filter(|address| self.live.get(&address.0).is_some_and(canvas_agent))
+                    .map_or_else(|| "Select any text to leave a comment".to_owned(),
+                        |address| format!("Select any text to leave a comment for {}", self.pill_name(&address.0)))
+            } else if plan.is_some() {
+                String::new()
+            } else {
+                match crate::subs::transcript_title(path) {
+                    Some(_) => "Sub-agent · read-only".to_owned(),
+                    None => canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home()))),
+                }
             };
+            let plan_button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
+                .rounded(px(ui::RADIUS_SM)).text_size(px(12.)).text_color(c("foreground")).cursor_pointer()
+                .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
             let outline_available = state.file_path().is_some_and(|path| {
                 state.file_mode(&FileHost::Panel, path) == FileMode::Preview && previewable(Path::new(path)) == Some(Previewable::Markdown)
             });
@@ -4726,19 +4768,32 @@ impl AppWindow {
                     .items_center()
                     .gap(px(6.))
                     .px(px(12.))
-                    .h(px(36.))
+                    .when(plan.is_none(), |d| d.h(px(36.)))
+                    .when(plan.is_some(), |d| d.min_h(px(36.)).py(px(4.)).flex_wrap())
                     .flex_none()
                     .border_b_1()
                     .border_color(c("border"))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_ellipsis()
-                            .text_size(px(12.))
-                            .text_color(c("muted-foreground"))
-                            .child(breadcrumb),
-                    )
+                    .child(div().id("panel-file-hint").flex_1().min_w_0().text_ellipsis().text_size(px(12.))
+                        .text_color(c("muted-foreground"))
+                        .when(plan_preview.is_some(), |d| d.min_w(px(150.)).tooltip(strip_tooltip(header.clone().into(), None)))
+                        .child(header))
+                    .when_some(plan, |d, (path, _)| {
+                        let path = path.clone();
+                        d.child(plan_button("plan-copy-path", "Copy path")
+                            .debug_selector(|| "plan-copy-path".into())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.clone()));
+                                this.toast(Toast { title: "Path copied".into(), body: None, level: Level::Success, action: None }, window, cx);
+                            })))
+                    })
+                    .when_some(plan_preview.and_then(|(path, _)| self.plan_reviews.get(path).map(|review| (path, review.id))), |d, (path, id)| {
+                        let approve_path = path.clone();
+                        let changes_path = path.clone();
+                        d.child(plan_button("plan-review-changes", "Request changes")
+                            .on_click(cx.listener(move |this, _, window, cx| this.decide_plan_review(&changes_path, id, false, window, cx))))
+                            .child(plan_button("plan-review-approve", "Approve").bg(c("hover"))
+                            .on_click(cx.listener(move |this, _, window, cx| this.decide_plan_review(&approve_path, id, true, window, cx))))
+                    })
                     .when_some(state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))).cloned(), |d, path| {
                         d.child(panel_button("panel-preview-external", "icons/external-link.svg", c("muted-foreground"), c("hover"))
                             .tooltip(strip_tooltip("Open in Preview".into(), Some("preview.external")))
@@ -4818,7 +4873,7 @@ impl AppWindow {
                             })),
                         )
                     })
-                    .when(!is_plan, |d| d.child(
+                    .when(plan.is_none(), |d| d.child(
                         panel_button(
                             "panel-tree",
                             "mods/workspace-chrome/panel-right.svg",
@@ -4839,36 +4894,7 @@ impl AppWindow {
                 if state.outline && outline_available {
                     body = body.children(self.file_outline(path, cx));
                 }
-                let plan_opener = state.file.as_ref().and_then(|tab| match tab {
-                    canvas::PanelTab::File { role: canvas::FileRole::Plan, opener, .. } => opener.as_ref(),
-                    canvas::PanelTab::File { .. } | canvas::PanelTab::Pane(_) => None,
-                }).filter(|address| self.live.get(&address.0).is_some_and(canvas_agent));
-                if is_plan && state.shown_mode(&FileHost::Panel, path) == FileMode::Preview {
-                    let hint = plan_opener.map_or_else(
-                        || "Select any text to leave a comment".to_owned(),
-                        |address| format!("Select any text to leave a comment for {}", self.pill_name(&address.0)),
-                    );
-                    let rendered = div().flex_1().min_h_0().flex().flex_col()
-                        .child(div().flex().flex_none().items_center().gap(px(7.)).h(px(34.)).px(px(14.))
-                            .border_b_1().border_color(c("border")).text_size(px(12.)).text_color(c("muted-foreground"))
-                            .child(svg().path("icons/message-square-plus.svg").size(px(14.)).text_color(c("muted-foreground")))
-                            .child(div().flex_1().min_w_0().truncate().child(hint))
-                            .when_some(self.plan_reviews.get(path).map(|review| review.id), |bar, id| {
-                                let approve_path = path.clone();
-                                let changes_path = path.clone();
-                                let button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
-                                    .rounded(px(ui::RADIUS_SM)).text_color(c("foreground")).cursor_pointer()
-                                    .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
-                                bar.child(button("plan-review-changes", "Request changes")
-                                    .on_click(cx.listener(move |this, _, window, cx| this.decide_plan_review(&changes_path, id, false, window, cx))))
-                                    .child(button("plan-review-approve", "Approve").bg(c("hover"))
-                                    .on_click(cx.listener(move |this, _, window, cx| this.decide_plan_review(&approve_path, id, true, window, cx))))
-                            }))
-                        .child(self.file_body(path, FileHost::Panel, cx));
-                    body = body.child(rendered);
-                } else {
-                    body = body.child(self.file_body(path, FileHost::Panel, cx));
-                }
+                body = body.child(self.file_body(path, FileHost::Panel, cx));
             } else {
                 body = body.child(
                     div().flex_1().flex().items_center().justify_center().text_size(px(12.))
@@ -5583,9 +5609,106 @@ mod input_tests {
     const PLAN_REVIEW: &str = "window::canvas_view::input_tests::review_event_selects_the_plan";
 
     const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
+    const PLAN_COMMENT: &str = "window::canvas_view::input_tests::plan_comment_pointer_flow";
 
     #[test]
     fn file_panel_scrolls() { in_own_process(PANEL_WHEEL); }
+
+    #[test]
+    fn plan_comments_reopen_with_caret_at_end() { in_own_process(PLAN_COMMENT); }
+
+    #[gpui::test]
+    fn plan_comment_pointer_flow(cx: &mut TestAppContext) {
+        use gpui::Focusable;
+        if !running_alone(PLAN_COMMENT) { return; }
+        let (view, cx) = panes(cx);
+        let path = std::env::temp_dir().join(format!("canopy-plan-comment-{}.md", std::process::id()));
+        let text = "Check the offline retry behavior.\n";
+        std::fs::write(&path, text).unwrap();
+        let path = path.canonicalize().unwrap();
+        let target = crate::comments::Target::Plan(path.clone());
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = false;
+            this.open_preview(json!({"path":path,"role":"plan"}), true, window, cx);
+        });
+        cx.run_until_parked();
+        let bounds = view.read_with(cx, |this, _| this.bounds.borrow()[&format!("file-comments:{target:?}")]);
+        let origin = bounds.origin;
+        let start = origin + point(px(25.), px(27.));
+        let end = start + point(px(90.), px(0.));
+        let outside = origin + point(px(12.), px(160.));
+        let none = Modifiers::default();
+        let copy = cx.debug_bounds("plan-copy-path").expect("the plan offers Copy path").center();
+        cx.simulate_mouse_down(copy, MouseButton::Left, none);
+        cx.simulate_mouse_up(copy, MouseButton::Left, none);
+        cx.update(|_, cx| assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(path.to_string_lossy().into_owned())));
+        cx.simulate_mouse_down(start, MouseButton::Left, none);
+        cx.simulate_mouse_move(end, MouseButton::Left, none);
+        cx.simulate_mouse_up(end, MouseButton::Left, none);
+        let body = "Keep the first line\nand append 📝";
+        view.update_in(cx, |this, window, cx| {
+            let (active, id) = this.canvas_state.text_comment_editor.as_ref().expect("selecting the plan opens the field");
+            assert_eq!(active, &target);
+            let input = &this.canvas_state.comment_inputs[id];
+            assert!(input.read(cx).focus_handle(cx).is_focused(window));
+            input.update(cx, |state, cx| state.set_value(body, window, cx));
+        });
+        cx.simulate_mouse_down(outside, MouseButton::Left, none);
+        cx.simulate_mouse_up(outside, MouseButton::Left, none);
+        view.read_with(cx, |this, _| {
+            assert!(this.canvas_state.text_comment_editor.is_none());
+            assert_eq!(this.canvas_state.comment_sets[&target].comments[0].text, body);
+        });
+        cx.simulate_mouse_down(start, MouseButton::Left, none);
+        cx.simulate_mouse_move(end, MouseButton::Left, none);
+        cx.simulate_mouse_up(end, MouseButton::Left, none);
+        view.read_with(cx, |this, _| {
+            assert!(this.canvas_state.text_comment_editor.is_none(), "reselecting the passage opens no editor");
+            assert_eq!(this.canvas_state.comment_sets[&target].comments.len(), 1);
+        });
+        let underline = start + point(px(25.), px(0.));
+        cx.simulate_mouse_down(underline, MouseButton::Left, none);
+        cx.simulate_mouse_up(underline, MouseButton::Left, none);
+        view.update_in(cx, |this, window, cx| {
+            let (_, id) = this.canvas_state.text_comment_editor.as_ref().expect("the underline reopens the field");
+            let input = this.canvas_state.comment_inputs[id].read(cx);
+            assert!(input.focus_handle(cx).is_focused(window));
+            assert_eq!(input.cursor(), body.len());
+        });
+        cx.simulate_mouse_down(outside, MouseButton::Left, none);
+        cx.simulate_mouse_up(outside, MouseButton::Left, none);
+        view.update_in(cx, |this, window, cx| {
+            let crate::comments::Anchor::Text { end, .. } = &this.canvas_state.comment_sets[&target].comments[0].anchor else {
+                panic!("the first comment has a text anchor");
+            };
+            let end = *end;
+            let bottom = bounds.origin.y + bounds.size.height - px(2.);
+            let add = |start, end| json!({"target":target,"anchor":{"kind":"text","start":start,"end":end,"quote":&text[start..end]},
+                "text":"","point":{"x":f32::from(bounds.origin.x + px(30.)),"y":f32::from(bottom)}});
+            let overlap = this.run_as("canvas.pane_comment_add", add(end - 1, end + 1), false, window, cx);
+            assert!(overlap["error"].is_null(), "{overlap}");
+            assert!(this.canvas_state.text_comment_editor.is_none(), "one overlapping character is enough");
+            let next = this.run_as("canvas.pane_comment_add", add(end, end + 3), false, window, cx);
+            assert!(next["error"].is_null(), "{next}");
+            assert!(this.canvas_state.text_comment_editor.is_some(), "an adjacent range opens the editor");
+        });
+        cx.run_until_parked();
+        let card = cx.debug_bounds("file-comment-editor").expect("the comment card is drawn");
+        assert!(bounds.contains(&card.origin) && bounds.contains(&card.bottom_right()));
+        cx.simulate_mouse_down(outside, MouseButton::Left, none);
+        cx.simulate_mouse_up(outside, MouseButton::Left, none);
+        view.update_in(cx, |this, window, cx| {
+            assert!(this.canvas_state.text_comment_editor.is_none());
+            assert_eq!(this.canvas_state.comment_sets[&target].comments.len(), 1, "empty draft was discarded");
+            let invalid = this.run_as("canvas.pane_comment_add", json!({"target":"plan","anchor":{},"text":""}), false, window, cx);
+            assert!(invalid["error"].as_str().unwrap().contains("invalid comment target"));
+            let invalid = this.run_as("canvas.pane_comment_send", json!({"target":target,"to":false}), false, window, cx);
+            assert_eq!(invalid["error"], "Comment recipient must be a terminal address");
+            let send = this.run_as("canvas.pane_comment_send", json!({"target":target}), false, window, cx);
+            assert_eq!(send["error"], "No agent is running to send this to");
+        });
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[cfg(unix)]
     #[test]
@@ -5594,7 +5717,7 @@ mod input_tests {
     #[cfg(unix)]
     #[gpui::test]
     fn review_event_selects_the_plan(cx: &mut TestAppContext) {
-        use std::io::Write;
+        use std::io::{BufRead, BufReader, Write};
         use std::os::unix::net::UnixStream;
         if !running_alone(PLAN_REVIEW) { return; }
         let (view, cx) = panes(cx);
@@ -5628,6 +5751,21 @@ mod input_tests {
             let (preview, _) = &this.canvas_state.previews[canonical.to_str().unwrap()];
             assert_eq!(preview.read(cx).rendered_text().as_str().trim(), "Fixture plan for terminal two");
         });
+        view.update_in(cx, |this, window, cx| {
+            let target = crate::comments::Target::Plan(canonical.clone());
+            let anchor = crate::comments::Anchor::Text { start: 2, end: 9, quote: "Fixture".into() };
+            this.add_comment_draft(target, anchor, String::new(), [20., 20.], window, cx).unwrap();
+            let (_, draft) = this.canvas_state.text_comment_editor.as_ref().unwrap();
+            this.canvas_state.comment_inputs[draft].update(cx, |input, cx| input.set_value("Check terminal two", window, cx));
+            let path = canonical.to_str().unwrap();
+            this.decide_plan_review(path, this.plan_reviews[path].id, false, window, cx);
+            assert!(this.plan_reviews.is_empty(), "the review replied");
+        });
+        let mut line = String::new();
+        BufReader::new(&hook).read_line(&mut line).unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["decision"], "changes");
+        assert!(reply["message"].as_str().unwrap().contains("Check terminal two"));
         drop(hook);
         let closing = incoming.recv_blocking().unwrap();
         view.update_in(cx, |this, window, cx| {

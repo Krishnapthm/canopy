@@ -492,28 +492,46 @@ impl AppWindow {
         for target in pdf_targets {
             self.refresh_pdf_comment_highlights(&target, cx);
         }
-        let text_targets: Vec<_> = self.canvas_state.comment_sets.iter().filter_map(|(target, set)| {
-            match target {
-                crate::comments::Target::File(path) | crate::comments::Target::Plan(path) => Some((path.clone(), set.clone())),
-                crate::comments::Target::Browser(_) | crate::comments::Target::Pdf(_) | crate::comments::Target::Image(_) | crate::comments::Target::Sim(_) => None,
+        for target in self.canvas_state.comment_sets.keys() {
+            let (crate::comments::Target::File(path) | crate::comments::Target::Plan(path)) = target else { continue };
+            if let Some((view, _)) = self.canvas_state.previews.get(path.to_string_lossy().as_ref()) {
+                self.refresh_text_comment_highlights(target, view, cx);
             }
-        }).collect();
-        for (path, set) in text_targets {
-            let Some(view) = self.canvas_state.previews.get(path.to_string_lossy().as_ref()).map(|(view, _)| view.clone()) else { continue };
-            view.update(cx, |state, cx| {
-                let rendered = state.rendered_text();
-                let highlights = set.comments.iter().filter_map(|comment| match &comment.anchor {
-                    crate::comments::Anchor::Text { start, end, .. } => rendered.range_for_source(*start..*end),
-                    crate::comments::Anchor::Region { .. } | crate::comments::Anchor::Element { .. }
-                    | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
-                }).map(|range| gpui_base::RangeHighlight::new(range, c("accent").opacity(0.18)).with_underline(c("accent")));
-                let _ = state.set_range_highlights(highlights, cx);
-            });
         }
         let sets: Vec<_> = self.canvas_state.comment_sets.values().cloned().collect();
         if mods::publish_pane_comments(&sets) {
             self.refresh_snapshot_mods(cx);
         }
+    }
+
+    /// Projects stored source ranges onto a parsed preview for the matching revision.
+    pub(super) fn refresh_text_comment_highlights(
+        &self,
+        target: &crate::comments::Target,
+        view: &Entity<gpui_base::TextViewState>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(set) = self.canvas_state.comment_sets.get(target) else { return };
+        let app = cx.weak_entity();
+        view.update(cx, |state, cx| {
+            let rendered = state.rendered_text();
+            if matches!(target, crate::comments::Target::Plan(_))
+                && set.revision != crate::comments::Revision::from_bytes(rendered.source().as_bytes())
+            {
+                state.clear_range_highlights(cx);
+                return;
+            }
+            let highlights = set.comments.iter().filter_map(|comment| {
+                let crate::comments::Anchor::Text { start, end, .. } = &comment.anchor else { return None };
+                let range = rendered.range_for_source(*start..*end)?;
+                let (app, target, id) = (app.clone(), target.clone(), comment.id.clone());
+                Some(gpui_base::RangeHighlight::new(range, c("accent").opacity(0.18)).with_underline(c("accent"))
+                    .on_click(move |at, window, cx| {
+                        let _ = app.update(cx, |this, cx| this.open_text_comment(&target, &id, at, window, cx));
+                    }))
+            });
+            let _ = state.set_range_highlights(highlights, cx);
+        });
     }
 
     pub(super) fn ensure_comment_input(
@@ -532,8 +550,10 @@ impl AppWindow {
         let comment_id = id.clone();
         let comment_target = target.clone();
         let enter = comments_ui::on_enter(&input, window, cx, move |this, window, cx| {
-            if let Err(error) = this.commit_comment(&comment_target, &comment_id, window, cx) {
-                this.fail(error);
+            if this.canvas_state.text_comment_editor.as_ref().is_some_and(|(target, id)| target == &comment_target && id == &comment_id) {
+                this.finish_text_comment(&comment_target, &comment_id, window, cx);
+            } else if let Err(error) = this.commit_comment(&comment_target, &comment_id, window, cx) {
+                this.command_error("Save comment", &error, window, cx);
             }
         });
         self.canvas_state.comment_inputs.insert(id.clone(), input.clone());
@@ -598,19 +618,7 @@ impl AppWindow {
         let mut removed = false;
         for target in targets {
             if is_open(&target, self) { continue; }
-            if let Some(set) = self.canvas_state.comment_sets.remove(&target) {
-                for comment in set.comments {
-                    self.canvas_state.comment_inputs.remove(&comment.id);
-                    self.canvas_state.comment_enters.remove(&comment.id);
-                }
-                removed = true;
-            }
-            if let Some((id, _)) = self.canvas_state.comment_drafts.remove(&target) {
-                self.canvas_state.comment_inputs.remove(&id);
-                self.canvas_state.comment_enters.remove(&id);
-                removed = true;
-            }
-            self.canvas_state.comment_points.remove(&target);
+            removed |= self.forget_comment_set(&target, cx);
             self.canvas_state.comment_ui.remove(&target);
             self.canvas_state.comment_sending.remove(&target);
         }
@@ -679,6 +687,88 @@ impl AppWindow {
         removal_error.map_or(Ok(()), Err)
     }
 
+    /// Drops cached comments and input state when their target closes or the plan changes.
+    pub(super) fn forget_comment_set(&mut self, target: &crate::comments::Target, cx: &mut Context<Self>) -> bool {
+        let removed_draft = self.cancel_comment_draft(target, cx);
+        if self.canvas_state.text_comment_editor.as_ref().is_some_and(|(open, _)| open == target) {
+            self.canvas_state.text_comment_editor = None;
+        }
+        self.canvas_state.comment_points.remove(target);
+        let Some(set) = self.canvas_state.comment_sets.remove(target) else { return removed_draft };
+        for comment in set.comments {
+            self.canvas_state.comment_inputs.remove(&comment.id);
+            self.canvas_state.comment_enters.remove(&comment.id);
+        }
+        true
+    }
+
+    /// Confirms comment offsets are still for the current plan on disk.
+    fn current_comment_plan(&self, target: &crate::comments::Target, path: &Path) -> Result<String, String> {
+        let source = canvas::read_preview(path).map_err(|error| format!("Cannot read plan: {error}"))?;
+        let revision = crate::comments::Revision::from_bytes(source.as_bytes());
+        if self.canvas_state.comment_sets.get(target).is_some_and(|set| set.revision != revision) {
+            return Err("The plan changed. Select text in the updated plan.".into());
+        }
+        Ok(source)
+    }
+
+    fn open_text_comment(&mut self, target: &crate::comments::Target, id: &crate::comments::CommentId,
+        at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        use gpui_base::input::RopeExt;
+        if !self.finish_open_text_comment(window, cx) { return; }
+        let Some(text) = self.canvas_state.comment_sets.get(target)
+            .and_then(|set| set.comments.iter().find(|comment| &comment.id == id))
+            .map(|comment| comment.text.clone()) else { return };
+        let input = self.ensure_comment_input(target.clone(), id.clone(), &text, window, cx);
+        self.canvas_state.text_comment_editor = Some((target.clone(), id.clone()));
+        self.canvas_state.comment_points.insert(target.clone(), [f32::from(at.x), f32::from(at.y)]);
+        input.update(cx, |state, cx| {
+            let end = state.text().offset_to_position(state.text().len());
+            state.set_cursor_position(end, window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(super) fn finish_open_text_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((target, id)) = self.canvas_state.text_comment_editor.clone() else { return true };
+        self.finish_text_comment(&target, &id, window, cx)
+    }
+
+    pub(super) fn finish_text_comment_for(&mut self, target: &crate::comments::Target, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some((open, id)) = self.canvas_state.text_comment_editor.clone()
+            && &open == target
+        {
+            return self.finish_text_comment(target, &id, window, cx);
+        }
+        true
+    }
+
+    /// Saves on dismissal. An empty draft is discarded and deletion has its own action.
+    pub(super) fn finish_text_comment(&mut self, target: &crate::comments::Target, id: &crate::comments::CommentId,
+        window: &mut Window, cx: &mut Context<Self>,
+    ) -> bool {
+        if self.canvas_state.text_comment_editor.as_ref().is_none_or(|(open, active)| open != target || active != id) {
+            return true;
+        }
+        if let Some(input) = self.canvas_state.comment_inputs.get(id).cloned() {
+            if input.read(cx).value().trim().is_empty() {
+                if !self.cancel_comment_draft(target, cx)
+                    && let Some(comment) = self.canvas_state.comment_sets.get(target)
+                        .and_then(|set| set.comments.iter().find(|comment| &comment.id == id))
+                {
+                    input.update(cx, |state, cx| state.set_value(comment.text.as_str(), window, cx));
+                }
+            } else if let Err(error) = self.commit_comment(target, id, window, cx) {
+                self.command_error("Save comment", &error, window, cx);
+                return false;
+            }
+        }
+        self.canvas_state.text_comment_editor = None;
+        cx.notify();
+        true
+    }
+
     /// Opens the shared inline editor for a new anchor, or stores a nonempty mod comment.
     pub(super) fn add_comment_draft(
         &mut self,
@@ -691,13 +781,37 @@ impl AppWindow {
     ) -> Result<(), String> {
         self.load_comment_set(target.clone(), window, cx)?;
         let text = text.trim().to_owned();
+        let text_target = matches!(target, crate::comments::Target::Plan(_) | crate::comments::Target::File(_));
+        if text_target && (text.is_empty() || matches!(target, crate::comments::Target::Plan(_)))
+            && !self.finish_open_text_comment(window, cx)
+        {
+            return Ok(());
+        }
+        if let crate::comments::Target::Plan(path) = &target {
+            let crate::comments::Anchor::Text { start, end, quote } = &anchor else {
+                return Err("Plan comments need a text selection".into());
+            };
+            let source = self.current_comment_plan(&target, path)?;
+            if source.get(*start..*end) != Some(quote.as_str()) || quote.trim().is_empty() {
+                return Err("Select text in the current plan".into());
+            }
+            if self.canvas_state.comment_sets[&target].comments.iter().any(|comment| {
+                matches!(&comment.anchor, crate::comments::Anchor::Text { start: old_start, end: old_end, .. }
+                    if start < old_end && old_start < end)
+            }) {
+                return Ok(());
+            }
+        }
         self.canvas_state.comment_points.insert(target.clone(), point);
         if text.is_empty() {
             let comment = crate::comments::Comment::new(anchor.clone(), String::new());
             let id = comment.id;
             self.canvas_state.comment_drafts.insert(target.clone(), (id.clone(), anchor));
+            if text_target {
+                self.canvas_state.text_comment_editor = Some((target.clone(), id.clone()));
+            }
             let input = self.ensure_comment_input(target, id, "", window, cx);
-            input.read(cx).focus_handle(cx).focus(window, cx);
+            input.update(cx, |state, cx| state.focus(window, cx));
         } else {
             let comment = crate::comments::Comment::new(anchor, text.clone());
             let id = comment.id.clone();
@@ -728,6 +842,9 @@ impl AppWindow {
             return Err("Enter some text first".into());
         }
         let Some(mut set) = self.canvas_state.comment_sets.get(target).cloned() else { return Ok(()) };
+        if let crate::comments::Target::Plan(path) = target {
+            self.current_comment_plan(target, path)?;
+        }
         let draft = if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(target)
             && draft_id == id
         {
@@ -756,15 +873,19 @@ impl AppWindow {
         id: &crate::comments::CommentId,
         cx: &mut Context<Self>,
     ) {
-        self.canvas_state.comment_drafts.retain(|draft_target, (draft_id, _)| {
-            draft_target != target || draft_id != id
-        });
+        if self.canvas_state.comment_drafts.get(target).is_some_and(|(draft, _)| draft == id) {
+            self.cancel_comment_draft(target, cx);
+            return;
+        }
         let Some(mut set) = self.canvas_state.comment_sets.get(target).cloned() else { return };
         set.comments.retain(|comment| &comment.id != id);
         if let Err(error) = crate::comments::Store::app_home().save(&set) {
             return self.fail(format!("Cannot save comments: {error}"));
         }
         self.canvas_state.comment_sets.insert(target.clone(), set);
+        if self.canvas_state.text_comment_editor.as_ref().is_some_and(|(open, active)| open == target && active == id) {
+            self.canvas_state.text_comment_editor = None;
+        }
         self.canvas_state.comment_inputs.remove(id);
         self.canvas_state.comment_enters.remove(id);
         if let Err(error) = crate::comments::Store::app_home().remove_still(id) {
@@ -783,6 +904,9 @@ impl AppWindow {
         self.canvas_state.comment_inputs.remove(&id);
         self.canvas_state.comment_enters.remove(&id);
         self.canvas_state.comment_points.remove(target);
+        if self.canvas_state.text_comment_editor.as_ref().is_some_and(|(open, _)| open == target) {
+            self.canvas_state.text_comment_editor = None;
+        }
         cx.notify();
         true
     }
@@ -924,6 +1048,11 @@ impl AppWindow {
             });
         }
         for comment in comments {
+            if matches!(target, crate::comments::Target::Plan(_) | crate::comments::Target::File(_))
+                && self.canvas_state.text_comment_editor.as_ref().is_none_or(|(open, id)| open != target || id != &comment.id)
+            {
+                continue;
+            }
             let Some(input) = self.canvas_state.comment_inputs.get(&comment.id) else { continue };
             let target_for_delete = target.clone();
             let id_for_delete = comment.id.clone();
@@ -953,6 +1082,12 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         self.load_comment_set(target.clone(), window, cx)?;
+        if !self.finish_text_comment_for(target, window, cx) {
+            return Ok(());
+        }
+        if let crate::comments::Target::Plan(path) = target {
+            self.current_comment_plan(target, path)?;
+        }
         if let Some(id) = &only
             && self.canvas_state.comment_drafts.get(target).is_some_and(|(draft, _)| draft == id)
         {
@@ -1066,18 +1201,22 @@ impl AppWindow {
                 let anchor = serde_json::from_value::<crate::comments::Anchor>(args["anchor"].clone())
                     .map_err(|error| format!("invalid comment anchor: {error}"))?;
                 let text = args["text"].as_str().ok_or("comment text must be a string")?.to_owned();
-                let point = args.get("point").and_then(|point| {
-                    let x = point["x"].as_f64()? as f32;
-                    let y = point["y"].as_f64()? as f32;
-                    (x.is_finite() && y.is_finite()).then_some([x, y])
-                }).unwrap_or_else(|| {
+                let point = if let Some(point) = args.get("point").filter(|point| !point.is_null()) {
+                    let coordinate = |key: &str| point[key].as_f64().map(|value| value as f32)
+                        .filter(|value| value.is_finite()).ok_or("Comment point needs finite x and y coordinates");
+                    [coordinate("x")?, coordinate("y")?]
+                } else {
                     let at = window.mouse_position();
                     [f32::from(at.x), f32::from(at.y)]
-                });
+                };
                 self.add_comment_draft(target, anchor, text, point, window, cx)
             }
             "canvas.pane_comment_send" => {
-                let recipient = args["to"].as_str().map(str::to_owned);
+                let recipient = match &args["to"] {
+                    Value::Null => None,
+                    Value::String(recipient) => Some(recipient.clone()),
+                    _ => return Err("Comment recipient must be a terminal address".into()),
+                };
                 let only = args.get("id").filter(|id| !id.is_null()).map(|id| {
                     serde_json::from_value::<crate::comments::CommentId>(id.clone())
                         .map_err(|error| format!("invalid comment id: {error}"))

@@ -2,6 +2,14 @@
 
 A comment ties a note to the part of a file or pane it refers to. This gives Canopy one shared representation for selections, browser elements, image regions and PDF pages.
 
+## Comment on a plan
+
+Select text in a plan preview and type your note in the field that opens.
+Click outside the field or press Enter to save and close it. An empty draft
+disappears when you leave the field. A selection that includes any part of an
+underlined passage is ignored. Click the underline to reopen the note with
+the caret at the end. Use **Delete comment** to remove the note and its underline.
+
 ## Anchors
 
 Each comment has one typed anchor:

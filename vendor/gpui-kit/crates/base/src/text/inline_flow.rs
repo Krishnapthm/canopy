@@ -570,7 +570,7 @@ impl Element for InlineFlow {
                         backgrounds,
                         source_range.start,
                         source_range.end,
-                        |range, style| (range, *style),
+                        |range, style| (range, style.clone()),
                     ))
                     .reveal(
                         reveal

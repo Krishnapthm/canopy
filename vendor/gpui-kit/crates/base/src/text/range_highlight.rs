@@ -88,6 +88,11 @@ impl RenderedText {
         }
     }
 
+    /// Identifies the committed parse within this text view.
+    pub fn revision(&self) -> usize {
+        self.revision
+    }
+
     /// The rendered text.
     pub fn as_str(&self) -> &str {
         &self.index().text
@@ -172,6 +177,29 @@ impl PartialEq for RenderedText {
 
 impl Eq for RenderedText {}
 
+#[derive(Clone)]
+pub(super) struct HighlightClick(
+    std::sync::Arc<dyn Fn(gpui::Point<gpui::Pixels>, &mut gpui::Window, &mut gpui::App) + Send + Sync>,
+);
+
+impl std::fmt::Debug for HighlightClick {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HighlightClick")
+    }
+}
+
+impl PartialEq for HighlightClick {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl HighlightClick {
+    pub(super) fn run(&self, at: gpui::Point<gpui::Pixels>, window: &mut gpui::Window, cx: &mut gpui::App) {
+        (self.0)(at, window, cx);
+    }
+}
+
 /// A background and optional underline painted over one range of a [`RenderedText`].
 ///
 /// The background is painted behind the text and selection. The optional
@@ -182,6 +210,7 @@ pub struct RangeHighlight {
     range: Range<usize>,
     background: Hsla,
     underline: Option<Hsla>,
+    click: Option<HighlightClick>,
 }
 
 impl RangeHighlight {
@@ -191,12 +220,22 @@ impl RangeHighlight {
             range,
             background: background.into(),
             underline: None,
+            click: None,
         }
     }
 
     /// Paint a thin underline over the range, above text and selection.
     pub fn with_underline(mut self, color: impl Into<Hsla>) -> Self {
         self.underline = Some(color.into());
+        self
+    }
+
+    /// Handles a click on this range without taking over text selection.
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(gpui::Point<gpui::Pixels>, &mut gpui::Window, &mut gpui::App) + Send + Sync + 'static,
+    ) -> Self {
+        self.click = Some(HighlightClick(std::sync::Arc::new(handler)));
         self
     }
 
@@ -611,10 +650,11 @@ pub(crate) struct RangeHighlightFrame {
 }
 
 /// Paint-only range colors carried to the text leaf without affecting shaping.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RangeHighlightStyle {
     pub background: Hsla,
     pub underline: Option<Hsla>,
+    pub(super) click: Option<HighlightClick>,
 }
 
 impl RangeHighlightFrame {
@@ -636,6 +676,7 @@ impl RangeHighlightFrame {
                     RangeHighlightStyle {
                         background: highlight.background,
                         underline: highlight.underline,
+                        click: highlight.click.clone(),
                     },
                 )
             }));
@@ -672,7 +713,7 @@ impl RangeHighlightFrame {
                 let clipped = styles
                     .iter()
                     .filter(|(range, _)| range.start < unchanged)
-                    .map(|(range, style)| (range.start..range.end.min(unchanged), *style))
+                    .map(|(range, style)| (range.start..range.end.min(unchanged), style.clone()))
                     .collect::<Vec<_>>();
                 (!clipped.is_empty()).then_some((new_key, clipped))
             })
@@ -932,6 +973,7 @@ mod tests {
                                 RangeHighlightStyle {
                                     background: hsla(0.15, 1., 0.5, 0.4),
                                     underline: Some(hsla(0.6, 1., 0.5, 1.)),
+                                    click: None,
                                 },
                             )],
                         )
@@ -949,6 +991,7 @@ mod tests {
                         RangeHighlightStyle {
                             background: hsla(0.15, 1., 0.5, 0.4),
                             underline: Some(hsla(0.6, 1., 0.5, 1.)),
+                            click: None,
                         },
                     )],
                 );
@@ -1018,6 +1061,7 @@ mod tests {
                 RangeHighlightStyle {
                     background,
                     underline: Some(underline),
+                    click: None,
                 },
             )],
         );

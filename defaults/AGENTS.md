@@ -1063,7 +1063,7 @@ All of it is in `herdr.d.ts`. In short:
   Closing a mod copy cancels its pending calls.
   Files also refreshes on its 10-second timer:
   `cx.spawn(async (cx) => { for (;;) { await watchFolder(dir); this.reload(); cx.notify(); } })`.
-- `notify({ ..., action: { name, args } })`: the toast runs the command when clicked.
+- `notify({ ..., action: { name, args } })`: a short toast runs the command when clicked. On a long toast, expand it and choose **Go to**.
 - This copy: `props()`, `shared(key)` / `setShared(key, value)` (every mod
   sees it; setting re-renders all), `nextCommand()` (key commands for this
   mod: `cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); …; cx.notify(); } })`).
@@ -1248,7 +1248,9 @@ default; pass `--no-wire` to leave a new pane unwired.
 ### Plans and comments
 
 Write a plan to a Markdown file and open it for review with
-`canopy pane new plan <path>`. Select text in the plan pane to add a comment.
+`canopy pane new plan <path>`. Select text in the plan pane to open the comment
+editor. Selections that overlap a saved comment are ignored. Click an
+underline to edit its comment.
 Unsent comments survive restarts; changing the plan clears its old comments.
 When sent, a text comment includes `@<absolute path>` on its own line, then the
 quoted passage and the note. Use the quote to identify the text.

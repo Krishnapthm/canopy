@@ -1,8 +1,5 @@
-// How notifications look. Anything can post one with notify({ title, body,
-// level, icon, action }); replace this mod to restyle them all. Click to
-// run its action (e.g. go to the agent) and dismiss it. A long message
-// expands in place to its full text, with Copy; an expanded toast stays
-// until you close it (keepOverlay). Hovering any toast pauses its timer.
+// Click a long message or its chevron to read it in place. Open toasts
+// have separate controls to jump, copy, or close. Hover pauses the timer.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -24,11 +21,22 @@ export default class Toast extends View {
     const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(p.body ?? "");
     const command = login ? `hc machine login ${login[1]}` : null;
     const open = Boolean(this.expanded);
-    // A small icon button; its click never reaches the toast's own action.
-    const button = (id, icon, label, onClick) => div().id(id).flex_none().p(4).rounded(4).cursor_pointer()
-      .hover((s) => s.bg(t.raised)).tooltip(label)
+    const expandable = !login && long(p);
+    const expand = (cx) => {
+      if (!this.kept) keepOverlay(p.overlay);
+      this.kept = true;
+      this.expanded = true;
+      cx.notify();
+    };
+    const jump = () => {
+      if (p.action?.name) run(p.action.name, p.action.args ?? {});
+      closeOverlay(p.overlay);
+    };
+    const button = (id, label, onClick, icon) => div().id(id).flex_none()
+      .px(icon ? 4 : 6).py(icon ? 4 : 3).rounded(4).cursor_pointer()
+      .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.raised)).tooltip(label)
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
-      .child(svg(icon).size(14).text_color(t.muted));
+      .child(icon ? svg(icon).size(14).text_color(t.muted) : label);
     const line = (el) => open ? el : el.truncate();
     return h_flex()
       .id("toast")
@@ -40,12 +48,8 @@ export default class Toast extends View {
       .when(open, (el) => el.items_start())
       .when(!open, (el) => el.items_center())
       .bg(t.popover)
-      .cursor_pointer()
-      .hover((s) => s.bg(t.hover))
-      .on_click(() => {
-        if (p.action?.name) run(p.action.name, p.action.args ?? {});
-        closeOverlay(p.overlay);
-      })
+      .when(!open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => expandable ? expand(cx) : jump()))
       .child(p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"]))
       .child(
         v_flex()
@@ -63,17 +67,21 @@ export default class Toast extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(command); this.copied = true; cx.notify(); })
               .child(this.copied ? "Copied" : "Copy")))),
       )
-      .when(!login && (open || long(p)), (el) => el.child(h_flex().flex_none().gap(2).items_center()
-        .when(open, (row) => row.child(div().id("toast-copy").flex_none().px(6).py(3).rounded(4).bg(t.raised)
-          .text_size(12).text_color(t.foreground).cursor_pointer().hover(s => s.bg(t.hover))
-          .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(fullText(p)); this.copied = true; cx.notify(); })
-          .child(this.copied ? "Copied" : "Copy")))
-        .child(button("toast-expand", open ? "icons/chevron-up.svg" : "icons/chevron-down.svg", open ? "Show less" : "Show all", (cx) => {
-          // Reading it: the toast stays until closed.
-          if (!this.expanded) keepOverlay(p.overlay);
-          this.expanded = !open;
+      .when(expandable, (el) => el.child(h_flex().flex_none().gap(2).items_center()
+        .when(open && Boolean(p.action?.name), (row) => row.child(button("toast-jump", "Go to", jump)))
+        .when(open, (row) => row.child(button("toast-copy", this.copied ? "Copied" : "Copy", (cx) => {
+          cx.write_to_clipboard(fullText(p));
+          this.copied = true;
           cx.notify();
-        }))
-        .when(open, (row) => row.child(button("toast-close", "icons/x.svg", "Close", () => closeOverlay(p.overlay))))));
+        })))
+        .child(button("toast-expand", open ? "Show less" : "Show all", (cx) => {
+          if (open) {
+            this.expanded = false;
+            cx.notify();
+          } else {
+            expand(cx);
+          }
+        }, open ? "icons/chevron-up.svg" : "icons/chevron-down.svg"))
+        .when(Boolean(this.kept), (row) => row.child(button("toast-close", "Close", () => closeOverlay(p.overlay), "icons/x.svg")))));
   }
 }

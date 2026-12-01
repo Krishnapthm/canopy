@@ -1214,6 +1214,35 @@ impl Element for Inline {
             });
         }
 
+        // Highlights use the same glyph boxes as their underline and take clicks before links.
+        if !is_selection && self.range_backgrounds.iter().any(|(_, style)| style.click.is_some()) {
+            let origin = text_layout.bounds().origin;
+            let line_height = text_layout.line_height();
+            let glyphs = glyph_boxes(&text_layout, window.text_style().text_align, text_layout.bounds().size.width);
+            let hits = self.range_backgrounds.iter().rev().filter_map(|(range, style)| {
+                let click = style.click.clone()?;
+                Some((range_boxes(&glyphs, range.clone()), click))
+            }).collect::<Vec<_>>();
+            let hitbox = hitbox.clone();
+            let view = GlobalState::global(cx).text_view_state();
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if !phase.bubble() || event.button != MouseButton::Left || !hitbox.is_hovered(window)
+                    || view.as_ref().is_some_and(|state| state.read(cx).has_selection(cx))
+                {
+                    return;
+                }
+                let at = event.position - origin;
+                if let Some((_, click)) = hits.iter().find(|(rows, _)| rows.iter().any(|(row, left, right)| {
+                    let top = line_height * *row as f32;
+                    at.y >= top && at.y < top + line_height && at.x >= *left && at.x < *right
+                })) {
+                    TextSelection::end(window, cx);
+                    cx.stop_propagation();
+                    click.run(event.position, window, cx);
+                }
+            });
+        }
+
         drop(state);
         self.retain_styled_text();
     }

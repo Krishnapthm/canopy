@@ -2936,7 +2936,7 @@ fn slice_backgrounds(
     start: usize,
     end: usize,
 ) -> Vec<(Range<usize>, RangeHighlightStyle)> {
-    slice_ranges(backgrounds, start, end, |range, style| (range, *style))
+    slice_ranges(backgrounds, start, end, |range, style| (range, style.clone()))
 }
 
 /// A table column's cell widths for layout, excluding the divider after it.

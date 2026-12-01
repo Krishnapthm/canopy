@@ -101,6 +101,16 @@ impl AppWindow {
                 "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":self.canvas_state.dirty_generation}}}}), window, cx);
             return;
         }
+        let comment_target = match tab {
+            PanelTab::File { path, role: canvas::FileRole::Plan, .. } =>
+                Some(crate::comments::Target::Plan(Path::new(path).to_owned())),
+            _ => None,
+        };
+        if let Some(target) = &comment_target
+            && !self.finish_text_comment_for(target, window, cx)
+        {
+            return;
+        }
         if let Some(path) = tab.file() {
             self.plan_reviews.remove(path);
             self.plan_editors.remove(path);
@@ -121,6 +131,9 @@ impl AppWindow {
                 state.file = canvas::close_panel_tab(&mut state.doc.panel.tabs, state.file.as_ref(), tab);
             }
             PanelTab::Pane(id) => self.close_boxed_panes(&[id.clone()], cx),
+        }
+        if let Some(target) = comment_target {
+            self.unload_comment_targets(vec![target], cx);
         }
         self.canvas_changed(cx);
         self.sync(window, cx);

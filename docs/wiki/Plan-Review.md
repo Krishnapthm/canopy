@@ -8,7 +8,8 @@ Start Claude Code from Canopy's **Agent** menu to load the session plugin.
 When the plan appears, select text to leave a comment. Choose **Request
 changes** to send your comments to Claude and keep it in Plan Mode.
 Choose **Approve** to approve the displayed revision. You can also answer
-Claude's own approval chooser in its terminal.
+Claude's own approval chooser in its terminal. Choose **Copy path** in the
+plan header to copy the plan's absolute path.
 
 Press `Ctrl+G` in Claude's chooser to edit the plan in **Source**. Choose
 **Done** to save and return to the plan. If the save fails, the editor
