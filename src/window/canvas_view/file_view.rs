@@ -54,9 +54,9 @@ pub(super) enum FileHost {
 }
 
 impl FileHost {
-    pub(super) fn slot(&self) -> String {
+    pub(super) fn slot(&self, path: &str) -> String {
         match self {
-            Self::Panel => "canvas-file".into(),
+            Self::Panel => format!("canvas-file:path:{path}"),
             Self::Card { pane } => format!("canvas-file:{pane}"),
         }
     }
@@ -73,13 +73,14 @@ pub(super) fn file_host_mode(path: &str, mode: FileMode) -> FileMode {
 
 /// A card viewer gets its pane id, so its dirty reports name the editor they come from.
 pub(super) fn viewer_slot(path: &str, host: FileHost) -> (String, Instance) {
+    let slot = host.slot(path);
     let path = Path::new(path);
     let pane = match &host {
         FileHost::Panel => None,
         FileHost::Card { pane } => Some(pane.clone()),
     };
     (
-        host.slot(),
+        slot,
         Instance {
             name: "files".into(),
             props: json!({"canvas":"viewer","editing":previewable(path) != Some(Previewable::Jsonl),
@@ -131,7 +132,7 @@ impl AppWindow {
 
     pub(super) fn html_panel_tab(&self, path: &str) -> Option<canvas::PanelTab> {
         let doc = &self.canvas_state.doc;
-        doc.panel.tabs.iter().find(|tab| tab.pane().is_some_and(|id| {
+        self.canvas_state.panel_tabs().find(|tab| tab.pane().is_some_and(|id| {
             doc.panes.iter().any(|pane| pane.id == *id
                 && matches!(&pane.kind, canvas::Kind::Browser { source: Some(source), .. } if source == path))
         })).cloned()
@@ -178,7 +179,7 @@ impl AppWindow {
             _ => FileHost::Panel,
         };
         let drafted = match &host {
-            FileHost::Panel => self.canvas_state.dirty.as_deref() == Some(path),
+            FileHost::Panel => self.canvas_state.dirty.contains_key(path),
             FileHost::Card { pane } => self.canvas_state.card_drafts.contains(pane),
         };
         if mode == FileMode::Preview && drafted {
@@ -203,7 +204,7 @@ impl AppWindow {
                         }
                     } else {
                         let point = self.view_center(window);
-                        let space = self.canvas_state.doc.room.clone();
+                        let space = self.canvas_state.active_dock_space().map(str::to_owned);
                         // Allocate a regular browser pane and keep the file's position in the tab strip.
                         let id = self.add_browser_pane(url, point, space, Some(path.into()), cx);
                         let state = &mut self.canvas_state;
@@ -270,7 +271,7 @@ impl AppWindow {
         let kind = previewable(Path::new(path));
         if kind.is_none() || self.canvas_state.shown_mode(&host, path) == FileMode::Source {
             return body
-                .child(self.render_slot(&host.slot(), cx))
+                .child(self.render_slot(&host.slot(path), cx))
                 .into_any_element();
         }
         let (x, y): (gpui::DefiniteLength, gpui::DefiniteLength) = if panel {

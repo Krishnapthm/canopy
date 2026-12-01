@@ -1484,6 +1484,7 @@ impl AppWindow {
 
     /// Creates what's visible, drops what isn't, publishes state, saves, focuses.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_active_dock();
         // The picker finds open file tabs by this; set_shared is a no-op when unchanged.
         let doc = &self.canvas_state.doc;
         let files: Vec<_> = doc.panel.tabs.iter().filter_map(|tab| {
@@ -1835,6 +1836,7 @@ impl AppWindow {
                 let first = p.active_tab().and_then(|c| c.focused_pane()).and_then(|pane| m.address_of(&pane));
                 let branch = first.and_then(|a| m.folder_info.get(&a)).and_then(|f| f.branch.clone());
                 let mut space = model::space_json(m, p, i, branch.as_deref(), &home);
+                space["active"] = json!(self.canvas_state.active_dock_space() == Some(p.id.as_str()));
                 space["color"] = json!(doc.space_color(&p.id));
                 space
             })
@@ -3222,12 +3224,14 @@ impl AppWindow {
                 if let Some(path) = a["path"].as_str() {
                     let tab = canvas::PanelTab::doc(path.to_owned());
                     let state = &mut self.canvas_state;
-                    if a["confirmed"] == true && state.dirty.as_deref() == Some(path) {
+                    if !state.panel_tabs().any(|saved| *saved == tab) { return; }
+                    if a["confirmed"] == true && let Some(generation) = state.dirty.get(path) {
                         // The draft changed after the dialog opened, so the person has not seen this one.
-                        if a["generation"].as_u64() != Some(state.dirty_generation) { return; }
-                        state.dirty = None;
+                        if a["generation"].as_u64() != Some(*generation) { return; }
+                        state.dirty.remove(path);
                     }
-                    if state.doc.panel.tabs.contains(&tab) { self.close_panel_tab(&tab, window, cx); }
+                    let saved = self.canvas_state.panel_tabs().find(|saved| **saved == tab).cloned().unwrap();
+                    self.close_panel_tab(&saved, window, cx);
                 }
             }
             "file.mode" => self.file_mode_command(a, window, cx),
@@ -3323,6 +3327,10 @@ impl AppWindow {
                     self.model.spaces.get(i.checked_sub(1)?).map(|p| p.id.clone())
                 });
                 match id.filter(|id| self.model.space(id).is_some()) {
+                    Some(id) if self.has_canvas() && self.model.space(&id).is_some_and(|space| !root_space(space)) => {
+                        self.go_room(Some(id), window, cx);
+                        return;
+                    }
                     Some(id) => self.model.active = Some(id),
                     None => return self.fail("no such space"),
                 }
@@ -3331,7 +3339,12 @@ impl AppWindow {
                 let n = self.model.spaces.len();
                 if let Some(i) = self.model.active_index().filter(|_| n > 0) {
                     let j = if name == "space.next" { (i + 1) % n } else { (i + n - 1) % n };
-                    self.model.active = Some(self.model.spaces[j].id.clone());
+                    let id = self.model.spaces[j].id.clone();
+                    if self.has_canvas() && !root_space(&self.model.spaces[j]) {
+                        self.go_room(Some(id), window, cx);
+                        return;
+                    }
+                    self.model.active = Some(id);
                 }
             }
             // ---- tabs
@@ -6429,9 +6442,11 @@ export default class Probe extends View {
             this.canvas_state.doc.spaces = serde_json::from_value(json!([
                 {"space":"work", "rect":[0,0,900,600], "color":"blue", "frame":true}
             ])).unwrap();
-            this.canvas_state.doc.panel.space = Some("work".into());
+            this.model.active = Some("work".into());
             // Fit takes the selection: here the space's Home card.
             this.canvas_state.selected = vec!["work".into()];
+            this.sync(window, cx);
+            this.canvas_state.files = true;
             this.sync(window, cx);
             cx.notify();
         }));
@@ -6896,6 +6911,42 @@ export default class Probe extends View {
             cx.deactivate_window();
             assert_eq!(seen(cx), Some(json!(false)), "blurred: {:?}", crate::mods::shared("probe.seen"));
         }
+    }
+
+    #[test]
+    fn switching_spaces_restores_their_docks() {
+        in_own_process("space_dock_switches");
+    }
+
+    #[gpui::test]
+    fn space_dock_switches(cx: &mut gpui::TestAppContext) {
+        if !running_alone("space_dock_switches") { return; }
+        let probe = r#"import { View, div } from "gpui-kit";
+import { spaces, setShared } from "herdr";
+export default class Probe extends View {
+  render() {
+    setShared("probe.activeSpace", spaces().find(space => space.active)?.id ?? null);
+    return div();
+  }
+}"#;
+        let (view, cx) = open_window(cx, "strip-probe", probe, json!({"id":"root","type":"column","children":[
+            {"id":"canvas","type":"canvas"},{"id":"status","type":"block","content":{"mod":"strip-probe"}}
+        ]}));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("sp1", "One", "/tmp/one", crate::model::Tab::new("a", "", "pa", "t1"));
+            this.model.add_space("sp2", "Two", "/tmp/two", crate::model::Tab::new("b", "", "pb", "t2"));
+            this.canvas_state.doc.cameras.insert("sp1".into(), Default::default());
+            this.canvas_state.doc.cameras.insert("sp2".into(), Default::default());
+            this.go_room(Some("sp1".into()), window, cx);
+            this.canvas_state.files = true;
+            this.sync(window, cx);
+        }));
+        cx.run_until_parked();
+        assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp1")));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.run_key("canvas.space", json!({"direction":"sp2"}), window, cx);
+            assert!(!this.canvas_state.files, "a new space cannot inherit the open tree");
+        }));
     }
 
     include!("window/pane_size_tests.rs");

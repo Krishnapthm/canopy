@@ -700,15 +700,23 @@ pub struct Panel {
     /// Open tabs. A pane is docked exactly when a `Pane` tab names it.
     #[serde(default)]
     pub tabs: Vec<PanelTab>,
+    /// Spaces where an unlinked file tab was opened. Pane tabs use their pane's space.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub file_spaces: std::collections::BTreeMap<String, Vec<Option<SpaceId>>>,
     #[serde(default)]
     pub tree_hidden: bool,
     #[serde(default)]
     pub editor: Option<String>,
-    /// The space last clicked on the canvas: the panel's file tree shows its folder.
+    /// The previous format's last file-tree space, used to place legacy file tabs.
     #[serde(default)]
     pub space: Option<String>,
     pub width: Option<f32>,
 }
+
+/// The model's space identifier as stored by the Files panel.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SpaceId(pub String);
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Preview {
     pub path: String,
@@ -861,6 +869,18 @@ impl Wire {
 }
 
 impl Document {
+    /// Whether this Files tab belongs to the selected space. Home has no space id.
+    pub fn panel_tab_in(&self, tab: &PanelTab, space: Option<&SpaceId>) -> bool {
+        if let Some(id) = tab.pane_id() {
+            return self.panes.iter().any(|pane| pane.id == *id
+                && pane.space.as_deref() == space.map(|space| space.0.as_str()));
+        }
+        let Some(path) = tab.file() else { return false };
+        self.panel.file_spaces.get(path).map_or(space.is_none(), |owners| {
+            owners.iter().any(|owner| owner.as_ref() == space)
+        })
+    }
+
     /// The hue inherited from a space. Gray spaces give their panes no color.
     pub fn space_color(&self, space_id: &str) -> Option<Hue> {
         self.spaces.iter().find(|s| s.space == space_id).map(|s| s.color).filter(|hue| *hue != Hue::Gray)

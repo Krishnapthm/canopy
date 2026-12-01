@@ -97,6 +97,8 @@ impl AppWindow {
         if !kinds.iter().any(|k| k == kind) {
             return Err(format!("canvas.pane_new: kind must be one of: {}", kinds.join(", ")));
         }
+        use super::dock::Home;
+        let home = Home::parse(a, kind)?;
         let doc = &self.canvas_state.doc;
         let (point, space) = if let Some(t) = a["wire"].as_str() {
             let pane = doc.panes.iter().find(|p| p.id == t && p.terminal().is_some()).ok_or_else(|| format!("{t} is not a terminal pane on the canvas"))?;
@@ -112,7 +114,12 @@ impl AppWindow {
                 None if kind == "browser" => { let [x, y] = self.view_center(window); [x - super::browser::SIZE[0] / 2., y - super::browser::SIZE[1] / 2.] }
                 None => self.view_center(window),
             };
-            (point, doc.room.clone())
+            let space = if home == Home::Panel {
+                self.canvas_state.active_dock_space().map(str::to_owned)
+            } else {
+                doc.room.clone()
+            };
+            (point, space)
         };
         let url = if kind == "browser" {
             Some(match &a["url"] {
@@ -129,8 +136,6 @@ impl AppWindow {
             if let Some(crate::sim::Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) { return Err("The simulator is shutting down".into()); }
             (target, sim_url)
         } else { (None, None) };
-        use super::dock::Home;
-        let home = Home::parse(a, kind)?;
         let browser_or_sim = matches!(kind, "browser" | "sim");
         // File and mod opening still places panes directly on the canvas.
         let before = (home == Home::Pinned && !browser_or_sim).then(|| canvas::Rest::capture(doc));
@@ -455,7 +460,7 @@ export default class extends View { render() { return div(); } }
             this.canvas_state.doc.panel.tabs.push(draft.clone());
             this.canvas_state.file = Some(draft.clone());
             this.canvas_state.modes.insert((FileHost::Panel, draft_path.clone()), FileMode::Source);
-            this.canvas_state.dirty = Some(draft_path.clone());
+            this.canvas_state.dirty.insert(draft_path.clone(), 1);
             let target = json!({"root":path.parent().unwrap(),"branch":"topic"});
             assert_eq!(this.run_as("files.branch_switch", target, false, window, cx)["error"],
                 "Save your edits in this checkout before switching branches");
@@ -463,7 +468,7 @@ export default class extends View { render() { return div(); } }
             assert!(this.canvas_state.doc.docked(&did));
             assert_eq!(this.canvas_state.file.as_ref(), Some(&draft));
             assert_eq!(this.canvas_state.file_mode(&FileHost::Panel, &draft_path), FileMode::Source);
-            assert_eq!(this.canvas_state.dirty.as_ref(), Some(&draft_path));
+            assert!(this.canvas_state.dirty.contains_key(&draft_path));
             assert!(this.pane_dock("t1", None, window, cx).is_err(), "a terminal does not dock");
             assert_eq!(this.run_as(close, json!({"pane":did}), false, window, cx), json!({"ok":true}));
             assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == did));
@@ -474,7 +479,7 @@ export default class extends View { render() { return div(); } }
             // The draft was saved and edited again after the dialog opened: the old confirm is stale.
             this.canvas_state.dirty_generation += 1;
             this.dispatch("panel.close_tab", &json!({"path":draft_path,"confirmed":true,"generation":asked}), true, window, cx);
-            assert!(this.canvas_state.doc.panel.tabs.contains(&draft) && this.canvas_state.dirty.is_some());
+            assert!(this.canvas_state.doc.panel.tabs.contains(&draft) && this.canvas_state.dirty.contains_key(&draft_path));
             this.dispatch("panel.close_tab", &json!({"path":draft_path,"confirmed":true,"generation":asked + 1}), false, window, cx);
             assert!(this.canvas_state.doc.panel.tabs.contains(&draft), "an agent cannot close a file tab");
             this.dispatch("panel.close_tab", &json!({"path":draft_path,"confirmed":true,"generation":asked + 1}), true, window, cx);

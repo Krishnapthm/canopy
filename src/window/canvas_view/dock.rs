@@ -4,7 +4,90 @@
 //! keeps its rect for the trip back to the canvas but is skipped by drawing, layout and wires. The
 //! panel draws the same body `pane_card` would, under a header made of the shared helper bar.
 use super::*;
-use crate::canvas::PanelTab;
+use crate::canvas::{PanelTab, SpaceId};
+
+#[derive(Clone)]
+pub(super) enum Content {
+    Tree,
+    Tab(PanelTab),
+}
+
+/// One active space for the Files panel and the bottom strip. A space keeps its
+/// last dock content when it leaves the foreground, even if the panel was closed.
+#[derive(Default)]
+pub(super) struct ActiveDock {
+    space: Option<SpaceId>,
+    remembered: HashMap<Option<SpaceId>, (Content, bool)>,
+    initialized: bool,
+}
+
+impl State {
+    pub(in crate::window) fn active_dock_space(&self) -> Option<&str> {
+        self.active_dock.space.as_ref().map(|id| id.0.as_str())
+    }
+
+    pub(in crate::window) fn panel_tabs(&self) -> impl DoubleEndedIterator<Item = &PanelTab> {
+        self.doc.panel.tabs.iter().filter(|tab| self.doc.panel_tab_in(tab, self.active_dock.space.as_ref()))
+    }
+
+    pub(super) fn dock_content(&self) -> Option<Content> {
+        self.file.clone().map(Content::Tab).or_else(|| self.files.then_some(Content::Tree))
+    }
+
+    pub(super) fn show_dock_tab(&mut self, tab: PanelTab, owner: Option<SpaceId>) {
+        if owner == self.active_dock.space {
+            self.file = Some(tab);
+            self.closed = None;
+        } else {
+            self.active_dock.remembered.insert(owner, (Content::Tab(tab), false));
+        }
+    }
+}
+
+impl AppWindow {
+    /// Applies the model's active space before creating or drawing either surface.
+    pub(in crate::window) fn sync_active_dock(&mut self) {
+        let state = &mut self.canvas_state;
+        let space = self.model.active_space().map(|space| SpaceId(space.id.clone()));
+        if state.active_dock.initialized && state.active_dock.space == space { return; }
+        if let Some(content) = state.dock_content().or_else(|| state.closed.take()) {
+            state.active_dock.remembered.insert(state.active_dock.space.take(), (content, state.doc.panel.tree_hidden));
+        }
+        state.active_dock.initialized = true;
+
+        // Old ordinary tabs had no owner. Prefer the most specific project folder,
+        // then the old tree's space for files opened outside every project folder.
+        for path in state.doc.panel.tabs.iter().filter(|tab| tab.pane_id().is_none()).filter_map(PanelTab::file) {
+            if state.doc.panel.file_spaces.contains_key(path) { continue; }
+            let owner = self.model.spaces.iter().filter(|project| !project.folder.is_empty()
+                && Path::new(path).starts_with(&project.folder))
+                .max_by_key(|project| (Path::new(&project.folder).components().count(), Some(project.id.as_str()) == space.as_ref().map(|id| id.0.as_str())))
+                .map(|project| SpaceId(project.id.clone()))
+                .or_else(|| state.doc.panel.space.as_ref().map(|id| SpaceId(id.clone())))
+                .or_else(|| space.clone());
+            state.doc.panel.file_spaces.insert(path.clone(), vec![owner]);
+        }
+
+        let remembered = state.active_dock.remembered.remove(&space);
+        state.active_dock.space = space;
+        let fallback = || state.panel_tabs().find(|tab| tab.pane_id().is_some()).cloned().map(Content::Tab);
+        let (content, tree_hidden) = match remembered {
+            Some((Content::Tab(tab), hidden)) => {
+                let tab = state.panel_tabs().find(|saved| **saved == tab).cloned();
+                (tab.map(Content::Tab).or_else(fallback), hidden)
+            }
+            Some((Content::Tree, hidden)) => (Some(Content::Tree), hidden),
+            None => (fallback(), false),
+        };
+        state.file = match content { Some(Content::Tab(ref tab)) => Some(tab.clone()), _ => None };
+        state.files = matches!(content, Some(Content::Tree));
+        state.closed = None;
+        state.doc.panel.tree_hidden = tree_hidden;
+        state.panel_expanded = false;
+        state.close_panel_focus = false;
+        state.outline = false;
+    }
+}
 
 /// Where `canvas.pane_new` puts a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,9 +146,12 @@ impl AppWindow {
         }
         let state = &mut self.canvas_state;
         state.doc.dock(id);
-        if state.dirty.is_none() {
-            state.file = Some(PanelTab::Pane(id.to_owned()));
-            state.selected = vec![id.to_owned()];
+        let tab = PanelTab::Pane(id.to_owned());
+        let owner = state.doc.panes.iter().find(|pane| pane.id == id)
+            .and_then(|pane| pane.space.clone()).map(SpaceId);
+        if owner != state.active_dock.space || state.file_path().is_none_or(|path| !state.dirty.contains_key(path)) {
+            if owner == state.active_dock.space { state.selected = vec![id.to_owned()]; }
+            state.show_dock_tab(tab, owner);
         }
         self.canvas_changed(cx);
         self.sync(window, cx);
@@ -85,7 +171,7 @@ impl AppWindow {
         let was_active = state.active_panel_pane() == Some(id);
         state.step(canophy::Intent::Undock { id: id.to_owned(), center });
         state.panel_expanded = false;
-        if was_active { state.file = state.doc.panel.tabs.last().cloned(); }
+        if was_active { state.file = state.panel_tabs().next_back().cloned(); }
         self.raise_pane(id, cx);
         self.solve_layout(Some(id), None, cx);
         self.canvas_changed(cx);
@@ -95,10 +181,10 @@ impl AppWindow {
 
     /// Closes a panel tab: a file tab goes away, a pane tab closes its pane.
     pub(in crate::window) fn close_panel_tab(&mut self, tab: &PanelTab, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = tab.file().filter(|path| self.canvas_state.dirty.as_ref() == Some(*path)) {
+        if let Some((path, generation)) = tab.file().and_then(|path| Some((path, self.canvas_state.dirty.get(path)?))) {
             self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,
                 "props":{"title":"Discard unsaved changes?","detail":"Your changes to this file will be lost.","destructive":true,
-                "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":self.canvas_state.dirty_generation}}}}), window, cx);
+                "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":generation}}}}), window, cx);
             return;
         }
         let comment_target = match tab {
@@ -124,6 +210,7 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         match tab {
             PanelTab::File { path, .. } => {
+                state.doc.panel.file_spaces.remove(path);
                 state.modes.remove(&(FileHost::Panel, path.clone()));
                 if !state.doc.panes.iter().any(|pane| pane.file() == Some(path)) {
                     state.previews.remove(path);
