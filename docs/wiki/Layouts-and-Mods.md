@@ -87,7 +87,9 @@ Each entry in `actions` declares `{icon, label, command, args}` and runs an app 
 
 ## Context menus
 
-A mod opens a context menu with `openMenu({ tab, target })`. Every menu in Canopy opens this way, so they all behave alike: the frame is sized for its rows, moves left at the right window edge so a submenu still fits, scrolls when it is taller than the window, and replaces any other open menu. Escape, a click outside it (even over a web page), resizing the window, or panning or zooming the canvas closes it.
+A mod opens a context menu with `openMenu({ tab, target })`. The in-app Main Menu uses the same rows as context menus. Hover anywhere across an item to highlight its full width, and click anywhere on that row to choose it.
+
+The frame is sized for its rows, moves left at the right window edge so a submenu still fits, scrolls when it is taller than the window, and replaces any other open menu. Escape, a click outside it (even over a web page), resizing the window, or panning or zooming the canvas closes it.
 
 ```js
 import { openMenu } from "herdr";

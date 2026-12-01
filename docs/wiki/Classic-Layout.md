@@ -33,7 +33,7 @@ Each space has tabs above its panes. A tab shows the program's icon and its name
 
 A working agent shows a spinner on its tab. A blocked or done agent shows a dot.
 
-- Click **+** to open a new tab. Select **Terminal** or an agent. Press `Cmd+T` (`Ctrl+Shift+T` on Linux and Windows) for the same.
+- Click **+** to open the New menu. Click anywhere on the **Terminal** row or an installed agent's row to open a new tab. Press `Cmd+T` (`Ctrl+Shift+T` on Linux and Windows) for the same.
 - Click a tab to show it. Scroll over the tabs to move to the next or previous tab.
 - Double-click a tab or press `F2` to rename it. Close the active tab with its close icon or with `Cmd+W` (`Ctrl+Shift+W` on Linux and Windows).
 - Right-click a tab for **Rename**, **New tab** and **Close**.

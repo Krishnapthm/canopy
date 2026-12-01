@@ -6094,6 +6094,41 @@ mod tests {
     }
 
     #[test]
+    fn menu_rows_are_interactive_at_both_edges() {
+        in_own_process("menu_row_edges");
+    }
+
+    #[gpui::test]
+    fn menu_row_edges(cx: &mut TestAppContext) {
+        use gpui::Modifiers;
+        use serde_json::json;
+        if !running_alone("menu_row_edges") { return; }
+        let (view, cx) = open_window(cx, "unused", "", json!({"id":"root", "type":"row", "children":[]}));
+        for (tab, target) in [
+            (MenuTab::Primary, crate::app_menu::popup(&crate::canvas::View::Terminals, Some("View")).unwrap()),
+            (MenuTab::CanvasArrange, json!({})),
+        ] {
+            view.update_in(cx, |this, window, cx| {
+                this.open_menu(tab, target, Some(point(px(100.), px(100.))), window, cx);
+            });
+            cx.run_until_parked();
+            let menu = gpui_shell::menu_covers().into_iter().find(|b| b.size.width > px(0.)).unwrap();
+            let y = menu.top() + crate::settings::z(54.);
+            let left = point(menu.left() + px(2.), y);
+            let right = point(menu.right() - px(2.), y);
+            for edge in [left, right] {
+                cx.simulate_mouse_move(edge, None, Modifiers::none());
+                assert!(cx.update(|window, _| window.painted_quads().iter().any(|quad| {
+                    quad.background == super::c("hover").into()
+                        && [left, right].iter().all(|p| quad.bounds.contains(&p.scale(window.scale_factor())))
+                })), "{tab:?}: hovering at {edge:?} should paint both edges");
+            }
+            cx.simulate_click(right, Modifiers::none());
+            assert!(view.read_with(cx, |this, _| this.overlays.is_empty()), "{tab:?}: clicking the edge should choose the row");
+        }
+    }
+
+    #[test]
     fn shortcuts_capture_precedes_bound_actions() {
         in_own_process("shortcuts_capture");
     }
