@@ -134,6 +134,20 @@ fn install_bundle(dir: &Path, hooks: &serde_json::Value) -> std::io::Result<()> 
     Ok(())
 }
 
+fn remove_bundle_files(dir: &Path) -> std::io::Result<bool> {
+    let mut removed = false;
+    for name in ["hooks/hooks.json", ".claude-plugin/plugin.json"] {
+        let path = dir.join(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => removed = true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e),
+        }
+        let _ = std::fs::remove_dir(path.parent().unwrap());
+    }
+    Ok(removed)
+}
+
 /// On the window thread: installs for every installed agent with a skills folder, off-thread. Best effort, logged.
 #[cfg(not(test))]
 pub fn install_for_installed() -> std::io::Result<()> {
@@ -182,6 +196,10 @@ pub fn cli(args: &[String]) -> i32 {
             Err(e) => { eprintln!("canopy skill: {}: {e}", path.display()); failed = true; }
         }
     }
+    match remove_bundle_files(&session_bundle()) {
+        Ok(was_removed) => removed |= was_removed,
+        Err(e) => { eprintln!("canopy skill: {e}"); failed = true; }
+    }
     if !removed { println!("no Canopy skill installed"); }
     i32::from(failed)
 }
@@ -222,6 +240,12 @@ mod tests {
         let read = |path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.0.join(path)).unwrap()).unwrap();
         assert_eq!(read(".claude-plugin/plugin.json")["name"], "canopy");
         assert_eq!(read("hooks/hooks.json")["hooks"], hooks);
+        std::fs::write(dir.0.join("hooks/other"), "keep").unwrap();
+        assert!(remove(&dir.0.join("skills")).unwrap());
+        assert!(remove_bundle_files(&dir.0).unwrap());
+        assert!(dir.0.join("hooks/other").exists());
+        assert!(!dir.0.join("hooks/hooks.json").exists());
+        assert!(!dir.0.join(".claude-plugin").exists());
     }
 
     #[test]

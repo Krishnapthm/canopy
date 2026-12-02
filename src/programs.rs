@@ -169,7 +169,8 @@ pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)
             }
             let flags: Vec<_> = e.flags.iter().map(|arg| expand(arg)).collect();
             if flag_marker(&flags).is_some_and(|marker| !argv.contains(marker)) {
-                argv.splice(usize::from(!argv.is_empty())..usize::from(!argv.is_empty()), flags);
+                let at = if argv.starts_with(&e.run) { e.run.len() } else { usize::from(!argv.is_empty()) };
+                argv.splice(at..at, flags);
             }
             if let Some(settings) = &e.launch_settings && !argv.iter().any(|arg| arg == "--settings" || arg.starts_with("--settings=")) {
                 argv.extend(["--settings".into(), expand_flag(&settings.to_string(), exe, note)]);
@@ -253,17 +254,20 @@ fn shell_files(table: &Table, exe: &str) -> [(&'static str, String); 2] {
         let settings = e.launch_settings.as_ref().map(|s| expand(&s.to_string()));
         let words = |fish| flags.iter().map(|s| shell_quote(s, fish)).collect::<Vec<_>>().join(" ");
         let command = shell_quote(name, false);
-        let plugin_zsh = plugin.as_ref().map(|p| format!("  if ! contains_arg {} \"$@\"; then add+=( '--plugin-dir' {} ); fi\n", shell_quote(p, false), shell_quote(p, false))).unwrap_or_default();
+        let plugin_zsh = plugin.as_ref().map(|p| format!("  if ! _canopy_contains_arg {} \"$@\"; then add+=( '--plugin-dir' {} ); fi\n", shell_quote(p, false), shell_quote(p, false))).unwrap_or_default();
         let marker = flag_marker(&flags).map(|f| shell_quote(f, false));
-        let flags_zsh = marker.map(|marker| format!("  if ! contains_arg {marker} \"$@\"; then add+=( {} ); fi\n", words(false))).unwrap_or_default();
-        let setting_line = settings.as_ref().map(|s| format!("  if ! contains_arg '--settings' \"$@\"; then add+=( '--settings' {} ); fi\n", shell_quote(s, false))).unwrap_or_default();
-        zsh.push_str(&format!("function {command} {{\n  local -a add\n  contains_arg() {{ local wanted=$1 arg; shift; for arg in \"$@\"; do [[ $arg == $wanted ]] && return 0; done; return 1; }}\n{plugin_zsh}{flags_zsh}{setting_line}  {zsh_command} {command} \"$add[@]\" \"$@\"\n}}\n"));
+        let flags_zsh = marker.map(|marker| format!("  if ! _canopy_contains_arg {marker} \"$@\"; then add+=( {} ); fi\n", words(false))).unwrap_or_default();
+        let setting_line = settings.as_ref().map(|s| format!("  if ! _canopy_contains_arg '--settings' \"$@\"; then add+=( '--settings' {} ); fi\n", shell_quote(s, false))).unwrap_or_default();
+        zsh.push_str(&format!("function {command} {{\n  local -a add\n  _canopy_contains_arg() {{ local wanted=$1 arg; shift; for arg in \"$@\"; do [[ $arg == $wanted || $wanted == --settings && $arg == --settings=* ]] && return 0; done; return 1; }}\n{plugin_zsh}{flags_zsh}{setting_line}  {zsh_command} {command} \"$add[@]\" \"$@\"\n}}\n"));
         let command = shell_quote(name, true);
         let fish_command = with_env(true);
         let plugin_fish = plugin.as_ref().map(|p| format!("  if not contains -- {} $argv; set -a add '--plugin-dir' {}; end\n", shell_quote(p, true), shell_quote(p, true))).unwrap_or_default();
         let marker = flag_marker(&flags).map(|f| shell_quote(f, true));
-        let flags_fish = marker.map(|marker| format!("  if not contains -- {marker} $argv; set -a add {}; end\n", words(true))).unwrap_or_default();
-        let settings = settings.as_ref().map(|s| format!("  if not contains -- '--settings' $argv; set -a add '--settings' {}; end\n", shell_quote(s, true))).unwrap_or_default();
+        let flags_fish = flag_marker(&flags).map(|marker| {
+            let check = if marker == "--settings" { "string match -qr '^--settings(=|$)' -- $argv".to_owned() } else { format!("contains -- {} $argv", shell_quote(marker, true)) };
+            format!("  if not {check}; set -a add {}; end\n", words(true))
+        }).unwrap_or_default();
+        let settings = settings.as_ref().map(|s| format!("  if not string match -qr '^--settings(=|$)' -- $argv; set -a add '--settings' {}; end\n", shell_quote(s, true))).unwrap_or_default();
         fish.push_str(&format!("function {command}\n  set -l add\n{plugin_fish}{flags_fish}{settings}  {fish_command} {command} $add $argv\nend\n"));
     }
     [("zsh/.zshenv", zsh), ("fish/fish/vendor_conf.d/canopy.fish", fish)]
@@ -706,7 +710,7 @@ mod tests {
         assert_eq!(files[0].0, "zsh/.zshenv");
         assert!(zsh.starts_with("if [[ -n $CANOPY_USER_ZDOTDIR ]]; then\n  export ZDOTDIR=\"$CANOPY_USER_ZDOTDIR\"\nelse\n  unset ZDOTDIR\nfi\nunset CANOPY_USER_ZDOTDIR\n"));
         assert!(zsh.contains("source \"${ZDOTDIR:-$HOME}/.zshenv\"\nfunction 'test-agent' {"));
-        assert!(zsh.contains("contains_arg()"));
+        assert!(zsh.contains("_canopy_contains_arg()"));
         assert!(zsh.contains("command 'test-agent' \"$add[@]\" \"$@\""));
         assert_eq!(files[1].0, "fish/fish/vendor_conf.d/canopy.fish");
         assert!(fish.starts_with("if set -q CANOPY_USER_XDG_DATA_DIRS\n  set -gx XDG_DATA_DIRS $CANOPY_USER_XDG_DATA_DIRS\n  set -e CANOPY_USER_XDG_DATA_DIRS\nend\n"));
@@ -749,12 +753,12 @@ mod tests {
         let agent = bin.join("canopy-test-agent");
         std::fs::write(&agent, "#!/bin/sh\nprintf '%s\\0' \"$@\"\n").unwrap();
         std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let out = std::process::Command::new("zsh").args(["-lic", "printf '%s\\0' \"$ZDOTDIR\" \"$CANOPY_TEST_ENV$CANOPY_TEST_PROFILE$CANOPY_TEST_RC$CANOPY_TEST_LOGIN\"; canopy-test-agent 'caller arg'; canopy-test-agent --settings mine"])
+        let out = std::process::Command::new("zsh").args(["-lic", "printf '%s\\0' \"$ZDOTDIR\" \"$CANOPY_TEST_ENV$CANOPY_TEST_PROFILE$CANOPY_TEST_RC$CANOPY_TEST_LOGIN\"; canopy-test-agent 'caller arg'; canopy-test-agent --settings mine; canopy-test-agent --settings=x"])
             .env_clear().env("HOME", &user).env("ZDOTDIR", &integration).env("CANOPY_USER_ZDOTDIR", &user)
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display())).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let words: Vec<_> = out.stdout.split(|b| *b == 0).map(|b| String::from_utf8_lossy(b).into_owned()).collect();
-        assert_eq!(words, [user.display().to_string(), "loadedloadedloadedloaded".into(), "--settings".into(), note.into(), "caller arg".into(), "--settings".into(), "mine".into(), "".into()]);
+        assert_eq!(words, [user.display().to_string(), "loadedloadedloadedloaded".into(), "--settings".into(), note.into(), "caller arg".into(), "--settings".into(), "mine".into(), "--settings=x".into(), "".into()]);
         let out = std::process::Command::new("zsh").args(["-c", "[[ ! -v ZDOTDIR && ! -v CANOPY_USER_ZDOTDIR && $CANOPY_TEST_ENV == loaded ]]"])
             .env_clear().env("HOME", &user).env("ZDOTDIR", &integration).env("CANOPY_USER_ZDOTDIR", "").output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -773,7 +777,11 @@ mod tests {
         let mut custom = vec!["new".into()];
         session_launch(&mut custom, "/tmp/canopy");
         assert_eq!(custom, ["new", "--two"]);
-        TABLE.with(|t| t.borrow_mut().programs.remove("test-hook"));
+        TABLE.with(|t| t.borrow_mut().programs.insert("multi".into(), serde_json::from_value(json!({"run":["npx","agent"],"flags":["--flag","value"]})).unwrap()));
+        let mut multi = vec!["npx".into(), "agent".into(), "rest".into()];
+        session_launch(&mut multi, "/tmp/canopy");
+        assert_eq!(multi, ["npx", "agent", "--flag", "value", "rest"]);
+        TABLE.with(|t| { let mut t = t.borrow_mut(); t.programs.remove("test-hook"); t.programs.remove("multi"); });
         let mut argv = vec!["claude".into()];
         let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
         assert!(env.iter().any(|(key, value)| key == "VISUAL" && value == "canopy edit"));

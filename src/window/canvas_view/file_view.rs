@@ -381,7 +381,7 @@ impl AppWindow {
         } else { preview };
         if let Some(draft) = edit_draft {
             return body.debug_selector(|| "plan-preview-editor".into())
-                .child(plan_editor::render(preview, view.clone(), draft.clone())).into_any_element();
+                .child(plan_editor::render(preview, view.clone(), draft.clone(), cx.weak_entity())).into_any_element();
         }
         let selection_target = target.clone();
         let preview = div().size_full().child(preview).on_mouse_up(

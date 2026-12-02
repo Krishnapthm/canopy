@@ -23,8 +23,11 @@ a tab and holds the terminal chooser while you review.
 ## Edit the rendered plan
 
 Choose **Edit plan**, click the rendered text, and type or paste. Use
-Cmd+Z on macOS or Ctrl+Z on Linux to undo, and add Shift to redo.
-Use **Source** for Markdown syntax and formatting changes. **Done** saves
+Cmd+Z on macOS or Ctrl+Z on Linux to undo. Redo is Cmd+Shift+Z on
+macOS and Ctrl+Y on Linux. Use **Source** for Markdown syntax and
+formatting changes. Typing a character that would change the Markdown
+structure, such as `#` or a new line, shows a toast pointing you to
+Source mode. **Done** saves
 the draft. A save conflict keeps your draft open.
 
 In a Canopy-launched Claude session, **Ctrl+G** and `/plan open` open the
