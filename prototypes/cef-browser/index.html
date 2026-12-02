@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Canopy browser fixture</title>
+<style>
+  body { font: 18px system-ui; margin: 32px; color: #18231c; background: #edf4ee }
+  textarea { display: block; width: 90%; min-height: 70px; margin: 12px 0; font: inherit }
+  .track { width: 210px; height: 18px; margin: 24px 0; background: #d0e0d3 }
+  .dot { width: 18px; height: 18px; background: #327451; animation: slide 1s infinite alternate linear }
+  .paused .dot { animation-play-state: paused }
+  @keyframes slide { to { transform: translateX(192px) } }
+  article { height: 100px; overflow: auto; border: 1px solid #7a9484; padding: 12px }
+  article p:last-child { margin-top: 220px }
+</style>
+<h1>Canopy browser fixture</h1>
+<label>Text should survive moving between the canvas and dock<textarea></textarea></label>
+<button id="pause" type="button">Pause animation</button>
+<div class="track"><div class="dot"></div></div>
+<article><p>Scroll inside this box.</p><p>End of the scroll area.</p></article>
+<script>
+  const button = document.querySelector('#pause')
+  button.onclick = () => {
+    const paused = document.body.classList.toggle('paused')
+    button.textContent = paused ? 'Resume animation' : 'Pause animation'
+  }
+</script>

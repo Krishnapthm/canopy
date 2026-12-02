@@ -2,6 +2,8 @@
 
 A browser pane keeps web pages in tabs on the canvas, right next to the agent working on it. Its main use is your own app: put the dev server beside the agent, watch changes land, and when something looks wrong, select the element and leave a comment for the agent. Browser panes run on macOS only.
 
+Linux developers can build the opt-in [CEF browser prototype](https://github.com/Krishnapthm/canopy/tree/main/prototypes/cef-browser) to try the same live fixture on the canvas and in the Files panel. The prototype supports basic page input and stays outside the standard Linux release.
+
 ## Open a page
 
 1. Click **Browser** at the top right of the window. A **New tab** page opens in the [files panel](Files-Panel) with the address field focused.

@@ -123,6 +123,18 @@ fn file_url(path: &std::path::Path) -> Result<String, String> {
 /// Whether a browser pane can render a local file.
 pub(super) const LOCAL_FILES_SUPPORTED: bool = cfg!(target_os = "macos");
 
+/// A Linux browser is exposed only when the development helper is configured.
+pub(super) fn available() -> bool {
+    #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+    return super::browser_cef::helper().is_some();
+    #[cfg(not(all(target_os = "linux", feature = "cef-prototype")))]
+    cfg!(target_os = "macos")
+}
+
+fn prototype_active() -> bool {
+    cfg!(all(target_os = "linux", feature = "cef-prototype")) && available()
+}
+
 /// Classifies an explicit address. Web pages never call this entry point.
 pub(super) fn browser_target_url(input: &str) -> Result<String, String> {
     let input = input.trim();
@@ -212,6 +224,7 @@ fn page_zoom(pane: &canvas::Pane, body: [f32; 2], width: f32) -> f64 {
 }
 
 const ENTER_URL: &str = "type a URL in the address field first";
+const CEF_READ_UNAVAILABLE: &str = "The CEF prototype does not expose page reads or screenshots";
 
 
 
@@ -230,6 +243,8 @@ pub(in crate::window) struct Browsers {
 
 #[derive(Default)]
 struct Page {
+    #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+    cef: Option<Entity<super::browser_cef::View>>,
     /// The native view, kept (hidden) while the page rests so a page may play out of sight
     /// and waking it does not reload.
     #[cfg(target_os = "macos")]
@@ -566,6 +581,10 @@ impl AppWindow {
                     }
                 })).into_any_element();
         }
+        #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+        if let Some(view) = page.and_then(|p| p.cef.clone()) {
+            return div().size_full().overflow_hidden().child(view).into_any_element();
+        }
         #[cfg(target_os = "macos")]
         if let Some(page) = page && let (Some(Native { view, .. }), Some(at)) = (&page.native, page.live) {
             let next = layout;
@@ -712,8 +731,8 @@ impl AppWindow {
             .child(panel_button("browser-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover")).aria_label("More").tooltip(strip_tooltip("More".into(), None))
                 .on_click(cx.listener(move |this, _, window, cx| this.browser_menu(&more, host, window, cx))))
             // In the pop-out, Close already brings the page back.
-            .when(host == Host::Pane, |d| d.child(self.browser_button(id, "browser-pop", "icons/picture-in-picture-2.svg", pop_label, "canvas.browser_pop", cx)))
-            .when(host == Host::Pane && !docked, |d| d.child(self.browser_button(id, "browser-expand", "icons/maximize-2.svg", "Expand", "canvas.browser_expand", cx)))
+            .when(host == Host::Pane && !prototype_active(), |d| d.child(self.browser_button(id, "browser-pop", "icons/picture-in-picture-2.svg", pop_label, "canvas.browser_pop", cx)))
+            .when(host == Host::Pane && !docked && !prototype_active(), |d| d.child(self.browser_button(id, "browser-expand", "icons/maximize-2.svg", "Expand", "canvas.browser_expand", cx)))
             .when(host == Host::Pane, |d| d.child(self.browser_button(id, "browser-close", "icons/x.svg", "Close", "canvas.close", cx)))
             .when(host == Host::Window, |d| d.child(self.browser_button(id, "browser-close", "icons/x.svg", "Bring back", "canvas.browser_pop", cx)))
     }
@@ -740,13 +759,13 @@ impl AppWindow {
                     if e.keystroke.key == "escape" { this.reset_url(&reset, host, window, cx); cx.stop_propagation(); }
                 }))
                 .children(field.map(|input| gpui_base::Input::new(&input))))
-            .child(div().id("browser-annotate").role(gpui::Role::Button).aria_label("Annotate")
+            .when(!prototype_active(), |d| d.child(div().id("browser-annotate").role(gpui::Role::Button).aria_label("Annotate")
                 .flex().flex_none().items_center().gap(wpx(4.)).h(wpx(24.)).px(wpx(8.)).rounded(wpx(ui::RADIUS_SM)).border_1().border_color(c("border"))
                 .text_size(wpx(12.)).text_color(c("muted-foreground")).cursor_pointer().hover(|d| d.bg(c("hover")).text_color(c("foreground")))
                 .tooltip(strip_tooltip("Annotate".into(), Some("canvas.browser_annotate")))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.browser_annotate", json!({"pane": annotate}), window, cx)))
-                .child("Annotate"));
+                .child("Annotate")));
         #[cfg(target_os = "macos")]
         let navigation = navigation.children(send);
         navigation.into_any_element()
@@ -859,8 +878,9 @@ impl AppWindow {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
         let canvas::Kind::Browser { viewport, .. } = &pane.kind else { return };
         let mut items = menu_items(id, *viewport, self.person.browser_keep_cookies, self.person.browser_open_links, &open_in_label());
+        if prototype_active() { items.retain(|row| matches!(row[1].as_str(), Some("canvas.browser_external" | "canvas.browser_copy"))); }
         let at = json!({"pane": id});
-        if pane.url().is_some_and(|url| url.starts_with("file:")) {
+        if LOCAL_FILES_SUPPORTED && pane.url().is_some_and(|url| url.starts_with("file:")) {
             items.insert(4, json!(["Allow folder assets…", "canvas.browser_allow_folder", at]));
         }
         items.insert(0, json!(["Home", "canvas.browser_home", at]));
@@ -1497,6 +1517,17 @@ impl AppWindow {
 
     /// Runs script in a page that has a view; else loads `url` (a reload with no view is a load).
     fn eval_or_load(&mut self, id: &str, script: &str, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+        if let Some(view) = self.active_page(id).and_then(|page| page.cef.as_ref()) {
+            let command = match script {
+                "history.back()" => "B",
+                "history.forward()" => "G",
+                "location.reload()" => "R",
+                _ => unreachable!("only called by the navigation buttons"),
+            };
+            if let Err(error) = view.read(cx).history(command) { self.fail(error); }
+            return;
+        }
         if !self.eval_browser(id, script) && let Err(e) = self.load_browser(id, url, false, window, cx) { self.fail(e); }
     }
 
@@ -1510,6 +1541,7 @@ impl AppWindow {
             let _ = tx.send(json!({"text":canvas::envelope(id, "browser", &[("url", "")], "New tab")}));
             return Ok(());
         }
+        if prototype_active() { return Err(CEF_READ_UNAVAILABLE.into()); }
         // Make the view first: an error must still reach the held caller.
         self.ensure_view(id, window, cx)?;
         let tx = self.held_reply.take().unwrap();
@@ -1519,6 +1551,7 @@ impl AppWindow {
 
     /// Answers now when the page is loaded, else when it finishes; makes the view if needed.
     fn browser_ask(&mut self, id: &str, ask: Ask, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if prototype_active() { return Err(CEF_READ_UNAVAILABLE.into()); }
         self.require_browser_url(id)?;
         self.ensure_view(id, window, cx)?;
         let key = self.page_key(id).unwrap();
@@ -1529,6 +1562,7 @@ impl AppWindow {
 
     /// Holds the control reply for the tab the command opened, or returns its setup error.
     pub(super) fn browser_opened(&mut self, id: &str, reply: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if prototype_active() { return Err("Open the local fixture from the CEF prototype's address field".into()); }
         let key = reply["tab"].as_str().map(|tab| tab_key(id, tab)).or_else(|| self.page_key(id)).ok_or("the browser tab closed")?;
         self.ensure_page(&key, window, cx)?;
         let tx = self.held_reply.take().unwrap();
@@ -1556,6 +1590,8 @@ impl AppWindow {
     /// Loads `url` and saves it (and as Home when `home`).
     fn load_browser(&mut self, id: &str, url: &str, home: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if url.is_empty() { return Ok(()); }
+        #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+        if available() { super::browser_cef::check_url(url)?; }
         let key = self.page_key(id).ok_or("the browser tab closed")?;
         #[cfg(target_os = "macos")]
         let previous = self.browser_url(id).unwrap_or_default().to_owned();
@@ -1589,6 +1625,14 @@ impl AppWindow {
     pub(super) fn ensure_view(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let key = self.page_key(id).ok_or_else(|| format!("no browser pane {id}"))?;
         self.ensure_page(&key, window, cx)
+    }
+
+    /// Selects the prototype pane and enters it when it is on the canvas.
+    #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+    pub(super) fn enter_cef_page(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_browser_pane(id);
+        self.wake_browser(id, window, cx);
+        cx.notify();
     }
 
     /// The click on a resting page.
@@ -1628,7 +1672,9 @@ impl Page {
     fn has_view(&self) -> bool {
         #[cfg(target_os = "macos")]
         return self.native.is_some();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+        return self.cef.is_some();
+        #[cfg(not(any(target_os = "macos", all(target_os = "linux", feature = "cef-prototype"))))]
         false
     }
 }
@@ -2586,8 +2632,20 @@ pub(crate) fn forget_browser_data_if_until_quit() -> Option<impl std::future::Fu
 
 #[cfg(not(target_os = "macos"))]
 impl AppWindow {
+    #[cfg(not(all(target_os = "linux", feature = "cef-prototype")))]
     fn ensure_page(&mut self, _: &str, _: &mut Window, _: &mut Context<Self>) -> Result<(), String> {
         Err("browser panes run on macOS only for now".into())
+    }
+    #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+    fn ensure_page(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if !available() { return Err("browser panes run on macOS only for now".into()); }
+        if self.canvas_state.browsers.pages.get(key).is_some_and(Page::has_view) { return Ok(()); }
+        let url = self.tab_by_key(key).ok_or("the browser tab closed")?.url.clone();
+        let (pane, _) = key.split_once('/').ok_or("invalid browser tab key")?;
+        let view = super::browser_cef::View::open(&url, pane.to_owned(), window, cx)?;
+        self.canvas_state.browsers.pages.get_mut(key).ok_or("the browser tab closed")?.cef = Some(view);
+        cx.notify();
+        Ok(())
     }
     pub(super) fn wake_browser_result(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         self.require_browser_url(id)?;
@@ -2608,8 +2666,14 @@ impl AppWindow {
     }
     pub(super) fn watch_pages(&self, _: &[String], _: &mut Context<Self>) {}
     pub(super) fn eval_browser(&mut self, _: &str, _: &str) -> bool { false }
+    #[cfg(not(all(target_os = "linux", feature = "cef-prototype")))]
     fn navigate_browser(&mut self, _: &str, _: &str, _: &mut Window, _: &mut Context<Self>) -> Result<(), String> {
         Err("browser panes run on macOS only for now".into())
+    }
+    #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+    fn navigate_browser(&mut self, key: &str, url: &str, _: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        self.canvas_state.browsers.pages.get(key).and_then(|page| page.cef.as_ref())
+            .ok_or("the CEF view is closed")?.read(cx).navigate(url)
     }
     fn answer_browser(&mut self, _: &str, _: Ask) {}
 }

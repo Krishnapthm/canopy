@@ -16,6 +16,8 @@ mod chrome;
 mod dock;
 mod pane_commands;
 pub(super) mod browser;
+#[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+mod browser_cef;
 mod browser_mask;
 #[cfg(target_os = "macos")]
 mod browser_navigation;
@@ -4427,13 +4429,13 @@ impl AppWindow {
                     }
                 })),
         );
-        // Browser (the macOS web view) and simulator (a Mac with Xcode) open docked in the Files
+        // Browser and simulator open docked in the Files
         // panel; their controls move them onto the canvas.
         let docked_new = |id: &'static str, icon: &'static str, label: &'static str, kind: &'static str| panel_button(id, icon, c("muted-foreground"), c("hover"))
             .aria_label(label).tooltip(strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         tabs = control()
-            .when(cfg!(target_os = "macos"), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
+            .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c("muted-foreground"), c("hover"))
             .aria_label("Tile view").tooltip(strip_tooltip("Tile view".into(), Some("canvas.tile")))

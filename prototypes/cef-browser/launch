@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Run the prototype on the current Linux display with a private app home and core.
+set -euo pipefail
+if [[ $# != 2 || $1 != /* || $2 != /* || ! -x $1 || ! -x $2 ]]; then
+    echo 'usage: prototypes/cef-browser/launch /absolute/path/to/canopy /absolute/path/to/canopy-cef' >&2
+    exit 2
+fi
+
+if [[ -z ${CANOPY_CEF_CLEAN:-} ]]; then
+    keep=()
+    for name in HOME USER LOGNAME SHELL LANG TERM PATH DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR XAUTHORITY DBUS_SESSION_BUS_ADDRESS CANOPY_CEF_FRAME_LOG; do
+        [[ -z ${!name+x} ]] || keep+=("$name=${!name}")
+    done
+    exec env -i CANOPY_CEF_CLEAN=1 "${keep[@]}" "$0" "$@"
+fi
+unset CANOPY_CEF_CLEAN
+hc=$(command -v hc)
+root=$(mktemp -d /tmp/canopy-cef-run.XXXXXX)
+export HERDR_APP_HOME=$root/home HC_SESSION=canopy-cef HC_SOCKET=$root/c.sock
+export XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/config CANOPY_SKILL_HOME=$root/skills
+export TMPDIR=$root HERDR_APP_NO_SOUND=1
+mkdir -p "$HERDR_APP_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"
+cleanup() {
+    if [[ -S $HC_SOCKET ]] && ! "$hc" server stop; then
+        echo "The prototype core is still reserved at $HC_SOCKET" >&2
+        return
+    fi
+    rm -rf -- "$root"
+}
+trap cleanup EXIT
+"$hc" server start
+[[ -S $HC_SOCKET ]] || exit 1
+CANOPY_CEF_HELPER=$2 "$1"
