@@ -75,6 +75,14 @@ The default themes are **Canopy Dark** and **Canopy Light**.
 
 Canopy keeps personal theme files in `themes/` in the app home.
 
+Code in the Source editor takes its colors from the theme. A theme file can set them in `colors` with `syntax-keyword`, `syntax-string`, `syntax-comment`, `syntax-function`, `syntax-type`, `syntax-number` and `syntax-constant`. Colors a theme leaves out follow its ANSI palette, so older themes keep their look.
+
+```json
+{
+  "colors": { "syntax-keyword": "#C792EA", "syntax-string": "#A5E075" }
+}
+```
+
 ## Errors in settings files
 
 - **Invalid JSON:** A toast names the file, line and column. Canopy keeps the last good values for `settings.json`, `keys.json` and `programs.json`.
