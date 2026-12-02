@@ -74,12 +74,13 @@ pub(crate) fn claude_request(payload: &Value, terminal: &str) -> Result<Option<R
     let plan = payload["tool_input"]["plan"]
         .as_str()
         .ok_or("ExitPlanMode has no plan")?;
+    let bytes = std::fs::read(&path).unwrap_or_else(|_| plan.as_bytes().to_vec());
     Ok(Some(Request {
         harness: Harness::Claude,
         terminal: AgentAddr(terminal.to_owned()),
         session_id: SessionId(session_id.to_owned()),
         path,
-        sha256: Revision::from_bytes(plan.as_bytes()),
+        sha256: Revision::from_bytes(&bytes),
     }))
 }
 
@@ -305,10 +306,6 @@ pub(crate) fn edit_cli(args: &[String]) -> i32 {
             _ => {}
         }
     }
-    let configured = ["CANOPY_USER_VISUAL", "CANOPY_USER_EDITOR"]
-        .into_iter()
-        .filter_map(|name| std::env::var(name).ok())
-        .find(|value| !value.trim().is_empty());
     let available = |name: &str| {
         use std::os::unix::fs::PermissionsExt;
         std::env::var_os("PATH").is_some_and(|path| {
@@ -319,13 +316,11 @@ pub(crate) fn edit_cli(args: &[String]) -> i32 {
             })
         })
     };
-    let editor = match configured.as_deref() {
-        Some("code") => "code -w",
-        Some("subl") => "subl --wait",
-        Some(editor) => editor,
-        None if available("code") => "code -w",
-        None if available("vi") => "vi",
-        None => "nano",
+    let visual = std::env::var("CANOPY_USER_VISUAL").ok();
+    let editor = std::env::var("CANOPY_USER_EDITOR").ok();
+    let Some(editor) = choose_editor(visual.as_deref(), editor.as_deref(), available) else {
+        eprintln!("canopy edit: no editor found");
+        return 1;
     };
     let error = std::process::Command::new("/bin/sh")
         .args(["-c", &format!("exec {editor} \"$@\""), "canopy-editor"])
@@ -335,9 +330,32 @@ pub(crate) fn edit_cli(args: &[String]) -> i32 {
     1
 }
 
+/// The editor `canopy edit` runs: $VISUAL, $EDITOR, then vi, then nano.
+/// GUI editors that return at once get their wait flag so the caller blocks until the file closes.
+fn choose_editor<'a>(visual: Option<&'a str>, editor: Option<&'a str>, has: impl Fn(&str) -> bool) -> Option<&'a str> {
+    let chosen = visual.filter(|s| !s.trim().is_empty()).or_else(|| editor.filter(|s| !s.trim().is_empty()))
+        .or_else(|| has("vi").then_some("vi"))
+        .or_else(|| has("nano").then_some("nano"))?;
+    Some(match chosen {
+        "code" => "code -w",
+        "subl" => "subl --wait",
+        other => other,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_fallback_order() {
+        assert_eq!(choose_editor(Some("visual"), Some("editor"), |_| true), Some("visual"));
+        assert_eq!(choose_editor(Some(""), Some("editor"), |_| true), Some("editor"));
+        assert_eq!(choose_editor(None, None, |_| true), Some("vi"));
+        assert_eq!(choose_editor(None, None, |s| s == "nano"), Some("nano"));
+        assert_eq!(choose_editor(None, None, |_| false), None);
+        assert_eq!(choose_editor(Some("code"), None, |_| true), Some("code -w"), "a person's own code waits");
+    }
 
     #[test]
     fn only_exit_plan_mode_permission_requests_are_claimed() {
@@ -345,6 +363,16 @@ mod tests {
         assert_eq!(claude_request(&unknown, "t1").unwrap(), None);
         let wrong_tool = json!({"hook_event_name":"PermissionRequest","tool_name":"Read"});
         assert_eq!(claude_request(&wrong_tool, "t1").unwrap(), None);
+    }
+
+    #[test]
+    fn claude_review_hashes_file_bytes() {
+        let path = std::env::temp_dir().join(format!("canopy-plan-hash-{}.md", std::process::id()));
+        std::fs::write(&path, "plan\n").unwrap();
+        let payload = json!({"hook_event_name":"PermissionRequest", "tool_name":"ExitPlanMode", "session_id":"s1", "tool_input":{"plan":"plan", "planFilePath":path}});
+        let request = claude_request(&payload, "t1").unwrap().unwrap();
+        assert_eq!(request.sha256, Revision::from_bytes(b"plan\n"));
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

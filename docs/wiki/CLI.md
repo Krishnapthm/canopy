@@ -41,3 +41,5 @@ Values that parse as JSON numbers, booleans, arrays or objects keep those types.
 canopy do canvas.arrange --layout row
 canopy do canvas.arrange '{"layout":"row"}'
 ```
+
+`canopy edit` opens files outside plan review in `VISUAL`, then `EDITOR`, then the first of `vi` and `nano` that is installed. `code` and `subl` get their wait flag so the agent waits until you close the file. When Canopy starts from the Dock, it reads `VISUAL` and `EDITOR` from your login shell.

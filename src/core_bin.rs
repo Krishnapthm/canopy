@@ -111,9 +111,18 @@ pub fn fill_path() {
     }
     let home = crate::mods::home();
     let current = std::env::var_os("PATH").unwrap_or_default();
-    if let Some(path) = merged_path(login_shell_path().as_deref(), &usual_dirs(&home)[..3], &current) {
+    let login = login_shell_env();
+    if let Some(path) = merged_path(login.as_ref().map(|v| v[0].as_os_str()), &usual_dirs(&home)[..3], &current) {
         // SAFETY: called at startup, before other threads read the environment.
         unsafe { std::env::set_var("PATH", path) };
+    }
+    if let Some(values) = login {
+        for (name, value) in ["VISUAL", "EDITOR"].into_iter().zip(&values[1..]) {
+            if std::env::var_os(name).is_none() && !value.is_empty() {
+                // SAFETY: startup precedes other environment readers.
+                unsafe { std::env::set_var(name, value) };
+            }
+        }
     }
 }
 
@@ -193,12 +202,16 @@ fn usual_dirs(home: &Path) -> Vec<PathBuf> {
 
 /// The PATH the person's login shell sets up, or None if it doesn't answer quickly.
 fn login_shell_path() -> Option<std::ffi::OsString> {
+    login_shell_env().map(|values| values[0].clone())
+}
+
+fn login_shell_env() -> Option<[std::ffi::OsString; 3]> {
     if cfg!(windows) {
         return None;
     }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut child = Command::new(shell)
-        .args(["-lc", "printf %s \"$PATH\""])
+        .args(["-lc", "printf '%s\\0%s\\0%s' \"$PATH\" \"$VISUAL\" \"$EDITOR\""])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -218,7 +231,8 @@ fn login_shell_path() -> Option<std::ffi::OsString> {
     }
     let mut out = String::new();
     std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
-    Some(out.into())
+    let mut values = out.splitn(3, '\0');
+    Some([values.next()?.into(), values.next()?.into(), values.next()?.into()])
 }
 
 #[cfg(test)]
