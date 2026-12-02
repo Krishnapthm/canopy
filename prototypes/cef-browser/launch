@@ -16,7 +16,7 @@ fi
 unset CANOPY_CEF_CLEAN
 hc=$(command -v hc)
 root=$(mktemp -d /tmp/canopy-cef-run.XXXXXX)
-export HERDR_APP_HOME=$root/home HC_SESSION=canopy-cef HC_SOCKET=$root/c.sock
+export HERDR_APP_HOME=$root/home HC_SESSION=$(basename "$root") HC_SOCKET=$root/c.sock
 export XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/config CANOPY_SKILL_HOME=$root/skills
 export TMPDIR=$root HERDR_APP_NO_SOUND=1
 mkdir -p "$HERDR_APP_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"

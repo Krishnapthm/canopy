@@ -460,6 +460,16 @@ fn find_suffix(root: &std::path::Path, tail: &std::path::Path) -> Option<std::pa
     None
 }
 
+#[cfg(all(target_os = "linux", feature = "cef-prototype"))]
+pub(super) fn cef_navigation_command(script: &str) -> Result<&str, String> {
+    match script {
+        "history.back()" => Ok("B"),
+        "history.forward()" => Ok("G"),
+        "location.reload()" => Ok("R"),
+        _ => Err("Unsupported browser navigation command".into()),
+    }
+}
+
 impl AppWindow {
     pub(super) fn browser_kind(url: String, source: Option<String>) -> canvas::Kind {
         canvas::Kind::Browser {
@@ -1519,13 +1529,8 @@ impl AppWindow {
     fn eval_or_load(&mut self, id: &str, script: &str, url: &str, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
         if let Some(view) = self.active_page(id).and_then(|page| page.cef.as_ref()) {
-            let command = match script {
-                "history.back()" => "B",
-                "history.forward()" => "G",
-                "location.reload()" => "R",
-                _ => unreachable!("only called by the navigation buttons"),
-            };
-            if let Err(error) = view.read(cx).history(command) { self.fail(error); }
+            let command = cef_navigation_command(script);
+            if let Err(error) = command.and_then(|command| view.read(cx).history(command)) { self.fail(error); }
             return;
         }
         if !self.eval_browser(id, script) && let Err(e) = self.load_browser(id, url, false, window, cx) { self.fail(e); }

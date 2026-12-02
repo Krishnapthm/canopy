@@ -71,6 +71,12 @@ class Client final : public CefClient,
     rect = CefRect(0, 0, width_, height_);
   }
 
+  // The view rect is logical; CEF paints at this scale so HiDPI stays sharp.
+  bool GetScreenInfo(CefRefPtr<CefBrowser>, CefScreenInfo& info) override {
+    info.device_scale_factor = scale_;
+    return true;
+  }
+
   void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&,
                const void* pixels, int width, int height) override {
     if (type == PET_VIEW && width > 0 && height > 0 && width <= kMaxSide && height <= kMaxSide)
@@ -132,10 +138,15 @@ class Client final : public CefClient,
     if (kind == 'R') browser_->Reload();
     if (kind == 'S') {
       int w, h;
-      if (input >> w >> h && w > 0 && h > 0 && w <= kMaxSide && h <= kMaxSide &&
-          (w != width_ || h != height_)) {
+      float scale;
+      if (input >> w >> h >> scale && w > 0 && h > 0 && scale >= 1 &&
+          w * scale <= kMaxSide && h * scale <= kMaxSide &&
+          (w != width_ || h != height_ || scale != scale_)) {
+        bool rescaled = scale != scale_;
         width_ = w;
         height_ = h;
+        scale_ = scale;
+        if (rescaled) host->NotifyScreenInfoChanged();
         host->WasResized();
       }
     }
@@ -189,6 +200,7 @@ class Client final : public CefClient,
   CefRefPtr<CefBrowser> browser_;
   int width_ = 1;
   int height_ = 1;
+  float scale_ = 1;
   IMPLEMENT_REFCOUNTING(Client);
 };
 

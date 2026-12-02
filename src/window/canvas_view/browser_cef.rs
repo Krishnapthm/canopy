@@ -68,6 +68,8 @@ pub(super) struct View {
     frame: Option<Arc<RenderImage>>,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     size: Rc<Cell<[u32; 2]>>,
+    /// The window scale last sent with the size; 0 until the first layout.
+    scale: Rc<Cell<f32>>,
     focus: FocusHandle,
     _blur: Subscription,
 }
@@ -139,6 +141,7 @@ impl View {
                 frame: None,
                 bounds: Rc::default(),
                 size: Rc::default(),
+                scale: Rc::default(),
                 _blur: cx.on_blur(&focus, window, |this, _, _| {
                     let _ = this.input.send("A 0".into());
                 }),
@@ -267,10 +270,16 @@ fn key_code(key: &str) -> u32 {
     }
 }
 
+/// The view's logical side, capped so its device-pixel frame stays within MAX_SIDE.
+/// CEF lays the page out at this size and paints at `scale` for HiDPI sharpness.
+fn view_dimension(logical: f32, scale: f32) -> u32 {
+    (logical.round() as u32).clamp(1, (MAX_SIDE as f32 / scale.max(1.)) as u32)
+}
+
 impl Render for View {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let input = self.input.clone();
-        let (bounds, size) = (self.bounds.clone(), self.size.clone());
+        let (bounds, size, scale_cell) = (self.bounds.clone(), self.size.clone(), self.scale.clone());
         div()
             .id("cef-page")
             .size_full()
@@ -285,12 +294,14 @@ impl Render for View {
             }))
             .child(
                 canvas(
-                    move |rect, _, _| {
+                    move |rect, window, _| {
                         bounds.set(rect);
-                        let dimension = |v| (f32::from(v).round() as u32).clamp(1, MAX_SIDE);
+                        let scale = window.scale_factor().max(1.);
+                        let dimension = |v| view_dimension(f32::from(v), scale);
                         let next = [dimension(rect.size.width), dimension(rect.size.height)];
-                        if size.replace(next) != next {
-                            let _ = input.send(format!("S {} {}", next[0], next[1]));
+                        let (old_size, old_scale) = (size.replace(next), scale_cell.replace(scale));
+                        if old_size != next || old_scale != scale {
+                            let _ = input.send(format!("S {} {} {scale}", next[0], next[1]));
                         }
                     },
                     |_, _, _, _| {},
@@ -325,13 +336,13 @@ impl Render for View {
                     cx.stop_propagation();
                 }),
             )
-            .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, window, _| {
-                if this.focus.is_focused(window) {
-                    let flags = modifiers(e.modifiers) | (u32::from(e.dragging()) << 4);
-                    let _ = this
-                        .input
-                        .send(format!("M {}", this.mouse(e.position, flags)));
-                }
+            .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, _| {
+                // GPUI delivers every window move here; forward hovers over the page and drags that started on it.
+                if !e.dragging() && !this.bounds.get().contains(&e.position) { return; }
+                let flags = modifiers(e.modifiers) | (u32::from(e.dragging()) << 4);
+                let _ = this
+                    .input
+                    .send(format!("M {}", this.mouse(e.position, flags)));
             }))
             .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollWheelEvent, window, cx| {
                 if !this.focus.is_focused(window) {
@@ -383,6 +394,19 @@ impl Render for View {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn keeps_view_logical_and_device_frame_in_bounds() {
+        assert_eq!(super::view_dimension(100.0, 2.0), 100);
+        assert_eq!(super::view_dimension(0.0, 2.0), 1);
+        assert_eq!(super::view_dimension(100000.0, 2.0), super::MAX_SIDE / 2);
+    }
+
+    #[test]
+    fn rejects_unknown_navigation_commands() {
+        assert_eq!(super::super::browser::cef_navigation_command("history.back()"), Ok("B"));
+        assert!(super::super::browser::cef_navigation_command("unknown").is_err());
+    }
+
     #[test]
     fn accepts_only_the_fixture_origin() {
         assert!(super::check_url("http://127.0.0.1:8765/index.html").is_ok());
