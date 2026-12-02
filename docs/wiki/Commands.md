@@ -741,6 +741,7 @@ Choose a file panel editor, return to the read-only view after saving, or report
 | `path` | no |
 | `pane` | no |
 | `dirty` | no |
+| `plan_edit` | no |
 
 ## `file.mode`
 
