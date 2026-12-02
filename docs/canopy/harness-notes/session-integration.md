@@ -318,3 +318,5 @@ shared Markdown preview updates from filesystem events
   with a unified diff in `permissionDecisionReason`. No edits or missing
   Kitty returns `"ask"` so the native chooser still appears.
   [Hook source](https://gist.github.com/umputun/acab5de55bbe9babe0fc6ae06f0bdbc8)
+
+Canopy hashes the plan file bytes at hook time because `tool_input.plan` is not guaranteed byte-identical to `planFilePath`. CLI byte-identity: not verified against the installed CLI.
