@@ -2494,12 +2494,23 @@ impl AppWindow {
                         continue;
                     }
                     let read = path.clone();
-                    let text = cx.background_executor().spawn(async move { preview_source(&read) }).await;
+                    let load_comments = is_plan || this.update_in(cx, |this, _, _| {
+                        this.canvas_state.comment_sets.contains_key(&crate::comments::Target::File(Path::new(&path).to_owned()))
+                    }).unwrap_or(false);
+                    let (text, comments) = cx.background_executor().spawn(async move {
+                        let text = preview_source(&read);
+                        let target = if is_plan {
+                            crate::comments::Target::Plan(Path::new(&read).to_owned())
+                        } else {
+                            crate::comments::Target::File(Path::new(&read).to_owned())
+                        };
+                        (text, load_comments.then(|| crate::comments::Store::app_home().load(target, None)))
+                    }).await;
                     if this
                         .update_in(cx, |this, window, cx| {
                             let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
                             if is_plan {
-                                let (plan_changed, revision) = match crate::comments::Store::app_home().load(target.clone(), None) {
+                                let (plan_changed, revision) = match comments.expect("plan comments are always read") {
                                     Ok(load) => (load.plan_changed, Some(load.set.revision)),
                                     Err(error) => {
                                         this.toast(Toast {
@@ -2527,8 +2538,9 @@ impl AppWindow {
                                 }
                             } else {
                                 let target = crate::comments::Target::File(Path::new(&path).to_owned());
-                                if this.canvas_state.comment_sets.contains_key(&target) {
-                                    match crate::comments::Store::app_home().load(target.clone(), None) {
+                                // None when the set was opened after the background read; the next reload picks it up.
+                                if this.canvas_state.comment_sets.contains_key(&target) && let Some(comments) = comments {
+                                    match comments {
                                         Ok(load) => {
                                             let retained: HashSet<_> = load.set.comments.iter().map(|comment| comment.id.clone()).collect();
                                             let removed: Vec<_> = this.canvas_state.comment_sets.get(&target).into_iter()
@@ -2554,7 +2566,6 @@ impl AppWindow {
                             if !this.canvas_state.plan_drafts.contains_key(&path)
                                 && let Some((view, _)) = this.canvas_state.previews.get(&path)
                             {
-                                let text = if is_plan { preview_source(&path) } else { text };
                                 view.update(cx, |view, cx| view.set_text(&text, cx));
                             }
                             cx.notify();
@@ -5867,6 +5878,13 @@ mod input_tests {
             let (preview, _) = &this.canvas_state.previews[file];
             assert!(preview.read(cx).edit_target().is_some(), "clicking the rendered heading placed a caret");
         });
+        cx.simulate_input("#");
+        view.read_with(cx, |this, _| {
+            let toast = this.overlays.last().expect("rejected structure shows a toast");
+            let props = &this.copies[&format!("overlay:{}", toast.id)].inst.props;
+            assert_eq!(props["title"], "Use Source mode for Markdown structure");
+            assert_eq!(props["level"], "info");
+        });
         cx.simulate_input("é");
         view.read_with(cx, |this, cx| {
             let draft = this.canvas_state.plan_drafts[file].read(cx);
@@ -5874,7 +5892,8 @@ mod input_tests {
         });
         cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" });
         view.read_with(cx, |this, cx| assert_eq!(this.canvas_state.plan_drafts[file].read(cx).text(), original));
-        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-shift-z" } else { "ctrl-shift-z" });
+        // Linux and Windows bind ctrl-shift-z to pane.zoom, so redo there is ctrl-y.
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-shift-z" } else { "ctrl-y" });
         view.read_with(cx, |this, cx| assert!(this.canvas_state.plan_drafts[file].read(cx).text().contains('é')));
         let end = at + point(px(35.), px(0.));
         cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());

@@ -111,15 +111,18 @@ pub(super) fn render(
     preview: TextView,
     view: gpui::Entity<gpui_base::TextViewState>,
     draft: gpui::Entity<Draft>,
+    app: gpui::WeakEntity<super::super::AppWindow>,
 ) -> impl IntoElement {
     div()
         .size_full()
         // shortcut: preview accepts committed keystrokes, add native text input for IME composition.
-        .on_key_down(move |event, _window, cx| {
+        .on_key_down(move |event, window, cx| {
             let modifiers = event.keystroke.modifiers;
             let key = event.keystroke.key.as_str();
-            if modifiers.secondary() && key.eq_ignore_ascii_case("z") {
-                let redo = modifiers.shift;
+            // Redo is cmd-shift-z on macOS; elsewhere ctrl-y, since keys.json binds ctrl-shift-z to pane.zoom.
+            let redo_y = !cfg!(target_os = "macos") && modifiers.secondary() && key.eq_ignore_ascii_case("y");
+            if (modifiers.secondary() && key.eq_ignore_ascii_case("z")) || redo_y {
+                let redo = modifiers.shift || redo_y;
                 let changed = draft.update(cx, |draft, cx| {
                     let changed = if redo { draft.redo() } else { draft.undo() };
                     if changed {
@@ -231,7 +234,9 @@ pub(super) fn render(
                 return;
             }
 
-            let inserted = if modifiers.secondary() && key.eq_ignore_ascii_case("v") {
+            let inserted = if key == "enter" {
+                Some("\n".to_owned())
+            } else if modifiers.secondary() && key.eq_ignore_ascii_case("v") {
                 cx.read_from_clipboard().and_then(|item| item.text())
             } else if !modifiers.control && !modifiers.platform && !modifiers.alt {
                 event.keystroke.key_char.clone()
@@ -262,11 +267,15 @@ pub(super) fn render(
                 (_, inserted) => inserted,
             };
             let source = draft.read(cx).text().to_owned();
-            let Some(inserted) =
-                inserted.filter(|text| safe_inline_text(text, &source, range.start))
-            else {
+            let Some(inserted) = inserted else { return };
+            if !safe_inline_text(&inserted, &source, range.start) {
+                let _ = app.update(cx, |app, cx| app.toast(super::super::Toast {
+                    title: "Use Source mode for Markdown structure".into(), body: None,
+                    level: super::super::Level::Info, action: None,
+                }, window, cx));
+                cx.stop_propagation();
                 return;
-            };
+            }
             let old_caret = caret;
             draft.update(cx, |draft, cx| {
                 draft.replace(range.clone(), &inserted);
