@@ -121,6 +121,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("file.mode", &[req("path"), req("mode"), opt("pane")], "Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for the Files panel tab."),
     cmd("files.branch_switch", &[req("root"), req("branch")], "Switch a checkout to an existing local branch. Refuses when a Canopy editor in the checkout has unsaved changes."),
     cmd("files.auto_save", &[req("on")], "Turn automatic saving of edited files on or off."),
+    cmd("file.copy_path", &[req("path")], "Copy a file's absolute path to the clipboard and toast it."),
     cmd("preview.open", &[opt("path"), opt("point"), opt("place")], "Open a file tab, or choose a file; place canvas or point pins a canvas card."),
     cmd("canvas.create", &[opt("point"), opt("kind"), opt("space"), opt("argv"), opt("name"), opt("folder")], "Create a canvas terminal or space at a world point (default: the middle of the view); a space with a folder (empty: the root) is made directly, without one the Choose space dialog opens."),
     cmd("panel.pop_out", &[opt("terminal")], "Pop a terminal cell into its own window (default: the last selected cell)."),

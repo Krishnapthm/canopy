@@ -5054,15 +5054,6 @@ impl AppWindow {
                         .text_color(c("muted-foreground"))
                         .when(plan_preview.is_some(), |d| d.min_w(px(150.)).tooltip(strip_tooltip(header.clone().into(), None)))
                         .child(header))
-                    .when_some(plan, |d, (path, _)| {
-                        let path = path.clone();
-                        d.child(plan_button("plan-copy-path", "Copy path")
-                            .debug_selector(|| "plan-copy-path".into())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.clone()));
-                                this.toast(Toast { title: "Path copied".into(), body: None, level: Level::Success, action: None }, window, cx);
-                            })))
-                    })
                     .when_some(plan_preview, |d, (path, _)| {
                         let path = path.clone();
                         if editing_plan {
@@ -5120,10 +5111,14 @@ impl AppWindow {
                     .child(panel_button("panel-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover"))
                         .aria_label("More")
                         .tooltip(strip_tooltip("More".into(), None))
+                        .debug_selector(|| "panel-more".into())
                         .on_click(cx.listener(|this, _, window, cx| {
                             let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
-                            let label = if on { "✓ Auto save" } else { "Auto save" };
-                            this.open_menu(MenuTab::Primary, json!({"items":[[label,"files.auto_save",{"on":!on}]]}), None, window, cx);
+                            let mut items = vec![crate::menu::choice("Auto save", "files.auto_save", json!({"on": !on}), on)];
+                            if let Some(path) = this.canvas_state.file_path() {
+                                items.insert(0, json!(["Copy path", "file.copy_path", {"path": path}]));
+                            }
+                            this.open_menu(MenuTab::Primary, json!({"items": items}), None, window, cx);
                         })))
                     // An agent transcript is read, not edited.
                     .when(state.file_path().is_some_and(|f| previewable(Path::new(f)) != Some(Previewable::Jsonl)), |d| {
@@ -6008,9 +6003,17 @@ mod input_tests {
         let end = start + point(px(90.), px(0.));
         let outside = origin + point(px(12.), px(160.));
         let none = Modifiers::default();
-        let copy = cx.debug_bounds("plan-copy-path").expect("the plan offers Copy path").center();
-        cx.simulate_mouse_down(copy, MouseButton::Left, none);
-        cx.simulate_mouse_up(copy, MouseButton::Left, none);
+        let more = cx.debug_bounds("panel-more").expect("the dock offers More").center();
+        cx.simulate_mouse_down(more, MouseButton::Left, none);
+        cx.simulate_mouse_up(more, MouseButton::Left, none);
+        let copy = view.read_with(cx, |this, _| this.copies.values()
+            .flat_map(|c| c.inst.props["target"]["items"].as_array().cloned().unwrap_or_default())
+            .find(|row| row[0] == "Copy path")
+            .expect("More offers Copy path"));
+        view.update_in(cx, |this, window, cx| {
+            this.close_menus(window, cx);
+            this.run(copy[1].as_str().unwrap(), copy[2].clone(), window, cx);
+        });
         cx.update(|_, cx| assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(path.to_string_lossy().into_owned())));
         cx.simulate_mouse_down(start, MouseButton::Left, none);
         cx.simulate_mouse_move(end, MouseButton::Left, none);

@@ -1165,7 +1165,8 @@ for a canvas file pane, none for a panel tab). JSONL source is read-only. HTML o
 local browser pane on macOS and in Source on Linux and Windows. A canvas draft stays with its
 editor when switching spaces. Save or undo edits before closing a file pane or its space.
 Agents cannot close a pane with an unsaved draft. Markdown previews follow folder changes and show File deleted when
-missing. The More menu's `files.auto_save {on}` persists the shared Auto save setting.
+missing. The More menu's `files.auto_save {on}` persists the shared Auto save setting, and its
+`file.copy_path {path}` copies the open file's absolute path.
 
 Select text in a file pane and choose **Add comment** to open the shared editor.
 `quote.send {path, start?, end?, text, message?, terminal | argv, pane?}` remains

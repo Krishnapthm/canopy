@@ -779,6 +779,14 @@ Turn automatic saving of edited files on or off.
 |---|---|
 | `on` | yes |
 
+## `file.copy_path`
+
+Copy a file's absolute path to the clipboard and toast it.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+
 ## `preview.open`
 
 Open a file tab, or choose a file; place canvas or point pins a canvas card.

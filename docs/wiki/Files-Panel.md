@@ -68,7 +68,7 @@ edits, so switching or closing one never changes the other.
 - Click **Outline** in a Markdown preview to show the heading rail. Select a heading to scroll to it.
 - Click a web link to open a browser pane. A file link opens a Files tab. Relative links resolve from the Markdown file's folder.
 - Click **Collapse folders** while the tree is visible to fold open folders.
-- Open **More** to find **Auto save**. The checked setting is the default and is shared across spaces.
+- Open **More** to copy the open file's absolute path with **Copy path**, or to find **Auto save**. The checked setting is the default and is shared across spaces.
 
 ## Browsers and simulators in the panel
 
