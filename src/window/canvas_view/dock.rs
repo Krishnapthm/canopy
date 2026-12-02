@@ -101,6 +101,15 @@ impl AppWindow {
                 "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":self.canvas_state.dirty_generation}}}}), window, cx);
             return;
         }
+        if let Some(path) = tab.file()
+            && let Some(draft) = self.canvas_state.plan_drafts.get(path)
+        {
+            if draft.read(cx).dirty() {
+                self.command_error("Close plan tab", "Save or discard the open plan draft first.", window, cx);
+                return;
+            }
+            self.finish_plan_draft(path, false, window, cx);
+        }
         let comment_target = match tab {
             PanelTab::File { path, role: canvas::FileRole::Plan, .. } =>
                 Some(crate::comments::Target::Plan(Path::new(path).to_owned())),

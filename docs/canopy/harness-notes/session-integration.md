@@ -253,7 +253,35 @@ and body in the same tab without another command to open or refresh it. The
 shared Markdown preview updates from filesystem events
 (`src/window/canvas_view.rs:2115-2231`).
 
-## G16. Reference implementations
+## G16. Current CLI handoff probes
+
+- **Claude Code 2.1.332 (isolated core terminal and synthetic Messages
+  provider).** Set `CLAUDE_CONFIG_DIR` to a disposable directory with
+  `plansDirectory` configured. Plan Mode wrote a Markdown plan under that
+  directory. The TUI footer displayed `ctrl+g to edit in Canopy` and the
+  plan's absolute path. With `VISUAL='canopy edit'` and a mock `canopy`
+  executable first on PATH, Ctrl+G invoked `canopy edit <plan-path>` and the
+  mock changed that exact file. In a second run, Escape dismissed the native
+  ExitPlanMode chooser and returned to the prompt while preserving the plan
+  file on disk. Running exact `/plan open` with no argument then invoked the
+  mock `canopy edit <plan-path>` through `VISUAL` and edited the same file.
+  `/plan open <absolute-path>` instead replied `Already in plan mode.` and did
+  not invoke the editor. These results are specific to the installed 2.1.332
+  CLI. No authenticated or paid model session was used.
+- **Codex CLI 0.172.0 (isolated CODEX_HOME, project and synthetic Responses
+  provider).** Installed one inline Stop command in user `config.toml`, one
+  in project `.codex/config.toml`, and a third with session `-c`. In Plan
+  Mode, all three ran on the actual Stop event. The session command was
+  `canopy hook plan codex`. The event had valid `session_id`, `turn_id`,
+  `transcript_path`, `hook_event_name: "Stop"`,
+  `stop_hook_active: false`, and `last_assistant_message: null`. The JSONL
+  transcript contained a matching `task_started` turn followed by an
+  assistant `response_item` with `<proposed_plan>`. This confirms that current
+  Plan Mode proposals must be read from the current turn in the transcript.
+  All model responses came from the local fixture; no paid model session was
+  used.
+
+## G17. Reference implementations
 
 - **Plannotator (pinned source).** Claude uses `PermissionRequest` with
   `ExitPlanMode` and a 345600-second timeout. Replies wrap the decision in

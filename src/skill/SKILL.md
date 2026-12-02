@@ -73,8 +73,8 @@ More: [references/browser.md](references/browser.md),
 
 ## Plans and comments
 
-If your harness sends a plan approval event, Canopy opens the plan with its
-review controls. For a plan that has already been written to Markdown, open
+Canopy can open a Claude Code or Codex proposal beside the originating
+terminal. Review comments go to the agent that wrote that plan. For a plan that has already been written to Markdown, open
 it as a rendered plan pane:
 
 ```sh
@@ -82,8 +82,9 @@ canopy pane new plan docs/plan.md
 ```
 
 Select text in the pane to open the comment editor. Click an underline to edit
-an existing comment. Canopy keeps unsent comments across
-restarts, and clears them when the plan's content changes. A comment sent to an
+an existing comment. Canopy keeps unsent comments across restarts.
+Edits made in rendered Plan Preview keep the quoted feedback. When the
+agent replaces the plan file, Canopy clears the old comments. A comment sent to an
 agent is plain text with a source reference, the quoted text and your note:
 
 ```text

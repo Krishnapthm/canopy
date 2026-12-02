@@ -1251,7 +1251,9 @@ Write a plan to a Markdown file and open it for review with
 `canopy pane new plan <path>`. Select text in the plan pane to open the comment
 editor. Selections that overlap a saved comment are ignored. Click an
 underline to edit its comment.
-Unsent comments survive restarts; changing the plan clears its old comments.
+Unsent comments survive restarts. Edits in rendered Plan Preview preserve
+quoted feedback. Replacing the plan outside that editor clears its old
+comments. Automatic review tabs send feedback to the originating session.
 When sent, a text comment includes `@<absolute path>` on its own line, then the
 quoted passage and the note. Use the quote to identify the text.
 

@@ -524,6 +524,7 @@ pub struct AppWindow {
 struct PlanReviewWait {
     id: crate::plan_review::ReviewId,
     request: crate::plan_review::Request,
+    revision: crate::comments::Revision,
     reply: std::sync::mpsc::Sender<Value>,
 }
 
@@ -3236,7 +3237,7 @@ impl AppWindow {
                 Some(on) => mods::set_shared("files.auto_save".into(), json!(on)),
                 None => self.fail("files.auto_save requires a boolean on"),
             },
-            "panel.editor" if !person && (a["dirty"].is_boolean() || a["plan_edit"].is_number()) => return self.fail("only the editor can report a save or unsaved changes"),
+            "panel.editor" if !person && (a["dirty"].is_boolean() || a["plan_edit"].is_number() || a["done"] == true) => return self.fail("only the editor can report a save or unsaved changes"),
             "panel.editor" => self.panel_editor(a, window, cx),
             "file.rename" => self.file_operation(crate::file_ops::Operation::Rename, a, window, cx),
             "file.copy" => self.file_operation(crate::file_ops::Operation::Copy, a, window, cx),
@@ -3291,7 +3292,7 @@ impl AppWindow {
             "space.close" => {
                 let Some(id) = Self::owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to close") };
                 let boxed: Vec<_> = self.canvas_state.doc.panes.iter().filter(|p| p.boxed() && p.space.as_deref() == Some(id.as_str())).map(|p| p.id.clone()).collect();
-                if self.refuse_to_close_drafts(&boxed) { return; }
+                if self.refuse_to_close_drafts(&boxed, cx) { return; }
                 let Some(p) = self.model.space(&id) else { return self.fail(format!("no space {id:?}")) };
                 if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
                     if !person {
@@ -4241,9 +4242,15 @@ impl AppWindow {
             Request::PlanReview { id, request, reply } => {
                 if !self.person.open_plans_in_canopy {
                     let _ = reply.send(json!({"decision":"cancel"}));
-                } else if let Err(error) = self.begin_plan_review(id, request, reply.clone(), window, cx) {
-                    let _ = reply.send(json!({"error":error}));
-                    self.command_error("Open plan review", &error, window, cx);
+                } else {
+                    let terminal = request.terminal.0.clone();
+                    if let Err(error) = self.begin_plan_review(id, request, reply.clone(), window, cx) {
+                        let _ = reply.send(json!({"error":error}));
+                        self.toast(Toast {
+                            title: "Could not open plan review".into(), body: Some(error), level: Level::Error,
+                            action: self.live.contains_key(&terminal).then(|| ("pane.focus".into(), json!({"pane":terminal}))),
+                        }, window, cx);
+                    }
                 }
             }
             Request::PlanReviewClosed(id) => {

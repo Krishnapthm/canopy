@@ -133,6 +133,15 @@ pub fn session_note() -> String {
     "Use the canopy skill for panes, wiring, quotes and peers. Check that Canopy is reachable before using its panes.".into()
 }
 
+/// Ordinary defaults are suppressed by their first switch. Config-based agents use the final
+/// Canopy config value instead, so an unrelated caller `-c` does not suppress hook registration.
+fn flag_marker(flags: &[String]) -> Option<&String> {
+    match flags.first().map(String::as_str) {
+        Some("-c" | "--config") => flags.last(),
+        _ => flags.first(),
+    }
+}
+
 pub fn env_argv(mut argv: Vec<String>, env: Vec<(String, String)>) -> Vec<String> {
     if cfg!(windows) || env.is_empty() { return argv; }
     let mut wrapped = vec!["env".into()];
@@ -159,8 +168,8 @@ pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)
                 }
             }
             let flags: Vec<_> = e.flags.iter().map(|arg| expand(arg)).collect();
-            if !flags.first().is_some_and(|flag| argv.contains(flag)) {
-                argv.extend(flags);
+            if flag_marker(&flags).is_some_and(|marker| !argv.contains(marker)) {
+                argv.splice(usize::from(!argv.is_empty())..usize::from(!argv.is_empty()), flags);
             }
             if let Some(settings) = &e.launch_settings && !argv.iter().any(|arg| arg == "--settings" || arg.starts_with("--settings=")) {
                 argv.extend(["--settings".into(), expand_flag(&settings.to_string(), exe, note)]);
@@ -245,13 +254,15 @@ fn shell_files(table: &Table, exe: &str) -> [(&'static str, String); 2] {
         let words = |fish| flags.iter().map(|s| shell_quote(s, fish)).collect::<Vec<_>>().join(" ");
         let command = shell_quote(name, false);
         let plugin_zsh = plugin.as_ref().map(|p| format!("  if ! contains_arg {} \"$@\"; then add+=( '--plugin-dir' {} ); fi\n", shell_quote(p, false), shell_quote(p, false))).unwrap_or_default();
-        let flags_zsh = flags.first().map(|f| format!("  if ! contains_arg {} \"$@\"; then add+=( {} ); fi\n", shell_quote(f, false), words(false))).unwrap_or_default();
+        let marker = flag_marker(&flags).map(|f| shell_quote(f, false));
+        let flags_zsh = marker.map(|marker| format!("  if ! contains_arg {marker} \"$@\"; then add+=( {} ); fi\n", words(false))).unwrap_or_default();
         let setting_line = settings.as_ref().map(|s| format!("  if ! contains_arg '--settings' \"$@\"; then add+=( '--settings' {} ); fi\n", shell_quote(s, false))).unwrap_or_default();
         zsh.push_str(&format!("function {command} {{\n  local -a add\n  contains_arg() {{ local wanted=$1 arg; shift; for arg in \"$@\"; do [[ $arg == $wanted ]] && return 0; done; return 1; }}\n{plugin_zsh}{flags_zsh}{setting_line}  {zsh_command} {command} \"$add[@]\" \"$@\"\n}}\n"));
         let command = shell_quote(name, true);
         let fish_command = with_env(true);
         let plugin_fish = plugin.as_ref().map(|p| format!("  if not contains -- {} $argv; set -a add '--plugin-dir' {}; end\n", shell_quote(p, true), shell_quote(p, true))).unwrap_or_default();
-        let flags_fish = flags.first().map(|f| format!("  if not contains -- {} $argv; set -a add {}; end\n", shell_quote(f, true), words(true))).unwrap_or_default();
+        let marker = flag_marker(&flags).map(|f| shell_quote(f, true));
+        let flags_fish = marker.map(|marker| format!("  if not contains -- {marker} $argv; set -a add {}; end\n", words(true))).unwrap_or_default();
         let settings = settings.as_ref().map(|s| format!("  if not contains -- '--settings' $argv; set -a add '--settings' {}; end\n", shell_quote(s, true))).unwrap_or_default();
         fish.push_str(&format!("function {command}\n  set -l add\n{plugin_fish}{flags_fish}{settings}  {fish_command} {command} $add $argv\nend\n"));
     }
@@ -657,7 +668,9 @@ mod tests {
         assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
         assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
         assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
-        assert!(!table.programs["codex"].flags.join(" ").contains("hook"), "Codex uses launch flags only");
+        let codex_flags = table.programs["codex"].flags.join(" ");
+        assert!(codex_flags.contains("hooks.Stop=") && codex_flags.contains("hook plan codex"));
+        assert!(codex_flags.contains("developer_instructions={note_json}"));
     }
 
     #[test]
@@ -684,7 +697,7 @@ mod tests {
     #[test]
     fn shell_integrations_restore_environment_quote_words_and_skip_existing_flags() {
         let table: Table = serde_json::from_value(json!({"note":"a'b\\c\n\"$HOME\"", "programs":{
-            "test":{"run":["test-agent", "--local"],"flags":["--settings","{note}","{canopy}"]},
+            "test":{"run":["test-agent", "--local"],"flags":["--settings","{note}"]},
             "bare":{"run":["bare"]}
         }})).unwrap();
         let files = shell_files(&table, "/a'b/canopy");
@@ -763,12 +776,21 @@ mod tests {
         TABLE.with(|t| t.borrow_mut().programs.remove("test-hook"));
         let mut argv = vec!["claude".into()];
         let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
-        assert!(env.iter().any(|(key, value)| key == "VISUAL" && value.ends_with(" edit")));
+        assert!(env.iter().any(|(key, value)| key == "VISUAL" && value == "canopy edit"));
         assert_eq!(argv[1], "--plugin-dir");
         let mut argv = vec!["codex".into()];
         session_launch(&mut argv, "/tmp/canopy");
         assert_eq!(argv[1], "-c");
         assert!(argv[2].starts_with("developer_instructions=\"You are running inside Canopy"));
+        assert!(argv.iter().any(|arg| arg.contains("hooks.Stop=") && arg.contains("hook plan codex")));
+        let once = argv.clone();
+        session_launch(&mut argv, "/tmp/canopy");
+        assert_eq!(argv, once, "Canopy hook args are idempotent");
+
+        let mut with_user_override = vec!["codex".into(), "-c".into(), "model=fixture".into(), "-c".into(), "hooks.Stop=[{hooks=[]}]".into()];
+        session_launch(&mut with_user_override, "/tmp/canopy");
+        assert!(with_user_override.iter().any(|arg| arg.contains("hooks.Stop=") && arg.contains("hook plan codex")));
+        assert!(with_user_override.iter().any(|arg| arg == "hooks.Stop=[{hooks=[]}]"));
     }
 
     #[test]

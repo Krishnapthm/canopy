@@ -515,17 +515,23 @@ impl AppWindow {
         let app = cx.weak_entity();
         view.update(cx, |state, cx| {
             let rendered = state.rendered_text();
-            if matches!(target, crate::comments::Target::Plan(_))
-                && set.revision != crate::comments::Revision::from_bytes(rendered.source().as_bytes())
+            let plan = matches!(target, crate::comments::Target::Plan(_));
+            let editing = matches!(target, crate::comments::Target::Plan(path)
+                if path.to_str().is_some_and(|path| self.canvas_state.plan_drafts.contains_key(path)));
+            if editing || (plan
+                && set.revision != crate::comments::Revision::from_bytes(rendered.source().as_bytes()))
             {
                 state.clear_range_highlights(cx);
                 return;
             }
+            let (_, plan_fill, plan_line) = plan_highlight_colors();
+            let (fill, line) = if plan { (plan_fill, plan_line) } else { (c("accent").opacity(0.18), c("accent")) };
             let highlights = set.comments.iter().filter_map(|comment| {
                 let crate::comments::Anchor::Text { start, end, .. } = &comment.anchor else { return None };
+                if start == end { return None; }
                 let range = rendered.range_for_source(*start..*end)?;
                 let (app, target, id) = (app.clone(), target.clone(), comment.id.clone());
-                Some(gpui_base::RangeHighlight::new(range, c("accent").opacity(0.18)).with_underline(c("accent"))
+                Some(gpui_base::RangeHighlight::new(range, fill).with_underline(line)
                     .on_click(move |at, window, cx| {
                         let _ = app.update(cx, |this, cx| this.open_text_comment(&target, &id, at, window, cx));
                     }))
@@ -991,6 +997,11 @@ impl AppWindow {
         target: &crate::comments::Target,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if matches!(target, crate::comments::Target::Plan(path)
+            if path.to_str().is_some_and(|path| self.plan_reviews.contains_key(path)))
+        {
+            return None;
+        }
         let (pane, home, _) = self.comment_context(target);
         let mut ui = self.canvas_state.comment_ui.get(target)?.clone();
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref()).into_iter().map(|(address, wired, row)| {
@@ -1081,6 +1092,16 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if let crate::comments::Target::Plan(path) = target
+            && let Some(path) = path.to_str()
+            && let Some(review) = self.plan_reviews.get(path)
+        {
+            if recipient.as_ref().is_some_and(|address| address != &review.request.terminal.0) {
+                return Err("Send review comments to the originating terminal".into());
+            }
+            self.decide_plan_review(path, review.id, PlanReviewAction::RequestChanges(only), window, cx);
+            return Ok(());
+        }
         self.load_comment_set(target.clone(), window, cx)?;
         if !self.finish_text_comment_for(target, window, cx) {
             return Ok(());
@@ -1191,11 +1212,16 @@ impl AppWindow {
         &mut self,
         name: &str,
         args: &Value,
+        person: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let target = serde_json::from_value::<crate::comments::Target>(args["target"].clone())
             .map_err(|error| format!("invalid comment target: {error}"))?;
+        let target = match target {
+            crate::comments::Target::Plan(path) => crate::comments::Target::Plan(path.canonicalize().unwrap_or(path)),
+            target => target,
+        };
         match name {
             "canvas.pane_comment_add" => {
                 let anchor = serde_json::from_value::<crate::comments::Anchor>(args["anchor"].clone())
@@ -1212,6 +1238,11 @@ impl AppWindow {
                 self.add_comment_draft(target, anchor, text, point, window, cx)
             }
             "canvas.pane_comment_send" => {
+                if !person && matches!(&target, crate::comments::Target::Plan(path)
+                    if path.to_str().is_some_and(|path| self.plan_reviews.contains_key(path)))
+                {
+                    return Err("Only the person can send feedback for a pending plan review".into());
+                }
                 let recipient = match &args["to"] {
                     Value::Null => None,
                     Value::String(recipient) => Some(recipient.clone()),

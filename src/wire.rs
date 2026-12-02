@@ -461,7 +461,7 @@ mod tests {
         let program = argv.iter().position(|arg| arg == "claude").unwrap();
         if cfg!(unix) {
             assert_eq!(argv[0], "env");
-            assert!(argv[..program].iter().any(|arg| arg == "VISUAL='/c' edit"));
+            assert!(argv[..program].iter().any(|arg| arg == "VISUAL=canopy edit"));
         }
         assert_eq!(argv[program + 1], "--plugin-dir");
         assert_eq!(argv[argv.len() - 3..argv.len() - 1], ["--model", "haiku"]);

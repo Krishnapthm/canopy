@@ -433,7 +433,7 @@ export default class Files extends View {
   }
 
   finishPlanEdit(cx) {
-    if (!this.code || props()?.plan_edit == null) return;
+    if (!this.code || (!props()?.plan_source && props()?.plan_edit == null)) return;
     this.planFinish = { code: this.code, id: props().plan_edit };
     this.save(true, cx);
     this.finishSavedPlan();
@@ -446,7 +446,7 @@ export default class Files extends View {
       this.planFinish = null;
     } else if (this.code.value() === this.original) {
       this.planFinish = null;
-      run("panel.editor", { path: `${this.root}/${this.file}`, done: true, plan_edit: pending.id });
+      run("panel.editor", { path: `${this.root}/${this.file}`, done: true, ...(pending.id == null ? {} : { plan_edit: pending.id }) });
     }
   }
 
@@ -644,7 +644,7 @@ export default class Files extends View {
           .child(div().flex_1().text_color(t.dim).child(this.saving ? "Saving" : this.code && this.code.value() !== this.original ? "Unsaved" : "Saved"))
           .when(!autoSave() || Boolean(this.conflict), bar => bar.child(div().id("file-Save").px(8).py(3).rounded(ui.size.radiusSm).border_1().border_color(t.border)
             .cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => this.save(true, cx)).child("Save")))
-          .when(props()?.plan_edit != null && Boolean(this.code), bar => bar.child(div().id("file-plan-done").px(8).py(3)
+          .when((props()?.plan_source || props()?.plan_edit != null) && Boolean(this.code), bar => bar.child(div().id("file-plan-done").px(8).py(3)
             .rounded(ui.size.radiusSm).bg(t.hover).cursor_pointer().tooltip("Save and return to the plan")
             .on_click((_e, cx) => this.finishPlanEdit(cx)).child("Done")))))
         .when(Boolean(this.saveError), el => el.child(div().px(12).py(6).text_size(12).text_color(t.foreground).child(this.saveError)))

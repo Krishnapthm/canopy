@@ -105,3 +105,26 @@ An isolated `codex app-server --stdio` with empty `HOME` and `CODEX_HOME` accept
 
 Codex CLI 0.172.0 documents `--approve-for-me` in CLI help. It routes approval
 requests through automatic review with the workspace-write sandbox.
+
+## Plan review hook plumbing (codex-cli 0.172.0)
+
+An isolated synthetic-provider TUI fixture confirmed the installed Stop hook
+contract: Plan Mode sends `session_id`, `turn_id` and `transcript_path`; the
+current turn's completed assistant transcript entry contains the
+`<proposed_plan>` text even when `last_assistant_message` is null. A Stop
+reply of `{"decision":"block","reason":"..."}` keeps Plan Mode open and
+shows the reason. An empty object passes through to Codex's own
+**Implement this plan?** chooser. Stop does not provide a direct approval
+reply. The fixture used no real model response or paid session.
+
+Codex `--help` documents per-invocation `-c key=value` overrides and
+`--enable <FEATURE>`. Canopy uses them to declare a Stop handler for one
+session. Codex asks the person to review and trust this hook; Canopy does not
+bypass that prompt or write Codex configuration. Trust survives relaunch when
+the event, matcher and handler declaration stay unchanged.
+
+Canopy's parser and snapshot behavior are covered by a synthetic transcript
+fixture: it selects only the proposal after the matching `task_started` event,
+writes a mode-0600 Markdown snapshot under the app home, and skips an identical
+proposal on a repeated Stop event. No live Codex TUI, trust prompt, or review
+window was started for this source change.

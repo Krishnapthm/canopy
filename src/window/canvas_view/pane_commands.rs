@@ -11,7 +11,7 @@ impl AppWindow {
         let mut r = match name {
             "canvas.pane_new" => self.pane_new(a, person, window, cx),
             "canvas.pane_comment_add" | "canvas.pane_comment_send" => self
-                .pane_comment_command(name, a, window, cx)
+                .pane_comment_command(name, a, person, window, cx)
                 .map(|()| json!({})),
             "canvas.pane_pin" => {
                 let id = a["pane"].as_str().map(str::to_owned).or_else(|| self.canvas_state.selected.last().cloned());

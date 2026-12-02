@@ -1,23 +1,39 @@
 # Plan Review
 
-Review an agent's proposed plan beside its terminal. When Claude Code asks
-for plan approval, Canopy opens the plan as a tab in the right panel. The
-tab uses the full panel, so your project tree stays out of the review.
+Review a proposed plan beside the terminal that wrote it. Canopy opens
+Claude Code and Codex plans in the right panel. If both agents are planning
+separate tasks, each gets its own tab, draft, and comments.
 
-Start Claude Code from Canopy's **Agent** menu to load the session plugin.
-When the plan appears, select text to leave a comment. Choose **Request
-changes** to send your comments to Claude and keep it in Plan Mode.
-Choose **Approve** to approve the displayed revision. You can also answer
-Claude's own approval chooser in its terminal. Choose **Copy path** in the
-plan header to copy the plan's absolute path.
+## Review a plan
 
-Press `Ctrl+G` in Claude's chooser to edit the plan in **Source**. Choose
-**Done** to save and return to the plan. If the save fails, the editor
-stays open. Claude resumes after the save succeeds.
+Start an agent from Canopy's **Agent** menu. Claude Code opens a tab when it
+asks for plan approval. In Codex, review and trust the Canopy Stop hook in
+`/hooks`. After Codex finishes a proposal in Plan Mode, Canopy opens it in
+a tab and holds the terminal chooser while you review.
 
-Turn off **Open plans in Canopy** in Settings to review plans in the
-terminal. Closing a pending review tab returns control to the terminal.
-If the file changes during review, answer in the terminal to review the
-latest revision.
+- Select text and type a comment. **Request changes** sends the comments
+  and any saved edits to the agent that wrote that plan.
+- **Approve** sends the displayed plan to Claude. You can also respond in
+  Claude's terminal.
+- **Continue in Codex** releases Codex's implementation chooser. If you
+  edited the plan in Canopy, use **Request changes** to return your version
+  for a fresh proposal.
 
-For a Markdown plan that the agent has already written, see [Plan previews](File-and-Note-Panes#plan-previews).
+## Edit the rendered plan
+
+Choose **Edit plan**, click the rendered text, and type or paste. Use
+Cmd+Z on macOS or Ctrl+Z on Linux to undo, and add Shift to redo.
+Use **Source** for Markdown syntax and formatting changes. **Done** saves
+the draft. A save conflict keeps your draft open.
+
+In a Canopy-launched Claude session, **Ctrl+G** and `/plan open` open the
+editor for that plan. **Done** returns the saved plan to Claude.
+
+## How review tabs work
+
+**Open plans in Canopy** controls automatic review. Closing one review tab
+releases its agent to the terminal. Hiding the panel keeps each review
+pending for up to five minutes from the time it opened. If two agents submit the same file, the first
+review keeps it and the second agent returns to its terminal.
+
+For an existing Markdown plan, see [Plan previews](File-and-Note-Panes#plan-previews).
