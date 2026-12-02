@@ -50,6 +50,7 @@ path = "tests/shot_pixels.rs"
 harness = false
 
 [dev-dependencies]
+toml = "0.8.23"
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["test-support"] }
 gpui = { package = "gpui-pre", version = "=0.3.8", features = ["test-support"] }
 gpui-shell = { path = "vendor/gpui-kit/crates/shell", features = ["render-test-support"] }

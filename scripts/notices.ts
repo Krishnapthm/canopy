@@ -1,6 +1,7 @@
 // Modified for Canopy.
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { manifestFingerprint } from "./notices-fingerprint";
 
 process.chdir(resolve(import.meta.dir, ".."));
 const inventory = await Bun.file("licenses/inventory.json").json();
@@ -28,18 +29,6 @@ function lockInputs(content: string): string {
     .sort().join("\n");
 }
 
-function manifestInputs(content: string): string {
-  let inBin = false;
-  let inPackage = false;
-  return content.split("\n").filter(line => {
-    if (line.startsWith("[")) inBin = line === "[[bin]]";
-    return !inBin;
-  }).map(line => {
-    if (line.startsWith("[")) inPackage = line === "[package]";
-    return inPackage && line.startsWith("version = ") ? 'version = "<workspace version>"' : line;
-  }).join("\n");
-}
-
 const tool = process.env.CARGO_ABOUT ?? "cargo-about";
 const version = Bun.spawnSync([tool, "--version"]);
 if (version.exitCode !== 0 || version.stdout.toString().trim() !== "cargo-about 0.9.3") {
@@ -58,7 +47,7 @@ for (const path of inputs) {
   // Normalize checkout line endings so the same check works on Windows.
   const content = (await Bun.file(path).text()).replaceAll("\r\n", "\n");
   const input = path === "Cargo.lock" ? lockInputs(content)
-    : path === "Cargo.toml" ? manifestInputs(content) : content;
+    : path.endsWith("Cargo.toml") ? manifestFingerprint(content) : content;
   const hash = createHash("sha256").update(input).digest("hex");
   text += `Input-SHA256: ${hash} ${path}\n`;
 }

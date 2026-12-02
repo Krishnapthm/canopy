@@ -27,38 +27,36 @@ fn lock_inputs(lock: &str, workspace_names: &BTreeSet<&str>) -> String {
     packages.join("\n")
 }
 
-fn manifest_inputs(manifest: &str) -> String {
-    let mut in_bin = false;
-    let mut in_package = false;
-    manifest
-        .split('\n')
-        .filter(|line| {
-            if line.starts_with('[') {
-                in_bin = *line == "[[bin]]";
-            }
-            !in_bin
-        })
-        .map(|line| {
-            if line.starts_with('[') {
-                in_package = line == "[package]";
-            }
-            if in_package && line.starts_with("version = ") {
-                "version = \"<workspace version>\""
-            } else {
-                line
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+struct LicenseFacts {
+    name: Option<toml::Value>,
+    license: Option<toml::Value>,
+    #[serde(rename = "license-file")]
+    license_file: Option<toml::Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct Manifest {
+    #[serde(default)]
+    package: LicenseFacts,
+}
+
+fn manifest_fingerprint(manifest: &str) -> String {
+    let manifest: Manifest = toml::from_str(manifest).unwrap();
+    serde_json::to_string(&manifest.package).unwrap()
 }
 
 #[test]
-fn binary_targets_are_not_license_inputs() {
-    let manifest = "[package]\nname = \"app\"\n\n[dependencies]\n";
-    assert_eq!(
-        manifest_inputs(manifest),
-        manifest_inputs(&manifest.replace("[dependencies]", "[[bin]]\nname = \"canopy\"\npath = \"src/main.rs\"\n\n[dependencies]"))
-    );
+fn manifest_fingerprint_tracks_license_facts() {
+    let manifest = include_str!("../licenses/fixtures/manifest.toml");
+    let fingerprint = manifest_fingerprint(manifest);
+    assert_eq!(format!("{:x}", Sha256::digest(fingerprint.as_bytes())), include_str!("../licenses/fixtures/manifest.fingerprint").trim());
+    for extra in ["# comment\n", "[features]\ndefault = []\n", "[profile.release]\nopt-level = 3\n", "[lints.rust]\nunsafe_code = \"forbid\"\n", "[[bin]]\nname = \"app\"\n"] {
+        assert_eq!(fingerprint, manifest_fingerprint(&format!("{manifest}\n{extra}")));
+    }
+    for (old, new) in [("MIT", "Apache-2.0"), ("LICENSE", "COPYING")] {
+        assert_ne!(fingerprint, manifest_fingerprint(&manifest.replace(old, new)));
+    }
 }
 
 #[test]
@@ -162,8 +160,8 @@ fn third_party_notices_are_current_and_complete() {
         let content = read(path);
         let content = if path == "Cargo.lock" {
             lock_inputs(&content, &workspace_names)
-        } else if path == "Cargo.toml" {
-            manifest_inputs(&content)
+        } else if path.ends_with("Cargo.toml") {
+            manifest_fingerprint(&content)
         } else {
             content
         };
@@ -172,7 +170,8 @@ fn third_party_notices_are_current_and_complete() {
             notices
                 .lines()
                 .any(|line| line == format!("Input-SHA256: {hash} {path}")),
-            "{path} changed; review licenses and run just notices"
+            "{path}: {} changed; review and run just notices",
+            if path.ends_with("Cargo.toml") { "license" } else { "input" }
         );
     }
     assert!(notices.contains("Cargo dependencies"));
