@@ -96,6 +96,8 @@ import { openMenu } from "herdr";
 openMenu({ tab: "primary", target: { items: [["Reload", "canvas.browser_reload", { pane: "p3" }]] } });
 ```
 
+Add `{ checked: true }` as a fourth entry to mark the current choice, such as `["Auto save", "files.auto_save", { on: false }, { checked: true }]`. The menu draws a check on the right of that row.
+
 `tab` picks a page of the shipped `menu` mod. The names are the `MenuTab` type in `herdr.d.ts`. `primary` shows the rows you give in `target.items`; the others, such as `tab` or `canvas-agents`, build their rows from the ids in `target`. An unknown `tab` shows an error toast. Use `at: "above"` to open the menu over the floating block under the pointer, as the toolbar's agent button does.
 
 ## Check a mod

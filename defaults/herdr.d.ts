@@ -429,8 +429,8 @@ export interface OverlaySpec {
 export function openOverlay(spec: OverlaySpec): string;
 
 /** A page of the `menu` mod (the layout's `terminal_menu` replaces the mod, not these names).
- *  `primary` shows `target.items` as `[label, command, args?]` rows (`command: null` is a label
- *  or note, `"sub:<tab>"` a submenu). The others build their own rows from `target`. */
+ *  `primary` shows `target.items` as `[label, command, args?, meta?]` rows (`command: null` is a label
+ *  or note, `"sub:<tab>"` a submenu; `meta: { checked: true }` draws a check on the right). The others build their own rows from `target`. */
 export type MenuTab =
   | "primary" | "pane" | "tab" | "space"
   | "canvas-card" | "canvas-colors" | "canvas-pane" | "canvas-space" | "canvas-editors"

@@ -85,11 +85,10 @@ fn open_in_label() -> String {
 }
 
 /// The rows of the ⋯ menu as `[label, command, args]`; a null command is a section label.
-/// The current viewport, cookie and link choices carry a "✓ ".
+/// The current viewport, cookie and link choices are checked.
 fn menu_items(id: &str, viewport: Option<[f32; 2]>, keep: settings::KeepCookies, links: settings::OpenLinks, open_in: &str) -> Vec<Value> {
     let at = json!({"pane": id});
     let label = |text: &str| json!([text, null, {"label": true}]);
-    let mark = |on: bool, text: &str| format!("{}{text}", if on { "✓ " } else { "" });
     let mut items = vec![
         json!([open_in, "canvas.browser_external", at]),
         json!(["Copy link", "canvas.browser_copy", at]),
@@ -98,14 +97,14 @@ fn menu_items(id: &str, viewport: Option<[f32; 2]>, keep: settings::KeepCookies,
         label("Viewport"),
     ];
     for (name, text, size) in PRESETS {
-        items.push(json!([mark(viewport == size, text), "canvas.browser_viewport", {"pane": id, "size": name}]));
+        items.push(crate::menu::choice(text, "canvas.browser_viewport", json!({"pane": id, "size": name}), viewport == size));
     }
     let built_in = links == settings::OpenLinks::BuiltIn;
     items.push(label("Links"));
-    items.push(json!([mark(built_in, "Open links in built-in browser"), "canvas.browser_links", {"open": if built_in { "default" } else { "built_in" }}]));
+    items.push(crate::menu::choice("Open links in built-in browser", "canvas.browser_links", json!({"open": if built_in { "default" } else { "built_in" }}), built_in));
     items.push(label("Keep cookies"));
     for (value, text, choice) in [("until_quit", "Until quit", settings::KeepCookies::UntilQuit), ("forever", "Forever", settings::KeepCookies::Forever)] {
-        items.push(json!([mark(keep == choice, text), "canvas.browser_cookies", {"keep": value}]));
+        items.push(crate::menu::choice(text, "canvas.browser_cookies", json!({"keep": value}), keep == choice));
     }
     items.push(json!(["Clear browsing data", "canvas.browser_clear", at]));
     items
@@ -2718,7 +2717,7 @@ mod tests {
     #[test]
     fn menu_marks_the_current_choices() {
         let checked = |viewport, keep, links| menu_items("p1", viewport, keep, links, "Open in Safari").iter()
-            .filter_map(|item| item[0].as_str().and_then(|l| l.strip_prefix("✓ ")).map(str::to_owned)).collect::<Vec<_>>();
+            .filter(|item| item[3]["checked"] == true).filter_map(|item| item[0].as_str().map(str::to_owned)).collect::<Vec<_>>();
         assert_eq!(checked(None, KeepCookies::UntilQuit, OpenLinks::BuiltIn), ["Responsive", "Open links in built-in browser", "Until quit"]);
         assert_eq!(checked(Some([1280., 800.]), KeepCookies::Forever, OpenLinks::Default), ["1280 × 800", "Forever"]);
         let items = menu_items("p1", None, KeepCookies::UntilQuit, OpenLinks::Default, "Open in Safari");

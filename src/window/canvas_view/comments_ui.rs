@@ -162,11 +162,7 @@ pub(super) fn header(
             .shadow_lg()
             .children(agents.iter().map(|agent| {
                 let address = agent.address.clone();
-                let mark = if state.target.as_deref() == Some(&agent.address) {
-                    "✓ "
-                } else {
-                    ""
-                };
+                let selected = state.target.as_deref() == Some(&agent.address);
                 let wired = if agent.wired { " (wired)" } else { "" };
                 div()
                     .id(SharedString::from(format!(
@@ -178,7 +174,7 @@ pub(super) fn header(
                         "{}{}{}",
                         agent.name,
                         wired,
-                        if mark.is_empty() { "" } else { ", selected" }
+                        if selected { ", selected" } else { "" }
                     ))
                     .px(px(8.))
                     .py(px(5.))
@@ -187,7 +183,12 @@ pub(super) fn header(
                     .text_color(c("foreground"))
                     .hover(|d| d.bg(c("hover")))
                     .cursor_pointer()
-                    .child(format!("{mark}{}{wired}", agent.name))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(9.))
+                    .child(format!("{}{wired}", agent.name))
+                    .when(selected, |d| d.child(svg().path("icons/check.svg").size(px(14.)).flex_none().text_color(c("accent"))))
                     .on_click(cx.listener({
                         let choose = choose.clone();
                         move |this, _, window, cx| choose(address.clone(), this, window, cx)

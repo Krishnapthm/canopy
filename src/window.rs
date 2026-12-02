@@ -3245,6 +3245,13 @@ impl AppWindow {
             }
             "file.mode" => self.file_mode_command(a, window, cx),
             "files.branch_switch" => self.switch_files_branch(a, window, cx),
+            "file.copy_path" => match a["path"].as_str() {
+                Some(path) => {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.to_owned()));
+                    self.toast(Toast { title: "Path copied".into(), body: None, level: Level::Success, action: None }, window, cx);
+                }
+                None => self.fail("file.copy_path requires a path"),
+            },
             "files.auto_save" => match a["on"].as_bool() {
                 Some(on) => mods::set_shared("files.auto_save".into(), json!(on)),
                 None => self.fail("files.auto_save requires a boolean on"),

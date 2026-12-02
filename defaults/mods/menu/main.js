@@ -2,7 +2,8 @@
 // In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in herdr.d.ts,
 // src/menu.rs), which makes it a popup with props { tab, target }; the host sizes, flips and scrolls it.
 // ↑/↓ move, Enter runs, → opens a submenu, ← or Esc closes. An item is
-// [label, command, args, program?]; a command "worktree" opens the worktree
+// [label, command, args, meta?]: meta is an agent's program, or { checked: true } for the current
+// choice, drawn as a check on the right; a command "worktree" opens the worktree
 // dialog instead, and "sub:<tab>" is a submenu of that tab with args as its
 // target, shown beside the row on hover (shadcn ContextMenuSub). A null
 // command is a section label or a note: shown, never chosen.
@@ -205,22 +206,22 @@ export default class Menu extends View {
     cx.notify();
   }
 
-  // One menu box: the rows of `list`, `at` highlighted. Rows own the side inset so it responds to the pointer.
+  // One menu box: the rows of `list`, `at` highlighted. Rows sit INSET from the edge with rounded hovers.
   box(t, list, at, row, part) {
-    return v_flex().id(`canopy-menu-cover:${props()?.overlay}:${part}`).w(WIDTH).py(INSET).bg(t.popover).border_1().border_color(t.border).rounded(ui.size.radius).shadow_lg().text_size(ui.size.text)
+    return v_flex().id(`canopy-menu-cover:${props()?.overlay}:${part}`).w(WIDTH).p(INSET).bg(t.popover).border_1().border_color(t.border).rounded(ui.size.radius).shadow_lg().text_size(ui.size.text)
       // Clicks inside the box never reach the root, which closes the menu.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .children(list.map((it, i) => !it[1]
         // shadcn ContextMenuSeparator + ContextMenuLabel; a note is a dim row. A label with no text is a bare rule.
         ? v_flex()
-          .when(it[2].label, el => el.child(div().mx(INSET + 7).my(4).h(1).bg(t.border)))
-          .when(it[0] || !it[2].label, el => el.child(div().h(it[2].label ? LABEL : ROW).px(INSET + 8).flex().items_center().text_size(it[2].label ? 11.5 : 12.8).text_color(t.dim)
+          .when(it[2].label, el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+          .when(it[0] || !it[2].label, el => el.child(div().h(it[2].label ? LABEL : ROW).px(8).flex().items_center().text_size(it[2].label ? 11.5 : 12.8).text_color(t.dim)
             .when(it[2].label, el => el.font_semibold()).child(it[0])))
         : v_flex()
-          .when(rule(list, i), el => el.child(div().mx(INSET + 7).my(4).h(1).bg(t.border)))
+          .when(rule(list, i), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
           .child(row(h_flex()
             .id(`mi-${list === this.list ? "" : "s"}${i}`)
-            .h(ROW).px(INSET + 8).gap(9).items_center().justify_between()
+            .h(ROW).px(8).gap(9).rounded(ui.size.radiusSm).items_center().justify_between()
             .text_color(t.foreground)
             .when(i === at, (el) => el.bg(t.selected))
             .hover((s) => s.bg(t.hover))
@@ -228,9 +229,13 @@ export default class Menu extends View {
             .when(it[1] === "canvas.create" && it[3]?.icon, el => el.child(it[3].tint ? svg(it[3].icon).size(14).flex_none().text_color(t.foreground) : image(it[3].icon).w(14).h(14).flex_none()))
             .when(it[1] === "canvas.pane_color" && !!it[2].color, el => el.child(div().size(12).flex_none().rounded(6).bg(it[2].color.startsWith("#") ? it[2].color : t[`tint-${it[2].color}`])))
             .child(div().flex_1().child(it[0]))
-            .when(!it[1].startsWith("sub:"), el => el.child(div().text_size(11).text_color(t.dim)
-              .child(props()?.tab === "canvas-agents" && it[1] === "canvas.create"
-                ? (i < 9 ? String(i + 1) : "") : shortcut(it[1], it[2])))), it, i))));
+            .when(!it[1].startsWith("sub:"), el => {
+              const hint = props()?.tab === "canvas-agents" && it[1] === "canvas.create" ? (i < 9 ? String(i + 1) : "") : shortcut(it[1], it[2]);
+              // An empty hint would still take a gap and push the check off the edge.
+              return hint ? el.child(div().text_size(11).text_color(t.dim).child(hint)) : el;
+            })
+            .when(it[3]?.checked === true, el => el.child(svg("icons/check.svg").size(14).flex_none().text_color(t.accent)))
+            .when(it[1].startsWith("sub:"), el => el.child(svg("icons/chevron-right.svg").size(14).flex_none().text_color(t.dim))), it, i))));
   }
 
   render(cx) {

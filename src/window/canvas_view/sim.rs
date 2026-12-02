@@ -616,9 +616,8 @@ impl AppWindow {
         let current = view.device.as_ref().map(|d| d.udid.as_str());
         let mut items = vec![json!([sim::xcode_version().unwrap_or_else(|| "Xcode".into()), null, {}])];
         for d in &view.devices {
-            let mark = if Some(d.udid.as_str()) == current { "✓ " } else { "" };
             let state = if d.booted { " · Booted" } else { "" };
-            items.push(json!([format!("{mark}{} · {}{state}", d.name, d.runtime), "canvas.pane_open", {"pane":id,"target":d.udid}]));
+            items.push(crate::menu::choice(format!("{} · {}{state}", d.name, d.runtime), "canvas.pane_open", json!({"pane":id,"target":d.udid}), Some(d.udid.as_str()) == current));
         }
         items.push(json!(["Open Device Hub", "canvas.sim_hub", {}]));
         self.open_menu(MenuTab::Primary, json!({"items":items}), None, window, cx);
