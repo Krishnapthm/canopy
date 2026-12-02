@@ -20,6 +20,9 @@ publish.workspace = true
 name = "canopy"
 path = "src/main.rs"
 
+[features]
+cef-prototype = []
+
 [dependencies]
 ghostty-sys = { path = "crates/ghostty-sys" }
 gpui = { package = "gpui-pre", version = "=0.3.8", features = ["render-to-image"] }
