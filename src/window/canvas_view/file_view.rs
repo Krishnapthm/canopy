@@ -128,6 +128,12 @@ impl AppWindow {
             self.command_error("file.mode", &error, window, cx);
             return self.fail(error);
         }
+        // Leaving a plan's Source editor without Done cancels the agent's waiting editor.
+        if mode == FileMode::Preview && pane.is_none()
+            && let Some(editor) = self.plan_editors.remove(&path)
+        {
+            let _ = editor.reply.send(json!({"edit":"cancel"}));
+        }
     }
 
     pub(super) fn html_panel_tab(&self, path: &str) -> Option<canvas::PanelTab> {
@@ -184,15 +190,6 @@ impl AppWindow {
         };
         if mode == FileMode::Preview && drafted {
             return Err("Save or discard your changes before opening Preview".into());
-        }
-
-        if host == FileHost::Panel && mode == FileMode::Source
-            && let Some(draft) = self.canvas_state.plan_drafts.get(path)
-        {
-            if draft.read(cx).dirty() {
-                return Err("Save or discard the rendered draft before opening Source".into());
-            }
-            self.canvas_state.plan_drafts.remove(path);
         }
 
         if kind == Some(Previewable::Html) {
@@ -322,8 +319,6 @@ impl AppWindow {
         } else {
             crate::comments::Target::File(Path::new(path).to_owned())
         };
-        let edit_draft = self.canvas_state.plan_drafts.get(path).filter(|_| panel);
-        let editing = edit_draft.is_some();
         let app = cx.weak_entity();
         let path = path.to_owned();
         let link_path = path.clone();
@@ -344,7 +339,6 @@ impl AppWindow {
                     gpui::ImageSource::Image(BLANK.clone())
                 })
                 .on_link_click(move |url, _, window, cx| {
-                    if editing { return; }
                     let _ = app.update(cx, |this, cx| {
                         if url.starts_with("https://") || url.starts_with("http://") {
                             this.run(
@@ -379,10 +373,6 @@ impl AppWindow {
             preview.style(gpui_base::TextViewStyle::from_theme(&gpui_base::Theme::global(cx))
                 .with_selection(plan_highlight_colors().0))
         } else { preview };
-        if let Some(draft) = edit_draft {
-            return body.debug_selector(|| "plan-preview-editor".into())
-                .child(plan_editor::render(preview, view.clone(), draft.clone(), cx.weak_entity())).into_any_element();
-        }
         let selection_target = target.clone();
         let preview = div().size_full().child(preview).on_mouse_up(
             MouseButton::Left,

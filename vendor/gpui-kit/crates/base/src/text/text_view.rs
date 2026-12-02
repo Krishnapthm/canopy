@@ -148,7 +148,6 @@ pub struct TextView {
     text_view_style: Option<TextViewStyle>,
     style: StyleRefinement,
     selectable: bool,
-    editable: bool,
     selection_format: SelectionFormat,
     scrollable: bool,
     max_lines: Option<usize>,
@@ -196,7 +195,6 @@ impl TextView {
             text_view_style: None,
             style: StyleRefinement::default(),
             selectable: true,
-            editable: false,
             selection_format: SelectionFormat::default(),
             scrollable: false,
             max_lines: None,
@@ -221,7 +219,6 @@ impl TextView {
             style: StyleRefinement::default(),
             state: None,
             selectable: true,
-            editable: false,
             selection_format: SelectionFormat::default(),
             scrollable: false,
             max_lines: None,
@@ -246,7 +243,6 @@ impl TextView {
             style: StyleRefinement::default(),
             state: None,
             selectable: true,
-            editable: false,
             selection_format: SelectionFormat::default(),
             scrollable: false,
             max_lines: None,
@@ -283,12 +279,6 @@ impl TextView {
     /// Set whether the text view is selectable, default is true.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
-        self
-    }
-
-    /// Enable source-caret hit testing for plain Markdown text runs.
-    pub fn editable(mut self, editable: bool) -> Self {
-        self.editable = editable;
         self
     }
 
@@ -701,7 +691,6 @@ impl Element for TextView {
                 state.set_motion(motion.clone());
             }
             state.selectable = self.selectable;
-            state.editable = self.editable && state.is_markdown();
             state.selection_format = self.selection_format;
             state.scrollable = self.scrollable;
             state.max_lines = max_lines;

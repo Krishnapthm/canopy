@@ -3319,7 +3319,7 @@ impl AppWindow {
                         action: Some(("panel.select_tab".into(), json!({"space": id, "path": path}))) }, window, cx);
                     return;
                 }
-                if self.refuse_to_close_drafts(&boxed, cx) { return; }
+                if self.refuse_to_close_drafts(&boxed) { return; }
                 let p = self.model.space(&id).unwrap();
                 if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
                     if !person {

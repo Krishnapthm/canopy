@@ -149,16 +149,6 @@ pub struct TextViewState {
     range_highlights: Option<Arc<RangeHighlightFrame>>,
     pub(super) pending_reveal: Option<PendingReveal>,
     pub(super) selection_revision: usize,
-    /// Source byte offset for the insertion caret while a Markdown view is editable.
-    pub(super) edit_caret: Option<usize>,
-    pub(super) edit_range: Option<Range<usize>>,
-    pub(super) edit_selection: Option<Range<usize>>,
-    pub(super) edit_anchor: Option<usize>,
-    pub(super) edit_render_caret: Option<usize>,
-    pub(super) edit_render_range: Option<Range<usize>>,
-    pub(super) edit_render_selection: Option<Range<usize>>,
-    pub(super) edit_render_anchor: Option<usize>,
-    pub(super) editable: bool,
     compatible_layout_update: bool,
     layout_text_style: Option<(gpui::TextStyle, Pixels)>,
     parsed_error: Option<SharedString>,
@@ -252,15 +242,6 @@ impl TextViewState {
             range_highlights: None,
             pending_reveal: None,
             selection_revision: 0,
-            edit_caret: None,
-            edit_range: None,
-            edit_selection: None,
-            edit_anchor: None,
-            edit_render_caret: None,
-            edit_render_range: None,
-            edit_render_selection: None,
-            edit_render_anchor: None,
-            editable: false,
             compatible_layout_update: false,
             layout_text_style: None,
             tx,
@@ -432,91 +413,6 @@ impl TextViewState {
             return Some(0..self.source().len());
         }
         self.parsed_content.document.selected_source_range()
-    }
-
-    /// Return the source insertion point and the plain inline run it belongs to.
-    pub fn edit_target(&self) -> Option<(usize, Range<usize>)> {
-        Some((self.edit_caret?, self.edit_range.clone()?))
-    }
-
-    /// Return the source text backing this rendered Markdown view.
-    pub fn source_text(&self) -> String {
-        self.source().to_string()
-    }
-
-    /// Return the editor's keyboard selection, if present.
-    pub fn edit_selection(&self) -> Option<Range<usize>> {
-        self.edit_selection.clone()
-    }
-
-    /// Return the keyboard selection in rendered paragraph coordinates.
-    pub fn edit_render_selection(&self) -> Option<Range<usize>> {
-        self.edit_render_selection.clone()
-    }
-
-    /// Return the fixed endpoint of the editor's keyboard selection.
-    pub fn edit_anchor(&self) -> Option<usize> {
-        self.edit_anchor
-    }
-
-    /// Return the fixed endpoint of the rendered keyboard selection.
-    pub fn edit_render_anchor(&self) -> Option<usize> {
-        self.edit_render_anchor
-    }
-
-    /// Return the editor's insertion point and bounds in its rendered paragraph.
-    pub fn edit_render_target(&self) -> Option<(usize, Range<usize>)> {
-        Some((self.edit_render_caret?, self.edit_render_range.clone()?))
-    }
-
-    pub(super) fn is_markdown(&self) -> bool {
-        self.format == TextViewFormat::Markdown
-    }
-
-    /// Set the insertion point in Markdown source bytes. The offset is accepted
-    /// only at a UTF-8 boundary in the current source.
-    pub fn set_edit_caret(
-        &mut self,
-        offset: Option<usize>,
-        range: Option<Range<usize>>,
-        rendered_offset: Option<usize>,
-        rendered_range: Option<Range<usize>>,
-        cx: &mut Context<Self>,
-    ) {
-        self.clear_selection(cx);
-        self.edit_caret = offset.filter(|offset| {
-            *offset <= self.source().len() && self.source().is_char_boundary(*offset)
-        });
-        self.edit_range =
-            range.filter(|range| range.start <= range.end && range.end <= self.source().len());
-        self.edit_selection = None;
-        self.edit_anchor = None;
-        self.edit_render_caret = rendered_offset;
-        self.edit_render_range = rendered_range;
-        self.edit_render_selection = None;
-        self.edit_render_anchor = None;
-        cx.notify();
-    }
-
-    /// Set the keyboard selection in source and rendered byte coordinates.
-    pub fn set_edit_selection(
-        &mut self,
-        source: Range<usize>,
-        rendered: Range<usize>,
-        source_caret: usize,
-        rendered_caret: usize,
-        source_anchor: usize,
-        rendered_anchor: usize,
-        cx: &mut Context<Self>,
-    ) {
-        self.clear_selection(cx);
-        self.edit_caret = Some(source_caret);
-        self.edit_render_caret = Some(rendered_caret);
-        self.edit_selection = Some(source);
-        self.edit_anchor = Some(source_anchor);
-        self.edit_render_selection = Some(rendered);
-        self.edit_render_anchor = Some(rendered_anchor);
-        cx.notify();
     }
 
     /// The format to copy in, which is [`SelectionFormat::Plain`] whenever the
