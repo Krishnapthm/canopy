@@ -483,6 +483,7 @@ export default class extends View { render() { return div(); } }
             assert!(this.canvas_state.doc.panel.tabs.contains(&draft) && this.canvas_state.dirty.contains_key(&draft_path));
             this.dispatch("panel.close_tab", &json!({"path":draft_path,"confirmed":true,"generation":asked + 1}), false, window, cx);
             assert!(this.canvas_state.doc.panel.tabs.contains(&draft), "an agent cannot close a file tab");
+            this.canvas_state.doc.panel.file_spaces.insert(draft_path.clone(), vec![Some(canvas::SpaceId("another-space".into()))]);
             this.dispatch("panel.close_tab", &json!({"path":draft_path,"confirmed":true,"generation":asked + 1}), true, window, cx);
             assert!(this.canvas_state.doc.panel.tabs.is_empty() && this.canvas_state.file.is_none());
             assert!(this.browser_reply("p1", None, window, cx).unwrap_err().contains("canopy pane"), "a read with no caller to answer refuses");

@@ -86,6 +86,33 @@ impl State {
 }
 
 impl AppWindow {
+    /// A file tab with unsaved changes that only space `id` owns; closing that space waits for it.
+    pub(in crate::window) fn unsaved_only_in(&self, id: &str) -> Option<String> {
+        let state = &self.canvas_state;
+        let owner = Some(SpaceId(id.to_owned()));
+        let home = state.active_dock.home.as_ref();
+        state.doc.panel.tabs.iter().filter_map(|tab| tab.file()).find(|path| {
+            state.dirty.contains_key(*path) && state.doc.panel.file_spaces.get(*path).is_some_and(|owners|
+                !owners.is_empty() && owners.iter().all(|saved| saved.as_ref().or(home) == owner.as_ref()))
+        }).cloned()
+    }
+
+    /// Removes a closed space's file ownership and closes orphaned tabs.
+    pub(in crate::window) fn close_space_files(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let owner = Some(SpaceId(id.to_owned()));
+        state.active_dock.remembered.remove(&owner);
+        let home = state.active_dock.home.clone();
+        for owners in state.doc.panel.file_spaces.values_mut() {
+            owners.retain(|saved| saved.as_ref().or(home.as_ref()) != owner.as_ref());
+        }
+        let tabs: Vec<_> = state.doc.panel.tabs.iter().filter(|tab| tab.pane_id().is_none())
+            .filter(|tab| tab.file().is_some_and(|path| state.doc.panel.file_spaces.get(path).is_some_and(Vec::is_empty)))
+            .cloned().collect();
+        for tab in tabs { self.close_panel_tab(&tab, window, cx); }
+        self.canvas_state.doc.panel.file_spaces.retain(|_, owners| !owners.is_empty());
+    }
+
     /// Applies the model's active space before creating or drawing either surface.
     pub(in crate::window) fn sync_active_dock(&mut self) {
         let state = &mut self.canvas_state;

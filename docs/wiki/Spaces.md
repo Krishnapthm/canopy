@@ -59,6 +59,8 @@ Give a space a color to recognize its panes at a glance. For example, choose **t
 
 > **Warning:** Deleting a space ends all of its terminals and agents. You cannot undo it.
 
+Deleting a space also closes the Files panel tabs that belong only to it. If one of them has unsaved changes, Canopy keeps the space and shows a toast. Click the toast to open that file, then save or discard it and delete the space again.
+
 Select **Delete space** (or click **Close space** on its tab), then click **Delete** in the confirmation dialog.
 
 Closing the last terminal in a space does not delete it. The space stays open with its files, browsers and other panes until you delete it. Closing the tab that holds a space's last terminals asks first, and an agent running `tab.close` must pass `confirmed: true`.

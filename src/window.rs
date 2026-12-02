@@ -324,11 +324,11 @@ struct Copy {
 pub(crate) struct Toast { pub title: String, pub body: Option<String>, pub level: Level, pub action: Option<(String, Value)> }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Level { Info, Success, Error }
+pub(crate) enum Level { Info, Success, Warning, Error }
 
 impl Level {
     fn name(self) -> &'static str {
-        match self { Level::Info => "info", Level::Success => "success", Level::Error => "error" }
+        match self { Level::Info => "info", Level::Success => "success", Level::Warning => "warning", Level::Error => "error" }
     }
 }
 
@@ -3220,16 +3220,25 @@ impl AppWindow {
                     self.pop_canvas(addr, name == "panel.bring_back", window, cx);
                 }
             }
+            "panel.select_tab" => {
+                if let (Some(id), Some(path)) = (a["space"].as_str(), a["path"].as_str()) {
+                    self.go_room(Some(id.to_owned()), window, cx);
+                    if let Some(tab) = self.canvas_state.doc.panel.tabs.iter().find(|tab| tab.file().map(String::as_str) == Some(path)).cloned() {
+                        self.select_panel_tab(Some(tab), window, cx);
+                    }
+                }
+            }
             "panel.close_tab" => {
                 if !person { return self.fail("only the person can close a file tab"); }
                 if let Some(path) = a["path"].as_str() {
                     let tab = canvas::PanelTab::doc(path.to_owned());
                     let state = &mut self.canvas_state;
-                    let Some(saved) = state.panel_tabs().find(|saved| **saved == tab).cloned() else { return };
+                    let Some(saved) = state.doc.panel.tabs.iter().find(|saved| **saved == tab).cloned() else { return };
                     if a["confirmed"] == true && let Some(generation) = state.dirty.get(path) {
                         // The draft changed after the dialog opened, so the person has not seen this one.
                         if a["generation"].as_u64() != Some(*generation) { return; }
                         state.dirty.remove(path);
+                        state.doc.panel.file_spaces.remove(path);
                     }
                     self.close_panel_tab(&saved, window, cx);
                 }
@@ -3295,8 +3304,16 @@ impl AppWindow {
             "space.close" => {
                 let Some(id) = Self::owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to close") };
                 let boxed: Vec<_> = self.canvas_state.doc.panes.iter().filter(|p| p.boxed() && p.space.as_deref() == Some(id.as_str())).map(|p| p.id.clone()).collect();
-                if self.refuse_to_close_drafts(&boxed, cx) { return; }
                 let Some(p) = self.model.space(&id) else { return self.fail(format!("no space {id:?}")) };
+                let space_name = self.model.space_name(p, &home());
+                if let Some(path) = self.unsaved_only_in(&id) {
+                    let name = Path::new(&path).file_name().unwrap_or_default().to_string_lossy();
+                    self.toast(Toast { title: format!("Save or discard {name} before closing {space_name}"), body: None, level: Level::Warning,
+                        action: Some(("panel.select_tab".into(), json!({"space": id, "path": path}))) }, window, cx);
+                    return;
+                }
+                if self.refuse_to_close_drafts(&boxed, cx) { return; }
+                let p = self.model.space(&id).unwrap();
                 if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
                     if !person {
                         return self.fail("space.close ends its terminals: pass confirmed: true");
@@ -3306,6 +3323,7 @@ impl AppWindow {
                     self.confirm("Delete space?", &detail, "Delete", "space.close", json!({ "id": id, "confirmed": true }), window, cx);
                     return;
                 }
+                self.close_space_files(&id, window, cx);
                 let addrs = self.model.remove_space(&id);
                 self.kill(&addrs, cx);
                 // Terminals went with the space; its file, browser and other boxed panes stay on the canvas document, so close them too (this tears down browser pages).
@@ -7006,6 +7024,24 @@ export default class Probe extends View {
             });
             assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp3")));
         }
+
+        // Closing a space closes the file tabs only it owned, but never an unsaved draft.
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            let three = project.with_file_name("three");
+            let file = three.join("notes.md").to_str().unwrap().to_owned();
+            let tab = crate::canvas::PanelTab::doc(file.clone());
+            this.canvas_state.doc.panel.tabs.push(tab.clone());
+            this.canvas_state.doc.panel.file_spaces.insert(file.clone(), vec![Some(crate::canvas::SpaceId("sp3".into()))]);
+            this.canvas_state.dirty.insert(file.clone(), 1);
+            this.dispatch("space.close", &json!({"id":"sp3","confirmed":true}), true, window, cx);
+            assert!(this.model.space("sp3").is_some() && this.canvas_state.doc.panel.tabs.contains(&tab), "an unsaved draft keeps its space open");
+            this.canvas_state.dirty.remove(&file);
+            this.dispatch("space.close", &json!({"id":"sp3","confirmed":true}), true, window, cx);
+            assert!(this.model.space("sp3").is_none());
+            assert!(!this.canvas_state.doc.panel.tabs.contains(&tab) && !this.canvas_state.doc.panel.file_spaces.contains_key(&file));
+            let switched = this.run_as("files.branch_switch", json!({"root":three,"branch":"topic"}), false, window, cx);
+            assert_ne!(switched["error"], "Save your edits in this checkout before switching branches", "a closed space's tab no longer blocks");
+        }));
     }
 
     include!("window/pane_size_tests.rs");

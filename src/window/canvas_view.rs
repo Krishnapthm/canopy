@@ -1217,7 +1217,13 @@ impl AppWindow {
         }).collect();
         for tab in &state.doc.panel.tabs {
             if let Some(path) = tab.file().filter(|_| tab.pane_id().is_some_and(|id| ids.contains(id))) {
-                state.doc.panel.file_spaces.remove(path);
+                if let Some(pane) = state.doc.panes.iter().find(|p| tab.pane_id() == Some(&p.id)) {
+                    let owner = pane.space.clone().map(canvas::SpaceId);
+                    if let Some(owners) = state.doc.panel.file_spaces.get_mut(path) {
+                        owners.retain(|saved| *saved != owner);
+                        if owners.is_empty() { state.doc.panel.file_spaces.remove(path); }
+                    }
+                }
             }
         }
         state.doc.panes.retain(|p| !ids.contains(&p.id));
@@ -1457,7 +1463,7 @@ impl AppWindow {
     }
 
     /// Switches the panel view after confirming any unsaved edits in its active file.
-    fn select_panel_tab(&mut self, tab: Option<canvas::PanelTab>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_panel_tab(&mut self, tab: Option<canvas::PanelTab>, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
         if state.file == tab || tab.as_ref().is_some_and(|tab| !state.panel_tabs().any(|saved| saved == tab)) { return; }
         if let Some((path, generation)) = state.file_path().and_then(|path| Some((path.clone(), *state.dirty.get(path)?))) {
