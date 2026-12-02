@@ -51,10 +51,11 @@ pub fn popup(view: &View, group: Option<&str>) -> Option<Value> {
     for (name, rows) in groups {
         let mut entries = vec![json!(["Back", "app.menu", {}])];
         for mut row in rows.into_iter().filter(|row| !row.is_null()) {
-            if row[3] == true {
-                row[0] = json!(format!("✓ {}", row[0].as_str().unwrap()));
-            }
-            row.as_array_mut().unwrap().truncate(3);
+            // The menu mod reads a checked row from its meta.
+            let checked = row[3] == true;
+            let cells = row.as_array_mut().unwrap();
+            cells.truncate(3);
+            if checked { cells.push(json!({"checked": true})); }
             if name == "Help" {
                 home.push(row.clone());
             }
@@ -81,7 +82,7 @@ mod tests {
         assert!(rows.contains(&json!(["Keyboard Shortcuts", "app.help", {}])));
         let view = popup(&View::Agents, Some("View")).unwrap();
         assert_eq!(view["items"][0], json!(["Back", "app.menu", {}]));
-        assert_eq!(view["items"][1][0], "✓ Agents");
+        assert_eq!(view["items"][1], json!(["Agents", "view.agents", {}, {"checked": true}]));
         assert!(popup(&View::Agents, Some("unknown")).is_none());
     }
 

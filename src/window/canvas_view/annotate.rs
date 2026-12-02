@@ -2515,8 +2515,8 @@ impl AppWindow {
     fn annotation_agent_menu(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let chosen = self.canvas_state.annotations.get(id).ok_or("Start annotating first")?.target.clone();
         let rows: Vec<_> = self.annotation_agents(id).into_iter().map(|(addr, wired, _)| {
-            let label = format!("{}{}{}", if chosen.as_deref() == Some(&addr) { "✓ " } else { "" }, self.pill_name(&addr), if wired { " (wired)" } else { "" });
-            json!([label, "canvas.annotate_action", {"pane": id, "action": format!("agent:{addr}")}])
+            let label = format!("{}{}", self.pill_name(&addr), if wired { " (wired)" } else { "" });
+            crate::menu::choice(label, "canvas.annotate_action", json!({"pane": id, "action": format!("agent:{addr}")}), chosen.as_deref() == Some(&addr))
         }).collect();
         if rows.is_empty() { return Err("No agent is running to send this to".into()); }
         self.show_browser_menu(id, self.browser_menu_host(id, window), rows, window, cx);

@@ -4,7 +4,17 @@
 
 use gpui::{Pixels, Point};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
+
+/// A menu row `[label, command, args]`; the current choice adds `{checked: true}` as its meta
+/// (`[3]`), which the menu mod draws as a check on the right.
+pub(crate) fn choice(label: impl Into<String>, command: &str, args: Value, checked: bool) -> Value {
+    let mut row = json!([label.into(), command, args]);
+    if checked {
+        row.as_array_mut().expect("a row is an array").push(json!({ "checked": true }));
+    }
+    row
+}
 
 /// Which page of the `menu` mod to show (its `props().tab`). Keep in step with `case` in
 /// defaults/mods/menu/main.js and `MenuTab` in defaults/herdr.d.ts.
