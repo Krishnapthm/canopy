@@ -67,7 +67,7 @@ impl AppWindow {
         self.canvas_state.wire.selected = None;
         if let Some(pane) = self.model.pane_of(&key) { self.model.focus_pane(&pane); }
         if let Some(id) = self.keyboard_space() {
-            self.activate_space_from_canvas(id, window, cx);
+            self.model.active = Some(id);
         }
         self.focus.focus(window, cx);
         self.tile_canvas(false, window, cx);

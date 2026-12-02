@@ -218,6 +218,7 @@ pub(super) struct Inline {
     paint_origin: Option<Point<Pixels>>,
     selection_bounds: Option<Bounds<Pixels>>,
     selection_source: Option<(Arc<Mutex<InlineState>>, Range<usize>)>,
+    editable_source_segments: Vec<(Range<usize>, Range<usize>)>,
     /// Range highlight paint styles, resolved without changing text layout.
     range_backgrounds: Vec<(Range<usize>, RangeHighlightStyle)>,
     /// The start of a pending reveal, when it is in this text.
@@ -381,6 +382,7 @@ impl Inline {
             paint_origin: None,
             selection_bounds: None,
             selection_source: None,
+            editable_source_segments: Vec::new(),
             range_backgrounds: Vec::new(),
             reveal: None,
             link_click_handler,
@@ -413,6 +415,15 @@ impl Inline {
         range: Range<usize>,
     ) -> Self {
         self.selection_source = Some((state, range));
+        self
+    }
+
+    /// Source and rendered ranges for literal, one-to-one mapped Markdown text.
+    pub(super) fn editable_source_segments(
+        mut self,
+        segments: Vec<(Range<usize>, Range<usize>)>,
+    ) -> Self {
+        self.editable_source_segments = segments;
         self
     }
 
@@ -1007,6 +1018,7 @@ impl Element for Inline {
 
         state.selection = selection;
         if let Some((source, range)) = &self.selection_source
+            && !Arc::ptr_eq(&self.state, source)
             && let Some(selection) = selection
             && let Ok(mut source) = source.lock()
         {
@@ -1045,8 +1057,54 @@ impl Element for Inline {
             }
         }
 
+        if let (Some(view), Some((_, source_range))) = (
+            GlobalState::global(cx).text_view_state(),
+            &self.selection_source,
+        ) && source_range.len() == self.text.len()
+            && let Some(selection) = view.read(cx).edit_render_selection()
+        {
+            let start = selection.start.max(source_range.start);
+            let end = selection.end.min(source_range.end);
+            if start < end {
+                let color = view.read(cx).text_view_style.selection();
+                Self::paint_selection(
+                    &Selection::new(start - source_range.start, end - source_range.start),
+                    &text_layout,
+                    &bounds,
+                    window,
+                    color,
+                );
+            }
+        }
+
         self.styled_text
             .paint(global_id, None, bounds, &mut (), &mut (), window, cx);
+
+        if let (Some(view), Some((_, source_range))) = (
+            GlobalState::global(cx).text_view_state(),
+            &self.selection_source,
+        ) && source_range.len() == self.text.len()
+            && let Some((offset, edit_range)) = view
+                .read(cx)
+                .editable
+                .then(|| view.read(cx).edit_render_target())
+                .flatten()
+            && edit_range.start <= offset
+            && offset <= edit_range.end
+            && source_range.start <= offset
+            && offset <= source_range.end
+            && let Some(position) = text_layout.position_for_index(offset - source_range.start)
+        {
+            let style = view.read(cx).text_view_style.clone();
+            window.paint_quad(quad(
+                Bounds::new(position, size(px(1.), text_layout.line_height())),
+                px(0.),
+                style.foreground(),
+                Edges::default(),
+                gpui::transparent_black(),
+                BorderStyle::default(),
+            ));
+        }
 
         if self
             .range_backgrounds
@@ -1077,6 +1135,8 @@ impl Element for Inline {
                 let text_layout = text_layout.clone();
                 let inline_state = self.state.clone();
                 let text = self.text.clone();
+                let selection_source = self.selection_source.clone();
+                let editable_source_segments = self.editable_source_segments.clone();
                 let text_view_state = GlobalState::global(cx).text_view_state();
                 let line_bounds = self.selection_bounds;
                 move |event: &MouseDownEvent, phase, window, cx| {
@@ -1085,6 +1145,45 @@ impl Element for Inline {
                         || event.button != MouseButton::Left
                     {
                         return;
+                    }
+
+                    if let (Some(view), Some((_, source_range))) =
+                        (&text_view_state, &selection_source)
+                        && view.read(cx).editable
+                        && let Ok(index) = text_layout.index_for_position(event.position)
+                        && text.is_char_boundary(index)
+                    {
+                        let rendered_caret = source_range.start + index;
+                        if let Some((rendered_run, source_run)) =
+                            editable_source_segments.iter().find(|(rendered, _)| {
+                                rendered.start <= rendered_caret && rendered_caret <= rendered.end
+                            })
+                            && rendered_run.len() == source_run.len()
+                            && text
+                                .get(
+                                    (rendered_run.start - source_range.start)
+                                        ..(rendered_run.end - source_range.start),
+                                )
+                                .is_some_and(|rendered| {
+                                    view.read(cx).source_text().get(source_run.clone())
+                                        == Some(rendered)
+                                })
+                        {
+                            let source_caret =
+                                source_run.start + rendered_caret - rendered_run.start;
+                            view.update(cx, |state, cx| {
+                                state.set_edit_caret(
+                                    Some(source_caret),
+                                    Some(source_run.clone()),
+                                    Some(rendered_caret),
+                                    Some(rendered_run.clone()),
+                                    cx,
+                                );
+                            });
+                            let focus_handle = view.read(cx).focus_handle().clone();
+                            focus_handle.focus(window, cx);
+                            return;
+                        }
                     }
 
                     if event.click_count == 3

@@ -64,6 +64,7 @@ Every agent works in Canopy as a terminal program with states and notifications.
 | Launch note about Canopy | Yes | Yes | No |
 | Told when wires change | Yes | No, runs `canopy wire` | No |
 | In-process sub-agents shown | Yes | No | No |
+| [Plan review](Plan-Review) | Opens on the approval request | Opens after trusting the Stop hook | Open a Markdown plan manually |
 
 Other agents learn about Canopy from the project block in `AGENTS.md` (see [Agent Setup](Agent-Setup)), or from you.
 

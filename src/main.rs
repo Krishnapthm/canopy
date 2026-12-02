@@ -124,6 +124,7 @@ fn main() {
             Some("wire") => wire::hook(),
             Some("idle") => wire::hook_idle(),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
+            Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
             action => subs::hook(action),
         }
         return;

@@ -1141,12 +1141,12 @@ Canvas file previews: `preview.open {path?, point?, place?}` opens an absolute l
 path in a read-only panel tab by default. Reopening activates the tab. Omit path for
 the native picker, which places a canvas card. `place: "canvas"` or an explicit
 world `point` also places a card. Open file and Finder drops keep placing cards.
-Clicking a pill expands it in place; the panel holds files and sub-agent transcripts only.
-The panel close button closes all panel tabs. Terminal pop-out is unchanged.
-The header shows a breadcrumb and a folder button toggles the right file tree,
-saved as `panel.tree_hidden` in canvas.json. The tree shows the folder of the space last
-clicked on the canvas (`panel.space`); clicking pills does not change it. File tabs have a pin
-button to place a canvas card. The Files mod supplies the bounded lazy tree and
+Clicking a pill expands it in place. The Files panel holds files, sub-agent transcripts,
+and docked browser and simulator panes. Its tree uses the same active space as the
+bottom strip. Hiding it keeps its tabs. Returning to a space restores its own last tree or
+tab, even after hiding the panel there. The header shows a breadcrumb and a folder button
+toggles the file tree. File tabs have a pin button to place a canvas card.
+The Files mod supplies the bounded lazy tree and
 highlighted code editor. Markdown uses the inert document renderer when read-only.
 File panel headers have an editor split button: the main button repeats the last choice,
 and its menu offers Open here and installed external editors (local files only).
@@ -1251,7 +1251,9 @@ Write a plan to a Markdown file and open it for review with
 `canopy pane new plan <path>`. Select text in the plan pane to open the comment
 editor. Selections that overlap a saved comment are ignored. Click an
 underline to edit its comment.
-Unsent comments survive restarts; changing the plan clears its old comments.
+Unsent comments survive restarts. Edits in rendered Plan Preview preserve
+quoted feedback. Replacing the plan outside that editor clears its old
+comments. Automatic review tabs send feedback to the originating session.
 When sent, a text comment includes `@<absolute path>` on its own line, then the
 quoted passage and the note. Use the quote to identify the text.
 

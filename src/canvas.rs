@@ -869,18 +869,6 @@ impl Wire {
 }
 
 impl Document {
-    /// Whether this Files tab belongs to the selected space. Home has no space id.
-    pub fn panel_tab_in(&self, tab: &PanelTab, space: Option<&SpaceId>) -> bool {
-        if let Some(id) = tab.pane_id() {
-            return self.panes.iter().any(|pane| pane.id == *id
-                && pane.space.as_deref() == space.map(|space| space.0.as_str()));
-        }
-        let Some(path) = tab.file() else { return false };
-        self.panel.file_spaces.get(path).map_or(space.is_none(), |owners| {
-            owners.iter().any(|owner| owner.as_ref() == space)
-        })
-    }
-
     /// The hue inherited from a space. Gray spaces give their panes no color.
     pub fn space_color(&self, space_id: &str) -> Option<Hue> {
         self.spaces.iter().find(|s| s.space == space_id).map(|s| s.color).filter(|hue| *hue != Hue::Gray)

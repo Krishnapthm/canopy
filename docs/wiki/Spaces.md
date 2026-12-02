@@ -35,6 +35,7 @@ Once you have a few spaces, the keyboard is fastest:
 - `Cmd+K` opens **Go to**, where you can type part of a space's name. See [Go To and Palette](Go-To-and-Palette).
 
 Each space and Home keep their own pan and zoom, so you come back to the view you left.
+The bottom strip shows agents from the same active space as the [Files panel](Files-Panel), whether you switch with the mouse or the keyboard.
 
 ## The top strip
 

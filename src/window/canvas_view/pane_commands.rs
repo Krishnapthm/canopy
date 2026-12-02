@@ -11,7 +11,7 @@ impl AppWindow {
         let mut r = match name {
             "canvas.pane_new" => self.pane_new(a, person, window, cx),
             "canvas.pane_comment_add" | "canvas.pane_comment_send" => self
-                .pane_comment_command(name, a, window, cx)
+                .pane_comment_command(name, a, person, window, cx)
                 .map(|()| json!({})),
             "canvas.pane_pin" => {
                 let id = a["pane"].as_str().map(str::to_owned).or_else(|| self.canvas_state.selected.last().cloned());
@@ -460,7 +460,7 @@ export default class extends View { render() { return div(); } }
             this.canvas_state.doc.panel.tabs.push(draft.clone());
             this.canvas_state.file = Some(draft.clone());
             this.canvas_state.modes.insert((FileHost::Panel, draft_path.clone()), FileMode::Source);
-            this.canvas_state.dirty.insert(draft_path.clone(), 1);
+            this.panel_editor(&json!({"path":draft_path,"dirty":true}), window, cx);
             let target = json!({"root":path.parent().unwrap(),"branch":"topic"});
             assert_eq!(this.run_as("files.branch_switch", target, false, window, cx)["error"],
                 "Save your edits in this checkout before switching branches");
@@ -475,9 +475,10 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.canvas_state.doc.panel.tabs, [draft.clone()]);
             this.close_panel_tab(&draft, window, cx);
             assert!(this.canvas_state.doc.panel.tabs.contains(&draft), "a dirty tab asks before it closes");
-            let asked = this.canvas_state.dirty_generation;
+            let asked = this.canvas_state.dirty[&draft_path];
             // The draft was saved and edited again after the dialog opened: the old confirm is stale.
-            this.canvas_state.dirty_generation += 1;
+            this.panel_editor(&json!({"path":draft_path,"dirty":false}), window, cx);
+            this.panel_editor(&json!({"path":draft_path,"dirty":true}), window, cx);
             this.dispatch("panel.close_tab", &json!({"path":draft_path,"confirmed":true,"generation":asked}), true, window, cx);
             assert!(this.canvas_state.doc.panel.tabs.contains(&draft) && this.canvas_state.dirty.contains_key(&draft_path));
             this.dispatch("panel.close_tab", &json!({"path":draft_path,"confirmed":true,"generation":asked + 1}), false, window, cx);
@@ -516,7 +517,7 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.run_as("file.mode", json!({"path":source,"pane":id,"mode":"source"}), false, window, cx)["ok"], true);
             this.panel_editor(&json!({"path":source,"pane":id,"dirty":true}), window, cx);
             assert!(this.run_as("file.mode", preview, false, window, cx)["error"].is_string());
-            let slot = FileHost::Card { pane: id.into() }.slot();
+            let slot = FileHost::Card { pane: id.into() }.slot(source);
             let editor = this.copies[&slot].id;
             assert!(this.copies[&slot].root.is_some());
             this.go_room(None, window, cx);

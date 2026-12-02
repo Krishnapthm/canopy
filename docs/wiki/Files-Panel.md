@@ -8,12 +8,12 @@ The files panel is a side panel with your space's file tree and file previews. U
 On macOS, right-click a local image or PDF in the file tree and choose **Open in Preview**. The preview tab also has an **Open in Preview** button.
 ## Open the panel
 
-1. click the folder button, **Files**, in the [top strip](Spaces#the-top-strip). it restores the file tab that was active when you closed the panel if that tab is still open. otherwise it opens the file tree.
-2. drag the panel's left edge to resize it.
+1. Click **Files** in the [top strip](Spaces#the-top-strip). It restores the file tab you last hid if the tab is still open. Otherwise it opens the file tree.
+2. Drag the panel's left edge to resize it.
 
-- click **Files** while a tab is active to return to the tree. click it again from the tree to close the panel.
-- click **Expand panel** to fill the window. click **Restore panel** or resize the panel to return to the canvas.
-- click **Close panel** to hide it. docked panes stay docked while it is hidden. to return to a docked browser or simulator, open the panel and select the pane's tab.
+- Click **Files** while a tab is active to return to the tree. Click it again from the tree to close the panel.
+- Click **Expand panel** to fill the window. Click **Restore panel** or resize the panel to return to the canvas.
+- Click **Close panel** to hide it while you work in the same space. When you switch away and come back, Canopy restores that space's tree or tab, including a docked browser or simulator. A space where you have never used the panel starts with it closed.
 
 ## Switch branches
 
@@ -23,7 +23,7 @@ Save any Canopy editor drafts in that checkout first. Canopy switches to an exis
 
 ## File tree
 
-The canvas tree shows the folder of the space you are in. On Home it shows the space whose card you last clicked, or else the space you entered most recently.
+The canvas tree shows the active space's folder. Click a space card on Home to make that space active without entering it.
 In the classic layout, the tree follows the focused pane's folder, or the active space's folder when none is focused.
 
 1. Click a folder to expand or collapse it.
