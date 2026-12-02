@@ -80,11 +80,11 @@ the task fits. So the installed skill is how agents learn Canopy.
 `canopy --skill` only prints the same text, as a fallback for harnesses
 without skill support.
 
-- **Our skill, automatic.** Installing or updating Canopy's skill (with
-  `name` and `description` frontmatter that says when to use it) in each
-  installed harness's global skills folder happens without asking. Canopy
-  writes only its own skill folder, never other entries, and removes it on
-  uninstall. Verify each harness's skills path against the installed CLI.
+- **Our skill, automatic.** Claude Code loads Canopy's skill through a
+  session plugin. For other supported harnesses, Canopy installs or
+  updates only its own skill folder. Remove only Canopy-owned files when
+  changing how a harness discovers the skill. Verify discovery against
+  the installed CLI.
 - **Project instruction files, only with explicit permission.** Canopy asks
   before appending a short marked block to the project's `AGENTS.md` or
   `CLAUDE.md`. The block says the project runs in Canopy and names the

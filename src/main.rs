@@ -22,6 +22,7 @@ mod model;
 mod mirror;
 mod mirror_sync;
 mod panes;
+mod plan_review;
 mod sim;
 #[cfg(target_os = "macos")]
 mod sim_live;
@@ -63,11 +64,12 @@ canopy: the Canopy desktop app. With no arguments it opens the window.
 Usage:
   canopy                        open the window
   canopy ls                     spaces, their tabs and terminals, in the open window
+  canopy ping                   report whether this terminal can reach its Canopy window by exit code
   canopy do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
   canopy commands               every command, its arguments, what it does
   canopy status                 what the window shows, and any errors
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
-  canopy hook sub-start|sub-stop|session-end|wire|idle  report a session hook (JSON on stdin, best effort)
+  canopy hook sub-start|sub-stop|session-end|wire|idle|plan claude  report a session hook (JSON on stdin, best effort)
   canopy wire                   who you are, and the peers and panes wired to you
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
   canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  on the canvas; --place panel|canvas|pinned moves it
@@ -121,9 +123,15 @@ fn main() {
         match args.get(2).map(String::as_str) {
             Some("wire") => wire::hook(),
             Some("idle") => wire::hook_idle(),
+            Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
+            Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
             action => subs::hook(action),
         }
         return;
+    }
+    #[cfg(unix)]
+    if args.get(1).is_some_and(|s| s == "edit") {
+        std::process::exit(plan_review::edit_cli(&args[2..]));
     }
     if args.get(1).is_some_and(|s| s == "wire") {
         std::process::exit(wire::cli(&args[2..]));
@@ -145,7 +153,7 @@ fn main() {
         gpui_shell::host::main_with_components(gpui_shell::FrozenComponentRegistry::default());
         return;
     }
-    if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "shot")) {
+    if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "shot" | "ping")) {
         std::process::exit(control::client(&args[1..]));
     }
     // Anything else from a shell answers in the shell; only a bare launch opens the window.

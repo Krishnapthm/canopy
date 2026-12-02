@@ -37,6 +37,7 @@
 - [Wiring](Wiring)
 - [Quotes](Quotes)
 - [Comments](Comments)
+- [Plan Review](Plan-Review)
 - [Agent Setup](Agent-Setup)
 - [Agent Pane Commands](Agent-Pane-Commands)
 

@@ -24,6 +24,9 @@ from the same parts you have.
 
 `canopy` controls this app; `hc` controls herdr-core.
 
+From a terminal in Canopy, `canopy ping` exits 0 when that terminal can
+reach its window and 3 when it cannot. Use it before driving the window.
+
 ## What you can and can't do
 
 You can: rearrange and restyle the whole window (layouts), rebind any key,
@@ -686,6 +689,7 @@ when there is one); the rest of the file still applies. The corresponding `.erro
 - `run_in_background` is on by default on macOS. it shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
 - `browser_keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
 - `browser_open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
+- `open_plans_in_canopy`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
 - `space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal_size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
   These four are hand-edited only, never in Settings.
@@ -1059,7 +1063,7 @@ All of it is in `herdr.d.ts`. In short:
   Closing a mod copy cancels its pending calls.
   Files also refreshes on its 10-second timer:
   `cx.spawn(async (cx) => { for (;;) { await watchFolder(dir); this.reload(); cx.notify(); } })`.
-- `notify({ ..., action: { name, args } })`: the toast runs the command when clicked.
+- `notify({ ..., action: { name, args } })`: a short toast runs the command when clicked. On a long toast, expand it and choose **Go to**.
 - This copy: `props()`, `shared(key)` / `setShared(key, value)` (every mod
   sees it; setting re-renders all), `nextCommand()` (key commands for this
   mod: `cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); …; cx.notify(); } })`).
@@ -1137,12 +1141,12 @@ Canvas file previews: `preview.open {path?, point?, place?}` opens an absolute l
 path in a read-only panel tab by default. Reopening activates the tab. Omit path for
 the native picker, which places a canvas card. `place: "canvas"` or an explicit
 world `point` also places a card. Open file and Finder drops keep placing cards.
-Clicking a pill expands it in place; the panel holds files and sub-agent transcripts only.
-The panel close button closes all panel tabs. Terminal pop-out is unchanged.
-The header shows a breadcrumb and a folder button toggles the right file tree,
-saved as `panel.tree_hidden` in canvas.json. The tree shows the folder of the space last
-clicked on the canvas (`panel.space`); clicking pills does not change it. File tabs have a pin
-button to place a canvas card. The Files mod supplies the bounded lazy tree and
+Clicking a pill expands it in place. The Files panel holds files, sub-agent transcripts,
+and docked browser and simulator panes. Its tree uses the same active space as the
+bottom strip. Hiding it keeps its tabs. Returning to a space restores its own last tree or
+tab, even after hiding the panel there. The header shows a breadcrumb and a folder button
+toggles the file tree. File tabs have a pin button to place a canvas card.
+The Files mod supplies the bounded lazy tree and
 highlighted code editor. Markdown uses the inert document renderer when read-only.
 File panel headers have an editor split button: the main button repeats the last choice,
 and its menu offers Open here and installed external editors (local files only).
@@ -1244,8 +1248,12 @@ default; pass `--no-wire` to leave a new pane unwired.
 ### Plans and comments
 
 Write a plan to a Markdown file and open it for review with
-`canopy pane new plan <path>`. Select text in the plan pane to add a comment.
-Unsent comments survive restarts; changing the plan clears its old comments.
+`canopy pane new plan <path>`. Select text in the plan pane to open the comment
+editor. Selections that overlap a saved comment are ignored. Click an
+underline to edit its comment.
+Unsent comments survive restarts. Edits in rendered Plan Preview preserve
+quoted feedback. Replacing the plan outside that editor clears its old
+comments. Automatic review tabs send feedback to the originating session.
 When sent, a text comment includes `@<absolute path>` on its own line, then the
 quoted passage and the note. Use the quote to identify the text.
 
@@ -1397,7 +1405,7 @@ every selected pane (else the focused one) behind one dialog that lists them, wi
 "Cancel". With `confirm_close_terminal: false` in settings.json (default true) and no agent among them they close
 without asking. `canvas.close {terminal}` closes one cell: running agents ask "Terminate agent?", plain terminals
 "Close this terminal?". Done sub-agent cells clear; working ones refuse with a toast.
-`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first.
+`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first. `panel.select_tab {space, path}` goes into a space and shows one of its Files tabs. Closing a space closes the Files tabs only it owned, and refuses while one of them has unsaved changes.
 `canvas.front` and `canvas.back` raise or lower the selected panes; the order is saved.
 `canvas.sync` turns sync input on for the selected panes (typing in one reaches all) or off.
 `canvas.equalize` gives the selected panes (else the focused one) the standard `terminal_size`; `canvas.new` opens a full terminal pane, cascading from the last one.

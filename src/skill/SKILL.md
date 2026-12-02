@@ -1,6 +1,6 @@
 ---
 name: canopy
-description: Drive Canopy, the canvas of terminals, agents and panes you are running in. Use whenever HC_TERMINAL_ID is set or the person mentions Canopy, panes, the canvas, wiring, quotes, peers or helper agents, and whenever they ask to open a page, check a UI, take a screenshot, inspect localhost, use devtools or a browser, show them something (a site, a localhost dev server, a file, a note, an image), open a page in the browser or the iOS simulator, start helpers they can see, message another agent, or make or change a Canopy mod, panel, pane kind, layout, key or setting, even if they never say "Canopy".
+description: Use inside a reachable Canopy terminal for panes, canvas, wiring, quotes, peers or helper agents. Use when asked to open a page, check a UI, take a screenshot, inspect localhost, use a browser or devtools, or show a file or simulator. Check HC_TERMINAL_ID and canopy ping first.
 ---
 
 # Canopy
@@ -18,6 +18,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 
 ## Ground rules
 
+- Run `canopy ping` once before using the window. If it exits 3, tell the person Canopy is unreachable and continue the task normally.
 - Inspect before acting: `canopy ls` (spaces, tabs, terminals, pane ids),
   `canopy status` (layout, focus, errors), `canopy commands` (every app command
   with its arguments). Use ids from these, never guesses.
@@ -72,14 +73,18 @@ More: [references/browser.md](references/browser.md),
 
 ## Plans and comments
 
-Write a plan to a Markdown file and open it as a rendered plan pane:
+Canopy opens a Claude Code or Codex proposal in the Files panel of the originating
+terminal's space. Review comments go to the agent that wrote the plan. To open
+an existing Markdown plan in a rendered pane, run:
 
 ```sh
 canopy pane new plan docs/plan.md
 ```
 
-Select text in the pane to add a comment. Canopy keeps unsent comments across
-restarts, and clears them when the plan's content changes. A comment sent to an
+Select text in the pane to open the comment editor. Click an underline to edit
+an existing comment. Canopy keeps unsent comments across restarts.
+Edits made in rendered Plan Preview keep the quoted feedback. When the
+agent replaces the plan file, Canopy clears the old comments. A comment sent to an
 agent is plain text with a source reference, the quoted text and your note:
 
 ```text

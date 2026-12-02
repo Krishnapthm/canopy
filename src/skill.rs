@@ -1,8 +1,8 @@
-//! Canopy's skill (src/skill/: SKILL.md and the references it links) in each installed
-//! agent's global skills folder (programs.json `skills`). Written on start, only into
-//! `<folder>/canopy/`, and only over files Canopy wrote. docs/wiki/Agent-Setup.md.
+//! Canopy's skill, its references, and the session plugin used by supported agents.
+//! The plugin lives in the app home. Other supported agents load the skill from
+//! their global skills folder. See docs/wiki/Agent-Setup.md.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The skill's files, by path inside `<skills>/canopy/`. SKILL.md comes first: its mark says
 /// the folder is Canopy's. A harness loads SKILL.md, and the agent opens a reference when
@@ -109,9 +109,50 @@ pub fn remove(dir: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// The launch flag points at this directory. Surviving agents keep the same path
+/// when the window restarts.
+pub fn session_bundle() -> PathBuf {
+    crate::mods::app_dir().join("agents/canopy")
+}
+
+fn install_bundle(dir: &Path, hooks: &serde_json::Value) -> std::io::Result<()> {
+    install(&dir.join("skills"))?;
+    let manifest = serde_json::json!({
+        "name": "canopy",
+        "description": "Canopy panes, terminal wiring, and session hooks",
+    });
+    for (path, contents) in [
+        ("hooks/hooks.json", serde_json::json!({ "hooks": hooks })),
+        (".claude-plugin/plugin.json", manifest),
+    ] {
+        let path = dir.join(path);
+        let contents = contents.to_string();
+        if std::fs::read(&path).is_ok_and(|old| old == contents.as_bytes()) { continue; }
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        crate::persist::write_atomic(&path, contents.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn remove_bundle_files(dir: &Path) -> std::io::Result<bool> {
+    let mut removed = false;
+    for name in ["hooks/hooks.json", ".claude-plugin/plugin.json"] {
+        let path = dir.join(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => removed = true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e),
+        }
+        let _ = std::fs::remove_dir(path.parent().unwrap());
+    }
+    Ok(removed)
+}
+
 /// On the window thread: installs for every installed agent with a skills folder, off-thread. Best effort, logged.
 #[cfg(not(test))]
-pub fn install_for_installed() {
+pub fn install_for_installed() -> std::io::Result<()> {
+    let plugin = crate::programs::session_plugin();
+    if let Some(hooks) = &plugin { install_bundle(&session_bundle(), hooks)?; }
     let folders = crate::programs::skill_folders();
     let list = crate::programs::startable();
     std::thread::spawn(move || {
@@ -121,15 +162,17 @@ pub fn install_for_installed() {
             Err(e) => { tracing::warn!("Canopy skill: {e}"); return; }
         };
         let mut seen = std::collections::HashSet::new();
-        for (command, dir) in folders {
+        for (command, dir, session_plugin) in folders {
             if !found.contains(&command) || !seen.insert(dir.clone()) { continue; }
-            match install(&dir) {
-                Ok(true) => tracing::info!("installed Canopy skill: {}", dir.join("canopy/SKILL.md").display()),
+            let update = if session_plugin { remove(&dir) } else { install(&dir) };
+            match update {
+                Ok(true) => tracing::info!("updated Canopy skill: {}", dir.join("canopy/SKILL.md").display()),
                 Ok(false) => {}
                 Err(e) => tracing::warn!("Canopy skill: {}: {e}", dir.display()),
             }
         }
     });
+    Ok(())
 }
 
 /// `canopy skill remove`; the exit code.
@@ -142,7 +185,9 @@ pub fn cli(args: &[String]) -> i32 {
     let mut seen = std::collections::HashSet::new();
     let mut removed = false;
     let mut failed = false;
-    for (_, dir) in crate::programs::skill_folders() {
+    let folders = crate::programs::skill_folders().into_iter().map(|(_, dir, _)| dir)
+        .chain(std::iter::once(session_bundle().join("skills")));
+    for dir in folders {
         if !seen.insert(dir.clone()) { continue; }
         let path = dir.join("canopy/SKILL.md");
         match remove(&dir) {
@@ -150,6 +195,10 @@ pub fn cli(args: &[String]) -> i32 {
             Ok(false) => {}
             Err(e) => { eprintln!("canopy skill: {}: {e}", path.display()); failed = true; }
         }
+    }
+    match remove_bundle_files(&session_bundle()) {
+        Ok(was_removed) => removed |= was_removed,
+        Err(e) => { eprintln!("canopy skill: {e}"); failed = true; }
     }
     if !removed { println!("no Canopy skill installed"); }
     i32::from(failed)
@@ -180,6 +229,23 @@ mod tests {
         for (path, body) in FILES { assert_eq!(std::fs::read_to_string(dir.0.join("canopy").join(path)).unwrap(), text(body)); }
         assert!(!install(&dir.0).unwrap());
         assert_eq!(std::fs::read(dir.path()).unwrap(), first);
+    }
+
+    #[test]
+    fn session_bundle_contains_the_skill_and_declared_hooks() {
+        let dir = Temp::new();
+        let hooks = serde_json::json!({ "SessionStart": [] });
+        install_bundle(&dir.0, &hooks).unwrap();
+        assert!(dir.0.join("skills/canopy/SKILL.md").is_file());
+        let read = |path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.0.join(path)).unwrap()).unwrap();
+        assert_eq!(read(".claude-plugin/plugin.json")["name"], "canopy");
+        assert_eq!(read("hooks/hooks.json")["hooks"], hooks);
+        std::fs::write(dir.0.join("hooks/other"), "keep").unwrap();
+        assert!(remove(&dir.0.join("skills")).unwrap());
+        assert!(remove_bundle_files(&dir.0).unwrap());
+        assert!(dir.0.join("hooks/other").exists());
+        assert!(!dir.0.join("hooks/hooks.json").exists());
+        assert!(!dir.0.join(".claude-plugin").exists());
     }
 
     #[test]

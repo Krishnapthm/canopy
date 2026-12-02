@@ -720,6 +720,15 @@ Assign the next unused color in the pane's space.
 |---|---|
 | `pane` | yes |
 
+## `panel.select_tab`
+
+Go into a space and show a file tab in its Files panel.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `path` | yes |
+
 ## `panel.close_tab`
 
 Close a file tab in the Files panel, asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it.
@@ -741,6 +750,7 @@ Choose a file panel editor, return to the read-only view after saving, or report
 | `path` | no |
 | `pane` | no |
 | `dirty` | no |
+| `plan_edit` | no |
 
 ## `file.mode`
 

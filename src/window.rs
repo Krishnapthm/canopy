@@ -324,11 +324,11 @@ struct Copy {
 pub(crate) struct Toast { pub title: String, pub body: Option<String>, pub level: Level, pub action: Option<(String, Value)> }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Level { Info, Success, Error }
+pub(crate) enum Level { Info, Success, Warning, Error }
 
 impl Level {
     fn name(self) -> &'static str {
-        match self { Level::Info => "info", Level::Success => "success", Level::Error => "error" }
+        match self { Level::Info => "info", Level::Success => "success", Level::Warning => "warning", Level::Error => "error" }
     }
 }
 
@@ -456,6 +456,9 @@ pub struct AppWindow {
     /// The control socket caller of the command running now. A command that answers later
     /// (a browser pane's read or shot) takes it and sends its reply when ready.
     held_reply: Option<std::sync::mpsc::Sender<Value>>,
+    /// A plan-review hook stays blocked until the person decides in the rendered plan tab.
+    plan_reviews: HashMap<String, PlanReviewWait>,
+    plan_editors: HashMap<String, PlanEditWait>,
     /// The `where` label last written per terminal address.
     written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
@@ -518,6 +521,18 @@ pub struct AppWindow {
     place_write: Option<Task<()>>,
 }
 
+struct PlanReviewWait {
+    id: crate::plan_review::ReviewId,
+    request: crate::plan_review::Request,
+    revision: crate::comments::Revision,
+    reply: std::sync::mpsc::Sender<Value>,
+}
+
+struct PlanEditWait {
+    id: crate::plan_review::ReviewId,
+    reply: std::sync::mpsc::Sender<Value>,
+}
+
 impl AppWindow {
     pub fn new(core: Arc<Core>, requests: async_channel::Receiver<Request>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let runtime = ShellRuntime::new(cx).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
@@ -563,6 +578,8 @@ impl AppWindow {
             person: settings::Person::default(),
             reply: None,
             held_reply: None,
+            plan_reviews: HashMap::new(),
+            plan_editors: HashMap::new(),
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
             looked: HashMap::new(),
@@ -660,7 +677,14 @@ impl AppWindow {
         mods::warm_known_agents();
         // Test windows run this startup too; they must never write the person's harness folders.
         #[cfg(not(test))]
-        crate::skill::install_for_installed();
+        if let Err(error) = crate::skill::install_for_installed() {
+            w.toast(Toast {
+                title: "Could not install the Canopy skill".into(),
+                body: Some(error.to_string()),
+                level: Level::Error,
+                action: None,
+            }, window, cx);
+        }
         w.check_editors(window, cx);
         install_layouts();
         let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
@@ -1461,6 +1485,7 @@ impl AppWindow {
 
     /// Creates what's visible, drops what isn't, publishes state, saves, focuses.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_active_dock();
         // The picker finds open file tabs by this; set_shared is a no-op when unchanged.
         let doc = &self.canvas_state.doc;
         let files: Vec<_> = doc.panel.tabs.iter().filter_map(|tab| {
@@ -1803,6 +1828,7 @@ impl AppWindow {
         let m = &self.model;
         let doc = &self.canvas_state.doc;
         let home = home();
+        let active = if self.has_canvas() { self.canvas_state.active_dock_space() } else { m.active.as_deref() };
         let spaces: Vec<Value> = m
             .spaces
             .iter()
@@ -1811,7 +1837,7 @@ impl AppWindow {
                 // The branch of the terminal the space shows first.
                 let first = p.active_tab().and_then(|c| c.focused_pane()).and_then(|pane| m.address_of(&pane));
                 let branch = first.and_then(|a| m.folder_info.get(&a)).and_then(|f| f.branch.clone());
-                let mut space = model::space_json(m, p, i, branch.as_deref(), &home);
+                let mut space = model::space_json(m, p, i, branch.as_deref(), &home, active == Some(p.id.as_str()));
                 space["color"] = json!(doc.space_color(&p.id));
                 space
             })
@@ -2591,7 +2617,8 @@ impl AppWindow {
         let task = task.map(str::trim).filter(|t| !t.is_empty());
         argv.filter(|a| !a.is_empty()).map(|mut cmd| {
             if on.is_none() && !cfg!(windows) && let Ok(exe) = std::env::current_exe() {
-                crate::programs::append_flags(&mut cmd, &exe.to_string_lossy());
+                let env = crate::programs::session_launch(&mut cmd, &exe.to_string_lossy());
+                cmd = crate::programs::env_argv(cmd, env);
             }
             cmd.extend(task.map(str::to_owned));
             if on.is_some() {
@@ -3193,17 +3220,27 @@ impl AppWindow {
                     self.pop_canvas(addr, name == "panel.bring_back", window, cx);
                 }
             }
+            "panel.select_tab" => {
+                if let (Some(id), Some(path)) = (a["space"].as_str(), a["path"].as_str()) {
+                    self.go_room(Some(id.to_owned()), window, cx);
+                    if let Some(tab) = self.canvas_state.doc.panel.tabs.iter().find(|tab| tab.file().map(String::as_str) == Some(path)).cloned() {
+                        self.select_panel_tab(Some(tab), window, cx);
+                    }
+                }
+            }
             "panel.close_tab" => {
                 if !person { return self.fail("only the person can close a file tab"); }
                 if let Some(path) = a["path"].as_str() {
                     let tab = canvas::PanelTab::doc(path.to_owned());
                     let state = &mut self.canvas_state;
-                    if a["confirmed"] == true && state.dirty.as_deref() == Some(path) {
+                    let Some(saved) = state.doc.panel.tabs.iter().find(|saved| **saved == tab).cloned() else { return };
+                    if a["confirmed"] == true && let Some(generation) = state.dirty.get(path) {
                         // The draft changed after the dialog opened, so the person has not seen this one.
-                        if a["generation"].as_u64() != Some(state.dirty_generation) { return; }
-                        state.dirty = None;
+                        if a["generation"].as_u64() != Some(*generation) { return; }
+                        state.dirty.remove(path);
+                        state.doc.panel.file_spaces.remove(path);
                     }
-                    if state.doc.panel.tabs.contains(&tab) { self.close_panel_tab(&tab, window, cx); }
+                    self.close_panel_tab(&saved, window, cx);
                 }
             }
             "file.mode" => self.file_mode_command(a, window, cx),
@@ -3212,7 +3249,7 @@ impl AppWindow {
                 Some(on) => mods::set_shared("files.auto_save".into(), json!(on)),
                 None => self.fail("files.auto_save requires a boolean on"),
             },
-            "panel.editor" if !person && a["dirty"].is_boolean() => return self.fail("only the editor can report unsaved changes"),
+            "panel.editor" if !person && (a["dirty"].is_boolean() || a["plan_edit"].is_number() || a["done"] == true) => return self.fail("only the editor can report a save or unsaved changes"),
             "panel.editor" => self.panel_editor(a, window, cx),
             "file.rename" => self.file_operation(crate::file_ops::Operation::Rename, a, window, cx),
             "file.copy" => self.file_operation(crate::file_ops::Operation::Copy, a, window, cx),
@@ -3267,8 +3304,16 @@ impl AppWindow {
             "space.close" => {
                 let Some(id) = Self::owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to close") };
                 let boxed: Vec<_> = self.canvas_state.doc.panes.iter().filter(|p| p.boxed() && p.space.as_deref() == Some(id.as_str())).map(|p| p.id.clone()).collect();
-                if self.refuse_to_close_drafts(&boxed) { return; }
                 let Some(p) = self.model.space(&id) else { return self.fail(format!("no space {id:?}")) };
+                let space_name = self.model.space_name(p, &home());
+                if let Some(path) = self.unsaved_only_in(&id) {
+                    let name = Path::new(&path).file_name().unwrap_or_default().to_string_lossy();
+                    self.toast(Toast { title: format!("Save or discard {name} before closing {space_name}"), body: None, level: Level::Warning,
+                        action: Some(("panel.select_tab".into(), json!({"space": id, "path": path}))) }, window, cx);
+                    return;
+                }
+                if self.refuse_to_close_drafts(&boxed, cx) { return; }
+                let p = self.model.space(&id).unwrap();
                 if a.get("confirmed").and_then(Value::as_bool) != Some(true) {
                     if !person {
                         return self.fail("space.close ends its terminals: pass confirmed: true");
@@ -3278,6 +3323,7 @@ impl AppWindow {
                     self.confirm("Delete space?", &detail, "Delete", "space.close", json!({ "id": id, "confirmed": true }), window, cx);
                     return;
                 }
+                self.close_space_files(&id, window, cx);
                 let addrs = self.model.remove_space(&id);
                 self.kill(&addrs, cx);
                 // Terminals went with the space; its file, browser and other boxed panes stay on the canvas document, so close them too (this tears down browser pages).
@@ -3299,6 +3345,10 @@ impl AppWindow {
                     self.model.spaces.get(i.checked_sub(1)?).map(|p| p.id.clone())
                 });
                 match id.filter(|id| self.model.space(id).is_some()) {
+                    Some(id) if self.has_canvas() && self.model.space(&id).is_some_and(|space| !canvas_view::root_space(space)) => {
+                        self.go_room(Some(id), window, cx);
+                        return;
+                    }
                     Some(id) => self.model.active = Some(id),
                     None => return self.fail("no such space"),
                 }
@@ -3307,7 +3357,12 @@ impl AppWindow {
                 let n = self.model.spaces.len();
                 if let Some(i) = self.model.active_index().filter(|_| n > 0) {
                     let j = if name == "space.next" { (i + 1) % n } else { (i + n - 1) % n };
-                    self.model.active = Some(self.model.spaces[j].id.clone());
+                    let id = self.model.spaces[j].id.clone();
+                    if self.has_canvas() && !canvas_view::root_space(&self.model.spaces[j]) {
+                        self.go_room(Some(id), window, cx);
+                        return;
+                    }
+                    self.model.active = Some(id);
                 }
             }
             // ---- tabs
@@ -4214,6 +4269,31 @@ impl AppWindow {
             Request::NotificationToast { notification } => {
                 self.open_overlay(mods::new_overlay_id(), json!({"kind": "toast", "notification": notification}), window, cx);
             }
+            Request::PlanReview { id, request, reply } => {
+                if !self.person.open_plans_in_canopy {
+                    let _ = reply.send(json!({"decision":"cancel"}));
+                } else {
+                    let terminal = request.terminal.0.clone();
+                    if let Err(error) = self.begin_plan_review(id, request, reply.clone(), window, cx) {
+                        let _ = reply.send(json!({"error":error}));
+                        self.toast(Toast {
+                            title: "Could not open plan review".into(), body: Some(error), level: Level::Error,
+                            action: self.live.contains_key(&terminal).then(|| ("pane.focus".into(), json!({"pane":terminal}))),
+                        }, window, cx);
+                    }
+                }
+            }
+            Request::PlanReviewClosed(id) => {
+                self.plan_reviews.retain(|_, review| review.id != id);
+                self.plan_editors.retain(|_, editor| editor.id != id);
+                self.sync(window, cx);
+                cx.notify();
+            }
+            Request::PlanEdit { id, request, reply } => {
+                if !self.person.open_plans_in_canopy || !self.begin_plan_edit(id, request, reply.clone(), window, cx) {
+                    let _ = reply.send(json!({"edit":"unavailable"}));
+                }
+            }
             Request::Control { cmd, reply } => {
                 self.held_reply = Some(reply);
                 let answer = self.control(cmd, window, cx);
@@ -4223,6 +4303,9 @@ impl AppWindow {
     }
 
     fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        if let Some(terminal) = cmd.get("ping").and_then(Value::as_str) {
+            return json!({ "live": self.live.contains_key(terminal) });
+        }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             let args = cmd.get("args").cloned().unwrap_or(Value::Null);
             return self.run_as(name, args, false, window, cx);
@@ -6378,14 +6461,15 @@ export default class Probe extends View {
         std::fs::write(home.join("mods/files/main.js"), "").unwrap();
         cx.update(|window, cx| view.update(cx, |this, cx| {
             this.model.spaces.push(crate::model::Space { id:"work".into(), name:"work".into(), folder:"/tmp".into(), machine:None, tabs:vec![], active:None, rest:Default::default() });
-            this.canvas_state.files = true;
             this.canvas_state.doc.panel.width = Some(400.);
             this.canvas_state.doc.spaces = serde_json::from_value(json!([
                 {"space":"work", "rect":[0,0,900,600], "color":"blue", "frame":true}
             ])).unwrap();
-            this.canvas_state.doc.panel.space = Some("work".into());
+            this.model.active = Some("work".into());
             // Fit takes the selection: here the space's Home card.
             this.canvas_state.selected = vec!["work".into()];
+            this.sync_active_dock();
+            this.canvas_state.files = true;
             this.sync(window, cx);
             cx.notify();
         }));
@@ -6850,6 +6934,114 @@ export default class Probe extends View {
             cx.deactivate_window();
             assert_eq!(seen(cx), Some(json!(false)), "blurred: {:?}", crate::mods::shared("probe.seen"));
         }
+    }
+
+    #[test]
+    fn switching_spaces_restores_their_docks() {
+        in_own_process("space_dock_switches");
+    }
+
+    #[gpui::test]
+    fn space_dock_switches(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+
+        if !running_alone("space_dock_switches") { return; }
+        let probe = r#"import { View, div } from "gpui-kit";
+import { spaces, setShared } from "herdr";
+export default class Probe extends View {
+  render() {
+    setShared("probe.activeSpace", spaces().find(space => space.active)?.id ?? null);
+    return div();
+  }
+}"#;
+        let (view, cx) = open_window(cx, "strip-probe", probe, json!({"id":"root","type":"column","children":[
+            {"id":"canvas","type":"canvas"},{"id":"status","type":"block","content":{"mod":"strip-probe"}}
+        ]}));
+        let keys = crate::keys::DEFAULTS.replace("\"layout:main\"", "\"layout:test\"");
+        let project = std::path::PathBuf::from(super::home()).join("one");
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            for (id, folder) in [("sp1", project.clone()), ("sp2", project.with_file_name("two")), ("sp3", project.with_file_name("three"))] {
+                this.model.add_space(id, id, folder.to_str().unwrap(), crate::model::Tab::new(id, "", id, id));
+                this.canvas_state.doc.cameras.insert(id.into(), Default::default());
+            }
+            crate::keys::install(crate::keys::parse(&keys).unwrap(), cx);
+            let legacy_file = project.with_file_name("two").join("readme.txt");
+            this.canvas_state.doc.panel.tabs.push(crate::canvas::PanelTab::doc(legacy_file.to_str().unwrap()));
+            this.go_room(Some("sp1".into()), window, cx);
+            this.canvas_state.files = true;
+            this.sync(window, cx);
+        }));
+        cx.run_until_parked();
+        assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp1")));
+
+        let key = |n| if cfg!(target_os = "macos") { format!("cmd-{n}") } else { format!("ctrl-{n}") };
+        cx.simulate_keystrokes(&key(2));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            assert!(!this.canvas_state.files, "a new space cannot inherit the open tree");
+            assert_eq!(this.canvas_state.active_dock_space(), Some("sp2"));
+            assert_eq!(this.canvas_state.panel_tabs().next().and_then(crate::canvas::PanelTab::file)
+                .map(std::path::Path::new), Some(project.with_file_name("two").join("readme.txt").as_path()));
+            let sim: crate::canvas::Pane = serde_json::from_value(json!({
+                "id":"fixture-sim","kind":"sim","props":{"udid":""},
+                "rect":[0,0,350,600],"z":0,"space":"sp2"
+            })).unwrap();
+            this.canvas_state.doc.panes.push(sim);
+            this.canvas_state.doc.dock("fixture-sim");
+            this.canvas_state.file = Some(crate::canvas::PanelTab::Pane("fixture-sim".into()));
+            this.canvas_command("panel.close", window, cx);
+            assert!(this.canvas_state.file.is_none(), "close stays closed in the current space");
+        }));
+        cx.run_until_parked();
+        assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp2")));
+
+        for _ in 0..2 {
+            let tab = cx.debug_bounds("space-tab-sp1").unwrap();
+            cx.simulate_click(tab.center(), gpui::Modifiers::default());
+            cx.run_until_parked();
+            view.read_with(cx, |this, _| {
+                assert!(this.canvas_state.files);
+                assert!(this.canvas_state.file.is_none());
+                assert!(this.canvas_state.panel_tabs().next().is_none());
+                let tree = this.panel_mods().into_iter().find(|(slot, _)| slot == "canvas-tree").unwrap().1;
+                assert_eq!(tree.props["root"], json!(project));
+            });
+            assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp1")));
+
+            cx.simulate_keystrokes(&key(2));
+            cx.run_until_parked();
+            view.read_with(cx, |this, _| {
+                assert_eq!(this.canvas_state.file.as_ref().and_then(crate::canvas::PanelTab::pane).map(String::as_str),
+                    Some("fixture-sim"));
+            });
+            assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp2")));
+
+            cx.simulate_keystrokes(&key(3));
+            cx.run_until_parked();
+            view.read_with(cx, |this, _| {
+                assert!(!this.canvas_state.files);
+                assert!(this.canvas_state.file.is_none());
+                assert!(this.canvas_state.panel_tabs().next().is_none());
+            });
+            assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp3")));
+        }
+
+        // Closing a space closes the file tabs only it owned, but never an unsaved draft.
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            let three = project.with_file_name("three");
+            let file = three.join("notes.md").to_str().unwrap().to_owned();
+            let tab = crate::canvas::PanelTab::doc(file.clone());
+            this.canvas_state.doc.panel.tabs.push(tab.clone());
+            this.canvas_state.doc.panel.file_spaces.insert(file.clone(), vec![Some(crate::canvas::SpaceId("sp3".into()))]);
+            this.canvas_state.dirty.insert(file.clone(), 1);
+            this.dispatch("space.close", &json!({"id":"sp3","confirmed":true}), true, window, cx);
+            assert!(this.model.space("sp3").is_some() && this.canvas_state.doc.panel.tabs.contains(&tab), "an unsaved draft keeps its space open");
+            this.canvas_state.dirty.remove(&file);
+            this.dispatch("space.close", &json!({"id":"sp3","confirmed":true}), true, window, cx);
+            assert!(this.model.space("sp3").is_none());
+            assert!(!this.canvas_state.doc.panel.tabs.contains(&tab) && !this.canvas_state.doc.panel.file_spaces.contains_key(&file));
+            let switched = this.run_as("files.branch_switch", json!({"root":three,"branch":"topic"}), false, window, cx);
+            assert_ne!(switched["error"], "Save your edits in this checkout before switching branches", "a closed space's tab no longer blocks");
+        }));
     }
 
     include!("window/pane_size_tests.rs");

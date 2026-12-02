@@ -19,6 +19,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
 | `canopy skill remove` | Removes the skill Canopy installed. See [Agent Setup](Agent-Setup). |
+| `canopy ping` | Exits 0 when the window knows the calling terminal, even if it is parked. Exits 3 if the window or terminal is unavailable. |
 | `canopy --version` | Prints the Canopy version. |
 | `canopy --help` | Prints CLI help. |
 
@@ -40,3 +41,5 @@ Values that parse as JSON numbers, booleans, arrays or objects keep those types.
 canopy do canvas.arrange --layout row
 canopy do canvas.arrange '{"layout":"row"}'
 ```
+
+Agents that Canopy launches get Canopy as their `VISUAL` editor. For files outside plan review it opens your own editor: `VISUAL`, then `EDITOR`, then the first of `vi` and `nano` that is installed. `code` and `subl` get their wait flag so the agent waits until you close the file. When Canopy starts from the Dock, it reads `VISUAL` and `EDITOR` from your login shell.

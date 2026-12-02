@@ -115,8 +115,9 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.space_style", &[req("id"), req("color")], "Set a space color."),
     cmd("canvas.pane_color", &[req("pane"), opt("color")], "Set a canvas pane's hue to a named palette color or #RRGGBB. Pass null or omit color to inherit the space's hue."),
     cmd("canvas.pane_color_next", &[req("pane")], "Assign the next unused color in the pane's space."),
+    cmd("panel.select_tab", &[req("space"), req("path")], "Go into a space and show a file tab in its Files panel."),
     cmd("panel.close_tab", &[req("path"), opt("confirmed"), opt("generation")], "Close a file tab in the Files panel, asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it."),
-    cmd("panel.editor", &[opt("choice"), opt("done"), opt("path"), opt("pane"), opt("dirty")], "Choose a file panel editor, return to the read-only view after saving, or report an editor's dirty state (pane names a canvas file pane, else the panel)."),
+    cmd("panel.editor", &[opt("choice"), opt("done"), opt("path"), opt("pane"), opt("dirty"), opt("plan_edit")], "Choose a file panel editor, return to the read-only view after saving, or report an editor's dirty state (pane names a canvas file pane, else the panel)."),
     cmd("file.mode", &[req("path"), req("mode"), opt("pane")], "Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for the Files panel tab."),
     cmd("files.branch_switch", &[req("root"), req("branch")], "Switch a checkout to an existing local branch. Refuses when a Canopy editor in the checkout has unsaved changes."),
     cmd("files.auto_save", &[req("on")], "Turn automatic saving of edited files on or off."),
@@ -242,7 +243,10 @@ pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
                 return Err(format!("{}: unknown argument(s): {}; valid arguments: {valid}", c.name, unknown.join(", ")));
             }
             for (key, value) in args {
-                if (matches!(key.as_str(), "id" | "pane" | "space" | "terminal" | "target")
+                let typed_comment_target = key == "target"
+                    && matches!(c.name, "canvas.pane_comment_add" | "canvas.pane_comment_send");
+                if (matches!(key.as_str(), "id" | "pane" | "space" | "terminal")
+                    || (key == "target" && !typed_comment_target)
                     || (c.name.starts_with("file.") && matches!(key.as_str(), "from" | "to" | "into" | "path"))) && !value.is_string() && !value.is_null() {
                     return Err(format!("{}: argument {key} must be a string (or null to omit it)", c.name));
                 }
@@ -253,11 +257,11 @@ pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
     }
 }
 
-/// The first required argument that's missing (an empty string counts as missing).
+/// The first missing required argument. Empty text opens the pane comment editor.
 pub fn missing(c: &Command, args: &Value) -> Option<&'static str> {
     c.args.iter().filter(|a| a.required).map(|a| a.name).find(|k| match args.get(k) {
         None | Some(Value::Null) => true,
-        Some(Value::String(s)) => s.trim().is_empty(),
+        Some(Value::String(s)) => s.trim().is_empty() && !(c.name == "canvas.pane_comment_add" && *k == "text"),
         _ => false,
     })
 }
@@ -308,6 +312,19 @@ mod tests {
         // The space dialog's call; a missing `folder` once made every Create a silent no-op.
         let create = find("canvas.create").unwrap();
         assert!(validate_args(create, &json!({"kind": "space", "point": [1, 2], "name": "", "folder": "/tmp"})).is_ok());
+    }
+
+    #[test]
+    fn pane_comments_accept_structured_targets_and_empty_drafts() {
+        let target = json!({"kind":"plan","value":"/tmp/plan.md"});
+        let add = find("canvas.pane_comment_add").unwrap();
+        let mut args = json!({"target":target,"anchor":{"kind":"text","start":0,"end":4,"quote":"Plan"},"text":""});
+        assert!(validate_args(add, &args).is_ok());
+        assert_eq!(missing(add, &args), None);
+        args["text"] = Value::Null;
+        assert_eq!(missing(add, &args), Some("text"));
+        assert!(validate_args(find("canvas.pane_comment_send").unwrap(), &json!({"target":target})).is_ok());
+        assert!(validate_args(find("canvas.pane_open").unwrap(), &json!({"target":target})).is_err());
     }
 
     #[test]

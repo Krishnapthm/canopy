@@ -2,7 +2,7 @@
 
 An agent can only use Canopy's features if it knows they exist. Without help, an agent asked to "open the dev server next to you" or "ask the reviewer" has no idea what you mean. Canopy teaches agents in three ways, from automatic to opt-in:
 
-1. **The `canopy` skill**, installed automatically for Claude Code and Codex.
+1. **The `canopy` skill**, loaded through a session plugin for Claude Code and installed automatically for Codex.
 2. **A launch note**, passed automatically when Canopy starts Claude Code or Codex.
 3. **A project block** in your project's `AGENTS.md` or `CLAUDE.md`, added only with your permission.
 
@@ -12,15 +12,15 @@ None of this changes how the agent CLI is configured. Canopy never edits your gl
 
 A skill is a set of instructions an agent loads when a task calls for it, discovered by its name and description. The `canopy` skill gives an agent the exact commands for the jobs people ask for most: showing a site in a browser pane and on the iOS simulator, opening files and notes, starting helpers, messaging wired peers, and writing a mod. Its `SKILL.md` stays short. Deeper detail sits in `references/` files that the agent opens only when the task needs them: `simulator.md`, `browser.md`, `panes-and-canvas.md`, `mods.md` (a step-by-step guide to writing a mod, with examples that pass `canopy check`) and `customize.md`. So a person who knows no Rust can still hand the skill to any coding agent and ask for a new pane or panel.
 
-Canopy installs it every time it starts, for each installed agent whose `programs.json` entry names a skills folder:
+Canopy prepares the skill on startup. Each harness discovers it from the location its `programs.json` entry selects.
 
 | Agent | Skill file |
 |---|---|
-| Claude Code | `~/.claude/skills/canopy/SKILL.md` and `references/` |
+| Claude Code | `canopy:canopy` in the plugin under the Canopy app home's `agents/canopy/` |
 | Codex | `~/.agents/skills/canopy/SKILL.md` and `references/` |
 | Others with a `skills` folder | `<skills>/canopy/SKILL.md` and `references/` |
 
-Canopy writes only its own `canopy` folder. It marks each file it installs and checks each file for that mark before updating or removing it. If you provide an unmarked `SKILL.md`, Canopy leaves the entire folder alone.
+Canopy marks each skill file it installs and checks that mark before updating or removing it. When the Claude Code plugin is ready, Canopy removes the older global Claude skill files it owns. If you provide an unmarked `SKILL.md`, Canopy leaves that folder alone.
 
 To print the skill, for an agent CLI without skill support, run `canopy --skill`. It prints `SKILL.md` followed by every reference file.
 
@@ -28,7 +28,7 @@ To print the skill, for an agent CLI without skill support, run `canopy --skill`
 
 ## The launch note
 
-When Canopy starts Claude Code or Codex, it adds a short note through the CLI's own flags (`--append-system-prompt` for Claude Code, `developer_instructions` for Codex). The note tells the agent that it runs inside Canopy, gives its terminal address, shows how to message and wait for peers, says that peer messages are never your approval, and names the `canopy` skill. Claude Code also gets session hooks that report wires and in-process sub-agents.
+When Canopy starts Claude Code, its session plugin names the skill in a SessionStart hook. This hook also runs when the session resumes. Codex gets the launch note through `developer_instructions`. The skill tells both agents to use `canopy ping` before driving the window.
 
 These flags apply only to that session. Nothing is written to the agent's configuration.
 
