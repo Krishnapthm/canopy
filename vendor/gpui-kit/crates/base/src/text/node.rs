@@ -2454,6 +2454,30 @@ impl Paragraph {
         highlights
     }
 
+    fn editable_source_segments(&self, range: Range<usize>) -> Vec<(Range<usize>, Range<usize>)> {
+        let mut result = Vec::new();
+        let mut offset = 0;
+        for child in &self.children {
+            for segment in &child.source_segments {
+                if !segment.linear {
+                    continue;
+                }
+                let rendered = (offset + segment.rendered.start)..(offset + segment.rendered.end);
+                let start = rendered.start.max(range.start);
+                let end = rendered.end.min(range.end);
+                if start < end {
+                    let source_start = segment.source.start + start - rendered.start;
+                    result.push((
+                        (start - range.start)..(end - range.start),
+                        source_start..source_start + (end - start),
+                    ));
+                }
+            }
+            offset += child.text.len();
+        }
+        result
+    }
+
     /// `fade_key` names this paragraph's text for the streamed fade-in and
     /// for range highlights; the owning block supplies it because a heading
     /// or table cell paragraph carries no span of its own.
@@ -2495,6 +2519,8 @@ impl Paragraph {
             let highlights = fade_highlights(highlights, &slice_fades(fades, 0, text.len()));
             let backgrounds = slice_backgrounds(backgrounds, 0, text.len());
             let reveal = node_cx.reveal_at(fade_key, 0, text.len());
+            let source_range = 0..text.len();
+            let editable_source_segments = self.editable_source_segments(source_range.clone());
             if let Ok(mut state) = self.state.lock() {
                 state.set_text(text);
             }
@@ -2504,6 +2530,8 @@ impl Paragraph {
                 highlights,
                 node_cx.link_click_handler.clone(),
             )
+            .selection_source(self.state.clone(), source_range)
+            .editable_source_segments(editable_source_segments)
             .range_backgrounds(backgrounds)
             .reveal(reveal)
             .into_any_element();
@@ -2687,6 +2715,8 @@ impl Paragraph {
                     state.set_text(text.clone().into());
                 }
                 if !text.is_empty() {
+                    let editable_source_segments =
+                        self.editable_source_segments(consumed..consumed + text.len());
                     let item_fades = slice_fades(fades, consumed, consumed + text.len());
                     let item_backgrounds =
                         slice_backgrounds(backgrounds, consumed, consumed + text.len());
@@ -2698,6 +2728,7 @@ impl Paragraph {
                         links: std::mem::take(&mut links),
                         highlights: fade_highlights(std::mem::take(&mut highlights), &item_fades),
                         backgrounds: item_backgrounds,
+                        editable_source_segments,
                         reveal: item_reveal,
                     });
                 }
@@ -2742,6 +2773,8 @@ impl Paragraph {
                     if let Ok(mut state) = inline_node.state.lock() {
                         state.set_text(text.clone().into());
                     }
+                    let editable_source_segments =
+                        self.editable_source_segments(consumed..consumed + text.len());
                     items.push(InlineFlowItem::Text {
                         state: inline_node.state.clone(),
                         text: text.clone().into(),
@@ -2755,6 +2788,7 @@ impl Paragraph {
                             consumed,
                             consumed + text.len(),
                         ),
+                        editable_source_segments,
                         reveal: node_cx.reveal_at(leaf_key, consumed, consumed + text.len()),
                     });
                 }
@@ -2809,12 +2843,15 @@ impl Paragraph {
             );
             let backgrounds = slice_backgrounds(backgrounds, consumed, consumed + text.len());
             let reveal = node_cx.reveal_at(leaf_key, consumed, consumed + text.len());
+            let editable_source_segments =
+                self.editable_source_segments(consumed..consumed + text.len());
             items.push(InlineFlowItem::Text {
                 state: self.state.clone(),
                 text: text.into(),
                 links,
                 highlights,
                 backgrounds,
+                editable_source_segments,
                 reveal,
             });
         }
@@ -2936,7 +2973,7 @@ fn slice_backgrounds(
     start: usize,
     end: usize,
 ) -> Vec<(Range<usize>, RangeHighlightStyle)> {
-    slice_ranges(backgrounds, start, end, |range, style| (range, *style))
+    slice_ranges(backgrounds, start, end, |range, style| (range, style.clone()))
 }
 
 /// A table column's cell widths for layout, excluding the divider after it.

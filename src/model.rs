@@ -606,7 +606,7 @@ pub struct FolderInfo {
 
 /// A space as mods see it. `name` is what to call it; `named`: someone gave it
 /// (else it's Canopy's automatic name, which a mod may show its own way).
-pub fn space_json(m: &Model, p: &Space, index: usize, branch: Option<&str>, home: &str) -> Value {
+pub fn space_json(m: &Model, p: &Space, index: usize, branch: Option<&str>, home: &str, active_space: bool) -> Value {
     let active = p.active_tab().map(|c| c.id.clone());
     let tabs: Vec<Value> = p
         .tabs
@@ -638,7 +638,7 @@ pub fn space_json(m: &Model, p: &Space, index: usize, branch: Option<&str>, home
         "folder": p.folder,
         "machine": p.machine,
         "branch": branch,
-        "active": m.active.as_deref() == Some(&p.id),
+        "active": active_space,
         "status": m.rollup(&all),
         "tabs": tabs,
     })

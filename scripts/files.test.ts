@@ -6,6 +6,26 @@ import { join } from "node:path";
 
 const source = await readFile(new URL("../defaults/mods/files/main.js", import.meta.url), "utf8");
 const directorySource = source.slice(source.indexOf("async function directory("), source.indexOf("\n// Exact matches lead"));
+
+test("Done releases plan editing only after the current draft saves", () => {
+  const methods = source.slice(source.indexOf("  finishPlanEdit("), source.indexOf("  save(manual, cx)"));
+  const calls: unknown[] = [];
+  const Editor = new Function("props", "run", `return class { ${methods} }`)(() => ({ plan_edit: 7 }), (...args: unknown[]) => calls.push(args));
+  const editor = new Editor();
+  Object.assign(editor, { code: { value: () => "new" }, original: "old", root: "/plans", file: "review.md", save: () => { editor.saving = true; } });
+  editor.finishPlanEdit({});
+  expect(calls).toHaveLength(0);
+  editor.saving = false;
+  editor.conflict = true;
+  editor.finishSavedPlan();
+  expect(calls).toHaveLength(0);
+  editor.conflict = false;
+  editor.finishPlanEdit({});
+  editor.original = "new";
+  editor.saving = false;
+  editor.finishSavedPlan();
+  expect(calls).toEqual([["panel.editor", { path: "/plans/review.md", done: true, plan_edit: 7 }]]);
+});
 const loadDirectory = (exec: Function, platform: string) => new Function("exec", "window", `${directorySource}; return directory;`)(exec, () => ({ platform }));
 const directory = loadDirectory(
   async (command: string, args: string[]) => {

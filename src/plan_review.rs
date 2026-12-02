@@ -1,0 +1,465 @@
+//! Agent plan hooks and the typed request they send to the window.
+use crate::comments::{AgentAddr, Revision};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::Digest;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub(crate) const WAIT: Duration = Duration::from_secs(300);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ReviewId(pub(crate) u64);
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(crate) struct SessionId(String);
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Harness {
+    #[default]
+    Claude,
+    Codex,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct Request {
+    #[serde(default)]
+    pub(crate) harness: Harness,
+    pub(crate) terminal: AgentAddr,
+    pub(crate) session_id: SessionId,
+    pub(crate) path: PathBuf,
+    pub(crate) sha256: Revision,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct EditRequest {
+    #[serde(default)]
+    pub(crate) claude_plan: bool,
+    pub(crate) terminal: AgentAddr,
+    pub(crate) path: PathBuf,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(tag = "decision", rename_all = "snake_case")]
+pub(crate) enum Decision {
+    Approve { plan: String },
+    Changes { message: String },
+    Cancel,
+}
+
+/// Only intercept Claude's interactive ExitPlanMode permission request. Unknown hook events
+/// remain untouched so installing this command cannot change other Claude behavior.
+pub(crate) fn claude_request(payload: &Value, terminal: &str) -> Result<Option<Request>, String> {
+    if payload["hook_event_name"].as_str() != Some("PermissionRequest")
+        || payload["tool_name"].as_str() != Some("ExitPlanMode")
+    {
+        return Ok(None);
+    }
+    if !crate::subs::valid_id(terminal) {
+        return Err("HC_TERMINAL_ID is missing or invalid".into());
+    }
+    let path = payload["tool_input"]["planFilePath"]
+        .as_str()
+        .filter(|p| Path::new(p).is_absolute())
+        .ok_or("ExitPlanMode has no absolute planFilePath")?;
+    let path = Path::new(path)
+        .canonicalize()
+        .map_err(|e| format!("cannot open plan file: {e}"))?;
+    let session_id = payload["session_id"]
+        .as_str()
+        .filter(|id| crate::subs::valid_id(id))
+        .ok_or("ExitPlanMode has no valid session_id")?;
+    let plan = payload["tool_input"]["plan"]
+        .as_str()
+        .ok_or("ExitPlanMode has no plan")?;
+    let bytes = std::fs::read(&path).unwrap_or_else(|_| plan.as_bytes().to_vec());
+    Ok(Some(Request {
+        harness: Harness::Claude,
+        terminal: AgentAddr(terminal.to_owned()),
+        session_id: SessionId(session_id.to_owned()),
+        path,
+        sha256: Revision::from_bytes(&bytes),
+    }))
+}
+
+const CODEX_TRANSCRIPT_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Reads only assistant proposals after this turn's task_started marker. Codex's visible
+/// `last_assistant_message` is null in Plan Mode, so the transcript is the source of truth.
+fn codex_proposal(payload: &Value) -> Result<Option<(SessionId, String)>, String> {
+    if let Some(message) = payload["last_assistant_message"].as_str()
+        && !message.contains("<proposed_plan>")
+    {
+        return Ok(None);
+    }
+    let session = payload["session_id"].as_str().filter(|id| crate::subs::valid_id(id))
+        .ok_or("Stop has no valid session_id")?;
+    let turn = payload["turn_id"].as_str().filter(|id| crate::subs::valid_id(id))
+        .ok_or("Stop has no valid turn_id")?;
+    let transcript = payload["transcript_path"].as_str().filter(|p| Path::new(p).is_absolute())
+        .ok_or("Stop has no absolute transcript_path")?;
+    let transcript = Path::new(transcript).canonicalize().map_err(|e| format!("cannot open Codex transcript: {e}"))?;
+    let metadata = std::fs::metadata(&transcript).map_err(|e| format!("cannot read Codex transcript: {e}"))?;
+    if !metadata.is_file() || metadata.len() > CODEX_TRANSCRIPT_LIMIT {
+        return Err("Codex transcript is not a supported file size".into());
+    }
+    let mut text = String::new();
+    std::fs::File::open(transcript).map_err(|e| format!("cannot read Codex transcript: {e}"))?
+        .take(CODEX_TRANSCRIPT_LIMIT + 1).read_to_string(&mut text)
+        .map_err(|e| format!("cannot read Codex transcript: {e}"))?;
+    let mut in_turn = false;
+    let mut proposal = None;
+    for line in text.lines() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else { continue };
+        let event = record.get("payload").unwrap_or(&record);
+        if record["type"] == "event_msg" && event["type"] == "task_started" {
+            in_turn = event["turn_id"].as_str() == Some(turn);
+            continue;
+        }
+        if !in_turn || record["type"] != "response_item" { continue; }
+        let item = record.get("payload").unwrap_or(&record);
+        if item["type"] != "message" || item["role"] != "assistant" { continue; }
+        let body = item["content"].as_array().into_iter().flatten()
+            .filter(|part| part["type"] == "output_text" || part["type"] == "text")
+            .filter_map(|part| part["text"].as_str()).collect::<String>();
+        if let Some(start) = body.rfind("<proposed_plan>") {
+            if let Some(end) = body[start..].find("</proposed_plan>") {
+                let plan = body[start + "<proposed_plan>".len()..start + end].trim();
+                if !plan.is_empty() { proposal = Some(plan.to_owned()); }
+            }
+        }
+    }
+    Ok(proposal.map(|plan| (SessionId(session.to_owned()), plan)))
+}
+
+/// Stores an app-owned review copy with private permissions. Its content hash in the name
+/// makes repeated Stop events for the same proposal idempotent while edited proposals get a new path.
+#[cfg(unix)]
+fn codex_snapshot_at(root: &Path, terminal: &str, session: &SessionId, turn: &str, plan: &str) -> Result<Option<PathBuf>, String> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::io::Write;
+    let dir = root.join("plans").join(terminal);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create plan folder: {e}"))?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| format!("cannot secure plan folder: {e}"))?;
+    let revision = format!("{:x}", sha2::Sha256::digest(plan.as_bytes()));
+    let path = dir.join(format!("{}-{turn}-{revision}.md", session.0));
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => return Err("plan snapshot path is not a regular file".into()),
+        Ok(_) if std::fs::read_to_string(&path).is_ok_and(|old| old == plan) => return Ok(None),
+        Ok(_) => return Err("plan snapshot already exists with different content".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot inspect plan snapshot: {e}")),
+    }
+    let temp = dir.join(format!(".{}.{}.tmp", std::process::id(), turn));
+    let result: std::io::Result<()> = (|| {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+        file.write_all(plan.as_bytes())?;
+        drop(file);
+        std::fs::hard_link(&temp, &path)?;
+        let _ = std::fs::remove_file(&temp);
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+        if std::fs::read_to_string(&path).is_ok_and(|old| old == plan) { return Ok(None); }
+    }
+    result.map_err(|e| format!("cannot write plan snapshot: {e}"))?;
+    path.canonicalize().map(Some).map_err(|e| format!("cannot open plan snapshot: {e}"))
+}
+
+#[cfg(unix)]
+fn codex_snapshot(terminal: &str, session: &SessionId, turn: &str, plan: &str) -> Result<Option<PathBuf>, String> {
+    codex_snapshot_at(&crate::mods::app_dir(), terminal, session, turn, plan)
+}
+
+#[cfg(not(unix))]
+fn codex_snapshot(_: &str, _: &SessionId, _: &str, _: &str) -> Result<Option<PathBuf>, String> {
+    Err("Codex plan review snapshots are not supported on this platform".into())
+}
+
+/// Builds the shared review request from Codex's Stop event and current-turn transcript.
+fn codex_request(payload: &Value, terminal: &str) -> Result<Option<Request>, String> {
+    if payload["hook_event_name"].as_str() != Some("Stop") { return Ok(None); }
+    if !crate::subs::valid_id(terminal) { return Err("HC_TERMINAL_ID is missing or invalid".into()); }
+    let turn = payload["turn_id"].as_str().filter(|id| crate::subs::valid_id(id)).ok_or("Stop has no valid turn_id")?;
+    let Some((session_id, plan)) = codex_proposal(payload)? else { return Ok(None) };
+    let Some(path) = codex_snapshot(terminal, &session_id, turn, &plan)? else { return Ok(None) };
+    Ok(Some(Request { harness: Harness::Codex, terminal: AgentAddr(terminal.into()), session_id, path, sha256: Revision::from_bytes(plan.as_bytes()) }))
+}
+
+fn codex_reply(decision: Decision) -> Value {
+    match decision {
+        Decision::Changes { message } => json!({"decision":"block","reason":message}),
+        Decision::Approve { .. } | Decision::Cancel => Value::Null,
+    }
+}
+
+/// A Claude `/plan open` call has no pending ExitPlanMode review to bind against. Only
+/// route it into Canopy when its Markdown file is inside a configured Claude plan directory.
+fn is_claude_plan_path(path: &Path) -> bool {
+    let Ok(cwd) = std::env::current_dir() else { return false };
+    let home = crate::mods::home();
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".claude"));
+    is_claude_plan_path_in(path, &cwd, &home, &config)
+}
+
+fn is_claude_plan_path_in(path: &Path, cwd: &Path, home: &Path, config: &Path) -> bool {
+    let Ok(path) = path.canonicalize() else { return false };
+    if !path.is_file() || path.extension().is_none_or(|ext| ext != "md") { return false; }
+    let mut dirs = vec![home.join(".claude/plans"), config.join("plans")];
+    for settings in [cwd.join(".claude/settings.json"), cwd.join(".claude/settings.local.json"), config.join("settings.json")] {
+        let Ok(bytes) = std::fs::read(settings) else { continue };
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else { continue };
+        if let Some(dir) = value["plansDirectory"].as_str().filter(|dir| !dir.trim().is_empty()) {
+            dirs.push(cwd.join(dir));
+        }
+    }
+    dirs.into_iter().filter_map(|dir| dir.canonicalize().ok()).any(|dir| path.starts_with(dir))
+}
+
+/// Codex's Stop hook has no approval action. Changes block in Plan Mode; Continue and Cancel
+/// let Codex show its own chooser.
+pub(crate) fn hook_codex() {
+    let mut bytes = Vec::new();
+    if std::io::stdin().take(512 * 1024).read_to_end(&mut bytes).is_err() { return; }
+    let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else { return };
+    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
+    let Ok(Some(request)) = codex_request(&payload, &terminal) else { return };
+    let call = crate::control::call_timeout(&json!({"do":"plan.review","args":request}), WAIT + Duration::from_secs(5));
+    let Ok(response) = call else { return };
+    if response.get("error").is_some() { return; }
+    let Ok(decision) = serde_json::from_value::<Decision>(response) else { return };
+    let reply = codex_reply(decision);
+    if !reply.is_null() { println!("{reply}"); }
+}
+
+pub(crate) fn claude_reply(decision: Decision, mut tool_input: Value) -> Value {
+    match decision {
+        Decision::Approve { plan } => {
+            tool_input["plan"] = json!(plan);
+            json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":tool_input}}})
+        }
+        Decision::Changes { message } => {
+            json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":message}}})
+        }
+        Decision::Cancel => Value::Null,
+    }
+}
+
+/// Runs from Claude's PermissionRequest hook. Errors and window loss intentionally produce no
+/// hook response, leaving Claude's own permission chooser in control.
+pub(crate) fn hook_claude() {
+    let mut bytes = Vec::new();
+    if std::io::stdin()
+        .take(512 * 1024)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return;
+    }
+    let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
+        return;
+    };
+    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else {
+        return;
+    };
+    let Ok(Some(request)) = claude_request(&payload, &terminal) else {
+        return;
+    };
+    let tool_input = payload["tool_input"].clone();
+    let call = crate::control::call_timeout(
+        &json!({"do":"plan.review","args":request}),
+        WAIT + Duration::from_secs(5),
+    );
+    let Ok(response) = call else { return };
+    if response.get("error").is_some() {
+        return;
+    }
+    let Ok(decision) = serde_json::from_value::<Decision>(response) else {
+        return;
+    };
+    let reply = claude_reply(decision, tool_input);
+    if !reply.is_null() {
+        println!("{reply}");
+    }
+}
+
+/// Acts as a waiting editor only for the calling terminal's current plan.
+#[cfg(unix)]
+pub(crate) fn edit_cli(args: &[String]) -> i32 {
+    use std::os::unix::process::CommandExt;
+    let Some(path) = args.first() else {
+        return 2;
+    };
+    if let Ok(terminal) = std::env::var("HC_TERMINAL_ID")
+        && let Ok(path) = Path::new(path).canonicalize()
+        && let Ok(reply) = crate::control::call_timeout(
+            &json!({"do":"plan.edit","args":EditRequest { claude_plan: is_claude_plan_path(&path), terminal: AgentAddr(terminal), path }}),
+            WAIT + Duration::from_secs(5),
+        )
+    {
+        match reply["edit"].as_str() {
+            Some("saved") => return 0,
+            Some("cancel") => return 1,
+            _ => {}
+        }
+    }
+    let available = |name: &str| {
+        use std::os::unix::fs::PermissionsExt;
+        std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|dir| {
+                dir.join(name).metadata().is_ok_and(|metadata| {
+                    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                })
+            })
+        })
+    };
+    let visual = std::env::var("CANOPY_USER_VISUAL").ok();
+    let editor = std::env::var("CANOPY_USER_EDITOR").ok();
+    let Some(editor) = choose_editor(visual.as_deref(), editor.as_deref(), available) else {
+        eprintln!("canopy edit: no editor found");
+        return 1;
+    };
+    let error = std::process::Command::new("/bin/sh")
+        .args(["-c", &format!("exec {editor} \"$@\""), "canopy-editor"])
+        .args(args)
+        .exec();
+    eprintln!("canopy edit: {error}");
+    1
+}
+
+/// The editor `canopy edit` runs: $VISUAL, $EDITOR, then vi, then nano.
+/// GUI editors that return at once get their wait flag so the caller blocks until the file closes.
+fn choose_editor<'a>(visual: Option<&'a str>, editor: Option<&'a str>, has: impl Fn(&str) -> bool) -> Option<&'a str> {
+    let chosen = visual.filter(|s| !s.trim().is_empty()).or_else(|| editor.filter(|s| !s.trim().is_empty()))
+        .or_else(|| has("vi").then_some("vi"))
+        .or_else(|| has("nano").then_some("nano"))?;
+    Some(match chosen {
+        "code" => "code -w",
+        "subl" => "subl --wait",
+        other => other,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_fallback_order() {
+        assert_eq!(choose_editor(Some("visual"), Some("editor"), |_| true), Some("visual"));
+        assert_eq!(choose_editor(Some(""), Some("editor"), |_| true), Some("editor"));
+        assert_eq!(choose_editor(None, None, |_| true), Some("vi"));
+        assert_eq!(choose_editor(None, None, |s| s == "nano"), Some("nano"));
+        assert_eq!(choose_editor(None, None, |_| false), None);
+        assert_eq!(choose_editor(Some("code"), None, |_| true), Some("code -w"), "a person's own code waits");
+    }
+
+    #[test]
+    fn only_exit_plan_mode_permission_requests_are_claimed() {
+        let unknown = json!({"hook_event_name":"PreToolUse","tool_name":"ExitPlanMode"});
+        assert_eq!(claude_request(&unknown, "t1").unwrap(), None);
+        let wrong_tool = json!({"hook_event_name":"PermissionRequest","tool_name":"Read"});
+        assert_eq!(claude_request(&wrong_tool, "t1").unwrap(), None);
+    }
+
+    #[test]
+    fn claude_review_hashes_file_bytes() {
+        let path = std::env::temp_dir().join(format!("canopy-plan-hash-{}.md", std::process::id()));
+        std::fs::write(&path, "plan\n").unwrap();
+        let payload = json!({"hook_event_name":"PermissionRequest", "tool_name":"ExitPlanMode", "session_id":"s1", "tool_input":{"plan":"plan", "planFilePath":path}});
+        let request = claude_request(&payload, "t1").unwrap().unwrap();
+        assert_eq!(request.sha256, Revision::from_bytes(b"plan\n"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn decisions_use_permission_request_wire_shape() {
+        let input = json!({"plan":"abc","planFilePath":"/tmp/plan.md"});
+        let allow = claude_reply(Decision::Approve { plan: "abc".into() }, input.clone());
+        assert_eq!(allow["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        assert_eq!(
+            allow["hookSpecificOutput"]["decision"]["updatedInput"],
+            input
+        );
+        let edited = claude_reply(
+            Decision::Approve {
+                plan: "saved edit".into(),
+            },
+            input.clone(),
+        );
+        assert_eq!(
+            edited["hookSpecificOutput"]["decision"]["updatedInput"]["plan"],
+            "saved edit"
+        );
+        assert_eq!(
+            claude_reply(
+                Decision::Changes {
+                    message: "Fix it".into()
+                },
+                input.clone()
+            )["hookSpecificOutput"]["decision"]["message"],
+            "Fix it"
+        );
+        assert_eq!(claude_reply(Decision::Cancel, input), Value::Null);
+    }
+
+    #[test]
+    fn codex_reads_only_the_current_turn_and_dedupes_private_snapshots() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("canopy-codex-plan-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&root).unwrap();
+        let transcript = root.join("rollout.jsonl");
+        let records = [
+            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"old-turn"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"<proposed_plan>stale</proposed_plan>"}]}}),
+            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"current-turn"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"<proposed_plan>\nCurrent proposal\n</proposed_plan>"}]}}),
+        ];
+        std::fs::write(&transcript, records.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")).unwrap();
+        let event = json!({"hook_event_name":"Stop","session_id":"fixture-session","turn_id":"current-turn",
+            "transcript_path":transcript,"last_assistant_message":null});
+        assert_eq!(codex_proposal(&json!({"last_assistant_message":"ordinary completed response"})).unwrap(), None);
+        let (session, plan) = codex_proposal(&event).unwrap().unwrap();
+        assert_eq!(plan, "Current proposal");
+        let path = codex_snapshot_at(&root, "t1", &session, "current-turn", &plan).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), plan);
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(codex_snapshot_at(&root, "t1", &session, "current-turn", &plan).unwrap().is_none());
+        assert_eq!(codex_reply(Decision::Changes { message: "Fix this".into() }), json!({"decision":"block","reason":"Fix this"}));
+        assert_eq!(codex_reply(Decision::Approve { plan: plan.clone() }), Value::Null);
+        assert_eq!(codex_reply(Decision::Cancel), Value::Null);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn editor_accepts_only_existing_markdown_inside_claude_plan_directories() {
+        let root = std::env::temp_dir().join(format!("canopy-claude-plan-path-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let home = root.join("home");
+        let cwd = root.join("project");
+        let config = root.join("config");
+        let default_dir = home.join(".claude/plans");
+        let custom_dir = cwd.join("local-plans");
+        std::fs::create_dir_all(&default_dir).unwrap();
+        std::fs::create_dir_all(cwd.join(".claude")).unwrap();
+        std::fs::create_dir_all(&custom_dir).unwrap();
+        std::fs::create_dir_all(&config).unwrap();
+        let default_plan = default_dir.join("default.md");
+        let custom_plan = custom_dir.join("custom.md");
+        let other = cwd.join("README.md");
+        std::fs::write(&default_plan, "default").unwrap();
+        std::fs::write(&custom_plan, "custom").unwrap();
+        std::fs::write(&other, "not a plan").unwrap();
+        std::fs::write(cwd.join(".claude/settings.json"), r#"{"plansDirectory":"local-plans"}"#).unwrap();
+        assert!(is_claude_plan_path_in(&default_plan, &cwd, &home, &config));
+        assert!(is_claude_plan_path_in(&custom_plan, &cwd, &home, &config));
+        assert!(!is_claude_plan_path_in(&other, &cwd, &home, &config));
+        assert!(!is_claude_plan_path_in(&cwd.join("missing.md"), &cwd, &home, &config));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

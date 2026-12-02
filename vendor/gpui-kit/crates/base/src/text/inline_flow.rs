@@ -54,6 +54,8 @@ pub(super) enum InlineFlowItem {
         /// Range highlight paint styles, in this item's byte space. They take
         /// no part in shaping or layout.
         backgrounds: Vec<(Range<usize>, RangeHighlightStyle)>,
+        /// Literal source mappings for the editable portions of this item.
+        editable_source_segments: Vec<(Range<usize>, Range<usize>)>,
         /// The start of a pending reveal, when it is in this item.
         reveal: Option<RevealAt>,
     },
@@ -527,6 +529,7 @@ impl Element for InlineFlow {
                     let InlineFlowItem::Text {
                         state: source_state,
                         backgrounds,
+                        editable_source_segments,
                         reveal,
                         ..
                     } = &self.items[*item_ix]
@@ -566,11 +569,12 @@ impl Element for InlineFlow {
                         self.link_click_handler.clone(),
                     )
                     .selection_source(source_state.clone(), source_range.clone())
+                    .editable_source_segments(editable_source_segments.clone())
                     .range_backgrounds(slice_ranges(
                         backgrounds,
                         source_range.start,
                         source_range.end,
-                        |range, style| (range, *style),
+                        |range, style| (range, style.clone()),
                     ))
                     .reveal(
                         reveal
