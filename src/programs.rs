@@ -262,7 +262,6 @@ fn shell_files(table: &Table, exe: &str) -> [(&'static str, String); 2] {
         let command = shell_quote(name, true);
         let fish_command = with_env(true);
         let plugin_fish = plugin.as_ref().map(|p| format!("  if not contains -- {} $argv; set -a add '--plugin-dir' {}; end\n", shell_quote(p, true), shell_quote(p, true))).unwrap_or_default();
-        let marker = flag_marker(&flags).map(|f| shell_quote(f, true));
         let flags_fish = flag_marker(&flags).map(|marker| {
             let check = if marker == "--settings" { "string match -qr '^--settings(=|$)' -- $argv".to_owned() } else { format!("contains -- {} $argv", shell_quote(marker, true)) };
             format!("  if not {check}; set -a add {}; end\n", words(true))
