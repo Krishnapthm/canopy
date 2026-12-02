@@ -35,6 +35,7 @@ Once you have a few spaces, the keyboard is fastest:
 - `Cmd+K` opens **Go to**, where you can type part of a space's name. See [Go To and Palette](Go-To-and-Palette).
 
 Each space and Home keep their own pan and zoom, so you come back to the view you left.
+The bottom strip shows agents from the same active space as the [Files panel](Files-Panel), whether you switch with the mouse or the keyboard.
 
 ## The top strip
 
@@ -57,6 +58,8 @@ On Linux, the strip also holds [Main Menu and any window controls Canopy draws](
 Give a space a color to recognize its panes at a glance. For example, choose **teal** for a worktree space to tint its panes and the branch dot in the status strip. Choosing **gray** leaves panes without an inherited tint. A [pane's own color](Panes#color-a-pane) takes priority.
 
 > **Warning:** Deleting a space ends all of its terminals and agents. You cannot undo it.
+
+Deleting a space also closes the Files panel tabs that belong only to it. If one of them has unsaved changes, Canopy keeps the space and shows a toast. Click the toast to open that file, then save or discard it and delete the space again.
 
 Select **Delete space** (or click **Close space** on its tab), then click **Delete** in the confirmation dialog.
 

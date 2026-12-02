@@ -115,6 +115,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.space_style", &[req("id"), req("color")], "Set a space color."),
     cmd("canvas.pane_color", &[req("pane"), opt("color")], "Set a canvas pane's hue to a named palette color or #RRGGBB. Pass null or omit color to inherit the space's hue."),
     cmd("canvas.pane_color_next", &[req("pane")], "Assign the next unused color in the pane's space."),
+    cmd("panel.select_tab", &[req("space"), req("path")], "Go into a space and show a file tab in its Files panel."),
     cmd("panel.close_tab", &[req("path"), opt("confirmed"), opt("generation")], "Close a file tab in the Files panel, asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it."),
     cmd("panel.editor", &[opt("choice"), opt("done"), opt("path"), opt("pane"), opt("dirty"), opt("plan_edit")], "Choose a file panel editor, return to the read-only view after saving, or report an editor's dirty state (pane names a canvas file pane, else the panel)."),
     cmd("file.mode", &[req("path"), req("mode"), opt("pane")], "Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for the Files panel tab."),

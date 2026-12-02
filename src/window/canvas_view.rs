@@ -3,6 +3,7 @@ use super::*;
 use crate::menu::MenuTab;
 use crate::canophy;
 use crate::canvas::{self, Document, PILL_WIDTH};
+use canvas::SpaceId;
 use gpui::AnimationExt as _;
 use std::path::Path;
 
@@ -97,14 +98,15 @@ pub(super) struct State {
     preview_drag: Option<(String, Option<canophy::Point>, Point<Pixels>)>,
     /// The panel's active tab (its tabs are `doc.panel.tabs`).
     pub file: Option<canvas::PanelTab>,
+    active_dock: dock::ActiveDock,
     /// A chosen mode per editor and file; missing means the file's default.
     modes: HashMap<(FileHost, String), FileMode>,
     /// Canvas file panes (by id) with unsaved text. The panel's draft is `dirty`.
     card_drafts: HashSet<String>,
     switching_branches: HashSet<std::path::PathBuf>,
     outline: bool,
-    /// The Files editor reports transitions between saved and unsaved text.
-    pub(super) dirty: Option<String>,
+    /// Panel drafts by path, including editors hidden by a space switch.
+    pub(super) dirty: HashMap<String, u64>,
     /// Bumps each time the draft turns dirty, so a discard dialog for older text cannot confirm.
     pub(super) dirty_generation: u64,
     /// The mouse last went down in the Files panel, so the panel owns Cmd+W (WebKit and terminals take key focus without telling GPUI).
@@ -139,8 +141,8 @@ pub(super) struct State {
     /// A finished selection waiting behind a small quote icon: the quote (with its
     /// window `point`) and the TextView it came from, None for the Files code viewer.
     quote_chip: Option<(Value, Option<Entity<gpui_base::TextViewState>>)>,
-    /// The tab active when the panel closed. Files restores it only if it is a file.
-    closed: Option<canvas::PanelTab>,
+    /// What the panel showed before it was closed in this space.
+    closed: Option<dock::Content>,
     /// Per expanded cell: the layout before it grew, and what growing moved. Collapse puts those back.
     moves: HashMap<String, (canvas::Rest, canvas::Rest)>,
     /// The expanded cell's corner being dragged, and the pointer where it was last seen.
@@ -223,12 +225,11 @@ fn files_button(
     open: bool,
     file: Option<&canvas::PanelTab>,
     closed: Option<&canvas::PanelTab>,
-    tabs: &[canvas::PanelTab],
 ) -> (bool, Option<canvas::PanelTab>) {
     if open {
         return (file.is_some(), None);
     }
-    (true, closed.filter(|tab| tab.file().is_some() && tabs.contains(tab)).cloned())
+    (true, closed.filter(|tab| tab.file().is_some()).cloned())
 }
 
 impl State {
@@ -273,8 +274,7 @@ impl State {
         let paused_remote = (!crate::hc::REMOTE_ENABLED).then(|| canvas::PausedRemote::take(&mut doc));
         let panes: Vec<_> = doc.panes.iter().map(|p| p.id.clone()).collect();
         doc.panel.tabs.retain(|t| t.pane_id().is_none_or(|id| panes.contains(id)));
-        // A docked pane lives only in the panel, so the panel opens on it.
-        let file = doc.panel.tabs.iter().find(|t| t.pane_id().is_some()).cloned();
+        // Once the active space is known, the panel can open its own docked panes.
         Self {
             doc,
             paused_remote,
@@ -313,12 +313,13 @@ impl State {
             bar_hover: None,
             chrome: Default::default(),
             preview_drag: None,
-            file,
+            file: None,
+            active_dock: Default::default(),
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
             switching_branches: HashSet::new(),
             outline: false,
-            dirty: None,
+            dirty: HashMap::new(),
             dirty_generation: 0,
             close_panel_focus: false,
             panel_expanded: false,
@@ -1214,10 +1215,22 @@ impl AppWindow {
             canvas::Kind::Browser { source: Some(path), .. } => Some(path.clone()),
             _ => p.file().map(str::to_owned),
         }).collect();
+        for tab in &state.doc.panel.tabs {
+            if let Some(path) = tab.file().filter(|_| tab.pane_id().is_some_and(|id| ids.contains(id))) {
+                if let Some(pane) = state.doc.panes.iter().find(|p| tab.pane_id() == Some(&p.id)) {
+                    let owner = pane.space.clone().map(canvas::SpaceId);
+                    if let Some(owners) = state.doc.panel.file_spaces.get_mut(path) {
+                        owners.retain(|saved| *saved != owner);
+                        if owners.is_empty() { state.doc.panel.file_spaces.remove(path); }
+                    }
+                }
+            }
+        }
         state.doc.panes.retain(|p| !ids.contains(&p.id));
         state.doc.panel.tabs.retain(|t| t.pane_id().is_none_or(|id| !ids.contains(id)));
         if state.file.as_ref().and_then(canvas::PanelTab::pane_id).is_some_and(|id| ids.contains(id)) {
-            state.file = state.doc.panel.tabs.last().cloned();
+            let next = state.panel_tabs().next_back().cloned();
+            state.file = next;
         }
         state.selected.retain(|id| !ids.contains(id));
         self.forget_sims(ids, cx);
@@ -1241,7 +1254,7 @@ impl AppWindow {
         let state = &self.canvas_state;
         let Some(id) = ids.iter().find(|id| state.card_drafts.contains(*id)
             || state.doc.panel.tabs.iter().any(|tab| tab.pane_id() == Some(id)
-                && tab.file().is_some_and(|path| state.dirty.as_deref() == Some(path)
+                && tab.file().is_some_and(|path| state.dirty.contains_key(path)
                     || state.plan_drafts.get(path).is_some_and(|draft| draft.read(cx).dirty()))))
         else { return false };
         self.fail(format!("Save or undo the changes in file pane {id} before closing it"));
@@ -1444,17 +1457,17 @@ impl AppWindow {
     }
 
     fn panel_editors(&self) -> Vec<crate::programs::Editor> {
-        if self.canvas_state.doc.panel.space.as_deref().and_then(|id| self.model.space(id)).is_some_and(|s| s.machine.is_some()) {
+        if self.panel_space().is_some_and(|s| s.machine.is_some()) {
             vec![]
         } else { self.canvas_state.editors.clone() }
     }
 
     /// Switches the panel view after confirming any unsaved edits in its active file.
-    fn select_panel_tab(&mut self, tab: Option<canvas::PanelTab>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_panel_tab(&mut self, tab: Option<canvas::PanelTab>, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
-        if state.file == tab || tab.as_ref().is_some_and(|tab| !state.doc.panel.tabs.contains(tab)) { return; }
-        if let Some(path) = state.file_path().filter(|path| state.dirty.as_ref() == Some(*path)).cloned() {
-            let generation = state.dirty_generation;
+        if state.file == tab || tab.as_ref().is_some_and(|tab| !state.panel_tabs().any(|saved| saved == tab)) { return; }
+        if let Some((path, generation)) = state.file_path().and_then(|path| Some((path.clone(), *state.dirty.get(path)?))) {
+            let space = state.active_dock_space().map(str::to_owned);
             let answer = window.prompt(
                 gpui::PromptLevel::Warning,
                 "Discard unsaved changes?",
@@ -1466,9 +1479,10 @@ impl AppWindow {
                 if !matches!(answer.await, Ok(1)) { return; }
                 let _ = this.update_in(cx, |this, window, cx| {
                     let state = &mut this.canvas_state;
-                    if state.file_path() != Some(&path) || state.dirty_generation != generation
-                        || tab.as_ref().is_some_and(|tab| !state.doc.panel.tabs.contains(tab)) { return; }
-                    state.dirty = None;
+                    if state.active_dock_space() != space.as_deref() || state.file_path() != Some(&path)
+                        || state.dirty.get(&path) != Some(&generation)
+                        || tab.as_ref().is_some_and(|tab| !state.panel_tabs().any(|saved| saved == tab)) { return; }
+                    state.dirty.remove(&path);
                     state.modes.remove(&(FileHost::Panel, path));
                     this.select_panel_tab(tab, window, cx);
                 });
@@ -1482,6 +1496,7 @@ impl AppWindow {
             state.doc.panel.tree_hidden = false;
         }
         state.file = tab;
+        state.closed = None;
         self.load_previews(None, window, cx);
         self.focus.focus(window, cx);
         self.sync(window, cx);
@@ -1500,7 +1515,9 @@ impl AppWindow {
         let within = |path: &str| Path::new(path).starts_with(root)
             || Path::new(path).canonicalize().is_ok_and(|path| path.starts_with(&checkout));
         let state = &mut self.canvas_state;
-        let drafts = state.dirty.iter().map(String::as_str).chain(
+        let drafts = state.dirty.keys().map(String::as_str).chain(
+            state.plan_drafts.iter().filter(|(_, draft)| draft.read(cx).dirty()).map(|(path, _)| path.as_str()),
+        ).chain(
             state.doc.panes.iter().filter(|p| state.card_drafts.contains(&p.id)).filter_map(|p| p.file()),
         );
         if drafts.into_iter().any(within) { return self.fail("Save your edits in this checkout before switching branches"); }
@@ -1576,13 +1593,17 @@ impl AppWindow {
         let Some(path) = args["path"].as_str().or(active.map(String::as_str)).map(str::to_owned) else { return };
         let dirty = args["dirty"].as_bool();
         let done = args["done"].as_bool() == Some(true);
-        // A card viewer names its pane; without one the report is the panel's active file.
+        let plan = self.canvas_state.doc.panel.tabs.iter().any(|tab| matches!(tab,
+            canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == &path));
+        // Source save callbacks can arrive after the editor's space is hidden.
         let pane = match args["pane"].as_str() {
             Some(id) => {
                 if !self.canvas_state.doc.panes.iter().any(|pane| pane.id == id && pane.file() == Some(path.as_str())) { return; }
                 Some(id.to_owned())
             }
-            None if active == Some(&path) => None,
+            None if active == Some(&path) || done && plan
+                || dirty.is_some() && self.canvas_state.dirty.contains_key(&path)
+                || args["plan_edit"].as_u64().is_some_and(|id| self.plan_editors.get(&path).is_some_and(|edit| edit.id.0 == id)) => None,
             None => return,
         };
         let host = pane.clone().map_or(FileHost::Panel, |pane| FileHost::Card { pane });
@@ -1592,8 +1613,13 @@ impl AppWindow {
                     if dirty { self.canvas_state.card_drafts.insert(pane); }
                     else { self.canvas_state.card_drafts.remove(&pane); }
                 } else {
-                    if dirty && self.canvas_state.dirty.is_none() { self.canvas_state.dirty_generation += 1; }
-                    self.canvas_state.dirty = dirty.then_some(path);
+                    let state = &mut self.canvas_state;
+                    if dirty && !state.dirty.contains_key(&path) {
+                        state.dirty_generation += 1;
+                        state.dirty.insert(path, state.dirty_generation);
+                    } else if !dirty {
+                        state.dirty.remove(&path);
+                    }
                     cx.notify();
                 }
             }
@@ -1604,14 +1630,12 @@ impl AppWindow {
             if id.is_some() && self.plan_editors.get(&path).is_none_or(|editor| Some(editor.id.0) != id) {
                 return;
             }
-            let plan = pane.is_none() && matches!(self.canvas_state.file,
-                Some(canvas::PanelTab::File { role: canvas::FileRole::Plan, .. }));
             if file_view::can_preview(Path::new(&path)) {
                 if let Err(error) = self.set_file_mode(&path, FileMode::Preview, pane.as_deref(), window, cx) {
                     self.command_error("Finish file edit", &error, window, cx);
                     return;
                 }
-                if plan {
+                if plan && pane.is_none() {
                     if let Ok(text) = canvas::read_preview(Path::new(&path)) {
                         if let Some(review) = self.plan_reviews.get_mut(&path) {
                             review.revision = crate::comments::Revision::from_bytes(text.as_bytes());
@@ -1633,7 +1657,6 @@ impl AppWindow {
             let choice = args["choice"].as_str().unwrap_or("here");
             if choice == "here" {
                 self.canvas_state.modes.insert((host, path.clone()), FileMode::Source);
-                self.canvas_state.dirty = None;
             } else {
                 let Some(editor) = self.panel_editors().into_iter().find(|e| e.key == choice) else { return };
                 cx.spawn_in(window, async move |this, cx| {
@@ -1675,12 +1698,9 @@ impl AppWindow {
         }).detach();
     }
 
-    /// The space the file tree follows: the current room, the last clicked Home card,
-    /// or the most recently entered space.
+    /// The Files tree and bottom strip follow the same active space.
     fn panel_space(&self) -> Option<&crate::model::Space> {
-        let state = &self.canvas_state;
-        let mut ids = state.doc.room.iter().chain(state.doc.panel.space.iter()).chain(state.recent.iter());
-        ids.find_map(|id| self.model.space(id))
+        self.model.space(self.canvas_state.active_dock_space()?)
     }
     /// The space a window position belongs to: the room being shown, else the Home card under it.
     fn space_at(&self, position: Point<Pixels>) -> Option<String> {
@@ -1725,7 +1745,10 @@ impl AppWindow {
     pub(super) fn go_room(&mut self, room: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         // Any space tab or Home puts an expanded browser back, even the place already shown.
         self.collapse_browser(window, cx);
-        if room == self.canvas_state.doc.room { return; }
+        if room == self.canvas_state.doc.room {
+            if let Some(id) = room { self.activate_space_from_canvas(id, window, cx); }
+            return;
+        }
         let first = !self.canvas_state.doc.cameras.contains_key(&room.clone().unwrap_or_default());
         self.end_canvas_drag(cx);
         // Leaving a tiled place puts its geometry back at once (no ease into the next place).
@@ -1742,8 +1765,8 @@ impl AppWindow {
         if let Some(id) = &room {
             self.canvas_state.recent.retain(|r| r != id);
             self.canvas_state.recent.insert(0, id.clone());
-            self.canvas_state.doc.panel.space = Some(id.clone());
             self.model.active = Some(id.clone());
+            self.sync_active_dock();
         }
         if first { self.canvas_command("canvas.fit", window, cx); }
         self.canvas_changed(cx);
@@ -1751,11 +1774,10 @@ impl AppWindow {
         self.sync(window, cx);
         cx.notify();
     }
-    /// Points the panel's file tree at a space's folder.
-    fn show_space_files(&mut self, space: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.canvas_state.doc.panel.space.as_deref() != Some(space.as_str()) {
-            self.canvas_state.doc.panel.space = Some(space);
-            self.canvas_changed(cx);
+    /// Selects a Home card without entering its room.
+    fn activate_space_from_canvas(&mut self, space: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.canvas_state.active_dock_space() != Some(space.as_str()) {
+            self.model.active = Some(space);
             self.sync(window, cx);
             cx.notify();
         }
@@ -1769,10 +1791,24 @@ impl AppWindow {
     /// Own active drafts even while the canvas draws another room. Only visible slots start a copy.
     pub(super) fn draft_mods(&self) -> impl Iterator<Item = (String, Instance)> + '_ {
         let state = &self.canvas_state;
-        state.doc.panes.iter().filter_map(|pane| {
+        let panel = state.dirty.keys().map(|path| self.panel_viewer(path));
+        panel.chain(state.doc.panes.iter().filter_map(|pane| {
             let path = pane.file().filter(|_| state.card_drafts.contains(&pane.id))?;
             Some(file_view::viewer_slot(path, FileHost::Card { pane: pane.id.clone() }))
-        })
+        }))
+    }
+
+    fn panel_viewer(&self, path: &str) -> (String, Instance) {
+        let (slot, mut instance) = file_view::viewer_slot(path, FileHost::Panel);
+        if self.canvas_state.doc.panel.tabs.iter().any(|tab| matches!(tab,
+            canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == path))
+        {
+            instance.props["plan_source"] = json!(true);
+        }
+        if let Some(editor) = self.plan_editors.get(path) {
+            instance.props["plan_edit"] = json!(editor.id.0);
+        }
+        (slot, instance)
     }
 
     pub(super) fn panel_mods(&self) -> Vec<(String, Instance)> {
@@ -1809,14 +1845,7 @@ impl AppWindow {
             ));
         }
         if let Some(path) = self.canvas_state.file_path().filter(|path| self.canvas_state.shown_mode(&FileHost::Panel, path) == FileMode::Source) {
-            let (slot, mut instance) = file_view::viewer_slot(path, FileHost::Panel);
-            if matches!(self.canvas_state.file, Some(canvas::PanelTab::File { role: canvas::FileRole::Plan, .. })) {
-                instance.props["plan_source"] = json!(true);
-            }
-            if let Some(editor) = self.plan_editors.get(path) {
-                instance.props["plan_edit"] = json!(editor.id.0);
-            }
-            slots.push((slot, instance));
+            slots.push(self.panel_viewer(path));
         }
         slots
     }
@@ -1831,22 +1860,29 @@ impl AppWindow {
     ) -> Result<(), String> {
         if !self.has_canvas() { return Err("Open the Canvas layout to review plans in Canopy".into()); }
         if !self.live.contains_key(&request.terminal.0) { return Err("The plan's terminal is unavailable".into()); }
-        if self.canvas_state.dirty.is_some() { return Err("Finish the open editor draft before reviewing a plan".into()); }
         if !request.path.is_absolute() { return Err("The plan path must be absolute".into()); }
         request.path = request.path.canonicalize().map_err(|error| format!("Cannot find the plan: {error}"))?;
         let path = request.path.to_str().ok_or("The plan path must be UTF-8")?.to_owned();
         if self.plan_reviews.contains_key(&path) { return Err(format!("{path} already has a pending review")); }
-        if self.plan_editors.contains_key(&path) || self.canvas_state.plan_drafts.contains_key(&path) {
+        if self.plan_editors.contains_key(&path) || self.canvas_state.plan_drafts.contains_key(&path)
+            || self.canvas_state.dirty.contains_key(&path)
+        {
             return Err("This plan already has an open draft".into());
         }
         let content = canvas::read_preview(&request.path).map_err(|error| format!("Cannot read the plan: {error}"))?;
         if crate::comments::Revision::from_bytes(content.as_bytes()) != request.sha256 {
             return Err("The plan changed before Canopy opened it".into());
         }
-        if !self.finish_open_text_comment(window, cx) {
-            return Err("Finish the open comment before reviewing a plan".into());
-        }
         let terminal = request.terminal.clone();
+        let origin = cell_space(&self.model, &self.live, &terminal.0).map(|space| space.id.clone());
+        if origin.as_deref().or_else(|| self.canvas_state.active_dock_space()) == self.canvas_state.active_dock_space() {
+            if self.canvas_state.file_path().is_some_and(|file| self.canvas_state.dirty.contains_key(file)) {
+                return Err("Finish the open editor draft before reviewing a plan".into());
+            }
+            if !self.finish_open_text_comment(window, cx) {
+                return Err("Finish the open comment before reviewing a plan".into());
+            }
+        }
         self.open_plan_tab(&path, Some(terminal.clone()), Some(terminal), window, cx)?;
         self.set_file_mode(&path, FileMode::Preview, None, window, cx)?;
         if let Some((view, _)) = self.canvas_state.previews.get(&path) {
@@ -1854,6 +1890,12 @@ impl AppWindow {
         }
         let revision = request.sha256.clone();
         self.plan_reviews.insert(path, super::PlanReviewWait { id, request, revision, reply });
+        if let Some(space) = origin.filter(|space| self.canvas_state.active_dock_space() != Some(space.as_str())) {
+            self.toast(Toast {
+                title: "Plan ready for review".into(), body: None, level: Level::Info,
+                action: Some(("space.select".into(), json!({"id":space}))),
+            }, window, cx);
+        }
         cx.notify();
         Ok(())
     }
@@ -1869,7 +1911,7 @@ impl AppWindow {
     ) -> bool {
         let Some(path) = request.path.to_str() else { return false; };
         if !self.has_canvas() || !self.live.contains_key(&request.terminal.0)
-            || self.canvas_state.dirty.is_some() || self.plan_editors.contains_key(path)
+            || self.canvas_state.dirty.contains_key(path) || self.plan_editors.contains_key(path)
             || self.plan_reviews.get(path).is_some_and(|review|
                 review.request.terminal != request.terminal || review.request.harness != crate::plan_review::Harness::Claude)
         {
@@ -1879,7 +1921,8 @@ impl AppWindow {
             canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, opener: Some(terminal), .. }
                 if open == path && *terminal == request.terminal)).cloned();
         if let Some(tab) = tab {
-            self.select_panel_tab(Some(tab), window, cx);
+            let owner = self.canvas_state.panel_tab_space(&tab);
+            self.canvas_state.show_dock_tab(tab, owner);
         } else if request.claude_plan {
             let terminal = request.terminal;
             if let Err(error) = self.open_plan_tab(path, Some(terminal.clone()), Some(terminal), window, cx) {
@@ -1901,10 +1944,11 @@ impl AppWindow {
     }
 
     fn start_plan_draft(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.canvas_state.file_path().is_none_or(|open| open != path) {
-            return Err("Select the plan tab first.".into());
+        if self.canvas_state.file_path().is_some_and(|open| open == path)
+            && !self.finish_open_text_comment(window, cx)
+        {
+            return Err("Finish the open comment first.".into());
         }
-        if !self.finish_open_text_comment(window, cx) { return Err("Finish the open comment first.".into()); }
         if !self.canvas_state.plan_drafts.contains_key(path) {
             let original = crate::mod_files::read(Path::new(path))?.ok_or("The plan file is missing")?;
             if let Some((view, _)) = self.canvas_state.previews.get(path) {
@@ -2008,7 +2052,7 @@ impl AppWindow {
     ) {
         use crate::plan_review::Decision;
         if self.plan_reviews.get(path).is_none_or(|review| review.id != id) { return; }
-        if self.canvas_state.plan_drafts.contains_key(path) || self.canvas_state.dirty.as_deref() == Some(path) {
+        if self.canvas_state.plan_drafts.contains_key(path) || self.canvas_state.dirty.contains_key(path) {
             self.command_error("Finish plan review", "Save or discard the open plan draft first.", window, cx);
             return;
         }
@@ -2075,8 +2119,8 @@ impl AppWindow {
     pub(super) fn open_plan_tab(
         &mut self,
         path: &str,
-        opener: Option<crate::comments::AgentAddr>,
-        wire: Option<crate::comments::AgentAddr>,
+        mut opener: Option<crate::comments::AgentAddr>,
+        mut wire: Option<crate::comments::AgentAddr>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
@@ -2086,6 +2130,10 @@ impl AppWindow {
         let path = path.canonicalize().map_err(|e| format!("cannot open plan: {e}"))?;
         let content = canvas::read_preview(&path).map_err(|e| format!("cannot read plan: {e}"))?;
         let path = path.to_string_lossy().into_owned();
+        if let Some(review) = self.plan_reviews.get(&path) {
+            opener = Some(review.request.terminal.clone());
+            wire = opener.clone();
+        }
         let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
         let changed = match crate::comments::Store::app_home().load(target.clone(), Some(content.as_bytes())) {
             Ok(load) => load.plan_changed,
@@ -2115,7 +2163,11 @@ impl AppWindow {
             let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == address.0 && pane.terminal().is_some())?;
             let rect = self.wire_cell(&self.canvas_state.doc, &address.0).unwrap_or(pane.rect.array());
             Some(([rect[0] + rect[2] + self.person.canvas_gap, rect[1]], pane.space.clone()))
-        }).unwrap_or_else(|| (self.view_center(window), self.canvas_state.doc.room.clone()));
+        }).unwrap_or_else(|| {
+            let space = opener.as_ref().and_then(|address| cell_space(&self.model, &self.live, &address.0))
+                .map(|space| space.id.clone()).or_else(|| self.canvas_state.active_dock_space().map(str::to_owned));
+            (self.view_center(window), space)
+        });
         let (pane, path, _) = self.add_file_pane(Path::new(&path), point, space, canvas::FileRole::Plan, window, cx)?;
         self.open_preview(json!({"path":path,"role":"plan","opener":opener,"pane_id":pane}), false, window, cx);
         let wired = wire.as_ref().is_some_and(|address| self.canvas_state.doc.connect(&pane, &address.0));
@@ -2212,15 +2264,21 @@ impl AppWindow {
             canvas::open_panel_tab(&mut self.canvas_state.doc.panel.tabs, &tab);
             let tab = self.canvas_state.doc.panel.tabs.iter().find(|existing| **existing == tab).cloned().unwrap();
             if let canvas::PanelTab::File { role: canvas::FileRole::Plan, opener, .. } = &tab {
-                self.canvas_state.doc.panel.space = self.canvas_state.doc.room.clone();
                 let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
                 let origin = opener.as_ref().map(|address| address.0.clone());
                 self.canvas_state.comment_ui.entry(target).and_modify(|state| {
                     if let Some(origin) = origin.clone() { state.target = Some(origin); }
                 }).or_insert_with(|| comments_ui::State::for_origin(origin));
             }
-            if self.canvas_state.file.as_ref() != Some(&tab) { self.canvas_state.dirty = None; }
-            self.canvas_state.file = Some(tab);
+            let state = &mut self.canvas_state;
+            let owner = if tab.pane_id().is_some() {
+                state.panel_tab_space(&tab)
+            } else {
+                let owner = state.active_dock_space().map(|id| SpaceId(id.to_owned()));
+                state.add_panel_file_owner(&path, owner.clone());
+                owner
+            };
+            state.show_dock_tab(tab, owner);
             if role == canvas::FileRole::Plan && !was_plan { self.canvas_state.previews.remove(&path); }
             let target = if role == canvas::FileRole::Plan {
                 crate::comments::Target::Plan(Path::new(&path).to_owned())
@@ -3009,9 +3067,7 @@ impl AppWindow {
             let color = canvas::unused_color(&self.canvas_state.doc.spaces, self.canvas_state.doc.spaces.len());
             // A new space is a card on Home; you go straight inside it.
             self.canvas_state.doc.spaces.push(canvas::Space { space: id.clone(), rect: [point[0], point[1], canvas::SPACE_CARD[0], canvas::SPACE_CARD[1]], color, frame: true });
-            self.canvas_state.untile();
-            self.canvas_state.step(canophy::Intent::Go(Some(id)));
-            self.canvas_changed(cx);
+            self.go_room(Some(id), window, cx);
             self.flush_documents(false, window, cx);
             cx.notify();
             return;
@@ -3413,7 +3469,7 @@ impl AppWindow {
         }
         if args.get("argv").is_some() && args.get("terminal").is_none() {
             let mut create = json!({"argv":args["argv"],"quote":args});
-            if let Some(space) = &self.canvas_state.doc.panel.space { create["space"] = json!(space); }
+            if let Some(space) = self.canvas_state.active_dock_space() { create["space"] = json!(space); }
             return self.create_canvas(create, person, window, cx);
         }
         let Some(addr) = args["terminal"].as_str() else { return self.fail("quote.send needs terminal or argv"); };
@@ -3674,7 +3730,7 @@ impl AppWindow {
             self.place_rects(|key| all || self.canvas_state.selected.contains(key), cx)
         } else { vec![] };
         if name == "panel.close" {
-            if self.canvas_state.dirty.is_some() {
+            if self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) {
                 self.command_error("Hide panel", "Save or discard the open Source draft first.", window, cx);
                 return;
             }
@@ -3698,7 +3754,8 @@ impl AppWindow {
             }
             "panel.close" => {
                 // The tabs stay, including any docked panes.
-                if let Some(tab) = state.file.take() { state.closed = Some(tab); }
+                state.closed = state.dock_content().or(state.closed.take());
+                state.file = None;
                 state.files = false;
                 state.panel_expanded = false;
                 self.focus.focus(window, cx);
@@ -4222,7 +4279,7 @@ impl AppWindow {
                     this.end_canvas_drag(cx);
                     this.animate_camera(window, cx);
                     if let Some(space) = click.then(|| this.space_at(e.position)).flatten() {
-                        this.show_space_files(space, window, cx);
+                        this.activate_space_from_canvas(space, window, cx);
                     }
                     cx.notify();
                 }),
@@ -4335,7 +4392,7 @@ impl AppWindow {
                             this.begin_layout();
                             this.canvas_state.shown = Some(this.canvas_state.doc.clone());
                             this.canvas_state.space_drag = Some((id.clone(), false, e.position));
-                            this.show_space_files(id.clone(), window, cx);
+                            this.activate_space_from_canvas(id.clone(), window, cx);
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -4593,6 +4650,9 @@ impl AppWindow {
                     }
                     if let Some(p) = this.model.pane_of(&addr) {
                         this.model.focus_pane(&p);
+                        if this.model.active.as_deref() != this.canvas_state.active_dock_space() {
+                            this.sync(window, cx);
+                        }
                     }
                     this.focus.focus(window, cx);
                     cx.notify();
@@ -4638,12 +4698,17 @@ impl AppWindow {
                         cx.notify();
                     }
                 }))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     // The terminal took the focus; the cell is the one selected, and the canvas does not pan.
                     // A synced pane keeps the selection, or typing into it would end sync input.
                     if !this.canvas_state.synced.borrow().contains(&select_addr) { this.canvas_state.selected = vec![select_addr.clone()]; }
                     this.raise_pane(&select_addr, cx);
-                    if let Some(p) = this.model.pane_of(&select_addr) { this.model.focus_pane(&p); }
+                    if let Some(p) = this.model.pane_of(&select_addr) {
+                        this.model.focus_pane(&p);
+                        if this.model.active.as_deref() != this.canvas_state.active_dock_space() {
+                            this.sync(window, cx);
+                        }
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }))
@@ -4733,7 +4798,9 @@ impl AppWindow {
             let group = SharedString::from(format!("space-tab-{id}"));
             let status = self.model.rollup(&space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).collect::<Vec<_>>());
             let name = self.model.space_name(space, &home());
-            space_tabs = space_tabs.child(strip_tab(group.clone(), active, c(bg), c(strip)).role(gpui::Role::Tab).aria_selected(active).aria_label(name.clone()).flex().items_center()
+            space_tabs = space_tabs.child(strip_tab(group.clone(), active, c(bg), c(strip))
+                .debug_selector(|| group.to_string())
+                .role(gpui::Role::Tab).aria_selected(active).aria_label(name.clone()).flex().items_center()
                 .h_full().w(px(180.)).min_w(px(96.)).gap(px(6.)).px(px(12.))
                 .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                 .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
@@ -4764,7 +4831,11 @@ impl AppWindow {
                 .on_click(cx.listener(|this, _, window, cx| {
                     let state = &mut this.canvas_state;
                     let open = state.file.is_some() || state.files;
-                    let (show, tab) = files_button(open, state.file.as_ref(), state.closed.as_ref(), &state.doc.panel.tabs);
+                    let closed = match &state.closed {
+                        Some(dock::Content::Tab { tab, .. }) if state.panel_tabs().any(|saved| saved == tab) => Some(tab),
+                        _ => None,
+                    };
+                    let (show, tab) = files_button(open, state.file.as_ref(), closed);
                     if !show {
                         this.canvas_command("panel.close", window, cx);
                     } else if open {
@@ -4865,7 +4936,7 @@ impl AppWindow {
             let mut browser_actions = None;
             let mut tabs = div().id("canvas-tabs").role(gpui::Role::TabList).flex().flex_1().min_w_0().h_full().items_center().overflow_x_scroll()
                 .pr(px(ui::RADIUS)).when(!expanded, |d| d.pl(px(TAB_INSET)));
-            for tab in &state.doc.panel.tabs {
+            for tab in state.panel_tabs() {
                 let tab = tab.clone();
                 let active = state.file.as_ref() == Some(&tab);
                 if active && let Some(id) = tab.pane()
@@ -4877,7 +4948,7 @@ impl AppWindow {
                         .child(self.browser_tab_actions(id, browser::Host::Pane, cx)));
                     continue;
                 }
-                let dirty = tab.file().is_some_and(|path| state.dirty.as_ref() == Some(path)
+                let dirty = tab.file().is_some_and(|path| state.dirty.contains_key(path)
                     || state.plan_drafts.get(path).is_some_and(|draft| draft.read(cx).dirty()));
                 // A pane tab: its kind's icon, its title, and a dot while it is wired.
                 let (icon, label, tint, tip) = match &tab {
@@ -5444,7 +5515,7 @@ pub(super) fn recent_space(recent: &[String], ids: &[String], current: Option<&S
 }
 
 /// The home "Canvas" space holds root terminals; it has no frame on the canvas.
-fn root_space(s: &model::Space) -> bool {
+pub(super) fn root_space(s: &model::Space) -> bool {
     s.name == "Canvas" && s.folder == home() && s.machine.is_none()
 }
 
@@ -5480,14 +5551,12 @@ mod files_button_tests {
 
         let file = PanelTab::doc("/tmp/example.txt");
         let browser = Pane("browser".into());
-        let tabs = [file.clone(), browser.clone()];
-        assert_eq!(files_button(false, None, None, &tabs), (true, None));
-        assert_eq!(files_button(false, None, Some(&browser), &tabs), (true, None));
-        assert_eq!(files_button(false, None, Some(&file), &tabs), (true, Some(file.clone())));
-        assert_eq!(files_button(false, None, Some(&file), &[]), (true, None));
-        assert_eq!(files_button(true, Some(&browser), None, &tabs), (true, None));
-        assert_eq!(files_button(true, Some(&file), None, &tabs), (true, None));
-        assert_eq!(files_button(true, None, None, &tabs), (false, None));
+        assert_eq!(files_button(false, None, None), (true, None));
+        assert_eq!(files_button(false, None, Some(&browser)), (true, None));
+        assert_eq!(files_button(false, None, Some(&file)), (true, Some(file.clone())));
+        assert_eq!(files_button(true, Some(&browser), None), (true, None));
+        assert_eq!(files_button(true, Some(&file), None), (true, None));
+        assert_eq!(files_button(true, None, None), (false, None));
     }
 }
 
@@ -6044,6 +6113,12 @@ mod input_tests {
         writeln!(hook, "{}", json!({"do":"plan.review","args":request})).unwrap();
         let opening = incoming.recv_blocking().unwrap();
         view.update_in(cx, |this, window, cx| {
+            for (space, terminal) in [("claude-project", "t2"), ("codex-project", "t3")] {
+                let folder = Path::new(&super::super::home()).join(space);
+                this.model.add_space(space, space, folder.to_str().unwrap(), crate::model::Tab::new(space, "", space, terminal));
+                this.canvas_state.doc.cameras.insert(space.into(), Default::default());
+            }
+            this.go_room(Some("claude-project".into()), window, cx);
             this.live.insert("t2".into(), json!({"state":"live","pid":2}));
             this.handle(opening, window, cx);
             let Some(canvas::PanelTab::File { path, role, opener, pane_id }) = this.canvas_state.file.clone() else {
@@ -6068,9 +6143,13 @@ mod input_tests {
             assert!(this.begin_plan_review(ReviewId(9), collision, codex_reply.clone(), window, cx)
                 .unwrap_err().contains("already has a pending review"));
             this.begin_plan_review(ReviewId(10), codex_request, codex_reply, window, cx).unwrap();
-            let claude_tab = this.canvas_state.doc.panel.tabs.iter()
+            let claude_tab = this.canvas_state.panel_tabs()
                 .find(|tab| tab.file().map(String::as_str) == canonical.to_str()).cloned().unwrap();
+            assert_eq!(this.canvas_state.file.as_ref(), Some(&claude_tab), "an offscreen review cannot replace this space's plan");
+            assert_eq!(this.canvas_state.panel_tabs().count(), 1);
+            this.go_room(Some("codex-project".into()), window, cx);
             let codex_tab = this.canvas_state.file.clone().unwrap();
+            assert_eq!(codex_tab.file().map(String::as_str), codex_path.to_str());
 
             let add_comment = |this: &mut AppWindow, path: &Path, quote: &str, feedback: &str, window: &mut Window, cx: &mut Context<AppWindow>| {
                 let target = Target::Plan(path.to_owned());
@@ -6087,7 +6166,8 @@ mod input_tests {
                 assert!(draft.undo());
                 assert!(draft.redo());
             });
-            this.select_panel_tab(Some(claude_tab.clone()), window, cx);
+            this.go_room(Some("claude-project".into()), window, cx);
+            assert_eq!(this.canvas_state.file.as_ref(), Some(&claude_tab));
             add_comment(this, &canonical, "Fixture", "Check terminal two", window, cx);
             let path = canonical.to_str().unwrap();
             this.start_plan_draft(path, window, cx).unwrap();
@@ -6110,7 +6190,8 @@ mod input_tests {
             assert!(this.plan_reviews.contains_key(codex_path.to_str().unwrap()));
             this.canvas_command("panel.close", window, cx);
             assert!(this.plan_reviews.contains_key(codex_path.to_str().unwrap()));
-            this.select_panel_tab(Some(codex_tab), window, cx);
+            this.go_room(Some("codex-project".into()), window, cx);
+            assert_eq!(this.canvas_state.file, Some(codex_tab));
             this.finish_plan_draft(codex_file, true, window, cx);
             this.decide_plan_review(codex_file, ReviewId(10), PlanReviewAction::Accept, window, cx);
             assert!(this.plan_reviews.contains_key(codex_file), "an edited plan requires a new proposal");

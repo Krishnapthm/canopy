@@ -73,9 +73,9 @@ More: [references/browser.md](references/browser.md),
 
 ## Plans and comments
 
-Canopy can open a Claude Code or Codex proposal beside the originating
-terminal. Review comments go to the agent that wrote that plan. For a plan that has already been written to Markdown, open
-it as a rendered plan pane:
+Canopy opens a Claude Code or Codex proposal in the Files panel of the originating
+terminal's space. Review comments go to the agent that wrote the plan. To open
+an existing Markdown plan in a rendered pane, run:
 
 ```sh
 canopy pane new plan docs/plan.md

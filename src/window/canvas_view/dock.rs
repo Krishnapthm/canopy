@@ -4,7 +4,172 @@
 //! keeps its rect for the trip back to the canvas but is skipped by drawing, layout and wires. The
 //! panel draws the same body `pane_card` would, under a header made of the shared helper bar.
 use super::*;
-use crate::canvas::PanelTab;
+use crate::canvas::{PanelTab, SpaceId};
+
+pub(super) enum Content {
+    Tree,
+    Tab { tab: PanelTab, return_to_tree: bool },
+}
+
+/// One active space for the Files panel and the bottom strip. A space keeps its
+/// last dock content when it leaves the foreground, even if the panel was closed.
+#[derive(Default)]
+pub(super) struct ActiveDock {
+    space: Option<SpaceId>,
+    home: Option<SpaceId>,
+    remembered: HashMap<Option<SpaceId>, (Content, bool)>,
+    initialized: bool,
+}
+
+impl State {
+    pub(in crate::window) fn active_dock_space(&self) -> Option<&str> {
+        self.active_dock.space.as_ref().map(|id| id.0.as_str())
+    }
+
+    pub(in crate::window) fn panel_tabs(&self) -> impl DoubleEndedIterator<Item = &PanelTab> {
+        self.doc.panel.tabs.iter().filter(|tab| self.panel_tab_here(tab))
+    }
+
+    fn panel_tab_here(&self, tab: &PanelTab) -> bool {
+        let active = self.active_dock.space.as_ref();
+        if tab.pane_id().is_some() {
+            return self.panel_tab_space(tab).as_ref() == active;
+        }
+        let Some(path) = tab.file() else { return false };
+        let home = self.active_dock.home.as_ref();
+        self.doc.panel.file_spaces.get(path).map_or(home == active, |owners| {
+            owners.iter().any(|owner| owner.as_ref().or(home) == active)
+        })
+    }
+
+    pub(super) fn panel_tab_space(&self, tab: &PanelTab) -> Option<SpaceId> {
+        let id = tab.pane_id()?;
+        self.doc.panes.iter().find(|pane| pane.id == *id)?.space.clone().map(SpaceId)
+            .or_else(|| self.active_dock.home.clone())
+    }
+
+    pub(super) fn add_panel_file_owner(&mut self, path: &str, owner: Option<SpaceId>) {
+        let owners = self.doc.panel.file_spaces.entry(path.to_owned()).or_default();
+        let home = self.active_dock.home.as_ref();
+        if !owners.iter().any(|saved| saved.as_ref().or(home) == owner.as_ref().or(home)) {
+            owners.push(owner);
+        }
+    }
+
+    /// Returns true if the same file tab is still open in another space.
+    pub(super) fn remove_active_panel_file_owner(&mut self, path: &str) -> bool {
+        let Some(owners) = self.doc.panel.file_spaces.get_mut(path) else { return false };
+        let home = self.active_dock.home.as_ref();
+        let other = |owner: &Option<SpaceId>| owner.as_ref().or(home) != self.active_dock.space.as_ref();
+        if !owners.iter().any(other) { return false; }
+        owners.retain(other);
+        true
+    }
+
+    pub(super) fn dock_content(&self) -> Option<Content> {
+        self.file.clone().map(|tab| Content::Tab { tab, return_to_tree: self.files })
+            .or_else(|| self.files.then_some(Content::Tree))
+    }
+
+    pub(super) fn show_dock_tab(&mut self, tab: PanelTab, owner: Option<SpaceId>) {
+        if owner == self.active_dock.space {
+            self.file = Some(tab);
+            self.closed = None;
+        } else {
+            let entry = self.active_dock.remembered.entry(owner).or_insert_with(|| {
+                (Content::Tab { tab: tab.clone(), return_to_tree: false }, false)
+            });
+            let return_to_tree = matches!(&entry.0, Content::Tree | Content::Tab { return_to_tree: true, .. });
+            entry.0 = Content::Tab { tab, return_to_tree };
+        }
+    }
+}
+
+impl AppWindow {
+    /// A file tab with unsaved changes that only space `id` owns; closing that space waits for it.
+    pub(in crate::window) fn unsaved_only_in(&self, id: &str) -> Option<String> {
+        let state = &self.canvas_state;
+        let owner = Some(SpaceId(id.to_owned()));
+        let home = state.active_dock.home.as_ref();
+        state.doc.panel.tabs.iter().filter_map(|tab| tab.file()).find(|path| {
+            state.dirty.contains_key(*path) && state.doc.panel.file_spaces.get(*path).is_some_and(|owners|
+                !owners.is_empty() && owners.iter().all(|saved| saved.as_ref().or(home) == owner.as_ref()))
+        }).cloned()
+    }
+
+    /// Removes a closed space's file ownership and closes orphaned tabs.
+    pub(in crate::window) fn close_space_files(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let owner = Some(SpaceId(id.to_owned()));
+        state.active_dock.remembered.remove(&owner);
+        let home = state.active_dock.home.clone();
+        for owners in state.doc.panel.file_spaces.values_mut() {
+            owners.retain(|saved| saved.as_ref().or(home.as_ref()) != owner.as_ref());
+        }
+        let tabs: Vec<_> = state.doc.panel.tabs.iter().filter(|tab| tab.pane_id().is_none())
+            .filter(|tab| tab.file().is_some_and(|path| state.doc.panel.file_spaces.get(path).is_some_and(Vec::is_empty)))
+            .cloned().collect();
+        for tab in tabs { self.close_panel_tab(&tab, window, cx); }
+        self.canvas_state.doc.panel.file_spaces.retain(|_, owners| !owners.is_empty());
+    }
+
+    /// Applies the model's active space before creating or drawing either surface.
+    pub(in crate::window) fn sync_active_dock(&mut self) {
+        let state = &mut self.canvas_state;
+        state.active_dock.home = self.model.spaces.iter().find(|space| root_space(space)).map(|space| SpaceId(space.id.clone()));
+        let space = self.model.active_space().map(|space| SpaceId(space.id.clone()));
+        if state.active_dock.initialized && state.active_dock.space == space {
+            if state.file.as_ref().is_some_and(|active| !state.panel_tabs().any(|tab| tab == active)) {
+                let next = state.panel_tabs().next_back().cloned();
+                state.file = next;
+            }
+            return;
+        }
+        if let Some(content) = state.dock_content().or_else(|| state.closed.take()) {
+            state.active_dock.remembered.insert(state.active_dock.space.take(), (content, state.doc.panel.tree_hidden));
+        }
+        state.active_dock.initialized = true;
+
+        // Old ordinary tabs had no owner. Prefer the most specific project folder,
+        // then the old tree's space for files opened outside every project folder.
+        for path in state.doc.panel.tabs.iter().filter(|tab| space.is_some() && tab.pane_id().is_none()).filter_map(PanelTab::file) {
+            if state.doc.panel.file_spaces.contains_key(path) { continue; }
+            let owner = self.model.spaces.iter().filter(|project| !root_space(project) && !project.folder.is_empty()
+                && Path::new(path).starts_with(&project.folder))
+                .max_by_key(|project| (Path::new(&project.folder).components().count(), Some(project.id.as_str()) == space.as_ref().map(|id| id.0.as_str())))
+                .map(|project| SpaceId(project.id.clone()))
+                .or_else(|| state.doc.panel.space.as_ref().filter(|id| self.model.space(id).is_some()).map(|id| SpaceId(id.clone())))
+                .or_else(|| space.clone());
+            state.doc.panel.file_spaces.insert(path.clone(), vec![owner]);
+        }
+
+        let remembered = state.active_dock.remembered.remove(&space);
+        state.active_dock.space = space;
+        let fallback = || state.panel_tabs().find(|tab| tab.pane_id().is_some()).cloned()
+            .map(|tab| Content::Tab { tab, return_to_tree: false });
+        let (content, tree_hidden) = match remembered {
+            Some((Content::Tab { tab, return_to_tree }, hidden)) => {
+                let tab = state.panel_tabs().find(|saved| **saved == tab).cloned();
+                let content = tab.or_else(|| state.panel_tabs().next_back().cloned())
+                    .map(|tab| Content::Tab { tab, return_to_tree })
+                    .or_else(|| return_to_tree.then_some(Content::Tree));
+                (content, hidden)
+            }
+            Some((Content::Tree, hidden)) => (Some(Content::Tree), hidden),
+            None => (fallback(), false),
+        };
+        (state.file, state.files) = match content {
+            Some(Content::Tab { tab, return_to_tree }) => (Some(tab), return_to_tree),
+            Some(Content::Tree) => (None, true),
+            None => (None, false),
+        };
+        state.closed = None;
+        state.doc.panel.tree_hidden = tree_hidden;
+        state.panel_expanded = false;
+        state.close_panel_focus = false;
+        state.outline = false;
+    }
+}
 
 /// Where `canvas.pane_new` puts a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,9 +228,11 @@ impl AppWindow {
         }
         let state = &mut self.canvas_state;
         state.doc.dock(id);
-        if state.dirty.is_none() {
-            state.file = Some(PanelTab::Pane(id.to_owned()));
-            state.selected = vec![id.to_owned()];
+        let tab = PanelTab::Pane(id.to_owned());
+        let owner = state.panel_tab_space(&tab);
+        if owner != state.active_dock.space || state.file_path().is_none_or(|path| !state.dirty.contains_key(path)) {
+            if owner == state.active_dock.space { state.selected = vec![id.to_owned()]; }
+            state.show_dock_tab(tab, owner);
         }
         self.canvas_changed(cx);
         self.sync(window, cx);
@@ -85,7 +252,10 @@ impl AppWindow {
         let was_active = state.active_panel_pane() == Some(id);
         state.step(canophy::Intent::Undock { id: id.to_owned(), center });
         state.panel_expanded = false;
-        if was_active { state.file = state.doc.panel.tabs.last().cloned(); }
+        if was_active {
+            let next = state.panel_tabs().next_back().cloned();
+            state.file = next;
+        }
         self.raise_pane(id, cx);
         self.solve_layout(Some(id), None, cx);
         self.canvas_changed(cx);
@@ -95,10 +265,18 @@ impl AppWindow {
 
     /// Closes a panel tab: a file tab goes away, a pane tab closes its pane.
     pub(in crate::window) fn close_panel_tab(&mut self, tab: &PanelTab, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = tab.file().filter(|path| self.canvas_state.dirty.as_ref() == Some(*path)) {
+        if let Some(path) = tab.file().filter(|_| tab.pane_id().is_none())
+            && self.canvas_state.remove_active_panel_file_owner(path)
+        {
+            self.canvas_changed(cx);
+            self.sync(window, cx);
+            cx.notify();
+            return;
+        }
+        if let Some((path, generation)) = tab.file().and_then(|path| Some((path, self.canvas_state.dirty.get(path)?))) {
             self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,
                 "props":{"title":"Discard unsaved changes?","detail":"Your changes to this file will be lost.","destructive":true,
-                "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":self.canvas_state.dirty_generation}}}}), window, cx);
+                "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":generation}}}}), window, cx);
             return;
         }
         if let Some(path) = tab.file()
@@ -133,11 +311,14 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         match tab {
             PanelTab::File { path, .. } => {
+                state.doc.panel.file_spaces.remove(path);
                 state.modes.remove(&(FileHost::Panel, path.clone()));
                 if !state.doc.panes.iter().any(|pane| pane.file() == Some(path)) {
                     state.previews.remove(path);
                 }
-                state.file = canvas::close_panel_tab(&mut state.doc.panel.tabs, state.file.as_ref(), tab);
+                let next = canvas::close_panel_tab(&mut state.doc.panel.tabs, state.file.as_ref(), tab);
+                state.file = next.filter(|next| state.panel_tab_here(next))
+                    .or_else(|| state.panel_tabs().next_back().cloned());
             }
             PanelTab::Pane(id) => self.close_boxed_panes(&[id.clone()], cx),
         }

@@ -3,6 +3,7 @@
 Review a proposed plan beside the terminal that wrote it. Canopy opens
 Claude Code and Codex plans in the right panel. If both agents are planning
 separate tasks, each gets its own tab, draft, and comments.
+When a proposal arrives in another space, click the notification to go to that space and review it.
 
 ## Review a plan
 

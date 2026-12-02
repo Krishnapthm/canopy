@@ -1141,12 +1141,12 @@ Canvas file previews: `preview.open {path?, point?, place?}` opens an absolute l
 path in a read-only panel tab by default. Reopening activates the tab. Omit path for
 the native picker, which places a canvas card. `place: "canvas"` or an explicit
 world `point` also places a card. Open file and Finder drops keep placing cards.
-Clicking a pill expands it in place; the panel holds files and sub-agent transcripts only.
-The panel close button closes all panel tabs. Terminal pop-out is unchanged.
-The header shows a breadcrumb and a folder button toggles the right file tree,
-saved as `panel.tree_hidden` in canvas.json. The tree shows the folder of the space last
-clicked on the canvas (`panel.space`); clicking pills does not change it. File tabs have a pin
-button to place a canvas card. The Files mod supplies the bounded lazy tree and
+Clicking a pill expands it in place. The Files panel holds files, sub-agent transcripts,
+and docked browser and simulator panes. Its tree uses the same active space as the
+bottom strip. Hiding it keeps its tabs. Returning to a space restores its own last tree or
+tab, even after hiding the panel there. The header shows a breadcrumb and a folder button
+toggles the file tree. File tabs have a pin button to place a canvas card.
+The Files mod supplies the bounded lazy tree and
 highlighted code editor. Markdown uses the inert document renderer when read-only.
 File panel headers have an editor split button: the main button repeats the last choice,
 and its menu offers Open here and installed external editors (local files only).
@@ -1405,7 +1405,7 @@ every selected pane (else the focused one) behind one dialog that lists them, wi
 "Cancel". With `confirm_close_terminal: false` in settings.json (default true) and no agent among them they close
 without asking. `canvas.close {terminal}` closes one cell: running agents ask "Terminate agent?", plain terminals
 "Close this terminal?". Done sub-agent cells clear; working ones refuse with a toast.
-`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first.
+`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first. `panel.select_tab {space, path}` goes into a space and shows one of its Files tabs. Closing a space closes the Files tabs only it owned, and refuses while one of them has unsaved changes.
 `canvas.front` and `canvas.back` raise or lower the selected panes; the order is saved.
 `canvas.sync` turns sync input on for the selected panes (typing in one reaches all) or off.
 `canvas.equalize` gives the selected panes (else the focused one) the standard `terminal_size`; `canvas.new` opens a full terminal pane, cascading from the last one.
