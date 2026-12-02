@@ -123,6 +123,12 @@ jobs:
               cargo test --locked "${profile[@]}" "${only[@]}"
             fi
           fi
+      - name: Check CEF prototype
+        if: runner.os == 'Linux'
+        run: |
+          profile=(--config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER")
+          cargo check --locked "${profile[@]}" --features cef-prototype
+          cargo test --locked "${profile[@]}" --features cef-prototype --bin canopy browser_cef::tests
       - name: Screenshot pixels
         if: runner.os == 'macOS'
         timeout-minutes: 5
