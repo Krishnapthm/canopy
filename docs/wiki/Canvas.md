@@ -31,7 +31,7 @@ By default, when a pane takes input, the canvas eases to 100%. Double-click a te
 In canvas mode, a click on a pane selects it. Selection is how you tell Canopy which panes an action applies to.
 
 - `Shift`-click adds a pane to the selection or removes it.
-- Drag on empty canvas to draw a selection box. Hold `Shift` to add to the selection. Click empty canvas to clear it.
+- Drag on empty canvas to draw a selection box. It selects any pane the box overlaps, even if it only covers one edge. Hold `Shift` to add to the selection. Click empty canvas to clear it.
 - Drag a selected pane to move the whole selection.
 - Drag a pane until it touches the edge of the canvas and the canvas pans that way to make room. Push further to pan faster, and move back to stop.
 - Arrow keys nudge the selected pane by one gap. `h`, `j`, `k` and `l` (or `Tab` and `Shift+Tab`) move the selection to the nearest pane in that direction.
@@ -152,3 +152,10 @@ Every pane has a position and size in canvas pixels, the size it has at 100% zoo
 - [Keys and Mouse](Keys-and-Mouse) for every canvas key.
 - [Spaces](Spaces) for Home, the top strip and switching between spaces.
 - [Panes](Panes) for pane kinds and closing panes.
+
+
+## Check agent usage
+
+Click the gauge in the top-right strip to see how many tokens each supported, installed CLI has used today. When the CLI supplies plan usage, the popup shows percentages for the five-hour and weekly windows, with reset times in your local time zone. A window that has reset shows when Canopy last received its reading.
+
+Canopy reads recent local session logs when you open the popup. Codex rollouts include plan usage. Claude Code logs supply token counts. Claude Code passes plan percentages to Canopy's status-line hook only in sessions started with Canopy's launch settings. The hook saves those percentages and forwards the original input to your configured status-line command, if you have one.

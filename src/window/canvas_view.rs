@@ -159,9 +159,9 @@ pub(super) struct State {
     wheel_pan_at: Option<std::time::Instant>,
     wheel_zoom: Option<WheelZoom>,
     wire: wire_view::WireUi,
-    /// A box being dragged on empty canvas: where it started, where the pointer is, and the
-    /// selection it adds to (Shift), in window coordinates.
-    marquee: Option<(Point<Pixels>, Point<Pixels>, Vec<String>)>,
+    marquee: Option<Marquee>,
+    /// Selectable surfaces from the last render, in canvas-local screen pixels.
+    marquee_cells: RefCell<HashMap<String, canophy::Rect>>,
     /// The selection a cell drag carries along: the solver keeps them where the drag put them.
     group: Vec<String>,
     /// Held Cmd (Ctrl elsewhere): surface hints use the current bindings.
@@ -230,6 +230,13 @@ fn files_button(
         return (file.is_some(), None);
     }
     (true, closed.filter(|tab| tab.file().is_some()).cloned())
+}
+
+/// An empty-canvas drag and the existing selection it adds to when Shift is held.
+struct Marquee {
+    start: Point<Pixels>,
+    area: canophy::Rect,
+    base: Vec<String>,
 }
 
 impl State {
@@ -354,6 +361,7 @@ impl State {
             wheel_zoom: None,
             wire: Default::default(),
             marquee: None,
+            marquee_cells: RefCell::default(),
             group: vec![],
             actions: None,
             hint_timer: None,
@@ -655,6 +663,38 @@ impl AppWindow {
         }
         self.retarget_layout();
         self.canvas_changed(cx);
+        true
+    }
+
+    /// Follow the pointer across pane hitboxes using the geometry of the last frame.
+    fn update_marquee(&mut self, position: Point<Pixels>, bounds: Bounds<Pixels>, scale: f32, released: bool) -> bool {
+        let state = &mut self.canvas_state;
+        let Some(marquee) = &mut state.marquee else { return false };
+        let snap = |offset: Pixels, limit: Pixels| {
+            let v = f32::from(offset).clamp(0., f32::from(limit));
+            (v * scale).round() / scale
+        };
+        let local = |p: Point<Pixels>| [
+            snap(p.x - bounds.origin.x, bounds.size.width),
+            snap(p.y - bounds.origin.y, bounds.size.height),
+        ];
+        let area = canophy::units::rect_between(local(marquee.start), local(position));
+        state.pan_moved |= area[2] > 0. || area[3] > 0.;
+        if !state.pan_moved || (area == marquee.area && !released) { return false; }
+
+        marquee.area = area;
+        state.selected.clone_from(&marquee.base);
+        if area[2] > 0. && area[3] > 0. {
+            let cells = state.marquee_cells.borrow();
+            let keys = state.doc.panes.iter().map(|p| &p.id).chain(state.doc.spaces.iter().map(|s| &s.space));
+            for key in keys {
+                if cells.get(key).is_some_and(|rect| canophy::intersects(area, *rect))
+                    && !state.selected.contains(key)
+                {
+                    state.selected.push(key.clone());
+                }
+            }
+        }
         true
     }
 
@@ -1058,7 +1098,7 @@ impl AppWindow {
         // Only terminals, agents and sub-agent cells join tile view: expanded ones tile; pills (and
         // space cards on Home) line up. Every other pane stays where it is, under the tiles.
         let shown = |c: &canvas::Pane| doc.shown(c) && c.pinned.is_none() && !c.boxed()
-            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent)));
+            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()));
         let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| shown(&doc.panes[*i])).collect();
         let (tiled, pilled): (Vec<usize>, Vec<usize>) = cards.into_iter().partition(|i| doc.panes[*i].size().is_some());
         let spaces: Vec<usize> = (0..doc.spaces.len()).filter(|i| doc.room.is_none()
@@ -3094,7 +3134,8 @@ impl AppWindow {
         let rec = self.live.get(&card.id).unwrap_or(&Value::Null);
         // Room taken by the trailing status and pop-out glyphs (12 px each plus the gap).
         let trailing = 20 * (canvas_agent(rec) as u8 + self.canvas_state.popped.contains_key(&card.id) as u8);
-        let text = self.pill_name(&card.id).replace(['\n', '\r'], " ");
+        let text = self.paused_agent(card).map(|agent| crate::programs::name(&agent.program.0))
+            .unwrap_or_else(|| self.pill_name(&card.id)).replace(['\n', '\r'], " ");
         let family = settings::get().ui_font_family.to_string();
         let mut sizes = self.canvas_state.pill_sizes.borrow_mut();
         if let Some((label, cached_font, cached_trailing, size)) = sizes.get(&card.id)
@@ -3142,6 +3183,99 @@ impl AppWindow {
         self.canvas_changed(cx);
         Ok(())
     }
+    /// Save the current agent on terminal listings, including the hook's session ID.
+    pub(super) fn sync_saved_agents(&mut self, previous: &HashMap<String, Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let mut errors = Vec::new();
+        for pane in &mut self.canvas_state.doc.panes {
+            let canvas::Kind::Terminal { agent, .. } = &mut pane.kind else { continue };
+            let Some(record) = self.live.get(&pane.id).filter(|r| r["state"] == "live") else { continue };
+            let current = live_agent_key(record);
+            let exited = agent.as_ref().is_some_and(|saved| previous.get(&pane.id).is_some_and(|old| {
+                live_agent_key(old) == Some(saved.program.0.as_str())
+                    && old["pid"].as_u64().is_some() && old["pid"] == record["pid"]
+            }));
+            if current.is_none() && !exited { continue; }
+            let session = match crate::wire::read_session(&pane.id) {
+                Ok(session) => session,
+                Err(error) => {
+                    if previous.get(&pane.id) != Some(record) {
+                        errors.push((pane.id.clone(), error.to_string()));
+                    }
+                    continue;
+                }
+            };
+            if let Some(key) = current {
+                let session = session.filter(|s| s.program.0 == key).map(|s| s.session)
+                    .or_else(|| agent.as_ref().filter(|a| a.program.0 == key).and_then(|a| a.session.clone()));
+                let saved = canvas::SavedAgent { program: crate::programs::ProgramKey(key.into()), session };
+                if agent.as_ref() != Some(&saved) {
+                    *agent = Some(saved);
+                    changed = true;
+                }
+            } else if session.is_none() {
+                *agent = None;
+                changed = true;
+            }
+        }
+        if changed {
+            self.canvas_changed(cx);
+            cx.notify();
+        }
+        for (id, error) in errors {
+            self.toast(Toast { title: "Could not read the saved session".into(), body: Some(error),
+                level: Level::Error, action: Some(("pane.focus".into(), json!({"pane":id}))) }, window, cx);
+        }
+    }
+
+    fn paused_agent<'a>(&self, pane: &'a canvas::Pane) -> Option<&'a canvas::SavedAgent> {
+        let canvas::Kind::Terminal { agent: Some(agent), .. } = &pane.kind else { return None };
+        (self.live.get(&pane.id).and_then(live_agent_key) != Some(agent.program.0.as_str())).then_some(agent)
+    }
+
+    pub(super) fn resume_canvas_agent(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = args["pane"].as_str() else { return self.fail("choose a paused pane") };
+        let Some(record) = self.live.get(id).filter(|r| r["state"] == "live") else { return self.fail("no live terminal") };
+        let Some(agent) = self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| self.paused_agent(p)) else {
+            return self.fail("the session is no longer paused");
+        };
+        if record["program"]["shell"] != true { return self.fail("the terminal is not at a shell"); }
+        let Some(argv) = crate::programs::resume_argv(&agent.program, agent.session.as_ref()) else {
+            return self.fail("this agent has no resume command");
+        };
+        if argv.iter().any(|word| word.chars().any(char::is_control)) {
+            return self.fail("the resume command contains a control character");
+        }
+        let shell = record["program"]["name"].as_str().unwrap_or_default();
+        let line = if matches!(shell, "pwsh" | "powershell") {
+            crate::programs::powershell_line(&argv)
+        } else {
+            argv.iter().map(|word| crate::programs::shell_quote(word, shell == "fish")).collect::<Vec<_>>().join(" ")
+        };
+        let slot = cell_slot(id);
+        if let Some(term) = self.terms.get(&slot) {
+            if !term.view.read(cx).submit_line(&line) { self.fail("the terminal input is unavailable"); }
+            return;
+        }
+        // A collapsed pane has no canvas stream. The core's send command also pastes and submits.
+        let id = id.to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            let target = id.clone();
+            let result = cx.background_executor().spawn(async move {
+                match crate::wire::hc(&["send", "--", &target, &line], Duration::from_secs(5)) {
+                    Ok((0, _, _)) => Ok(()),
+                    Ok((_, _, error)) | Err(error) => Err(error),
+                }
+            }).await;
+            if let Err(error) = result {
+                let _ = this.update_in(cx, |this, window, cx| this.toast(Toast {
+                    title: "Could not resume session".into(), body: Some(error), level: Level::Error,
+                    action: Some(("pane.focus".into(), json!({"pane":id}))),
+                }, window, cx));
+            }
+        }).detach();
+    }
+
     pub(super) fn has_canvas(&self) -> bool {
         self.chrome
             .walk()
@@ -3215,11 +3349,12 @@ impl AppWindow {
             .live
             .keys()
             .map(|a| {
-                let pill = canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed },
+                let default = canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed, agent: None },
                     rect: canophy::WorldRect::new(0., 0., PILL_WIDTH, canvas::HEADER),
                     z: 0, space: None, color: None, pinned: None,
                 };
-                let rect = self.pill_rect(&pill, cx);
+                let pill = self.canvas_state.doc.panes.iter().find(|p| p.id == *a && p.size().is_none()).unwrap_or(&default);
+                let rect = self.pill_rect(pill, cx);
                 (a.clone(), [rect[2], rect[3]])
             })
             .collect();
@@ -3658,7 +3793,7 @@ impl AppWindow {
                     _ => canvas::View::All,
                 };
                 state.selected.retain(|key| state.doc.panes.iter().any(|card|
-                    !card.boxed() && card.id == *key && canvas::view_allows(&state.doc.view, matches!(card.kind, canvas::Kind::Sub { .. }) || self.live.get(key).is_some_and(canvas_agent))));
+                    !card.boxed() && card.id == *key && canvas::view_allows(&state.doc.view, matches!(card.kind, canvas::Kind::Sub { .. } | canvas::Kind::Terminal { agent: Some(_), .. }) || self.live.get(key).is_some_and(canvas_agent))));
                 self.focus.focus(window, cx);
             }
             "panel.close" => {
@@ -3933,6 +4068,8 @@ impl AppWindow {
         };
         let shown_doc = state.shown.as_ref().unwrap_or(&state.doc);
         let camera = state.doc.camera;
+        let mut marquee_cells = state.marquee_cells.borrow_mut();
+        marquee_cells.clear();
         let bounds = self.canvas_bounds();
         state.chrome.borrow_mut().clear();
         self.bounds.borrow_mut().retain(|key, _| !key.starts_with("cover:canvas-float:"));
@@ -4001,6 +4138,21 @@ impl AppWindow {
                             up.update(cx, |this, cx| {
                                 if this.wire_release(e.position, window, cx) {
                                     cx.stop_propagation();
+                                } else if this.canvas_state.marquee.is_some() {
+                                    this.update_marquee(e.position, b, window.scale_factor(), true);
+                                    this.canvas_state.marquee = None;
+                                    let click = !this.canvas_state.pan_moved && b.contains(&e.position)
+                                        && !this.canvas_input_covered(e.position);
+                                    this.end_canvas_drag(cx);
+                                    this.animate_camera(window, cx);
+                                    if let Some(space) = click.then(|| this.space_at(e.position)).flatten() {
+                                        this.activate_space_from_canvas(space, window, cx);
+                                    }
+                                    if this.canvas_state.tile.is_some() {
+                                        cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx));
+                                    }
+                                    cx.stop_propagation();
+                                    cx.notify();
                                 } else if this.canvas_state.resizing_pane() || this.canvas_state.move_pointer().is_some() {
                                     this.end_canvas_drag(cx);
                                     this.canvas_changed(cx);
@@ -4013,6 +4165,18 @@ impl AppWindow {
                         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                             if phase != DispatchPhase::Capture { return; }
                             move_view.update(cx, |this, cx| {
+                                if this.canvas_state.marquee.is_some() {
+                                    if e.pressed_button == Some(MouseButton::Left) {
+                                        if this.update_marquee(e.position, b, window.scale_factor(), false) {
+                                            cx.notify();
+                                        }
+                                    } else {
+                                        this.canvas_state.marquee = None;
+                                        cx.notify();
+                                    }
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 if b.contains(&e.position) && this.wire_pointer(e, cx) {
                                     cx.stop_propagation();
                                     return;
@@ -4134,7 +4298,7 @@ impl AppWindow {
                     this.focus.focus(window, cx);
                     let base = if e.modifiers.shift { this.canvas_state.selected.clone() } else { vec![] };
                     this.canvas_state.selected = base.clone();
-                    this.canvas_state.marquee = Some((e.position, e.position, base));
+                    this.canvas_state.marquee = Some(Marquee { start: e.position, area: [0.; 4], base });
                     this.canvas_state.pan_moved = false;
                     cx.notify();
                 }),
@@ -4146,22 +4310,6 @@ impl AppWindow {
                 {
                     this.end_canvas_drag(cx);
                     this.canvas_changed(cx);
-                    cx.notify();
-                    return;
-                }
-                if let Some((start, _, base)) = this.canvas_state.marquee.clone() {
-                    if e.pressed_button.is_none() { this.canvas_state.marquee = None; cx.notify(); return; }
-                    this.canvas_state.pan_moved = true;
-                    let (a, b) = (this.wire_local(start), this.wire_local(e.position));
-                    let camera = this.canvas_state.doc.camera;
-                    let (p, q) = (camera.to_world([a[0].min(b[0]), a[1].min(b[1])]), camera.to_world([a[0].max(b[0]), a[1].max(b[1])]));
-                    let area = [p[0], p[1], q[0] - p[0], q[1] - p[1]];
-                    let mut picked = base;
-                    for (key, rect) in this.keyboard_cells(cx) {
-                        if canophy::intersects(area, rect) && !picked.contains(&key) { picked.push(key); }
-                    }
-                    this.canvas_state.selected = picked;
-                    this.canvas_state.marquee = Some((start, e.position, this.canvas_state.marquee.take().map(|m| m.2).unwrap_or_default()));
                     cx.notify();
                     return;
                 }
@@ -4182,21 +4330,16 @@ impl AppWindow {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseUpEvent, window, cx| {
-                    // A click (no box drawn) inside a space: its files go to the panel tree.
-                    let click = this.canvas_state.marquee.take().is_some() && !this.canvas_state.pan_moved;
+                cx.listener(|this, _, window, cx| {
                     this.end_canvas_drag(cx);
                     this.animate_camera(window, cx);
-                    if let Some(space) = click.then(|| this.space_at(e.position)).flatten() {
-                        this.activate_space_from_canvas(space, window, cx);
-                    }
                     cx.notify();
                 }),
             )
             // Tile view follows any click, wherever it lands (terminals keep their mouse-up):
             // once the event is done, a new selection becomes the large tile and drags snap back.
             .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, window, cx| {
-                if this.canvas_state.tile.is_some() {
+                if this.canvas_state.tile.is_some() && this.canvas_state.marquee.is_none() {
                     cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx));
                 }
             }));
@@ -4227,6 +4370,7 @@ impl AppWindow {
             };
             // The card scales like a pane; its name above it keeps its screen size, as in Figma.
             let ([x, y, sw, sh], scale) = canophy::layout::surface(camera, space.rect);
+            marquee_cells.insert(id.clone(), [x, y, sw, sh]);
             let selected = state.selected.contains(&id);
             let rename_id = id.clone();
             let color = c(&space.color.name());
@@ -4356,6 +4500,7 @@ impl AppWindow {
                     self.pane_card(card, "icons/smartphone.svg".into(), title, detail, None, body, camera, cx)
                 }
             };
+            marquee_cells.insert(card.id.clone(), canophy::layout(camera, card).screen);
             pills.push((paint_order(card), element));
         }
         // A docked simulator is drawn while its tab is the panel's active one.
@@ -4373,22 +4518,10 @@ impl AppWindow {
                     &state.doc.view,
                     self.live
                         .get(&card.id)
-                        .is_some_and(|r| canvas_agent(r)),
+                        .is_some_and(canvas_agent) || self.paused_agent(card).is_some(),
                 )
             })
-            .map(|card| {
-                // An expanded cell has its own size, eased by the layout motion.
-                let size = card.size().map(|_| [card.rect.w.max(PILL_WIDTH), card.rect.h.max(canvas::HEADER)]).unwrap_or_else(|| state
-                    .pill_sizes
-                    .borrow()
-                    .get(&card.id)
-                    .map(|v| v.3)
-                    .unwrap_or([PILL_WIDTH, canvas::HEADER]));
-                (
-                    card.id.as_str(),
-                    (card, [card.rect.x, card.rect.y, size[0], size[1]]),
-                )
-            })
+            .map(|card| (card.id.as_str(), (card, self.drawn_rect(card))))
             .collect();
         let shown: Vec<_> = cards
             .values()
@@ -4411,6 +4544,7 @@ impl AppWindow {
             let key = card.id.clone();
             let color_menu = key.clone();
             let layout = canophy::layout(camera, &card);
+            marquee_cells.insert(card.id.clone(), layout.screen);
             let [x, y, w, h] = layout.screen;
             let (icon, tint) = program_icon(&json!({"program":sub.program}));
             let mut pill = Self::pane_header().id(SharedString::from(format!("canvas-sub-{parent}-{}", sub.id)))
@@ -4446,9 +4580,12 @@ impl AppWindow {
             let drag_addr = addr.clone();
             let rec = self.live.get(&addr).unwrap_or(&Value::Null);
             let agent = canvas_agent(rec);
-            let name = self.pill_name(&addr);
+            let paused = self.paused_agent(&card).map(|saved| json!({"program":crate::programs::saved_program(&saved.program)}));
+            let name = paused.as_ref().and_then(|r| r["program"]["name"].as_str())
+                .map(str::to_owned).unwrap_or_else(|| self.pill_name(&addr));
             // A pill, or an expanded cell (a pill over a terminal), is a picture of its world rect.
             let layout = canophy::layout(camera, &card);
+            marquee_cells.insert(card.id.clone(), layout.screen);
             let [x, y, sw, sh] = layout.screen;
             let expanded = card.size().is_some();
             let is_synced = synced.contains(&addr);
@@ -4459,7 +4596,7 @@ impl AppWindow {
                 .when(!expanded, |d| d.absolute().left(px(x)).top(px(y)).rounded(wpx(ui::RADIUS)).border_1().border_color(frame_color).bg(c("surface")).occlude())
                 .w(px(sw))
                 .map(|d| if expanded { d.h(wpx(canvas::HEADER)) } else { d.h(px(sh)) });
-            let (icon, tint) = program_icon(rec);
+            let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
             // Glyphs sit on the first line, so a two-line name keeps its icon top-left.
             pill = pill.child(div().flex_none().mt(wpx(1.)).debug_selector(|| "cell-icon".into()).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
             // On an expanded cell, double-clicking the name edits its tab's name in place (a pill enters instead).
@@ -4648,7 +4785,22 @@ impl AppWindow {
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(pill)
-                .child(body)
+                .child(div().relative().flex().flex_1().min_h_0().w_full()
+                    .child(body.when(paused.is_some(), |d| d.opacity(0.3)))
+                    .when(paused.is_some(), |d| {
+                        let id = card.id.clone();
+                        d.child(div().absolute().inset_0().flex().items_center().justify_center()
+                            .child(div().flex().flex_col().items_center().gap(wpx(6.)).p(wpx(10.))
+                                .rounded(wpx(ui::RADIUS)).bg(c("surface")).occlude()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(icon_element(&icon, tint, wpx(22.), c("foreground")))
+                                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(c("foreground")).child("Paused session"))
+                                .child(div().text_size(wpx(12.)).text_color(c("muted-foreground")).child("Resume where you left off"))
+                                .child(annotate::annotation_text_button("Resume", None).cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.run("canvas.resume", json!({"pane":id}), window, cx);
+                                    })))))
+                    }))
                 .children(Self::resize_zones(&card, &layout, cx)))
                 .into_any_element()));
         }
@@ -4660,10 +4812,8 @@ impl AppWindow {
             area = area.children(self.empty_hints(cx));
         }
         area = area.child(self.wire_layer(viewport, true, &edges));
-        if let Some((a, b, _)) = &state.marquee {
-            let (a, b) = (self.wire_local(*a), self.wire_local(*b));
-            area = area.child(div().absolute().left(px(a[0].min(b[0]))).top(px(a[1].min(b[1])))
-                .w(px((a[0] - b[0]).abs())).h(px((a[1] - b[1]).abs()))
+        if let Some(Marquee { area: [x, y, w, h], .. }) = &state.marquee {
+            area = area.child(div().absolute().left(px(*x)).top(px(*y)).w(px(*w)).h(px(*h))
                 .border_1().border_color(c("ring")).bg(c("ring").opacity(0.08)));
         }
         let mut controls = self.helper_bars(shown_doc, cx);
@@ -4672,6 +4822,7 @@ impl AppWindow {
             .filter_map(|pane| self.pane_screen_bounds(pane)).collect();
         let expanded_page = self.expanded_browser(c(bg));
         let area = if let Some(page) = expanded_page {
+            marquee_cells.clear();
             div().relative().flex().flex_1().min_w_0().min_h_0().overflow_hidden()
                 .child(page).children(self.render_floats(owner, cx)).into_any_element()
         } else {
@@ -4765,9 +4916,39 @@ impl AppWindow {
         let docked_new = |id: &'static str, icon: &'static str, label: &'static str, kind: &'static str| panel_button(id, icon, c("muted-foreground"), c("hover"))
             .aria_label(label).tooltip(strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
+        let usage_bounds = self.bounds.clone();
         tabs = control()
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
+            .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
+                panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
+                    .relative().aria_label("Usage").tooltip(strip_tooltip("Usage".into(), None))
+                    .child(canvas(move |bounds, _, _| {
+                        usage_bounds.borrow_mut().insert("canvas-usage".into(), bounds);
+                    }, |_, _, _, _| {}).absolute().size_full())
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                        const ID: &str = "agent-usage";
+                        if this.overlays.iter().any(|overlay| overlay.id == ID) {
+                            this.close_overlay(ID, window, cx);
+                            return;
+                        }
+                        this.close_menus(window, cx);
+                        let readings: Vec<_> = crate::usage::readings().into_iter().map(|reading| {
+                            let limit = |limit: &Option<crate::usage::Limit>| limit.as_ref().map(|limit| json!({
+                                "percent": limit.used_percent, "label": reading.limit_label(limit)
+                            }));
+                            json!({"agent": reading.agent, "name": reading.name, "summary": reading.summary(),
+                                "tokens": reading.tokens(), "fiveHour": limit(&reading.five_hour), "week": limit(&reading.week)})
+                        }).collect();
+                        let at = this.bounds.borrow().get("canvas-usage")
+                            .map(|b| point(b.right() - settings::z(300.), b.bottom() + px(4.)))
+                            .unwrap_or_else(|| event.position());
+                        this.open_overlay(ID.into(), json!({
+                            "mod": "usage", "kind": "popup", "width": 300,
+                            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
+                            "props": {"tab": "usage", "readings": readings},
+                        }), window, cx);
+                    }))))
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c("muted-foreground"), c("hover"))
             .aria_label("Tile view").tooltip(strip_tooltip("Tile view".into(), Some("canvas.tile")))
             .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
@@ -5371,6 +5552,11 @@ fn icon_element(icon: &str, tint: bool, size: impl Into<gpui::Length> + std::mar
     }
 }
 
+fn live_agent_key(rec: &Value) -> Option<&str> {
+    if rec["state"] != "live" || !crate::programs::agent_program(&rec["program"]) { return None; }
+    rec["program"]["key"].as_str()
+}
+
 fn canvas_agent(rec: &Value) -> bool {
     rec["program"]["agent"] == true
         || rec["status"]
@@ -5688,6 +5874,55 @@ mod input_tests {
         });
         cx.run_until_parked();
         (view, cx)
+    }
+
+    const MARQUEE: &str = "window::canvas_view::input_tests::marquee_over_panes";
+
+    #[test]
+    fn marquee_selects_pane_edges() { in_own_process(MARQUEE); }
+
+    #[gpui::test]
+    fn marquee_over_panes(cx: &mut TestAppContext) {
+        if !running_alone(MARQUEE) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, _, cx| {
+            // Simulate a layout ease: saved geometry and the frame on screen differ.
+            *this.canvas_state.doc.panes[0].size_mut().unwrap() = [340., 200.];
+            this.canvas_state.doc.panes[1].rect = [530., 170., 180., 140.].into();
+            let mut shown = this.canvas_state.doc.clone();
+            for pane in &mut shown.panes { pane.rect.x -= 30.; }
+            this.canvas_state.shown = Some(shown);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let origin = view.update(cx, |this, _| this.bounds.borrow()["canopy-canvas"].origin);
+        let at = |x, y| origin + point(px(x), px(y));
+        let none = Modifiers::default();
+        for (id, [left, top, right, bottom]) in [
+            ("t1", [70., 120., 470., 370.]),
+            ("p1", [500., 170., 680., 310.]),
+        ] {
+            let x = (left + right) / 2.;
+            let y = (top + bottom) / 2.;
+            for (side, start, end) in [
+                ("left", at(left - 10., y - 10.), at(left + 10., y + 10.)),
+                ("right", at(right + 10., y - 10.), at(right - 10., y + 10.)),
+                ("top", at(x - 10., top - 10.), at(x + 10., top + 10.)),
+                ("bottom", at(x - 10., bottom + 10.), at(x + 10., bottom - 10.)),
+            ] {
+                cx.simulate_mouse_down(start, MouseButton::Left, none);
+                assert!(view.read_with(cx, |this, _| this.canvas_state.marquee.is_some()), "{id} {side}: the drag starts on empty canvas");
+                cx.simulate_mouse_move(end, MouseButton::Left, none);
+                view.read_with(cx, |this, _| {
+                    assert_eq!(this.canvas_state.selected, [id], "{id} {side}: selects during the drag");
+                });
+                cx.simulate_mouse_up(end, MouseButton::Left, none);
+                view.read_with(cx, |this, _| {
+                    assert_eq!(this.canvas_state.selected, [id], "{id} {side}: keeps selection on release");
+                    assert!(this.canvas_state.marquee.is_none(), "{id} {side}: release clears the box");
+                });
+            }
+        }
     }
 
     #[gpui::test]

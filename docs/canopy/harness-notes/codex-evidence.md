@@ -274,3 +274,16 @@ Requests for depth, thoroughness, research, investigation, or detailed codebase 
 ## Quota probe, Codex 0.172.0 on macOS
 
 `codex app-server --help` lists `--stdio` as an alias for `--listen stdio://`. In the restricted development sandbox, the CLI exited with an operating system permission error before answering the initialization request. The live `account/rateLimits/read` response was unavailable there.
+
+## Paused sessions (2026-12-03, codex-cli 0.172.0)
+
+`codex features list` lists `hooks` as stable and enabled. `codex resume --help`
+accepts a session UUID or name and documents `--last` with working-directory
+filtering. Version and help output reported a sandbox denial while creating
+PATH aliases.
+
+The [0.172.0 SessionStart source](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/events/session_start.rs)
+constructs a hook payload with the session ID and cwd. The
+[0.172.0 SessionEnd source](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/events/session_end.rs)
+provides the teardown event. Canopy supplies both with per-launch `-c hooks.<Event>`
+overrides. Hook execution and trust were not exercised on this version.

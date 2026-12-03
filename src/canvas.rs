@@ -312,12 +312,20 @@ pub struct Pane {
     pub pinned: Option<Rect>,
 }
 
+/// The agent and optional harness session to resume in a restored terminal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedAgent {
+    pub program: crate::programs::ProgramKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<crate::programs::SessionId>,
+}
+
 /// What a pane shows, with its kind-specific fields saved under `props`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RawKind", into = "RawKind")]
 pub enum Kind {
     /// A core terminal or agent. `size` is its last open size in world px at zoom 1, header included.
-    Terminal { size: Point, view: TermView },
+    Terminal { size: Point, view: TermView, agent: Option<SavedAgent> },
     /// A sub-agent cell under its parent terminal.
     Sub { parent: String, sub: String },
     /// A text file preview, optionally opened as an agent plan.
@@ -382,6 +390,7 @@ enum Builtin {
     Terminal {
         #[serde(default, skip_serializing_if = "Option::is_none")] size: Option<Point>,
         #[serde(default, skip_serializing_if = "Option::is_none")] view: Option<TermView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] agent: Option<SavedAgent>,
     },
     Sub { parent: String, sub: String },
     File { path: String, #[serde(default, skip_serializing_if = "FileRole::is_doc")] role: FileRole },
@@ -428,10 +437,10 @@ impl TryFrom<RawKind> for Kind {
         }
         let builtin = serde_json::from_value::<Builtin>(serde_json::json!({"kind":kind,"props":props})).map_err(|e| e.to_string())?;
         Ok(match builtin {
-            Builtin::Terminal { size, view } => match (size, view) {
-                (Some(size), Some(view)) => Self::Terminal { size, view },
-                (Some(size), None) => Self::Terminal { size, view: TermView::Open },
-                (None, None) => Self::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed },
+            Builtin::Terminal { size, view, agent } => match (size, view) {
+                (Some(size), Some(view)) => Self::Terminal { size, view, agent },
+                (Some(size), None) => Self::Terminal { size, view: TermView::Open, agent },
+                (None, None) => Self::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent },
                 (None, Some(_)) => return Err("terminal view requires a saved size".into()),
             },
             Builtin::Sub { parent, sub } => Self::Sub { parent, sub },
@@ -459,7 +468,7 @@ impl From<Kind> for RawKind {
     fn from(kind: Kind) -> Self {
         let builtin = match kind {
             Kind::Mod { kind, props } => return Self { kind, props: serde_json::Value::Object(props) },
-            Kind::Terminal { size, view } => Builtin::Terminal { size: Some(size), view: Some(view) },
+            Kind::Terminal { size, view, agent } => Builtin::Terminal { size: Some(size), view: Some(view), agent },
             Kind::Sub { parent, sub } => Builtin::Sub { parent, sub },
             Kind::File { path, role } => Builtin::File { path, role },
             Kind::Browser { tabs, active, home, viewport, source } => {
@@ -595,11 +604,11 @@ impl Pane {
     }
     /// The terminal's saved open size, if currently open.
     pub fn size(&self) -> Option<Point> {
-        if let Kind::Terminal { size, view: TermView::Open } = self.kind { Some(size) } else { None }
+        if let Kind::Terminal { size, view: TermView::Open, .. } = self.kind { Some(size) } else { None }
     }
     /// The terminal's saved open size, if currently open.
     pub fn size_mut(&mut self) -> Option<&mut Point> {
-        if let Kind::Terminal { size, view: TermView::Open } = &mut self.kind { Some(size) } else { None }
+        if let Kind::Terminal { size, view: TermView::Open, .. } = &mut self.kind { Some(size) } else { None }
     }
     /// Changes whether a terminal shows its grid while preserving its open size.
     pub fn set_term_view(&mut self, next: TermView) -> bool {
@@ -1011,7 +1020,7 @@ impl Document {
         } else {
             self.panes.push(Pane {
                 id: terminal.into(),
-                kind: Kind::Terminal { size, view: TermView::Open },
+                kind: Kind::Terminal { size, view: TermView::Open, agent: None },
                 rect: WorldRect::new(point[0], point[1], size[0], size[1]),
                 z,
                 space: self.room.clone(),
@@ -1094,7 +1103,7 @@ impl Document {
         for Card { terminal, sub, parent, rect, z, size, space } in self.old_cards.drain(..) {
             let (id, kind) = match (sub, parent) {
                 (Some(sub), Some(parent)) => (format!("sub:{parent}:{sub}"), Kind::Sub { parent, sub }),
-                (None, _) => (terminal, Kind::Terminal { size: size.unwrap_or(MIGRATED_TERMINAL_SIZE), view: if size.is_some() { TermView::Open } else { TermView::Collapsed } }),
+                (None, _) => (terminal, Kind::Terminal { size: size.unwrap_or(MIGRATED_TERMINAL_SIZE), view: if size.is_some() { TermView::Open } else { TermView::Collapsed }, agent: None }),
                 _ => continue,
             };
             self.panes.push(Pane { id, kind, rect: rect.into(), z, space, color: None, pinned: None });
@@ -1164,6 +1173,24 @@ mod tests {
 
     /// The gap the layout tests leave between panes.
     const GAP: f32 = 24.;
+
+    #[test]
+    fn resume_agent_round_trips_and_old_terminal_props_load() {
+        let mut doc = Document::default();
+        doc.place("t1", [0., 0.], [400., 250.]);
+        let mut json = serde_json::to_value(&doc).unwrap();
+        assert!(json["panes"][0]["props"].get("agent").is_none());
+        let old = Document::parse(&serde_json::to_vec(&json).unwrap()).unwrap().unwrap();
+        assert!(matches!(old.panes[0].kind, Kind::Terminal { agent: None, .. }));
+        json["panes"][0]["props"]["agent"] = serde_json::json!({"program":"codex","session":"session-123"});
+        let saved = Document::parse(&serde_json::to_vec(&json).unwrap()).unwrap().unwrap();
+        assert_eq!(saved.panes[0].kind, Kind::Terminal {
+            size: [400., 250.], view: TermView::Open,
+            agent: Some(SavedAgent { program: crate::programs::ProgramKey("codex".into()),
+                session: Some(crate::programs::SessionId("session-123".into())) }),
+        });
+        assert_eq!(serde_json::to_value(saved).unwrap()["panes"][0]["props"]["agent"], json["panes"][0]["props"]["agent"]);
+    }
 
     #[test]
     fn paused_remote_room_survives_a_local_canvas_save() {
@@ -1239,7 +1266,7 @@ mod tests {
     fn stack_raises_one_pane_to_the_front() {
         let mut doc = Document::default();
         for (i, id) in ["a", "b", "c"].into_iter().enumerate() {
-            doc.panes.push(Pane { id: id.into(), kind: Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed }, rect: [0.; 4].into(), z: i as u64, space: None, color: None, pinned: None });
+            doc.panes.push(Pane { id: id.into(), kind: Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent: None }, rect: [0.; 4].into(), z: i as u64, space: None, color: None, pinned: None });
         }
         assert!(doc.stack(&["a".into()], true));
         assert_eq!(doc.panes.iter().find(|p| p.id == "a").unwrap().z, 2);
@@ -1268,7 +1295,7 @@ mod tests {
         let mut pane = Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into(), role: FileRole::Doc }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None };
         assert_eq!(pane.kind_name(), "file");
         assert_eq!(pane.verbs(), ["read", "shot", "close"]);
-        pane.kind = Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed };
+        pane.kind = Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent: None };
         assert_eq!(pane.kind_name(), "terminal");
         assert!(pane.verbs().is_empty());
         pane.kind = Kind::Sub { parent: "t1".into(), sub: "a".into() };
@@ -1308,7 +1335,7 @@ mod tests {
         let doc = version_2_fixture("pane-migration");
         assert_eq!(doc.version, 3);
         assert_eq!(doc.panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["t1", "sub:t1:a", "p1", "p2"]);
-        assert_eq!(doc.panes[0].kind, Kind::Terminal { size: [800., 500.], view: TermView::Open });
+        assert_eq!(doc.panes[0].kind, Kind::Terminal { size: [800., 500.], view: TermView::Open, agent: None });
         assert_eq!(doc.panes[1].kind, Kind::Sub { parent: "t1".into(), sub: "a".into() });
         assert_eq!(doc.panes[2].kind, Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc });
         assert_eq!(doc.panes[3].kind, Kind::File { path: "/tmp/b.md".into(), role: FileRole::Doc });
@@ -1451,9 +1478,9 @@ mod tests {
     #[test]
     fn terminal_view_migrates_and_round_trips_its_last_open_size() {
         let old_open: Kind = serde_json::from_value(serde_json::json!({"kind":"terminal","props":{"size":[600.,400.]}})).unwrap();
-        assert_eq!(old_open, Kind::Terminal { size: [600., 400.], view: TermView::Open });
+        assert_eq!(old_open, Kind::Terminal { size: [600., 400.], view: TermView::Open, agent: None });
         let old_collapsed: Kind = serde_json::from_value(serde_json::json!({"kind":"terminal","props":{"size":null}})).unwrap();
-        assert_eq!(old_collapsed, Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed });
+        assert_eq!(old_collapsed, Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent: None });
 
         let mut pane = Pane { id: "t1".into(), kind: old_open, rect: [0., 0., 600., 400.].into(), z: 0, space: None, color: None, pinned: None };
         pane.set_term_view(TermView::Collapsed);

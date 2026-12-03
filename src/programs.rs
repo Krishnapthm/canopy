@@ -14,6 +14,23 @@ use std::collections::BTreeMap;
 const BUILT_IN: &str = include_str!("../defaults/programs.json");
 include!(concat!(env!("OUT_DIR"), "/default_icons.rs"));
 
+/// A stable key in programs.json.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct ProgramKey(pub String);
+
+/// The harness's identifier for a saved conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct SessionId(pub String);
+
+impl SessionId {
+    /// A session ID must be safe to pass as a single CLI operand.
+    pub fn is_operand(&self) -> bool {
+        !self.0.is_empty() && !self.0.starts_with('-') && !self.0.chars().any(char::is_control)
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct Table {
     #[serde(default)]
@@ -23,6 +40,62 @@ struct Table {
     #[serde(default)]
     programs: BTreeMap<String, Entry>,
     note: Option<String>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UsageFormat {
+    ClaudeJsonl,
+    CodexRollout,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Usage {
+    pub logs: Vec<String>,
+    pub format: UsageFormat,
+}
+
+fn usage_config<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Usage>, D::Error> {
+    let value = Option::<Value>::deserialize(d)?;
+    Ok(value.and_then(|value| match serde_json::from_value(value) {
+        Ok(usage) => Some(usage),
+        Err(error) => {
+            // shortcut: Claude and Codex formats only, add Gemini/OpenCode when installed to verify.
+            tracing::warn!("Ignoring program usage configuration: {error}");
+            None
+        }
+    }))
+}
+
+pub fn usage_programs() -> Vec<(String, String, Usage)> {
+    TABLE.with(|table| table.borrow().programs.iter().filter_map(|(key, entry)| {
+        let usage = entry.usage.as_ref()?;
+        if !usage_cli_installed(entry.run.first()?) { return None; }
+        Some((key.clone(), entry.name.clone().unwrap_or_else(|| key.clone()), usage.clone()))
+    }).collect())
+}
+
+fn usage_cli_installed(command: &str) -> bool {
+    use std::path::Path;
+    let executable = |path: &Path| {
+        path.is_absolute() && path.metadata().is_ok_and(|metadata| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            metadata.is_file()
+        })
+    };
+    let path = Path::new(command);
+    if path.is_absolute() { return executable(path); }
+    if path.components().count() != 1 { return false; }
+    std::env::var_os("PATH").is_some_and(|search| std::env::split_paths(&search).any(|dir| {
+        let candidate = dir.join(path);
+        executable(&candidate) || (cfg!(windows) && ["exe", "cmd", "bat"].iter()
+            .any(|extension| path.extension().is_none() && executable(&candidate.with_extension(extension))))
+    }))
 }
 
 #[derive(Deserialize, Serialize, Default, Clone)]
@@ -46,6 +119,10 @@ struct Entry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     run: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    resume: Vec<String>,
+    #[serde(default, rename = "continue", skip_serializing_if = "Vec::is_empty")]
+    continue_session: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     open: Vec<String>,
     /// The agent's global skills folder (`~/` = home), where Canopy installs its skill.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,6 +133,8 @@ struct Entry {
     session_plugin: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     launch_settings: Option<Value>,
+    #[serde(default, deserialize_with = "usage_config", skip_serializing_if = "Option::is_none")]
+    usage: Option<Usage>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,9 +151,12 @@ impl Entry {
         if !mine.also.is_empty() {
             self.also = mine.also;
         }
+        if !mine.resume.is_empty() { self.resume = mine.resume; }
+        if !mine.continue_session.is_empty() { self.continue_session = mine.continue_session; }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
         self.session_plugin = mine.session_plugin.or(self.session_plugin.take());
         self.launch_settings = mine.launch_settings.or(self.launch_settings.take());
+        self.usage = mine.usage.or(self.usage.take());
         if !mine.env.is_empty() { self.env = mine.env; }
         self.app = mine.app.or(self.app.take());
         self.skills = mine.skills.or(self.skills.take());
@@ -123,6 +205,28 @@ pub fn skill_folders() -> Vec<(String, std::path::PathBuf, bool)> {
 pub fn agent_program(program: &Value) -> bool {
     program["agent"] == true || TABLE.with(|t| program["key"].as_str()
         .and_then(|key| t.borrow().programs.get(key).map(|e| !e.run.is_empty())).unwrap_or(false))
+}
+
+/// Resolve the saved session's command, or the folder's latest-session command.
+pub fn resume_argv(key: &ProgramKey, session: Option<&SessionId>) -> Option<Vec<String>> {
+    TABLE.with(|t| {
+        let table = t.borrow();
+        let entry = table.programs.get(&key.0)?;
+        let argv = match session {
+            Some(id) if !id.is_operand() => return None,
+            Some(id) => entry.resume.iter()
+                .map(|arg| arg.replace("{session}", &id.0)).collect(),
+            None => entry.continue_session.clone(),
+        };
+        (!argv.is_empty()).then_some(argv)
+    })
+}
+
+pub fn saved_program(key: &ProgramKey) -> Value {
+    TABLE.with(|t| {
+        let table = t.borrow();
+        shown(&key.0, table.programs.get(&key.0).unwrap_or(&Entry::default()), None, false, true)
+    })
 }
 
 pub fn session_plugin() -> Option<Value> {
@@ -184,7 +288,7 @@ pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)
     })
 }
 
-fn shell_quote(word: &str, fish: bool) -> String {
+pub fn shell_quote(word: &str, fish: bool) -> String {
     let word = if fish { word.replace('\\', "\\\\").replace('\'', "\\'") } else { word.replace('\'', "'\\''") };
     format!("'{word}'")
 }
@@ -641,6 +745,23 @@ mod tests {
     }
 
     #[test]
+    fn resume_argv_uses_saved_session_and_continue_templates() {
+        let session = SessionId("saved-session".into());
+        for (key, resume, fallback) in [
+            ("claude", ["claude", "--resume", "saved-session"].as_slice(), ["claude", "--continue"].as_slice()),
+            ("codex", ["codex", "resume", "saved-session"].as_slice(), ["codex", "resume", "--last"].as_slice()),
+        ] {
+            let key = ProgramKey(key.into());
+            assert_eq!(resume_argv(&key, Some(&session)).unwrap(), resume);
+            assert_eq!(resume_argv(&key, None).unwrap(), fallback);
+            assert!(resume_argv(&key, Some(&SessionId("--help".into()))).is_none());
+        }
+        let other = ProgramKey("pi".into());
+        assert!(resume_argv(&other, Some(&session)).is_none());
+        assert!(resume_argv(&other, None).is_none());
+    }
+
+    #[test]
     fn skill_folders_follow_startable_entries_and_overrides() {
         let mut table = t();
         assert_eq!(table.programs["claude"].skills.as_deref(), Some("~/.claude/skills"));
@@ -785,6 +906,8 @@ mod tests {
         let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
         assert!(env.iter().any(|(key, value)| key == "VISUAL" && value == "canopy edit"));
         assert_eq!(argv[1], "--plugin-dir");
+        let settings: Value = serde_json::from_str(argv.iter().skip_while(|arg| *arg != "--settings").nth(1).unwrap()).unwrap();
+        assert_eq!(settings["statusLine"]["command"], format!("{} hook status", shell_quote("/tmp/a'b \"app\"", false)));
         let mut argv = vec!["codex".into()];
         session_launch(&mut argv, "/tmp/canopy");
         assert_eq!(argv[1], "-c");
