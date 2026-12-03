@@ -4867,7 +4867,7 @@ impl AppWindow {
             .text_color(c(if home_active { "foreground" } else { "muted-foreground" }))
             .hover(|d| d.text_color(c("foreground")))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .tooltip(strip_tooltip("Home".into(), Some("canvas.home")))
+            .tooltip(top_strip_tooltip("Home".into(), Some("canvas.home")))
             .child(svg().path("icons/house.svg").size(px(14.)).text_color(c(if home_active { "foreground" } else { "muted-foreground" })).group_hover("canvas-home", |s| s.text_color(c("foreground"))))
             .on_click(cx.listener(|this, _, window, cx| this.go_room(None, window, cx)));
         // The expanded browser's tab sits right after its pane's space tab, else after Home.
@@ -4905,14 +4905,14 @@ impl AppWindow {
         let crumbs = div().flex().flex_1().min_w_0().h_full().items_center()
             .child(home_tab).children(browser_tab).child(space_tabs)
             .child(panel_button("canvas-space-new", "mods/workspace-chrome/plus.svg", c("muted-foreground"), c("hover"))
-                .flex_none().aria_label("New space").tooltip(strip_tooltip("New space".into(), Some("space.new")))
+                .flex_none().aria_label("New space").tooltip(top_strip_tooltip("New space".into(), Some("space.new")))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx))));
         let mut tabs = control();
         // The folder returns to the tree from any active tab.
         tabs = tabs.child(
             panel_button("canvas-files", "mods/files/folder.svg", c("muted-foreground"), c("hover"))
-                .aria_label("Files").tooltip(strip_tooltip("Files".into(), None))
+                .aria_label("Files").tooltip(top_strip_tooltip("Files".into(), None))
                 .on_click(cx.listener(|this, _, window, cx| {
                     let state = &mut this.canvas_state;
                     let open = state.file.is_some() || state.files;
@@ -4939,7 +4939,7 @@ impl AppWindow {
         // Browser and simulator open docked in the Files
         // panel; their controls move them onto the canvas.
         let docked_new = |id: &'static str, icon: &'static str, label: &'static str, kind: &'static str| panel_button(id, icon, c("muted-foreground"), c("hover"))
-            .aria_label(label).tooltip(strip_tooltip(label.into(), None))
+            .aria_label(label).tooltip(top_strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         let usage_bounds = self.bounds.clone();
         tabs = control()
@@ -4963,10 +4963,15 @@ impl AppWindow {
                         this.open_usage_popup(at, window, cx);
                     }))))
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c("muted-foreground"), c("hover"))
-            .aria_label("Tile view").tooltip(strip_tooltip("Tile view".into(), Some("canvas.tile")))
+            .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
             .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
             .child(tabs);
-        let bar = self.window_drag(div().flex().flex_none().items_center().justify_between().w_full().h(px(BAR))
+        let bar = self.window_drag(div().relative().flex().flex_none().items_center().justify_between().w_full().h(px(BAR))
+            .child(canvas(|bounds, _, cx| {
+                if cx.try_global::<StripBottom>().map(|b| b.0) != Some(bounds.bottom()) {
+                    cx.set_global(StripBottom(bounds.bottom()));
+                }
+            }, |_, _, _, _| {}).absolute().size_full())
             .pl(px(bar_inset(cfg!(target_os = "macos"), self.fullscreen)))
             .bg(c(strip)), cx);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -5445,29 +5450,61 @@ pub(super) fn cell_slot(addr: &str) -> String {
 }
 
 /// Hover labels use the window-owned tooltip, including the current key binding when present.
+/// The margin around a strip tooltip's pill.
+const TOOLTIP_MARGIN: f32 = 4.;
+
+/// The top strip's bottom edge in window coordinates, measured as it paints.
+struct StripBottom(Pixels);
+impl Global for StripBottom {}
+
+/// Hangs a tooltip 1 px below the top strip, however high the pointer rests on its button.
+/// GPUI places every tooltip 1 px below the pointer, so the pill is padded down by the difference.
+struct PinnedTooltip(AnyView, Pixels);
+impl Render for PinnedTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().pt(self.1).child(self.0.clone())
+    }
+}
+
+fn pin_below_strip(view: AnyView, window: &mut Window, cx: &mut App) -> AnyView {
+    let Some(StripBottom(bottom)) = cx.try_global::<StripBottom>().map(|b| StripBottom(b.0)) else { return view; };
+    let pad = (bottom + px(1.)) - (window.mouse_position().y + px(1.)) - px(TOOLTIP_MARGIN);
+    cx.new(|_| PinnedTooltip(view, pad.max(Pixels::ZERO))).into()
+}
+
+/// A tooltip for a top-strip button: `strip_tooltip`, pinned just below the strip.
+pub(super) fn top_strip_tooltip(label: String, command: Option<&str>) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> {
+    let tooltip = strip_tooltip(label, command);
+    move |window, cx| {
+        let view = tooltip(window, cx);
+        pin_below_strip(view, window, cx)
+    }
+}
+
 struct StripTooltip(SharedString, Option<SharedString>);
 impl Render for StripTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui_base::Tooltip::new("strip-tooltip").m(px(4.)).px(px(8.)).py(px(4.))
+        gpui_base::Tooltip::new("strip-tooltip").m(px(TOOLTIP_MARGIN)).px(px(8.)).py(px(4.))
             .rounded(px(6.)).bg(c("popover")).text_color(c("foreground")).text_size(px(12.))
             .child(gpui_base::h_flex().gap(px(8.)).child(self.0.clone())
                 .when_some(self.1.clone(), |d, key| d.child(div().text_color(c("muted-foreground")).child(key))))
     }
 }
 /// The Usage button's tooltip: each agent's 5-hour limit, read when the tooltip appears.
-fn usage_tooltip(_: &mut Window, cx: &mut App) -> AnyView {
+fn usage_tooltip(window: &mut Window, cx: &mut App) -> AnyView {
     let rows = crate::usage::readings().into_iter().map(|reading| {
         let five_hour = reading.five_hour.as_ref()
             .map_or_else(|| "no limits yet".to_owned(), |limit| format!("{:.0}%", limit.used_percent));
         (reading.name, five_hour)
     }).collect();
-    cx.new(|_| UsageTooltip(rows)).into()
+    let view = cx.new(|_| UsageTooltip(rows)).into();
+    pin_below_strip(view, window, cx)
 }
 
 struct UsageTooltip(Vec<(String, String)>);
 impl Render for UsageTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui_base::Tooltip::new("usage-tooltip").m(px(4.)).px(px(8.)).py(px(4.))
+        gpui_base::Tooltip::new("usage-tooltip").m(px(TOOLTIP_MARGIN)).px(px(8.)).py(px(4.))
             .rounded(px(6.)).bg(c("popover")).text_color(c("foreground")).text_size(px(12.))
             .child(gpui_base::v_flex().gap(px(2.))
                 .child(div().text_color(c("muted-foreground")).child("5-hour limit"))
