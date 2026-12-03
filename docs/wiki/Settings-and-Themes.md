@@ -36,11 +36,9 @@ on macOS, **Run in Background** is on by default. after you quit with live termi
 
 to stop the core and every terminal and agent in it, open the background tile's menu, choose **Quit Completely**, and confirm. the Dock's regular **Quit** removes the tile and leaves the core running. you can also quit Canopy and run `hc server stop` from another terminal app using the same core session.
 
-while Canopy is open, **Run in Background** shows its menu bar icon. choose **Show Canopy** to bring the window forward or **Quit Canopy** to exit the app.
+while Canopy is open, **Run in Background** shows its menu bar icon. choose **Open Canopy** to bring the window forward or **Quit Canopy** to exit the app.
 
-Open the Canopy menu bar icon to see remaining quota for installed Codex and Claude Code accounts. Each reported window shows a bar, the percentage left and a reset time when the CLI supplies one. The menu opens with cached readings, then refreshes missing or minute-old readings while the menu is open. Choose **Refresh Usage** to request fresh readings for both installed CLIs.
-
-If a refresh fails, the menu gives the reason and keeps the last reading with its age. Canopy asks the local CLIs for quotas without starting a model turn.
+Open the Canopy menu bar icon to see token totals and plan usage for installed agents. Each agent shows today's tokens, the percentage used in each available window and the next reset time. The menu reads local agent logs when it opens. The Canvas [Usage button](Canvas#check-agent-usage) shows the same data on all platforms.
 
 turn off **Run in Background** in **Settings** > **Look** > **App**, or set `run_in_background` to `false` in `settings.json`, to remove the menu bar icon and skip the Dock tile after Quit.
 
