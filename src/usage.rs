@@ -2,6 +2,7 @@
 use crate::programs::{Usage, UsageFormat};
 use chrono::{DateTime, FixedOffset, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -12,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub struct Reading {
     pub agent: String,
     pub name: String,
+    pub limits_possible: bool,
     pub five_hour: Option<Limit>,
     pub week: Option<Limit>,
     pub tokens_today: u64,
@@ -124,7 +126,7 @@ pub fn readings() -> Vec<Reading> {
     crate::programs::usage_programs()
         .into_iter()
         .map(|(agent, name, usage)| {
-            let mut scan = Scan::new(agent, name, now.date_naive());
+            let mut scan = Scan::new(agent, name, now.date_naive(), usage.format);
             let today = scan.today;
             for (modified, path) in files(&usage, now.into()) {
                 let older = DateTime::<Local>::from(modified).date_naive() < today;
@@ -270,11 +272,12 @@ struct Scan {
 }
 
 impl Scan {
-    fn new(agent: String, name: String, today: NaiveDate) -> Self {
+    fn new(agent: String, name: String, today: NaiveDate, format: UsageFormat) -> Self {
         Self {
             reading: Reading {
                 agent,
                 name,
+                limits_possible: matches!(format, UsageFormat::ClaudeJsonl),
                 five_hour: None,
                 week: None,
                 tokens_today: 0,
@@ -381,6 +384,155 @@ struct StatusCommand {
     command: String,
 }
 
+impl StatusCommand {
+    fn is_canopy(&self) -> bool {
+        self.kind == "command"
+            && self
+                .command
+                .trim()
+                .strip_suffix(" hook status")
+                .is_some_and(|exe| {
+                    Path::new(exe.trim().trim_matches(['\'', '"']))
+                        .file_stem()
+                        .is_some_and(|name| name.eq_ignore_ascii_case("canopy"))
+                })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct StatusLineBackup {
+    original: Value,
+}
+
+fn claude_configs() -> impl Iterator<Item = PathBuf> {
+    let mut configs = environment_paths("CLAUDE_CONFIG_DIR").peekable();
+    let fallback = configs.peek().is_none().then(|| "~/.claude".to_owned());
+    configs.chain(fallback).map(|path| home_path(&path))
+}
+
+fn statusline_backup(app_dir: &Path) -> PathBuf {
+    app_dir.join("usage/claude-statusline.json")
+}
+
+fn claude_settings(path: &Path) -> anyhow::Result<Map<String, Value>> {
+    let read = || -> anyhow::Result<_> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+            Err(error) => Err(error.into()),
+        }
+    };
+    read().map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
+}
+
+fn canopy_status_line(settings: &Map<String, Value>) -> bool {
+    settings
+        .get("statusLine")
+        .and_then(|value| StatusCommand::deserialize(value).ok())
+        .is_some_and(|status| status.is_canopy())
+}
+
+/// Read the current Claude opt-in when a usage surface opens.
+pub fn claude_everywhere() -> bool {
+    claude_configs()
+        .next()
+        .and_then(|dir| claude_settings(&dir.join("settings.json")).ok())
+        .is_some_and(|settings| canopy_status_line(&settings))
+}
+
+/// Set or restore Claude's user status line after the person chooses to change it.
+pub fn set_claude_everywhere(on: bool) -> anyhow::Result<()> {
+    let path = claude_configs()
+        .next()
+        .expect("Claude config fallback")
+        .join("settings.json");
+    let exe = std::env::current_exe()?;
+    let exe = exe
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("Canopy's executable path is not UTF-8"))?;
+    set_claude_status_line(&path, &crate::mods::app_dir(), exe, on)
+}
+
+fn set_claude_status_line(path: &Path, app_dir: &Path, exe: &str, on: bool) -> anyhow::Result<()> {
+    let mut settings = claude_settings(path)?;
+    let installed = canopy_status_line(&settings);
+    let backup = statusline_backup(app_dir);
+    let write = |path: &Path, bytes: Vec<u8>| {
+        crate::persist::write_atomic(path, bytes)
+            .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
+    };
+    if on {
+        if installed {
+            return Ok(());
+        }
+        let original = settings.get("statusLine").cloned().unwrap_or(Value::Null);
+        let mut status = json!({
+            "type": "command",
+            "command": format!("{} hook status", crate::programs::shell_quote(exe, false)),
+        });
+        if let Some(padding) = original.get("padding") {
+            status["padding"] = padding.clone();
+        }
+        settings.insert("statusLine".into(), status);
+        fs::create_dir_all(path.parent().expect("settings directory"))?;
+        fs::create_dir_all(backup.parent().expect("usage directory"))?;
+        write(&backup, serde_json::to_vec(&StatusLineBackup { original })?)?;
+    } else {
+        anyhow::ensure!(
+            installed,
+            "Claude's status line in {} was changed elsewhere",
+            path.display()
+        );
+        let original = read_statusline_backup(&backup)?
+            .ok_or_else(|| {
+                anyhow::anyhow!("Missing Claude status line backup at {}", backup.display())
+            })?
+            .original;
+        if original.is_null() {
+            settings.shift_remove("statusLine");
+        } else {
+            settings.insert("statusLine".into(), original);
+        }
+    }
+    write(path, serde_json::to_vec_pretty(&settings)?)?;
+    if !on {
+        fs::remove_file(&backup)
+            .map_err(|error| anyhow::anyhow!("{}: {error}", backup.display()))?;
+    }
+    Ok(())
+}
+
+fn read_statusline_backup(path: &Path) -> anyhow::Result<Option<StatusLineBackup>> {
+    let read = || -> anyhow::Result<_> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    };
+    read().map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
+}
+
+/// The same confirmation is used from the native menu and the Usage mod.
+pub fn claude_everywhere_confirmation() -> Value {
+    json!({
+        "mod": "confirm", "kind": "dialog", "width": 400,
+        "props": {
+            "title": "Track Claude limits everywhere?",
+            "detail": "Canopy will set the status line in your Claude settings (~/.claude/settings.json) to save plan limits, then run your own status line exactly as before. Turn it off here to restore it.",
+            "command": {"name": "usage.claude_everywhere", "args": {"on": true}},
+        },
+    })
+}
+
+pub fn claude_limits_hint(everywhere: bool) -> &'static str {
+    if everywhere {
+        "Limits appear after your next Claude reply"
+    } else {
+        "Limits appear after a Claude session in Canopy"
+    }
+}
+
 /// Save the limits Claude supplied, then forward its original input to the user's status line.
 pub fn hook_status() {
     const MAX_INPUT: u64 = 512 * 1024;
@@ -394,12 +546,7 @@ pub fn hook_status() {
             bytes.len() as u64 <= MAX_INPUT,
             "status input exceeds 512 KiB"
         );
-        let mut configs: Vec<_> = environment_paths("CLAUDE_CONFIG_DIR")
-            .map(|path| home_path(&path))
-            .collect();
-        if configs.is_empty() {
-            configs.push(home_path("~/.claude"));
-        }
+        let configs: Vec<_> = claude_configs().collect();
         forward_status(&bytes, &crate::mods::app_dir(), &configs, &mut io::stdout())
     })();
     if let Err(error) = result {
@@ -430,7 +577,7 @@ fn forward_status(
         .workspace
         .and_then(|workspace| workspace.current_dir)
         .or(payload.cwd);
-    let settings = cwd
+    let project_settings = cwd
         .iter()
         .flat_map(|cwd| {
             [
@@ -438,8 +585,9 @@ fn forward_status(
                 cwd.join(".claude/settings.json"),
             ]
         })
-        .chain(configs.iter().map(|dir| dir.join("settings.json")));
-    for path in settings {
+        .map(|path| (path, false));
+    let user_settings = configs.iter().map(|dir| (dir.join("settings.json"), true));
+    for (path, user) in project_settings.chain(user_settings) {
         let settings_bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
@@ -447,24 +595,26 @@ fn forward_status(
         };
         let settings: Settings = serde_json::from_slice(&settings_bytes)
             .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
-        let Some(status) = settings.status_line else {
+        let Some(mut status) = settings.status_line else {
             continue;
         };
+        if status.is_canopy() {
+            if !user {
+                break;
+            }
+            let Some(backup) = read_statusline_backup(&statusline_backup(app_dir))? else {
+                break;
+            };
+            let Ok(original) = StatusCommand::deserialize(&backup.original) else {
+                break;
+            };
+            if original.is_canopy() {
+                break;
+            }
+            status = original;
+        }
         if status.kind != "command" {
             continue;
-        }
-        if status
-            .command
-            .trim()
-            .strip_suffix(" hook status")
-            .is_some_and(|exe| {
-                let exe = exe.trim().trim_matches(['\'', '"']);
-                Path::new(exe)
-                    .file_stem()
-                    .is_some_and(|name| name == "canopy")
-            })
-        {
-            break;
         }
         let mut command = crate::spawn::command("sh");
         command
@@ -501,6 +651,9 @@ fn forward_status(
 
 impl Reading {
     pub fn summary(&self) -> String {
+        if self.limits_possible && self.five_hour.is_none() {
+            return "no limits yet".into();
+        }
         let now = SystemTime::now();
         if let Some(limit) = [&self.five_hour, &self.week]
             .into_iter()
@@ -569,7 +722,7 @@ mod tests {
             )
             .replace("TODAY", &timestamp(today, 0, 0, 0))
             .replace("LATER", &timestamp(today, 12, 0, 0));
-        let mut scan = Scan::new("fixture".into(), "Fixture".into(), today);
+        let mut scan = Scan::new("fixture".into(), "Fixture".into(), today, format);
         for line in text.lines() {
             scan.line(format, line.as_bytes());
         }
@@ -599,6 +752,115 @@ mod tests {
             UNIX_EPOCH + Duration::from_secs(1780000000)
         );
         assert_eq!(scan.reading.week.unwrap().used_percent, 61.);
+    }
+
+    fn with_claude_settings(f: impl FnOnce(&Path, &Path)) {
+        let dir = std::env::temp_dir().join(format!(
+            "canopy-claude-settings-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir(&dir).unwrap();
+        f(&dir.join("settings.json"), &dir.join("app"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    const CANOPY_EXE: &str = "/tmp/Canopy's app/Canopy";
+
+    #[test]
+    fn claude_everywhere_round_trip() {
+        for original in [
+            Some(
+                br#"{"z":true,"statusLine":{"type":"command","command":"cat","padding":2},"a":1}"#
+                    .as_slice(),
+            ),
+            None,
+        ] {
+            with_claude_settings(|path, app| {
+                if let Some(original) = original {
+                    fs::write(path, original).unwrap();
+                }
+                let before = claude_settings(path).unwrap();
+                set_claude_status_line(path, app, CANOPY_EXE, true).unwrap();
+                let enabled = claude_settings(path).unwrap();
+                assert!(canopy_status_line(&enabled));
+                if original.is_some() {
+                    assert_eq!(
+                        enabled.keys().map(String::as_str).collect::<Vec<_>>(),
+                        ["z", "statusLine", "a"]
+                    );
+                    assert_eq!(enabled["statusLine"]["padding"], 2);
+                }
+                set_claude_status_line(path, app, CANOPY_EXE, true).unwrap();
+                set_claude_status_line(path, app, CANOPY_EXE, false).unwrap();
+                assert_eq!(claude_settings(path).unwrap(), before);
+                assert!(!statusline_backup(app).exists());
+            });
+        }
+    }
+
+    #[test]
+    fn claude_everywhere_refuses_invalid_json_and_external_changes() {
+        with_claude_settings(|path, app| {
+            fs::write(path, b"{").unwrap();
+            let error = set_claude_status_line(path, app, CANOPY_EXE, true).unwrap_err();
+            assert!(error.to_string().contains(&path.display().to_string()));
+            assert_eq!(fs::read(path).unwrap(), b"{");
+            assert!(!statusline_backup(app).exists());
+
+            fs::remove_file(path).unwrap();
+            set_claude_status_line(path, app, CANOPY_EXE, true).unwrap();
+            let changed = br#"{"statusLine":{"type":"command","command":"echo changed"}}"#;
+            fs::write(path, changed).unwrap();
+            let error = set_claude_status_line(path, app, CANOPY_EXE, false).unwrap_err();
+            assert!(error.to_string().contains("changed elsewhere"));
+            assert_eq!(fs::read(path).unwrap(), changed);
+            assert!(statusline_backup(app).exists());
+        });
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn status_forwards_backed_up_user_command_after_project_settings() {
+        with_claude_settings(|path, app| {
+            fs::write(
+                path,
+                br#"{"statusLine":{"type":"command","command":"cat"}}"#,
+            )
+            .unwrap();
+            set_claude_status_line(path, app, CANOPY_EXE, true).unwrap();
+            let user_dir = path.parent().unwrap();
+            let configs = [user_dir.to_path_buf()];
+            let mut output = Vec::new();
+            forward_status(b" {}\n", app, &configs, &mut output).unwrap();
+            assert_eq!(output, b" {}\n");
+
+            fs::create_dir(user_dir.join(".claude")).unwrap();
+            fs::write(
+                user_dir.join(".claude/settings.json"),
+                br#"{"statusLine":{"type":"command","command":"printf project"}}"#,
+            )
+            .unwrap();
+            let bytes = serde_json::to_vec(&json!({"cwd": user_dir})).unwrap();
+            output.clear();
+            forward_status(&bytes, app, &configs, &mut output).unwrap();
+            assert_eq!(output, b"project");
+        });
+    }
+
+    #[test]
+    fn usage_summary_distinguishes_pending_claude_limits() {
+        assert_eq!(
+            fixture("", UsageFormat::ClaudeJsonl).reading.summary(),
+            "no limits yet"
+        );
+        assert_eq!(
+            fixture("", UsageFormat::CodexRollout).reading.summary(),
+            "tokens only"
+        );
     }
 
     #[test]

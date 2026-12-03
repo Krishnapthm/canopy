@@ -158,4 +158,4 @@ Every pane has a position and size in canvas pixels, the size it has at 100% zoo
 
 Click the gauge in the top-right strip to see how many tokens each supported, installed CLI has used today. When the CLI supplies plan usage, the popup shows percentages for the five-hour and weekly windows, with reset times in your local time zone. A window that has reset shows when Canopy last received its reading.
 
-Canopy reads recent local session logs when you open the popup. Codex rollouts include plan usage. Claude Code logs supply token counts. Claude Code passes plan percentages to Canopy's status-line hook only in sessions started with Canopy's launch settings. The hook saves those percentages and forwards the original input to your configured status-line command, if you have one.
+Canopy reads recent local session logs when you open the popup. Codex rollouts include plan usage. Claude Code logs supply token counts. Claude Code supplies plan percentages through its status line. For sessions outside Canopy, see [Track Claude limits everywhere](Settings-and-Themes#quit-and-keep-terminals-running).

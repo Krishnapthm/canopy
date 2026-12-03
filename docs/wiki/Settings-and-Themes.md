@@ -40,6 +40,12 @@ while Canopy is open, **Run in Background** shows its menu bar icon. choose **Op
 
 Open the Canopy menu bar icon to see token totals and plan usage for installed agents. Each agent shows today's tokens, the percentage used in each available window and the next reset time. The menu reads local agent logs when it opens. The Canvas [Usage button](Canvas#check-agent-usage) shows the same data on all platforms.
 
+To see Claude's five-hour and weekly plan limits from sessions outside Canopy, choose **Track Claude limits everywhere** in the menu bar and confirm. When the Usage popup shows a Claude reading without limits, **Track all sessions** opens the same confirmation. After your next Claude reply, reopen Usage to see the limits Claude supplied.
+
+Canopy sets the status line in `~/.claude/settings.json` (or `settings.json` in the first directory in `CLAUDE_CONFIG_DIR`). Its status line saves the plan limits locally and passes the original input to your previous status-line command. Project status-line settings still take precedence.
+
+Choose the checked **Track Claude limits everywhere** menu item to restore your previous status line. If you edited the status line elsewhere, Canopy keeps your edit and shows a toast.
+
 turn off **Run in Background** in **Settings** > **Look** > **App**, or set `run_in_background` to `false` in `settings.json`, to remove the menu bar icon and skip the Dock tile after Quit.
 
 ## Alerts

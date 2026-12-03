@@ -544,7 +544,23 @@ fn return_popped_pane(owner: WindowHandle<AppWindow>, addr: &str, cx: &mut App) 
         cx.notify();
     });
 }
+const USAGE_POPUP: &str = "agent-usage";
+
 impl AppWindow {
+    /// Update an open Usage popup from the completed command without rereading logs or settings.
+    pub(super) fn update_usage_popup(&mut self, everywhere: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(overlay) = self.overlays.iter().find(|overlay| overlay.id == USAGE_POPUP) else { return; };
+        let at = overlay.at;
+        let mut props = self.copies[&overlay.slot].inst.props.clone();
+        props["everywhere"] = json!(everywhere);
+        self.close_overlay(USAGE_POPUP, window, cx);
+        self.open_overlay(USAGE_POPUP.into(), json!({
+            "mod": "usage", "kind": "popup", "width": 300,
+            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
+            "props": props,
+        }), window, cx);
+    }
+
     /// A cell's own menu (`canvas-card` in the menu mod): from its pill, header or terminal.
     pub(super) fn open_card_menu(&mut self, addr: &str, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let selection = &mut self.canvas_state.selected;
@@ -4927,7 +4943,7 @@ impl AppWindow {
                         usage_bounds.borrow_mut().insert("canvas-usage".into(), bounds);
                     }, |_, _, _, _| {}).absolute().size_full())
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        const ID: &str = "agent-usage";
+                        const ID: &str = USAGE_POPUP;
                         if this.overlays.iter().any(|overlay| overlay.id == ID) {
                             this.close_overlay(ID, window, cx);
                             return;
@@ -4938,7 +4954,7 @@ impl AppWindow {
                                 "percent": limit.used_percent, "label": reading.limit_label(limit)
                             }));
                             json!({"agent": reading.agent, "name": reading.name, "summary": reading.summary(),
-                                "tokens": reading.tokens(), "fiveHour": limit(&reading.five_hour), "week": limit(&reading.week)})
+                                "tokens": reading.tokens(), "limitsPossible": reading.limits_possible, "fiveHour": limit(&reading.five_hour), "week": limit(&reading.week)})
                         }).collect();
                         let at = this.bounds.borrow().get("canvas-usage")
                             .map(|b| point(b.right() - settings::z(300.), b.bottom() + px(4.)))
@@ -4946,7 +4962,11 @@ impl AppWindow {
                         this.open_overlay(ID.into(), json!({
                             "mod": "usage", "kind": "popup", "width": 300,
                             "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
-                            "props": {"tab": "usage", "readings": readings},
+                            "props": {
+                                "tab": "usage", "readings": readings,
+                                "everywhere": crate::usage::claude_everywhere(),
+                                "confirmation": crate::usage::claude_everywhere_confirmation(),
+                            },
                         }), window, cx);
                     }))))
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c("muted-foreground"), c("hover"))

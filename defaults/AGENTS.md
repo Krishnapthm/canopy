@@ -1210,6 +1210,10 @@ After a restart, a terminal pane whose agent is no longer running shows as a
 paused session. `canvas.resume {pane}` types the agent's resume command into
 that pane. Only the person runs it; agents never resume a session themselves.
 
+`usage.claude_everywhere {on: true}` tracks Claude plan limits from all sessions.
+Only the person can enable it through Usage or the macOS menu bar. Turning it
+off from the menu restores the previous status line.
+
 ## Wire
 
 Wire is the set of edges between cells. The person draws an edge between two

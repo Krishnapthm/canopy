@@ -6,7 +6,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSColor, NSFont, NSImage, NSMenu, NSMenuDelegate,
+    NSApplication, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont, NSImage, NSMenu, NSMenuDelegate,
     NSMenuItem, NSProgressIndicator, NSProgressIndicatorStyle, NSTextField, NSView,
     NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
 };
@@ -64,13 +64,24 @@ define_class!(
         fn menu_needs_update(&self, menu: &NSMenu) {
             let mtm = self.mtm();
             menu.removeAllItems();
-            for reading in crate::usage::readings() {
+            let readings = crate::usage::readings();
+            let has_claude = readings.iter().any(|reading| reading.limits_possible);
+            let everywhere = has_claude && crate::usage::claude_everywhere();
+            for reading in readings {
                 let item = NSMenuItem::new(mtm);
-                usage_section(&item, &reading, mtm);
+                usage_section(&item, &reading, everywhere, mtm);
                 menu.addItem(&item);
                 menu.addItem(&NSMenuItem::separatorItem(mtm));
             }
             unsafe {
+                if has_claude {
+                    let item = menu.addItemWithTitle_action_keyEquivalent(
+                        ns_string!("Track Claude limits everywhere"), Some(sel!(trackClaudeLimits:)), ns_string!(""),
+                    );
+                    item.setTarget(Some(self));
+                    item.setState(if everywhere { NSControlStateValueOn } else { NSControlStateValueOff });
+                    menu.addItem(&NSMenuItem::separatorItem(mtm));
+                }
                 menu.addItemWithTitle_action_keyEquivalent(
                     ns_string!("Open Canopy"), Some(sel!(showCanopy:)), ns_string!(""),
                 ).setTarget(Some(self));
@@ -87,6 +98,23 @@ define_class!(
             self.show_canopy();
         }
 
+        #[unsafe(method(trackClaudeLimits:))]
+        fn track_claude_limits(&self, item: &NSMenuItem) {
+            use crate::mods::{self, Request};
+            if item.state() == NSControlStateValueOn {
+                mods::request(Request::Run {
+                    name: "usage.claude_everywhere".into(),
+                    args: serde_json::json!({"on": false}),
+                });
+            } else {
+                self.show_canopy();
+                mods::request(Request::OpenOverlay {
+                    id: mods::new_overlay_id(),
+                    spec: crate::usage::claude_everywhere_confirmation(),
+                });
+            }
+        }
+
         #[unsafe(method(quitCanopy:))]
         fn quit_canopy(&self, _: &NSObject) {
             self.ivars().update(|cx| cx.quit());
@@ -95,30 +123,32 @@ define_class!(
 );
 
 /// One native menu row group for an agent's current usage.
-fn usage_section(item: &NSMenuItem, reading: &crate::usage::Reading, mtm: MainThreadMarker) {
+fn usage_section(item: &NSMenuItem, reading: &crate::usage::Reading, everywhere: bool, mtm: MainThreadMarker) {
     const WIDTH: f64 = 350.;
     let frame = |x, y, width, height| NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
-    let height = if reading.five_hour.is_some() { 66. } else { 49. };
+    let empty = reading.limits_possible && reading.five_hour.is_none();
+    let height = if empty { 83. } else if reading.five_hour.is_some() { 66. } else { 49. };
     let view = NSView::initWithFrame(NSView::alloc(mtm), frame(0., 0., WIDTH, height));
-    let label = |text: &str, y, size, weight, right| {
+    let label = |text: &str, y, size, weight, right, muted| {
         let field = NSTextField::labelWithString(&NSString::from_str(text), mtm);
         field.setFont(Some(&NSFont::systemFontOfSize_weight(size, weight)));
-        field.setTextColor(Some(&NSColor::labelColor()));
+        let color = if muted { NSColor::secondaryLabelColor() } else { NSColor::labelColor() };
+        field.setTextColor(Some(&color));
         field.sizeToFit();
         let width = field.frame().size.width;
         field.setFrame(frame(if right { WIDTH - 14. - width } else { 14. }, y, width, 17.));
         view.addSubview(&field);
     };
-    label(&reading.name, height - 23., 13., 0.4, false);
+    label(&reading.name, height - 23., 13., 0.4, false, false);
     let summary = reading.summary();
-    label(&summary, height - 23., 11., 0., true);
-    if let Some(limit) = &reading.five_hour {
-        let bar = NSProgressIndicator::initWithFrame(NSProgressIndicator::alloc(mtm), frame(14., 26., WIDTH - 28., 10.));
+    label(&summary, height - 23., 11., 0., true, false);
+    if empty || reading.five_hour.is_some() {
+        let bar = NSProgressIndicator::initWithFrame(NSProgressIndicator::alloc(mtm), frame(14., height - 40., WIDTH - 28., 10.));
         bar.setStyle(NSProgressIndicatorStyle::Bar);
         bar.setIndeterminate(false);
         bar.setMinValue(0.);
         bar.setMaxValue(100.);
-        bar.setDoubleValue(f64::from(limit.used_percent));
+        bar.setDoubleValue(reading.five_hour.as_ref().map_or(0., |limit| f64::from(limit.used_percent)));
         view.addSubview(&bar);
     }
     let limits: Vec<_> = [("5 hour", &reading.five_hour), ("week", &reading.week)]
@@ -131,8 +161,11 @@ fn usage_section(item: &NSMenuItem, reading: &crate::usage::Reading, mtm: MainTh
             };
             Some(format!("{name} {value}"))
         }).collect();
-    label(&limits.join(" · "), 6., 11., 0., false);
-    label(&format!("{} today", reading.tokens()), 6., 11., 0., true);
+    if empty {
+        label(crate::usage::claude_limits_hint(everywhere), 23., 11., 0., false, true);
+    }
+    label(&limits.join(" · "), 6., 11., 0., false, false);
+    label(&format!("{} today", reading.tokens()), 6., 11., 0., true, false);
     item.setView(Some(&view));
 }
 

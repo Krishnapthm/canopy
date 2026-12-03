@@ -65,3 +65,6 @@ When a folder opens as a space, Canopy asks the person once whether to add a
 marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) to the project's
 `AGENTS.md` or `CLAUDE.md`. It is theirs: never add, edit or remove it unless
 they ask. Canopy never writes global instruction files.
+
+The person can enable Claude plan limit tracking for all sessions from Usage.
+The macOS menu bar can turn it off and restore the previous status line.
