@@ -485,7 +485,7 @@ fn forward_status(
     Ok(saved?)
 }
 
-/// One limit as both usage surfaces show it: `5 hour 34%`, with its reset on hover.
+/// One limit as both usage surfaces show it: `5h 34%`, with its reset on hover.
 pub struct LimitRow {
     pub title: &'static str,
     pub percent: f32,
@@ -505,16 +505,11 @@ impl Reading {
                 "resets {}",
                 DateTime::<Local>::from(limit.resets_at).format("%H:%M")
             )
-        } else if let Some(as_of) = self
-            .as_of
-            .filter(|_| self.five_hour.is_some() || self.week.is_some())
-        {
-            format!(
-                "as of {}",
-                DateTime::<Local>::from(as_of).format("%b %-d, %H:%M")
-            )
-        } else {
+        } else if self.five_hour.is_none() && self.week.is_none() {
             "no limits yet".into()
+        } else {
+            // Every limit has reset; hovering one says when.
+            String::new()
         }
     }
 
@@ -526,27 +521,14 @@ impl Reading {
 
     pub fn limits(&self) -> Vec<LimitRow> {
         let now = SystemTime::now();
-        let any_current = [&self.five_hour, &self.week]
-            .into_iter()
-            .flatten()
-            .any(|limit| limit.resets_at > now);
-        [("5 hour", &self.five_hour), ("week", &self.week)]
+        [("5h", &self.five_hour), ("week", &self.week)]
             .into_iter()
             .filter_map(|(title, limit)| {
                 let limit = limit.as_ref()?;
-                let current = limit.resets_at > now;
-                let mut value = format!("{:.0}%", limit.used_percent);
-                // The summary already says "as of" when every limit is stale.
-                if !current
-                    && any_current
-                    && let Some(as_of) = self.as_of
-                {
-                    value += &format!(" as of {}", DateTime::<Local>::from(as_of).format("%b %-d, %H:%M"));
-                }
                 Some(LimitRow {
                     title,
                     percent: limit.used_percent,
-                    value,
+                    value: format!("{:.0}%", limit.used_percent),
                     tooltip: reset_text(limit.resets_at, now),
                 })
             })

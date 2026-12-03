@@ -38,7 +38,7 @@ to stop the core and every terminal and agent in it, open the background tile's 
 
 while Canopy is open, **Run in Background** shows its menu bar icon. choose **Open Canopy** to bring the window forward or **Quit Canopy** to exit the app.
 
-Open the Canopy menu bar icon to see how much of each plan limit your installed agents have used. Each agent shows a bar for its first limit, then `5 hour 34% · week 61%`. Hover a limit to see when it resets: a time within the next day (`Resets at 14:30`), otherwise a day (`Resets Tue, Dec 8`). The Canvas [Usage button](Canvas#check-agent-usage) shows the same layout on all platforms.
+Open the Canopy menu bar icon to see how much of each plan limit your installed agents have used. Each agent shows a bar for its first limit, then `5h 34% · week 61%`. Hover a limit to see when it resets: a time within the next day (`Resets at 14:30`), otherwise a day (`Resets Tue, Dec 8`). The Canvas [Usage button](Canvas#check-agent-usage) shows the same layout on all platforms.
 
 Claude reports its limits only to its status line, so Canopy sets the status line in `~/.claude/settings.json` (or `settings.json` in the first directory in `CLAUDE_CONFIG_DIR`) when it starts. That covers every Claude session, inside Canopy or not. Canopy's status line saves the limits locally, then runs your previous status-line command with the same input, so your status line looks as before. Project status-line settings still take precedence. Limits appear after your next Claude reply, and only for subscription plans: an API key has none.
 

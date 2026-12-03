@@ -156,6 +156,6 @@ Every pane has a position and size in canvas pixels, the size it has at 100% zoo
 
 ## Check agent usage
 
-Click the gauge in the top-right strip to see how much of each plan limit your installed agent CLIs have used, laid out like the macOS menu bar dropdown: a bar for the five-hour window, then `5 hour 34% · week 61%`. Hover a limit to see when it resets, in your local time. A window that has reset shows when Canopy last received its reading.
+Click the gauge in the top-right strip to see how much of each plan limit your installed agent CLIs have used, laid out like the macOS menu bar dropdown: a bar for the five-hour window, then `5h 34% · week 61%`. Hover a limit to see when it resets, in your local time. A limit that has already reset keeps its last reading, and hovering it says when it reset.
 
 Canopy reads the limits when you open the popup. Codex writes them to its local session logs. Claude Code reports them only to its status line, which Canopy sets up when it starts; see [the menu bar](Settings-and-Themes#quit-and-keep-terminals-running).
