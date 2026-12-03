@@ -14,6 +14,14 @@ The menu lists only the agent CLIs installed on your computer. The agent starts 
 
 To start another copy of the selected agent, press `Cmd+Shift+T` (`Ctrl+Alt+T` on Linux and Windows).
 
+## Resume a paused session
+
+A paused pane keeps its agent name and icon when herdr-core restores its terminal as a shell. The agent starts only when you choose **Resume**. If the CLI is still running when you reopen Canopy, the pane continues to show that live agent.
+
+Click **Resume** in the pane, or choose **Resume session** from its floating helper bar. Canopy submits the agent's resume command in that pane's shell. Once the agent is running, the paused overlay goes away.
+
+Claude Code and Codex report their session IDs through a launch hook. Codex asks you to trust new hooks before running them. Canopy saves the ID with the pane layout and passes it to the CLI when you resume. When the ID is unavailable, Claude Code continues its latest conversation and Codex resumes its latest interactive session in the shell's current folder. A normal exit observed by Canopy clears the saved agent once the shell returns and the session hook record is gone.
+
 ## Know when an agent needs you
 
 The reason to run agents in Canopy is that you can stop watching them. herdr-core tracks each agent's state, and Canopy shows it everywhere the agent appears:
@@ -76,7 +84,7 @@ Add an entry inside `programs` in `programs.json` in your [app home](Files-and-F
 "my-agent": { "name": "My Agent", "run": ["my-agent"] }
 ```
 
-`run` is the command that starts it. Add `match` with other process names if the program shows up under a different name once running.
+`run` is the command that starts it. To support paused panes, add `resume` and `continue` as argument arrays. Use `{session}` in the resume arguments where the CLI takes a session ID. Add `match` with other process names if the program shows up under a different name once running.
 
 ## Troubleshooting
 
