@@ -4938,10 +4938,9 @@ impl AppWindow {
                         this.close_menus(window, cx);
                         let readings: Vec<_> = crate::usage::readings().into_iter().map(|reading| {
                             let limits: Vec<_> = reading.limits().into_iter().map(|limit| json!({
-                                "title": limit.title, "percent": limit.percent, "value": limit.value, "tooltip": limit.tooltip,
+                                "title": limit.title, "percent": limit.percent, "value": limit.value, "reset": limit.reset,
                             })).collect();
-                            json!({"agent": reading.agent, "name": reading.name, "summary": reading.summary(),
-                                "hint": reading.hint(), "limits": limits})
+                            json!({"agent": reading.agent, "name": reading.name, "hint": reading.hint(), "limits": limits})
                         }).collect();
                         let at = this.bounds.borrow().get("canvas-usage")
                             .map(|b| point(b.right() - settings::z(USAGE_WIDTH), b.bottom() + px(4.)))

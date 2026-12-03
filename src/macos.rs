@@ -97,43 +97,47 @@ define_class!(
 /// One native menu row group for an agent's current usage. The Usage mod draws the same layout in the app.
 fn usage_section(item: &NSMenuItem, reading: &crate::usage::Reading, mtm: MainThreadMarker) {
     const WIDTH: f64 = 350.;
-    const HEIGHT: f64 = 66.;
+    const PAD: f64 = 8.;
+    const ROW: f64 = 17.;
+    const BAR: f64 = 10.;
+    let limits = reading.limits();
+    let hint = reading.hint();
+    let blocks = if limits.is_empty() { 6. + ROW } else { limits.len() as f64 * (6. + ROW + 2. + BAR) };
+    let height = PAD + ROW + blocks + PAD;
     let frame = |x, y, width, height| NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
-    let view = NSView::initWithFrame(NSView::alloc(mtm), frame(0., 0., WIDTH, HEIGHT));
-    // Places a label at x (from the right edge when right) and returns its width.
-    let label = |text: &str, x: f64, y, size, weight, right, muted, tooltip: Option<&str>| {
+    let view = NSView::initWithFrame(NSView::alloc(mtm), frame(0., 0., WIDTH, height));
+    // Places a label `top` points below the section's top edge (AppKit counts y from the bottom)
+    // and `x` from the left, or from the right edge when `right`; returns its width.
+    let label = |text: &str, x: f64, top: f64, size, weight, right, muted| {
         let field = NSTextField::labelWithString(&NSString::from_str(text), mtm);
         field.setFont(Some(&NSFont::systemFontOfSize_weight(size, weight)));
         let color = if muted { NSColor::secondaryLabelColor() } else { NSColor::labelColor() };
         field.setTextColor(Some(&color));
-        if let Some(tooltip) = tooltip {
-            field.setToolTip(Some(&NSString::from_str(tooltip)));
-        }
         field.sizeToFit();
         let width = field.frame().size.width;
-        field.setFrame(frame(if right { WIDTH - x - width } else { x }, y, width, 17.));
+        field.setFrame(frame(if right { WIDTH - x - width } else { x }, height - top - ROW, width, ROW));
         view.addSubview(&field);
         width
     };
-    label(&reading.name, 14., HEIGHT - 23., 13., 0.4, false, false, None);
-    label(&reading.summary(), 14., HEIGHT - 23., 11., 0., true, false, None);
-    let limits = reading.limits();
-    let bar = NSProgressIndicator::initWithFrame(NSProgressIndicator::alloc(mtm), frame(14., HEIGHT - 40., WIDTH - 28., 10.));
-    bar.setStyle(NSProgressIndicatorStyle::Bar);
-    bar.setIndeterminate(false);
-    bar.setMinValue(0.);
-    bar.setMaxValue(100.);
-    bar.setDoubleValue(limits.first().map_or(0., |limit| f64::from(limit.percent)));
-    view.addSubview(&bar);
-    if let Some(hint) = reading.hint() {
-        label(&hint, 14., 6., 11., 0., false, true, None);
+    label(&reading.name, 14., PAD, 13., 0.4, false, false);
+    let mut top = PAD + ROW;
+    if let Some(hint) = hint {
+        label(&hint, 14., top + 6., 11., 0., false, true);
     }
-    let mut x = 14.;
-    for (i, limit) in limits.iter().enumerate() {
-        if i > 0 {
-            x += label(" · ", x, 6., 11., 0., false, true, None);
-        }
-        x += label(&format!("{} {}", limit.title, limit.value), x, 6., 11., 0., false, false, Some(&limit.tooltip));
+    for limit in &limits {
+        top += 6.;
+        label(limit.title, 14., top, 11., 0., false, false);
+        let percent = label(&limit.value, 14., top, 11., 0., true, true);
+        label(&limit.reset, 14. + percent + 8., top, 11., 0., true, true);
+        top += ROW + 2.;
+        let bar = NSProgressIndicator::initWithFrame(NSProgressIndicator::alloc(mtm), frame(14., height - top - BAR, WIDTH - 28., BAR));
+        bar.setStyle(NSProgressIndicatorStyle::Bar);
+        bar.setIndeterminate(false);
+        bar.setMinValue(0.);
+        bar.setMaxValue(100.);
+        bar.setDoubleValue(f64::from(limit.percent));
+        view.addSubview(&bar);
+        top += BAR;
     }
     item.setView(Some(&view));
 }

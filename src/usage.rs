@@ -485,34 +485,15 @@ fn forward_status(
     Ok(saved?)
 }
 
-/// One limit as both usage surfaces show it: `5h 34%`, with its reset on hover.
+/// One limit as both usage surfaces show it: `5-hour limit`, `Resets at 11:40 PM`, `33%`.
 pub struct LimitRow {
     pub title: &'static str,
     pub percent: f32,
     pub value: String,
-    pub tooltip: String,
+    pub reset: String,
 }
 
 impl Reading {
-    pub fn summary(&self) -> String {
-        let now = SystemTime::now();
-        if let Some(limit) = [&self.five_hour, &self.week]
-            .into_iter()
-            .flatten()
-            .find(|limit| limit.resets_at > now)
-        {
-            format!(
-                "resets {}",
-                DateTime::<Local>::from(limit.resets_at).format("%H:%M")
-            )
-        } else if self.five_hour.is_none() && self.week.is_none() {
-            "no limits yet".into()
-        } else {
-            // Every limit has reset; hovering one says when.
-            String::new()
-        }
-    }
-
     /// What to say while no limits are known yet.
     pub fn hint(&self) -> Option<String> {
         (self.five_hour.is_none() && self.week.is_none())
@@ -521,7 +502,7 @@ impl Reading {
 
     pub fn limits(&self) -> Vec<LimitRow> {
         let now = SystemTime::now();
-        [("5h", &self.five_hour), ("week", &self.week)]
+        [("5-hour limit", &self.five_hour), ("Weekly limit", &self.week)]
             .into_iter()
             .filter_map(|(title, limit)| {
                 let limit = limit.as_ref()?;
@@ -529,22 +510,22 @@ impl Reading {
                     title,
                     percent: limit.used_percent,
                     value: format!("{:.0}%", limit.used_percent),
-                    tooltip: reset_text(limit.resets_at, now),
+                    reset: reset_text(limit.resets_at, now),
                 })
             })
             .collect()
     }
 }
 
-// Within a day the time is enough; further out, the day is.
+// Within a day the time is enough; further out, the weekday too. A past reset keeps its last reading.
 fn reset_text(at: SystemTime, now: SystemTime) -> String {
     let local = DateTime::<Local>::from(at);
     match at.duration_since(now) {
         Ok(ahead) if ahead < Duration::from_secs(24 * 60 * 60) => {
-            format!("Resets at {}", local.format("%H:%M"))
+            format!("Resets at {}", local.format("%-I:%M %p"))
         }
-        Ok(_) => format!("Resets {}", local.format("%a, %b %-d")),
-        Err(_) => format!("Reset {}", local.format("%a, %b %-d at %H:%M")),
+        Ok(_) => format!("Resets {}", local.format("%a %-I:%M %p")),
+        Err(_) => format!("Reset {}", local.format("%a %-I:%M %p")),
     }
 }
 
@@ -574,12 +555,12 @@ mod tests {
     }
 
     #[test]
-    fn reset_text_says_the_time_within_a_day_and_the_day_after() {
+    fn reset_text_says_the_time_within_a_day_and_the_weekday_after() {
         let now = SystemTime::now();
         let in_hours = now + Duration::from_secs(3 * 60 * 60);
         let in_days = now + Duration::from_secs(5 * 24 * 60 * 60);
-        assert_eq!(reset_text(in_hours, now), format!("Resets at {}", DateTime::<Local>::from(in_hours).format("%H:%M")));
-        assert_eq!(reset_text(in_days, now), format!("Resets {}", DateTime::<Local>::from(in_days).format("%a, %b %-d")));
+        assert_eq!(reset_text(in_hours, now), format!("Resets at {}", DateTime::<Local>::from(in_hours).format("%-I:%M %p")));
+        assert_eq!(reset_text(in_days, now), format!("Resets {}", DateTime::<Local>::from(in_days).format("%a %-I:%M %p")));
         assert!(reset_text(now - Duration::from_secs(60), now).starts_with("Reset "));
     }
 
@@ -671,7 +652,6 @@ mod tests {
     #[test]
     fn empty_readings_say_when_limits_appear() {
         let reading = codex_fixture("");
-        assert_eq!(reading.summary(), "no limits yet");
         assert_eq!(reading.hint().as_deref(), Some("Limits appear after your next Codex reply"));
         assert!(reading.limits().is_empty());
     }
