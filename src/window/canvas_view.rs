@@ -12,7 +12,6 @@ mod keyboard;
 mod helper_bar;
 mod comments_ui;
 mod file_view;
-mod plan_editor;
 use file_view::{FileHost, FileMode, Previewable, previewable};
 mod chrome;
 mod dock;
@@ -82,7 +81,6 @@ pub(super) struct State {
     pub subs: HashMap<String, Vec<crate::subs::Sub>>,
     sub_watches: HashMap<String, Task<()>>,
     previews: HashMap<String, (Entity<gpui_base::TextViewState>, Task<()>)>,
-    plan_drafts: HashMap<String, Entity<plan_editor::Draft>>,
     comment_sets: HashMap<crate::comments::Target, crate::comments::CommentSet>,
     comment_ui: HashMap<crate::comments::Target, comments_ui::State>,
     comment_inputs: HashMap<crate::comments::CommentId, Entity<gpui_base::input::TextareaState>>,
@@ -301,7 +299,6 @@ impl State {
             subs: HashMap::new(),
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
-            plan_drafts: HashMap::new(),
             comment_sets: HashMap::new(),
             comment_ui: HashMap::new(),
             comment_inputs: HashMap::new(),
@@ -1200,7 +1197,7 @@ impl AppWindow {
 
     /// Removes file and mod panes, their selection and previews no longer in use.
     pub(super) fn close_boxed_panes(&mut self, ids: &[String], cx: &mut Context<Self>) {
-        if self.refuse_to_close_drafts(ids, cx) { return; }
+        if self.refuse_to_close_drafts(ids) { return; }
         let comment_targets = self.comment_targets_for_panes(ids);
         for tab in &self.canvas_state.doc.panel.tabs {
             if let canvas::PanelTab::File { path, role: canvas::FileRole::Plan, pane_id: Some(id), .. } = tab
@@ -1208,7 +1205,6 @@ impl AppWindow {
             {
                 self.plan_reviews.remove(path);
                 self.plan_editors.remove(path);
-                self.canvas_state.plan_drafts.remove(path);
             }
         }
         self.forget_annotations(ids, cx);
@@ -1252,12 +1248,11 @@ impl AppWindow {
     }
 
     /// Closing a pane or deleting its space must leave its unsaved editor alive.
-    pub(super) fn refuse_to_close_drafts(&mut self, ids: &[String], cx: &App) -> bool {
+    pub(super) fn refuse_to_close_drafts(&mut self, ids: &[String]) -> bool {
         let state = &self.canvas_state;
         let Some(id) = ids.iter().find(|id| state.card_drafts.contains(*id)
             || state.doc.panel.tabs.iter().any(|tab| tab.pane_id() == Some(id)
-                && tab.file().is_some_and(|path| state.dirty.contains_key(path)
-                    || state.plan_drafts.get(path).is_some_and(|draft| draft.read(cx).dirty()))))
+                && tab.file().is_some_and(|path| state.dirty.contains_key(path))))
         else { return false };
         self.fail(format!("Save or undo the changes in file pane {id} before closing it"));
         true
@@ -1315,7 +1310,7 @@ impl AppWindow {
                 let (written, files): (Vec<_>, Vec<_>) = state.doc.panes.iter().filter(|p| state.selected.contains(&p.id) && state.doc.shown(p) && p.boxed()).partition(|p| p.text().is_some());
                 let written: Vec<_> = written.into_iter().map(|p| p.id.clone()).collect();
                 let files: Vec<_> = files.into_iter().map(|p| p.id.clone()).collect();
-                if self.refuse_to_close_drafts(&files, cx) { return; }
+                if self.refuse_to_close_drafts(&files) { return; }
                 if !files.is_empty() {
                     self.close_boxed_panes(&files, cx);
                 }
@@ -1518,8 +1513,6 @@ impl AppWindow {
             || Path::new(path).canonicalize().is_ok_and(|path| path.starts_with(&checkout));
         let state = &mut self.canvas_state;
         let drafts = state.dirty.keys().map(String::as_str).chain(
-            state.plan_drafts.iter().filter(|(_, draft)| draft.read(cx).dirty()).map(|(path, _)| path.as_str()),
-        ).chain(
             state.doc.panes.iter().filter(|p| state.card_drafts.contains(&p.id)).filter_map(|p| p.file()),
         );
         if drafts.into_iter().any(within) { return self.fail("Save your edits in this checkout before switching branches"); }
@@ -1639,8 +1632,24 @@ impl AppWindow {
                 }
                 if plan && pane.is_none() {
                     if let Ok(text) = canvas::read_preview(Path::new(&path)) {
+                        let revision = crate::comments::Revision::from_bytes(text.as_bytes());
+                        // Resync now, not on the watcher's later reload, so a comment added right after Done anchors to the saved plan.
+                        let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
+                        if let Some(set) = self.canvas_state.comment_sets.get(&target).filter(|set| set.revision != revision) {
+                            let cleared = !set.comments.is_empty();
+                            self.forget_comment_set(&target, cx);
+                            if let Err(error) = self.load_comment_set(target, window, cx) {
+                                self.command_error("Load plan comments", &error, window, cx);
+                            }
+                            if cleared {
+                                self.toast(Toast {
+                                    title: "Comments cleared: the plan changed".into(), body: None, level: Level::Info,
+                                    action: Some(("preview.open".into(), json!({"path":path}))),
+                                }, window, cx);
+                            }
+                        }
                         if let Some(review) = self.plan_reviews.get_mut(&path) {
-                            review.revision = crate::comments::Revision::from_bytes(text.as_bytes());
+                            review.revision = revision;
                         }
                         if let Some((view, _)) = self.canvas_state.previews.get(&path) {
                             view.update(cx, |view, cx| view.set_text(&text, cx));
@@ -1866,8 +1875,7 @@ impl AppWindow {
         request.path = request.path.canonicalize().map_err(|error| format!("Cannot find the plan: {error}"))?;
         let path = request.path.to_str().ok_or("The plan path must be UTF-8")?.to_owned();
         if self.plan_reviews.contains_key(&path) { return Err(format!("{path} already has a pending review")); }
-        if self.plan_editors.contains_key(&path) || self.canvas_state.plan_drafts.contains_key(&path)
-            || self.canvas_state.dirty.contains_key(&path)
+        if self.plan_editors.contains_key(&path) || self.canvas_state.dirty.contains_key(&path)
         {
             return Err("This plan already has an open draft".into());
         }
@@ -1902,7 +1910,7 @@ impl AppWindow {
         Ok(())
     }
 
-    /// Gives a waiting editor the same rendered draft as the Edit plan action.
+    /// Opens a waiting editor's plan in the Source editor, as the Edit plan action does.
     pub(super) fn begin_plan_edit(
         &mut self,
         id: crate::plan_review::ReviewId,
@@ -1934,114 +1942,15 @@ impl AppWindow {
         } else {
             return false;
         }
-        if let Err(error) = self.set_file_mode(path, FileMode::Preview, None, window, cx)
-            .and_then(|()| self.start_plan_draft(path, window, cx))
-        {
+        // Registered first, so the source editor opens with this wait's id and its Done reports back.
+        self.plan_editors.insert(path.into(), super::PlanEditWait { id, reply });
+        if let Err(error) = self.set_file_mode(path, FileMode::Source, None, window, cx) {
+            self.plan_editors.remove(path);
             self.command_error("Open plan editor", &error, window, cx);
             return false;
         }
-        self.plan_editors.insert(path.into(), super::PlanEditWait { id, reply });
         cx.notify();
         true
-    }
-
-    fn start_plan_draft(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.canvas_state.file_path().is_some_and(|open| open == path)
-            && !self.finish_open_text_comment(window, cx)
-        {
-            return Err("Finish the open comment first.".into());
-        }
-        if !self.canvas_state.plan_drafts.contains_key(path) {
-            let original = crate::mod_files::read(Path::new(path))?.ok_or("The plan file is missing")?;
-            if let Some((view, _)) = self.canvas_state.previews.get(path) {
-                view.update(cx, |view, cx| {
-                    view.clear_range_highlights(cx);
-                    view.clear_selection(cx);
-                    if view.rendered_text().source() != original {
-                        view.set_text(&original, cx);
-                    }
-                });
-            }
-            let draft = cx.new(|_| plan_editor::Draft::new(original));
-            let mut was_dirty = false;
-            cx.observe(&draft, move |_, draft, cx| {
-                let dirty = draft.read(cx).dirty();
-                if dirty != was_dirty {
-                    was_dirty = dirty;
-                    cx.notify();
-                }
-            }).detach();
-            self.canvas_state.plan_drafts.insert(path.into(), draft);
-        }
-        cx.notify();
-        Ok(())
-    }
-
-    /// Keep exact source anchors after an in-app edit and preserve removed passages as quotes.
-    fn save_plan_draft(&mut self, path: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        use crate::comments::{Anchor, Revision, Store, Target};
-        let draft = self.canvas_state.plan_drafts.get(path).ok_or("The plan editor is closed")?.read(cx);
-        let original = draft.original();
-        let text = draft.text();
-        let file = Path::new(path);
-        if !draft.dirty() {
-            return if crate::mod_files::read(file)?.as_deref() == Some(original) {
-                Ok(())
-            } else {
-                Err("The plan changed outside Canopy. Your draft is still open.".into())
-            };
-        }
-        let revision = Revision::from_bytes(text.as_bytes());
-        let target = Target::Plan(file.to_owned());
-        let mut comments = self.canvas_state.comment_sets.get(&target)
-            .filter(|set| set.revision == Revision::from_bytes(original.as_bytes()))
-            .filter(|set| !set.comments.is_empty()).cloned();
-        if let Some(set) = comments.as_mut() {
-            set.revision = revision.clone();
-            for comment in &mut set.comments {
-                if let Anchor::Text { start, end, quote } = &mut comment.anchor {
-                    let range = draft.map_anchor(*start..*end)
-                        .filter(|range| text.get(range.clone()) == Some(quote.as_str()))
-                        .unwrap_or(0..0);
-                    *start = range.start;
-                    *end = range.end;
-                }
-            }
-        }
-        crate::mod_files::write(file, text, Some(original))?;
-        if let Some(set) = comments {
-            if let Err(error) = Store::app_home().save(&set) {
-                crate::mod_files::write(file, original, Some(text)).map_err(|restore|
-                    format!("Could not save comments: {error}. Could not restore the previous plan: {restore}"))?;
-                return Err(format!("Could not save comments: {error}"));
-            }
-            self.canvas_state.comment_sets.insert(target, set);
-        }
-        if let Some(review) = self.plan_reviews.get_mut(path) {
-            review.revision = revision;
-        }
-        Ok(())
-    }
-
-    fn finish_plan_draft(&mut self, path: &str, save: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if save && let Err(error) = self.save_plan_draft(path, cx) {
-            self.toast(Toast {
-                title: "Could not save plan".into(), body: Some(error), level: Level::Error,
-                action: Some(("preview.open".into(), json!({"path":path}))),
-            }, window, cx);
-            return;
-        }
-        self.canvas_state.plan_drafts.remove(path);
-        if let Some((view, _)) = self.canvas_state.previews.get(path) {
-            let text = preview_source(path);
-            view.update(cx, |view, cx| view.set_text(&text, cx));
-        }
-        self.publish_comment_sets(cx);
-        if let Some(editor) = self.plan_editors.remove(path) {
-            let _ = editor.reply.send(json!({"edit": if save { "saved" } else { "cancel" }}));
-        }
-        self.focus.focus(window, cx);
-        cx.notify();
     }
 
     fn decide_plan_review(
@@ -2054,7 +1963,7 @@ impl AppWindow {
     ) {
         use crate::plan_review::Decision;
         if self.plan_reviews.get(path).is_none_or(|review| review.id != id) { return; }
-        if self.canvas_state.plan_drafts.contains_key(path) || self.canvas_state.dirty.contains_key(path) {
+        if self.canvas_state.dirty.contains_key(path) {
             self.command_error("Finish plan review", "Save or discard the open plan draft first.", window, cx);
             return;
         }
@@ -2514,8 +2423,7 @@ impl AppWindow {
         for path in paths {
             if self.canvas_state.previews.contains_key(&path) { continue; }
             let is_plan = plan_paths.contains(&path);
-            let text = self.canvas_state.plan_drafts.get(&path)
-                .map_or_else(|| preview_source(&path), |draft| draft.read(cx).text().to_owned());
+            let text = preview_source(&path);
             let view = cx.new(|cx| gpui_base::TextViewState::markdown(&text, cx));
             if is_plan {
                 let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
@@ -2623,8 +2531,7 @@ impl AppWindow {
                                     }
                                 }
                             }
-                            if !this.canvas_state.plan_drafts.contains_key(&path)
-                                && let Some((view, _)) = this.canvas_state.previews.get(&path)
+                            if let Some((view, _)) = this.canvas_state.previews.get(&path)
                             {
                                 view.update(cx, |view, cx| view.set_text(&text, cx));
                             }
@@ -4950,8 +4857,7 @@ impl AppWindow {
                         .child(self.browser_tab_actions(id, browser::Host::Pane, cx)));
                     continue;
                 }
-                let dirty = tab.file().is_some_and(|path| state.dirty.contains_key(path)
-                    || state.plan_drafts.get(path).is_some_and(|draft| draft.read(cx).dirty()));
+                let dirty = tab.file().is_some_and(|path| state.dirty.contains_key(path));
                 // A pane tab: its kind's icon, its title, and a dot while it is wired.
                 let (icon, label, tint, tip) = match &tab {
                     canvas::PanelTab::File { path, role, .. } => {
@@ -5014,14 +4920,11 @@ impl AppWindow {
                 _ => None,
             };
             let plan_preview = plan.filter(|(path, _)| state.shown_mode(&FileHost::Panel, path) == FileMode::Preview);
-            let editing_plan = plan_preview.is_some_and(|(path, _)| state.plan_drafts.contains_key(path));
 
             let tree_visible = self.panel_tree_visible();
             let root = self.panel_space().map(|s| s.folder.clone());
             let path = state.file_path().map(String::as_str).or(root.as_deref()).unwrap_or("");
-            let header = if editing_plan {
-                "Edit plan text".to_owned()
-            } else if let Some((_, opener)) = plan_preview {
+            let header = if let Some((_, opener)) = plan_preview {
                 opener.filter(|address| self.live.get(&address.0).is_some_and(canvas_agent))
                     .map_or_else(|| "Select any text to leave a comment".to_owned(),
                         |address| format!("Select any text to leave a comment for {}", self.pill_name(&address.0)))
@@ -5036,7 +4939,8 @@ impl AppWindow {
             let plan_button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
                 .rounded(px(ui::RADIUS_SM)).text_size(px(12.)).text_color(c("foreground")).cursor_pointer()
                 .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
-            let outline_available = state.file_path().is_some_and(|path| {
+            // A plan is short and reviewed top to bottom, so it gets no outline.
+            let outline_available = plan.is_none() && state.file_path().is_some_and(|path| {
                 state.file_mode(&FileHost::Panel, path) == FileMode::Preview && previewable(Path::new(path)) == Some(Previewable::Markdown)
             });
             panel = panel.child(
@@ -5056,22 +4960,14 @@ impl AppWindow {
                         .child(header))
                     .when_some(plan_preview, |d, (path, _)| {
                         let path = path.clone();
-                        if editing_plan {
-                            let discard = path.clone();
-                            d.child(plan_button("plan-preview-discard", "Discard edits")
-                                .on_click(cx.listener(move |this, _, window, cx| this.finish_plan_draft(&discard, false, window, cx))))
-                                .child(plan_button("plan-preview-done", "Done").bg(c("hover"))
-                                    .on_click(cx.listener(move |this, _, window, cx| this.finish_plan_draft(&path, true, window, cx))))
-                        } else {
-                            d.child(plan_button("plan-preview-edit", "Edit plan")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if let Err(error) = this.start_plan_draft(&path, window, cx) {
-                                        this.command_error("Edit plan", &error, window, cx);
-                                    }
-                                })))
-                        }
+                        d.child(plan_button("plan-preview-edit", "Edit plan")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Err(error) = this.set_file_mode(&path, FileMode::Source, None, window, cx) {
+                                    this.command_error("Edit plan", &error, window, cx);
+                                }
+                            })))
                     })
-                    .when_some(plan_preview.filter(|_| !editing_plan)
+                    .when_some(plan_preview
                         .and_then(|(path, _)| self.plan_reviews.get(path).map(|review| (path, review))), |d, (path, review)| {
                         let id = review.id;
                         let codex = review.request.harness == crate::plan_review::Harness::Codex;
@@ -5905,7 +5801,7 @@ mod input_tests {
 
     const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
     const PLAN_COMMENT: &str = "window::canvas_view::input_tests::plan_comment_pointer_flow";
-    const PLAN_EDIT: &str = "window::canvas_view::input_tests::plan_preview_pointer_flow";
+    const PLAN_EDIT: &str = "window::canvas_view::input_tests::plan_edit_source_flow";
 
     #[test]
     fn file_panel_scrolls() { in_own_process(PANEL_WHEEL); }
@@ -5914,15 +5810,14 @@ mod input_tests {
     fn plan_comments_reopen_with_caret_at_end() { in_own_process(PLAN_COMMENT); }
 
     #[test]
-    fn plan_preview_accepts_text_at_the_rendered_caret() { in_own_process(PLAN_EDIT); }
+    fn plan_edit_opens_source_and_reports_done() { in_own_process(PLAN_EDIT); }
 
     #[gpui::test]
-    fn plan_preview_pointer_flow(cx: &mut TestAppContext) {
+    fn plan_edit_source_flow(cx: &mut TestAppContext) {
         if !running_alone(PLAN_EDIT) { return; }
         let (view, cx) = panes(cx);
         let path = std::env::temp_dir().join(format!("canopy-plan-edit-{}.md", std::process::id()));
-        let original = "# Offline retries\n\nReview the behavior.\n";
-        std::fs::write(&path, original).unwrap();
+        std::fs::write(&path, "# Offline retries\n").unwrap();
         let path = path.canonicalize().unwrap();
         let file = path.to_str().unwrap();
         let (reply, answer) = std::sync::mpsc::channel();
@@ -5933,52 +5828,26 @@ mod input_tests {
                 terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), claude_plan: true,
             };
             assert!(this.begin_plan_edit(crate::plan_review::ReviewId(1), request, reply, window, cx));
+            assert_eq!(this.canvas_state.shown_mode(&super::FileHost::Panel, file), super::FileMode::Source);
+            assert_eq!(this.panel_viewer(file).1.props["plan_edit"], 1, "the source editor reports Done for this wait");
         });
         cx.run_until_parked();
-        assert!(answer.try_recv().is_err(), "the caller waits while the plan is editable");
-        let bounds = cx.debug_bounds("plan-preview-editor").expect("the plan editor is rendered");
-        let at = bounds.origin + point(px(35.), px(28.));
-        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
-        view.read_with(cx, |this, cx| {
-            let (preview, _) = &this.canvas_state.previews[file];
-            assert!(preview.read(cx).edit_target().is_some(), "clicking the rendered heading placed a caret");
-        });
-        cx.simulate_input("#");
-        view.read_with(cx, |this, _| {
-            let toast = this.overlays.last().expect("rejected structure shows a toast");
-            let props = &this.copies[&format!("overlay:{}", toast.id)].inst.props;
-            assert_eq!(props["title"], "Use Source mode for Markdown structure");
-            assert_eq!(props["level"], "info");
-        });
-        cx.simulate_input("é");
-        view.read_with(cx, |this, cx| {
-            let draft = this.canvas_state.plan_drafts[file].read(cx);
-            assert!(draft.text().starts_with("# ") && draft.text().contains('é'), "{}", draft.text());
-        });
-        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-z" } else { "ctrl-z" });
-        view.read_with(cx, |this, cx| assert_eq!(this.canvas_state.plan_drafts[file].read(cx).text(), original));
-        // Linux and Windows bind ctrl-shift-z to pane.zoom, so redo there is ctrl-y.
-        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-shift-z" } else { "ctrl-y" });
-        view.read_with(cx, |this, cx| assert!(this.canvas_state.plan_drafts[file].read(cx).text().contains('é')));
-        let end = at + point(px(35.), px(0.));
-        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::default());
-        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
-        let expected = view.read_with(cx, |this, cx| {
-            let selection = this.canvas_state.previews[file].0.read(cx).selected_source_range()
-                .expect("dragging selects part of the heading");
-            let mut text = this.canvas_state.plan_drafts[file].read(cx).text().to_owned();
-            text.replace_range(selection, "à");
-            text
-        });
-        cx.simulate_input("à");
+        assert!(answer.try_recv().is_err(), "the caller waits while the plan is open for editing");
+        std::fs::write(&path, "# Offline retries\n\nRetry three times.\n").unwrap();
         view.update_in(cx, |this, window, cx| {
-            assert_eq!(this.canvas_state.plan_drafts[file].read(cx).text(), expected);
-            this.finish_plan_draft(file, true, window, cx);
+            this.panel_editor(&json!({"path":file,"done":true,"plan_edit":1}), window, cx);
+            assert_eq!(this.canvas_state.shown_mode(&super::FileHost::Panel, file), super::FileMode::Preview);
         });
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
         assert_eq!(answer.try_recv().unwrap()["edit"], "saved");
+        let (reply, answer) = std::sync::mpsc::channel();
+        view.update_in(cx, |this, window, cx| {
+            let request = crate::plan_review::EditRequest {
+                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), claude_plan: true,
+            };
+            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(2), request, reply, window, cx));
+            this.file_mode_command(&json!({"path":file,"mode":"preview"}), window, cx);
+        });
+        assert_eq!(answer.try_recv().unwrap()["edit"], "cancel", "Preview without Done cancels the waiting editor");
         std::fs::remove_file(path).unwrap();
     }
 
@@ -6163,31 +6032,15 @@ mod input_tests {
                 let (_, draft) = this.canvas_state.text_comment_editor.as_ref().unwrap();
                 this.canvas_state.comment_inputs[draft].update(cx, |input, cx| input.set_value(feedback, window, cx));
             };
-            add_comment(this, &codex_path, "Codex", "Feedback only for Codex", window, cx);
             let codex_file = codex_path.to_str().unwrap();
-            this.start_plan_draft(codex_file, window, cx).unwrap();
-            this.canvas_state.plan_drafts[codex_file].update(cx, |draft, _| {
-                draft.replace(2..7, "Revised");
-                assert!(draft.undo());
-                assert!(draft.redo());
-            });
+            // What the Source editor's Done reports after saving the person's edit; comments come after.
+            std::fs::write(&codex_path, "# Revised plans a separate task\n").unwrap();
+            this.panel_editor(&json!({"path":codex_file,"done":true}), window, cx);
+            add_comment(this, &codex_path, "Revised", "Feedback only for Codex", window, cx);
             this.go_room(Some("claude-project".into()), window, cx);
             assert_eq!(this.canvas_state.file.as_ref(), Some(&claude_tab));
             add_comment(this, &canonical, "Fixture", "Check terminal two", window, cx);
             let path = canonical.to_str().unwrap();
-            this.start_plan_draft(path, window, cx).unwrap();
-            this.canvas_state.plan_drafts[path].update(cx, |draft, _| {
-                draft.replace(2..2, "Révisé ");
-                assert!(draft.undo());
-                assert!(draft.redo());
-            });
-            std::fs::write(&canonical, "# External change\n").unwrap();
-            assert!(this.save_plan_draft(path, cx).unwrap_err().contains("changed outside"));
-            assert!(this.canvas_state.plan_drafts[path].read(cx).dirty());
-            std::fs::write(&canonical, content).unwrap();
-            this.finish_plan_draft(path, true, window, cx);
-            assert_eq!(std::fs::read_to_string(&canonical).unwrap(), "# Révisé Fixture plan for terminal two\n");
-            assert!(this.canvas_state.plan_drafts[codex_file].read(cx).dirty());
             this.decide_plan_review(path, this.plan_reviews[path].id, PlanReviewAction::RequestChanges(None), window, cx);
             assert_eq!(this.plan_reviews.len(), 1);
             assert!(codex_answer.try_recv().is_err());
@@ -6197,7 +6050,6 @@ mod input_tests {
             assert!(this.plan_reviews.contains_key(codex_path.to_str().unwrap()));
             this.go_room(Some("codex-project".into()), window, cx);
             assert_eq!(this.canvas_state.file, Some(codex_tab));
-            this.finish_plan_draft(codex_file, true, window, cx);
             this.decide_plan_review(codex_file, ReviewId(10), PlanReviewAction::Accept, window, cx);
             assert!(this.plan_reviews.contains_key(codex_file), "an edited plan requires a new proposal");
             let target = Target::Plan(codex_path.clone());
@@ -6212,7 +6064,7 @@ mod input_tests {
         assert_eq!(codex_reply["decision"], "changes");
         let codex_message = codex_reply["message"].as_str().unwrap();
         assert!(codex_message.contains("Feedback only for Codex"));
-        assert!(codex_message.contains("> Codex"), "removed anchor remains in feedback");
+        assert!(codex_message.contains("> Revised"));
         assert!(codex_message.contains("# Revised plans a separate task"));
         assert!(!codex_message.contains("Check terminal two"));
         let mut line = String::new();
@@ -6221,7 +6073,6 @@ mod input_tests {
         assert_eq!(reply["decision"], "changes");
         let message = reply["message"].as_str().unwrap();
         assert!(message.contains("Check terminal two"));
-        assert!(message.contains("# Révisé Fixture plan for terminal two"));
         assert!(!message.contains("Feedback only for Codex"));
         drop(hook);
         let closing = incoming.recv_blocking().unwrap();

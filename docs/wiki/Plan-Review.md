@@ -13,25 +13,24 @@ asks for plan approval. In Codex, review and trust the Canopy Stop hook in
 a tab and holds the terminal chooser while you review.
 
 - Select text and type a comment. **Request changes** sends the comments
-  and any saved edits to the agent that wrote that plan.
+  and any saved edits to the agent that wrote that plan. Saving an edit
+  clears earlier comments, so edit first and comment after.
 - **Approve** sends the displayed plan to Claude. You can also respond in
   Claude's terminal.
 - **Continue in Codex** releases Codex's implementation chooser. If you
   edited the plan in Canopy, use **Request changes** to return your version
   for a fresh proposal.
 
-## Edit the rendered plan
+## Edit a plan
 
-Choose **Edit plan**, click the rendered text, and type or paste. Use
-Cmd+Z on macOS or Ctrl+Z on Linux to undo. Redo is Cmd+Shift+Z on
-macOS and Ctrl+Y on Linux. Use **Source** for Markdown syntax and
-formatting changes. Typing a character that would change the Markdown
-structure, such as `#` or a new line, shows a toast pointing you to
-Source mode. **Done** saves
-the draft. A save conflict keeps your draft open.
+Choose **Edit plan** to open the plan's Markdown in the Source editor, the
+same editor the [Files panel](Files-Panel#editing) uses, with Markdown colors,
+undo and every usual editing key. **Done** saves and returns to the rendered
+plan. A save conflict keeps your draft open.
 
 In a Canopy-launched Claude session, **Ctrl+G** and `/plan open` open the
-editor for that plan. **Done** returns the saved plan to Claude.
+editor for that plan. **Done** returns the saved plan to Claude. **Preview**
+without **Done** tells Claude the edit was cancelled.
 
 ## How review tabs work
 

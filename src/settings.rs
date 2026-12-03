@@ -332,6 +332,13 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     for (i, c) in p.ansi.iter().enumerate() {
         t.insert(format!("ansi{i}"), hex(*c));
     }
+    // Code editor colors. A theme sets vivid ones in `colors`; otherwise they follow its ANSI palette.
+    let dim = t["dim"].clone();
+    for (token, color) in [("keyword", hex(p.ansi[5])), ("string", hex(p.ansi[2])), ("comment", dim),
+        ("function", hex(p.ansi[4])), ("type", hex(p.ansi[3])), ("number", hex(p.ansi[1])), ("constant", hex(p.ansi[6]))]
+    {
+        t.insert(format!("syntax-{token}"), color);
+    }
     for (k, v) in overrides {
         t.insert(k.clone(), v.clone());
     }

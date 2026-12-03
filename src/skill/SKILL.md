@@ -83,8 +83,8 @@ canopy pane new plan docs/plan.md
 
 Select text in the pane to open the comment editor. Click an underline to edit
 an existing comment. Canopy keeps unsent comments across restarts.
-Edits made in rendered Plan Preview keep the quoted feedback. When the
-agent replaces the plan file, Canopy clears the old comments. A comment sent to an
+When the plan file changes, whether the agent replaces it or the person edits
+it, Canopy clears the old comments. A comment sent to an
 agent is plain text with a source reference, the quoted text and your note:
 
 ```text

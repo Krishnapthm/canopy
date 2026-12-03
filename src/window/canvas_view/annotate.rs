@@ -516,10 +516,7 @@ impl AppWindow {
         view.update(cx, |state, cx| {
             let rendered = state.rendered_text();
             let plan = matches!(target, crate::comments::Target::Plan(_));
-            let editing = matches!(target, crate::comments::Target::Plan(path)
-                if path.to_str().is_some_and(|path| self.canvas_state.plan_drafts.contains_key(path)));
-            if editing || (plan
-                && set.revision != crate::comments::Revision::from_bytes(rendered.source().as_bytes()))
+            if plan && set.revision != crate::comments::Revision::from_bytes(rendered.source().as_bytes())
             {
                 state.clear_range_highlights(cx);
                 return;

@@ -30,7 +30,7 @@ Comments also have an identifier, creation time and text. Canopy formats them as
 
 Canopy stores each target's comments in a JSON file under `~/.config/canopy/comments`. If `HERDR_APP_HOME` points to another app home, the comments live there instead. The store uses `persist::write_atomic` so an interrupted write cannot leave a partially written comment set.
 
-For files, plans, PDFs and images, the store hashes the content bytes with SHA-256. Edits made in rendered Plan Preview adjust comment anchors. If an edit replaces the annotated passage, the original quote stays in the feedback without an underline. If a plan changes outside that editor, its old comments are cleared. If another text file changes, Canopy searches for each comment's quoted text near its previous location and moves the anchor there; it drops a text comment if the quote no longer exists. Browser and simulator targets do not have a file revision.
+For files, plans, PDFs and images, the store hashes the content bytes with SHA-256. If a plan changes, including your own edit in **Edit plan**, its old comments are cleared. If another text file changes, Canopy searches for each comment's quoted text near its previous location and moves the anchor there; it drops a text comment if the quote no longer exists. Browser and simulator targets do not have a file revision.
 
 A comment may have a screenshot still. Its path is stable for that comment and stays inside the app home's `comments/stills` folder, so restoring the comment also restores its image. The store exposes cleanup for a still when its comment is sent or deleted.
 

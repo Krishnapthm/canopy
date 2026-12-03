@@ -972,7 +972,7 @@ and other interactive controls too.
 (`Button`, `Checkbox`, `Switch`, `InputState` + `Input`) are unstyled: style
 them. Text: `TextView.markdown(id, text)` renders markdown; `EditorState.new({
 language, value, readonly, font_family: settings().font_family, syntax: {
-keyword: theme().ansi5, ... } })` + `Editor.new(state)` is a code view (readonly)
+keyword: theme()["syntax-keyword"], ... } })` + `Editor.new(state)` is a code view (readonly)
 or editor with syntax highlighting, line numbers and folding. A viewer opens
 beside the shell as a pane: `pane.split {direction, mod, props: { file }}`.
 The full surface is in `gpui-kit.d.ts` next to this file.
@@ -1252,9 +1252,8 @@ Write a plan to a Markdown file and open it for review with
 `canopy pane new plan <path>`. Select text in the plan pane to open the comment
 editor. Selections that overlap a saved comment are ignored. Click an
 underline to edit its comment.
-Unsent comments survive restarts. Edits in rendered Plan Preview preserve
-quoted feedback. Replacing the plan outside that editor clears its old
-comments. Automatic review tabs send feedback to the originating session.
+Unsent comments survive restarts. Any change to the plan file, including
+the person's own edit, clears its old comments. Automatic review tabs send feedback to the originating session.
 When sent, a text comment includes `@<absolute path>` on its own line, then the
 quoted passage and the note. Use the quote to identify the text.
 

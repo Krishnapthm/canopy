@@ -393,7 +393,7 @@ export default class Files extends View {
           value: !props()?.editing && text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text,
           font_family: settings().font_family, font_size: 12,
           ...(viewer ? { soft_wrap: true, active_line: true, mark_colors: { added: t.ansi2, modified: t.ansi4, removed: t.ansi1 } } : {}),
-          syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+          syntax: Object.fromEntries(["keyword", "string", "comment", "function", "type", "number", "constant"].map(k => [k, t[`syntax-${k}`]])) });
         code.on("change", (_e, cx) => {
           this.reportDirty();
           this.saveTimer?.cancel();

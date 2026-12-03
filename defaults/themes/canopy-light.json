@@ -22,6 +22,12 @@
     "#111111"
   ],
   "colors": {
+    "syntax-keyword": "#A626A4",
+    "syntax-string": "#3E8F2E",
+    "syntax-function": "#2F6FE0",
+    "syntax-type": "#B07800",
+    "syntax-number": "#C45A1A",
+    "syntax-constant": "#0182B0",
     "canvas": "#FAFAFA",
     "surface": "#EFEFEF",
     "chrome": "#EFEFEF",
