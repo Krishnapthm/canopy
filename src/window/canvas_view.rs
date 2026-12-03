@@ -1098,7 +1098,7 @@ impl AppWindow {
         // Only terminals, agents and sub-agent cells join tile view: expanded ones tile; pills (and
         // space cards on Home) line up. Every other pane stays where it is, under the tiles.
         let shown = |c: &canvas::Pane| doc.shown(c) && c.pinned.is_none() && !c.boxed()
-            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent)));
+            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()));
         let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| shown(&doc.panes[*i])).collect();
         let (tiled, pilled): (Vec<usize>, Vec<usize>) = cards.into_iter().partition(|i| doc.panes[*i].size().is_some());
         let spaces: Vec<usize> = (0..doc.spaces.len()).filter(|i| doc.room.is_none()
@@ -3134,7 +3134,8 @@ impl AppWindow {
         let rec = self.live.get(&card.id).unwrap_or(&Value::Null);
         // Room taken by the trailing status and pop-out glyphs (12 px each plus the gap).
         let trailing = 20 * (canvas_agent(rec) as u8 + self.canvas_state.popped.contains_key(&card.id) as u8);
-        let text = self.pill_name(&card.id).replace(['\n', '\r'], " ");
+        let text = self.paused_agent(card).map(|agent| crate::programs::name(&agent.program.0))
+            .unwrap_or_else(|| self.pill_name(&card.id)).replace(['\n', '\r'], " ");
         let family = settings::get().ui_font_family.to_string();
         let mut sizes = self.canvas_state.pill_sizes.borrow_mut();
         if let Some((label, cached_font, cached_trailing, size)) = sizes.get(&card.id)
@@ -3182,6 +3183,99 @@ impl AppWindow {
         self.canvas_changed(cx);
         Ok(())
     }
+    /// Save the current agent on terminal listings, including the hook's session ID.
+    pub(super) fn sync_saved_agents(&mut self, previous: &HashMap<String, Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let mut errors = Vec::new();
+        for pane in &mut self.canvas_state.doc.panes {
+            let canvas::Kind::Terminal { agent, .. } = &mut pane.kind else { continue };
+            let Some(record) = self.live.get(&pane.id).filter(|r| r["state"] == "live") else { continue };
+            let current = live_agent_key(record);
+            let exited = agent.as_ref().is_some_and(|saved| previous.get(&pane.id).is_some_and(|old| {
+                live_agent_key(old) == Some(saved.program.0.as_str())
+                    && old["pid"].as_u64().is_some() && old["pid"] == record["pid"]
+            }));
+            if current.is_none() && !exited { continue; }
+            let session = match crate::wire::read_session(&pane.id) {
+                Ok(session) => session,
+                Err(error) => {
+                    if previous.get(&pane.id) != Some(record) {
+                        errors.push((pane.id.clone(), error.to_string()));
+                    }
+                    continue;
+                }
+            };
+            if let Some(key) = current {
+                let session = session.filter(|s| s.program.0 == key).map(|s| s.session)
+                    .or_else(|| agent.as_ref().filter(|a| a.program.0 == key).and_then(|a| a.session.clone()));
+                let saved = canvas::SavedAgent { program: crate::programs::ProgramKey(key.into()), session };
+                if agent.as_ref() != Some(&saved) {
+                    *agent = Some(saved);
+                    changed = true;
+                }
+            } else if session.is_none() {
+                *agent = None;
+                changed = true;
+            }
+        }
+        if changed {
+            self.canvas_changed(cx);
+            cx.notify();
+        }
+        for (id, error) in errors {
+            self.toast(Toast { title: "Could not read the saved session".into(), body: Some(error),
+                level: Level::Error, action: Some(("pane.focus".into(), json!({"pane":id}))) }, window, cx);
+        }
+    }
+
+    fn paused_agent<'a>(&self, pane: &'a canvas::Pane) -> Option<&'a canvas::SavedAgent> {
+        let canvas::Kind::Terminal { agent: Some(agent), .. } = &pane.kind else { return None };
+        (self.live.get(&pane.id).and_then(live_agent_key) != Some(agent.program.0.as_str())).then_some(agent)
+    }
+
+    pub(super) fn resume_canvas_agent(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = args["pane"].as_str() else { return self.fail("choose a paused pane") };
+        let Some(record) = self.live.get(id).filter(|r| r["state"] == "live") else { return self.fail("no live terminal") };
+        let Some(agent) = self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| self.paused_agent(p)) else {
+            return self.fail("the session is no longer paused");
+        };
+        if record["program"]["shell"] != true { return self.fail("the terminal is not at a shell"); }
+        let Some(argv) = crate::programs::resume_argv(&agent.program, agent.session.as_ref()) else {
+            return self.fail("this agent has no resume command");
+        };
+        if argv.iter().any(|word| word.chars().any(char::is_control)) {
+            return self.fail("the resume command contains a control character");
+        }
+        let shell = record["program"]["name"].as_str().unwrap_or_default();
+        let line = if matches!(shell, "pwsh" | "powershell") {
+            crate::programs::powershell_line(&argv)
+        } else {
+            argv.iter().map(|word| crate::programs::shell_quote(word, shell == "fish")).collect::<Vec<_>>().join(" ")
+        };
+        let slot = cell_slot(id);
+        if let Some(term) = self.terms.get(&slot) {
+            if !term.view.read(cx).submit_line(&line) { self.fail("the terminal input is unavailable"); }
+            return;
+        }
+        // A collapsed pane has no canvas stream. The core's send command also pastes and submits.
+        let id = id.to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            let target = id.clone();
+            let result = cx.background_executor().spawn(async move {
+                match crate::wire::hc(&["send", "--", &target, &line], Duration::from_secs(5)) {
+                    Ok((0, _, _)) => Ok(()),
+                    Ok((_, _, error)) | Err(error) => Err(error),
+                }
+            }).await;
+            if let Err(error) = result {
+                let _ = this.update_in(cx, |this, window, cx| this.toast(Toast {
+                    title: "Could not resume session".into(), body: Some(error), level: Level::Error,
+                    action: Some(("pane.focus".into(), json!({"pane":id}))),
+                }, window, cx));
+            }
+        }).detach();
+    }
+
     pub(super) fn has_canvas(&self) -> bool {
         self.chrome
             .walk()
@@ -3255,11 +3349,12 @@ impl AppWindow {
             .live
             .keys()
             .map(|a| {
-                let pill = canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed },
+                let default = canvas::Pane { id: a.clone(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed, agent: None },
                     rect: canophy::WorldRect::new(0., 0., PILL_WIDTH, canvas::HEADER),
                     z: 0, space: None, color: None, pinned: None,
                 };
-                let rect = self.pill_rect(&pill, cx);
+                let pill = self.canvas_state.doc.panes.iter().find(|p| p.id == *a && p.size().is_none()).unwrap_or(&default);
+                let rect = self.pill_rect(pill, cx);
                 (a.clone(), [rect[2], rect[3]])
             })
             .collect();
@@ -3698,7 +3793,7 @@ impl AppWindow {
                     _ => canvas::View::All,
                 };
                 state.selected.retain(|key| state.doc.panes.iter().any(|card|
-                    !card.boxed() && card.id == *key && canvas::view_allows(&state.doc.view, matches!(card.kind, canvas::Kind::Sub { .. }) || self.live.get(key).is_some_and(canvas_agent))));
+                    !card.boxed() && card.id == *key && canvas::view_allows(&state.doc.view, matches!(card.kind, canvas::Kind::Sub { .. } | canvas::Kind::Terminal { agent: Some(_), .. }) || self.live.get(key).is_some_and(canvas_agent))));
                 self.focus.focus(window, cx);
             }
             "panel.close" => {
@@ -4423,7 +4518,7 @@ impl AppWindow {
                     &state.doc.view,
                     self.live
                         .get(&card.id)
-                        .is_some_and(|r| canvas_agent(r)),
+                        .is_some_and(canvas_agent) || self.paused_agent(card).is_some(),
                 )
             })
             .map(|card| (card.id.as_str(), (card, self.drawn_rect(card))))
@@ -4485,7 +4580,9 @@ impl AppWindow {
             let drag_addr = addr.clone();
             let rec = self.live.get(&addr).unwrap_or(&Value::Null);
             let agent = canvas_agent(rec);
-            let name = self.pill_name(&addr);
+            let paused = self.paused_agent(&card).map(|saved| json!({"program":crate::programs::saved_program(&saved.program)}));
+            let name = paused.as_ref().and_then(|r| r["program"]["name"].as_str())
+                .map(str::to_owned).unwrap_or_else(|| self.pill_name(&addr));
             // A pill, or an expanded cell (a pill over a terminal), is a picture of its world rect.
             let layout = canophy::layout(camera, &card);
             marquee_cells.insert(card.id.clone(), layout.screen);
@@ -4499,7 +4596,7 @@ impl AppWindow {
                 .when(!expanded, |d| d.absolute().left(px(x)).top(px(y)).rounded(wpx(ui::RADIUS)).border_1().border_color(frame_color).bg(c("surface")).occlude())
                 .w(px(sw))
                 .map(|d| if expanded { d.h(wpx(canvas::HEADER)) } else { d.h(px(sh)) });
-            let (icon, tint) = program_icon(rec);
+            let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
             // Glyphs sit on the first line, so a two-line name keeps its icon top-left.
             pill = pill.child(div().flex_none().mt(wpx(1.)).debug_selector(|| "cell-icon".into()).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
             // On an expanded cell, double-clicking the name edits its tab's name in place (a pill enters instead).
@@ -4688,7 +4785,22 @@ impl AppWindow {
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(pill)
-                .child(body)
+                .child(div().relative().flex().flex_1().min_h_0().w_full()
+                    .child(body.when(paused.is_some(), |d| d.opacity(0.3)))
+                    .when(paused.is_some(), |d| {
+                        let id = card.id.clone();
+                        d.child(div().absolute().inset_0().flex().items_center().justify_center()
+                            .child(div().flex().flex_col().items_center().gap(wpx(6.)).p(wpx(10.))
+                                .rounded(wpx(ui::RADIUS)).bg(c("surface")).occlude()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(icon_element(&icon, tint, wpx(22.), c("foreground")))
+                                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(c("foreground")).child("Paused session"))
+                                .child(div().text_size(wpx(12.)).text_color(c("muted-foreground")).child("Resume where you left off"))
+                                .child(annotate::annotation_text_button("Resume", None).cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.run("canvas.resume", json!({"pane":id}), window, cx);
+                                    })))))
+                    }))
                 .children(Self::resize_zones(&card, &layout, cx)))
                 .into_any_element()));
         }
@@ -5438,6 +5550,11 @@ fn icon_element(icon: &str, tint: bool, size: impl Into<gpui::Length> + std::mar
     } else {
         img(icon.to_owned()).size(size).flex_none().into_any_element()
     }
+}
+
+fn live_agent_key(rec: &Value) -> Option<&str> {
+    if rec["state"] != "live" || !crate::programs::agent_program(&rec["program"]) { return None; }
+    rec["program"]["key"].as_str()
 }
 
 fn canvas_agent(rec: &Value) -> bool {

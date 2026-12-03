@@ -14,6 +14,23 @@ use std::collections::BTreeMap;
 const BUILT_IN: &str = include_str!("../defaults/programs.json");
 include!(concat!(env!("OUT_DIR"), "/default_icons.rs"));
 
+/// A stable key in programs.json.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct ProgramKey(pub String);
+
+/// The harness's identifier for a saved conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct SessionId(pub String);
+
+impl SessionId {
+    /// A session ID must be safe to pass as a single CLI operand.
+    pub fn is_operand(&self) -> bool {
+        !self.0.is_empty() && !self.0.starts_with('-') && !self.0.chars().any(char::is_control)
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct Table {
     #[serde(default)]
@@ -102,6 +119,10 @@ struct Entry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     run: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    resume: Vec<String>,
+    #[serde(default, rename = "continue", skip_serializing_if = "Vec::is_empty")]
+    continue_session: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     open: Vec<String>,
     /// The agent's global skills folder (`~/` = home), where Canopy installs its skill.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,6 +151,8 @@ impl Entry {
         if !mine.also.is_empty() {
             self.also = mine.also;
         }
+        if !mine.resume.is_empty() { self.resume = mine.resume; }
+        if !mine.continue_session.is_empty() { self.continue_session = mine.continue_session; }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
         self.session_plugin = mine.session_plugin.or(self.session_plugin.take());
         self.launch_settings = mine.launch_settings.or(self.launch_settings.take());
@@ -182,6 +205,28 @@ pub fn skill_folders() -> Vec<(String, std::path::PathBuf, bool)> {
 pub fn agent_program(program: &Value) -> bool {
     program["agent"] == true || TABLE.with(|t| program["key"].as_str()
         .and_then(|key| t.borrow().programs.get(key).map(|e| !e.run.is_empty())).unwrap_or(false))
+}
+
+/// Resolve the saved session's command, or the folder's latest-session command.
+pub fn resume_argv(key: &ProgramKey, session: Option<&SessionId>) -> Option<Vec<String>> {
+    TABLE.with(|t| {
+        let table = t.borrow();
+        let entry = table.programs.get(&key.0)?;
+        let argv = match session {
+            Some(id) if !id.is_operand() => return None,
+            Some(id) => entry.resume.iter()
+                .map(|arg| arg.replace("{session}", &id.0)).collect(),
+            None => entry.continue_session.clone(),
+        };
+        (!argv.is_empty()).then_some(argv)
+    })
+}
+
+pub fn saved_program(key: &ProgramKey) -> Value {
+    TABLE.with(|t| {
+        let table = t.borrow();
+        shown(&key.0, table.programs.get(&key.0).unwrap_or(&Entry::default()), None, false, true)
+    })
 }
 
 pub fn session_plugin() -> Option<Value> {
@@ -243,7 +288,7 @@ pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)
     })
 }
 
-fn shell_quote(word: &str, fish: bool) -> String {
+pub fn shell_quote(word: &str, fish: bool) -> String {
     let word = if fish { word.replace('\\', "\\\\").replace('\'', "\\'") } else { word.replace('\'', "'\\''") };
     format!("'{word}'")
 }
@@ -697,6 +742,23 @@ mod tests {
     fn key(app: Option<&str>, argv: &[&str]) -> String {
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
         resolve(&t(), app, &argv)["key"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn resume_argv_uses_saved_session_and_continue_templates() {
+        let session = SessionId("saved-session".into());
+        for (key, resume, fallback) in [
+            ("claude", ["claude", "--resume", "saved-session"].as_slice(), ["claude", "--continue"].as_slice()),
+            ("codex", ["codex", "resume", "saved-session"].as_slice(), ["codex", "resume", "--last"].as_slice()),
+        ] {
+            let key = ProgramKey(key.into());
+            assert_eq!(resume_argv(&key, Some(&session)).unwrap(), resume);
+            assert_eq!(resume_argv(&key, None).unwrap(), fallback);
+            assert!(resume_argv(&key, Some(&SessionId("--help".into()))).is_none());
+        }
+        let other = ProgramKey("pi".into());
+        assert!(resume_argv(&other, Some(&session)).is_none());
+        assert!(resume_argv(&other, None).is_none());
     }
 
     #[test]

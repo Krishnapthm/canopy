@@ -8,7 +8,7 @@
 use crate::canvas::{Document, Wire};
 use serde_json::Value;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// `sub:<parent>:<id>` taken apart.
@@ -327,9 +327,58 @@ fn told_path(terminal: &str) -> Option<PathBuf> {
     crate::subs::valid_id(terminal).then(|| crate::mods::app_dir().join("wires").join("told").join(format!("{terminal}.json")))
 }
 
+#[derive(Default, serde::Deserialize)]
+struct SessionHook {
+    hook_event_name: Option<String>,
+    session_id: Option<crate::programs::SessionId>,
+    cwd: Option<PathBuf>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Session {
+    pub program: crate::programs::ProgramKey,
+    pub session: crate::programs::SessionId,
+    pub cwd: PathBuf,
+}
+
+fn session_path(app_dir: &Path, terminal: &str) -> Option<PathBuf> {
+    crate::subs::valid_id(terminal).then(|| app_dir.join("sessions").join(format!("{terminal}.json")))
+}
+
+pub fn read_session(terminal: &str) -> std::io::Result<Option<Session>> {
+    let Some(path) = session_path(&crate::mods::app_dir(), terminal) else { return Ok(None) };
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn end_session(terminal: &str) {
+    if let Some(path) = session_path(&crate::mods::app_dir(), terminal) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+impl SessionHook {
+    fn capture(self, app_dir: &Path, terminal: &str, program: Option<&str>) -> std::io::Result<bool> {
+        if self.hook_event_name.as_deref() != Some("SessionStart") { return Ok(false); }
+        let (Some(path), Some(program), Some(session), Some(cwd)) =
+            (session_path(app_dir, terminal), program, self.session_id, self.cwd)
+        else { return Ok(false) };
+        if !session.is_operand() || !cwd.is_absolute() {
+            return Ok(false);
+        }
+        std::fs::create_dir_all(app_dir.join("sessions"))?;
+        let record = Session { program: crate::programs::ProgramKey(program.into()), session, cwd };
+        crate::persist::write_atomic(&path, serde_json::to_vec(&record)?)?;
+        Ok(true)
+    }
+}
+
 /// Session hook (`SessionStart`, `UserPromptSubmit`): tells the agent its drawn peers when they
 /// changed since this terminal was last told, and says nothing otherwise. Best effort.
-pub fn hook() {
+pub fn hook(program: Option<&str>) {
     let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
     let Some(told_file) = told_path(&terminal) else { return };
     let mut bytes = Vec::new();
@@ -343,8 +392,17 @@ pub fn hook() {
     if let Ok(b) = rx.recv_timeout(Duration::from_millis(700)) {
         bytes = b;
     }
-    let payload: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    let event = payload["hook_event_name"].as_str().unwrap_or("UserPromptSubmit");
+    let payload: SessionHook = serde_json::from_slice(&bytes).unwrap_or_default();
+    let event = payload.hook_event_name.clone().unwrap_or_else(|| "UserPromptSubmit".into());
+    match payload.capture(&crate::mods::app_dir(), &terminal, program) {
+        Ok(true) if std::env::var_os("HC_SOCKET").is_some_and(|s| Path::new(&s).exists()) => {
+            // A foreground update can arrive before SessionStart. Wake the same listing path again.
+            let revision = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            let _ = hc(&["label".into(), terminal.clone(), format!("canopy.session-revision={}", revision.as_nanos())], Duration::from_millis(800));
+        }
+        Ok(_) => {}
+        Err(error) => eprintln!("Canopy could not save the session: {error}"),
+    }
     let fresh = event == "SessionStart";
     let session_note = fresh.then(crate::programs::session_note);
     let Ok(doc) = load_doc() else {
@@ -380,6 +438,24 @@ pub fn hook() {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn resume_session_start_writes_the_terminal_record() {
+        let dir = std::env::temp_dir().join(format!("canopy-resume-hook-{}", std::process::id()));
+        let keys = serde_json::json!({
+            "hook_event_name": "SessionStart", "session_id": "session-123",
+            "cwd": std::env::temp_dir(), "source": "resume",
+        });
+        let payload = || serde_json::from_value::<SessionHook>(keys.clone()).unwrap();
+        assert!(!payload().capture(&dir, "t7", None).unwrap());
+        assert!(!payload().capture(&dir, "../bad", Some("claude")).unwrap());
+        assert!(payload().capture(&dir, "t7", Some("claude")).unwrap());
+        let bytes = std::fs::read(dir.join("sessions/t7.json")).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), serde_json::json!({
+            "program": "claude", "session": "session-123", "cwd": std::env::temp_dir(),
+        }));
+    }
 
     #[test]
     fn file_panes_wire_to_terminals_and_round_trip() {

@@ -2280,7 +2280,7 @@ impl AppWindow {
 
 #[cfg(target_os = "macos")]
 /// `primary` is the (background, label) of a Send button; None draws a plain text button.
-fn annotation_text_button(label: impl Into<SharedString>, primary: Option<(Hsla, Hsla)>) -> Stateful<Div> {
+pub(super) fn annotation_text_button(label: impl Into<SharedString>, primary: Option<(Hsla, Hsla)>) -> Stateful<Div> {
     let label = label.into();
     div().id(label.clone()).role(gpui::Role::Button).aria_label(label.clone())
         .flex().items_center().flex_none().h(wpx(24.)).px(wpx(6.)).rounded(wpx(ui::RADIUS_SM))

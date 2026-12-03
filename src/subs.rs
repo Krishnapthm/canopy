@@ -54,6 +54,9 @@ fn payload(bytes: &[u8], stop: bool) -> Option<(String, Hook)> {
 pub fn hook(action: Option<&str>) {
     let stop = match action { Some("sub-start") => false, Some("sub-stop") => true, Some("session-end") => false, _ => return };
     let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
+    if action == Some("session-end") {
+        crate::wire::end_session(&terminal);
+    }
     // A hook must never fall back to a different core or start one without its terminal's socket.
     if terminal.is_empty() || std::env::var_os("HC_SOCKET").is_none_or(|s| s.is_empty() || !std::path::Path::new(&s).exists()) { return; }
     if action == Some("session-end") {

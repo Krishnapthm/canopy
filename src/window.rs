@@ -2199,11 +2199,12 @@ impl AppWindow {
                 live.insert(a.to_owned(), Value::Object(obj.clone()));
             }
         }
-        self.live = live;
+        let previous = std::mem::replace(&mut self.live, live);
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
         let terminals_changed = mods::publish_terminals(list);
         self.tend_terminals(true, window, cx);
+        self.sync_saved_agents(&previous, window, cx);
         if terminals_changed {
             self.refresh_snapshot_mods(cx);
         }
@@ -3181,6 +3182,7 @@ impl AppWindow {
             "canvas.front" | "canvas.back" => self.stack_panes(name == "canvas.front", a["terminal"].as_str(), window, cx),
             "wire.connect" | "wire.remove" => self.wire_command(name, a, cx),
             "canvas.clear_finished" => self.clear_subs(a, window, cx),
+            "canvas.resume" => if person { self.resume_canvas_agent(a, window, cx) } else { self.fail("only the person can resume a session") },
             "canvas.close" => self.close_canvas_cell(a, window, cx),
             "canvas.close_focused" => if person { self.close_focused(window, cx) } else { self.fail("only the person can close the focused pane") },
             "canvas.note_new" => {

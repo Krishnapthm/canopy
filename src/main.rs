@@ -120,7 +120,7 @@ fn main() {
     core_bin::hand_off_to_owner(&args);
     if args.get(1).is_some_and(|s| s == "hook") {
         match args.get(2).map(String::as_str) {
-            Some("wire") => wire::hook(),
+            Some("wire") => wire::hook(args.get(3).map(String::as_str)),
             Some("status") => usage::hook_status(),
             Some("idle") => wire::hook_idle(),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
