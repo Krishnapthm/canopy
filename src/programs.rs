@@ -25,6 +25,62 @@ struct Table {
     note: Option<String>,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UsageFormat {
+    ClaudeJsonl,
+    CodexRollout,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Usage {
+    pub logs: Vec<String>,
+    pub format: UsageFormat,
+}
+
+fn usage_config<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Usage>, D::Error> {
+    let value = Option::<Value>::deserialize(d)?;
+    Ok(value.and_then(|value| match serde_json::from_value(value) {
+        Ok(usage) => Some(usage),
+        Err(error) => {
+            // shortcut: Claude and Codex formats only, add Gemini/OpenCode when installed to verify.
+            tracing::warn!("Ignoring program usage configuration: {error}");
+            None
+        }
+    }))
+}
+
+pub fn usage_programs() -> Vec<(String, String, Usage)> {
+    TABLE.with(|table| table.borrow().programs.iter().filter_map(|(key, entry)| {
+        let usage = entry.usage.as_ref()?;
+        if !usage_cli_installed(entry.run.first()?) { return None; }
+        Some((key.clone(), entry.name.clone().unwrap_or_else(|| key.clone()), usage.clone()))
+    }).collect())
+}
+
+fn usage_cli_installed(command: &str) -> bool {
+    use std::path::Path;
+    let executable = |path: &Path| {
+        path.is_absolute() && path.metadata().is_ok_and(|metadata| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            metadata.is_file()
+        })
+    };
+    let path = Path::new(command);
+    if path.is_absolute() { return executable(path); }
+    if path.components().count() != 1 { return false; }
+    std::env::var_os("PATH").is_some_and(|search| std::env::split_paths(&search).any(|dir| {
+        let candidate = dir.join(path);
+        executable(&candidate) || (cfg!(windows) && ["exe", "cmd", "bat"].iter()
+            .any(|extension| path.extension().is_none() && executable(&candidate.with_extension(extension))))
+    }))
+}
+
 #[derive(Deserialize, Serialize, Default, Clone)]
 struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,6 +112,8 @@ struct Entry {
     session_plugin: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     launch_settings: Option<Value>,
+    #[serde(default, deserialize_with = "usage_config", skip_serializing_if = "Option::is_none")]
+    usage: Option<Usage>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +133,7 @@ impl Entry {
         if !mine.flags.is_empty() { self.flags = mine.flags; }
         self.session_plugin = mine.session_plugin.or(self.session_plugin.take());
         self.launch_settings = mine.launch_settings.or(self.launch_settings.take());
+        self.usage = mine.usage.or(self.usage.take());
         if !mine.env.is_empty() { self.env = mine.env; }
         self.app = mine.app.or(self.app.take());
         self.skills = mine.skills.or(self.skills.take());
@@ -785,6 +844,8 @@ mod tests {
         let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
         assert!(env.iter().any(|(key, value)| key == "VISUAL" && value == "canopy edit"));
         assert_eq!(argv[1], "--plugin-dir");
+        let settings: Value = serde_json::from_str(argv.iter().skip_while(|arg| *arg != "--settings").nth(1).unwrap()).unwrap();
+        assert_eq!(settings["statusLine"]["command"], format!("{} hook status", shell_quote("/tmp/a'b \"app\"", false)));
         let mut argv = vec!["codex".into()];
         session_launch(&mut argv, "/tmp/canopy");
         assert_eq!(argv[1], "-c");
