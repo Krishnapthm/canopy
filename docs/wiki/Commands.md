@@ -1272,14 +1272,6 @@ Toggle the command palette: every command by name, with its key; calling again c
 
 No arguments.
 
-## `usage.claude_everywhere`
-
-Track Claude plan limits in every session or restore the previous status line. Only the person can run it.
-
-| Argument | Required |
-|---|---|
-| `on` | yes |
-
 ## `app.settings`
 
 Open the settings (section: look, keyboard, shortcuts, alerts).

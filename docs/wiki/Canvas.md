@@ -156,6 +156,6 @@ Every pane has a position and size in canvas pixels, the size it has at 100% zoo
 
 ## Check agent usage
 
-Click the gauge in the top-right strip to see how many tokens each supported, installed CLI has used today. When the CLI supplies plan usage, the popup shows percentages for the five-hour and weekly windows, with reset times in your local time zone. A window that has reset shows when Canopy last received its reading.
+Click the gauge in the top-right strip to see how much of each plan limit your installed agent CLIs have used, laid out like the macOS menu bar dropdown: a bar for the five-hour window, then `5 hour 34% · week 61%`. Hover a limit to see when it resets, in your local time. A window that has reset shows when Canopy last received its reading.
 
-Canopy reads recent local session logs when you open the popup. Codex rollouts include plan usage. Claude Code logs supply token counts. Claude Code supplies plan percentages through its status line. For sessions outside Canopy, see [Track Claude limits everywhere](Settings-and-Themes#quit-and-keep-terminals-running).
+Canopy reads the limits when you open the popup. Codex writes them to its local session logs. Claude Code reports them only to its status line, which Canopy sets up when it starts; see [the menu bar](Settings-and-Themes#quit-and-keep-terminals-running).

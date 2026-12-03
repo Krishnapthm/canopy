@@ -51,6 +51,8 @@ pub enum UsageFormat {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Usage {
+    /// Log globs to read limits from; Claude has none, its status line reports them.
+    #[serde(default)]
     pub logs: Vec<String>,
     pub format: UsageFormat,
 }
