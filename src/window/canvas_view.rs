@@ -544,10 +544,32 @@ fn return_popped_pane(owner: WindowHandle<AppWindow>, addr: &str, cx: &mut App) 
         cx.notify();
     });
 }
-// Matches the native menu bar section width (macos.rs usage_section).
-const USAGE_WIDTH: f32 = 350.;
+const USAGE_POPUP: &str = "agent-usage";
 
 impl AppWindow {
+    /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
+    pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let readings: Vec<_> = crate::usage::readings().into_iter().map(|reading| {
+            let limits: Vec<_> = reading.limits().into_iter().map(|limit| json!({
+                "title": limit.title, "percent": limit.percent, "value": limit.value, "reset": limit.reset,
+            })).collect();
+            json!({"agent": reading.agent, "name": reading.name, "hint": reading.hint(), "limits": limits})
+        }).collect();
+        self.close_overlay(USAGE_POPUP, window, cx);
+        self.open_overlay(USAGE_POPUP.into(), json!({
+            "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH,
+            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
+            "props": {"tab": "usage", "readings": readings},
+        }), window, cx);
+    }
+
+    /// Reread every agent's limits in the open Usage popup; nothing happens when it is closed.
+    pub(super) fn refresh_usage_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(at) = self.overlays.iter().find(|overlay| overlay.id == USAGE_POPUP).map(|overlay| overlay.at) {
+            self.open_usage_popup(at, window, cx);
+        }
+    }
+
     /// A cell's own menu (`canvas-card` in the menu mod): from its pill, header or terminal.
     pub(super) fn open_card_menu(&mut self, addr: &str, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let selection = &mut self.canvas_state.selected;
@@ -4925,31 +4947,20 @@ impl AppWindow {
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
                 panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
-                    .relative().aria_label("Usage").tooltip(strip_tooltip("Usage".into(), None))
+                    .relative().aria_label("Usage").tooltip(usage_tooltip)
                     .child(canvas(move |bounds, _, _| {
                         usage_bounds.borrow_mut().insert("canvas-usage".into(), bounds);
                     }, |_, _, _, _| {}).absolute().size_full())
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        const ID: &str = "agent-usage";
-                        if this.overlays.iter().any(|overlay| overlay.id == ID) {
-                            this.close_overlay(ID, window, cx);
+                        if this.overlays.iter().any(|overlay| overlay.id == USAGE_POPUP) {
+                            this.close_overlay(USAGE_POPUP, window, cx);
                             return;
                         }
                         this.close_menus(window, cx);
-                        let readings: Vec<_> = crate::usage::readings().into_iter().map(|reading| {
-                            let limits: Vec<_> = reading.limits().into_iter().map(|limit| json!({
-                                "title": limit.title, "percent": limit.percent, "value": limit.value, "reset": limit.reset,
-                            })).collect();
-                            json!({"agent": reading.agent, "name": reading.name, "hint": reading.hint(), "limits": limits})
-                        }).collect();
                         let at = this.bounds.borrow().get("canvas-usage")
-                            .map(|b| point(b.right() - settings::z(USAGE_WIDTH), b.bottom() + px(4.)))
+                            .map(|b| point(b.right() - settings::z(crate::usage::WIDTH), b.bottom() + px(4.)))
                             .unwrap_or_else(|| event.position());
-                        this.open_overlay(ID.into(), json!({
-                            "mod": "usage", "kind": "popup", "width": USAGE_WIDTH,
-                            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
-                            "props": {"tab": "usage", "readings": readings},
-                        }), window, cx);
+                        this.open_usage_popup(at, window, cx);
                     }))))
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c("muted-foreground"), c("hover"))
             .aria_label("Tile view").tooltip(strip_tooltip("Tile view".into(), Some("canvas.tile")))
@@ -5443,6 +5454,29 @@ impl Render for StripTooltip {
                 .when_some(self.1.clone(), |d, key| d.child(div().text_color(c("muted-foreground")).child(key))))
     }
 }
+/// The Usage button's tooltip: each agent's 5-hour limit, read when the tooltip appears.
+fn usage_tooltip(_: &mut Window, cx: &mut App) -> AnyView {
+    let rows = crate::usage::readings().into_iter().map(|reading| {
+        let five_hour = reading.five_hour.as_ref()
+            .map_or_else(|| "no limits yet".to_owned(), |limit| format!("{:.0}%", limit.used_percent));
+        (reading.name, five_hour)
+    }).collect();
+    cx.new(|_| UsageTooltip(rows)).into()
+}
+
+struct UsageTooltip(Vec<(String, String)>);
+impl Render for UsageTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui_base::Tooltip::new("usage-tooltip").m(px(4.)).px(px(8.)).py(px(4.))
+            .rounded(px(6.)).bg(c("popover")).text_color(c("foreground")).text_size(px(12.))
+            .child(gpui_base::v_flex().gap(px(2.))
+                .child(div().text_color(c("muted-foreground")).child("5-hour limit"))
+                .children(self.0.iter().map(|(name, value)| gpui_base::h_flex().gap(px(16.)).justify_between()
+                    .child(name.clone())
+                    .child(div().text_color(c("muted-foreground")).child(value.clone())))))
+    }
+}
+
 pub(super) fn strip_tooltip(label: String, command: Option<&str>) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> {
     let command = command.map(str::to_owned);
     move |_, cx| {

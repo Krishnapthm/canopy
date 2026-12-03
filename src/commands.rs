@@ -185,6 +185,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.help", &[], "Toggle the keys dialog."),
     cmd("app.welcome", &[], "Show the welcome again."),
     cmd("app.palette", &[], "Toggle the command palette: every command by name, with its key; calling again closes it."),
+    cmd("usage.refresh", &[], "Reread every agent's plan limits in the open Usage popup."),
     cmd("app.settings", &[opt("section")], "Open the settings (section: look, keyboard, shortcuts, alerts)."),
     cmd("app.reset", &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),
     cmd("app.theme", &[req("name")], "Use a theme (a preset or themes/<name>.json)."),

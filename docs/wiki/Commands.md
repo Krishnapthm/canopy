@@ -1272,6 +1272,12 @@ Toggle the command palette: every command by name, with its key; calling again c
 
 No arguments.
 
+## `usage.refresh`
+
+Reread every agent's plan limits in the open Usage popup.
+
+No arguments.
+
 ## `app.settings`
 
 Open the settings (section: look, keyboard, shortcuts, alerts).

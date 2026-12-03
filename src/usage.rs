@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Width of a usage surface: the menu bar dropdown and the in-app popup match.
+pub const WIDTH: f32 = 262.;
+
 pub struct Reading {
     pub agent: String,
     pub name: String,
