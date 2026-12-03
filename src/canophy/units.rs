@@ -73,6 +73,11 @@ pub fn union(rects: &[Rect]) -> Option<Rect> {
     Some(out)
 }
 
+/// The rectangle between two opposite corners, in either drag direction.
+pub fn rect_between(a: Point, b: Point) -> Rect {
+    [a[0].min(b[0]), a[1].min(b[1]), (a[0] - b[0]).abs(), (a[1] - b[1]).abs()]
+}
+
 /// Whether two rects overlap (touching edges do not).
 pub fn intersects(a: Rect, b: Rect) -> bool {
     a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]

@@ -653,3 +653,16 @@ fn terminal_view_collapse_keeps_its_saved_size() {
     assert_eq!(doc.panes[0].size(), Some([800., 500.]));
 }
 
+
+#[test]
+fn rect_between_normalizes_all_drag_directions() {
+    use super::units::rect_between;
+    for (start, end) in [
+        ([10., 20.], [40., 60.]),
+        ([40., 20.], [10., 60.]),
+        ([10., 60.], [40., 20.]),
+        ([40., 60.], [10., 20.]),
+    ] {
+        assert_eq!(rect_between(start, end), [10., 20., 30., 40.]);
+    }
+}
