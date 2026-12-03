@@ -4765,9 +4765,39 @@ impl AppWindow {
         let docked_new = |id: &'static str, icon: &'static str, label: &'static str, kind: &'static str| panel_button(id, icon, c("muted-foreground"), c("hover"))
             .aria_label(label).tooltip(strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
+        let usage_bounds = self.bounds.clone();
         tabs = control()
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
+            .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
+                panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
+                    .relative().aria_label("Usage").tooltip(strip_tooltip("Usage".into(), None))
+                    .child(canvas(move |bounds, _, _| {
+                        usage_bounds.borrow_mut().insert("canvas-usage".into(), bounds);
+                    }, |_, _, _, _| {}).absolute().size_full())
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                        const ID: &str = "agent-usage";
+                        if this.overlays.iter().any(|overlay| overlay.id == ID) {
+                            this.close_overlay(ID, window, cx);
+                            return;
+                        }
+                        this.close_menus(window, cx);
+                        let readings: Vec<_> = crate::usage::readings().into_iter().map(|reading| {
+                            let limit = |limit: &Option<crate::usage::Limit>| limit.as_ref().map(|limit| json!({
+                                "percent": limit.used_percent, "label": reading.limit_label(limit)
+                            }));
+                            json!({"agent": reading.agent, "name": reading.name, "summary": reading.summary(),
+                                "tokens": reading.tokens(), "fiveHour": limit(&reading.five_hour), "week": limit(&reading.week)})
+                        }).collect();
+                        let at = this.bounds.borrow().get("canvas-usage")
+                            .map(|b| point(b.right() - settings::z(300.), b.bottom() + px(4.)))
+                            .unwrap_or_else(|| event.position());
+                        this.open_overlay(ID.into(), json!({
+                            "mod": "usage", "kind": "popup", "width": 300,
+                            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
+                            "props": {"tab": "usage", "readings": readings},
+                        }), window, cx);
+                    }))))
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c("muted-foreground"), c("hover"))
             .aria_label("Tile view").tooltip(strip_tooltip("Tile view".into(), Some("canvas.tile")))
             .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
