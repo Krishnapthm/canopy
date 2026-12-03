@@ -2278,7 +2278,6 @@ impl AppWindow {
     }
 }
 
-#[cfg(target_os = "macos")]
 /// `primary` is the (background, label) of a Send button; None draws a plain text button.
 pub(super) fn annotation_text_button(label: impl Into<SharedString>, primary: Option<(Hsla, Hsla)>) -> Stateful<Div> {
     let label = label.into();
