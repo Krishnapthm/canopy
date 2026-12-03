@@ -1,23 +1,33 @@
-// Local usage readings are supplied by the host when the strip button opens this popup.
+// Plan limits, drawn like the macOS menu bar dropdown (macos.rs usage_section) so both surfaces match.
+// The host supplies the readings, already worded, when the strip button opens this popup.
 import { View, div } from "gpui-kit";
-import { props, theme } from "herdr";
+import { props, run, theme, ui } from "herdr";
 
 export default class Usage extends View {
   render() {
     const t = theme();
-    const c = (name) => t[name];
-    const row = () => div().flex().items_center().justify_between().gap(8);
-    const muted = (text) => div().text_sm().text_color(c("muted")).child(text);
-    const windowUsage = (title, limit) => div().flex().flex_col().gap(4)
-      .child(row().child(title).child(muted(limit.label)))
-      .child(div().h(6).w_full().rounded_full().bg(c("hover"))
-        .child(div().h_full().w(`${limit.percent}%`).rounded_full().bg(c("muted"))));
-    return div().flex().flex_col().gap(8).p(8).text_color(c("foreground"))
-      .children((props()?.readings ?? []).map((agent) => div().id(agent.agent)
-        .flex().flex_col().gap(8).p(10).rounded_md().border_1().border_color(c("border"))
-        .child(row().child(div().font_semibold().child(agent.name)).child(muted(agent.summary)))
-        .when(Boolean(agent.fiveHour), (d) => d.child(windowUsage("5 hour", agent.fiveHour)))
-        .when(Boolean(agent.week), (d) => d.child(windowUsage("Week", agent.week)))
-        .child(muted(`${agent.tokens} tokens today`))));
+    const { readings = [] } = props() ?? {};
+    const line = () => div().h(17).flex().items_center().text_size(11);
+    const limit = (agent, l) => div().id(`${agent.agent}-${l.title}`).flex().flex_col().mt(6)
+      .child(line().justify_between()
+        .child(div().child(l.title))
+        .child(div().flex().gap(8).text_color(t.muted).child(l.reset).child(l.value)))
+      .child(div().h(10).mt(2).flex().items_center()
+        .child(div().h(6).w_full().rounded_full().bg(t.hover)
+          .child(div().h_full().w(`${l.percent}%`).rounded_full().bg(t.accent))));
+    // One refresh for every agent, at the top right like the menu bar's.
+    const refresh = () => ui.iconButton("usage-refresh", "icons/rotate-cw.svg", 20)
+      .tooltip("Refresh").on_click(() => run("usage.refresh"));
+    const section = (agent, first) => div().id(agent.agent).flex().flex_col().px(14).py(8)
+      .child(div().h(17).flex().items_center().justify_between()
+        .child(div().text_size(13).font_semibold().child(agent.name))
+        .when(first, (d) => d.child(refresh())))
+      .when(Boolean(agent.hint), (d) => d.child(line().mt(6).text_color(t.muted).child(agent.hint)))
+      .children(agent.limits.map((l) => limit(agent, l)));
+    return div().flex().flex_col().py(5).text_color(t.foreground)
+      .children(readings.flatMap((agent, i) => [
+        ...(i > 0 ? [div().h(1).mx(10).my(5).bg(t.border)] : []),
+        section(agent, i === 0),
+      ]));
   }
 }

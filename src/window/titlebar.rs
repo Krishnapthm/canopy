@@ -180,7 +180,7 @@ impl AppWindow {
         let button = gpui_base::Button::new("primary-menu")
             .accessibility_label("Main Menu").size(px(32.)).rounded(px(6.))
             .hover(|s| s.bg(c("hover")))
-            .tooltip(canvas_view::strip_tooltip("Main Menu".into(), Some("app.menu")))
+            .tooltip(canvas_view::top_strip_tooltip("Main Menu".into(), Some("app.menu")))
             .child(svg().path("icons/menu.svg").size(px(16.)).text_color(c("foreground")))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.dispatch("app.menu", &json!({}), true, window, cx);
@@ -298,7 +298,7 @@ pub(crate) mod linux {
                 let close = close.clone();
                 Some(gpui_base::Button::new((ElementId::from("linux-caption"), button.id()))
                     .flex_none().size(px(28.)).rounded(px(14.)).accessibility_label(label)
-                    .tooltip(canvas_view::strip_tooltip(label.into(), None))
+                    .tooltip(canvas_view::top_strip_tooltip(label.into(), None))
                     .hover(|s| s.bg(c("hover")))
                     .child(svg().data(icon).size(px(14.)).text_color(c("foreground")))
                     .on_click(move |_, window, cx| match button {

@@ -1,20 +1,23 @@
 //! Read installed agents' local usage when a usage surface opens.
 use crate::programs::{Usage, UsageFormat};
-use chrono::{DateTime, FixedOffset, Local, NaiveDate};
+use chrono::{DateTime, FixedOffset, Local};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Width of a usage surface: the menu bar dropdown and the in-app popup match.
+pub const WIDTH: f32 = 262.;
+
 pub struct Reading {
     pub agent: String,
     pub name: String,
     pub five_hour: Option<Limit>,
     pub week: Option<Limit>,
-    pub tokens_today: u64,
     pub as_of: Option<SystemTime>,
 }
 
@@ -118,104 +121,71 @@ fn read_error(path: &Path, error: &io::Error) {
     });
 }
 
-/// Local calendar-day totals and the latest available plan limits.
+/// The latest plan limits each installed agent left on disk.
 pub fn readings() -> Vec<Reading> {
-    let now = Local::now();
     crate::programs::usage_programs()
         .into_iter()
         .map(|(agent, name, usage)| {
-            let mut scan = Scan::new(agent, name, now.date_naive());
-            let today = scan.today;
-            for (modified, path) in files(&usage, now.into()) {
-                let older = DateTime::<Local>::from(modified).date_naive() < today;
-                if older
-                    && (matches!(usage.format, UsageFormat::ClaudeJsonl)
-                        || scan.reading.as_of.is_some_and(|as_of| modified < as_of))
-                {
-                    break;
-                }
-                let read = (|| {
-                    let mut reader = BufReader::new(File::open(&path)?);
-                    let mut line = Vec::new();
-                    while reader.read_until(b'\n', &mut line)? != 0 {
-                        scan.line(usage.format, &line);
-                        line.clear();
-                    }
-                    Ok::<_, io::Error>(())
-                })();
-                if let Err(error) = read {
-                    read_error(&path, &error);
-                }
+            let mut reading = Reading { agent, name, five_hour: None, week: None, as_of: None };
+            match usage.format {
+                UsageFormat::ClaudeJsonl => read_claude_cache(&mut reading),
+                UsageFormat::CodexRollout => read_codex_logs(&mut reading, &usage),
             }
-            if matches!(usage.format, UsageFormat::ClaudeJsonl) {
-                let path = crate::mods::app_dir().join("usage/claude.json");
-                match fs::read(&path) {
-                    Ok(bytes) => {
-                        if let Ok(cache) = serde_json::from_slice::<Cache>(&bytes) {
-                            scan.reading.as_of = epoch(cache.as_of);
-                            scan.reading.five_hour = cache.limits.five_hour.and_then(Window::limit);
-                            scan.reading.week = cache.limits.seven_day.and_then(Window::limit);
-                        }
-                    }
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                        read_error(&path, &error)
-                    }
-                    Err(_) => {}
-                }
-            }
-            scan.reading
+            reading
         })
         .collect()
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Tokens {
-    #[serde(deserialize_with = "token_number")]
-    input_tokens: u64,
-    #[serde(deserialize_with = "token_number")]
-    output_tokens: u64,
-    #[serde(deserialize_with = "token_number")]
-    cache_creation_input_tokens: u64,
-    #[serde(deserialize_with = "token_number")]
-    cache_read_input_tokens: u64,
-    #[serde(deserialize_with = "token_number")]
-    total_tokens: u64,
-}
-
-fn token_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-    Ok(serde_json::Value::deserialize(d)?
-        .as_u64()
-        .unwrap_or_default())
-}
-
-impl Tokens {
-    fn sum(&self) -> u64 {
-        [
-            self.input_tokens,
-            self.output_tokens,
-            self.cache_creation_input_tokens,
-            self.cache_read_input_tokens,
-        ]
-        .into_iter()
-        .fold(0, u64::saturating_add)
+// Claude reports limits only to its status line, which `hook_status` saves here.
+fn read_claude_cache(reading: &mut Reading) {
+    let path = crate::mods::app_dir().join("usage/claude.json");
+    match fs::read(&path) {
+        Ok(bytes) => {
+            if let Ok(cache) = serde_json::from_slice::<Cache>(&bytes) {
+                reading.as_of = epoch(cache.as_of);
+                reading.five_hour = cache.limits.five_hour.and_then(Window::limit);
+                reading.week = cache.limits.seven_day.and_then(Window::limit);
+            }
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => read_error(&path, &error),
+        Err(_) => {}
     }
 }
 
-#[derive(Deserialize)]
-struct Assistant {
-    #[serde(rename = "type")]
-    kind: String,
-    timestamp: DateTime<FixedOffset>,
-    #[serde(rename = "requestId")]
-    request: String,
-    message: Message,
+// Newest files first; stop once a file is older than the newest limits found.
+fn read_codex_logs(reading: &mut Reading, usage: &Usage) {
+    for (modified, path) in files(usage, SystemTime::now()) {
+        if reading.as_of.is_some_and(|as_of| modified < as_of) {
+            break;
+        }
+        let read = (|| {
+            let mut reader = BufReader::new(File::open(&path)?);
+            let mut line = Vec::new();
+            while reader.read_until(b'\n', &mut line)? != 0 {
+                codex_line(reading, &line);
+                line.clear();
+            }
+            Ok::<_, io::Error>(())
+        })();
+        if let Err(error) = read {
+            read_error(&path, &error);
+        }
+    }
 }
 
-#[derive(Deserialize)]
-struct Message {
-    id: String,
-    usage: Tokens,
+fn codex_line(reading: &mut Reading, bytes: &[u8]) {
+    let Ok(line) = serde_json::from_slice::<Rollout>(bytes) else {
+        return;
+    };
+    let Some(limits) = line.payload.rate_limits.filter(|_| line.payload.kind == "token_count") else {
+        return;
+    };
+    let timestamp = line.timestamp.into();
+    if reading.as_of.is_none_or(|latest| timestamp >= latest) {
+        reading.as_of = Some(timestamp);
+        reading.five_hour = limits.primary.and_then(Window::limit);
+        reading.week = limits.secondary.and_then(Window::limit);
+    }
 }
 
 #[derive(Deserialize)]
@@ -228,13 +198,7 @@ struct Rollout {
 struct Event {
     #[serde(rename = "type")]
     kind: String,
-    info: Option<TokenInfo>,
     rate_limits: Option<CodexLimits>,
-}
-
-#[derive(Deserialize)]
-struct TokenInfo {
-    last_token_usage: Option<Tokens>,
 }
 
 #[derive(Deserialize)]
@@ -260,86 +224,6 @@ impl Window {
             used_percent: self.used?.clamp(0., 100.),
             resets_at: epoch(self.resets_at?)?,
         })
-    }
-}
-
-struct Scan {
-    reading: Reading,
-    today: NaiveDate,
-    claude: HashMap<(String, String), u64>,
-}
-
-impl Scan {
-    fn new(agent: String, name: String, today: NaiveDate) -> Self {
-        Self {
-            reading: Reading {
-                agent,
-                name,
-                five_hour: None,
-                week: None,
-                tokens_today: 0,
-                as_of: None,
-            },
-            today,
-            claude: HashMap::new(),
-        }
-    }
-
-    fn line(&mut self, format: UsageFormat, bytes: &[u8]) {
-        match format {
-            UsageFormat::ClaudeJsonl => {
-                let Ok(line) = serde_json::from_slice::<Assistant>(bytes) else {
-                    return;
-                };
-                if line.kind != "assistant"
-                    || line.timestamp.with_timezone(&Local).date_naive() != self.today
-                {
-                    return;
-                }
-                // Repeated snapshots can carry a later, larger output count for the same response.
-                let count = line.message.usage.sum();
-                let previous = self
-                    .claude
-                    .entry((line.message.id, line.request))
-                    .or_default();
-                self.reading.tokens_today = self
-                    .reading
-                    .tokens_today
-                    .saturating_add(count.saturating_sub(*previous));
-                *previous = (*previous).max(count);
-            }
-            UsageFormat::CodexRollout => {
-                let Ok(line) = serde_json::from_slice::<Rollout>(bytes) else {
-                    return;
-                };
-                if line.payload.kind != "token_count" {
-                    return;
-                }
-                if line.timestamp.with_timezone(&Local).date_naive() == self.today
-                    && let Some(last) = line.payload.info.and_then(|info| info.last_token_usage)
-                {
-                    // Per-event usage avoids importing yesterday's cumulative session total.
-                    self.reading.tokens_today =
-                        self.reading
-                            .tokens_today
-                            .saturating_add(if last.total_tokens > 0 {
-                                last.total_tokens
-                            } else {
-                                last.sum()
-                            });
-                }
-                let timestamp = line.timestamp.into();
-                if self.reading.as_of.is_none_or(|latest| timestamp >= latest) {
-                    self.reading.as_of = Some(timestamp);
-                    let (primary, secondary) = line
-                        .payload
-                        .rate_limits
-                        .map_or((None, None), |limits| (limits.primary, limits.secondary));
-                    self.reading.five_hour = primary.and_then(Window::limit);
-                    self.reading.week = secondary.and_then(Window::limit);
-                }
-            }
-        }
     }
 }
 
@@ -381,6 +265,113 @@ struct StatusCommand {
     command: String,
 }
 
+impl StatusCommand {
+    fn is_canopy(&self) -> bool {
+        self.kind == "command"
+            && self
+                .command
+                .trim()
+                .strip_suffix(" hook status")
+                .is_some_and(|exe| {
+                    Path::new(exe.trim().trim_matches(['\'', '"']))
+                        .file_stem()
+                        .is_some_and(|name| name.eq_ignore_ascii_case("canopy"))
+                })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct StatusLineBackup {
+    original: Value,
+}
+
+fn claude_configs() -> impl Iterator<Item = PathBuf> {
+    let mut configs = environment_paths("CLAUDE_CONFIG_DIR").peekable();
+    let fallback = configs.peek().is_none().then(|| "~/.claude".to_owned());
+    configs.chain(fallback).map(|path| home_path(&path))
+}
+
+fn statusline_backup(app_dir: &Path) -> PathBuf {
+    app_dir.join("usage/claude-statusline.json")
+}
+
+fn claude_settings(path: &Path) -> anyhow::Result<Map<String, Value>> {
+    let read = || -> anyhow::Result<_> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+            Err(error) => Err(error.into()),
+        }
+    };
+    read().map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
+}
+
+fn canopy_status_line(settings: &Map<String, Value>) -> bool {
+    settings
+        .get("statusLine")
+        .and_then(|value| StatusCommand::deserialize(value).ok())
+        .is_some_and(|status| status.is_canopy())
+}
+
+/// Point Claude's user status line at Canopy so every Claude session reports its plan limits.
+/// Runs at startup. An isolated app home (tests, the dev window) leaves the person's Claude settings alone.
+pub fn track_claude_limits() -> anyhow::Result<()> {
+    let claude = crate::programs::usage_programs()
+        .iter()
+        .any(|(_, _, usage)| matches!(usage.format, UsageFormat::ClaudeJsonl));
+    if !claude || std::env::var_os("HERDR_APP_HOME").is_some() {
+        return Ok(());
+    }
+    let path = claude_configs()
+        .next()
+        .expect("Claude config fallback")
+        .join("settings.json");
+    let exe = std::env::current_exe()?;
+    let exe = exe
+        .to_str()
+        .ok_or_else(|| anyhow::anyhow!("Canopy's executable path is not UTF-8"))?;
+    install_status_line(&path, &crate::mods::app_dir(), exe)
+}
+
+// The person's own status line is kept in the backup, and `hook_status` still runs it.
+fn install_status_line(path: &Path, app_dir: &Path, exe: &str) -> anyhow::Result<()> {
+    let mut settings = claude_settings(path)?;
+    let command = format!("{} hook status", crate::programs::shell_quote(exe, false));
+    if canopy_status_line(&settings) {
+        let status = &mut settings["statusLine"];
+        if status["command"] == command.as_str() {
+            return Ok(());
+        }
+        // Canopy moved or was reinstalled: follow it, keeping the person's backup.
+        status["command"] = command.into();
+    } else {
+        let original = settings.get("statusLine").cloned().unwrap_or(Value::Null);
+        let mut status = json!({"type": "command", "command": command});
+        if let Some(padding) = original.get("padding") {
+            status["padding"] = padding.clone();
+        }
+        settings.insert("statusLine".into(), status);
+        let backup = statusline_backup(app_dir);
+        fs::create_dir_all(backup.parent().expect("usage directory"))?;
+        crate::persist::write_atomic(&backup, serde_json::to_vec(&StatusLineBackup { original })?)
+            .map_err(|error| anyhow::anyhow!("{}: {error}", backup.display()))?;
+    }
+    fs::create_dir_all(path.parent().expect("settings directory"))?;
+    crate::persist::write_atomic(path, serde_json::to_vec_pretty(&settings)?)
+        .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
+}
+
+fn read_statusline_backup(path: &Path) -> anyhow::Result<Option<StatusLineBackup>> {
+    let read = || -> anyhow::Result<_> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    };
+    read().map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))
+}
+
 /// Save the limits Claude supplied, then forward its original input to the user's status line.
 pub fn hook_status() {
     const MAX_INPUT: u64 = 512 * 1024;
@@ -394,12 +385,7 @@ pub fn hook_status() {
             bytes.len() as u64 <= MAX_INPUT,
             "status input exceeds 512 KiB"
         );
-        let mut configs: Vec<_> = environment_paths("CLAUDE_CONFIG_DIR")
-            .map(|path| home_path(&path))
-            .collect();
-        if configs.is_empty() {
-            configs.push(home_path("~/.claude"));
-        }
+        let configs: Vec<_> = claude_configs().collect();
         forward_status(&bytes, &crate::mods::app_dir(), &configs, &mut io::stdout())
     })();
     if let Err(error) = result {
@@ -430,7 +416,7 @@ fn forward_status(
         .workspace
         .and_then(|workspace| workspace.current_dir)
         .or(payload.cwd);
-    let settings = cwd
+    let project_settings = cwd
         .iter()
         .flat_map(|cwd| {
             [
@@ -438,8 +424,9 @@ fn forward_status(
                 cwd.join(".claude/settings.json"),
             ]
         })
-        .chain(configs.iter().map(|dir| dir.join("settings.json")));
-    for path in settings {
+        .map(|path| (path, false));
+    let user_settings = configs.iter().map(|dir| (dir.join("settings.json"), true));
+    for (path, user) in project_settings.chain(user_settings) {
         let settings_bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
@@ -447,24 +434,26 @@ fn forward_status(
         };
         let settings: Settings = serde_json::from_slice(&settings_bytes)
             .map_err(|error| anyhow::anyhow!("{}: {error}", path.display()))?;
-        let Some(status) = settings.status_line else {
+        let Some(mut status) = settings.status_line else {
             continue;
         };
+        if status.is_canopy() {
+            if !user {
+                break;
+            }
+            let Some(backup) = read_statusline_backup(&statusline_backup(app_dir))? else {
+                break;
+            };
+            let Ok(original) = StatusCommand::deserialize(&backup.original) else {
+                break;
+            };
+            if original.is_canopy() {
+                break;
+            }
+            status = original;
+        }
         if status.kind != "command" {
             continue;
-        }
-        if status
-            .command
-            .trim()
-            .strip_suffix(" hook status")
-            .is_some_and(|exe| {
-                let exe = exe.trim().trim_matches(['\'', '"']);
-                Path::new(exe)
-                    .file_stem()
-                    .is_some_and(|name| name == "canopy")
-            })
-        {
-            break;
         }
         let mut command = crate::spawn::command("sh");
         command
@@ -499,51 +488,47 @@ fn forward_status(
     Ok(saved?)
 }
 
+/// One limit as both usage surfaces show it: `5-hour limit`, `Resets at 11:40 PM`, `33%`.
+pub struct LimitRow {
+    pub title: &'static str,
+    pub percent: f32,
+    pub value: String,
+    pub reset: String,
+}
+
 impl Reading {
-    pub fn summary(&self) -> String {
+    /// What to say while no limits are known yet.
+    pub fn hint(&self) -> Option<String> {
+        (self.five_hour.is_none() && self.week.is_none())
+            .then(|| format!("Limits appear after your next {} reply", self.name))
+    }
+
+    pub fn limits(&self) -> Vec<LimitRow> {
         let now = SystemTime::now();
-        if let Some(limit) = [&self.five_hour, &self.week]
+        [("5-hour limit", &self.five_hour), ("Weekly limit", &self.week)]
             .into_iter()
-            .flatten()
-            .find(|limit| limit.resets_at > now)
-        {
-            format!(
-                "resets {}",
-                DateTime::<Local>::from(limit.resets_at).format("%H:%M")
-            )
-        } else if let Some(as_of) = self
-            .as_of
-            .filter(|_| self.five_hour.is_some() || self.week.is_some())
-        {
-            format!(
-                "as of {}",
-                DateTime::<Local>::from(as_of).format("%b %-d, %H:%M")
-            )
-        } else {
-            "tokens only".into()
-        }
+            .filter_map(|(title, limit)| {
+                let limit = limit.as_ref()?;
+                Some(LimitRow {
+                    title,
+                    percent: limit.used_percent,
+                    value: format!("{:.0}%", limit.used_percent),
+                    reset: reset_text(limit.resets_at, now),
+                })
+            })
+            .collect()
     }
+}
 
-    pub fn limit_label(&self, limit: &Limit) -> String {
-        let percent = format!("{:.0}%", limit.used_percent);
-        if limit.resets_at > SystemTime::now() {
-            return percent;
+// Within a day the time is enough; further out, the weekday too. A past reset keeps its last reading.
+fn reset_text(at: SystemTime, now: SystemTime) -> String {
+    let local = DateTime::<Local>::from(at);
+    match at.duration_since(now) {
+        Ok(ahead) if ahead < Duration::from_secs(24 * 60 * 60) => {
+            format!("Resets at {}", local.format("%-I:%M %p"))
         }
-        match self.as_of {
-            Some(time) => format!(
-                "{percent} as of {}",
-                DateTime::<Local>::from(time).format("%b %-d, %H:%M")
-            ),
-            None => percent,
-        }
-    }
-
-    pub fn tokens(&self) -> String {
-        match self.tokens_today {
-            n @ 0..=999 => n.to_string(),
-            n @ 1000..=999_499 => format!("{:.0}K", n as f64 / 1000.),
-            n => format!("{:.1}M", n as f64 / 1_000_000.),
-        }
+        Ok(_) => format!("Resets {}", local.format("%a %-I:%M %p")),
+        Err(_) => format!("Reset {}", local.format("%a %-I:%M %p")),
     }
 }
 
@@ -553,52 +538,125 @@ mod tests {
     use chrono::TimeZone;
     use serde_json::json;
 
-    fn fixture(text: &str, format: UsageFormat) -> Scan {
-        let today = NaiveDate::from_ymd_opt(2026, 11, 18).unwrap();
-        let timestamp = |day: NaiveDate, hour, minute, second| {
-            Local
-                .from_local_datetime(&day.and_hms_opt(hour, minute, second).unwrap())
-                .earliest()
-                .unwrap()
-                .to_rfc3339()
-        };
-        let text = text
-            .replace(
-                "YESTERDAY",
-                &timestamp(today.pred_opt().unwrap(), 23, 59, 59),
-            )
-            .replace("TODAY", &timestamp(today, 0, 0, 0))
-            .replace("LATER", &timestamp(today, 12, 0, 0));
-        let mut scan = Scan::new("fixture".into(), "Fixture".into(), today);
+    fn codex_fixture(text: &str) -> Reading {
+        let mut reading = Reading { agent: "codex".into(), name: "Codex".into(), five_hour: None, week: None, as_of: None };
+        let at = |hour| Local.with_ymd_and_hms(2026, 11, 18, hour, 0, 0).unwrap().to_rfc3339();
+        let text = text.replace("YESTERDAY", &at(0)).replace("TODAY", &at(1)).replace("LATER", &at(12));
         for line in text.lines() {
-            scan.line(format, line.as_bytes());
+            codex_line(&mut reading, line.as_bytes());
         }
-        scan
+        reading
     }
 
     #[test]
-    fn claude_counts_unique_responses_since_local_midnight() {
-        let scan = fixture(
-            include_str!("../tests/fixtures/usage/claude.jsonl"),
-            UsageFormat::ClaudeJsonl,
-        );
-        assert_eq!(scan.reading.tokens_today, 33);
-    }
-
-    #[test]
-    fn codex_counts_incremental_usage_and_reads_latest_windows() {
-        let scan = fixture(
-            include_str!("../tests/fixtures/usage/codex.jsonl"),
-            UsageFormat::CodexRollout,
-        );
-        assert_eq!(scan.reading.tokens_today, 175);
-        let short = scan.reading.five_hour.unwrap();
+    fn codex_reads_the_latest_windows() {
+        let reading = codex_fixture(include_str!("../tests/fixtures/usage/codex.jsonl"));
+        let short = reading.five_hour.unwrap();
         assert_eq!(short.used_percent, 34.);
-        assert_eq!(
-            short.resets_at,
-            UNIX_EPOCH + Duration::from_secs(1780000000)
-        );
-        assert_eq!(scan.reading.week.unwrap().used_percent, 61.);
+        assert_eq!(short.resets_at, UNIX_EPOCH + Duration::from_secs(1780000000));
+        assert_eq!(reading.week.unwrap().used_percent, 61.);
+    }
+
+    #[test]
+    fn reset_text_says_the_time_within_a_day_and_the_weekday_after() {
+        let now = SystemTime::now();
+        let in_hours = now + Duration::from_secs(3 * 60 * 60);
+        let in_days = now + Duration::from_secs(5 * 24 * 60 * 60);
+        assert_eq!(reset_text(in_hours, now), format!("Resets at {}", DateTime::<Local>::from(in_hours).format("%-I:%M %p")));
+        assert_eq!(reset_text(in_days, now), format!("Resets {}", DateTime::<Local>::from(in_days).format("%a %-I:%M %p")));
+        assert!(reset_text(now - Duration::from_secs(60), now).starts_with("Reset "));
+    }
+
+    fn with_claude_settings(f: impl FnOnce(&Path, &Path)) {
+        let dir = std::env::temp_dir().join(format!(
+            "canopy-claude-settings-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir(&dir).unwrap();
+        f(&dir.join("settings.json"), &dir.join("app"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    const CANOPY_EXE: &str = "/tmp/Canopy's app/Canopy";
+
+    #[test]
+    fn install_keeps_the_original_and_follows_a_moved_app() {
+        for original in [
+            Some(br#"{"z":true,"statusLine":{"type":"command","command":"cat","padding":2},"a":1}"#.as_slice()),
+            None,
+        ] {
+            with_claude_settings(|path, app| {
+                if let Some(original) = original {
+                    fs::write(path, original).unwrap();
+                }
+                let before = claude_settings(path).unwrap();
+                install_status_line(path, app, CANOPY_EXE).unwrap();
+                let installed = claude_settings(path).unwrap();
+                assert!(canopy_status_line(&installed));
+                if original.is_some() {
+                    assert_eq!(installed.keys().map(String::as_str).collect::<Vec<_>>(), ["z", "statusLine", "a"]);
+                    assert_eq!(installed["statusLine"]["padding"], 2);
+                }
+                let backup = || read_statusline_backup(&statusline_backup(app)).unwrap().unwrap().original;
+                assert_eq!(backup(), before.get("statusLine").cloned().unwrap_or(Value::Null));
+
+                install_status_line(path, app, "/Applications/Canopy.app/Contents/MacOS/Canopy").unwrap();
+                let moved = claude_settings(path).unwrap();
+                assert!(moved["statusLine"]["command"].as_str().unwrap().contains("/Applications/Canopy.app/"));
+                assert_eq!(backup(), before.get("statusLine").cloned().unwrap_or(Value::Null));
+            });
+        }
+    }
+
+    #[test]
+    fn install_refuses_invalid_json() {
+        with_claude_settings(|path, app| {
+            fs::write(path, b"{").unwrap();
+            let error = install_status_line(path, app, CANOPY_EXE).unwrap_err();
+            assert!(error.to_string().contains(&path.display().to_string()));
+            assert_eq!(fs::read(path).unwrap(), b"{");
+            assert!(!statusline_backup(app).exists());
+        });
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn status_forwards_backed_up_user_command_after_project_settings() {
+        with_claude_settings(|path, app| {
+            fs::write(
+                path,
+                br#"{"statusLine":{"type":"command","command":"cat"}}"#,
+            )
+            .unwrap();
+            install_status_line(path, app, CANOPY_EXE).unwrap();
+            let user_dir = path.parent().unwrap();
+            let configs = [user_dir.to_path_buf()];
+            let mut output = Vec::new();
+            forward_status(b" {}\n", app, &configs, &mut output).unwrap();
+            assert_eq!(output, b" {}\n");
+
+            fs::create_dir(user_dir.join(".claude")).unwrap();
+            fs::write(
+                user_dir.join(".claude/settings.json"),
+                br#"{"statusLine":{"type":"command","command":"printf project"}}"#,
+            )
+            .unwrap();
+            let bytes = serde_json::to_vec(&json!({"cwd": user_dir})).unwrap();
+            output.clear();
+            forward_status(&bytes, app, &configs, &mut output).unwrap();
+            assert_eq!(output, b"project");
+        });
+    }
+
+    #[test]
+    fn empty_readings_say_when_limits_appear() {
+        let reading = codex_fixture("");
+        assert_eq!(reading.hint().as_deref(), Some("Limits appear after your next Codex reply"));
+        assert!(reading.limits().is_empty());
     }
 
     #[test]

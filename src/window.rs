@@ -685,6 +685,15 @@ impl AppWindow {
                 action: None,
             }, window, cx);
         }
+        #[cfg(not(test))]
+        if let Err(error) = crate::usage::track_claude_limits() {
+            w.toast(Toast {
+                title: "Could not track Claude limits".into(),
+                body: Some(error.to_string()),
+                level: Level::Error,
+                action: None,
+            }, window, cx);
+        }
         w.check_editors(window, cx);
         install_layouts();
         let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
@@ -3182,6 +3191,7 @@ impl AppWindow {
             "canvas.front" | "canvas.back" => self.stack_panes(name == "canvas.front", a["terminal"].as_str(), window, cx),
             "wire.connect" | "wire.remove" => self.wire_command(name, a, cx),
             "canvas.clear_finished" => self.clear_subs(a, window, cx),
+            "usage.refresh" => self.refresh_usage_popup(window, cx),
             "canvas.resume" => if person { self.resume_canvas_agent(a, window, cx) } else { self.fail("only the person can resume a session") },
             "canvas.close" => self.close_canvas_cell(a, window, cx),
             "canvas.close_focused" => if person { self.close_focused(window, cx) } else { self.fail("only the person can close the focused pane") },
