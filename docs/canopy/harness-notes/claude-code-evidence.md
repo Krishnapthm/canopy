@@ -404,3 +404,10 @@ nt-replacement":"accumulate","api-request-shape":"boundary-cleared","api-request
 In a fresh empty temporary directory, `--safe-mode --tools "" --setting-sources ""` accepted the process-local hook and Remote Control settings alongside `--strict-mcp-config` with an empty MCP map. The interactive trust dialog initially selected **No, exit**. Sending the application-cursor Down key moved the selection to **Yes, I trust this folder**. After confirmation, the built-in `/usage` opened the Usage tab and displayed **Loading usage data** followed by **Couldn't load usage data** in this environment. No model prompt was sent. This verifies the command and its failure display. Numeric live quota values were unavailable in this run.
 
 The CLI rejects `--no-session-persistence` in interactive mode.
+
+## Paused sessions (2026-12-03, Claude Code 2.1.332)
+
+`claude --help` documents `--resume <session-id>` and `--continue` for
+the most recent conversation in the current directory. Canopy's existing
+session plugin now passes the program key on SessionStart so the hook can save
+the conversation ID. No agent session was started for this check.
