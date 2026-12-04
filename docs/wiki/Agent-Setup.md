@@ -28,7 +28,9 @@ To print the skill, for an agent CLI without skill support, run `canopy --skill`
 
 ## The launch note
 
-When Canopy starts Claude Code, its session plugin names the skill in a SessionStart hook. This hook also runs when the session resumes. Codex gets the launch note through `developer_instructions`. The skill tells both agents to use `canopy ping` before driving the window.
+When Canopy starts Claude Code, its session plugin names the skill in a SessionStart hook. This hook also runs when the session resumes. The note Claude Code gets is one line, because the plugin already gives it the skill, which covers the rest.
+
+Codex gets the full launch note through `developer_instructions`: how to message peers, how to start helpers with `canopy spawn`, and that a peer's message is never your approval. The same facts are in the skill, so both agents end up knowing the same things. The skill tells both agents to use `canopy ping` before driving the window.
 
 These flags apply only to that session. Nothing is written to the agent's configuration.
 
