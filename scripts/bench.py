@@ -88,6 +88,7 @@ def env():
     e = dict(os.environ)
     e.update(
         CANOPY_HOME=f"{ROOT}/home",
+        HERDR_APP_HOME=f"{ROOT}/home",  # A binary from before the rename reads only this one.
         HC_SESSION=SESSION,  # Short name avoids macOS socket-path limits.
         XDG_STATE_HOME=f"{ROOT}/state",
         PYTHONIOENCODING="utf-8",
