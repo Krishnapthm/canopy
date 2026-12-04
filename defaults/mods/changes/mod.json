@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Changes", "pane": { "label": "Changes", "icon": "mods/changes/changes.svg", "dock": true, "size": [520, 640], "min": [320, 240] } }
+{ "place": "none", "title": "Changes", "pane": { "label": "Changes", "icon": "mods/changes/changes.svg", "dock": true, "scroll": true, "size": [520, 640], "min": [320, 240] } }

@@ -81,8 +81,9 @@ Mod panes declare the same geometry traits as built-in panes. Add a `pane` block
 | `size` | The opening size, as `[width, height]`. | `[320, 240]` |
 | `min` | The smallest resize, as `[width, height]`. | `[240, 120]` |
 | `dock` | Opens the pane as a tab in the Files panel, and lets it move between the panel and the canvas with **Move to canvas** and **Open in panel** in its helper bar. | `false` |
+| `scroll` | Marks the body as scrollable: once you enter the pane (double-click on the canvas), the wheel scrolls it instead of panning the canvas. | `false` |
 
-The shipped Changes mod uses `dock`, so `canopy do canvas.pane_new --kind mod:changes` opens it in the Files panel. Add `--place canvas` to put it on the canvas instead.
+The shipped Changes mod uses `dock` and `scroll`, so `canopy do canvas.pane_new --kind mod:changes` opens it in the Files panel. Add `--place canvas` to put it on the canvas instead.
 
 Sizes are in canvas pixels, the size at 100% zoom; the pane and its header scale with the canvas like every pane (see [Canvas](Canvas#how-panes-behave-when-you-zoom)). Each number must be positive and finite, and `min` must fit inside `size`. An invalid declaration shows a toast that opens the `mod.json`, and the pane uses the defaults for all three fields.
 

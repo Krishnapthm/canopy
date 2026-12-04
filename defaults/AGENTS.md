@@ -818,7 +818,7 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
   `"dock": true` opens the pane as a tab in the Files panel and gives its helper bar
   Move to canvas and Open in panel (`canvas.pane_dock`); its copy runs while it is the
-  panel's active tab. The note mod sets `"header": false`; `changes` sets `"dock": true`. See https://github.com/Krishnapthm/canopy/wiki/Layouts-and-Mods.
+  panel's active tab. The note mod sets `"header": false`; `changes` sets `"dock": true` and `"scroll": true` (the wheel scrolls the pane once entered). See https://github.com/Krishnapthm/canopy/wiki/Layouts-and-Mods.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`

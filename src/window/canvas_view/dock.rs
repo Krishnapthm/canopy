@@ -298,6 +298,12 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        // A docked mod pane holding text asks first, as it does on the canvas.
+        if let PanelTab::Pane(id) = tab
+            && self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.text().is_some())
+        {
+            return self.confirm_close_written(vec![id.clone()], window, cx);
+        }
         let state = &mut self.canvas_state;
         match tab {
             PanelTab::File { path, .. } => {

@@ -4968,10 +4968,10 @@ impl AppWindow {
                 .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let state = &this.canvas_state;
-                    let space = state.active_dock_space();
-                    let open = state.doc.panes.iter()
-                        .find(|p| p.kind_name() == kind && p.space.as_deref() == space && state.doc.docked(&p.id))
-                        .map(|p| canvas::PanelTab::Pane(p.id.clone()));
+                    // The strip's own ownership rules, so a pane with no explicit space is found too.
+                    let open = state.panel_tabs()
+                        .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
+                        .cloned();
                     match open {
                         Some(tab) => this.select_panel_tab(Some(tab), window, cx),
                         None => this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),

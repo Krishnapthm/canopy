@@ -107,7 +107,8 @@ impl Staged {
         for folder in ["mods", "frame"] {
             for entry in std::fs::read_dir(self.0.join(folder)).unwrap() {
                 let entry = entry.unwrap();
-                assert!(entry.path().join("main.js").is_file(), "missing main.js: {:?}", entry.path());
+                // Like the app, skip asset-only folders (workspace-chrome keeps icons Changes and Files use).
+                if !entry.path().join("main.js").is_file() { continue; }
                 entries.push(format!("{folder}/{}", entry.file_name().to_str().unwrap()));
             }
         }
