@@ -167,7 +167,6 @@ impl AppWindow {
         state.doc.panel.tree_hidden = tree_hidden;
         state.panel_expanded = false;
         state.close_panel_focus = false;
-        state.outline = false;
     }
 }
 

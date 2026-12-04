@@ -1,6 +1,6 @@
 //! Read installed agents' local usage when a usage surface opens.
 use crate::programs::{Usage, UsageFormat};
-use chrono::{DateTime, FixedOffset, Local};
+use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -488,7 +488,7 @@ fn forward_status(
     Ok(saved?)
 }
 
-/// One limit as both usage surfaces show it: `5-hour limit`, `Resets at 11:40 PM`, `33%`.
+/// One limit as both usage surfaces show it: `5-hour limit`, `Resets 3h`, `33%`.
 pub struct LimitRow {
     pub title: &'static str,
     pub percent: f32,
@@ -520,22 +520,35 @@ impl Reading {
     }
 }
 
-// Within a day the time is enough; further out, the weekday too. A past reset keeps its last reading.
+// Short like the macOS menu bar: `Resets 25m`, `Resets 3h`, `Resets 4d`. A past reset keeps its last reading.
 fn reset_text(at: SystemTime, now: SystemTime) -> String {
-    let local = DateTime::<Local>::from(at);
     match at.duration_since(now) {
-        Ok(ahead) if ahead < Duration::from_secs(24 * 60 * 60) => {
-            format!("Resets at {}", local.format("%-I:%M %p"))
-        }
-        Ok(_) => format!("Resets {}", local.format("%a %-I:%M %p")),
-        Err(_) => format!("Reset {}", local.format("%a %-I:%M %p")),
+        Ok(ahead) => format!("Resets {}", span(ahead)),
+        Err(_) => "Reset".into(),
+    }
+}
+
+/// When the newest reading was taken, for the Refresh row's tag: `Updated just now`, `Updated 3h ago`.
+pub fn updated_text(readings: &[Reading]) -> Option<String> {
+    let newest = readings.iter().filter_map(|reading| reading.as_of).max()?;
+    let ago = SystemTime::now().duration_since(newest).unwrap_or_default();
+    Some(if ago < Duration::from_secs(60) { "Updated just now".into() } else { format!("Updated {} ago", span(ago)) })
+}
+
+// The largest whole unit, at least a minute: `25m`, `3h`, `4d`.
+fn span(duration: Duration) -> String {
+    let minutes = (duration.as_secs() / 60).max(1);
+    match minutes {
+        ..60 => format!("{minutes}m"),
+        ..1440 => format!("{}h", minutes / 60),
+        _ => format!("{}d", minutes / 1440),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{Local, TimeZone};
     use serde_json::json;
 
     fn codex_fixture(text: &str) -> Reading {
@@ -558,13 +571,14 @@ mod tests {
     }
 
     #[test]
-    fn reset_text_says_the_time_within_a_day_and_the_weekday_after() {
+    fn reset_text_says_the_largest_whole_unit() {
         let now = SystemTime::now();
-        let in_hours = now + Duration::from_secs(3 * 60 * 60);
-        let in_days = now + Duration::from_secs(5 * 24 * 60 * 60);
-        assert_eq!(reset_text(in_hours, now), format!("Resets at {}", DateTime::<Local>::from(in_hours).format("%-I:%M %p")));
-        assert_eq!(reset_text(in_days, now), format!("Resets {}", DateTime::<Local>::from(in_days).format("%a %-I:%M %p")));
-        assert!(reset_text(now - Duration::from_secs(60), now).starts_with("Reset "));
+        let at = |secs| now + Duration::from_secs(secs);
+        assert_eq!(reset_text(at(25 * 60 + 30), now), "Resets 25m");
+        assert_eq!(reset_text(at(3 * 3600 + 40 * 60), now), "Resets 3h");
+        assert_eq!(reset_text(at(4 * 86400 + 20 * 3600), now), "Resets 4d");
+        assert_eq!(reset_text(at(10), now), "Resets 1m");
+        assert_eq!(reset_text(now - Duration::from_secs(60), now), "Reset");
     }
 
     fn with_claude_settings(f: impl FnOnce(&Path, &Path)) {

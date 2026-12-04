@@ -1158,7 +1158,10 @@ inline, keeps the draft and pauses Auto save until a manual save or reload.
 Markdown, JSONL, HTML and SVG have **Source** and **Preview** in the panel header and the file
 pane's helper bar: `file.mode {path, mode: "source" | "preview", pane?}` (absolute path; pane
 for a canvas file pane, none for a panel tab). JSONL source is read-only. HTML opens in a
-local browser pane on macOS and in Source on Linux and Windows. A canvas draft stays with its
+local browser pane on macOS (page scripts off, network loads blocked) and in Source on Linux
+and Windows. Markdown previews load local images relative to the file, show remote images as
+an alt-and-URL label without fetching them, put Copy on code blocks and, with two or more
+headings, a clickable heading outline in the left gutter. A canvas draft stays with its
 editor when switching spaces. Save or undo edits before closing a file pane or its space.
 Agents cannot close a pane with an unsaved draft. Markdown previews follow folder changes and show File deleted when
 missing. The More menu's `files.auto_save {on}` persists the shared Auto save setting, and its

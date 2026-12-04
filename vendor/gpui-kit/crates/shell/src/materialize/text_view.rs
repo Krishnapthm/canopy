@@ -130,12 +130,12 @@ fn image_sources(
     view.image_source(move |uri| {
         let images = images.clone();
         let uri = uri.clone();
-        ImageSource::Custom(Arc::new(move |window, cx| {
+        Some(ImageSource::Custom(Arc::new(move |window, cx| {
             images.update(cx, |images, _| {
                 images.used.insert(uri.clone());
             });
             window.use_asset::<DocumentImage>(&(images.downgrade(), uri.clone()), cx)
-        }))
+        })))
     })
 }
 

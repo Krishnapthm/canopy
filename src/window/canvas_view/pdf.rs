@@ -382,9 +382,10 @@ impl AppWindow {
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation());
         let header = self.comment_header(&target, cx).map(|comments| {
             div()
+                .h_full().px(wpx(12.))
                 .flex()
                 .items_center()
-                .gap(wpx(6.))
+                .gap(wpx(8.))
                 .child(
                     svg()
                         .path("icons/file-text.svg")

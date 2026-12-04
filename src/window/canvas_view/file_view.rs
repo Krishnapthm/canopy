@@ -320,24 +320,24 @@ impl AppWindow {
             crate::comments::Target::File(Path::new(path).to_owned())
         };
         let app = cx.weak_entity();
+        let copy_app = app.clone();
+        let copied = self.canvas_state.copied_code.as_ref().map(|(code, _)| code.clone());
         let path = path.to_owned();
+        let folder = Path::new(&path).parent().unwrap_or(Path::new("/")).to_owned();
         let link_path = path.clone();
         let quote_view = view.clone();
         let preview = gpui_base::TextView::new(view)
                 .scrollable(true)
                 .px(x)
                 .py(y)
-                .image_source(|_| {
-                    static BLANK: std::sync::LazyLock<Arc<gpui::Image>> =
-                        std::sync::LazyLock::new(|| {
-                            Arc::new(gpui::Image::from_bytes(
-                                gpui::ImageFormat::Svg,
-                                b"<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>"
-                                    .to_vec(),
-                            ))
-                        });
-                    gpui::ImageSource::Image(BLANK.clone())
+                .image_source(move |url| match image_ref(url, &folder) {
+                    // shortcut: one stat per drawn image per frame, cache by path if long image galleries scroll slowly.
+                    ImageRef::Local(path) if drawable(&path) => Some(path.into()),
+                    ImageRef::Local(_) => None,
+                    // Canopy makes no network requests of its own: a placeholder shows alt and URL.
+                    ImageRef::External => None,
                 })
+                .code_block_actions(move |block, _, _| code_actions(block, &copied, &copy_app))
                 .on_link_click(move |url, _, window, cx| {
                     let _ = app.update(cx, |this, cx| {
                         if url.starts_with("https://") || url.starts_with("http://") {
@@ -369,10 +369,10 @@ impl AppWindow {
                         }
                     });
                 });
-        let preview = if is_plan {
-            preview.style(gpui_base::TextViewStyle::from_theme(&gpui_base::Theme::global(cx))
-                .with_selection(plan_highlight_colors().0))
-        } else { preview };
+        let theme = gpui_base::Theme::global(cx);
+        let style = gpui_base::TextViewStyle::from_theme(&theme)
+            .with_code_block(gpui::StyleRefinement::default().rounded(theme.tokens.radius.md));
+        let preview = preview.style(if is_plan { style.with_selection(plan_highlight_colors().0) } else { style });
         let selection_target = target.clone();
         let preview = div().size_full().child(preview).on_mouse_up(
             MouseButton::Left,
@@ -385,9 +385,26 @@ impl AppWindow {
         let marker_key = key.clone();
         let marker = canvas(move |b, _, _| { bounds.borrow_mut().insert(marker_key, b); }, |_, _, _, _| {})
             .absolute().top_0().left_0().size_full();
-        body.relative().child(preview).child(marker)
-            .when_some(self.file_comment_layer(&target, &key, cx), |body, layer| body.child(layer))
+        // A plan is short and reviewed top to bottom, so it gets no outline.
+        let outline = (kind == Some(Previewable::Markdown) && !is_plan)
+            .then(|| self.file_outline(&path, format!("outline:{}", host.slot(&path)), y, cx)).flatten();
+        body.relative().flex().child(div().flex_none().children(outline))
+            .child(div().relative().flex_1().min_w_0().h_full().child(preview).child(marker)
+                .when_some(self.file_comment_layer(&target, &key, cx), |body, layer| body.child(layer)))
             .into_any_element()
+    }
+
+    /// Marks the code block text as copied, showing its check for a moment.
+    fn code_copied(&mut self, code: SharedString, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.canvas_state.copied_code = None;
+                cx.notify();
+            });
+        });
+        self.canvas_state.copied_code = Some((code, task));
+        cx.notify();
     }
 
     fn file_comment_layer(&self, target: &crate::comments::Target, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -418,90 +435,131 @@ impl AppWindow {
             }).into_any_element())
     }
 
-    pub(super) fn file_outline(&self, path: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The heading outline in a Markdown preview's left gutter, for documents with two or
+    /// more headings. Its active bar follows the section at the top of the view.
+    fn file_outline(&self, path: &str, id: String, top: gpui::DefiniteLength, cx: &mut Context<Self>) -> Option<AnyElement> {
         let view = &self.canvas_state.previews.get(path)?.0;
-        let rendered = view.read(cx).rendered_text();
-        let source = rendered.source();
-        let mut rail = div()
-            .id("file-outline")
-            .w(px(150.))
-            .flex_none()
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(c("border"))
-            .py(px(8.));
-        let mut offsets = source
-            .split_inclusive('\n')
-            .scan(0, |offset, line| {
-                let start = *offset;
-                *offset += line.len();
-                Some(start..start + line.trim_end_matches(['\r', '\n']).len())
-            })
-            .enumerate();
-        for (level, title, line) in headings(source) {
-            let Some((_, source_range)) = offsets.find(|(index, _)| *index == line) else {
-                break;
-            };
-
-            let Some(range) = rendered.range_for_source(source_range) else {
-                continue;
-            };
-            let view = view.clone();
-            rail = rail.child(
-                div()
-                    .id(("file-heading", line))
-                    .pl(px(8. + 10. * f32::from(level - 1)))
-                    .pr(px(8.))
-                    .py(px(4.))
-                    .text_size(px(12.))
-                    .truncate()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(c("hover")))
-                    .child(title)
-                    .on_click(move |_, _, cx| {
-                        view.update(cx, |view, cx| {
-                            let _ = view.reveal_range(range.clone(), cx);
-                        });
-                    }),
-            );
+        let state = view.read(cx);
+        let rendered = state.rendered_text();
+        let mut outlines = self.canvas_state.outlines.borrow_mut();
+        let cached = outlines.get(path).filter(|(id, revision, _)| *id == view.entity_id() && *revision == rendered.revision());
+        let headings = match cached {
+            Some((_, _, headings)) => headings.clone(),
+            None => {
+                let headings: Rc<[_]> = state.headings()
+                    .into_iter()
+                    .map(|(level, title, anchor)| gpui_base::OutlineHeading { level, title, anchor })
+                    .collect();
+                outlines.insert(path.to_owned(), (view.entity_id(), rendered.revision(), headings.clone()));
+                headings
+            }
+        };
+        if headings.len() < 2 {
+            return None;
         }
-        Some(rail.into_any_element())
+        let starts: Vec<_> = headings.iter().map(|heading| heading.anchor).collect();
+        let active = active_heading(&starts, state.top_source_offset().unwrap_or(0));
+        let view = view.clone();
+        Some(div().pt(top).pl(px(8.)).child(
+            gpui_base::HeadingOutline::new(ElementId::Name(id.into()), headings)
+                .active(Some(active))
+                .on_select(move |anchor, _, cx| view.update(cx, |view, cx| view.scroll_to_source_offset(anchor, cx))),
+        ).into_any_element())
     }
 }
 
-fn headings(text: &str) -> Vec<(u8, String, usize)> {
-    let mut result = Vec::new();
-    let mut fence = None;
-    for (index, line) in text.lines().enumerate() {
-        let trimmed = line.trim_start_matches(' ');
-        if line.len() - trimmed.len() <= 3
-            && let Some(marker @ (b'`' | b'~')) = trimmed.bytes().next()
-        {
-            let count = trimmed.bytes().take_while(|&b| b == marker).count();
-            if let Some((open, width)) = fence {
-                if open == marker && count >= width && trimmed[count..].trim().is_empty() {
-                    fence = None;
-                }
-            } else if count >= 3 && (marker != b'`' || !trimmed[count..].contains('`')) {
-                fence = Some((marker, count));
-            }
-        }
-        if fence.is_some() {
-            continue;
-        }
-        let level = line.bytes().take_while(|&b| b == b'#').count();
-        if (1..=6).contains(&level)
-            && let Some(title) = line[level..].strip_prefix(' ')
-        {
-            result.push((level as u8, title.trim().to_owned(), index));
+/// Where a Markdown image is drawn from, resolved against the document's folder.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ImageRef {
+    Local(PathBuf),
+    /// Remote (`https:`), embedded (`data:`), any other scheme, or a file that is not an
+    /// image: never loaded.
+    External,
+}
+
+pub(super) fn image_ref(url: &str, folder: &Path) -> ImageRef {
+    let url = url.trim();
+    let without_query = |text: &str| percent_decoded(text.split(['?', '#']).next().unwrap_or_default());
+    if let Some(rest) = url.strip_prefix("file://") {
+        let path = without_query(rest.strip_prefix("localhost").unwrap_or(rest));
+        // `file:///C:/x.png` names a Windows drive path.
+        let path = match path.as_bytes() {
+            [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &path[1..],
+            _ => path.as_str(),
+        };
+        return if path.starts_with('/') || cfg!(windows) { image_file(path.into()) } else { ImageRef::External };
+    }
+    // A scheme is letters before a colon; one letter is a Windows drive.
+    let scheme = url.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.len() > 1 && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
+    });
+    if scheme || url.starts_with("//") || url.is_empty() {
+        return ImageRef::External;
+    }
+    image_file(folder.join(without_query(url)))
+}
+
+/// Only image files load: gpui reads the whole file, so `![](/dev/zero)` or a network share
+/// in an agent's Markdown must not reach it. Whether the file exists is checked when drawn.
+fn image_file(path: PathBuf) -> ImageRef {
+    const IMAGES: [&str; 11] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "tif", "tiff", "avif"];
+    let ext = path.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase);
+    let text = path.to_string_lossy();
+    let share = text.starts_with("//") || text.starts_with("\\\\");
+    if !share && ext.is_some_and(|ext| IMAGES.contains(&ext.as_str())) { ImageRef::Local(path) } else { ImageRef::External }
+}
+
+/// A local image small enough to draw: a regular file (after links) up to 32 MiB.
+fn drawable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= 32 << 20)
+}
+
+/// `%XX` escapes decoded, as Markdown links write spaces (`my%20shot.png`).
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => { out.push(byte); i += 3; }
+            (byte, _) => { out.push(byte); i += 1; }
         }
     }
-    result
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A code block's top-right corner: its language and a Copy button, which shows a check
+/// while `copied` holds this block's text.
+fn code_actions(block: &gpui_base::text::CodeBlock, copied: &Option<SharedString>, app: &WeakEntity<AppWindow>) -> AnyElement {
+    let code = block.code();
+    let done = copied.as_ref() == Some(&code);
+    let app = app.clone();
+    div().flex().items_center().gap(px(6.)).pl(px(6.))
+        .text_size(px(12.)).text_color(c("muted-foreground"))
+        .children(block.lang().filter(|lang| !lang.is_empty()))
+        .child(div().id("copy").p(px(4.)).rounded(px(ui::RADIUS_SM)).cursor_pointer()
+            .hover(|d| d.bg(c("hover")))
+            .tooltip(strip_tooltip("Copy".into(), None))
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.to_string()));
+                let code = code.clone();
+                let _ = app.update(cx, |this, cx| this.code_copied(code, cx));
+            })
+            .child(svg().path(if done { "icons/check.svg" } else { "icons/copy.svg" }).size(px(14.))
+                .text_color(if done { c("accent") } else { c("muted-foreground") })))
+        .into_any_element()
+}
+
+/// The heading whose section is at the top of the view: the last one starting at or before
+/// the top block's source offset, or the first while the view is above every heading.
+fn active_heading(starts: &[usize], top: usize) -> usize {
+    starts.iter().rposition(|&start| start <= top).unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FileMode, Path, Previewable, browser, headings, previewable};
+    use super::{FileMode, ImageRef, Path, Previewable, active_heading, browser, image_ref, previewable};
 
     #[test]
     fn extensions_and_default_modes() {
@@ -530,11 +588,32 @@ mod tests {
     }
 
     #[test]
-    fn outline_skips_fences_and_hashtags() {
-        let text = "# Top\n#hashtag\n````md\n# Hidden\n```\n# Still hidden\n````\n~~~\n# Hidden\n~~~\n###### Final";
-        assert_eq!(
-            headings(text),
-            vec![(1, "Top".into(), 0), (6, "Final".into(), 10)]
-        );
+    fn active_heading_is_the_section_at_the_top() {
+        let starts = [10, 40, 90];
+        assert_eq!(active_heading(&starts, 0), 0, "above every heading the first is active");
+        assert_eq!(active_heading(&starts, 10), 0);
+        assert_eq!(active_heading(&starts, 60), 1, "a paragraph inside a section");
+        assert_eq!(active_heading(&starts, 500), 2);
+    }
+
+    #[test]
+    fn images_resolve_against_the_document_folder() {
+        let folder = Path::new("/docs/guide");
+        let local = |path: &str| ImageRef::Local(path.into());
+        assert_eq!(image_ref("shot.png", folder), local("/docs/guide/shot.png"));
+        assert_eq!(image_ref("./img/a.png", folder), local("/docs/guide/./img/a.png"));
+        assert_eq!(image_ref("../a.png", folder), local("/docs/guide/../a.png"));
+        assert_eq!(image_ref("my%20shot.png?raw=1#x", folder), local("/docs/guide/my shot.png"));
+        assert_eq!(image_ref("/abs/a.png", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("file:///abs/a%20b.png", folder), local("/abs/a b.png"));
+        assert_eq!(image_ref("file://localhost/abs/a.png", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("file:///abs/a.png#frag", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("%2F%2Fshare/a.png", Path::new("")), ImageRef::External, "a network share");
+        assert_eq!(image_ref("/dev/zero", folder), ImageRef::External, "only image files load");
+        assert_eq!(image_ref("notes.md", folder), ImageRef::External);
+        assert_eq!(image_ref("A.PNG", folder), local("/docs/guide/A.PNG"));
+        for external in ["https://x.dev/a.png", "HTTP://x.dev/a.png", "//cdn/a.png", "data:image/png;base64,AA", "file://host/a.png", ""] {
+            assert_eq!(image_ref(external, folder), ImageRef::External, "{external}");
+        }
     }
 }

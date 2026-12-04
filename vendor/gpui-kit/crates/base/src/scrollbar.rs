@@ -23,11 +23,11 @@ const WIDTH: Pixels = px(4. * 2. + 8.);
 const MIN_THUMB_SIZE: Pixels = px(48.);
 
 const THUMB_WIDTH: Pixels = px(6.);
-const THUMB_RADIUS: Pixels = Pixels::ZERO;
+/// A pill at any width: painting clamps it to half the thumb's short side.
+const THUMB_RADIUS: Pixels = px(9999.);
 const THUMB_INSET: Pixels = px(4.);
 
 const THUMB_ACTIVE_WIDTH: Pixels = px(8.);
-const THUMB_ACTIVE_RADIUS: Pixels = Pixels::ZERO;
 const THUMB_ACTIVE_INSET: Pixels = px(4.);
 
 /// How long visibility is held after the last activity, when the styled layer
@@ -1066,7 +1066,7 @@ impl Scrollbar {
                 Self::thumb_default_background(cx, 0.55),
                 THUMB_ACTIVE_WIDTH,
                 THUMB_ACTIVE_INSET,
-                THUMB_ACTIVE_RADIUS,
+                THUMB_RADIUS,
             ),
         );
         (thumb, track, border, width, inset, radius, min_length)
@@ -1092,7 +1092,7 @@ impl Scrollbar {
                 Self::thumb_default_background(cx, 0.55),
                 THUMB_ACTIVE_WIDTH,
                 THUMB_ACTIVE_INSET,
-                THUMB_ACTIVE_RADIUS,
+                THUMB_RADIUS,
             ),
         );
         (thumb, track, border, width, inset, radius, min_length)
@@ -1865,6 +1865,16 @@ mod tests {
             clamp_thumb_radius(Pixels::ZERO, vertical_thumb),
             Pixels::ZERO
         );
+    }
+
+    #[test]
+    fn default_thumb_is_a_pill_at_rest_and_active_widths() {
+        for width in [THUMB_WIDTH, THUMB_ACTIVE_WIDTH] {
+            let vertical = Bounds::new(Point::default(), size(width, px(80.)));
+            let horizontal = Bounds::new(Point::default(), size(px(80.), width));
+            assert_eq!(clamp_thumb_radius(THUMB_RADIUS, vertical), width / 2.);
+            assert_eq!(clamp_thumb_radius(THUMB_RADIUS, horizontal), width / 2.);
+        }
     }
 
     /// Timing standing in for what a styled layer projects. Base itself ships

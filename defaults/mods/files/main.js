@@ -1,7 +1,7 @@
 // Modified for Canopy.
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "canopy";
 
 const autoSave = () => shared("files.auto_save") !== false;
@@ -130,6 +130,8 @@ async function directory(path, on) {
   return out;
 }
 
+const BRANCH_ROW = 27, BRANCH_ROWS = 8, BRANCH_FADE = 14;
+
 // Exact matches lead, followed by prefixes and other substrings.
 export function matchingBranches(branches, query) {
   const literal = query.trim(), q = literal.toLowerCase();
@@ -193,16 +195,37 @@ export default class Files extends View {
         } else return;
         cx.stop_propagation();
       })
-      .child(div().p(2).child(Input.new(this.branchInput).w_full().h(30).px(8).text_size(12).text_color(t.foreground)))
-      .child(v_flex().id("branch-list").max_h(216).min_h(0).overflow_y_scrollbar().track_scroll(this.branchScroll)
-        .when(!this.branchRows.length, el => el.child(div().p(8).text_size(12).text_color(t.dim)
+      .child(Input.new(this.branchInput).w_full().h(30).px(8).gap(6).rounded(ui.size.radiusSm).border_1().border_color(t.border)
+        .text_size(12).text_color(t.foreground)
+        .child(svg("mods/files/search.svg").size(13).flex_none().text_color(t.dim)))
+      .child(this.branchList(t));
+  }
+
+  // A popup is as tall as its content, and a scroll area has no content height of its
+  // own, so the list gets an explicit one: its rows, up to BRANCH_ROWS of them.
+  branchList(t) {
+    const rows = this.branchRows, overflows = rows.length > BRANCH_ROWS;
+    // When it scrolls, padding as tall as a fade keeps the rows at rest clear of it.
+    const pad = overflows ? BRANCH_FADE : 4;
+    const height = rows.length ? Math.min(rows.length, BRANCH_ROWS) * BRANCH_ROW + 2 * pad : 36;
+    // Edge fades say there is more above or below; they never take clicks. Mods can't
+    // give a div a gradient, so each is 2px strips of the popover color, fading inward.
+    const steps = BRANCH_FADE / 2;
+    const fade = (top) => v_flex().absolute().left_0().right_0().h(BRANCH_FADE).when(top, el => el.top_0()).when(!top, el => el.bottom_0())
+      .children(Array.from({ length: steps }, (_, i) => div().h(2).flex_none().bg(t.popover)
+        .opacity(((top ? steps - i : i + 1) / steps) ** 1.5)));
+    return div().relative().w_full().h(height).flex_none()
+      .child(v_flex().id("branch-list").absolute().inset_0().py(pad).overflow_y_scroll().track_scroll(this.branchScroll)
+        .when(!rows.length, el => el.child(div().px(8).py(6).text_size(12).text_color(t.dim)
           .child(this.branchError ? "Couldn't list branches" : this.branchesLoaded ? "No matching branches" : "Loading branches")))
-        .children(this.branchRows.map((name, i) => h_flex().id(`branch-${name}`).h(27).flex_none().px(8).gap(8)
+        .children(rows.map((name, i) => h_flex().id(`branch-${name}`).h(BRANCH_ROW).flex_none().px(8).gap(8)
           .items_center().cursor_pointer().rounded(ui.size.radiusSm).text_size(12)
           .when(i === this.branchIndex, el => el.bg(t.raised)).hover(el => el.bg(t.hover))
           .on_click(() => this.selectBranch(name))
           .child(div().flex_1().min_w(0).truncate().child(name))
-          .when(name === props().branch, el => el.child(div().text_color(t.accent).child("Current"))))));
+          .when(name === props().branch, el => el.child(div().text_color(t.accent).child("Current"))))))
+      .when(overflows, el => el.child(fade(true)).child(fade(false)))
+      .child(Scrollbar.vertical("branch-list").absolute().inset_0());
   }
 
   init(_props, cx) {
