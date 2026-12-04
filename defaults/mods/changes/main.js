@@ -1,7 +1,7 @@
 // Modified for Canopy.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, canvasPanes, props, run } from "canopy";
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -34,11 +34,16 @@ function diffRows(lines) {
 
 export default class Changes extends View {
   init(_props, cx) {
-    this.files = []; this.rows = []; this.diffWidth = 0; this.message = ""; this.handle = cx.focus_handle();
+    // The draft lives in the pane's props, so closing the hidden panel tab's copy keeps it.
+    this.pane = props()?.pane;
+    this.message = canvasPanes().find((p) => p.id === this.pane)?.props?.draft ?? "";
+    this.files = []; this.rows = []; this.diffWidth = 0; this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Commit message" });
+    if (this.message) this.input.set_value(this.message);
     this.input.on("change", (_e, cx) => {
       const hadMessage = Boolean(this.message.trim());
       this.message = this.input.value();
+      if (this.pane) run("canvas.pane_set", { pane: this.pane, props: { draft: this.message } });
       if (hadMessage !== Boolean(this.message.trim())) cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.commit(cx));
@@ -46,6 +51,11 @@ export default class Changes extends View {
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.refresh(cx);
     cx.timer.every(10000, (cx) => this.refresh(cx));
+  }
+
+  clearMessage() {
+    this.message = ""; this.input.set_value("");
+    if (this.pane) run("canvas.pane_set", { pane: this.pane, props: { draft: "" } });
   }
 
   watch(root, cx) {
@@ -65,8 +75,10 @@ export default class Changes extends View {
     if (this.loading || this.busy) return;
     const { cwd, on } = location(), context = key();
     if (context !== this.context) {
+      // The first context is this copy's own start: keep the restored draft.
+      const first = this.context === undefined;
       this.context = context; this.root = null; this.files = []; this.open = null;
-      this.setLines([]); this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.closed = false; this.limited = false;
+      this.setLines([]); if (!first) this.clearMessage(); this.error = null; this.note = null; this.watched = null; this.closed = false; this.limited = false;
     }
     if (!cwd) return;
     this.loading = true;
@@ -162,7 +174,7 @@ export default class Changes extends View {
           const r = await exec("git", args, { cwd: root, on });
           if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
         }
-        if (key() === context) { this.message = ""; this.input.set_value(""); }
+        if (key() === context) this.clearMessage();
       } catch (e) { if (key() === context) this.note = `Commit failed: ${e}`; }
       finally { this.busy = false; this.refresh(cx); cx.notify(); }
     });

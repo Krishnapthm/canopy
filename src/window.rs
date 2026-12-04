@@ -154,12 +154,11 @@ fn agent_alert_copy(alert: model::Alert, name: &str, report: &Value) -> (String,
     (format!("{name} {suffix}"), level, body)
 }
 
-/// The shipped layouts (defaults/layouts): `main` is Canopy's window (spaces
-/// sidebar, tab bar).
+/// The shipped layouts (defaults/layouts): `main` is Canopy's window, the canvas and its status
+/// bar. Layouts Canopy no longer ships (classic, terminals) leave the app home on start unless
+/// edited (`mods::sync_layouts`), and a saved choice of one opens `main`.
 const LAYOUTS: &[(&str, &str)] = &[
     ("main", include_str!("../defaults/layouts/main.json")),
-    ("classic", include_str!("../defaults/layouts/classic.json")),
-    ("terminals", include_str!("../defaults/layouts/terminals.json")),
 ];
 
 /// Pictures shipped layouts name as their `preview`, written beside them.
@@ -3400,15 +3399,7 @@ impl AppWindow {
             "tab.close" => {
                 let Some(id) = Self::owned(a, "id").or(active_ctx) else { return self.fail("no tab to close") };
                 let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
-                // In a classic layout the last tab takes its space with it: ask like closing the
-                // space. On a canvas the space stays open without terminals, but ending its last
-                // ones still needs the same yes.
-                let canvas = self.has_canvas();
-                if p.tabs.len() == 1 && !canvas {
-                    let mut args = json!({ "id": p.id });
-                    args["confirmed"] = a.get("confirmed").cloned().unwrap_or(Value::Null);
-                    return self.dispatch("space.close", &args, person, window, cx);
-                }
+                // The space stays open without terminals, but ending its last ones needs a yes.
                 let last = (p.tabs.len() == 1).then(|| crate::model::addresses(&p.tabs[0].root).len()).filter(|n| *n > 0);
                 if let Some(n) = last && a.get("confirmed").and_then(Value::as_bool) != Some(true) {
                     if !person {
@@ -3419,7 +3410,7 @@ impl AppWindow {
                     self.confirm("Close terminals?", &detail, "Close", "tab.close", json!({ "id": id, "confirmed": true }), window, cx);
                     return;
                 }
-                let (addrs, _) = self.model.remove_tab(&id, canvas);
+                let (addrs, _) = self.model.remove_tab(&id, true);
                 self.kill(&addrs, cx);
             }
             "tab.rename" => {
@@ -6036,7 +6027,16 @@ mod tests {
     #[gpui::test]
     fn traffic_light_dividers_start_below_the_toolbar(cx: &mut TestAppContext) {
         use std::{cell::Cell, rc::Rc};
-        let mut layout: crate::layout::Node = serde_json::from_str(include_str!("../defaults/layouts/classic.json")).unwrap();
+        // A sidebar whose top block (46 px) and the tab bar beside it (42 px) drag the window.
+        let mut layout: crate::layout::Node = serde_json::from_value(serde_json::json!({
+            "id": "root", "type": "row", "titlebar": "none", "traffic_lights": [12, 16], "divider": {"width": 1, "color": "border"},
+            "children": [
+                {"id": "sidebar", "type": "column", "size": {"px": 268}, "children": [
+                    {"id": "brand", "type": "block", "size": {"px": 46}, "window_drag": true, "content": {"mod": "toolbar"}}]},
+                {"id": "work", "type": "column", "children": [
+                    {"id": "tabs", "type": "block", "size": {"px": 42}, "window_drag": true, "content": {"mod": "toolbar"}}]}
+            ]
+        })).unwrap();
         let context = cx.add_empty_window();
         for (macos, titlebar, width, zoom, expected) in [
             (true, crate::layout::Titlebar::Layout, 44.0, 1.0, 42.0),
@@ -6151,13 +6151,13 @@ mod tests {
     /// mods' request channel) that tests beside it would otherwise share.
     pub(super) fn in_own_process(name: &str) {
         // A counter, not the test name: macOS caps socket paths at 104 bytes and
-        // the home holds herdr-app.sock under an already long temp dir.
+        // the home holds canopy.sock under an already long temp dir.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let home = test_home(&format!("w{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&home);
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &if name.contains("::") { name.to_owned() } else { format!("window::tests::{name}") }, "--nocapture", "--test-threads=1"])
-            .env("HERDR_APP_HOME", &home)
+            .env("CANOPY_HOME", &home)
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();
@@ -6208,7 +6208,7 @@ mod tests {
         // A probe replaces only the isolated test home's settings, with no file IO or core calls.
         std::fs::write(crate::mods::frame_dir().join("settings/main.js"), r#"
 import { View, div } from 'gpui-kit';
-import { nextCommand, setShared } from 'herdr';
+import { nextCommand, setShared } from 'canopy';
 export default class Probe extends View {
   init(_, cx) {
     this.handle = cx.focus_handle(); this.handle.focus();
@@ -6924,7 +6924,7 @@ export default class Probe extends View {
             return;
         }
         let probe = r#"import { View, div } from "gpui-kit";
-import { window, shared, setShared } from "herdr";
+import { window, shared, setShared } from "canopy";
 
 export default class Probe extends View {
   render() {
@@ -6966,7 +6966,7 @@ export default class Probe extends View {
 
         if !running_alone("space_dock_switches") { return; }
         let probe = r#"import { View, div } from "gpui-kit";
-import { spaces, setShared } from "herdr";
+import { spaces, setShared } from "canopy";
 export default class Probe extends View {
   render() {
     setShared("probe.activeSpace", spaces().find(space => space.active)?.id ?? null);
@@ -7081,7 +7081,7 @@ export default class Probe extends View {
             return;
         }
         let forward = r#"import { View, div } from "gpui-kit";
-import { props, closeOverlay, shared, setShared } from "herdr";
+import { props, closeOverlay, shared, setShared } from "canopy";
 
 export default class SystemToast extends View {
   render() {
@@ -7364,12 +7364,8 @@ export default class SystemToast extends View {
         assert!(main.walk().iter().any(|n| matches!(n.kind, super::Kind::Canvas)));
         assert!(main.find("status").is_some());
         assert!(main.find("sidebar").is_none());
-        let classic=super::default_layout("classic");
-        assert!(classic.find("sidebar").is_some());
-        assert!(classic.walk().iter().any(|n| matches!(n.content(), Some(super::Content::Context { .. }))));
-        let terminals = super::default_layout("terminals");
-        assert!(terminals.find("tabs").is_some());
-        assert!(matches!(terminals.find("main").and_then(|n| n.content()), Some(super::Content::Context { .. })));
+        assert_eq!(super::shipped_layouts(), ["main"]);
+        assert_eq!(super::default_layout("classic"), main, "a retired layout's name shows main");
     }
 
     #[test]

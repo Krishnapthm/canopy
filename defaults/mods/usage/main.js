@@ -2,7 +2,7 @@
 // a header per agent, a row per limit, then Refresh with a tag saying when the newest reading was taken.
 // The host supplies the readings, already worded, when the strip button opens this popup.
 import { View, div } from "gpui-kit";
-import { props, run, theme } from "herdr";
+import { props, run, theme } from "canopy";
 
 export default class Usage extends View {
   render() {

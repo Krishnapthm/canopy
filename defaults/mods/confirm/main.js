@@ -4,7 +4,7 @@
 // Enter confirms (runs the command), Esc cancels.
 
 import { View, div, svg, image } from "gpui-kit";
-import { run, props, closeOverlay, theme, ui } from "herdr";
+import { run, props, closeOverlay, theme, ui } from "canopy";
 
 export default class Confirm extends View {
   init(_props, cx) {

@@ -1,7 +1,7 @@
 # Canopy round: agent reach, canvas entry, plans and comments
 
 ## Context
-Krishna wants five improvements in one round, run with Codex as the orchestrator and
+The maintainer wants five improvements in one round, run with Codex as the orchestrator and
 Codex `gpt-6-luna` ("Luna") subagents as implementers. Codex verifies everything.
 Maximum parallelism, but grouped into a few PRs instead of one per bullet. Work starts
 from a freshly pulled `main`.
@@ -88,13 +88,13 @@ section only), and `src/settings.rs` (B adds one setting; C may add none).
   (`canophy/camera.rs:121`). If the person pans or zooms while entered, leave drops the
   saved camera (no snap back to a stale view).
 - When off: entering never moves the camera.
-- This adds a canvas law: Krishna's request is the sign-off. Write it as Law 5 in
+- This adds a canvas law: the maintainer's request is the sign-off. Write it as Law 5 in
   `docs/canopy/canophy.md`, go through `step()`, no inline zoom math.
 - Tests in `src/canophy/tests.rs`: enter then leave restores camera exactly; pan while
   entered then leave keeps the new camera; setting off never moves it.
 
 ### C plans and comments
-Reference: `docs/canopy/plans/agent-reach/img/inline-comment.png` (Krishna's screenshot,
+Reference: `docs/canopy/plans/agent-reach/img/inline-comment.png` (the maintainer's screenshot,
 he places it there). It shows a "Plan" preview: a dim hint line at the top ("Select any
 text to leave a comment for <agent>" with a speech icon), the rendered markdown (headings,
 lists, a table, checkboxes), a selected phrase with both an accent-tinted highlight and
@@ -193,17 +193,17 @@ them, so every surface shares one typed model:
 > nothing into main.
 >
 > Setup
-> 1. In `/Users/krishna/projects/canopy`: `git switch main && git pull`. Read the full plan at
->    `/Users/krishna/.claude/plans/i-want-to-implement-moonlit-quasar-of-b3411062-a458-4f9f-9ed2-ad6a8278a0a4.md`
+> 1. In `<repo>`: `git switch main && git pull`. Read the full plan at
+>    `~/.claude/plans/i-want-to-implement-moonlit-quasar-of-b3411062-a458-4f9f-9ed2-ad6a8278a0a4.md`
 >    and copy it into the repo (step below). Create and push
 >    `integration/agent-reach` from main, then `feat/agent-reach`, `feat/canvas-entry` and
 >    `feat/plan-comments` from it. Commit this plan as
->    `docs/canopy/plans/agent-reach/00-orchestrator.md` and the reference screenshot (Krishna
+>    `docs/canopy/plans/agent-reach/00-orchestrator.md` and the reference screenshot (the maintainer
 >    places it at `docs/canopy/plans/agent-reach/img/inline-comment.png` before you start;
 >    if it is missing, ask) on the integration branch first, so every branch carries them.
 > 2. Each subagent works in its own git worktree on its branch. Two subagents on the same
 >    branch only when their files are disjoint (listed below); each commits only its files.
->    Export one shared `CARGO_TARGET_DIR=/Users/krishna/projects/canopy/target` in every
+>    Export one shared `CARGO_TARGET_DIR=<repo>/target` in every
 >    cargo/just command. On macOS also `export PATH="$(brew --prefix zig@0.16)/bin:$PATH"`.
 >    Init `vendor/ghostty` in each worktree if missing.
 > 3. Every brief starts with: read `AGENTS.md`, `AGENTS.local.md`,
@@ -253,7 +253,7 @@ them, so every surface shares one typed model:
 >   Close the window, then `scripts/dev-stop`. Never leave a core running.
 > - Linux: `scripts/sandbox` for B (gestures, enter/leave) and C (plan pane, comment card),
 >   then `scripts/sandbox down`.
-> - Never run paid agent sessions for the hands-on checks without asking Krishna; use plain
+> - Never run paid agent sessions for the hands-on checks without asking the maintainer; use plain
 >   terminals that call `canopy` with `HC_TERMINAL_ID` set, or ask first.
 >
 > Merge
@@ -261,7 +261,7 @@ them, so every surface shares one typed model:
 >   resolves the `src/skill/`/`AGENTS.md` section conflict with A). Run `cargo test --locked`
 >   and `just test` on the integration branch after each merge.
 > - Then run ponytail-audit and ponytail-debt, open one PR from `integration/agent-reach`
->   into main, and report to Krishna: what shipped per PR, what was not verified (real
+>   into main, and report to the maintainer: what shipped per PR, what was not verified (real
 >   Claude/Codex sessions picking Canopy's browser over Chrome, Linux hardware trackpad),
 >   and leftover `shortcut:` debt.
 > - Never touch the daily app or core, never push to main, never run paid agent sessions
@@ -273,4 +273,4 @@ them, so every surface shares one typed model:
 - Hands-on in the isolated dev window by the orchestrator per the lists above; Linux
   sandbox for B and C.
 - Not verifiable by tests: whether real agents now choose Canopy's browser. Checked by
-  Krishna in a real session after merge.
+  the maintainer in a real session after merge.

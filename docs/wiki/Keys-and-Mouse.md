@@ -44,7 +44,7 @@ These keys apply when the canvas has the keyboard and no input has focus. See [C
 | `n` / `Shift+N` | Open a terminal / the installed agent list. |
 | `v` / `t` | Select tool / new note pane. |
 | `Cmd+O` (`Ctrl+O` on Linux and Windows) | Open a file on the canvas. |
-| `Cmd+W` (macOS) | Close one focused item: the active tab of the Files panel if you last clicked in it, else the one selected pane (a browser pane closes its active tab, and its last tab closes the pane). With several panes selected, or none, nothing closes. In classic layout it closes the active workspace tab. |
+| `Cmd+W` (macOS) | Close one focused item: the active tab of the Files panel if you last clicked in it, else the one selected pane (a browser pane closes its active tab, and its last tab closes the pane). With several panes selected, or none, nothing closes. |
 | `Backspace` / `Delete` | Close the selection. |
 | `?` | Show the full key list. |
 | `q` | Quote the selected image. |
@@ -61,7 +61,7 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 | Space 1 through 9 / Home | `Cmd+1` through `Cmd+9` / `Cmd+Shift+H` | `Ctrl+1` through `Ctrl+9` / `Ctrl+Shift+H` |
 | Recent space / oldest space | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | **Go to** | `Cmd+K` or `Cmd+P` | `Ctrl+Shift+K` |
-| New space / toggle the Classic sidebar | `Cmd+N` / `Cmd+B` | `Ctrl+Shift+N` / `Ctrl+Shift+B` |
+| New space | `Cmd+N` | `Ctrl+Shift+N` |
 | New terminal / terminal like the selection | `Cmd+T` / `Cmd+Shift+T` | `Ctrl+Shift+T` / `Ctrl+Alt+T` |
 | Focus fit / tile view | `Cmd+Shift+F` / `Cmd+Shift+G` | `Ctrl+Shift+F` (canvas focus) / `Ctrl+Shift+G` |
 | Expand or collapse | `Cmd+Enter` | `Ctrl+Shift+Enter` |

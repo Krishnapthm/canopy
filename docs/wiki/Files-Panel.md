@@ -1,6 +1,6 @@
 # Files Panel
 
-The files panel is a side panel with your space's file tree and file previews. Use it when you want to browse the project, read what an agent changed, or make a quick edit yourself, without putting a pane on the canvas. It is also where sub-agent transcripts open, and where browser and simulator panes dock by default.
+The files panel is a side panel with your space's file tree and file previews. Use it when you want to browse the project, read what an agent changed, or make a quick edit yourself, without putting a pane on the canvas. It is also where sub-agent transcripts open, and where browser, simulator and Changes panes dock by default.
 
 ![The files panel beside the canvas](images/files-panel-1.png)
 
@@ -23,8 +23,7 @@ Save any Canopy editor drafts in that checkout first. Canopy switches to an exis
 
 ## File tree
 
-The canvas tree shows the active space's folder. Click a space card on Home to make that space active without entering it.
-In the classic layout, the tree follows the focused pane's folder, or the active space's folder when none is focused.
+The tree shows the active space's folder. Click a space card on Home to make that space active without entering it.
 
 1. Click a folder to expand or collapse it.
 2. Type a file name in **Filter, or ? to search in files**. To find text inside files, type `?` followed by at least two characters, such as `?TODO`.
@@ -119,8 +118,10 @@ The editor colors code and Markdown by syntax, using the theme's code colors (se
 
 ## Changes
 
-Changes is a quick review screen for what your agents did: every uncommitted file in the repository, with its diff. It is available in the [Classic layout](Classic-Layout). Click **Changes** at the right of the tab row to see uncommitted changes in the focused folder's Git repository.
+Changes is a quick review screen for what your agents did: every uncommitted file in the repository, with its diff. Click **Changes** (the compare icon) in the top strip. It opens as a tab in the Files panel and shows the uncommitted changes in the active space's Git repository. Click it again later to return to the same tab.
 Click a file to see its diff, with added and removed lines.
+
+Changes is a pane, so it can also sit on the canvas next to the agent whose work you are reviewing: hover its tab's header and click **Move to canvas**. On the canvas, **Open in panel** puts it back. If you turned Changes off on the welcome screen's panel page, its button stays hidden.
 
 - The list shows at most 1,000 changed files.
 - A diff shows at most 1,500 lines, with each line limited to 4,000 characters.

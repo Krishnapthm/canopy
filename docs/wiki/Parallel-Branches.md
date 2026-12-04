@@ -12,27 +12,22 @@ In Canopy, a space points at one folder. Point a space at each worktree and you 
 flowchart TB
   Repo[("myapp repository")]
   Repo --> Main["~/code/myapp<br/>branch main<br/>Space: myapp"]
-  Repo --> A["~/.herdr/worktrees/myapp/fix-login<br/>branch fix-login<br/>Space: fix-login"]
-  Repo --> B["~/.herdr/worktrees/myapp/new-billing<br/>branch new-billing<br/>Space: new-billing"]
+  Repo --> A["~/.canopy/worktrees/myapp/fix-login<br/>branch fix-login<br/>Space: fix-login"]
+  Repo --> B["~/.canopy/worktrees/myapp/new-billing<br/>branch new-billing<br/>Space: new-billing"]
 ```
 
-## Create worktree spaces in the Classic layout
+## Create a worktree space
 
-Canopy's worktree dialogs live in the sidebar of the Classic layout, which lists your spaces and groups each worktree under its main checkout.
+1. Right-click your repository's space tab in the top strip (or its card on Home).
+2. Select **New worktree**, type a branch name such as `fix-login`, and press `Enter`.
 
-1. Open the command palette with `Cmd+Shift+P` (`Ctrl+Shift+P` on Linux and Windows) and select **Layout: Classic**.
-2. In the sidebar's **Spaces** list, right-click the space for your repository.
-3. Select **New worktree**, type a branch name such as `fix-login`, and press `Enter`.
+Canopy creates the checkout under `~/.canopy/worktrees/<repo>/`, using the branch if it exists or creating it from the current checkout, and opens a new space for it. Start an agent there and it works on that branch only.
 
-Canopy creates the checkout under `~/.herdr/worktrees/<repo>/`, using the branch if it exists or creating it from the current checkout, and opens a new space for it. Start an agent there and it works on that branch only.
+To get back to a worktree you made earlier, select **Open worktree** from the same menu, type to filter, and press `Enter`. It lists every checkout Git knows for the repository, wherever it lives.
 
-To get back to a worktree you made earlier, select **Open worktree** from the same menu, type to filter, and press `Enter`.
+## Use a worktree you made yourself
 
-You can switch back to the canvas with **Layout: Canopy** at any time. The worktree spaces stay, and they show up on Home like any other space.
-
-## Create worktree spaces from the canvas
-
-On the canvas layout there is no worktree menu, but you do not need one. Any folder can be a space:
+Any folder can be a space, so a worktree made outside Canopy works too:
 
 1. Create the worktree with Git, or ask an agent to:
 
@@ -59,10 +54,9 @@ When a branch is merged, remove its worktree.
 
 > **Warning:** Removing a worktree deletes the checkout folder and ends the space's terminals. Uncommitted changes and unpushed submodule commits in it are lost. The branch itself stays.
 
-In the Classic layout, right-click the worktree's space and select **Remove worktree**, then press `Enter` to confirm. The main checkout cannot be removed this way. From a terminal, `git worktree remove <path>` does the same, after which you delete the space from Home (right-click its card, **Delete space**).
+Right-click the worktree's space tab and select **Remove worktree**, then press `Enter` to confirm. The main checkout cannot be removed this way. From a terminal, `git worktree remove <path>` does the same, after which you delete the space from Home (right-click its card, **Delete space**).
 
 ## See also
 
 - [Spaces](Spaces): everything about creating, switching and deleting spaces.
-- [Classic Layout](Classic-Layout): the sidebar where worktree spaces are grouped.
 - [Machines](Machines): spaces on another computer, for branches that need a bigger machine.

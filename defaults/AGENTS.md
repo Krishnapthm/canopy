@@ -10,9 +10,9 @@ change settings for look, or clone before editing structure/code (see Layouts).
 When someone asks for something ("a sidebar
 of my PRs", "give ctrl+1 back to the shell", "make it warmer", "move the
 agents list to the right"), you do it by editing these files or writing a
-mod. Nothing in the default interface is special: the spaces sidebar, the
-agents list, the tab bar, menus, dialogs and notifications are built
-from the same parts you have.
+mod. Nothing in the default interface is special: the toolbar, the status
+strip, the Files panel, menus, dialogs and notifications are built from the
+same parts you have.
 
 ## Two programs
 
@@ -46,7 +46,7 @@ elements, a native GPU UI (`div()`, flex, children,
 `.on_click`). There's no DOM: the script describes, Rust draws. Background:
 https://gpui-kit.com. The Canopy app carries its own copy with additions
 (`frames`, `loop`), so **the type files here are the truth**:
-`gpui-kit.d.ts` for elements and `herdr.d.ts` for the app's data and
+`gpui-kit.d.ts` for elements and `canopy.d.ts` for the app's data and
 commands. They're rewritten on every start to match this version.
 
 ## Changing things safely
@@ -72,7 +72,7 @@ images, overlays, popups and floats. It captures the app, not the desktop,
 at the window’s physical pixel size, even when covered or minimized. No
 screen-recording permission is needed. Canopy must be running; before its
 first frame or during GPU recovery it reports an error instead of a PNG.
-`HERDR_APP_HOME` selects which running window to ask, as with `status`.
+`CANOPY_HOME` (or the older `HERDR_APP_HOME`) selects which running window to ask, as with `status`.
 
 ## The files
 
@@ -103,8 +103,6 @@ is no `spaces.json`. On simultaneous edits the newest accepted document wins
 (no merging); structural commands fail while that machine's layout is unavailable.
 Mod pane props are stored as given, never machine-qualified. Space order is local
 machine first, then machines by name; `space.move` stays inside its machine's block.
-In the expanded Spaces sidebar, drag a space to reorder it within its machine;
-the highlighted line shows where it will land.
 
 - A **space** is a place to work, on one machine: this one, or another
   from `hc machine ls` (`spaces()[i].machine`). Canopy leaves out machines
@@ -161,8 +159,7 @@ the highlighted line shows where it will land.
   records the starter as `parent` (see `terminals()`). Parent addresses use
   the app's machine names, or a bare ID for this computer, when they can be
   mapped; otherwise they stay as the core reported them. They belong to their
-  parent's tab without a pane; the `agents` mod shows them,
-  `terminal.peek` opens one, `terminal.keep` gives one a pane.
+  parent's tab without a pane; `terminal.peek` opens one, `terminal.keep` gives one a pane.
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to
   peek at it. Bare addresses refer to the machine of the terminal showing them;
   use `machine/address` for another machine. Names and non-live addresses aren't links.
@@ -174,15 +171,15 @@ the highlighted line shows where it will land.
 
 Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
 through them, `layout.switch {name}` picks one; `shared("layout")` is the
-shown one's name. Canopy ships `main` ("Canopy": spaces by machine and the
-agents list on the left, `workspace-chrome`; tabs as pills with a + menu
-that starts a terminal or any installed agent, `new-menu`; panes as cards
-with a header; Files and Changes panels on the right, `files` and
-`changes`, opened from the tab bar and remembered per space (which ones:
-shared `"workspace.panels"`, set by the welcome); a status strip,
-`workspace-status`: the branch, a chip per agent that jumps to it), and as examples `terminals` ("Terminals": tabs in
-the title bar, panes as cards, a space picker). Add a layout by
-writing a new file. The Files panel supports Windows folder paths with spaces,
+shown one's name. Canopy ships one layout, `main` ("Canopy": the canvas
+with the floating `toolbar`, and a status strip, `workspace-status`: the
+branch, a chip per agent that jumps to it). The canvas's top strip holds the
+space tabs and the Files panel, whose tabs are files and docked panes; the
+Changes button there docks a `mod:changes` pane (hidden when shared
+`"workspace.panels"`, set by the welcome, leaves out `"changes"`). Layouts
+Canopy used to ship (`classic`, `terminals`) are removed on start unless
+edited, and a saved choice of one opens `main`. Add a layout by writing a
+new file. The Files panel supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
 (including Chinese). Directory links expand as folders; their contents load
 only when expanded.
@@ -190,7 +187,7 @@ only when expanded.
 **Canopy's own layouts and mods are read-only.** They are replaced whole
 on every start. Use settings.json for look (fonts, sizes, theme, colors,
 sounds), where the layout leaves them unset. Canopy (main) has no look of
-its own, so your settings decide it; Terminals brings its own
+its own, so your settings decide it; a layout you write may bring its own
 look. The theme picker overrides any layout. To change a shipped layout's
 look beyond that, or its structure/code, clone it and edit the clone:
 
@@ -262,8 +259,8 @@ Properties any node can have:
   Windows), the bar draws them with `window.minimize`, `window.maximize`, `window.close`.
   The shipped `main` layout (a canvas) uses `"none"` on macOS and draws its own
   40 px bar; other platforms keep the system bar for canvas layouts.
-  Windows' shipped tab bar and system strip use vector window icons, with a
-  restore icon when maximized, rather than font glyphs.
+  Windows' system strip uses vector window icons, with a restore icon when
+  maximized, rather than font glyphs.
 - Root only: `"preview": "layouts/<name>.svg"` (or png): the picture the
   settings screen shows for this layout. Draw one when you make a layout;
   without it the person sees a plain frame. New layouts and `themes/*.json`
@@ -299,7 +296,7 @@ there, as the shipped menu does. For example:
 
 ```js
 import { View, div } from "gpui-kit";
-import { props, run, closeOverlay } from "herdr";
+import { props, run, closeOverlay } from "canopy";
 export default class MyMenu extends View {
   render() {
     return div().id("split-target").child("Split this pane").on_click(() => {
@@ -324,14 +321,14 @@ layout's look and a block can differ:
   "terminal_padding": [10, 6], "terminal_opacity": 1, ... }
 ```
 
-- `theme`: `canopy-dark`, `herdr-dark`, `ink`, `moss` (dark),
-  `canopy-light`, `herdr-light` (light), or the name
+- `theme`: `canopy-dark`, `graphite`, `ink`, `moss` (dark),
+  `canopy-light`, `paper` (light), or the name
   of a file in `themes/`; or one for each appearance:
   `"theme": { "light": "canopy-light", "dark": "canopy-dark" }` follows the system's
   light or dark mode (or the person's `appearance`). `app.theme {name}`
   sets the half of the name's lightness. A layout without a theme shows
   settings.json's theme, else Canopy Dark or Canopy Light. Saved `graphite` and `paper` names alias
-  Herdr Dark and Herdr Light respectively. `colors` overrides any theme color by name (see
+  graphite and paper respectively (`herdr-dark` and `herdr-light`, their older names, still work). `colors` overrides any theme color by name (see
   `theme()` below), for terminals and panels alike: overrides apply in
   both appearances, so name theme colors (`chrome`, `canvas`) rather than
   writing hex when a layout should work light and dark.
@@ -438,10 +435,8 @@ The default window:
 ```
 
 Sidebar on the right: swap the two children of `root`. No sidebar: set
-`"hidden": true` on `sidebar` (the user can toggle it: `ctrl-shift-b`).
-Narrower than 160px, the sidebar mods draw a compact rail; folding resizes
-`sidebar` to 44 (76 on macOS, room for the traffic lights). On macOS,
-the tabs also leave room for the window buttons when the sidebar is narrower.
+`"hidden": true` on `sidebar` (bind `layout.toggle:sidebar` to a key in
+keys.json to toggle it).
 
 ### Layouts and mods other people made
 
@@ -485,7 +480,7 @@ layout or mod from it. Write it from the real files, in this order:
 3. **How it behaves:** every agent status (working, blocked, done, idle)
    and how it looks; what clicks, keys and hovers do; what moves.
 4. **Built from:** the layout's node tree and blocks, each mod and its
-   `props` roles, the shipped mods it uses, the `herdr` functions and
+   `props` roles, the shipped mods it uses, the `canopy` functions and
    commands it calls, any programs it runs, its art.
 5. **Watch out:** what tripped the build up and what a fresh build would
    get wrong; limits (sizes, counts); controls that do nothing yet; what
@@ -582,10 +577,9 @@ The main ones:
   that exits with a nonzero code within two seconds of launch shows an error
   toast with its exit code and last output lines. Or `tab.new {name?, space?, mod,
   props?}` for a tab whose only pane is a mod (a file, a board; split a shell
-  in beside it like any tab), `tab.close {id?, confirmed?}` (in a classic layout,
-  closing the last tab closes its space and asks first unless confirmed; on a canvas
-  the space stays open without terminals, and only `space.close` removes it, but
-  ending its last terminals still asks first unless confirmed),
+  in beside it like any tab), `tab.close {id?, confirmed?}` (the
+  space stays open without terminals, and only `space.close` removes it, but
+  ending its last terminals asks first unless confirmed),
   `tab.rename {id?, name}` ("": its number again), `tab.move {id, index}`,
   `tab.select {index | id}`, `tab.next`, `tab.prev`,
   `tab.settle {id?}`, `tab.unsettle {id?}` (index, next and prev
@@ -822,7 +816,9 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   and Close in the shared helper bar. `header` (true), `size` ([320, 240]) and `min`
   ([240, 120]) declare the pane's standard header, opening size and smallest resize, in
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
-  The note mod sets `"header": false`. See https://github.com/Krishnapthm/canopy/wiki/Layouts-and-Mods.
+  `"dock": true` opens the pane as a tab in the Files panel and gives its helper bar
+  Move to canvas and Open in panel (`canvas.pane_dock`); its copy runs while it is the
+  panel's active tab. The note mod sets `"header": false`; `changes` sets `"dock": true` and `"scroll": true` (the wheel scrolls the pane once entered). See https://github.com/Krishnapthm/canopy/wiki/Layouts-and-Mods.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
@@ -847,20 +843,20 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   `image("mods/<name>/logo.svg")` (full color), `svg("mods/<name>/icon.svg")`
   (tinted with the text color). Saving an asset under `mods/` updates every
   mod showing it, including images that were missing or invalid on first load.
-- The defaults are mods too, read them as examples: `spaces`, `agents`,
-  `tabs` (the tab bar), `menu`, `prompt`, `confirm`, `help`, `toast`,
-  Terminals' `picker`, `peek`, and `pane` (an
+- The defaults are mods too, read them as examples: `toolbar`,
+  `workspace-status`, `files`, `changes` (a mod pane that docks in the Files
+  panel: `"dock": true` in its mod.json `pane`), `menu`, `prompt`, `confirm`,
+  `help`, `toast`, `picker`, `peek`, and `pane` (an
   example pane header, not used by the default layouts), and `worktree`
-  (git worktrees as spaces: the space menu's and the + menu's New worktree,
+  (git worktrees as spaces: a space's menu (right-click its tab in the top
+  strip, or its card on Home) has New worktree,
   Open worktree (the repo's checkouts, filtered; one already shown is gone
   to) and Remove worktree open it as a dialog with props `{space, folder?,
   action: "new" | "open" | "remove"}` (the repo: folder, else where the
   space's first terminal is), or with `{branch, tab?, argv?}` to make one at once with
   that first tab; checkouts go to
-  `~/.herdr/worktrees/<repo>/<branch>` on the space's machine, a constant
-  at its top; the
-  `spaces` sidebar nests worktree spaces under their repo's and shows each
-  space's repo, branch, ahead/behind and uncommitted changes). Shipped mods
+  `~/.canopy/worktrees/<repo>/<branch>` on the space's machine, a constant
+  at its top; older checkouts under `~/.herdr/worktrees` still list). Shipped mods
   are Canopy's; duplicate with `mod.clone` before editing.
 
 ### Check before you finish
@@ -877,7 +873,7 @@ after every change. Never call a mod done without a passing check.
 ```js
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, spaces, theme, run } from "herdr";
+import { exec, spaces, theme, run } from "canopy";
 
 export default class Branches extends View {
   init(_props, cx) {
@@ -977,9 +973,9 @@ or editor with syntax highlighting, line numbers and folding. A viewer opens
 beside the shell as a pane: `pane.split {direction, mod, props: { file }}`.
 The full surface is in `gpui-kit.d.ts` next to this file.
 
-### The `herdr` module
+### The `canopy` module
 
-All of it is in `herdr.d.ts`. In short:
+All of it is in `canopy.d.ts`. In short:
 
 - Live data: `spaces()` (each with its tabs, status, name, named, folder,
   machine, branch), `machines()` (name, null for this computer; layout:
@@ -1017,7 +1013,7 @@ All of it is in `herdr.d.ts`. In short:
 - Floating: `placement()` (null unless this copy floats).
 - Act: `run(command, args)`.
 - Menus: `openMenu({ tab, target?, at? })` opens a context menu of the shipped `menu` mod (tabs are the
-  `MenuTab` names in `herdr.d.ts`; `primary` shows `target.items`). It sizes and flips the menu at
+  `MenuTab` names in `canopy.d.ts`; `primary` shows `target.items`). It sizes and flips the menu at
   the window edge, scrolls it when it is taller than the window, closes any other open menu, and
   shows a toast for an unknown tab. Use it instead of `openOverlay({ mod: "menu" })`.
 - Overlays: `openOverlay({ mod, props, kind: "dialog" | "popup" | "window", width, height, at, frame })`
@@ -1303,7 +1299,7 @@ Use the pane color swatch to choose a named color or enter a custom hex color. `
 
 Right-click empty canvas and choose **New Sticky Note**, or press Option+Cmd+N (Ctrl+Alt+N elsewhere). Drag a note by its helper bar grip. `canvas.note_new {point?}` opens the shipped note mod on the canvas.
 
-Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "mod:<name>", path?, url?, udid?, wire?, point?, place?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers and sims default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser or sim in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
+Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "mod:<name>", path?, url?, udid?, wire?, point?, place?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
 `canvas.pane_shot {pane, path?}`, `canvas.pane_open {pane, target, tab?}` (browser panes load the URL in the active tab, or a new tab with `tab: "new"`; sim panes take a udid,
 `booted` or a URL to open on the device; a script's reply waits for the page to load or the
 device to be ready and includes the new browser tab ID when requested. A newer simulator open or device selection cancels the previous pending open), `canvas.close {pane}`. Mods read `canvasPanes()` and `paneKinds()`; `panes()` is
@@ -1403,9 +1399,9 @@ startup files normally. Canopy never edits the person's shell files.
 Remote terminals, bash, other shells and Windows have no typed-agent wrapper;
 remote and Windows menu launches also omit these flags.
 
-## Project setup
+## Instruction files
 
-When a space with a folder opens, Canopy asks the person once per folder whether to add a short marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) to the project's `AGENTS.md` or `CLAUDE.md`. Never add, edit or remove that block yourself unless the person asks; it is theirs.
+Canopy never writes project or global `AGENTS.md` or `CLAUDE.md` files. An old marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) left by an earlier version is the person's: never add, edit or remove one unless they ask.
 
 ## Canvas selection and views
 

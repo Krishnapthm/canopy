@@ -191,7 +191,7 @@ a frame surface for streams.
 | Image | no | no | needs a file-image API | core API, viewer as mod |
 | PDF, video, browser, simulator | no | no | yes (native decode, native views) | built-in kinds |
 
-Growing the core for the pane model needs Krishna's go-ahead per AGENTS.md.
+Growing the core for the pane model needs the maintainer's go-ahead per AGENTS.md.
 
 ## 5. Do we need our own core or protocol?
 

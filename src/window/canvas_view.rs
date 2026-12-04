@@ -1913,9 +1913,16 @@ impl AppWindow {
             if let Some(path) = pane.file().filter(|path| self.canvas_state.shown_mode(&host, path) == FileMode::Source) {
                 slots.push(file_view::viewer_slot(path, host));
             }
-            if let Some(name) = pane.mod_name().filter(|name| self.folders.get(*name).is_some_and(|f| f.hint.pane.is_some())) {
+            if let Some(name) = pane.mod_name().filter(|_| self.mod_pane_hint(pane).is_some()) {
                 slots.push((format!("pane:{}", pane.id), Instance { name: name.into(), props: json!({"pane":pane.id}) }));
             }
+        }
+        // A docked mod pane runs while it is the panel's active tab, under the same slot it has
+        // on the canvas.
+        if let Some(pane) = self.canvas_state.active_panel_pane().and_then(|id| self.canvas_state.doc.panes.iter().find(|p| p.id == id))
+            && let Some(name) = pane.mod_name().filter(|_| self.mod_pane_hint(pane).is_some())
+        {
+            slots.push((format!("pane:{}", pane.id), Instance { name: name.into(), props: json!({"pane":pane.id}) }));
         }
         if self.canvas_state.file.is_none() && !self.canvas_state.files { return slots; }
         let space = self.panel_space();
@@ -2460,7 +2467,8 @@ impl AppWindow {
         let kind_name = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).map_or(kind_name, |pane| pane.kind_name().into());
         Ok((id, path, kind_name))
     }
-    /// Opens a mod pane at its own saved rect; its mod copy receives the pane id.
+    /// Adds a mod pane at `point` without arranging the canvas around it (the caller decides:
+    /// a docked one never shows there); its mod copy receives the pane id.
     fn add_mod_pane(&mut self, kind: String, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
@@ -2468,7 +2476,6 @@ impl AppWindow {
         let kind = canvas::Kind::Mod { kind, props: serde_json::Map::new() };
         let rect = canophy::WorldRect::at(point.into(), canophy::traits(&kind).default);
         doc.panes.push(canvas::Pane { id: id.clone(), kind, rect, z, space, color: None, pinned: None });
-        self.solve_layout(Some(&id), None, cx);
         self.canvas_changed(cx);
         cx.notify();
         id
@@ -4915,6 +4922,7 @@ impl AppWindow {
             let active = state.doc.room.as_ref() == Some(&space.id) && state.browser_tab.is_none();
             let id = space.id.clone();
             let close = id.clone();
+            let menu = id.clone();
             let group = SharedString::from(format!("space-tab-{id}"));
             let status = self.model.rollup(&space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).collect::<Vec<_>>());
             let name = self.model.space_name(space, &home());
@@ -4925,6 +4933,10 @@ impl AppWindow {
                 .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                 .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    this.open_menu(MenuTab::CanvasSpace, json!({"id":menu}), Some(e.position), window, cx);
+                    cx.stop_propagation();
+                }))
                 .on_click(cx.listener(move |this, _, window, cx| this.go_room(Some(id.clone()), window, cx)))
                 .child(svg().path("mods/files/folder.svg").flex_none().size(px(14.)).text_color(c(if active { "foreground" } else { "muted-foreground" })).group_hover(group.clone(), |s| s.text_color(c("foreground"))))
                 .child(div().flex_1().min_w_0().truncate().child(name))
@@ -4977,7 +4989,29 @@ impl AppWindow {
             .aria_label(label).tooltip(top_strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         let usage_bounds = self.bounds.clone();
+        // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) gets a
+        // button that shows its space's open tab of that kind, or docks a new one. Changes can be
+        // turned off on the welcome's panel page (`workspace.panels`).
+        let panels = mods::shared("workspace.panels").and_then(|v| v.as_array().cloned());
+        let dockable: Vec<_> = self.folders.iter().filter_map(|(id, folder)| {
+            let pane = folder.hint.pane.as_ref().filter(|pane| pane.shape.is_some_and(|shape| shape.dock))?;
+            let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
+            shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
+        }).collect();
         tabs = control()
+            .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
+                .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let state = &this.canvas_state;
+                    // The strip's own ownership rules, so a pane with no explicit space is found too.
+                    let open = state.panel_tabs()
+                        .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
+                        .cloned();
+                    match open {
+                        Some(tab) => this.select_panel_tab(Some(tab), window, cx),
+                        None => this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
+                    }
+                }))))
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
@@ -5097,7 +5131,7 @@ impl AppWindow {
                     canvas::PanelTab::File { path, role, .. } => {
                         let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
                         let tip = if *role == canvas::FileRole::Plan { label.clone() } else { path.clone() };
-                        ("mods/files/file.svg", label, None, tip)
+                        ("mods/files/file.svg".into(), label, None, tip)
                     }
                     canvas::PanelTab::Pane(id) => { let (icon, title, tint) = self.docked_tab(id, cx); (icon, title.clone(), tint, title) }
                 };
@@ -5584,10 +5618,11 @@ fn strip_tab(group: impl Into<SharedString>, active: bool, fill: Hsla, strip: Hs
 }
 
 /// A 24 px plain icon button for canvas and panel controls.
-fn panel_button(id: &'static str, icon: impl Into<SharedString>, fg: Hsla, hover: Hsla) -> Stateful<Div> {
+fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: Hsla, hover: Hsla) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(id)
-        .group(id)
+        .id(id.clone())
+        .group(id.clone())
         .role(gpui::Role::Button)
         .size(wpx(24.))
         .flex_none()

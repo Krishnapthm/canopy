@@ -57,7 +57,8 @@ pub struct Traits {
     pub header: Option<f32>,
     /// Whether it pushes and is pushed by neighbours (see `rules::solve`).
     pub pushable: bool,
-    /// Whether it opens in the Files panel by default (`canvas.pane_new` without a place).
+    /// Whether it opens in the Files panel by default (`canvas.pane_new` without a place) and can
+    /// move between the panel and the canvas.
     pub dockable: bool,
     /// Whether the content handles pinch when the person is working in it.
     pub zooms: bool,
@@ -94,7 +95,7 @@ pub fn traits(kind: &Kind) -> Traits {
         Kind::Pdf { .. } => Traits { default: WorldSize::new(560., 720.), fit: Fit::Natural, scrolls: true, enter: Enter::DoubleClick, content: Content::Document, ..base },
         Kind::Mod { kind, .. } => {
             let shape = crate::mods::pane_shape(kind).unwrap_or_default();
-            Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), content: Content::Mod, ..base }
+            Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), dockable: shape.dock, scrolls: shape.scroll, content: Content::Mod, ..base }
         }
         Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, scrolls: true, enter: Enter::Click, content: Content::Page, ..base },
         Kind::Sim { .. } => Traits { default: SIM, dockable: true, content: Content::Device, ..base },

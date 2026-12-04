@@ -1,6 +1,6 @@
 # Settings, keys, layouts and agent setup
 
-Everything here lives in the app home: `~/.config/canopy`, or `$HERDR_APP_HOME`
+Everything here lives in the app home: `~/.config/canopy`, or `$CANOPY_HOME`
 when set. Read `<app home>/AGENTS.md` first: it is the installed guide to
 settings, layouts, keys, commands and mods for this exact version. Do not edit it
 or the generated `.d.ts` files; the app rewrites them on start.
@@ -59,9 +59,8 @@ that plugin. Codex discovers the skill in `~/.agents/skills/canopy/`.
 Typed agents in plain local zsh and fish terminals get the same flags through
 generated shell functions; Canopy never edits the person's shell files.
 
-## The project instruction block
+## Instruction files
 
-When a folder opens as a space, Canopy asks the person once whether to add a
-marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) to the project's
-`AGENTS.md` or `CLAUDE.md`. It is theirs: never add, edit or remove it unless
-they ask. Canopy never writes global instruction files.
+Canopy never writes project or global `AGENTS.md` or `CLAUDE.md` files. An old
+marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) in a project's
+file is the person's: never add, edit or remove one unless they ask.

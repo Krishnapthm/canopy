@@ -1,5 +1,5 @@
 // The shared look of shipped mods: one set of sizes and a few styled pieces,
-// exported as `ui` from "herdr" (`import { ui } from "herdr"`). Each piece is an
+// exported as `ui` from "canopy" (`import { ui } from "canopy"`). Each piece is an
 // ordinary element, so callers keep chaining (`ui.button(...).on_click(...)`).
 // Colors come from theme() on every call, so pieces follow theme changes.
 import { div, svg } from "gpui-kit";

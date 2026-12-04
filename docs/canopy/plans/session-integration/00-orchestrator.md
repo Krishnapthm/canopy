@@ -86,7 +86,7 @@ Installed: Claude Code **2.1.332**, Codex CLI **0.172.0**.
 | Plan event | PreToolUse/PermissionRequest matcher `ExitPlanMode`. Input carries injected `plan` and `planFilePath` [doc][bin: schema `plan`/`planFilePath` "injected by normalizeToolInput"] | Stop runs before "Implement this plan?". `last_assistant_message` was null while the TUI rendered a Proposed Plan item [isolated TUI with synthetic response] | none |
 | Request changes | PreToolUse `deny` + reason blocks the tool; Claude stays in plan mode and revises [doc]. A `plan` string in the tool input is written back to the plan file, `planWasEdited` [bin] | Stop `{"decision":"block","reason":…}` continues the turn in Plan Mode with the reason [isolated TUI with synthetic response] | n/a |
 | Approval | TUI "Ready to code?" chooser [bin]. Docs describe `allow` with `updatedInput`. Direct approval in the interactive CLI needs verification [doc][?] | TUI "Implement this plan?". Stop `{}` releases the chooser. No direct Stop approval response [isolated TUI with synthetic response][release source] | n/a |
-| Ctrl+G | In the plan chooser, hardcoded Ctrl+G opens **the plan file itself**, waits (spawnSync), rereads it and marks it edited [bin]. Editor = attached client (IDE/desktop) editor ?? `$VISUAL` ?? `$EDITOR` ?? first of `code`,`vi`,`nano` on PATH; `code`→`code -w`, `subl`→`subl --wait`. Non-GUI editors get the alternate screen [bin]. Krishna’s VS Code editor source is unconfirmed | `open_external_editor` edits **only the composer draft** [bin]. Needs VISUAL/EDITOR. Not a plan editor | n/a |
+| Ctrl+G | In the plan chooser, hardcoded Ctrl+G opens **the plan file itself**, waits (spawnSync), rereads it and marks it edited [bin]. Editor = attached client (IDE/desktop) editor ?? `$VISUAL` ?? `$EDITOR` ?? first of `code`,`vi`,`nano` on PATH; `code`→`code -w`, `subl`→`subl --wait`. Non-GUI editors get the alternate screen [bin]. The maintainer’s VS Code editor source is unconfirmed | `open_external_editor` edits **only the composer draft** [bin]. Needs VISUAL/EDITOR. Not a plan editor | n/a |
 | Hook trust/policy | No trust prompt. `disableAllHooks`/`allowManagedHooksOnly` block non-managed and plugin hooks [doc]. Hooks merge across sources; identical settings handlers dedupe, plugin copies stay separate [doc]. Default command timeout 600 s; timeout discards output and the tool proceeds [doc] | Non-managed hooks need review; trust stored as a hash in the person's `config.toml` by Codex itself [live-old 0.167.2][bin "Hooks need review"]. `--dangerously-bypass-hook-trust` exists; **never use it** | n/a |
 
 ## 3. Recommended architecture
@@ -237,13 +237,13 @@ format requires code. Future entries use the same catalog and review flow.
   - Claude: in an isolated `CLAUDE_CONFIG_DIR`/HOME, check that `--plugin-dir`
     lists `canopy:canopy` and runs its SessionStart hook; whether `--settings`
     is repeatable; whether plugin `permissions` work.
-  - Claude, **paid Haiku, ask Krishna first**: ExitPlanMode payload; deny
+  - Claude, **paid Haiku, ask the maintainer first**: ExitPlanMode payload; deny
     reason keeps plan mode; no-output passthrough shows the chooser; the
     `VISUAL` route opens `canopy edit` with the plan path.
   - Codex: isolated `debug prompt-input` and normal TUI with a loopback
     fixture verified discovery, Stop trust, resume, plan transcript content
     and chooser ordering. Use a paid turn only for remaining live evidence
-    and ask Krishna separately first.
+    and ask the maintainer separately first.
   - Hand the Plannotator, IPE and umputun source read to a Codex research task:
     hook event, outputs, Codex Stop extraction, limits.
 - **P1 Shared plumbing**: `session_launch` (per-item idempotency, tests for a
@@ -276,7 +276,7 @@ format requires code. Future entries use the same catalog and review flow.
     fallthrough order
   - isolated E2E with `scripts/dev` on macOS and `scripts/sandbox` on Ubuntu
     GNOME Wayland, with a fake agent script that feeds hook JSON (no tokens)
-  - one paid live round trip per agent after Krishna approves
+  - one paid live round trip per agent after the maintainer approves
 - **Checks**: `cargo test --locked` (with the shared `CARGO_TARGET_DIR`),
   `just test`; ponytail-review each phase; report ponytail-debt.
 
@@ -303,7 +303,7 @@ Claude Code 2.1.332:
 - G4 Ctrl+G with `VISUAL="<canopy> edit"`: confirm argv (plan path, `+line`?),
   the alternate screen, that it waits and rereads, and that an attached
   IDE/desktop client (`attachedClientCapabilities().editor`) overrides
-  `VISUAL`. Find out which source gives Krishna VS Code (the `code` fallback,
+  `VISUAL`. Find out which source gives the maintainer VS Code (the `code` fallback,
   `VISUAL`, or an IDE attachment) without reading his config: ask him.
 - G5 Is `--append-system-prompt` still ignored on `--resume`/`--continue` in
   2.1.332? Does SessionStart `additionalContext` still reach the model?
@@ -366,7 +366,7 @@ The [research results](../../harness-notes/session-integration.md) record
 G1-G16 by CLI version and evidence type. The Codex TUI confirms Stop
 registration and repeat-launch trust. Claude's effective-config probe
 confirms that the last `--settings` document wins. Live model turns
-require Krishna’s approval.
+require the maintainer’s approval.
 
 ## 6. Decisions
 
@@ -413,4 +413,4 @@ Resolve the Codex approval decision before implementing P3. Integrate on
 `integration/session-integration` from `main`, with one `feat/` branch and
 worktree per implementation task and a shared `CARGO_TARGET_DIR`. The
 orchestrator owns plan, harness notes, wiki and agent-facing documentation.
-Ask Krishna before pushing or opening a pull request.
+Ask the maintainer before pushing or opening a pull request.

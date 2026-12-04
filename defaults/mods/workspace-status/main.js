@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, ui, run, window, keys, openOverlay } from "herdr";
+import { spaces, agents, panes, theme, ui, run, window, keys, openOverlay } from "canopy";
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 

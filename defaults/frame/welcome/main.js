@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { spaces, run, theme, props, closeOverlay, setShared, shared, appHome, readTextFile, writeTextFile, settings, layout, keys } from "herdr";
+import { spaces, run, theme, props, closeOverlay, setShared, shared, appHome, readTextFile, writeTextFile, settings, keys } from "canopy";
 
 const I = (name) => `frame/welcome/${name}.svg`;
 const W = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -14,9 +14,8 @@ const APPEARANCES = [
   ["light", "Light"],
   ["dark", "Dark"],
 ];
-// The panels the layout offers (its "panel-body" stack), as the tab bar's buttons.
+// Optional panels: each one picked gets a button in the top strip, beside Files.
 const PANELS = [
-  { id: "files", icon: "files", title: "Files", about: "The folder you're in as a tree. Open a file to read it, highlighted." },
   { id: "changes", icon: "git-compare", title: "Changes", about: "What your agents changed: every file with its diff, and a commit box." },
 ];
 
@@ -24,16 +23,6 @@ const PANELS = [
 function bound(action) {
   const k = keys().find((b) => b.section === "global" && b.action === action);
   return k ? k.keys.split("-").map((p) => (p === "cmd" ? "\u2318" : p.charAt(0).toUpperCase() + p.slice(1))).join("+") : null;
-}
-
-function find(node, id) {
-  if (!node) return null;
-  if (node.id === id) return node;
-  for (const c of node.children ?? []) {
-    const f = find(c, id);
-    if (f) return f;
-  }
-  return null;
 }
 
 export default class Welcome extends View {
@@ -88,7 +77,7 @@ export default class Welcome extends View {
     cx.notify();
   }
 
-  // The panels picked: the tab bar shows a button for each.
+  // The panels picked: the top strip shows a button for each.
   panels() {
     return shared("workspace.panels") ?? PANELS.map((p) => p.id);
   }
@@ -97,14 +86,6 @@ export default class Welcome extends View {
     const on = this.panels().includes(id);
     const next = on ? this.panels().filter((x) => x !== id) : [...this.panels(), id];
     setShared("workspace.panels", next);
-    const L = layout();
-    if (!find(L, "panel")) return;
-    if (on) {
-      if (find(L, "panel-body")?.active === id || next.length === 0) run("layout.hide", { id: "panel" });
-    } else {
-      run("layout.select", { stack: "panel-body", child: id });
-      run("layout.show", { id: "panel" });
-    }
   }
 
   // Pieces -------------------------------------------------------------
@@ -302,11 +283,11 @@ export default class Welcome extends View {
 
   pageTwo(t) {
     // The first look at this page asks: nothing is picked yet (skipping the
-    // welcome leaves both on).
+    // welcome leaves them on).
     if (shared("workspace.panels") === undefined || shared("workspace.panels") === null) setShared("workspace.panels", []);
     return v_flex()
       .gap(14)
-      .child(this.title(t, "Choose your panels", "Canopy comes with a couple of panels. Turn one on and it appears beside your terminals. Drag this window aside to see it. Later, the buttons in the tab bar open and close them."))
+      .child(this.title(t, "Choose your panels", "Files is always in the top strip. Turn on a panel below and its button appears there too, opening it as a tab in the Files panel."))
       .children(PANELS.map((p) => this.panelCard(t, p)))
       .child(
         h_flex()

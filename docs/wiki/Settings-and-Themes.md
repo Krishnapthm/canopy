@@ -70,7 +70,7 @@ See [Cookies and site data](Browser-Pane#cookies-and-site-data) for data control
 3. Click a theme under **Dark** or **Light**.
 
 Each layout keeps its own light and dark theme. Terminal programs that support color scheme reports can follow the terminal background when the theme changes. Programs with a fixed theme keep their own choice.
-The four built-in Canopy and Herdr themes are **Canopy Dark**, **Canopy Light**, **Herdr Dark** and **Herdr Light**.
+The four built-in Canopy themes are **Canopy Dark**, **Canopy Light**, **graphite** and **paper**. Settings that name `herdr-dark` or `herdr-light`, their older names, show graphite and paper.
 The default themes are **Canopy Dark** and **Canopy Light**.
 
 Canopy keeps personal theme files in `themes/` in the app home.

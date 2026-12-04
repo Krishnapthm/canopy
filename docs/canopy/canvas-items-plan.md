@@ -27,7 +27,7 @@ Scope is locked: P1 to P3, macOS only.
    `canvas.json`, `pane.*` commands, `canopy pane` CLI and the browser and
    PDF kinds are core. Toolbar and note stay mods.
 2. ~~User-facing word~~ Decided: **pane**, everywhere (AGENTS.md).
-3. **Shortcut hints everywhere.** Decided by Krishna 2026-11-17 (replaces
+3. **Shortcut hints everywhere.** Decided by the maintainer 2026-11-17 (replaces
    "no toolbar keys"): every button on the toolbar and on every helper bar
    has a key, and its tooltip shows name and key (`Hand  H`, `Open file  ⌘O`).
    Holding Cmd (Ctrl on Linux and Windows) shows the keys on all of these
@@ -50,7 +50,7 @@ Wed AM   P1a pane model (core)
 Wed PM   P1b commands, CLI, wire, quote   P2 viewers ◀── P1a ──▶ P3 browser
 Thu AM   P1c toolbar mod + note mod, P1d teach agents, P2 and P3 finish
 Thu PM   integration on main, review, docs, demo recording dry run
-Fri      Krishna writes and posts
+Fri      The maintainer writes and posts
 ```
 
 No spikes: the research below settled the stack, and the first real build
@@ -58,7 +58,7 @@ of P2 and P3 surfaces anything left (fail plans in section 4).
 
 ## 4. Steps
 
-Each step is one branch and one PR that Krishna reviews, tests and merges
+Each step is one branch and one PR that the maintainer reviews, tests and merges
 (section 9). "Verify" lists what the PR body must state as checkable
 behaviour. "Done" means its checks pass and the docs listed travel with it.
 ### Research findings (2026-11-17, from source, nothing built)
@@ -108,7 +108,7 @@ tooltips and the held-Cmd hints from each action's `shortcut`, so a pane gets
 them by declaring keys, never by drawing its own. Each step's Verify includes
 hovering every new button and holding Cmd.
 
-Follow-up, its own PR (Krishna, 2026-11-17): the black bar along the bottom
+Follow-up, its own PR (the maintainer, 2026-11-17): the black bar along the bottom
 that lists canvas keys while Option is held (`defaults/mods/canvas-keys`)
 goes. Its replacement follows the new design language: a floating,
 elevated card (shadow, rounded, theme surface colours), shown by the same
@@ -117,7 +117,7 @@ held-Cmd hint, never a full-width plain bar.
 ### P1a pane model (core)
 
 - `src/canvas.rs`: `panes: Vec<Pane>` with `id, kind, rect, z, space, props`.
-  Terminals and sub-agent cells become panes too (Krishna, 2026-11-17):
+  Terminals and sub-agent cells become panes too (the maintainer, 2026-11-17):
   old `cards` load as `kind: "terminal"` or `"sub"`, old `previews` as
   `kind: "file"`; both still read, never written. Pane ids keep the old
   card keys (`t3`, `sub:<parent>:<id>`), so saved wires stay valid; file
@@ -244,7 +244,7 @@ and Claude's `canopy hook wire`. Other installed CLIs get nothing.
 
 ### Integration (Thu PM)
 
-- Merge order: P1a, P1b, P1c, P1d, then P2 and P3, each merged by Krishna.
+- Merge order: P1a, P1b, P1c, P1d, then P2 and P3, each merged by the maintainer.
 - `ponytail-audit` after P1, `ponytail-debt` report at the end.
 - Demo dry run in the isolated dev window (`scripts/dev`), then
   `scripts/dev-stop`.
@@ -332,7 +332,7 @@ Radon IDE (embeds a simulator in VS Code via a `simulator-server` helper).
 ### P5a status (2026-11-18)
 
 Built on `feat/pane-ios-sim`: the core `sim` kind, screenshots through public
-`simctl` (docs/panes.md "Simulator"). Krishna chose a core kind over a mod. The
+`simctl` (docs/panes.md "Simulator"). The maintainer chose a core kind over a mod. The
 pane takes no input; Device Hub is one click away.
 
 ### P5b research (2026-11-18, from source, nothing built)
@@ -425,20 +425,20 @@ the user clicks:
 
 ## 9. Orchestrator prompt
 
-Paste this into the implementation session once Krishna says go.
+Paste this into the implementation session once the maintainer says go.
 
 ```text
-You orchestrate the canvas panes build in /Users/krishna/projects/canopy.
+You orchestrate the canvas panes build in <repo>.
 Read AGENTS.md, AGENTS.local.md, docs/canopy/herdr-map.md,
 docs/canopy/canvas-items-proposal.md and docs/canopy/canvas-items-plan.md
 first. The plan is the contract. No spikes: start with P1a. Section 4's
 research findings feed P2 and P3. Before a step that needs an open section 2
-decision (core growth for P1a, new dependencies for P2 and P3), ask Krishna.
+decision (core growth for P1a, new dependencies for P2 and P3), ask the maintainer.
 
 Work in phases, one PR per step in plan section 4, in its order.
 
 Disk is tight (check df first; stop and ask under 20G free):
-- One shared target: CARGO_TARGET_DIR=/Users/krishna/projects/canopy/target,
+- One shared target: CARGO_TARGET_DIR=<repo>/target,
   with CARGO_INCREMENTAL=0. Never a target/ in a worktree.
 - Builders build and test only what their step touches. The full
   cargo test --locked runs once per step, at review.
@@ -464,18 +464,18 @@ For each step:
      "Verify" list and extended with anything new.
    - What was not verified, and ponytail-debt for the step.
    - Isolated launch commands for the app (scripts/dev, scripts/dev-stop).
-4. Check the PR branch out locally for Krishna so it is ready to run: a
+4. Check the PR branch out locally for the maintainer so it is ready to run: a
    review worktree (or a git switch in the main checkout when it is
    clean), built with the shared CARGO_TARGET_DIR. Do not launch the app
-   and leave it running; give Krishna the commands.
-5. Tell Krishna: PR link, the checklist, and that it waits for him to test,
+   and leave it running; give the maintainer the commands.
+5. Tell the maintainer: PR link, the checklist, and that it waits for them to test,
    run a code review and merge. Do not merge PRs yourself. Do not start a
    step that depends on an unmerged PR; independent steps may proceed in
    parallel worktrees.
-6. After Krishna merges: pull main, prune the merged worktree, continue.
+6. After the maintainer merges: pull main, prune the merged worktree, continue.
 
 Rules: no em dashes, commits as type(scope): description with no agent
 attribution, never touch the daily herdr app or its data, never run paid
 agent sessions without asking, every user-visible error is a toast, idle
-costs nothing. Stop and ask Krishna when a step would change the plan.
+costs nothing. Stop and ask the maintainer when a step would change the plan.
 ```
