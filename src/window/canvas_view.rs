@@ -104,7 +104,9 @@ pub(super) struct State {
     /// Canvas file panes (by id) with unsaved text. The panel's draft is `dirty`.
     card_drafts: HashSet<String>,
     switching_branches: HashSet<std::path::PathBuf>,
-    outline: bool,
+    /// The code block text last copied from a Markdown preview, shown with a check until its
+    /// timer clears it.
+    copied_code: Option<(SharedString, Task<()>)>,
     /// Panel drafts by path, including editors hidden by a space switch.
     pub(super) dirty: HashMap<String, u64>,
     /// Bumps each time the draft turns dirty, so a discard dialog for older text cannot confirm.
@@ -324,7 +326,7 @@ impl State {
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
             switching_branches: HashSet::new(),
-            outline: false,
+            copied_code: None,
             dirty: HashMap::new(),
             dirty_generation: 0,
             close_panel_focus: false,
@@ -5138,10 +5140,6 @@ impl AppWindow {
             let plan_button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
                 .rounded(px(ui::RADIUS_SM)).text_size(px(12.)).text_color(c("foreground")).cursor_pointer()
                 .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
-            // A plan is short and reviewed top to bottom, so it gets no outline.
-            let outline_available = plan.is_none() && state.file_path().is_some_and(|path| {
-                state.file_mode(&FileHost::Panel, path) == FileMode::Preview && previewable(Path::new(path)) == Some(Previewable::Markdown)
-            });
             panel = panel.child(
                 div()
                     .flex()
@@ -5192,13 +5190,6 @@ impl AppWindow {
                             .tooltip(strip_tooltip(action.label.to_string(), Some("file.mode")))
                             .on_click(cx.listener(move |this, _, window, cx| this.run("file.mode", action.args.clone(), window, cx))))
                     })
-                    .when(outline_available, |d| d.child(panel_button("panel-outline", "icons/list.svg", c("muted-foreground"), c("hover"))
-                        .aria_label("Outline")
-                        .tooltip(strip_tooltip("Outline".into(), None))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.canvas_state.outline = !this.canvas_state.outline;
-                            cx.notify();
-                        }))))
                     .when(tree_visible, |d| d.child(panel_button("panel-collapse-folders", "icons/chevrons-down-up.svg", c("muted-foreground"), c("hover"))
                         .aria_label("Collapse folders")
                         .tooltip(strip_tooltip("Collapse folders".into(), None))
@@ -5281,9 +5272,6 @@ impl AppWindow {
             );
             let mut body = div().flex().flex_1().min_h_0();
             if let Some(path) = state.file_path() {
-                if state.outline && outline_available {
-                    body = body.children(self.file_outline(path, cx));
-                }
                 body = body.child(self.file_body(path, FileHost::Panel, cx));
             } else {
                 body = body.child(
