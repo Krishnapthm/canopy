@@ -112,12 +112,36 @@ fn edited_name(parent: &Path, name: &str, suffix: &str) -> String {
         .find(|n| !parent.join(format!("{n}{suffix}")).exists()).unwrap()
 }
 
+/// Every mod name the layout files in `dir` use (`"mod": "<name>"`).
+fn layout_mods(dir: &Path) -> std::collections::BTreeSet<String> {
+    fn walk(v: &Value, out: &mut std::collections::BTreeSet<String>) {
+        match v {
+            Value::Object(o) => o.iter().for_each(|(k, v)| match v {
+                Value::String(s) if k == "mod" => { out.insert(s.clone()); }
+                _ => walk(v, out),
+            }),
+            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = Default::default();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if let Some(layout) = std::fs::read_to_string(entry.path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+            walk(&layout, &mut out);
+        }
+    }
+    out
+}
+
 fn sync_defaults(mods: &Path, installed_path: &Path, shipped_mods: &[(&str, &[u8])]) -> std::io::Result<()> {
     let text = std::fs::read_to_string(installed_path).unwrap_or_default();
     let mut installed: Installed = serde_json::from_str(&text).unwrap_or_default();
     let names: std::collections::BTreeSet<&str> = shipped_mods.iter().filter_map(|(p, _)| p.split('/').next()).collect();
     let dropped: Vec<String> = installed.keys().filter(|n| !n.starts_with("layout:") && !names.contains(n.as_str())).cloned().collect();
-    for name in dropped {
+    // A layout that survived the update (edited, or a clone) keeps the mods it names: they stay
+    // recorded, so they go on a later start once no layout uses them.
+    let used = layout_mods(&installed_path.with_file_name("layouts"));
+    for name in dropped.into_iter().filter(|n| !used.contains(n)) {
         let target = mods.join(&name);
         if installed.get(&name).is_some_and(|was| target.exists() && as_shipped(&target, was)) {
             std::fs::remove_dir_all(&target)?;
@@ -370,7 +394,8 @@ pub struct PaneHint {
 }
 
 /// A mod pane's standard header, its opening and minimum sizes in world px, and whether it opens
-/// docked in the Files panel (and can move between panel and canvas).
+/// docked in the Files panel (and can move between panel and canvas), and whether its body
+/// scrolls (the wheel follows the pane once entered instead of panning the canvas).
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct PaneShape {
@@ -378,11 +403,12 @@ pub struct PaneShape {
     pub size: WorldSize,
     pub min: WorldSize,
     pub dock: bool,
+    pub scroll: bool,
 }
 
 impl Default for PaneShape {
     fn default() -> Self {
-        Self { header: true, size: WorldSize::new(320., 240.), min: MIN, dock: false }
+        Self { header: true, size: WorldSize::new(320., 240.), min: MIN, dock: false, scroll: false }
     }
 }
 
@@ -1428,15 +1454,15 @@ mod tests {
     #[test]
     fn mod_pane_shape_uses_world_sizes_and_falls_back_as_a_unit() {
         let parse = |json: &str| serde_json::from_str::<Hint>(json).unwrap().pane.unwrap();
-        let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.), dock: false };
+        let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.), dock: false, scroll: false };
         assert_eq!(parse(r#"{"pane":{"label":"Test","icon":"test.svg"}}"#).shape, Some(defaults));
         let note = parse(include_str!("../defaults/mods/note/mod.json"));
         assert_eq!(note.shape, Some(PaneShape { header: false, ..defaults }));
         let changes = parse(include_str!("../defaults/mods/changes/mod.json"));
-        assert_eq!(changes.shape, Some(PaneShape { size: WorldSize::new(520., 640.), min: WorldSize::new(320., 240.), dock: true, ..defaults }));
+        assert_eq!(changes.shape, Some(PaneShape { size: WorldSize::new(520., 640.), min: WorldSize::new(320., 240.), dock: true, scroll: true, ..defaults }));
 
         let custom = parse(r#"{"pane":{"label":"Test","icon":"test.svg","header":false,"size":[500,200],"min":[100,200]}}"#);
-        assert_eq!(custom.shape, Some(PaneShape { header: false, size: WorldSize::new(500., 200.), min: WorldSize::new(100., 200.), dock: false }));
+        assert_eq!(custom.shape, Some(PaneShape { header: false, size: WorldSize::new(500., 200.), min: WorldSize::new(100., 200.), dock: false, scroll: false }));
 
         for fields in [r#""min":[100,201]"#, r#""min":[-1,100]"#, r#""min":[1e39,100]"#, r#""min":[100]"#] {
             let invalid = parse(&format!(r#"{{"pane":{{"label":"Test","icon":"test.svg","header":false,"size":[500,200],{fields}}}}}"#));
@@ -1851,6 +1877,16 @@ mod tests {
         assert_eq!(read("b-edited/main.js"), "mine", "edits become a clone");
         assert_eq!(read("c/main.js"), "c2", "deleted mods are restored");
         std::fs::write(mods.join("b/main.js"), "changed again").unwrap();
+
+        // A layout still naming a dropped mod keeps it.
+        std::fs::create_dir_all(root.join("layouts")).unwrap();
+        std::fs::write(root.join("layouts/mine.json"), r#"{"content":{"mod":"a"}}"#).unwrap();
+        let v3a: &[(&str, &[u8])] = &[("c/main.js", b"c2")];
+        sync_defaults(&mods, &record, v3a).unwrap();
+        assert!(mods.join("a").exists(), "a mod a layout names stays");
+        std::fs::remove_file(root.join("layouts/mine.json")).unwrap();
+        sync_defaults(&mods, &record, v3a).unwrap();
+        assert!(!mods.join("a").exists(), "and goes once no layout names it");
 
         // No longer shipped: untouched ones go, edited ones stay, and so do
         // ones someone added a file to.
