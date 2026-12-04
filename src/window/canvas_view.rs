@@ -549,7 +549,9 @@ const USAGE_POPUP: &str = "agent-usage";
 impl AppWindow {
     /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
     pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let readings: Vec<_> = crate::usage::readings().into_iter().map(|reading| {
+        let readings = crate::usage::readings();
+        let updated = crate::usage::updated_text(&readings);
+        let readings: Vec<_> = readings.into_iter().map(|reading| {
             let limits: Vec<_> = reading.limits().into_iter().map(|limit| json!({
                 "title": limit.title, "percent": limit.percent, "value": limit.value, "reset": limit.reset,
             })).collect();
@@ -559,7 +561,7 @@ impl AppWindow {
         self.open_overlay(USAGE_POPUP.into(), json!({
             "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH,
             "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
-            "props": {"tab": "usage", "readings": readings},
+            "props": {"tab": "usage", "readings": readings, "updated": updated},
         }), window, cx);
     }
 
