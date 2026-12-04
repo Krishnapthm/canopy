@@ -9,9 +9,9 @@ Earlier checks are in [Codex](codex.md).
 ## 1. Installed CLI
 
 `codex --version` returned `codex-cli 0.169.0`. `command -v codex`
-returned `/Users/krishna/.local/bin/codex`, a symlink through
+returned `~/.local/bin/codex`, a symlink through
 `~/.codex/packages/standalone/current/bin/codex` to
-`/Users/krishna/.codex/packages/standalone/releases/0.169.0-aarch64-apple-darwin/bin/codex`.
+`~/.codex/packages/standalone/releases/0.169.0-aarch64-apple-darwin/bin/codex`.
 It is an arm64 Rust Mach-O. The adjacent release's `codex-package.json`
 lists version `0.169.0` and entrypoint `bin/codex`. The release package,
 Cargo checkouts and registry, and npm cache had no matching Codex TUI

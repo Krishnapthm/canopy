@@ -320,7 +320,7 @@ struct Copy {
     error: Option<String>,
 }
 
-/// A notification (defaults/mods/toast): see AGENTS.md "Toasts" for when to raise one.
+/// A notification (defaults/mods/toast): see AGENTS.md "Product decisions" for when to raise one.
 pub(crate) struct Toast { pub title: String, pub body: Option<String>, pub level: Level, pub action: Option<(String, Value)> }
 
 #[derive(Clone, Copy)]

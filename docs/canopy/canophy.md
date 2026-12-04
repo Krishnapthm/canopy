@@ -81,7 +81,7 @@ A mod pane kind needs no Rust: its `mod.json` `"pane"` block declares `header`, 
 
 ## Add or change a law
 
-1. Write the law as one sentence a person would notice, and agree it with Krishna first.
+1. Write the law as one sentence a person would notice, and agree it with the maintainer first.
 2. Put it in `step` at its place in the order (apply, size, camera, check), or, if it is an
    ease over time, in the window with `Motion`, landing each frame as an `Intent`.
 3. Add the invariant to `check::document` (or a `Violation` for the step that breaks it) so

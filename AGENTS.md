@@ -8,9 +8,8 @@ Canopy is a native Rust/GPUI control room for agents and terminals. Read
 - Leave the daily app, core, config, harness config and user data alone. Leave
   processes you did not start alone. Use an isolated app home and core socket.
 - Use the shared `CARGO_TARGET_DIR` for worktree builds. For visible changes,
-  build with `cargo build --locked`, then open the isolated `scripts/dev`
-  window for Krishna. The user closes it. Ask before using `scripts/dev-stop`
-  on a reserved core. Source-only changes do not need a window.
+  build with `cargo build --locked`, then check them in the isolated
+  `scripts/dev` window. Source-only changes do not need a window.
 - Use `scripts/sandbox` for Linux UI checks and stop the sandbox you start.
   Check native UI on macOS and GNOME Wayland, and check X11 for window or
   launcher changes. Keep Windows shared code usable.
@@ -40,11 +39,8 @@ Canopy is a native Rust/GPUI control room for agents and terminals. Read
   `docs/canopy/doc-owners.md` to find the page and update the installed agent
   guide or skill when its workflow changes. Describe the purpose, use, and
   behavior in that order.
-- Use Ponytail full. Use `ponytail-review` each phase and fix findings. Report
-  `ponytail-debt` and use `ponytail-audit` after phase 2. Before adding a dependency, describe what
-  it replaces, its size and its license.
-
-After verification, let Krishna choose the next step.
+- Before adding a dependency, describe what it replaces, its size and its
+  license.
 
 <!-- canopy:begin -->
 ## Canopy
