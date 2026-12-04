@@ -16,6 +16,7 @@ use file_view::{FileHost, FileMode, Previewable, previewable};
 mod chrome;
 mod dock;
 mod pane_commands;
+mod wired_close;
 pub(super) mod browser;
 #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
 mod browser_cef;
@@ -1372,10 +1373,24 @@ impl AppWindow {
             let ids: Vec<String> = list.iter().filter_map(Value::as_str).map(str::to_owned).collect();
             return self.close_boxed_panes(&ids, cx);
         }
+        let wired = match wired_close::WiredClose::parse(&a["wired"]) { Ok(w) => w, Err(e) => return self.fail(e) };
+        let strings = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
+        if wired == wired_close::WiredClose::All { return self.confirm_close_all(&strings(&a["terminals"]), window, cx); }
+        if wired == wired_close::WiredClose::Confirmed {
+            let panes = strings(&a["panes"]);
+            if self.refuse_to_close_drafts(&panes) { return; }
+            if !panes.is_empty() { self.close_boxed_panes(&panes, cx); }
+            // A child the core already ended with its parent is no longer live.
+            let live: Vec<String> = strings(&a["terminals"]).into_iter().filter(|k| self.live.contains_key(k)).collect();
+            for key in &live { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
+            return;
+        }
         if a["terminal"].is_null() && self.wire_delete_selected(window, cx) { return; }
-        // The confirmed dialog hands back the whole list; terminate it as is.
-        if let Some(list) = a["terminals"].as_array() {
-            for key in list.iter().filter_map(Value::as_str) { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
+        // The confirmed dialog hands back the whole list; terminate it as is, once nothing wired is left to ask about.
+        if a["terminals"].is_array() {
+            let list = strings(&a["terminals"]);
+            if self.ask_wired(&list, wired == wired_close::WiredClose::Cut, window, cx) { return; }
+            for key in &list { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
             return;
         }
         let key = match a["terminal"].as_str() {
@@ -1404,6 +1419,9 @@ impl AppWindow {
         if self.canvas_state.doc.spaces.iter().any(|s| s.space == key) {
             return self.run_key("space.close", json!({"id":key}), window, cx);
         }
+        // A sub-agent cell is part of its parent's process: it has no children of its own.
+        let sub_cell = self.canvas_state.doc.panes.iter().any(|c| c.id == key && matches!(c.kind, canvas::Kind::Sub { .. }));
+        if !sub_cell && self.ask_wired(std::slice::from_ref(&key), wired == wired_close::WiredClose::Cut, window, cx) { return; }
         let Some(card) = self.canvas_state.doc.panes.iter().find(|c| c.id == key) else { return };
         let sub = if let canvas::Kind::Sub { parent, sub } = &card.kind { self.canvas_state.subs.get(parent).into_iter().flatten().find(|s| &s.id == sub) } else { None };
         let agent = self.live.get(&key).is_some_and(canvas_agent);
@@ -1499,20 +1517,18 @@ impl AppWindow {
     }
 
     fn close_panes(&mut self, panes: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ask_wired(&panes, false, window, cx) { return; }
         let agents = panes.iter().any(|k| self.live.get(k).is_some_and(canvas_agent));
         if !agents && !self.person.confirm_close_terminal {
             for key in &panes { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
             return;
         }
-        let rows: Vec<_> = panes.iter().map(|k| {
-            let (icon, tint) = program_icon(self.live.get(k).unwrap_or(&Value::Null));
-            json!({"name":self.pill_name(k),"icon":icon,"tint":tint})
-        }).collect();
+        let rows: Vec<_> = panes.iter().map(|k| self.pane_row(k)).collect();
         let title = if panes.len() == 1 { "Terminate this pane?".to_owned() } else { format!("Terminate {} panes?", panes.len()) };
         self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,
             "props":{"title":title,"detail":"Their programs stop and the panes close.","panes":rows,"destructive":true,
             "accept":"Terminate and close all",
-            "command":{"name":"canvas.close","args":{"terminals":panes}}}}), window, cx);
+            "command":{"name":"canvas.close","args":{"terminals":panes,"wired":"cut"}}}}), window, cx);
     }
 
     pub(super) fn check_editors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -7015,6 +7031,44 @@ mod pane_action_tests {
             let remaining: Vec<_> = this.live.iter().filter(|(key, _)| !this.closing_terminals.contains_key(*key)).map(|(_, rec)| rec.clone()).collect();
             this.terminals_listed(json!({"terminals":remaining}), window, cx);
             assert!(this.canvas_state.doc.panes.is_empty(), "all three selected cards must be gone");
+        });
+    }
+
+    const WIRED: &str = "window::canvas_view::pane_action_tests::wired_close_headless";
+
+    #[test]
+    fn closing_a_wired_pane_asks_first() { in_own_process(WIRED); }
+
+    /// A parent whose helper ends with it, and a terminal joined to another by a drawn wire:
+    /// neither closes until the person picks, even with the terminal prompt switched off.
+    #[gpui::test]
+    fn wired_close_headless(cx: &mut TestAppContext) {
+        if !running_alone(WIRED) { return; }
+        let (view, cx) = open_window(cx, "wired-close", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.person.confirm_close_terminal = false;
+            for (i, key) in ["t1", "t2", "t3", "t4"].into_iter().enumerate() {
+                this.canvas_state.doc.place(key, [i as f32 * 300., 0.], [220., 36.]);
+            }
+            this.live.insert("t1".into(), json!({"address":"t1"}));
+            this.live.insert("t2".into(), json!({"address":"t2","parent":"t1"}));
+            this.live.insert("t3".into(), json!({"address":"t3"}));
+            this.live.insert("t4".into(), json!({"address":"t4"}));
+            this.canvas_state.doc.wires.push(crate::canvas::Wire { a: "t3".into(), b: "t4".into(), born: false });
+            let dialogs = this.overlays.len();
+
+            this.run_key("canvas.close", json!({"terminal":"t1"}), window, cx);
+            assert!(this.closing_terminals.is_empty(), "a helper that ends with its parent must be asked about");
+            this.run_key("canvas.close", json!({"terminals":["t1"],"wired":"all"}), window, cx);
+            assert!(this.closing_terminals.is_empty(), "Close all asks once more");
+            assert_eq!(this.overlays.len(), dialogs + 2);
+            this.run_key("canvas.close", json!({"terminals":["t1","t2"],"wired":"confirmed"}), window, cx);
+            assert_eq!(this.closing_terminals.len(), 2);
+
+            this.run_key("canvas.close", json!({"terminal":"t3"}), window, cx);
+            assert_eq!(this.closing_terminals.len(), 2, "a drawn wire asks before closing");
+            this.run_key("canvas.close", json!({"terminals":["t3"],"wired":"cut"}), window, cx);
+            assert!(this.closing_terminals.contains_key("t3") && !this.closing_terminals.contains_key("t4"), "cut closes only t3");
         });
     }
 
