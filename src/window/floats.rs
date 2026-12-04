@@ -245,6 +245,10 @@ impl AppWindow {
         }
         let margin = settings::z(MARGIN);
         let mut layer = div().absolute().inset_0().p(margin).flex();
+        if matches!(owner.kind, Kind::Canvas) {
+            // The canvas runs under a status bar overlay: keep floats (the toolbar) above it.
+            layer = layer.pb(margin + super::bottom_overlay(&self.chrome));
+        }
         layer = if f.edge.vertical() { layer.flex_row() } else { layer.flex_col() };
         // Longer than its owner along its edge: it scrolls in a lane across the owner instead
         // of clipping its ends. The lane's padding keeps the frame's shadow.

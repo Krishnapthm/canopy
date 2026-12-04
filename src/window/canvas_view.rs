@@ -4819,7 +4819,9 @@ impl AppWindow {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .bg(c(bg));
+                // The panel's color runs under a status bar overlay; its content stops above it.
+                .pb(super::bottom_overlay(&self.chrome))
+                .bg(c("page"));
             // The panel's left border is a 1 px line in a 6 px grab area.
             if !expanded {
                 row = row.child(div()

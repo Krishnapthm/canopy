@@ -241,6 +241,12 @@ Properties any node can have:
   `shadow` (`"sm" | "md" | "lg"`), `focus` (`{ "border": {...} }` when the
   focused pane is inside).
 - `padding`: space inside the node's edge, px: `16` or `[vertical, horizontal]`.
+- `overlay: true` (a row/column child): drawn over its siblings at its edge (the
+  end edge when last, else the start), full width or height; the siblings fill
+  the whole node under it. The main layout's status bar uses it with
+  `"background": { "gradient": ["transparent", "canvas"], "angle": 180 }`, so
+  content fades into the bar. A gradient end of `"transparent"` is the other
+  end's color at zero opacity.
 - row/column: `gap` (px between children), `divider` (`{ "width": 1, "color": "border" }`),
   `resizable` (default true: drag the boundary). This applies to that row/column only.
 - `movable` (default true): panes can be dragged by the app's top-center grip within a split tab.

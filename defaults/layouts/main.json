@@ -20,6 +20,8 @@
     {
       "id": "status",
       "type": "block",
+      "overlay": true,
+      "background": { "gradient": ["transparent", "canvas"], "angle": 180 },
       "size": { "px": 24 },
       "content": { "mod": "workspace-status" }
     }

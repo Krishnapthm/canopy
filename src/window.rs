@@ -77,6 +77,20 @@ fn c(name: &str) -> Hsla {
     settings::color_or_literal(name)
 }
 
+/// How much of the window's bottom edge an overlay bar covers (the main layout's
+/// status bar), so bottom-anchored content can sit above it.
+// shortcut: reads only the root's last child, which is where layouts put a status bar; walk deeper if one nests it.
+fn bottom_overlay(root: &Node) -> Pixels {
+    let last = root.children().iter().rev().find(|c| !c.hidden);
+    match (root.axis(), last) {
+        (Some(Axis::Column), Some(bar)) if bar.overlay => match bar.size {
+            Some(Span::Px { px }) => settings::z(px),
+            _ => px(0.),
+        },
+        _ => px(0.),
+    }
+}
+
 fn file(name: &str) -> PathBuf {
     mods::app_dir().join(name)
 }
@@ -4607,6 +4621,10 @@ impl AppWindow {
                 let axis = n.axis().unwrap();
                 el = if axis == Axis::Row { el.flex_row() } else { el.flex_col() };
                 let shown: Vec<&Node> = children.iter().filter(|c| !c.hidden).collect();
+                // Overlays leave the flow: the others share the whole node and the overlay sits on top.
+                let (overlays, shown): (Vec<(usize, &Node)>, Vec<(usize, &Node)>) = shown.into_iter().enumerate().partition(|(_, c)| c.overlay);
+                let last = overlays.len() + shown.len();
+                let shown: Vec<&Node> = shown.into_iter().map(|(_, c)| c).collect();
                 let gap = pane_size::gap(n, frame);
                 // Weights are shares of what the fixed-size siblings leave, so they always fill it.
                 let total: f32 = shown
@@ -4622,6 +4640,17 @@ impl AppWindow {
                     let mut slot = div().relative().flex().min_w_0().min_h_0();
                     slot = sized(slot, child, axis, total);
                     el = el.child(slot.child(self.render_node(child, focused, frame, cx)));
+                }
+                for (i, child) in overlays {
+                    let span = child.size.and_then(|s| match s { Span::Px { px } => Some(settings::z(px)), Span::Weight { .. } => None });
+                    let mut slot = div().absolute().flex().occlude();
+                    slot = match (axis, i + 1 == last) {
+                        (Axis::Column, true) => slot.bottom_0().left_0().right_0().when_some(span, |d, h| d.h(h)),
+                        (Axis::Column, false) => slot.top_0().left_0().right_0().when_some(span, |d, h| d.h(h)),
+                        (Axis::Row, true) => slot.right_0().top_0().bottom_0().when_some(span, |d, w| d.w(w)),
+                        (Axis::Row, false) => slot.left_0().top_0().bottom_0().when_some(span, |d, w| d.w(w)),
+                    };
+                    el = el.relative().child(slot.child(self.render_node(child, focused, frame, cx)));
                 }
                 el
             }
@@ -5329,7 +5358,11 @@ fn apply_look(el: Div, n: &Node, focused: bool) -> Div {
 fn paint(el: Div, bg: &Paint) -> Div {
     match bg {
         Paint::Color(name) => el.bg(c(name)),
-        Paint::Gradient { gradient: [a, b], angle } => el.bg(linear_gradient(*angle, linear_color_stop(c(a), 0.), linear_color_stop(c(b), 1.))),
+        Paint::Gradient { gradient: [a, b], angle } => {
+            // "transparent" is the other end at zero opacity, so the fade never passes through black.
+            let end = |this: &str, other: &str| if this == "transparent" { c(other).opacity(0.) } else { c(this) };
+            el.bg(linear_gradient(*angle, linear_color_stop(end(a, b), 0.), linear_color_stop(end(b, a), 1.)))
+        }
         Paint::Image { image, fit } => {
             let fit = match fit {
                 Fit::Cover => ObjectFit::Cover,
@@ -7352,6 +7385,9 @@ export default class SystemToast extends View {
         assert!(main.walk().iter().any(|n| matches!(n.kind, super::Kind::Canvas)));
         assert!(main.find("status").is_some());
         assert!(main.find("sidebar").is_none());
+        // The status bar overlays the canvas, so bottom content is inset by its height.
+        assert_eq!(super::bottom_overlay(&main), crate::settings::z(24.));
+        assert_eq!(super::bottom_overlay(&super::default_layout("classic")), gpui::px(0.));
         let classic=super::default_layout("classic");
         assert!(classic.find("sidebar").is_some());
         assert!(classic.walk().iter().any(|n| matches!(n.content(), Some(super::Content::Context { .. }))));
