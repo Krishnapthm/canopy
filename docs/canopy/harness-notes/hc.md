@@ -16,6 +16,19 @@
 - When a child exits, hc types `<hc>t4 luna exited (exit 129). Read: hc read t4</hc>` into
   an agent parent (`--no-notify` turns it off) - verified. A plain shell parent gets nothing.
 
+## Parent lifetime, 2026-12-04 (hc 0.1.23, scratch core)
+
+- When a parent's program ends (`hc kill`), the core ends its children and their
+  children too - verified with `sleep` terminals: parent, child and grandchild all went
+  to `finished`.
+- A child started with `--outlive-parent` keeps running - verified.
+- `hc get --json` has `die_with_parent` (true for a plain child, false with
+  `--outlive-parent`); `hc ls --json` omits it.
+- No method changes it on a running child: `terminal.run` is the only place
+  `outlive_parent` is set, and `parent` is "set once at start" (`hc schema`).
+  So Canopy cannot keep a plain child running once its parent closes; its close dialog
+  says so instead (`src/window/canvas_view/wired_close.rs`).
+
 ## Core contract, 2026-11-16 (hc 0.1.20)
 
 `scripts/core-check ~/.local/bin/hc` passed in full against a scratch core:

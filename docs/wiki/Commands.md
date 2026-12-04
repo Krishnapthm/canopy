@@ -165,7 +165,7 @@ No arguments.
 
 ## `canvas.close`
 
-Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking; working sub-agents refuse. Dialogs pass confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
+Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking; working sub-agents refuse. Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
 
 | Argument | Required |
 |---|---|
@@ -175,6 +175,7 @@ Close every selected pane (else the focused one) behind one dialog listing them,
 | `dont_ask` | no |
 | `pane` | no |
 | `panes` | no |
+| `wired` | no |
 
 ## `canvas.note_new`
 
@@ -974,7 +975,7 @@ Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pi
 
 ## `terminal.kill`
 
-End a terminal and its sub-agents.
+End a terminal. The core also ends the helpers it started, unless they were started with --outlive-parent.
 
 | Argument | Required |
 |---|---|

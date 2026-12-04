@@ -32,6 +32,15 @@ When a terminal opens a pane with `canopy pane new`, Canopy wires it to that ter
 
 Closing a pane removes its wires. The wires from a parent agent to its helpers and sub-agents are drawn automatically and cannot be removed.
 
+## Close a wired pane
+
+Closing a terminal that other panes are wired to always asks first, even with the plain terminal prompt switched off, so handing work to a helper never loses it by accident. The dialog lists every wired pane.
+
+- **Only drawn wires.** Click **Close, cut wires** to close just this terminal. Its wires go and the panes at the other end stay open. Or click **Close all…** to close them too.
+- **Helpers it started.** A helper started with `hc run` ends when its parent ends. herdr-core does this, and a running helper cannot be detached, so the dialog offers only **Cancel** and **Close all…**. To close the parent and keep the helper, start the helper with `hc run --outlive-parent`.
+
+**Close all…** opens one last dialog that names everything that will end or close, and says that an ended session may not be recoverable. Notes lose their text.
+
 ## What agents see
 
 An agent asks Canopy who it is wired to with `canopy wire`, which takes no arguments:
