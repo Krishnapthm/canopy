@@ -1,7 +1,7 @@
 // Modified for Canopy.
 //! `canopy do <command> [--arg value ... | json]`, `canopy ls`, `canopy commands`
 //! and `canopy status`: drive a running window from a shell (agents, tests)
-//! over `$HERDR_APP_HOME/herdr-app.sock`, one JSON line each way.
+//! over `<app home>/canopy.sock`, one JSON line each way.
 
 use crate::mods::{self, Request};
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 fn socket() -> PathBuf {
-    mods::app_dir().join("herdr-app.sock")
+    mods::app_dir().join("canopy.sock")
 }
 
 /// Serves the socket for this window. A live socket means another window owns this home.
@@ -30,7 +30,7 @@ pub fn listen(tx: async_channel::Sender<Request>) {
         Ok(l) => l,
         Err(e) => return tracing::warn!("cannot serve {}: {e}", path.display()),
     };
-    let _ = std::thread::Builder::new().name("herdr-app-control".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("canopy-control".into()).spawn(move || {
         for stream in listener.incoming().flatten() {
             let tx = tx.clone();
             std::thread::spawn(move || serve(stream, tx));
@@ -235,9 +235,9 @@ mod tests {
 
     #[test]
     fn a_second_launch_raises_the_running_window() {
-        let dir = std::env::temp_dir().join(format!("herdr-app-raise-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("canopy-raise-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("herdr-app.sock");
+        let path = dir.join("canopy.sock");
         // Nothing running: this launch opens its own window.
         assert!(!raise_running_at(&path));
         // One running: it gets asked to come to the front.

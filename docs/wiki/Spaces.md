@@ -79,7 +79,7 @@ The worktree commands are on a space's menu: right-click its tab in the top stri
 2. Select **New worktree** and type a branch name.
 3. Press `Enter`.
 
-Canopy uses the branch if it exists, or creates it from the current checkout. It puts the checkout under `~/.herdr/worktrees/<repo>/` and opens a space for it.
+Canopy uses the branch if it exists, or creates it from the current checkout. It puts the checkout under `~/.canopy/worktrees/<repo>/` and opens a space for it.
 
 **Open an existing one:** select **Open worktree** from the same menu, type to filter, pick one with the arrow keys and press `Enter`. Canopy goes to its space, or creates one. Press `Esc` to close the dialog.
 

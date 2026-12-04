@@ -28,7 +28,7 @@ Comments also have an identifier, creation time and text. Canopy formats them as
 
 ## Persistence
 
-Canopy stores each target's comments in a JSON file under `~/.config/canopy/comments`. If `HERDR_APP_HOME` points to another app home, the comments live there instead. The store uses `persist::write_atomic` so an interrupted write cannot leave a partially written comment set.
+Canopy stores each target's comments in a JSON file under `~/.config/canopy/comments`. If `CANOPY_HOME` points to another app home, the comments live there instead. The store uses `persist::write_atomic` so an interrupted write cannot leave a partially written comment set.
 
 For files, plans, PDFs and images, the store hashes the content bytes with SHA-256. If a plan changes, including your own edit in **Edit plan**, its old comments are cleared. If another text file changes, Canopy searches for each comment's quoted text near its previous location and moves the anchor there; it drops a text comment if the quote no longer exists. Browser and simulator targets do not have a file revision.
 
@@ -46,7 +46,7 @@ sendPaneComments(target, "t4"); // send the full set to t4
 if (comments[0]) sendPaneComments(target, "t4", comments[0].id); // send one loaded comment
 ```
 
-`paneComments` returns the loaded comments for that target, or an empty array when none are loaded. `addPaneComment` and `sendPaneComments` queue the normal Canopy UI action; Canopy reports action errors with a toast. The target uses the same tagged shape as the stored data (`kind` plus `value`), and anchors use the shapes above. See [`herdr.d.ts`](https://github.com/Krishnapthm/canopy/blob/main/defaults/herdr.d.ts) for the TypeScript declarations.
+`paneComments` returns the loaded comments for that target, or an empty array when none are loaded. `addPaneComment` and `sendPaneComments` queue the normal Canopy UI action; Canopy reports action errors with a toast. The target uses the same tagged shape as the stored data (`kind` plus `value`), and anchors use the shapes above. See [`canopy.d.ts`](https://github.com/Krishnapthm/canopy/blob/main/defaults/canopy.d.ts) for the TypeScript declarations.
 
 ## Sending
 

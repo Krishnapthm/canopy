@@ -59,9 +59,9 @@ Read [Security and Privacy](Security-and-Privacy) before you install a mod.
 
 Read the [layout and mod guide](https://github.com/Krishnapthm/canopy/blob/main/defaults/AGENTS.md) for the API.
 Canopy installs this guide as `AGENTS.md` in your app home.
-The generated `herdr.d.ts` and `gpui-kit.d.ts` beside it describe the full API for your version.
+The generated `canopy.d.ts` and `gpui-kit.d.ts` beside it describe the full API for your version.
 
-Canopy keeps the upstream names `herdr` for the JavaScript module and `HERDR_APP_HOME` for the app home override.
+Mods import the app's API from `canopy`. Mods written before the rename import it from `herdr`, which still works and gives the same functions.
 
 ## Mod panes
 
@@ -93,7 +93,7 @@ Each entry in `actions` declares `{icon, label, command, args}` and runs an app 
 A mod opens a context menu with `openMenu({ tab, target })`. Every menu in Canopy opens this way, so they all behave alike: the frame is sized for its rows, moves left at the right window edge so a submenu still fits, scrolls when it is taller than the window, and replaces any other open menu. Escape, a click outside it (even over a web page), resizing the window, or panning or zooming the canvas closes it.
 
 ```js
-import { openMenu } from "herdr";
+import { openMenu } from "canopy";
 
 // A right-click menu with your own rows: [label, command, args].
 openMenu({ tab: "primary", target: { items: [["Reload", "canvas.browser_reload", { pane: "p3" }]] } });
@@ -101,7 +101,7 @@ openMenu({ tab: "primary", target: { items: [["Reload", "canvas.browser_reload",
 
 Add `{ checked: true }` as a fourth entry to mark the current choice, such as `["Auto save", "files.auto_save", { on: false }, { checked: true }]`. The menu draws a check on the right of that row.
 
-`tab` picks a page of the shipped `menu` mod. The names are the `MenuTab` type in `herdr.d.ts`. `primary` shows the rows you give in `target.items`; the others, such as `tab` or `canvas-agents`, build their rows from the ids in `target`. An unknown `tab` shows an error toast. Use `at: "above"` to open the menu over the floating block under the pointer, as the toolbar's agent button does.
+`tab` picks a page of the shipped `menu` mod. The names are the `MenuTab` type in `canopy.d.ts`. `primary` shows the rows you give in `target.items`; the others, such as `tab` or `canvas-agents`, build their rows from the ids in `target`. An unknown `tab` shows an error toast. Use `at: "above"` to open the menu over the floating block under the pointer, as the toolbar's agent button does.
 
 ## Check a mod
 

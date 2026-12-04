@@ -6151,13 +6151,13 @@ mod tests {
     /// mods' request channel) that tests beside it would otherwise share.
     pub(super) fn in_own_process(name: &str) {
         // A counter, not the test name: macOS caps socket paths at 104 bytes and
-        // the home holds herdr-app.sock under an already long temp dir.
+        // the home holds canopy.sock under an already long temp dir.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let home = test_home(&format!("w{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&home);
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &if name.contains("::") { name.to_owned() } else { format!("window::tests::{name}") }, "--nocapture", "--test-threads=1"])
-            .env("HERDR_APP_HOME", &home)
+            .env("CANOPY_HOME", &home)
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();
@@ -6208,7 +6208,7 @@ mod tests {
         // A probe replaces only the isolated test home's settings, with no file IO or core calls.
         std::fs::write(crate::mods::frame_dir().join("settings/main.js"), r#"
 import { View, div } from 'gpui-kit';
-import { nextCommand, setShared } from 'herdr';
+import { nextCommand, setShared } from 'canopy';
 export default class Probe extends View {
   init(_, cx) {
     this.handle = cx.focus_handle(); this.handle.focus();
@@ -6924,7 +6924,7 @@ export default class Probe extends View {
             return;
         }
         let probe = r#"import { View, div } from "gpui-kit";
-import { window, shared, setShared } from "herdr";
+import { window, shared, setShared } from "canopy";
 
 export default class Probe extends View {
   render() {
@@ -6966,7 +6966,7 @@ export default class Probe extends View {
 
         if !running_alone("space_dock_switches") { return; }
         let probe = r#"import { View, div } from "gpui-kit";
-import { spaces, setShared } from "herdr";
+import { spaces, setShared } from "canopy";
 export default class Probe extends View {
   render() {
     setShared("probe.activeSpace", spaces().find(space => space.active)?.id ?? null);
@@ -7081,7 +7081,7 @@ export default class Probe extends View {
             return;
         }
         let forward = r#"import { View, div } from "gpui-kit";
-import { props, closeOverlay, shared, setShared } from "herdr";
+import { props, closeOverlay, shared, setShared } from "canopy";
 
 export default class SystemToast extends View {
   render() {

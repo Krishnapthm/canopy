@@ -1,7 +1,7 @@
 // Plan limits, drawn like the macOS menu bar dropdown (macos.rs usage_section) so both surfaces match.
 // The host supplies the readings, already worded, when the strip button opens this popup.
 import { View, div } from "gpui-kit";
-import { props, run, theme, ui } from "herdr";
+import { props, run, theme, ui } from "canopy";
 
 export default class Usage extends View {
   render() {

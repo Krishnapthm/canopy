@@ -1,5 +1,5 @@
 // Modified for Canopy.
-// In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in herdr.d.ts,
+// In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in canopy.d.ts,
 // src/menu.rs), which makes it a popup with props { tab, target }; the host sizes, flips and scrolls it.
 // ↑/↓ move, Enter runs, → opens a submenu, ← or Esc closes. An item is
 // [label, command, args, meta?]: meta is an agent's program, or { checked: true } for the current
@@ -11,7 +11,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, knownAgents, ui } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, knownAgents, ui } from "canopy";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {

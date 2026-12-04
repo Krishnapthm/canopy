@@ -319,7 +319,7 @@ pub fn track_claude_limits() -> anyhow::Result<()> {
     let claude = crate::programs::usage_programs()
         .iter()
         .any(|(_, _, usage)| matches!(usage.format, UsageFormat::ClaudeJsonl));
-    if !claude || std::env::var_os("HERDR_APP_HOME").is_some() {
+    if !claude || crate::mods::app_env("HOME").is_some() {
         return Ok(());
     }
     let path = claude_configs()

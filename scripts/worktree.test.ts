@@ -103,7 +103,7 @@ for (const on of [undefined, null, "server"]) {
       expect(await worktree.create()).toBe("");
       expect(executions).toHaveLength(2);
       expect(executions.every(e => (e.on ?? null) === (on ?? null))).toBe(true);
-      expect(executions[1].args).toEqual(["worktree", "add", "/home/user/.herdr/worktrees/repo/feature", "feature"]);
+      expect(executions[1].args).toEqual(["worktree", "add", "/home/user/.canopy/worktrees/repo/feature", "feature"]);
       worktree.open({ path: "/repo/existing" });
       expect(destinations).toEqual([on ?? null, on ?? null]);
     });

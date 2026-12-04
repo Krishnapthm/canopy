@@ -170,7 +170,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
 }
 
 fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostModule {
-    let mut module = HostModule::new("herdr");
+    let mut module = HostModule::new(crate::mods::MODULE);
     for (name, value) in values {
         module = module.function(name, move |_| Ok(to_host(&value)));
     }
@@ -432,8 +432,8 @@ fn describe_with_values(
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
         .with_storage_path(staged.0.join(format!("store-{}.json", NEXT_STORE.fetch_add(1, Ordering::Relaxed))))
-        .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]))
-        .with_host_module(module(values, calls.clone()))?;
+        .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]));
+    let policy = crate::mods::with_api(policy, module(values, calls.clone()))?;
     let runtime = ShellRuntime::new_isolated()?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);

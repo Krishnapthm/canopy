@@ -17,7 +17,7 @@ pub(crate) fn choice(label: impl Into<String>, command: &str, args: Value, check
 }
 
 /// Which page of the `menu` mod to show (its `props().tab`). Keep in step with `case` in
-/// defaults/mods/menu/main.js and `MenuTab` in defaults/herdr.d.ts.
+/// defaults/mods/menu/main.js and `MenuTab` in defaults/canopy.d.ts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MenuTab {

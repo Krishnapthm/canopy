@@ -4,7 +4,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { keys, props, closeOverlay, theme, ui } from "herdr";
+import { keys, props, closeOverlay, theme, ui } from "canopy";
 
 const GROUPS = [
   ["spaces", /^space\./],

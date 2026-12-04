@@ -46,7 +46,7 @@ elements, a native GPU UI (`div()`, flex, children,
 `.on_click`). There's no DOM: the script describes, Rust draws. Background:
 https://gpui-kit.com. The Canopy app carries its own copy with additions
 (`frames`, `loop`), so **the type files here are the truth**:
-`gpui-kit.d.ts` for elements and `herdr.d.ts` for the app's data and
+`gpui-kit.d.ts` for elements and `canopy.d.ts` for the app's data and
 commands. They're rewritten on every start to match this version.
 
 ## Changing things safely
@@ -72,7 +72,7 @@ images, overlays, popups and floats. It captures the app, not the desktop,
 at the window’s physical pixel size, even when covered or minimized. No
 screen-recording permission is needed. Canopy must be running; before its
 first frame or during GPU recovery it reports an error instead of a PNG.
-`HERDR_APP_HOME` selects which running window to ask, as with `status`.
+`CANOPY_HOME` (or the older `HERDR_APP_HOME`) selects which running window to ask, as with `status`.
 
 ## The files
 
@@ -296,7 +296,7 @@ there, as the shipped menu does. For example:
 
 ```js
 import { View, div } from "gpui-kit";
-import { props, run, closeOverlay } from "herdr";
+import { props, run, closeOverlay } from "canopy";
 export default class MyMenu extends View {
   render() {
     return div().id("split-target").child("Split this pane").on_click(() => {
@@ -321,14 +321,14 @@ layout's look and a block can differ:
   "terminal_padding": [10, 6], "terminal_opacity": 1, ... }
 ```
 
-- `theme`: `canopy-dark`, `herdr-dark`, `ink`, `moss` (dark),
-  `canopy-light`, `herdr-light` (light), or the name
+- `theme`: `canopy-dark`, `graphite`, `ink`, `moss` (dark),
+  `canopy-light`, `paper` (light), or the name
   of a file in `themes/`; or one for each appearance:
   `"theme": { "light": "canopy-light", "dark": "canopy-dark" }` follows the system's
   light or dark mode (or the person's `appearance`). `app.theme {name}`
   sets the half of the name's lightness. A layout without a theme shows
   settings.json's theme, else Canopy Dark or Canopy Light. Saved `graphite` and `paper` names alias
-  Herdr Dark and Herdr Light respectively. `colors` overrides any theme color by name (see
+  graphite and paper respectively (`herdr-dark` and `herdr-light`, their older names, still work). `colors` overrides any theme color by name (see
   `theme()` below), for terminals and panels alike: overrides apply in
   both appearances, so name theme colors (`chrome`, `canvas`) rather than
   writing hex when a layout should work light and dark.
@@ -480,7 +480,7 @@ layout or mod from it. Write it from the real files, in this order:
 3. **How it behaves:** every agent status (working, blocked, done, idle)
    and how it looks; what clicks, keys and hovers do; what moves.
 4. **Built from:** the layout's node tree and blocks, each mod and its
-   `props` roles, the shipped mods it uses, the `herdr` functions and
+   `props` roles, the shipped mods it uses, the `canopy` functions and
    commands it calls, any programs it runs, its art.
 5. **Watch out:** what tripped the build up and what a fresh build would
    get wrong; limits (sizes, counts); controls that do nothing yet; what
@@ -855,10 +855,8 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   action: "new" | "open" | "remove"}` (the repo: folder, else where the
   space's first terminal is), or with `{branch, tab?, argv?}` to make one at once with
   that first tab; checkouts go to
-  `~/.herdr/worktrees/<repo>/<branch>` on the space's machine, a constant
-  at its top; the
-  `spaces` sidebar nests worktree spaces under their repo's and shows each
-  space's repo, branch, ahead/behind and uncommitted changes). Shipped mods
+  `~/.canopy/worktrees/<repo>/<branch>` on the space's machine, a constant
+  at its top; older checkouts under `~/.herdr/worktrees` still list). Shipped mods
   are Canopy's; duplicate with `mod.clone` before editing.
 
 ### Check before you finish
@@ -875,7 +873,7 @@ after every change. Never call a mod done without a passing check.
 ```js
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, spaces, theme, run } from "herdr";
+import { exec, spaces, theme, run } from "canopy";
 
 export default class Branches extends View {
   init(_props, cx) {
@@ -975,9 +973,9 @@ or editor with syntax highlighting, line numbers and folding. A viewer opens
 beside the shell as a pane: `pane.split {direction, mod, props: { file }}`.
 The full surface is in `gpui-kit.d.ts` next to this file.
 
-### The `herdr` module
+### The `canopy` module
 
-All of it is in `herdr.d.ts`. In short:
+All of it is in `canopy.d.ts`. In short:
 
 - Live data: `spaces()` (each with its tabs, status, name, named, folder,
   machine, branch), `machines()` (name, null for this computer; layout:
@@ -1015,7 +1013,7 @@ All of it is in `herdr.d.ts`. In short:
 - Floating: `placement()` (null unless this copy floats).
 - Act: `run(command, args)`.
 - Menus: `openMenu({ tab, target?, at? })` opens a context menu of the shipped `menu` mod (tabs are the
-  `MenuTab` names in `herdr.d.ts`; `primary` shows `target.items`). It sizes and flips the menu at
+  `MenuTab` names in `canopy.d.ts`; `primary` shows `target.items`). It sizes and flips the menu at
   the window edge, scrolls it when it is taller than the window, closes any other open menu, and
   shows a toast for an unknown tab. Use it instead of `openOverlay({ mod: "menu" })`.
 - Overlays: `openOverlay({ mod, props, kind: "dialog" | "popup" | "window", width, height, at, frame })`

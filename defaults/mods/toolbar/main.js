@@ -1,7 +1,7 @@
 // The canvas's floating bottom toolbar: tools and new panes. Mouse first; docs/wiki/Toolbar-and-Helper-Bar.md.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, ui, paneKinds, openOverlay, openMenu, spaces, shared, setShared, readTextFile, home, window, keys, placement } from "herdr";
+import { run, theme, ui, paneKinds, openOverlay, openMenu, spaces, shared, setShared, readTextFile, home, window, keys, placement } from "canopy";
 
 // Object bindings are serialized by serde_json with sorted field names.
 function key(action, args) {

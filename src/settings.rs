@@ -2,7 +2,7 @@
 //! Live settings and the resolved layout look, including persisted app zoom.
 //!
 //! A theme is a palette plus optional color overrides: a built-in preset
-//! (Canopy Dark/Light, Herdr Dark/Light, ink, moss) or `themes/<name>.json`. Chrome colors are
+//! (Canopy Dark/Light, graphite, paper, ink, moss) or `themes/<name>.json`. Chrome colors are
 //! derived from the palette (dark or light by its background), so every
 //! theme is consistent and overrides only need what they change.
 
@@ -53,7 +53,7 @@ const MOSS: Palette = Palette {
     ],
 };
 
-pub const PRESETS: &[&str] = &["canopy-dark", "canopy-light", "herdr-dark", "herdr-light", "ink", "moss"];
+pub const PRESETS: &[&str] = &["canopy-dark", "canopy-light", "graphite", "paper", "ink", "moss"];
 
 /// The theme a layout without one shows, by appearance.
 pub const DEFAULT_DARK: &str = "canopy-dark";
@@ -134,8 +134,9 @@ fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let builtin = match name {
         "canopy-dark" => Some(include_str!("../defaults/themes/canopy-dark.json")),
         "canopy-light" => Some(include_str!("../defaults/themes/canopy-light.json")),
-        "herdr-dark" | "graphite" => Some(include_str!("../defaults/themes/herdr-dark.json")),
-        "herdr-light" | "paper" => Some(include_str!("../defaults/themes/herdr-light.json")),
+        // herdr-dark and herdr-light are their names from before the rename, kept for saved settings.
+        "graphite" | "herdr-dark" => Some(include_str!("../defaults/themes/graphite.json")),
+        "paper" | "herdr-light" => Some(include_str!("../defaults/themes/paper.json")),
         _ => None,
     };
     if let Some(text) = builtin {
@@ -179,7 +180,7 @@ fn parse_theme_file(name: &str, text: &str) -> Result<(Palette, BTreeMap<String,
 
 #[test]
 fn shipped_theme_upgrades_preserve_personal_edits() {
-    let root = std::env::temp_dir().join(format!("herdr-theme-upgrades-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("canopy-theme-upgrades-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     for (name, previous) in PREVIOUS_THEMES {
         let path = root.join(format!("{name}.json"));
@@ -532,7 +533,7 @@ pub struct Settings {
     pub theme_dark: String,
     /// Whether the window is dark now (the person's `appearance`, else the system's).
     pub dark: bool,
-    /// Any theme color by name (see `theme()` in herdr.d.ts), `#rrggbb` or `#rrggbbaa`.
+    /// Any theme color by name (see `theme()` in canopy.d.ts), `#rrggbb` or `#rrggbbaa`.
     pub colors: BTreeMap<String, String>,
     /// A draggable scroll position thumb at a terminal pane's right edge.
     pub pane_scrollbars: bool,
@@ -983,12 +984,12 @@ mod tests {
         fn luminance(rgb: [f64; 3]) -> f64 {
             rgb.into_iter().zip([0.2126, 0.7152, 0.0722]).map(|(c, w)| w * if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }).sum()
         }
-        for (old, new) in [("graphite", "herdr-dark"), ("paper", "herdr-light")] {
+        for (old, new) in [("herdr-dark", "graphite"), ("herdr-light", "paper")] {
             let (p, o) = palette(old).unwrap();
             let (q, r) = palette(new).unwrap();
             assert_eq!(resolve(&p, &o), resolve(&q, &r));
         }
-        for name in ["canopy-dark", "canopy-light", "herdr-dark", "herdr-light"] {
+        for name in ["canopy-dark", "canopy-light", "graphite", "paper"] {
             let (p, o) = palette(name).unwrap();
             let t = resolve(&p, &o);
             let mut pairs = vec![];
@@ -1112,7 +1113,7 @@ mod tests {
         assert!(main.look.theme.is_none() && main.look.colors.is_none() && main.look.font.is_none() && main.look.font_size.is_none() && main.look.ui_font.is_none());
         assert_eq!(Settings::compose(&Person::default(), &main.look, true).font_size, 14.0);
         assert_eq!(main.look.terminal_padding, Some([14.0, 12.0]));
-        let mut terminals: Node = serde_json::from_str(include_str!("../defaults/layouts/terminals.json")).unwrap();
+        let mut terminals: Node = serde_json::from_str(r#"{"id":"root","type":"column","theme":"graphite","font_size":15,"children":[]}"#).unwrap();
         assert_eq!(Settings::compose(&person, &terminals.look, true).font_size, 15.0);
         let main_settings = Settings::compose(&person, &main.look, true);
         assert_eq!((main_settings.font_size, main_settings.theme.as_str()), (19.0, "moss"));

@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { spaces, run, theme, props, closeOverlay, setShared, shared, appHome, readTextFile, writeTextFile, settings, layout, keys } from "herdr";
+import { spaces, run, theme, props, closeOverlay, setShared, shared, appHome, readTextFile, writeTextFile, settings, keys } from "canopy";
 
 const I = (name) => `frame/welcome/${name}.svg`;
 const W = (name) => `mods/workspace-chrome/${name}.svg`;

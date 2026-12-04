@@ -1,7 +1,7 @@
 // A note pane: plain text the person types, saved in the pane and readable by wired agents.
 import { View, div } from "gpui-kit";
 import { Editor, EditorState } from "gpui-base";
-import { canvasPanes, props, run, settings, theme } from "herdr";
+import { canvasPanes, props, run, settings, theme } from "canopy";
 
 export default class Note extends View {
   init(_props, cx) {
