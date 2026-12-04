@@ -38,7 +38,7 @@ to stop the core and every terminal and agent in it, open the background tile's 
 
 while Canopy is open, **Run in Background** shows its menu bar icon. choose **Open Canopy** to bring the window forward or **Quit Canopy** to exit the app.
 
-Open the Canopy menu bar icon to see how much of each plan limit your installed agents have used. Each agent lists its limits, such as **5-hour limit** and **Weekly limit**, each with a bar, the percentage used and when it resets: a time within the next day (`Resets at 11:40 PM`), otherwise a weekday and time (`Resets Wed 8:30 AM`). The refresh button at the top right rereads every agent's limits without closing the menu. The Canvas [Usage button](Canvas#check-agent-usage) shows the same layout on all platforms.
+Open the Canopy menu bar icon to see how much of each plan limit your installed agents have used. Each agent gets a section headed by its name, with a row per limit, such as **5-hour limit** and **Weekly limit**: the percentage used, how long until it resets (`36% · Resets 3h`) and a bar. **Refresh** below the limits rereads every agent's limits; macOS closes a menu when you pick an item, so Canopy opens it again with the new readings. On macOS 14 and later its tag says when the newest reading was taken (`Updated just now`). The Canvas [Usage button](Canvas#check-agent-usage) shows the same layout on all platforms.
 
 Claude reports its limits only to its status line, so Canopy sets the status line in `~/.claude/settings.json` (or `settings.json` in the first directory in `CLAUDE_CONFIG_DIR`) when it starts. That covers every Claude session, inside Canopy or not. Canopy's status line saves the limits locally, then runs your previous status-line command with the same input, so your status line looks as before. Project status-line settings still take precedence. Limits appear after your next Claude reply, and only for subscription plans: an API key has none.
 
@@ -70,12 +70,14 @@ See [Cookies and site data](Browser-Pane#cookies-and-site-data) for data control
 3. Click a theme under **Dark** or **Light**.
 
 Each layout keeps its own light and dark theme. Terminal programs that support color scheme reports can follow the terminal background when the theme changes. Programs with a fixed theme keep their own choice.
-The four built-in Canopy and Herdr themes are **Canopy Dark**, **Canopy Light**, **Herdr Dark** and **Herdr Light**.
+The four built-in Canopy themes are **Canopy Dark**, **Canopy Light**, **graphite** and **paper**. Settings that name `herdr-dark` or `herdr-light`, their older names, show graphite and paper.
 The default themes are **Canopy Dark** and **Canopy Light**.
 
 Canopy keeps personal theme files in `themes/` in the app home.
 
 Code in the Source editor takes its colors from the theme. A theme file can set them in `colors` with `syntax-keyword`, `syntax-string`, `syntax-comment`, `syntax-function`, `syntax-type`, `syntax-number` and `syntax-constant`. Colors a theme leaves out follow its ANSI palette, so older themes keep their look.
+
+The Files panel and its tabs in the top strip use `page`. A theme sets it in `colors` to give the panel its own shade, such as `"page": "#262626"` in Canopy Dark, a step lighter than its `#1E1E1E` canvas. Without it, the panel takes the lighter of `canvas` and `surface`. If either color is invalid, Canopy uses the palette's default for that color when choosing the page shade.
 
 ```json
 {

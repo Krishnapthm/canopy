@@ -1,7 +1,7 @@
 // The canvas's floating bottom toolbar: tools and new panes. Mouse first; docs/wiki/Toolbar-and-Helper-Bar.md.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, ui, paneKinds, openOverlay, openMenu, spaces, shared, setShared, readTextFile, home, window, keys, placement } from "herdr";
+import { run, theme, ui, paneKinds, openMenu, spaces, window, keys, placement } from "canopy";
 
 // Object bindings are serialized by serde_json with sorted field names.
 function key(action, args) {
@@ -16,29 +16,11 @@ export default class Toolbar extends View {
   init() {
     // paneKinds() scans the mods folder: read it once, not every render.
     const kinds = paneKinds();
-    // Browser and simulator panes open from the canvas bar's top right, pinned.
-    this.kinds = kinds.filter(p => p.kind.startsWith("mod:"));
-  }
-  // Offers project setup once per local folder: the dialog appears when neither AGENTS.md nor
-  // CLAUDE.md holds Canopy's block, and any answer (Esc included) counts. docs/wiki/Agent-Setup.md.
-  // shortcut: local spaces only; remote folders need writeTextFile on another machine.
-  offerSetup(cx) {
-    const space = spaces().find(s => s.active);
-    const folder = space && space.machine == null ? (space.folder ?? "").replace(/\/+$/, "") : "";
-    // The home folder is no project: its AGENTS.md would read like a global file.
-    if (!folder || folder === home().replace(/\/+$/, "") || folder === this.offeredFor) return;
-    this.offeredFor = folder;
-    if (shared("project-setup.asked")?.[folder]) return;
-    cx.spawn(async () => {
-      const texts = await Promise.all(["AGENTS.md", "CLAUDE.md"].map(f => readTextFile(`${folder}/${f}`).catch(() => null)));
-      if (texts.some(t => t?.includes("<!-- canopy:begin -->"))) return;
-      setShared("project-setup.asked", { ...(shared("project-setup.asked") ?? {}), [folder]: true });
-      openOverlay({ mod: "project-setup", kind: "dialog", width: 560, props: { folder } });
-    });
+    // Browser, simulator and dockable mod panes (Changes) open from the canvas's top strip.
+    this.kinds = kinds.filter(p => p.kind.startsWith("mod:") && !p.dock);
   }
   render(cx) {
     const t = theme();
-    this.offerSetup(cx);
     const win = window() ?? {};
     const space = spaces().find(s => s.active);
     const button = (id, icon, label, action, hint) => ui.iconButton(id, icon, 28)

@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, ui, run, window, keys, openOverlay } from "herdr";
+import { spaces, agents, panes, theme, ui, run, window, keys, openOverlay } from "canopy";
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 
@@ -31,7 +31,8 @@ export default class WorkspaceStatus extends View {
     const dot = { blocked: t.blocked, working: t.working, done: t.done ?? t.accent, idle: t.dim };
     const colorDot = (color) => div().size(6).rounded(3).flex_none().bg(color);
     const chip = (id) => h_flex().id(id).gap(6).items_center().px(6).h(18).rounded(ui.size.radiusSm).cursor_pointer().hover(s => s.bg(t.hover));
-    return h_flex().size_full().px(12).gap(12).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
+    // No fill or rule of its own: the layout fades the content above into the bar.
+    return h_flex().size_full().px(12).gap(12).items_center().text_size(11.8).text_color(t.muted)
       .children(shown.map(a => {
         const paneTint = tint(allPanes.find(p => p.pane === a.pane)?.color);
         return chip(`agent-${a.address}`)

@@ -94,7 +94,7 @@ impl TextViewDefaults {
 pub(crate) type TableActionsFn =
     dyn Fn(&TableData, &mut Window, &mut App) -> AnyElement + Send + Sync;
 
-pub(crate) type ImageSourceFn = dyn Fn(&gpui::SharedUri) -> gpui::ImageSource + Send + Sync;
+pub(crate) type ImageSourceFn = dyn Fn(&gpui::SharedUri) -> Option<gpui::ImageSource> + Send + Sync;
 
 pub(crate) type LinkClickHandlerFn =
     dyn Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync;
@@ -261,10 +261,12 @@ impl TextView {
     ///
     /// Used for both rendering and intrinsic-size measurement. The returned source
     /// is authoritative: pending or failed loads never fall back to the document URL.
+    /// `None` withholds the image: a small chip shows its alt text and URL instead,
+    /// as for a remote image the application does not fetch.
     /// Without this override, images use Base's default URI and data URL handling.
     pub fn image_source<F>(mut self, resolver: F) -> Self
     where
-        F: Fn(&gpui::SharedUri) -> gpui::ImageSource + Send + Sync + 'static,
+        F: Fn(&gpui::SharedUri) -> Option<gpui::ImageSource> + Send + Sync + 'static,
     {
         self.image_source = Some(Arc::new(resolver));
         self

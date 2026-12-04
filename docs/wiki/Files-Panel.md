@@ -1,6 +1,6 @@
 # Files Panel
 
-The files panel is a side panel with your space's file tree and file previews. Use it when you want to browse the project, read what an agent changed, or make a quick edit yourself, without putting a pane on the canvas. It is also where sub-agent transcripts open, and where browser and simulator panes dock by default.
+The files panel is a side panel with your space's file tree and file previews. Use it when you want to browse the project, read what an agent changed, or make a quick edit yourself, without putting a pane on the canvas. It is also where sub-agent transcripts open, and where browser, simulator and Changes panes dock by default.
 
 ![The files panel beside the canvas](images/files-panel-1.png)
 
@@ -17,14 +17,13 @@ On macOS, right-click a local image or PDF in the file tree and choose **Open in
 
 ## Switch branches
 
-The button below the Files tree shows the branch of the checkout you are browsing, or **Detached HEAD**. Click it and type in **Search branches**. Exact matches come first, then names that start with what you typed. Use the arrow keys and Enter, or click a branch. Press Escape to close the menu.
+The button below the Files tree shows the branch of the checkout you are browsing, or **Detached HEAD**. Click it to see your local branches, with the current one marked **Current**. Type in **Search branches** to narrow the list. Exact matches come first, then names that start with what you typed. The list shows eight branches at a time and scrolls past that, with a soft fade at its top and bottom edges. Use the arrow keys and Enter, or click a branch. Press Escape to close the menu.
 
 Save any Canopy editor drafts in that checkout first. Canopy switches to an existing local branch and refreshes the tree and previews after Git succeeds. Git may refuse if the switch would overwrite working changes or the branch is checked out in another worktree.
 
 ## File tree
 
-The canvas tree shows the active space's folder. Click a space card on Home to make that space active without entering it.
-In the classic layout, the tree follows the focused pane's folder, or the active space's folder when none is focused.
+The tree shows the active space's folder. Click a space card on Home to make that space active without entering it.
 
 1. Click a folder to expand or collapse it.
 2. Type a file name in **Filter, or ? to search in files**. To find text inside files, type `?` followed by at least two characters, such as `?TODO`.
@@ -60,15 +59,40 @@ Markdown (`.md`, `.markdown`, `.mdx`), JSONL and SVG open in **Preview**.
 Click **Source** in the file header to see the text, and **Preview** to return.
 The same controls appear in a canvas file pane's helper bar. JSONL source is
 read-only. On macOS, HTML opens in a local browser pane in the same tab or
-canvas position. Click **Source** in its header or helper bar to return to the file.
+canvas position. That preview does not run the page's scripts or load anything
+from the network. Click **Source** in its header or helper bar to return to the file.
 On Linux and Windows, HTML opens in **Source**.
 A Files tab and a canvas pane of the same file keep their own mode and unsaved
 edits, so switching or closing one never changes the other.
 
-- Click **Outline** in a Markdown preview to show the heading rail. Select a heading to scroll to it.
 - Click a web link to open a browser pane. A file link opens a Files tab. Relative links resolve from the Markdown file's folder.
 - Click **Collapse folders** while the tree is visible to fold open folders.
 - Open **More** to copy the open file's absolute path with **Copy path**, or to find **Auto save**. The checked setting is the default and is shared across spaces.
+
+## Read Markdown
+
+A Markdown preview renders the file the way a chat reply looks, so a README or a
+design doc reads as a page instead of raw text. Canvas file panes render it the same way.
+
+- **Images.** A relative path such as `![flow](./img/flow.png)` loads from the
+  Markdown file's folder. Absolute paths and `file:` URLs load too. Each image
+  shows at its natural size, shrinks to fit the column and has rounded corners.
+  Canopy does not fetch remote images (`https:`) or decode embedded `data:` images,
+  because it makes no network requests of its own. A small outlined label with
+  the image's alt text and URL takes their place. The same label stands in for a
+  missing file, a file over 32 MiB, a network share, or a file without an image
+  extension (`.png`, `.jpg`, `.gif`, `.webp`, `.svg` and the like).
+- **Code blocks.** Long lines scroll sideways instead of wrapping, with a
+  scrollbar under the block. The language and a **Copy** button sit at the top right of
+  each block. Click **Copy** to put the code on the clipboard. A check replaces
+  the icon for a moment to confirm it.
+- **Outline.** A document with two or more headings gets a stack of short bars
+  in its left gutter, one per heading. Headings of level 3 and deeper have
+  shorter, indented bars. The bar of the section at the top of the view is
+  longer and in the accent color, and it follows you as you scroll. At the end
+  of the document the last heading is the active one. Hover the
+  bars to list every heading, then click a title (or a bar) to scroll that
+  heading to the top. Plans have no outline, since you review them top to bottom.
 
 ## Browsers and simulators in the panel
 
@@ -94,8 +118,10 @@ The editor colors code and Markdown by syntax, using the theme's code colors (se
 
 ## Changes
 
-Changes is a quick review screen for what your agents did: every uncommitted file in the repository, with its diff. It is available in the [Classic layout](Classic-Layout). Click **Changes** at the right of the tab row to see uncommitted changes in the focused folder's Git repository.
+Changes is a quick review screen for what your agents did: every uncommitted file in the repository, with its diff. Click **Changes** (the compare icon) in the top strip. It opens as a tab in the Files panel and shows the uncommitted changes in the active space's Git repository. Click it again later to return to the same tab.
 Click a file to see its diff, with added and removed lines.
+
+Changes is a pane, so it can also sit on the canvas next to the agent whose work you are reviewing: hover its tab's header and click **Move to canvas**. On the canvas, **Open in panel** puts it back. If you turned Changes off on the welcome screen's panel page, its button stays hidden.
 
 - The list shows at most 1,000 changed files.
 - A diff shows at most 1,500 lines, with each line limited to 4,000 characters.

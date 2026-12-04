@@ -6,13 +6,14 @@ If you have not installed Canopy yet, run the one-line installer from the [READM
 
 ## 1. Get through the welcome
 
-Open Canopy from your applications, or run `canopy` in a terminal. The first time, a **Welcome to Canopy** dialog walks through three short pages:
+Open Canopy from your applications, or run `canopy` in a terminal. The first time, a **Welcome to Canopy** dialog shows one short page:
 
-1. **Canopy runs your terminals in the background.** This is the one idea worth remembering now: your agents live in herdr-core, not in the window, so closing Canopy never stops them. You can also pick light or dark appearance here.
-2. **Choose your panels.** Pick which panels you want to see beside the canvas.
-3. **Make it yours.** Review how to find Settings and shortcuts.
+- **Everything side by side.** Terminals, agents, browsers and files sit on one canvas.
+- **Ask in plain words.** Claude Code and Codex load the Canopy skill when you start them here, so you can ask for panes and helpers.
+- **Agents can start helpers.** Helpers appear on the canvas, wired to the agent that asked.
+- **Work keeps running.** Your terminals live in [herdr-core](herdr-core), not in the window, so closing Canopy never stops them.
 
-The last button, **Open a space**, takes you to the next step.
+Pick light or dark appearance and a size, then click **Open a space** to go to the next step. Press `Esc` to skip; the command palette's **Welcome** command shows it again.
 
 ## 2. Open your project as a space
 
@@ -27,13 +28,7 @@ You now see an empty canvas. Along the top is the top strip, with **Home** and a
 
 ![An empty space with the top strip and the toolbar](images/quick-start-1.png)
 
-## 3. Teach your agents about Canopy
-
-When you open a space for a project folder for the first time, Canopy shows **Teach agents Canopy**. It offers to add a short block to your project's `AGENTS.md` or `CLAUDE.md` that says the project runs in Canopy and points agents at the `canopy` skill.
-
-Click **Add to AGENTS.md** (or **Add to CLAUDE.md**, whichever Canopy suggests). Together with the skill Canopy installs for Claude Code and Codex, this is what lets an agent understand you when you say "open the dev server in a pane" or "ask the reviewer". You can remove the block later from the same dialog. [Agent Setup](Agent-Setup) explains exactly what gets written and where.
-
-## 4. Start an agent
+## 3. Start an agent
 
 1. Click **Agent** on the toolbar. The menu lists every agent CLI Canopy found on your computer.
 2. Click the one you want. A new pane appears on the canvas with the agent starting in your project folder.
@@ -47,7 +42,7 @@ While the agent works, a spinner turns next to its name. If it stops to ask you 
 
 A note on the keyboard: a single click on a pane only selects it, so you can move it. A double-click enters it, and then your typing goes to that agent. To get back to arranging panes, press `Cmd+Esc` (`Ctrl+Esc` on Linux and Windows) or click empty canvas. [Concepts](Concepts#typing-into-a-pane-and-canvas-mode) explains why there are two modes.
 
-## 5. Add a reviewer and wire it
+## 4. Add a reviewer and wire it
 
 Now give the first agent a colleague.
 
@@ -59,7 +54,7 @@ Now give the first agent a colleague.
 
 That line is a wire. It is an introduction: each agent can now run `canopy wire` to learn who it is wired to and how to reach them. Wires do not move any text by themselves. The agents message each other through herdr-core's `hc send` command when you ask them to.
 
-## 6. Ask for a review
+## 5. Ask for a review
 
 Once the first agent has finished its change, double-click the second agent and type:
 
@@ -72,7 +67,7 @@ Watch what happens. The reviewer runs `canopy wire` to find its peer, reads the 
 
 [Pair Agents](Pair-Agents) goes much further with this pattern.
 
-## 7. Point at a line instead of describing it
+## 6. Point at a line instead of describing it
 
 Last, try a quote. Quotes let you show an agent exactly what you mean.
 

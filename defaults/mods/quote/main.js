@@ -1,7 +1,7 @@
 // Opens the shared inline editor for the selected pane anchor.
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { addPaneComment, props, closeOverlay, theme, ui } from "herdr";
+import { addPaneComment, props, closeOverlay, theme, ui } from "canopy";
 
 export default class Quote extends View {
   add() {

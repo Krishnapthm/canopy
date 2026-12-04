@@ -30,7 +30,7 @@ Start here when something is not working. Problems are grouped by what you see. 
 
 ## The canopy command
 
-- **`canopy` in a terminal opens a second copy of the app.** The terminal is using a different app home. Check `HERDR_APP_HOME` and `XDG_CONFIG_HOME` ([Files and Folders](Files-and-Folders)). Run `canopy` by name, not by full path, so a terminal inside Canopy hands off to the running app.
+- **`canopy` in a terminal opens a second copy of the app.** The terminal is using a different app home. Check `CANOPY_HOME` (or `HERDR_APP_HOME`) and `XDG_CONFIG_HOME` ([Files and Folders](Files-and-Folders)). Run `canopy` by name, not by full path, so a terminal inside Canopy hands off to the running app.
 - **`canopy ls`, `canopy status` or `canopy do` fails.** These talk to the running window. Open Canopy first.
 
 ## Problems with a specific feature

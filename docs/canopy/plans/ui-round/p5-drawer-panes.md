@@ -25,7 +25,7 @@ For the whole round (other plans, merge order, names) read `00-orchestrator.md` 
 
 ---
 
-## Decisions (from Krishna)
+## Decisions (from the maintainer)
 - **Notifications**: a macOS system notification when Canopy isn't the front app. It uses the
   app icon. The body is the agent's OSC 9/777 text, else the terminal title, else a generic
   line. Settings points to macOS's own banner (temporary) vs alert (persistent) style.

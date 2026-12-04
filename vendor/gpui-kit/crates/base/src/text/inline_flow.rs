@@ -260,6 +260,7 @@ impl InlineFlow {
         link: &Option<LinkMark>,
         _title: &str,
         size: Size<Pixels>,
+        radius: Pixels,
         link_click_handler: Option<Arc<LinkClickHandlerFn>>,
     ) -> AnyElement {
         img(source.clone())
@@ -268,6 +269,7 @@ impl InlineFlow {
             .max_w(relative(1.))
             .w(size.width)
             .h(size.height)
+            .rounded(radius)
             .when_some(link.clone(), |this, link| {
                 let aux_link = link.clone();
                 let aux_link_click_handler = link_click_handler.clone();
@@ -339,6 +341,7 @@ impl Element for InlineFlow {
             rem_size: window.rem_size(),
             line_height: window.line_height(),
         };
+        let natural = images_only(&measure_items);
         let image_sizes = measure_items
             .iter()
             .enumerate()
@@ -352,6 +355,7 @@ impl Element for InlineFlow {
                     source,
                     *width,
                     *height,
+                    natural,
                     typography.line_height,
                     typography.rem_size,
                     window,
@@ -629,6 +633,7 @@ impl Element for InlineFlow {
                         link,
                         title.as_str(),
                         fragment_size,
+                        crate::Theme::global(cx).tokens.radius.md,
                         self.link_click_handler.clone(),
                     );
                     element.prepaint_as_root(
@@ -770,6 +775,7 @@ pub(super) fn intrinsic_width(
     let items = items.iter().map(MeasureItem::from).collect::<Vec<_>>();
     let line_height = window.line_height();
     let rem_size = window.rem_size();
+    let natural = images_only(&items);
     let images = items
         .iter()
         .enumerate()
@@ -783,6 +789,7 @@ pub(super) fn intrinsic_width(
                 source,
                 *width,
                 *height,
+                natural,
                 line_height,
                 rem_size,
                 window,
@@ -883,7 +890,12 @@ fn layout_measured_flow(
         .iter()
         .map(|object| object.clone().map(|object| object.fit_text(wrap_width)))
         .collect::<Vec<_>>();
-    let line_ranges = line_ranges(items, image_sizes, &objects, text_style, wrap_width, window);
+    // An image wider than the column shrinks to fit it, keeping its proportions.
+    let image_sizes = image_sizes
+        .iter()
+        .map(|image| image.map(|image| fit_width(image, wrap_width)))
+        .collect::<Vec<_>>();
+    let line_ranges = line_ranges(items, &image_sizes, &objects, text_style, wrap_width, window);
     let font_size = text_style.font_size.to_pixels(rem_size);
     let mut fragments = Vec::new();
     let mut max_width = Pixels::ZERO;
@@ -1507,12 +1519,19 @@ fn push_text_wrap_fragments<'a>(
     }
 }
 
+/// Whether a flow holds only images (a screenshot paragraph, a row of badges),
+/// which draw at their natural size rather than at the text's line height.
+fn images_only(items: &[MeasureItem]) -> bool {
+    items.iter().all(|item| matches!(item, MeasureItem::Image { .. }))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn measure_image_size(
     ix: usize,
     source: &ImageSource,
     width: Option<DefiniteLength>,
     height: Option<DefiniteLength>,
+    natural: bool,
     line_height: Pixels,
     rem_size: Pixels,
     window: &mut Window,
@@ -1523,7 +1542,11 @@ fn measure_image_size(
     } else {
         intrinsic_image_size(ix, source, width, height, window, cx)
     };
-    image_size(width, height, intrinsic_size, line_height, rem_size)
+    match intrinsic_size {
+        // `layout_measured_flow` then shrinks it to the column.
+        Some(intrinsic) if natural && width.is_none() && height.is_none() => intrinsic,
+        _ => image_size(width, height, intrinsic_size, line_height, rem_size),
+    }
 }
 
 fn intrinsic_image_size(
@@ -1547,6 +1570,16 @@ fn intrinsic_image_size(
         None
     } else {
         Some(measured_size)
+    }
+}
+
+/// `image` scaled down to `width` when wider, with its aspect ratio kept.
+fn fit_width(image: Size<Pixels>, width: Option<Pixels>) -> Size<Pixels> {
+    match width {
+        Some(width) if image.width > width && width > Pixels::ZERO => {
+            size(width, image.height * (width / image.width))
+        }
+        _ => image,
     }
 }
 

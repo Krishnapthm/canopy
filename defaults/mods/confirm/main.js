@@ -1,10 +1,11 @@
 // Modified for Canopy.
 // Asks before something destructive, e.g. "Delete space?". Opened as a dialog.
-// Props: title, detail, panes? (icon, tint, name), command?, accept?, cancel?, destructive?, dontAsk?.
+// Props: title, detail, panes? (icon, tint, name), command?, accept?, cancel?, destructive?, dontAsk?,
+// alternate? ({ label, command, destructive? }: a second action, left of the main one).
 // Enter confirms (runs the command), Esc cancels.
 
 import { View, div, svg, image } from "gpui-kit";
-import { run, props, closeOverlay, theme, ui } from "herdr";
+import { run, props, closeOverlay, theme, ui } from "canopy";
 
 export default class Confirm extends View {
   init(_props, cx) {
@@ -17,6 +18,13 @@ export default class Confirm extends View {
     const p = props();
     closeOverlay(p.overlay);
     if (p.command) run(p.command.name, { ...(p.command.args ?? {}), ...(p.dontAsk && this.dontAsk ? { dont_ask: true } : {}) });
+  }
+
+  // The second action never takes Enter: only a click picks it.
+  other() {
+    const p = props();
+    closeOverlay(p.overlay);
+    run(p.alternate.command.name, p.alternate.command.args ?? {});
   }
 
   render() {
@@ -39,6 +47,7 @@ export default class Confirm extends View {
       .when(p.dontAsk, (el) => el.child(ui.checkbox("dont-ask", this.dontAsk, "Don't ask again", (checked, cx) => { this.dontAsk = checked; cx.notify(); })))
       .child(ui.footer(
         ui.button("no", p.cancel ?? (p.command ? "Cancel" : "Close")).on_click(close),
+        ...(p.alternate ? [ui.button("other", p.alternate.label, p.alternate.destructive ? "destructive" : "secondary").on_click(() => this.other())] : []),
         ...(p.command ? [ui.button("yes", p.accept ?? "Confirm", p.destructive ? "destructive" : "primary").on_click(() => this.yes())] : []),
       ));
   }

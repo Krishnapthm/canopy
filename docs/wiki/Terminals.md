@@ -55,7 +55,7 @@ Right-click a terminal's name, header or text for its menu:
 | **Bring to front**, **Send to back** | Changes the stacking order when panes overlap. |
 | **Clear finished** | Removes finished sub-agent panes. Shown when there are some. See [Sub-Agents](Sub-Agents). |
 | **Close terminal** | Closes it, asking first. See [Panes](Panes#close-panes). |
-| **Kill terminal** | Ends the terminal and its sub-agents immediately, without asking. Helpers kept in their own tabs keep running. |
+| **Kill terminal** | Ends the terminal right away, without the usual prompt. If panes are wired to it, it asks first (see [Wiring](Wiring#close-a-wired-pane)), because helpers it started end with it. |
 
 The helper bar on a terminal has **Enter**, **Expand** or **Collapse**, **Connect** and **Close**.
 

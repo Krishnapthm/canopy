@@ -7,7 +7,7 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
 ## What a mod is
 
 ```
-~/.config/canopy/mods/<name>/     ($HERDR_APP_HOME/mods/<name>/ when that is set)
+~/.config/canopy/mods/<name>/     ($CANOPY_HOME/mods/<name>/ when that is set)
   main.js     the mod: default-exports a class extending View (required)
   mod.json    where it appears, and its pane kind if it has one (optional)
   *.js *.svg  more modules (import "./ui.js") and its own icons
@@ -17,8 +17,8 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
   native Rust draws it. There is no HTML, CSS, DOM, Node API or `setTimeout`.
 - Three modules: `gpui-kit` (elements: `View`, `div`, `svg`, `image`),
   `gpui-base` (`h_flex`, `v_flex`, `Button`, `Input`, `Editor`, `ScrollHandle`)
-  and `herdr` (the app: data, commands, toasts, state). Their exact types are in
-  `gpui-kit.d.ts` and `herdr.d.ts` in the app home, regenerated for this version
+  and `canopy` (the app: data, commands, toasts, state). Their exact types are in
+  `gpui-kit.d.ts` and `canopy.d.ts` in the app home, regenerated for this version
   on every start. When unsure of a name or argument, read them; do not guess.
 - The app home's `AGENTS.md` is the full guide; this page is the fast path.
 - Mods are trusted code: they can run programs and fetch URLs. Make only the mod
@@ -68,7 +68,7 @@ example passes `canopy check` as written.
 // and `canopy pane read <pane>` returns the time left.
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { nextCommand, notify, props, run, theme } from "herdr";
+import { nextCommand, notify, props, run, theme } from "canopy";
 
 const LENGTH = 25 * 60; // seconds
 
@@ -168,7 +168,7 @@ What it shows:
 ```js
 import { View, div } from "gpui-kit";
 import { Editor, EditorState } from "gpui-base";
-import { canvasPanes, props, run, settings, theme } from "herdr";
+import { canvasPanes, props, run, settings, theme } from "canopy";
 
 export default class Note extends View {
   init(_props, cx) {
@@ -189,7 +189,7 @@ with `mod.json` `{"place": "none", "title": "Note", "pane": {"label": "Note", "i
 
 ## Example: a dialog
 
-Open a context menu with `openMenu({ tab, target })` (see `MenuTab` in `herdr.d.ts`); it sizes,
+Open a context menu with `openMenu({ tab, target })` (see `MenuTab` in `canopy.d.ts`); it sizes,
 flips and scrolls the menu and closes any other open one.
 
 Open any mod as a dialog, popup or floating window with `openOverlay`; it closes
@@ -198,7 +198,7 @@ complete dialog built from `ui` pieces, so it looks like the app:
 
 ```js
 import { View } from "gpui-kit";
-import { closeOverlay, props, run, ui } from "herdr";
+import { closeOverlay, props, run, ui } from "canopy";
 
 export default class Confirm extends View {
   render() {
@@ -215,6 +215,8 @@ export default class Confirm extends View {
 ```
 
 Open it from another mod: `openOverlay({ mod: "my-confirm", kind: "dialog", props: { title: "Delete it?", command: { name: "...", args: {} } } })`.
+The shipped `confirm` also takes `detail`, `panes`, `accept`, `cancel`, `destructive`, `dontAsk` and
+`alternate: { label, command, destructive? }`, a second action left of the main one that only a click runs.
 
 ## Recipes
 

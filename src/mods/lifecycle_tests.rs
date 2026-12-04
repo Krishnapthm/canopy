@@ -206,11 +206,36 @@ export default class extends View {
 }
 
 #[gpui::test]
+fn a_mod_importing_the_old_herdr_name_gets_the_same_api(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let fixture = Fixture::new(r#"
+import { View, div } from "gpui-kit";
+import { props } from "canopy";
+import { props as old } from "herdr";
+import { note } from "fixture";
+export default class extends View {
+  init() { note(JSON.stringify([props(), old()])); }
+  render() { return div(); }
+}"#);
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let calls = seen.clone();
+    gpui_shell::policy::set_default(crate::mods::with_api(Policy::new(), module(Instance { name: "alias-test".into(), props: json!({"x":1}) }, 0)).unwrap()
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            calls.borrow_mut().push(a.string(0)?.to_owned());
+            Ok(HostValue::Null)
+        })).unwrap());
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let window = cx.add_window(|_, _| Empty);
+    let _root = window.update(cx, |_, window, cx| runtime.try_load(&fixture.0, window, cx).unwrap()).unwrap();
+    assert_eq!(*seen.borrow(), [r#"[{"x":1},{"x":1}]"#]);
+}
+
+#[gpui::test]
 fn mod_run_rejects_unknown_arguments_before_queueing_a_command(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let fixture = Fixture::new(r#"
 import { View, div } from "gpui-kit";
-import { run } from "herdr";
+import { run } from "canopy";
 import { note } from "fixture";
 export default class extends View {
   init() {
@@ -223,8 +248,7 @@ export default class extends View {
 }"#);
     let seen = Rc::new(RefCell::new(Vec::new()));
     let calls = seen.clone();
-    gpui_shell::policy::set_default(Policy::new()
-        .with_host_module(module(Instance { name: "test".into(), props: Value::Null }, 0)).unwrap()
+    gpui_shell::policy::set_default(crate::mods::with_api(Policy::new(), module(Instance { name: "test".into(), props: Value::Null }, 0)).unwrap()
         .with_host_module(HostModule::new("fixture").function("note", move |a| {
             calls.borrow_mut().push(a.string(0)?.to_owned());
             Ok(HostValue::Null)
@@ -243,7 +267,7 @@ fn focus_command_lets_a_mod_take_arrow_keys(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let fixture = Fixture::new(r#"
 import { View, div } from "gpui-kit";
-import { nextCommand } from "herdr";
+import { nextCommand } from "canopy";
 import { note } from "fixture";
 export default class extends View {
   init(_props, cx) {
@@ -263,8 +287,7 @@ export default class extends View {
 }"#);
     let notes = Rc::new(RefCell::new(Vec::new()));
     let calls = notes.clone();
-    gpui_shell::policy::set_default(Policy::new()
-        .with_host_module(module(Instance { name: "focus-test".into(), props: Value::Null }, 42)).unwrap()
+    gpui_shell::policy::set_default(crate::mods::with_api(Policy::new(), module(Instance { name: "focus-test".into(), props: Value::Null }, 42)).unwrap()
         .with_host_module(HostModule::new("fixture").function("note", move |a| {
             calls.borrow_mut().push(a.string(0)?.to_owned());
             Ok(HostValue::Null)

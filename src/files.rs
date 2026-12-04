@@ -640,12 +640,12 @@ mod tests {
     #[test]
     fn only_what_people_edit_counts() {
         assert!(watched(Path::new("settings.json")));
-        assert!(watched(Path::new("mods/agents/main.js")));
+        assert!(watched(Path::new("mods/changes/main.js")));
         assert!(watched(Path::new("layouts/main.json")));
         assert!(!watched(Path::new("view.json")));
         assert!(!watched(Path::new("shared.json")));
         assert!(!watched(Path::new("data/x")));
-        assert_eq!(mod_of(Path::new("mods/agents/main.js")).as_deref(), Some("agents"));
+        assert_eq!(mod_of(Path::new("mods/changes/main.js")).as_deref(), Some("changes"));
     }
 
     #[test]

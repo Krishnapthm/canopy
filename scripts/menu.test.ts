@@ -65,6 +65,13 @@ test("the canvas menu lists installed agents under a label, with a note while ch
 });
 
 
+test("the canvas space menu offers worktrees only for a checkout, and Remove only for a linked one", () => {
+  const rows = (git: unknown) => items({ tab: "canvas-space", target: { id: "s1" } }, git).filter(([, command]) => command === "worktree").map(([label, , args]) => [label, args]);
+  expect(rows(null)).toEqual([]);
+  expect(rows("main")).toEqual([["New worktree", { space: "s1", action: "new" }], ["Open worktree", { space: "s1", action: "open" }]]);
+  expect(rows("linked").map(([label]) => label)).toEqual(["New worktree", "Open worktree", "Remove worktree"]);
+});
+
 test("a drawn wire can be removed", () => {
   expect(items({ tab: "canvas-wire", target: { a: "t1", b: "t2" } })).toEqual([["Remove", "wire.remove", { a: "t1", b: "t2" }]]);
 });

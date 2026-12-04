@@ -16,6 +16,7 @@ use file_view::{FileHost, FileMode, Previewable, previewable};
 mod chrome;
 mod dock;
 mod pane_commands;
+mod wired_close;
 pub(super) mod browser;
 #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
 mod browser_cef;
@@ -82,6 +83,9 @@ pub(super) struct State {
     sub_watches: HashMap<String, Task<()>>,
     /// Rendered Markdown and JSONL files by path.
     previews: HashMap<String, Preview>,
+    /// Each Markdown view's headings, by its host slot, for the outline: (view, rendered
+    /// revision, headings). Rebuilt only when the text changes, not on every scroll frame.
+    outlines: RefCell<HashMap<String, (EntityId, usize, Rc<[gpui_base::OutlineHeading]>)>>,
     comment_sets: HashMap<crate::comments::Target, crate::comments::CommentSet>,
     comment_ui: HashMap<crate::comments::Target, comments_ui::State>,
     comment_inputs: HashMap<crate::comments::CommentId, Entity<gpui_base::input::TextareaState>>,
@@ -105,7 +109,9 @@ pub(super) struct State {
     /// Canvas file panes (by id) with unsaved text. The panel's draft is `dirty`.
     card_drafts: HashSet<String>,
     switching_branches: HashSet<std::path::PathBuf>,
-    outline: bool,
+    /// The code block text last copied from a Markdown preview, shown with a check until its
+    /// timer clears it.
+    copied_code: Option<(SharedString, Task<()>)>,
     /// Panel drafts by path, including editors hidden by a space switch.
     pub(super) dirty: HashMap<String, u64>,
     /// Bumps each time the draft turns dirty, so a discard dialog for older text cannot confirm.
@@ -314,6 +320,7 @@ impl State {
             subs: HashMap::new(),
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
+            outlines: RefCell::default(),
             comment_sets: HashMap::new(),
             comment_ui: HashMap::new(),
             comment_inputs: HashMap::new(),
@@ -332,7 +339,7 @@ impl State {
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
             switching_branches: HashSet::new(),
-            outline: false,
+            copied_code: None,
             dirty: HashMap::new(),
             dirty_generation: 0,
             close_panel_focus: false,
@@ -557,7 +564,9 @@ const USAGE_POPUP: &str = "agent-usage";
 impl AppWindow {
     /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
     pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let readings: Vec<_> = crate::usage::readings().into_iter().map(|reading| {
+        let readings = crate::usage::readings();
+        let updated = crate::usage::updated_text(&readings);
+        let readings: Vec<_> = readings.into_iter().map(|reading| {
             let limits: Vec<_> = reading.limits().into_iter().map(|limit| json!({
                 "title": limit.title, "percent": limit.percent, "value": limit.value, "reset": limit.reset,
             })).collect();
@@ -567,7 +576,7 @@ impl AppWindow {
         self.open_overlay(USAGE_POPUP.into(), json!({
             "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH,
             "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
-            "props": {"tab": "usage", "readings": readings},
+            "props": {"tab": "usage", "readings": readings, "updated": updated},
         }), window, cx);
     }
 
@@ -757,7 +766,10 @@ impl AppWindow {
     /// Whether something drawn over the canvas takes input at `position`: an overlay, canvas
     /// chrome, or the open Files panel (its text scrolls and pinches as itself).
     fn canvas_input_covered(&self, position: Point<Pixels>) -> bool {
-        self.canvas_overlay_at(position) || self.canvas_chrome_at(position) || self.files_panel_at(position)
+        self.canvas_overlay_at(position)
+            || self.canvas_chrome_at(position)
+            || self.files_panel_at(position)
+            || self.layout_overlay_bounds.borrow().iter().any(|b| b.contains(&position))
     }
 
     fn files_panel_at(&self, position: Point<Pixels>) -> bool {
@@ -1377,10 +1389,24 @@ impl AppWindow {
             let ids: Vec<String> = list.iter().filter_map(Value::as_str).map(str::to_owned).collect();
             return self.close_boxed_panes(&ids, cx);
         }
+        let wired = match wired_close::WiredClose::parse(&a["wired"]) { Ok(w) => w, Err(e) => return self.fail(e) };
+        let strings = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect() };
+        if wired == wired_close::WiredClose::All { return self.confirm_close_all(&strings(&a["terminals"]), window, cx); }
+        if wired == wired_close::WiredClose::Confirmed {
+            let panes = strings(&a["panes"]);
+            if self.refuse_to_close_drafts(&panes) { return; }
+            if !panes.is_empty() { self.close_boxed_panes(&panes, cx); }
+            // A child the core already ended with its parent is no longer live.
+            let live: Vec<String> = strings(&a["terminals"]).into_iter().filter(|k| self.live.contains_key(k)).collect();
+            for key in &live { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
+            return;
+        }
         if a["terminal"].is_null() && self.wire_delete_selected(window, cx) { return; }
-        // The confirmed dialog hands back the whole list; terminate it as is.
-        if let Some(list) = a["terminals"].as_array() {
-            for key in list.iter().filter_map(Value::as_str) { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
+        // The confirmed dialog hands back the whole list; terminate it as is, once nothing wired is left to ask about.
+        if a["terminals"].is_array() {
+            let list = strings(&a["terminals"]);
+            if self.ask_wired(&list, wired == wired_close::WiredClose::Cut, window, cx) { return; }
+            for key in &list { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
             return;
         }
         let key = match a["terminal"].as_str() {
@@ -1409,6 +1435,9 @@ impl AppWindow {
         if self.canvas_state.doc.spaces.iter().any(|s| s.space == key) {
             return self.run_key("space.close", json!({"id":key}), window, cx);
         }
+        // A sub-agent cell is part of its parent's process: it has no children of its own.
+        let sub_cell = self.canvas_state.doc.panes.iter().any(|c| c.id == key && matches!(c.kind, canvas::Kind::Sub { .. }));
+        if !sub_cell && self.ask_wired(std::slice::from_ref(&key), wired == wired_close::WiredClose::Cut, window, cx) { return; }
         let Some(card) = self.canvas_state.doc.panes.iter().find(|c| c.id == key) else { return };
         let sub = if let canvas::Kind::Sub { parent, sub } = &card.kind { self.canvas_state.subs.get(parent).into_iter().flatten().find(|s| &s.id == sub) } else { None };
         let agent = self.live.get(&key).is_some_and(canvas_agent);
@@ -1504,20 +1533,18 @@ impl AppWindow {
     }
 
     fn close_panes(&mut self, panes: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ask_wired(&panes, false, window, cx) { return; }
         let agents = panes.iter().any(|k| self.live.get(k).is_some_and(canvas_agent));
         if !agents && !self.person.confirm_close_terminal {
             for key in &panes { self.dispatch("terminal.kill", &json!({"terminal":key}), true, window, cx); }
             return;
         }
-        let rows: Vec<_> = panes.iter().map(|k| {
-            let (icon, tint) = program_icon(self.live.get(k).unwrap_or(&Value::Null));
-            json!({"name":self.pill_name(k),"icon":icon,"tint":tint})
-        }).collect();
+        let rows: Vec<_> = panes.iter().map(|k| self.pane_row(k)).collect();
         let title = if panes.len() == 1 { "Terminate this pane?".to_owned() } else { format!("Terminate {} panes?", panes.len()) };
         self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,
             "props":{"title":title,"detail":"Their programs stop and the panes close.","panes":rows,"destructive":true,
             "accept":"Terminate and close all",
-            "command":{"name":"canvas.close","args":{"terminals":panes}}}}), window, cx);
+            "command":{"name":"canvas.close","args":{"terminals":panes,"wired":"cut"}}}}), window, cx);
     }
 
     pub(super) fn check_editors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1921,9 +1948,16 @@ impl AppWindow {
             if let Some(path) = pane.file().filter(|path| self.canvas_state.shown_mode(&host, path) == FileMode::Source) {
                 slots.push(file_view::viewer_slot(path, host));
             }
-            if let Some(name) = pane.mod_name().filter(|name| self.folders.get(*name).is_some_and(|f| f.hint.pane.is_some())) {
+            if let Some(name) = pane.mod_name().filter(|_| self.mod_pane_hint(pane).is_some()) {
                 slots.push((format!("pane:{}", pane.id), Instance { name: name.into(), props: json!({"pane":pane.id}) }));
             }
+        }
+        // A docked mod pane runs while it is the panel's active tab, under the same slot it has
+        // on the canvas.
+        if let Some(pane) = self.canvas_state.active_panel_pane().and_then(|id| self.canvas_state.doc.panes.iter().find(|p| p.id == id))
+            && let Some(name) = pane.mod_name().filter(|_| self.mod_pane_hint(pane).is_some())
+        {
+            slots.push((format!("pane:{}", pane.id), Instance { name: name.into(), props: json!({"pane":pane.id}) }));
         }
         if self.canvas_state.file.is_none() && !self.canvas_state.files { return slots; }
         let space = self.panel_space();
@@ -2468,7 +2502,8 @@ impl AppWindow {
         let kind_name = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).map_or(kind_name, |pane| pane.kind_name().into());
         Ok((id, path, kind_name))
     }
-    /// Opens a mod pane at its own saved rect; its mod copy receives the pane id.
+    /// Adds a mod pane at `point` without arranging the canvas around it (the caller decides:
+    /// a docked one never shows there); its mod copy receives the pane id.
     fn add_mod_pane(&mut self, kind: String, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
@@ -2476,7 +2511,6 @@ impl AppWindow {
         let kind = canvas::Kind::Mod { kind, props: serde_json::Map::new() };
         let rect = canophy::WorldRect::at(point.into(), canophy::traits(&kind).default);
         doc.panes.push(canvas::Pane { id: id.clone(), kind, rect, z, space, color: None, pinned: None });
-        self.solve_layout(Some(&id), None, cx);
         self.canvas_changed(cx);
         cx.notify();
         id
@@ -2507,6 +2541,7 @@ impl AppWindow {
             preview.views.retain(|host, _| shown.iter().any(|(h, p)| h == host && p == path));
             !preview.views.is_empty()
         });
+        self.canvas_state.outlines.get_mut().retain(|slot, _| shown.iter().any(|(h, p)| h.slot(p) == *slot));
         for (host, path) in shown {
             if self.canvas_state.previews.get(&path).is_some_and(|p| p.views.contains_key(&host)) { continue; }
             let is_plan = plan_paths.contains(&path);
@@ -3891,14 +3926,17 @@ impl AppWindow {
             .text_color(c("foreground")).overflow_hidden()
     }
 
-    /// Unselected panes show their effective tint in the frame.
-    fn pane_frame_color(&self, id: &str) -> Hsla {
+    /// The frame every pane draws: see [`Ring::of`].
+    fn pane_ring(&self, id: &str, synced: bool) -> Ring {
         let state = &self.canvas_state;
-        if state.selected.iter().any(|key| key == id) {
-            c("ring")
+        let focus = if state.entered() == Some(id) {
+            Focus::Entered
+        } else if state.selected.iter().any(|key| key == id) {
+            Focus::Selected
         } else {
-            state.doc.effective_color(id).map_or_else(|| c("border"), |hue| c(&hue.tint_token()))
-        }
+            Focus::Idle
+        };
+        Ring::of(focus, state.doc.effective_color(id).map(|hue| c(&hue.tint_token())), synced)
     }
 
     /// A button (18 world px) that shows the pane's current color and opens its choices.
@@ -3931,29 +3969,31 @@ impl AppWindow {
         let raise = drag.clone();
         let shutdown = card.sim().is_some_and(|udid| !udid.is_empty() && !self.canvas_state.shutting_down_sims.contains(udid));
         let browser = card.url().is_some();
-        // A browser enters through its own path (`select_browser_pane`).
-        let scrolls = !browser && canophy::traits(&card.kind).scrolls;
+        let traits = canophy::traits(&card.kind);
+        // A browser (`Enter::Click`) enters through its own path (`select_browser_pane`).
+        let double_click_enters = matches!(traits.enter, canophy::Enter::DoubleClick);
         let pane_menu = card.id.clone();
+        let body_drag = card.id.clone();
         #[cfg(target_os = "macos")]
         let rest = card.id.clone();
         let card_element = div().id(SharedString::from(format!("preview-{}", card.id))).debug_selector(|| "pane-card".into()).absolute().left(px(px0)).top(px(py0))
                 .w(px(pw)).h(px(ph))
-                .flex().flex_col().text_size(rems(1.)).bg(c("surface")).border_1().border_color(self.pane_frame_color(&card.id)).rounded(wpx(ui::RADIUS)).overflow_hidden()
+                .flex().flex_col().text_size(rems(1.)).bg(c("surface")).map(|d| self.pane_ring(&card.id, false).paint(d)).rounded(wpx(ui::RADIUS)).overflow_hidden()
                 .occlude()
                 // Capture phase: raise and select before the body handles input and can take focus.
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if e.button != MouseButton::Left { return; }
                     this.canvas_state.close_panel_focus = false;
-                    // A click leaves the entered pane; a double-click enters a pane that scrolls (law 10).
+                    // A click leaves the entered pane; a double-click enters an `Enter::DoubleClick` pane.
                     if this.canvas_state.entered() != Some(raise.as_str()) {
                         if !this.canvas_state.mode { this.leave_zoom(window, cx); }
-                        this.canvas_state.mode = !(scrolls && e.click_count == 2);
+                        this.canvas_state.mode = !(double_click_enters && e.click_count == 2);
                     }
                     this.raise_pane(&raise, cx);
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![raise.clone()];
                     this.canvas_state.wire.selected = None;
-                    if scrolls && e.click_count == 2 { this.enter_zoom(&raise, true, window, cx); }
+                    if double_click_enters && e.click_count == 2 { this.enter_zoom(&raise, true, window, cx); }
                     if browser { this.select_browser_pane(&raise); }
                     cx.notify();
                 }))
@@ -3991,15 +4031,30 @@ impl AppWindow {
                         cx.stop_propagation();
                     }))
                     .map(|head| match header {
+                        // A custom header pads itself; it fills the height so it can center.
                         Some(header) => head.p(px(0.))
-                            .child(div().flex_1().min_w_0().child(header)),
+                            .child(div().flex_1().min_w_0().h_full().child(header)),
                         None => head
                             .child(div().flex_none().mt(wpx(1.)).debug_selector(|| "pane-icon".into()).child(svg().path(icon).size(wpx(16.)).text_color(c("foreground"))))
                             .child(div().min_w_0().truncate().child(title))
                             .child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail))
                             .child(self.pane_color_swatch(&card.id, cx)),
                     })))
-                .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+                .child(div().flex_1().min_h_0().overflow_hidden().child(body)
+                    // Law 11: until the pane is entered, a press on its body moves it and the
+                    // content never sees it. The frame's capture above already selected it, or
+                    // entered it on a double-click.
+                    .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        if e.button != MouseButton::Left { return; }
+                        let entered = this.canvas_state.entered() == Some(body_drag.as_str());
+                        match canophy::press_owner(&traits, canophy::Placement::Canvas { entered }) {
+                            canophy::Owner::Canvas => {
+                                this.start_preview_drag(&body_drag, e.position);
+                                cx.stop_propagation();
+                            }
+                            canophy::Owner::Content => {}
+                        }
+                    })))
                 .children(Self::resize_zones(card, &layout, cx));
         ScaledPane::new(layout.scale, card_element).into_any_element()
     }
@@ -4346,11 +4401,16 @@ impl AppWindow {
                 // Reached only on empty canvas: pills, space cards and controls stop propagation.
                 // A click takes the keyboard back to the canvas; dragging draws a selection box
                 // (Shift adds to the selection). Space+drag, middle drag and scrolling pan.
+                // A double-click fits every pane, and another one goes back (`canvas.fit_all`).
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     if this.wire_click(e.position, window, cx) { return; }
                     if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
+                    if e.click_count == 2 {
+                        this.canvas_command("canvas.fit_all", window, cx);
+                        return;
+                    }
                     let base = if e.modifiers.shift { this.canvas_state.selected.clone() } else { vec![] };
                     this.canvas_state.selected = base.clone();
                     this.canvas_state.marquee = Some(Marquee { start: e.position, area: [0.; 4], base });
@@ -4604,7 +4664,7 @@ impl AppWindow {
             let (icon, tint) = program_icon(&json!({"program":sub.program}));
             let mut pill = Self::pane_header().id(SharedString::from(format!("canvas-sub-{parent}-{}", sub.id)))
                 .absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
-                .rounded(wpx(ui::RADIUS)).border_1().border_color(self.pane_frame_color(&key)).bg(c("surface"))
+                .rounded(wpx(ui::RADIUS)).map(|d| self.pane_ring(&key, false).paint(d)).bg(c("surface"))
                 .when(sub.done, |d| d.opacity(0.5)).occlude()
                 .child(div().flex_none().mt(wpx(1.)).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
             let text = div().flex_1().min_w_0().child(div().text_ellipsis().when(sub.done, |d| d.text_color(c("muted-foreground")))
@@ -4644,11 +4704,11 @@ impl AppWindow {
             let [x, y, sw, sh] = layout.screen;
             let expanded = card.size().is_some();
             let is_synced = synced.contains(&addr);
-            let frame_color = if is_synced { c("accent") } else { self.pane_frame_color(&addr) };
+            let frame = self.pane_ring(&addr, is_synced);
             let mut pill = Self::pane_header()
                 .id(SharedString::from(format!("canvas-{addr}")))
                 .debug_selector(|| "cell-pill".into())
-                .when(!expanded, |d| d.absolute().left(px(x)).top(px(y)).rounded(wpx(ui::RADIUS)).border_1().border_color(frame_color).bg(c("surface")).occlude())
+                .when(!expanded, |d| frame.paint(d.absolute().left(px(x)).top(px(y)).rounded(wpx(ui::RADIUS))).bg(c("surface")).occlude())
                 .w(px(sw))
                 .map(|d| if expanded { d.h(wpx(canvas::HEADER)) } else { d.h(px(sh)) });
             let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
@@ -4768,6 +4828,7 @@ impl AppWindow {
             let live = self.terms.get(&slot);
             let compact = terminal_compact(state, &card);
             let (select_addr, mode_addr) = (card.id.clone(), card.id.clone());
+            let cell_traits = canophy::traits(&card.kind);
             let body = div()
                 .id(SharedString::from(format!("canvas-body-{}", card.id)))
                 .flex_1()
@@ -4775,10 +4836,11 @@ impl AppWindow {
                 .w_full()
                 .overflow_hidden()
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    // Only the entered cell's terminal takes clicks. Elsewhere a click selects the
-                    // cell (and leaves the entered one), a drag moves it, a double-click enters it.
+                    // Law 11: only the entered cell's terminal takes clicks. Elsewhere a click selects
+                    // the cell (and leaves the entered one), a drag moves it, a double-click enters it.
                     let entered = this.canvas_state.entered() == Some(mode_addr.as_str());
-                    if !entered && e.button == MouseButton::Left {
+                    let owner = canophy::press_owner(&cell_traits, canophy::Placement::Canvas { entered });
+                    if e.button == MouseButton::Left && owner == canophy::Owner::Canvas {
                         this.raise_pane(&mode_addr, cx);
                         if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                         this.canvas_state.mode = true;
@@ -4831,8 +4893,7 @@ impl AppWindow {
                 .h(px(sh))
                 .text_size(rems(1.))
                 .rounded(wpx(ui::RADIUS))
-                .when(is_synced, |d| d.border_2()).when(!is_synced, |d| d.border_1())
-                .border_color(frame_color)
+                .map(|d| frame.paint(d))
                 .bg(c("surface"))
                 .overflow_hidden()
                 .flex()
@@ -4910,6 +4971,7 @@ impl AppWindow {
             let active = state.doc.room.as_ref() == Some(&space.id) && state.browser_tab.is_none();
             let id = space.id.clone();
             let close = id.clone();
+            let menu = id.clone();
             let group = SharedString::from(format!("space-tab-{id}"));
             let status = self.model.rollup(&space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).collect::<Vec<_>>());
             let name = self.model.space_name(space, &home());
@@ -4920,6 +4982,10 @@ impl AppWindow {
                 .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                 .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    this.open_menu(MenuTab::CanvasSpace, json!({"id":menu}), Some(e.position), window, cx);
+                    cx.stop_propagation();
+                }))
                 .on_click(cx.listener(move |this, _, window, cx| this.go_room(Some(id.clone()), window, cx)))
                 .child(svg().path("mods/files/folder.svg").flex_none().size(px(14.)).text_color(c(if active { "foreground" } else { "muted-foreground" })).group_hover(group.clone(), |s| s.text_color(c("foreground"))))
                 .child(div().flex_1().min_w_0().truncate().child(name))
@@ -4972,7 +5038,29 @@ impl AppWindow {
             .aria_label(label).tooltip(top_strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         let usage_bounds = self.bounds.clone();
+        // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) gets a
+        // button that shows its space's open tab of that kind, or docks a new one. Changes can be
+        // turned off on the welcome's panel page (`workspace.panels`).
+        let panels = mods::shared("workspace.panels").and_then(|v| v.as_array().cloned());
+        let dockable: Vec<_> = self.folders.iter().filter_map(|(id, folder)| {
+            let pane = folder.hint.pane.as_ref().filter(|pane| pane.shape.is_some_and(|shape| shape.dock))?;
+            let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
+            shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
+        }).collect();
         tabs = control()
+            .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
+                .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let state = &this.canvas_state;
+                    // The strip's own ownership rules, so a pane with no explicit space is found too.
+                    let open = state.panel_tabs()
+                        .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
+                        .cloned();
+                    match open {
+                        Some(tab) => this.select_panel_tab(Some(tab), window, cx),
+                        None => this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
+                    }
+                }))))
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
@@ -5016,7 +5104,7 @@ impl AppWindow {
         if !expanded {
             row = row.child(div().flex().flex_col().flex_1().min_w_0().min_h_0().overflow_hidden().bg(c(bg))
                 .child(div().flex().flex_1().min_w_0().min_h_0().child(area))
-                .when(self.connect_hint(), |d| d.child(div().h(px(32.)).flex_none().w_full().overflow_hidden()
+                .when(self.connect_hint(), |d| d.child(div().h(px(32.)).mb(super::bottom_overlay(&self.chrome)).flex_none().w_full().overflow_hidden()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(self.render_slot("canvas-keys", cx)))));
         }
@@ -5048,7 +5136,9 @@ impl AppWindow {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .bg(c(bg));
+                // The panel's color runs under a status bar overlay; its content stops above it.
+                .pb(super::bottom_overlay(&self.chrome))
+                .bg(c("page"));
             // The panel's left border is a 1 px line in a 6 px grab area.
             if !expanded {
                 row = row.child(div()
@@ -5059,6 +5149,8 @@ impl AppWindow {
                     .w(px(6.))
                     .flex()
                     .justify_center()
+                    // The canvas's color, so only the hairline sits between canvas and panel.
+                    .bg(c(bg))
                     .cursor(CursorStyle::ResizeLeftRight)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -5092,7 +5184,7 @@ impl AppWindow {
                     canvas::PanelTab::File { path, role, .. } => {
                         let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
                         let tip = if *role == canvas::FileRole::Plan { label.clone() } else { path.clone() };
-                        ("mods/files/file.svg", label, None, tip)
+                        ("mods/files/file.svg".into(), label, None, tip)
                     }
                     canvas::PanelTab::Pane(id) => { let (icon, title, tint) = self.docked_tab(id, cx); (icon, title.clone(), tint, title) }
                 };
@@ -5100,7 +5192,8 @@ impl AppWindow {
                 let activate = tab.clone();
                 let close = tab.clone();
                 let group = SharedString::from(format!("panel-tab-{key}"));
-                tabs = tabs.child(strip_tab(group.clone(), active, c(bg), c("chrome")).role(gpui::Role::Tab).aria_selected(active).aria_label(label.clone()).flex().items_center().h_full()
+                // A panel tab joins the panel below it, as a space tab joins the canvas.
+                tabs = tabs.child(strip_tab(group.clone(), active, c("page"), c("chrome")).role(gpui::Role::Tab).aria_selected(active).aria_label(label.clone()).flex().items_center().h_full()
                     .w(px(180.)).min_w(px(96.)).px(px(12.)).gap(px(6.))
                     .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                     .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
@@ -5168,10 +5261,6 @@ impl AppWindow {
             let plan_button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
                 .rounded(px(ui::RADIUS_SM)).text_size(px(12.)).text_color(c("foreground")).cursor_pointer()
                 .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
-            // A plan is short and reviewed top to bottom, so it gets no outline.
-            let outline_available = plan.is_none() && state.file_path().is_some_and(|path| {
-                state.file_mode(&FileHost::Panel, path) == FileMode::Preview && previewable(Path::new(path)) == Some(Previewable::Markdown)
-            });
             panel = panel.child(
                 div()
                     .flex()
@@ -5222,13 +5311,6 @@ impl AppWindow {
                             .tooltip(strip_tooltip(action.label.to_string(), Some("file.mode")))
                             .on_click(cx.listener(move |this, _, window, cx| this.run("file.mode", action.args.clone(), window, cx))))
                     })
-                    .when(outline_available, |d| d.child(panel_button("panel-outline", "icons/list.svg", c("muted-foreground"), c("hover"))
-                        .aria_label("Outline")
-                        .tooltip(strip_tooltip("Outline".into(), None))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.canvas_state.outline = !this.canvas_state.outline;
-                            cx.notify();
-                        }))))
                     .when(tree_visible, |d| d.child(panel_button("panel-collapse-folders", "icons/chevrons-down-up.svg", c("muted-foreground"), c("hover"))
                         .aria_label("Collapse folders")
                         .tooltip(strip_tooltip("Collapse folders".into(), None))
@@ -5311,9 +5393,6 @@ impl AppWindow {
             );
             let mut body = div().flex().flex_1().min_h_0();
             if let Some(path) = state.file_path() {
-                if state.outline && outline_available {
-                    body = body.children(self.file_outline(path, cx));
-                }
                 body = body.child(self.file_body(path, FileHost::Panel, cx));
             } else {
                 body = body.child(
@@ -5599,10 +5678,11 @@ fn strip_tab(group: impl Into<SharedString>, active: bool, fill: Hsla, strip: Hs
 }
 
 /// A 24 px plain icon button for canvas and panel controls.
-fn panel_button(id: &'static str, icon: impl Into<SharedString>, fg: Hsla, hover: Hsla) -> Stateful<Div> {
+fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: Hsla, hover: Hsla) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(id)
-        .group(id)
+        .id(id.clone())
+        .group(id.clone())
         .role(gpui::Role::Button)
         .size(wpx(24.))
         .flex_none()
@@ -5728,6 +5808,41 @@ fn numbered_code(text: &str) -> String {
         .map(|(i, line)| format!("    {:>4}  {line}", i + 1))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// How focused a pane is: picked (selected) or taking input (entered).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Focus { Idle, Selected, Entered }
+
+/// A pane's frame: a 1px border plus, past 1px, a zero-blur outer shadow in the same color.
+/// The extra width sits outside the pane, so selecting or entering never moves or reflows content.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Ring { color: Hsla, width: f32 }
+
+impl Ring {
+    /// A pane keeps its color whatever its focus (synced accent, else its tint, else `ring`
+    /// when picked, else `border`); focus only thickens the ring: 1px, 2px picked, 3px entered.
+    fn of(focus: Focus, tint: Option<Hsla>, synced: bool) -> Ring {
+        let color = match (synced, tint, focus) {
+            (true, _, _) => c("accent"),
+            (false, Some(tint), _) => tint,
+            (false, None, Focus::Idle) => c("border"),
+            (false, None, Focus::Selected | Focus::Entered) => c("ring"),
+        };
+        let width = match focus {
+            Focus::Idle if synced => 2.,
+            Focus::Idle => 1.,
+            Focus::Selected => 2.,
+            Focus::Entered => 3.,
+        };
+        Ring { color, width }
+    }
+
+    fn paint<E: Styled>(self, el: E) -> E {
+        let el = el.border_1().border_color(self.color);
+        if self.width <= 1. { return el; }
+        el.shadow(vec![gpui::BoxShadow { color: self.color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(self.width - 1.), inset: false }])
+    }
 }
 
 #[cfg(test)]
@@ -5915,6 +6030,21 @@ mod input_tests {
     use crate::{canophy, canvas};
 
     #[test]
+    fn a_pane_keeps_its_color_and_thickens_with_focus() {
+        use super::{Focus, Ring, c};
+        let tint = c("ansi1");
+        let widths: Vec<_> = [Focus::Idle, Focus::Selected, Focus::Entered].into_iter().map(|f| {
+            let ring = Ring::of(f, Some(tint), false);
+            assert_eq!(ring.color, tint, "{f:?}: a colored pane keeps its color");
+            ring.width
+        }).collect();
+        assert_eq!(widths, [1., 2., 3.]);
+        assert_eq!(Ring::of(Focus::Idle, None, false).color, c("border"));
+        assert_eq!(Ring::of(Focus::Entered, None, false).color, c("ring"));
+        assert_eq!(Ring::of(Focus::Idle, Some(tint), true), Ring { color: c("accent"), width: 2. }, "sync wins and stays visible");
+    }
+
+    #[test]
     fn a_pan_in_progress_keeps_the_wheel_until_it_goes_quiet() {
         let t = Instant::now();
         assert!(!wheel_claimed(false, None, t), "a fresh plain wheel belongs to the cell under it");
@@ -6034,6 +6164,92 @@ mod input_tests {
         }
     }
 
+    const FIT_DOUBLE: &str = "window::canvas_view::input_tests::double_click_fits_all";
+
+    #[test]
+    fn double_click_on_empty_canvas_fits_all() { in_own_process(FIT_DOUBLE); }
+
+    #[gpui::test]
+    fn double_click_fits_all(cx: &mut TestAppContext) {
+        if !running_alone(FIT_DOUBLE) { return; }
+        let (view, cx) = panes(cx);
+        // Look far away from both panes, so every click lands on empty canvas.
+        let away = view.update(cx, |this, cx| {
+            let open = this.canvas_state.viewport.open;
+            let away = canophy::Camera::centered([-5000., -5000.], [open[2], open[3]], 2.);
+            this.canvas_state.step(canophy::Intent::Camera(away));
+            cx.notify();
+            away
+        });
+        cx.run_until_parked();
+        let origin = view.update(cx, |this, _| this.bounds.borrow()["canopy-canvas"].origin);
+        let none = Modifiers::default();
+        let double_click = |cx: &mut VisualTestContext, [x, y]: canophy::Point| {
+            let position = origin + point(px(x), px(y));
+            for click_count in [1, 2] {
+                cx.simulate_event(MouseDownEvent { position, modifiers: none, button: MouseButton::Left, click_count, first_mouse: false });
+                cx.simulate_mouse_up(position, MouseButton::Left, none);
+            }
+            view.read_with(cx, |this, _| this.canvas_state.motion.camera.target().unwrap_or(this.canvas_state.doc.camera))
+        };
+        let fitted = double_click(cx, [300., 300.]);
+        view.read_with(cx, |this, _| {
+            let open = this.canvas_state.viewport.open;
+            for pane in &this.canvas_state.doc.panes {
+                assert!(canophy::reveal(fitted, pane.rect, open, fitted.zoom()).is_none(), "{} is in view after the fit", pane.id);
+            }
+        });
+        // Finish the fit ease, as it does before a person double-clicks again (test windows draw no frames).
+        view.update(cx, |this, cx| {
+            this.canvas_state.step(canophy::Intent::Camera(fitted));
+            this.canvas_state.motion.camera = canophy::Motion::Rested;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // Below the terminal and left of the image: empty canvas inside the fitted view.
+        assert_eq!(double_click(cx, fitted.to_screen([300., 450.])), away, "a second double-click goes back to the view before the fit");
+    }
+
+    const BODY_DRAG: &str = "window::canvas_view::input_tests::file_body_drag";
+
+    #[test]
+    fn dragging_an_unentered_file_body_moves_the_pane() { in_own_process(BODY_DRAG); }
+
+    #[gpui::test]
+    fn file_body_drag(cx: &mut TestAppContext) {
+        if !running_alone(BODY_DRAG) { return; }
+        let (view, cx) = panes(cx);
+        let path = std::env::temp_dir().join(format!("canopy-body-drag-{}.md", std::process::id()));
+        std::fs::write(&path, "# Notes\n\nsome text to select\n").unwrap();
+        view.update_in(cx, |this, window, cx| {
+            let file: canvas::Pane = serde_json::from_value(json!({
+                "id":"f1","kind":"file","props":{"path":path},"rect":[100,600,300,200],"z":3
+            })).unwrap();
+            this.canvas_state.doc.panes.push(file);
+            this.load_previews(None, window, cx);
+            this.canvas_state.mode = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let origin = view.update(cx, |this, _| this.bounds.borrow()["canopy-canvas"].origin);
+        let camera = view.read_with(cx, |this, _| this.canvas_state.doc.camera);
+        let at = |p: canophy::Point| { let s = camera.to_screen(p); origin + point(px(s[0]), px(s[1])) };
+        let rect = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.panes.iter().find(|p| p.id == "f1").unwrap().rect);
+        let before = rect(cx);
+        let none = Modifiers::default();
+        // Press in the body, well below the header, and drag.
+        cx.simulate_event(MouseDownEvent { position: at([250., 720.]), modifiers: none, button: MouseButton::Left, click_count: 1, first_mouse: false });
+        cx.simulate_mouse_move(at([290., 750.]), MouseButton::Left, none);
+        cx.simulate_mouse_up(at([290., 750.]), MouseButton::Left, none);
+        view.read_with(cx, |this, _| {
+            assert!(this.canvas_state.entered().is_none(), "a body drag does not enter the pane");
+            assert_eq!(this.canvas_state.selected, ["f1"], "a body press selects the pane");
+        });
+        let after = rect(cx);
+        assert_ne!((after.x, after.y), (before.x, before.y), "a body drag moves an unentered file pane");
+        let _ = std::fs::remove_file(path);
+    }
+
     #[gpui::test]
     fn wheel_over_panes(cx: &mut TestAppContext) {
         if !running_alone(WHEEL) { return; }
@@ -6134,6 +6350,15 @@ mod input_tests {
         cx.simulate_event(MouseDownEvent { position, modifiers: none, button: MouseButton::Left, click_count: 2, first_mouse: false });
         cx.simulate_mouse_up(position, MouseButton::Left, none);
         assert_eq!(view.read_with(cx, |this, _| this.canvas_state.entered().map(str::to_owned)), Some("f1".into()), "a double-click enters");
+        // Entering zooms the camera onto the pane, so scroll where the pane is now.
+        cx.run_until_parked();
+        let position = view.read_with(cx, |this, _| {
+            let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == "f1").unwrap();
+            let [left, top, width, height] = canophy::layout(this.canvas_state.doc.camera, pane).screen;
+            at(left + width / 2., top + height / 2.)
+        });
+        let plain = ScrollWheelEvent { position, ..plain };
+        assert_eq!(view.read_with(cx, |this, _| this.wheel_pane_owner(position)), Some(canophy::Owner::Content), "the pointer is over the entered pane");
         assert!(!view.read_with(cx, |this, _| this.claims_wheel(&plain)), "an entered file pane scrolls its own text");
         let offset = |cx: &mut VisualTestContext| view.read_with(cx, |this, cx| {
             this.canvas_state.previews.values().next().and_then(|p| p.views.get(&super::FileHost::Card { pane: "f1".into() }))
@@ -6869,6 +7094,44 @@ mod pane_action_tests {
             let remaining: Vec<_> = this.live.iter().filter(|(key, _)| !this.closing_terminals.contains_key(*key)).map(|(_, rec)| rec.clone()).collect();
             this.terminals_listed(json!({"terminals":remaining}), window, cx);
             assert!(this.canvas_state.doc.panes.is_empty(), "all three selected cards must be gone");
+        });
+    }
+
+    const WIRED: &str = "window::canvas_view::pane_action_tests::wired_close_headless";
+
+    #[test]
+    fn closing_a_wired_pane_asks_first() { in_own_process(WIRED); }
+
+    /// A parent whose helper ends with it, and a terminal joined to another by a drawn wire:
+    /// neither closes until the person picks, even with the terminal prompt switched off.
+    #[gpui::test]
+    fn wired_close_headless(cx: &mut TestAppContext) {
+        if !running_alone(WIRED) { return; }
+        let (view, cx) = open_window(cx, "wired-close", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.person.confirm_close_terminal = false;
+            for (i, key) in ["t1", "t2", "t3", "t4"].into_iter().enumerate() {
+                this.canvas_state.doc.place(key, [i as f32 * 300., 0.], [220., 36.]);
+            }
+            this.live.insert("t1".into(), json!({"address":"t1"}));
+            this.live.insert("t2".into(), json!({"address":"t2","parent":"t1"}));
+            this.live.insert("t3".into(), json!({"address":"t3"}));
+            this.live.insert("t4".into(), json!({"address":"t4"}));
+            this.canvas_state.doc.wires.push(crate::canvas::Wire { a: "t3".into(), b: "t4".into(), born: false });
+            let dialogs = this.overlays.len();
+
+            this.run_key("canvas.close", json!({"terminal":"t1"}), window, cx);
+            assert!(this.closing_terminals.is_empty(), "a helper that ends with its parent must be asked about");
+            this.run_key("canvas.close", json!({"terminals":["t1"],"wired":"all"}), window, cx);
+            assert!(this.closing_terminals.is_empty(), "Close all asks once more");
+            assert_eq!(this.overlays.len(), dialogs + 2);
+            this.run_key("canvas.close", json!({"terminals":["t1","t2"],"wired":"confirmed"}), window, cx);
+            assert_eq!(this.closing_terminals.len(), 2);
+
+            this.run_key("canvas.close", json!({"terminal":"t3"}), window, cx);
+            assert_eq!(this.closing_terminals.len(), 2, "a drawn wire asks before closing");
+            this.run_key("canvas.close", json!({"terminals":["t3"],"wired":"cut"}), window, cx);
+            assert!(this.closing_terminals.contains_key("t3") && !this.closing_terminals.contains_key("t4"), "cut closes only t3");
         });
     }
 

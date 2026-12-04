@@ -77,6 +77,20 @@ fn c(name: &str) -> Hsla {
     settings::color_or_literal(name)
 }
 
+/// How much of the window's bottom edge an overlay bar covers (the main layout's
+/// status bar), so bottom-anchored content can sit above it.
+// shortcut: reads only the root's last child, which is where layouts put a status bar; walk deeper if one nests it.
+fn bottom_overlay(root: &Node) -> Pixels {
+    let last = root.children().iter().rev().find(|c| !c.hidden);
+    match (root.axis(), last) {
+        (Some(Axis::Column), Some(bar)) if bar.overlay => match bar.size {
+            Some(Span::Px { px }) => settings::z(px),
+            _ => px(0.),
+        },
+        _ => px(0.),
+    }
+}
+
 fn file(name: &str) -> PathBuf {
     mods::app_dir().join(name)
 }
@@ -154,12 +168,11 @@ fn agent_alert_copy(alert: model::Alert, name: &str, report: &Value) -> (String,
     (format!("{name} {suffix}"), level, body)
 }
 
-/// The shipped layouts (defaults/layouts): `main` is Canopy's window (spaces
-/// sidebar, tab bar).
+/// The shipped layouts (defaults/layouts): `main` is Canopy's window, the canvas and its status
+/// bar. Layouts Canopy no longer ships (classic, terminals) leave the app home on start unless
+/// edited (`mods::sync_layouts`), and a saved choice of one opens `main`.
 const LAYOUTS: &[(&str, &str)] = &[
     ("main", include_str!("../defaults/layouts/main.json")),
-    ("classic", include_str!("../defaults/layouts/classic.json")),
-    ("terminals", include_str!("../defaults/layouts/terminals.json")),
 ];
 
 /// Pictures shipped layouts name as their `preview`, written beside them.
@@ -437,6 +450,7 @@ pub struct AppWindow {
     /// Mods placed once; later the layout decides where (or whether) they show.
     seen: BTreeSet<String>,
     bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    layout_overlay_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     hidden_fit: pane_size::HiddenFit,
     drag: Option<Drag>,
     written_layout: String,
@@ -567,6 +581,7 @@ impl AppWindow {
             folders: mods::scan().into_iter().map(|f| (f.id.clone(), f)).collect(),
             seen,
             bounds: Default::default(),
+            layout_overlay_bounds: Default::default(),
             hidden_fit: Default::default(),
             drag: None,
             written_layout: String::new(),
@@ -2890,23 +2905,10 @@ impl AppWindow {
         }
     }
 
-    /// Kills terminals and their sub-agents, all the way down. Core keeps a
-    /// sub-agent running when its parent dies; closing one here means done with
-    /// its whole tree. Kept sub-agents (given a tab) are the person's: spared.
+    /// Kills exactly these terminals. The core itself ends a terminal's children that
+    /// die with their parent (see `dying_children`), so close dialogs list those first.
     fn kill(&mut self, addresses: &[String], cx: &mut Context<Self>) {
-        let mut doomed: Vec<String> = addresses.to_vec();
-        let mut i = 0;
-        while i < doomed.len() {
-            let parent = doomed[i].clone();
-            for (addr, rec) in &self.live {
-                let child = rec.get("parent").and_then(Value::as_str) == Some(parent.as_str());
-                let kept = rec.get("labels").and_then(|l| l.get("herdr.space")).and_then(Value::as_str).is_some_and(|w| !w.is_empty());
-                if child && !kept && !doomed.contains(addr) {
-                    doomed.push(addr.clone());
-                }
-            }
-            i += 1;
-        }
+        let doomed: Vec<String> = addresses.to_vec();
         self.closing_terminals.extend(doomed.iter().cloned().map(|a| (a, false)));
         // Off the UI thread: a kill waits for the program to go, and for slow machines.
         let core = self.core.clone();
@@ -3400,15 +3402,7 @@ impl AppWindow {
             "tab.close" => {
                 let Some(id) = Self::owned(a, "id").or(active_ctx) else { return self.fail("no tab to close") };
                 let Some(p) = self.model.space_of(&id) else { return self.fail(format!("no tab {id:?}")) };
-                // In a classic layout the last tab takes its space with it: ask like closing the
-                // space. On a canvas the space stays open without terminals, but ending its last
-                // ones still needs the same yes.
-                let canvas = self.has_canvas();
-                if p.tabs.len() == 1 && !canvas {
-                    let mut args = json!({ "id": p.id });
-                    args["confirmed"] = a.get("confirmed").cloned().unwrap_or(Value::Null);
-                    return self.dispatch("space.close", &args, person, window, cx);
-                }
+                // The space stays open without terminals, but ending its last ones needs a yes.
                 let last = (p.tabs.len() == 1).then(|| crate::model::addresses(&p.tabs[0].root).len()).filter(|n| *n > 0);
                 if let Some(n) = last && a.get("confirmed").and_then(Value::as_bool) != Some(true) {
                     if !person {
@@ -3419,7 +3413,7 @@ impl AppWindow {
                     self.confirm("Close terminals?", &detail, "Close", "tab.close", json!({ "id": id, "confirmed": true }), window, cx);
                     return;
                 }
-                let (addrs, _) = self.model.remove_tab(&id, canvas);
+                let (addrs, _) = self.model.remove_tab(&id, true);
                 self.kill(&addrs, cx);
             }
             "tab.rename" => {
@@ -4578,7 +4572,7 @@ impl AppWindow {
             el = el.rounded(settings::z(r));
         }
         if let Some(bg) = &f.background {
-            el = paint(el, bg);
+            el = paint(el, bg, None);
         }
         if let Some(l) = line {
             el = el.border(settings::z(l.width)).border_color(c(&l.color));
@@ -4602,7 +4596,8 @@ impl AppWindow {
         let bounds_map = self.bounds.clone();
         let id = n.id.clone();
         el = el.child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
-        el = apply_look(el, n, focused.contains(&n.id));
+        let canvas_color = self.person.canvas_color.as_deref().filter(|_| n.overlay);
+        el = apply_look(el, n, focused.contains(&n.id), canvas_color);
         if n.window_drag {
             el = self.window_drag(el, cx);
         }
@@ -4619,6 +4614,10 @@ impl AppWindow {
                 let axis = n.axis().unwrap();
                 el = if axis == Axis::Row { el.flex_row() } else { el.flex_col() };
                 let shown: Vec<&Node> = children.iter().filter(|c| !c.hidden).collect();
+                // Overlays leave the flow: the others share the whole node and the overlay sits on top.
+                let (overlays, shown): (Vec<(usize, &Node)>, Vec<(usize, &Node)>) = shown.into_iter().enumerate().partition(|(_, c)| c.overlay);
+                let last = overlays.len() + shown.len();
+                let shown: Vec<&Node> = shown.into_iter().map(|(_, c)| c).collect();
                 let gap = pane_size::gap(n, frame);
                 // Weights are shares of what the fixed-size siblings leave, so they always fill it.
                 let total: f32 = shown
@@ -4634,6 +4633,22 @@ impl AppWindow {
                     let mut slot = div().relative().flex().min_w_0().min_h_0();
                     slot = sized(slot, child, axis, total);
                     el = el.child(slot.child(self.render_node(child, focused, frame, cx)));
+                }
+                for (i, child) in overlays {
+                    let span = child.size.and_then(|s| match s { Span::Px { px } => Some(settings::z(px)), Span::Weight { .. } => None });
+                    let mut slot = div().absolute().flex().occlude();
+                    slot = match (axis, i + 1 == last) {
+                        (Axis::Column, true) => slot.bottom_0().left_0().right_0().when_some(span, |d, h| d.h(h)),
+                        (Axis::Column, false) => slot.top_0().left_0().right_0().when_some(span, |d, h| d.h(h)),
+                        (Axis::Row, true) => slot.right_0().top_0().bottom_0().when_some(span, |d, w| d.w(w)),
+                        (Axis::Row, false) => slot.left_0().top_0().bottom_0().when_some(span, |d, w| d.w(w)),
+                    };
+                    let bounds = self.layout_overlay_bounds.clone();
+                    let measure = canvas(
+                        move |b, window, _| bounds.borrow_mut().push(b.intersect(&window.content_mask().bounds)),
+                        |_, _, _, _| {},
+                    ).absolute().inset_0();
+                    el = el.relative().child(slot.child(measure).child(self.render_node(child, focused, frame, cx)));
                 }
                 el
             }
@@ -4836,7 +4851,7 @@ impl AppWindow {
         let (container, index, axis) = (d.container.clone(), d.index, d.axis);
         let Some(node) = self.find_node_mut(&container).map(|n| n.clone()) else { return };
         if !node.resizable() { return; }
-        let shown: Vec<&Node> = node.children().iter().filter(|c| !c.hidden).collect();
+        let shown: Vec<&Node> = node.children().iter().filter(|c| !c.hidden && !c.overlay).collect();
         let (Some(a), Some(b)) = (shown.get(index), shown.get(index + 1)) else { return };
         let bounds = self.bounds.borrow();
         let (Some(ba), Some(bb)) = (bounds.get(&a.id).copied(), bounds.get(&b.id).copied()) else { return };
@@ -5315,13 +5330,13 @@ fn program_of(report: &Value, argv: Option<&Value>) -> Value {
     crate::programs::of(app, &argv)
 }
 
-fn apply_look(el: Div, n: &Node, focused: bool) -> Div {
+fn apply_look(el: Div, n: &Node, focused: bool, canvas: Option<&str>) -> Div {
     let mut el = el;
     let focus = n.focus.as_ref().filter(|_| focused);
     if let Some(bg) = focus.and_then(|f| f.background.as_ref()) {
         el = el.bg(c(bg));
     } else if let Some(bg) = &n.background {
-        el = paint(el, bg);
+        el = paint(el, bg, canvas);
     }
     if let Some(line) = pane_size::node_border(n, focused) {
         el = el.border(settings::z(line.width)).border_color(c(&line.color));
@@ -5337,11 +5352,17 @@ fn apply_look(el: Div, n: &Node, focused: bool) -> Div {
 }
 
 /// A color or gradient paints the element; an image is a layer behind
-/// whatever comes after it (call before adding content).
-fn paint(el: Div, bg: &Paint) -> Div {
+/// whatever comes after it. Layout overlays resolve "canvas" to the person's
+/// canvas color override so their fades match the canvas.
+fn paint(el: Div, bg: &Paint, canvas: Option<&str>) -> Div {
+    let c = |name: &str| c(if name == "canvas" { canvas.unwrap_or(name) } else { name });
     match bg {
         Paint::Color(name) => el.bg(c(name)),
-        Paint::Gradient { gradient: [a, b], angle } => el.bg(linear_gradient(*angle, linear_color_stop(c(a), 0.), linear_color_stop(c(b), 1.))),
+        Paint::Gradient { gradient: [a, b], angle } => {
+            // "transparent" is the other end at zero opacity, so the fade never passes through black.
+            let end = |this: &str, other: &str| if this == "transparent" { c(other).opacity(0.) } else { c(this) };
+            el.bg(linear_gradient(*angle, linear_color_stop(end(a, b), 0.), linear_color_stop(end(b, a), 1.)))
+        }
         Paint::Image { image, fit } => {
             let fit = match fit {
                 Fit::Cover => ObjectFit::Cover,
@@ -5404,6 +5425,7 @@ impl Render for AppWindow {
             self.refresh_snapshot_mods(cx);
         }
         let focused = self.focused_path(window, cx);
+        self.layout_overlay_bounds.borrow_mut().clear();
         let tree = self.render_node(&self.chrome, &focused, None, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), cx);
@@ -6036,7 +6058,16 @@ mod tests {
     #[gpui::test]
     fn traffic_light_dividers_start_below_the_toolbar(cx: &mut TestAppContext) {
         use std::{cell::Cell, rc::Rc};
-        let mut layout: crate::layout::Node = serde_json::from_str(include_str!("../defaults/layouts/classic.json")).unwrap();
+        // A sidebar whose top block (46 px) and the tab bar beside it (42 px) drag the window.
+        let mut layout: crate::layout::Node = serde_json::from_value(serde_json::json!({
+            "id": "root", "type": "row", "titlebar": "none", "traffic_lights": [12, 16], "divider": {"width": 1, "color": "border"},
+            "children": [
+                {"id": "sidebar", "type": "column", "size": {"px": 268}, "children": [
+                    {"id": "brand", "type": "block", "size": {"px": 46}, "window_drag": true, "content": {"mod": "toolbar"}}]},
+                {"id": "work", "type": "column", "children": [
+                    {"id": "tabs", "type": "block", "size": {"px": 42}, "window_drag": true, "content": {"mod": "toolbar"}}]}
+            ]
+        })).unwrap();
         let context = cx.add_empty_window();
         for (macos, titlebar, width, zoom, expected) in [
             (true, crate::layout::Titlebar::Layout, 44.0, 1.0, 42.0),
@@ -6151,13 +6182,13 @@ mod tests {
     /// mods' request channel) that tests beside it would otherwise share.
     pub(super) fn in_own_process(name: &str) {
         // A counter, not the test name: macOS caps socket paths at 104 bytes and
-        // the home holds herdr-app.sock under an already long temp dir.
+        // the home holds canopy.sock under an already long temp dir.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let home = test_home(&format!("w{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&home);
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &if name.contains("::") { name.to_owned() } else { format!("window::tests::{name}") }, "--nocapture", "--test-threads=1"])
-            .env("HERDR_APP_HOME", &home)
+            .env("CANOPY_HOME", &home)
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();
@@ -6196,6 +6227,36 @@ mod tests {
     }
 
     #[test]
+    fn divider_drag_skips_overlays() {
+        in_own_process("divider_drag_overlay");
+    }
+
+    // A [A, overlay, B] row draws one divider, between A and B: dragging it resizes those two.
+    #[gpui::test]
+    fn divider_drag_overlay(cx: &mut TestAppContext) {
+        use serde_json::json;
+        if !running_alone("divider_drag_overlay") { return; }
+        let block = |id: &str| json!({"id": id, "type": "block", "size": {"weight": 1.0}, "content": {"mod": "unused"}});
+        let overlay = json!({"id": "ov", "type": "block", "overlay": true, "size": {"px": 24.0}, "content": {"mod": "unused"}});
+        let (view, cx) = open_window(cx, "unused", "", json!({"id":"root", "type":"row", "children":[block("a"), overlay, block("b")]}));
+        cx.run_until_parked();
+        view.update(cx, |this, _| {
+            let bounds = this.bounds.borrow();
+            let (a, b) = (bounds["a"], bounds["b"]);
+            let overlay = this.layout_overlay_bounds.borrow()[0];
+            assert_eq!(overlay.size.width, crate::settings::z(24.));
+            let quarter = point(a.left() + (b.right() - a.left()) / 4.0, a.top());
+            drop(bounds);
+            this.drag = Some(super::Drag { container: "root".into(), index: 0, axis: crate::layout::Axis::Row });
+            this.drag_to(quarter);
+            let mut size = |id: &str| this.find_node_mut(id).unwrap().size;
+            assert!(matches!(size("a"), Some(crate::layout::Size::Weight { weight }) if weight < 1.0), "a shrinks");
+            assert!(matches!(size("b"), Some(crate::layout::Size::Weight { weight }) if weight > 1.0), "b grows");
+            assert!(matches!(size("ov"), Some(crate::layout::Size::Px { px }) if px == 24.0), "the overlay keeps its size");
+        });
+    }
+
+    #[test]
     fn shortcuts_capture_precedes_bound_actions() {
         in_own_process("shortcuts_capture");
     }
@@ -6208,7 +6269,7 @@ mod tests {
         // A probe replaces only the isolated test home's settings, with no file IO or core calls.
         std::fs::write(crate::mods::frame_dir().join("settings/main.js"), r#"
 import { View, div } from 'gpui-kit';
-import { nextCommand, setShared } from 'herdr';
+import { nextCommand, setShared } from 'canopy';
 export default class Probe extends View {
   init(_, cx) {
     this.handle = cx.focus_handle(); this.handle.focus();
@@ -6924,7 +6985,7 @@ export default class Probe extends View {
             return;
         }
         let probe = r#"import { View, div } from "gpui-kit";
-import { window, shared, setShared } from "herdr";
+import { window, shared, setShared } from "canopy";
 
 export default class Probe extends View {
   render() {
@@ -6966,7 +7027,7 @@ export default class Probe extends View {
 
         if !running_alone("space_dock_switches") { return; }
         let probe = r#"import { View, div } from "gpui-kit";
-import { spaces, setShared } from "herdr";
+import { spaces, setShared } from "canopy";
 export default class Probe extends View {
   render() {
     setShared("probe.activeSpace", spaces().find(space => space.active)?.id ?? null);
@@ -7081,7 +7142,7 @@ export default class Probe extends View {
             return;
         }
         let forward = r#"import { View, div } from "gpui-kit";
-import { props, closeOverlay, shared, setShared } from "herdr";
+import { props, closeOverlay, shared, setShared } from "canopy";
 
 export default class SystemToast extends View {
   render() {
@@ -7364,12 +7425,10 @@ export default class SystemToast extends View {
         assert!(main.walk().iter().any(|n| matches!(n.kind, super::Kind::Canvas)));
         assert!(main.find("status").is_some());
         assert!(main.find("sidebar").is_none());
-        let classic=super::default_layout("classic");
-        assert!(classic.find("sidebar").is_some());
-        assert!(classic.walk().iter().any(|n| matches!(n.content(), Some(super::Content::Context { .. }))));
-        let terminals = super::default_layout("terminals");
-        assert!(terminals.find("tabs").is_some());
-        assert!(matches!(terminals.find("main").and_then(|n| n.content()), Some(super::Content::Context { .. })));
+        assert_eq!(super::shipped_layouts(), ["main"]);
+        assert_eq!(super::default_layout("classic"), main, "a retired layout's name shows main");
+        // The status bar overlays the canvas, so bottom content is inset by its height.
+        assert_eq!(super::bottom_overlay(&main), crate::settings::z(24.));
     }
 
     #[test]

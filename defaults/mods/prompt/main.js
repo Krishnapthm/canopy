@@ -4,7 +4,7 @@
 // and submit (the button, default "Save").
 import { View, div } from "gpui-kit";
 import { v_flex, InputState } from "gpui-base";
-import { run, props, closeOverlay, theme, ui } from "herdr";
+import { run, props, closeOverlay, theme, ui } from "canopy";
 
 export default class Prompt extends View {
   init(_props, cx) {

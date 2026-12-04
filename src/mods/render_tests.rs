@@ -107,7 +107,8 @@ impl Staged {
         for folder in ["mods", "frame"] {
             for entry in std::fs::read_dir(self.0.join(folder)).unwrap() {
                 let entry = entry.unwrap();
-                assert!(entry.path().join("main.js").is_file(), "missing main.js: {:?}", entry.path());
+                // Like the app, skip asset-only folders (workspace-chrome keeps icons Changes and Files use).
+                if !entry.path().join("main.js").is_file() { continue; }
                 entries.push(format!("{folder}/{}", entry.file_name().to_str().unwrap()));
             }
         }
@@ -142,7 +143,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("props".into(), props),
         ("machines".into(), json!([{ "name": null, "layout": "ready" }])),
         ("spaces".into(), json!([])), ("agents".into(), json!([])), ("terminals".into(), json!([])), ("panes".into(), json!([])), ("canvasPanes".into(), json!([])), ("paneComments".into(), json!([])), ("paneKinds".into(), json!([{"kind":"file","verbs":["read","shot","close"]},{"kind":"image","verbs":["read","shot","close"]},{"kind":"pdf","verbs":["read","shot","close"]}])), ("focused".into(), Value::Null),
-        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/classic.json")).unwrap()),
+        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap()),
         ("layouts".into(), json!(crate::window::shipped_layouts())),
         ("theme".into(), serde_json::to_value(&*crate::settings::theme()).unwrap()),
         ("settings".into(), serde_json::to_value(crate::settings::Settings::default()).unwrap()),
@@ -170,7 +171,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
 }
 
 fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostModule {
-    let mut module = HostModule::new("herdr");
+    let mut module = HostModule::new(crate::mods::MODULE);
     for (name, value) in values {
         module = module.function(name, move |_| Ok(to_host(&value)));
     }
@@ -218,8 +219,6 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "readTextFile" if first == "/fixture/app/frame/settings/keys.macos.json" => Some(json!(include_str!("../../defaults/keys.macos.json"))),
                 "readTextFile" if first == "/fixture/hello.rs" => Some(json!("fn main() {}")),
                 "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
-                // project-setup reads the fixture space's instruction files: both missing.
-                "readTextFile" if first == "/fixture/project/AGENTS.md" || first == "/fixture/project/CLAUDE.md" => Some(Value::Null),
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
@@ -432,8 +431,8 @@ fn describe_with_values(
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
         .with_storage_path(staged.0.join(format!("store-{}.json", NEXT_STORE.fetch_add(1, Ordering::Relaxed))))
-        .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]))
-        .with_host_module(module(values, calls.clone()))?;
+        .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]));
+    let policy = crate::mods::with_api(policy, module(values, calls.clone()))?;
     let runtime = ShellRuntime::new_isolated()?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);
@@ -511,76 +510,10 @@ fn a_described_mod_leaves_no_folder_behind(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();
     let path = staged.0.clone();
-    describe(cx, &staged, "mods/agents", true, props(), None).unwrap();
+    describe(cx, &staged, "frame/palette", true, props(), Some("localStorage.setItem(\"recent\", \"[]\");")).unwrap();
     drop(staged);
     cx.run_until_parked();
     assert!(!path.exists(), "left behind: {:?}", std::fs::read_dir(&path).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>()));
-}
-
-#[gpui::test]
-fn brand_leaves_room_for_macos_traffic_lights_only_outside_full_screen(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    for (fullscreen, inset) in [(false, true), (true, false)] {
-        let mut values = fixture(true, props());
-        values.insert("window".into(), json!({"platform":"macos","titlebar":"none","fullscreen":fullscreen,"buttons":false}));
-        let tree = describe_with_values(cx, &staged, "mods/workspace-chrome", values, None).unwrap();
-        let root = tree.lines().next().unwrap();
-        assert_eq!(root.contains(".pl[Number(76.0)]"), inset, "fullscreen={fullscreen}: {tree}");
-    }
-}
-
-#[gpui::test]
-fn tabs_leave_room_for_macos_traffic_lights(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    for (platform, titlebar, fullscreen, width, lights, zoom, expected) in [
-        ("macos", "none", false, 44, true, 1.0, 32),
-        ("macos", "none", false, 44, true, 0.5, 108),
-        ("macos", "none", false, 44, true, 2.0, 12),
-        ("macos", "none", false, 60, true, 1.0, 16),
-        ("macos", "none", false, 76, true, 1.0, 12),
-        ("macos", "none", false, 268, true, 1.0, 12),
-        ("macos", "none", true, 44, true, 1.0, 12),
-        ("macos", "system", false, 44, true, 1.0, 12),
-        ("macos", "none", false, 44, false, 1.0, 12),
-        ("linux", "none", false, 44, true, 1.0, 12),
-        ("windows", "none", false, 44, true, 1.0, 12),
-    ] {
-        let mut values = fixture(true, props());
-        values.insert("window".into(), json!({"platform":platform,"titlebar":titlebar,"fullscreen":fullscreen,"buttons":false}));
-        values.get_mut("settings").unwrap()["zoom"] = json!(zoom);
-        let layout = values.get_mut("layout").unwrap();
-        layout["children"][0]["size"]["px"] = json!(width);
-        if !lights {
-            layout.as_object_mut().unwrap().remove("traffic_lights");
-        }
-        let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
-        let root = tree.lines().next().unwrap();
-        assert!(root.contains(&format!(".pl[Number({expected}.0)]")), "{platform}/{titlebar}/{fullscreen}/{width}/{lights}: {tree}");
-        assert!(tree.contains("tab-tab1"), "first tab must remain visible: {tree}");
-    }
-}
-
-#[gpui::test]
-fn windows_tab_buttons_use_matching_vector_icons(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    for platform in ["windows", "linux"] {
-        for maximized in [false, true] {
-            let mut values = fixture(true, props());
-            values.insert("window".into(), json!({"platform":platform,"buttons":true,"maximized":maximized}));
-            let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
-            if platform == "windows" {
-                for icon in ["win-min.svg", if maximized { "win-restore.svg" } else { "win-max.svg" }, "win-close.svg"] {
-                    assert!(tree.contains(icon), "missing {icon}: {tree}");
-                }
-            } else {
-                assert!(!tree.contains("mods/tabs/win-"), "{tree}");
-                assert!(tree.contains("mods/pane/close.svg"), "{tree}");
-            }
-        }
-    }
 }
 
 #[gpui::test]
@@ -670,6 +603,20 @@ fn process_details_have_only_a_close_button(cx: &mut TestAppContext) {
     assert!(tree.contains("/tmp/work"));
     assert!(tree.contains("Close"));
     assert!(!tree.contains(":id[Str(\"yes\")]"));
+}
+
+#[gpui::test]
+fn confirm_dialog_draws_an_alternate_action_between_cancel_and_accept(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let mut p = props();
+    p["accept"] = json!("Close, cut wires");
+    p["command"] = json!({"name": "canvas.close", "args": {"terminals": ["t1"], "wired": "cut"}});
+    p["alternate"] = json!({"label": "Close all…", "destructive": true, "command": {"name": "canvas.close", "args": {"terminals": ["t1"], "wired": "all"}}});
+    let tree = describe(cx, &staged, "mods/confirm", true, p, None).unwrap();
+    let at = |id: &str| tree.find(&format!(":id[Str(\"{id}\")]")).unwrap_or_else(|| panic!("no {id} button: {tree}"));
+    assert!(at("no") < at("other") && at("other") < at("yes"), "Cancel, the alternate, then the main action");
+    assert!(tree.contains("Close all…"));
 }
 
 #[gpui::test]
@@ -890,19 +837,8 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let start = Instant::now();
     let staged = Staged::new();
-    for page in 1..=3 {
-        let tree = describe(
-            cx,
-            &staged,
-            "frame/welcome",
-            true,
-            props(),
-            Some(&format!("this.page = {page};")),
-        )
-        .unwrap();
-        let expected = ["Canopy runs your terminals in the background", "Choose your panels", "Make it yours"][page - 1];
-        assert!(tree.contains(expected), "welcome page {page}: {tree}");
-    }
+    let tree = describe(cx, &staged, "frame/welcome", true, props(), None).unwrap();
+    assert!(tree.contains("Supported agents load the Canopy skill"), "welcome: {tree}");
     for query in ["settings", "no-such-command"] {
         let tree = describe(
             cx,
@@ -930,6 +866,8 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         ("mods/menu", json!({"tab":"pane","target":{"pane":"p1","terminal":"t1"}})),
         ("mods/menu", json!({"tab":"tab","target":{"id":"tab1","space":"s1"}})),
         ("mods/menu", json!({"tab":"space","target":{"id":"s1"}})),
+        ("mods/menu", json!({"tab":"canvas-space","target":{"id":"s1"}})),
+        ("mods/changes", json!({"pane":"p1"})),
         ("mods/prompt", json!({"machines":true})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":["/tmp/project"]})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":[]})),
@@ -953,7 +891,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         p.as_object_mut().unwrap().extend(patch.as_object().unwrap().clone());
         describe(cx, &staged, entry, true, p, None).unwrap();
     }
-    eprintln!("18 local-state/overlay cases, each twice: {:?}", start.elapsed());
+    eprintln!("20 local-state/overlay cases, each twice: {:?}", start.elapsed());
 }
 
 #[gpui::test]

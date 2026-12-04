@@ -1,4 +1,4 @@
-//! Browser and simulator panes docked in the Files panel. docs/wiki/Files-Panel.md explains them.
+//! Browser, simulator and dockable mod panes docked in the Files panel. docs/wiki/Files-Panel.md explains them.
 //!
 //! A pane is docked exactly when a `PanelTab::Pane` names it (`Document::docked`). A docked pane
 //! keeps its rect for the trip back to the canvas but is skipped by drawing, layout and wires. The
@@ -167,7 +167,6 @@ impl AppWindow {
         state.doc.panel.tree_hidden = tree_hidden;
         state.panel_expanded = false;
         state.close_panel_focus = false;
-        state.outline = false;
     }
 }
 
@@ -180,10 +179,9 @@ pub(super) enum Home {
 }
 
 impl Home {
-    /// Reads `place` (and the older `pinned: true`). Browsers and simulators open docked unless
-    /// told otherwise; every other kind opens on the canvas and cannot be docked.
-    pub(super) fn parse(a: &Value, kind: &str) -> Result<Self, String> {
-        let dockable = matches!(kind, "browser" | "sim");
+    /// Reads `place` (and the older `pinned: true`). A dockable kind (`Traits::dockable`) opens
+    /// docked unless told otherwise; every other kind opens on the canvas and cannot be docked.
+    pub(super) fn parse(a: &Value, dockable: bool) -> Result<Self, String> {
         let home = match &a["place"] {
             Value::Null if a["pinned"].as_bool() == Some(true) => Home::Pinned,
             Value::Null if dockable => Home::Panel,
@@ -197,7 +195,7 @@ impl Home {
             _ => return Err("canvas.pane_new: place must be a string".into()),
         };
         if home == Home::Panel && !dockable {
-            return Err("canvas.pane_new: only browser and sim panes open in the panel".into());
+            return Err("canvas.pane_new: only browser, sim and dockable mod panes open in the panel".into());
         }
         Ok(home)
     }
@@ -299,6 +297,12 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        // A docked mod pane holding text asks first, as it does on the canvas.
+        if let PanelTab::Pane(id) = tab
+            && self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.text().is_some())
+        {
+            return self.confirm_close_written(vec![id.clone()], window, cx);
+        }
         let state = &mut self.canvas_state;
         match tab {
             PanelTab::File { path, .. } => {
@@ -329,21 +333,30 @@ impl AppWindow {
     }
 
     /// A pane tab's icon, title and color token for its wired agent's dot.
-    pub(super) fn docked_tab(&self, id: &str, cx: &App) -> (&'static str, String, Option<String>) {
+    pub(super) fn docked_tab(&self, id: &str, cx: &App) -> (SharedString, String, Option<String>) {
         let doc = &self.canvas_state.doc;
-        let Some(pane) = doc.panes.iter().find(|p| p.id == id) else { return ("icons/x.svg", id.to_owned(), None) };
+        let Some(pane) = doc.panes.iter().find(|p| p.id == id) else { return ("icons/x.svg".into(), id.to_owned(), None) };
         let (icon, title) = match &pane.kind {
-            canvas::Kind::Browser { .. } => ("icons/globe.svg", self.browser_title(pane).0),
-            canvas::Kind::Sim { .. } => ("icons/smartphone.svg", self.sim_title(pane, cx).0),
+            canvas::Kind::Browser { .. } => ("icons/globe.svg".into(), self.browser_title(pane).0),
+            canvas::Kind::Sim { .. } => ("icons/smartphone.svg".into(), self.sim_title(pane, cx).0),
+            canvas::Kind::Mod { .. } => match self.mod_pane_hint(pane) {
+                Some(hint) => (hint.icon.clone().into(), hint.label.clone()),
+                None => return ("icons/x.svg".into(), id.to_owned(), None),
+            },
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. }
-            | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } | canvas::Kind::Mod { .. } => {
-                return ("icons/x.svg", id.to_owned(), None);
+            | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } => {
+                return ("icons/x.svg".into(), id.to_owned(), None);
             }
         };
         let tint = self.wired_agent(id).map(|agent| {
             doc.effective_color(&agent).map_or_else(|| "foreground".into(), canvas::Hue::tint_token)
         });
         (icon, title, tint)
+    }
+
+    /// The `pane` declaration of the installed mod drawing a mod pane.
+    pub(super) fn mod_pane_hint(&self, pane: &canvas::Pane) -> Option<&mods::PaneHint> {
+        self.folders.get(pane.mod_name()?)?.hint.pane.as_ref()
     }
 
     /// The docked pane's navigation or helper bar sits above the same body the canvas card draws.
@@ -355,10 +368,14 @@ impl AppWindow {
         let (chrome, body, title) = match &pane.kind {
             canvas::Kind::Browser { .. } => (Some(self.browser_navigation(id, browser::Host::Pane, cx)), self.browser_body(pane, layout, cx), self.browser_title(pane).0),
             canvas::Kind::Sim { .. } => (None, self.sim_card_body(pane, layout, cx), self.sim_title(pane, cx).0),
+            canvas::Kind::Mod { .. } => {
+                let label = self.mod_pane_hint(pane)?.label.clone();
+                (None, div().size_full().text_size(px(settings::ui_font_size())).child(self.render_slot(&format!("pane:{id}"), cx)).into_any_element(), label)
+            }
             _ => return None,
         };
         let wired = self.wired_agent(id);
-        let actions = helper_bar::pane_actions(pane, None, true, None);
+        let actions = helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None);
         #[cfg(target_os = "macos")]
         let actions = self.sim_relabel(id, actions, cx);
         let label = wired.as_ref().map_or(title, |agent| format!("Wired to {}", self.pill_name(agent)));
@@ -391,17 +408,16 @@ mod tests {
     use serde_json::Value;
 
     #[test]
-    fn browsers_and_sims_dock_by_default() {
-        let home = |a: &str, kind| Home::parse(&serde_json::from_str::<Value>(a).unwrap(), kind);
-        assert_eq!(home("{}", "browser"), Ok(Home::Panel));
-        assert_eq!(home("{}", "sim"), Ok(Home::Panel));
-        assert_eq!(home("{}", "file"), Ok(Home::Canvas));
-        assert_eq!(home(r#"{"place":"canvas"}"#, "browser"), Ok(Home::Canvas));
-        assert_eq!(home(r#"{"place":"pinned"}"#, "sim"), Ok(Home::Pinned));
-        assert_eq!(home(r#"{"pinned":true}"#, "browser"), Ok(Home::Pinned));
-        assert_eq!(home(r#"{"place":"canvas","pinned":true}"#, "browser"), Ok(Home::Canvas));
-        assert!(home(r#"{"place":"panel"}"#, "mod:note").is_err());
-        assert!(home(r#"{"place":"dock"}"#, "browser").is_err());
-        assert!(home(r#"{"place":3}"#, "browser").is_err());
+    fn dockable_kinds_dock_by_default() {
+        let home = |a: &str, dockable| Home::parse(&serde_json::from_str::<Value>(a).unwrap(), dockable);
+        assert_eq!(home("{}", true), Ok(Home::Panel));
+        assert_eq!(home("{}", false), Ok(Home::Canvas));
+        assert_eq!(home(r#"{"place":"canvas"}"#, true), Ok(Home::Canvas));
+        assert_eq!(home(r#"{"place":"pinned"}"#, true), Ok(Home::Pinned));
+        assert_eq!(home(r#"{"pinned":true}"#, true), Ok(Home::Pinned));
+        assert_eq!(home(r#"{"place":"canvas","pinned":true}"#, true), Ok(Home::Canvas));
+        assert!(home(r#"{"place":"panel"}"#, false).is_err());
+        assert!(home(r#"{"place":"dock"}"#, true).is_err());
+        assert!(home(r#"{"place":3}"#, true).is_err());
     }
 }

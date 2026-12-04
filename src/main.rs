@@ -85,7 +85,7 @@ The terminals run in herdr-core (`hc`), which keeps them alive when the
 window closes. `hc --help`: start, read, wait on and talk to terminals and
 agents. The app shows them and arranges them in spaces and tabs.
 
-Home: ~/.config/canopy (HERDR_APP_HOME picks another).
+Home: ~/.config/canopy (CANOPY_HOME picks another).
 ";
 
 /// A Windows window app has no console: answers to `canopy ls` and the
@@ -180,8 +180,8 @@ fn main() {
     core_bin::put_cli_on_path();
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("HERDR_APP_LOG")
-                .unwrap_or_else(|_| "warn,canopy=info,gpui_shell=info".into()),
+            mods::app_env("LOG").and_then(|filter| tracing_subscriber::EnvFilter::try_new(filter.to_string_lossy()).ok())
+                .unwrap_or_else(|| "warn,canopy=info,gpui_shell=info".into()),
         )
         .init();
 

@@ -16,7 +16,7 @@ Read AGENTS.local.md too when present.
 - Never leave an app or core you started running after a step, except the dev
   window.
 - No telemetry, update checks, feedback uploads or app-owned network requests.
-- No push, repo creation, publishing or release without Krishna's instruction.
+- No push, repo creation, publishing or release without the maintainer's instruction.
 - No em dashes. Commit as type(scope): description, lowercase, imperative,
   without agent attribution.
 - Never run paid agent sessions without asking. While developing, never edit
@@ -85,18 +85,10 @@ without skill support.
   updates only its own skill folder. Remove only Canopy-owned files when
   changing how a harness discovers the skill. Verify discovery against
   the installed CLI.
-- **Project instruction files, only with explicit permission.** Canopy asks
-  before appending a short marked block to the project's `AGENTS.md` or
-  `CLAUDE.md`. The block says the project runs in Canopy and names the
-  `canopy` skill and when to use it (panes, wiring, quotes, peers); it does
-  not tell the agent to run a command to read instructions. A small
-  script picks the file: if `CLAUDE.md` imports `AGENTS.md` (an `@AGENTS.md`
-  line), append to `AGENTS.md` only; if only one exists, use it; if neither,
-  offer to create `AGENTS.md`. The block has begin and end markers so
-  updates replace it and removal is clean. Never append twice.
-- **Global instruction files, never.** Canopy does not write the person's
-  global `AGENTS.md` or `CLAUDE.md`. It offers the same block to copy and
-  paste; using it is entirely the person's choice.
+- **Instruction files, never.** Canopy never writes project or global
+  `AGENTS.md` or `CLAUDE.md` files. Agents it does not start can run
+  `canopy --skill`. Never touch a `<!-- canopy:begin -->` block an earlier
+  version wrote into someone's file.
 
 ## Panes and floating helpers
 
@@ -152,7 +144,7 @@ to something gets a jump action. One toast per event.
 The core (model, layout documents, commands, shared mod APIs) stays small;
 everything else is a mod. Before growing the core, check: does the app itself
 act on it, can only the app see it, and can mods not do it correctly? If all
-three are no, it belongs in a mod. Otherwise ask Krishna first.
+three are no, it belongs in a mod. Otherwise ask the maintainer first.
 
 ## Shipped defaults
 
@@ -186,21 +178,21 @@ scripts/dev opens the isolated development window; close it before
 scripts/dev-stop stops only its reserved core. Do not run either during
 source-only work (docs, tests, refactors with nothing visible to check).
 
-When a change is ready for Krishna to see working (anything visible in the
+When a change is ready for the maintainer to see working (anything visible in the
 app), start the dev window yourself; do not ask them to. Run
 `cargo build --locked` first (scripts/dev needs the debug app), then
 `scripts/dev` in the background, and say what to look at. The window is theirs
 to close: never stop or restart it, and if a scratch core is still reserved,
 ask before running scripts/dev-stop.
 
-Once the change works and the checks pass, ask Krishna what to do next: build
+Once the change works and the checks pass, ask the maintainer what to do next: build
 locally (`just build`), push the branch, open a PR, or keep iterating. Do none
 of them before they answer. `just install` stays with the orchestrator.
 
 On Linux use scripts/sandbox up, do <command> [json], status, shot,
 move|click|drag, type, key, hc, restart and down for isolated UI checks.
 It uses a private Weston/Xwayland display, home and core under
-/var/tmp/herdr-app-sandbox. Never fake input on a real display.
+/var/tmp/canopy-sandbox. Never fake input on a real display.
 Run scripts/sandbox down when finished.
 
 <!-- canopy:begin -->

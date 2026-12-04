@@ -2,7 +2,7 @@
 //! Live settings and the resolved layout look, including persisted app zoom.
 //!
 //! A theme is a palette plus optional color overrides: a built-in preset
-//! (Canopy Dark/Light, Herdr Dark/Light, ink, moss) or `themes/<name>.json`. Chrome colors are
+//! (Canopy Dark/Light, graphite, paper, ink, moss) or `themes/<name>.json`. Chrome colors are
 //! derived from the palette (dark or light by its background), so every
 //! theme is consistent and overrides only need what they change.
 
@@ -53,7 +53,7 @@ const MOSS: Palette = Palette {
     ],
 };
 
-pub const PRESETS: &[&str] = &["canopy-dark", "canopy-light", "herdr-dark", "herdr-light", "ink", "moss"];
+pub const PRESETS: &[&str] = &["canopy-dark", "canopy-light", "graphite", "paper", "ink", "moss"];
 
 /// The theme a layout without one shows, by appearance.
 pub const DEFAULT_DARK: &str = "canopy-dark";
@@ -134,8 +134,9 @@ fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let builtin = match name {
         "canopy-dark" => Some(include_str!("../defaults/themes/canopy-dark.json")),
         "canopy-light" => Some(include_str!("../defaults/themes/canopy-light.json")),
-        "herdr-dark" | "graphite" => Some(include_str!("../defaults/themes/herdr-dark.json")),
-        "herdr-light" | "paper" => Some(include_str!("../defaults/themes/herdr-light.json")),
+        // herdr-dark and herdr-light are their names from before the rename, kept for saved settings.
+        "graphite" | "herdr-dark" => Some(include_str!("../defaults/themes/graphite.json")),
+        "paper" | "herdr-light" => Some(include_str!("../defaults/themes/paper.json")),
         _ => None,
     };
     if let Some(text) = builtin {
@@ -179,7 +180,7 @@ fn parse_theme_file(name: &str, text: &str) -> Result<(Palette, BTreeMap<String,
 
 #[test]
 fn shipped_theme_upgrades_preserve_personal_edits() {
-    let root = std::env::temp_dir().join(format!("herdr-theme-upgrades-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("canopy-theme-upgrades-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     for (name, previous) in PREVIOUS_THEMES {
         let path = root.join(format!("{name}.json"));
@@ -228,8 +229,13 @@ pub fn theme_is_light(name: &str) -> bool {
 }
 
 fn is_light(c: u32) -> bool {
+    is_light_luma(c) > 0.5
+}
+
+/// Relative brightness of a color, 0 to 1.
+fn is_light_luma(c: u32) -> f32 {
     let ch = |s: u32| ((c >> s) & 255) as f32 / 255.0;
-    0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0) > 0.5
+    0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
 }
 
 /// Every theme that can be shown, presets first, each with its colors
@@ -341,6 +347,26 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     }
     for (k, v) in overrides {
         t.insert(k.clone(), v.clone());
+    }
+    // The Files panel and its tabs. Unset, it is the lighter of canvas and surface so a document
+    // never sits on a darker grey than the panes around it.
+    if !t.contains_key("page") {
+        let valid = |key: &str, fallback| {
+            let value = &t[key];
+            if parse_hex(value).is_some() {
+                value.clone()
+            } else {
+                hex(fallback)
+            }
+        };
+        let canvas = valid("canvas", canvas);
+        let surface = valid("surface", bg);
+        let lum = |color: &str| {
+            let Rgb(r, g, b) = rgb(color);
+            is_light_luma(u32::from_be_bytes([0, r, g, b]))
+        };
+        let page = if lum(&canvas) >= lum(&surface) { canvas } else { surface };
+        t.insert("page".into(), page);
     }
     let (toward, amount) = if light { (0, 0.12) } else { (0xffffff, 0.45) };
     for hue in crate::canvas::Hue::ALL {
@@ -532,7 +558,7 @@ pub struct Settings {
     pub theme_dark: String,
     /// Whether the window is dark now (the person's `appearance`, else the system's).
     pub dark: bool,
-    /// Any theme color by name (see `theme()` in herdr.d.ts), `#rrggbb` or `#rrggbbaa`.
+    /// Any theme color by name (see `theme()` in canopy.d.ts), `#rrggbb` or `#rrggbbaa`.
     pub colors: BTreeMap<String, String>,
     /// A draggable scroll position thumb at a terminal pane's right edge.
     pub pane_scrollbars: bool,
@@ -669,7 +695,7 @@ pub fn parse_hex(s: &str) -> Option<Hsla> {
 
 pub fn rgb(s: &str) -> Rgb {
     let h = s.trim().trim_start_matches('#');
-    let v = u32::from_str_radix(&h[..h.len().min(6)], 16).unwrap_or(0xff00ff);
+    let v = u32::from_str_radix(h.get(..6).unwrap_or(h), 16).unwrap_or(0xff00ff);
     Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
@@ -968,6 +994,22 @@ pub const DEFAULT_FONT: &str = "JetBrains Mono";
 #[cfg(test)]
 mod tests {
     #[test]
+    fn rgb_survives_non_ascii_input() {
+        // Byte six falls inside "é": slicing there used to panic.
+        assert_eq!(super::rgb("12345é"), super::Rgb(0xff, 0x00, 0xff));
+        assert_eq!(super::rgb("#abc"), super::Rgb(0, 0x0a, 0xbc));
+    }
+
+    #[test]
+    fn page_fallback_uses_palette_when_overrides_are_invalid() {
+        let (palette, mut overrides) = super::palette("herdr-dark").unwrap();
+        let expected = super::resolve(&palette, &overrides)["page"].clone();
+        overrides.insert("canvas".into(), "12345é".into());
+        overrides.insert("surface".into(), "ffffffzz".into());
+        assert_eq!(super::resolve(&palette, &overrides)["page"], expected);
+    }
+
+    #[test]
     fn terminal_alpha_color_uses_its_background() {
         assert_eq!(super::rgb_on("#ededed1f", crate::vt::Rgb(12, 12, 12)), crate::vt::Rgb(39, 39, 39));
         assert_eq!(super::rgb_on("#11111112", crate::vt::Rgb(239, 239, 239)), crate::vt::Rgb(223, 223, 223));
@@ -983,17 +1025,21 @@ mod tests {
         fn luminance(rgb: [f64; 3]) -> f64 {
             rgb.into_iter().zip([0.2126, 0.7152, 0.0722]).map(|(c, w)| w * if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }).sum()
         }
-        for (old, new) in [("graphite", "herdr-dark"), ("paper", "herdr-light")] {
+        for (old, new) in [("herdr-dark", "graphite"), ("herdr-light", "paper")] {
             let (p, o) = palette(old).unwrap();
             let (q, r) = palette(new).unwrap();
             assert_eq!(resolve(&p, &o), resolve(&q, &r));
         }
-        for name in ["canopy-dark", "canopy-light", "herdr-dark", "herdr-light"] {
+        for name in ["canopy-dark", "canopy-light", "graphite", "paper"] {
             let (p, o) = palette(name).unwrap();
             let t = resolve(&p, &o);
+            if name.starts_with("herdr") {
+                let lighter = if luminance(rgb(&t["canvas"], [0.0; 3])) >= luminance(rgb(&t["surface"], [0.0; 3])) { &t["canvas"] } else { &t["surface"] };
+                assert_eq!(&t["page"], lighter, "{name}: an unset page is the lighter of canvas and surface");
+            }
             let mut pairs = vec![];
-            for bg in ["canvas", "surface", "raised"] { pairs.push(("foreground".to_string(), bg, 4.5)); }
-            for bg in ["canvas", "surface"] {
+            for bg in ["canvas", "surface", "raised", "page"] { pairs.push(("foreground".to_string(), bg, 4.5)); }
+            for bg in ["canvas", "surface", "page"] {
                 pairs.push(("muted".to_string(), bg, 4.5));
                 pairs.push(("accent".to_string(), bg, 3.0));
             }
@@ -1112,7 +1158,7 @@ mod tests {
         assert!(main.look.theme.is_none() && main.look.colors.is_none() && main.look.font.is_none() && main.look.font_size.is_none() && main.look.ui_font.is_none());
         assert_eq!(Settings::compose(&Person::default(), &main.look, true).font_size, 14.0);
         assert_eq!(main.look.terminal_padding, Some([14.0, 12.0]));
-        let mut terminals: Node = serde_json::from_str(include_str!("../defaults/layouts/terminals.json")).unwrap();
+        let mut terminals: Node = serde_json::from_str(r#"{"id":"root","type":"column","theme":"graphite","font_size":15,"children":[]}"#).unwrap();
         assert_eq!(Settings::compose(&person, &terminals.look, true).font_size, 15.0);
         let main_settings = Settings::compose(&person, &main.look, true);
         assert_eq!((main_settings.font_size, main_settings.theme.as_str()), (19.0, "moss"));
