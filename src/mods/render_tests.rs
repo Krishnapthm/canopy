@@ -890,19 +890,8 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let start = Instant::now();
     let staged = Staged::new();
-    for page in 1..=3 {
-        let tree = describe(
-            cx,
-            &staged,
-            "frame/welcome",
-            true,
-            props(),
-            Some(&format!("this.page = {page};")),
-        )
-        .unwrap();
-        let expected = ["Canopy runs your terminals in the background", "Choose your panels", "Make it yours"][page - 1];
-        assert!(tree.contains(expected), "welcome page {page}: {tree}");
-    }
+    let tree = describe(cx, &staged, "frame/welcome", true, props(), None).unwrap();
+    assert!(tree.contains("Your agents already know Canopy"), "welcome: {tree}");
     for query in ["settings", "no-such-command"] {
         let tree = describe(
             cx,
