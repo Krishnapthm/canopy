@@ -142,7 +142,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("props".into(), props),
         ("machines".into(), json!([{ "name": null, "layout": "ready" }])),
         ("spaces".into(), json!([])), ("agents".into(), json!([])), ("terminals".into(), json!([])), ("panes".into(), json!([])), ("canvasPanes".into(), json!([])), ("paneComments".into(), json!([])), ("paneKinds".into(), json!([{"kind":"file","verbs":["read","shot","close"]},{"kind":"image","verbs":["read","shot","close"]},{"kind":"pdf","verbs":["read","shot","close"]}])), ("focused".into(), Value::Null),
-        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/classic.json")).unwrap()),
+        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap()),
         ("layouts".into(), json!(crate::window::shipped_layouts())),
         ("theme".into(), serde_json::to_value(&*crate::settings::theme()).unwrap()),
         ("settings".into(), serde_json::to_value(crate::settings::Settings::default()).unwrap()),
@@ -511,76 +511,10 @@ fn a_described_mod_leaves_no_folder_behind(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();
     let path = staged.0.clone();
-    describe(cx, &staged, "mods/agents", true, props(), None).unwrap();
+    describe(cx, &staged, "frame/palette", true, props(), Some("localStorage.setItem(\"recent\", \"[]\");")).unwrap();
     drop(staged);
     cx.run_until_parked();
     assert!(!path.exists(), "left behind: {:?}", std::fs::read_dir(&path).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>()));
-}
-
-#[gpui::test]
-fn brand_leaves_room_for_macos_traffic_lights_only_outside_full_screen(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    for (fullscreen, inset) in [(false, true), (true, false)] {
-        let mut values = fixture(true, props());
-        values.insert("window".into(), json!({"platform":"macos","titlebar":"none","fullscreen":fullscreen,"buttons":false}));
-        let tree = describe_with_values(cx, &staged, "mods/workspace-chrome", values, None).unwrap();
-        let root = tree.lines().next().unwrap();
-        assert_eq!(root.contains(".pl[Number(76.0)]"), inset, "fullscreen={fullscreen}: {tree}");
-    }
-}
-
-#[gpui::test]
-fn tabs_leave_room_for_macos_traffic_lights(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    for (platform, titlebar, fullscreen, width, lights, zoom, expected) in [
-        ("macos", "none", false, 44, true, 1.0, 32),
-        ("macos", "none", false, 44, true, 0.5, 108),
-        ("macos", "none", false, 44, true, 2.0, 12),
-        ("macos", "none", false, 60, true, 1.0, 16),
-        ("macos", "none", false, 76, true, 1.0, 12),
-        ("macos", "none", false, 268, true, 1.0, 12),
-        ("macos", "none", true, 44, true, 1.0, 12),
-        ("macos", "system", false, 44, true, 1.0, 12),
-        ("macos", "none", false, 44, false, 1.0, 12),
-        ("linux", "none", false, 44, true, 1.0, 12),
-        ("windows", "none", false, 44, true, 1.0, 12),
-    ] {
-        let mut values = fixture(true, props());
-        values.insert("window".into(), json!({"platform":platform,"titlebar":titlebar,"fullscreen":fullscreen,"buttons":false}));
-        values.get_mut("settings").unwrap()["zoom"] = json!(zoom);
-        let layout = values.get_mut("layout").unwrap();
-        layout["children"][0]["size"]["px"] = json!(width);
-        if !lights {
-            layout.as_object_mut().unwrap().remove("traffic_lights");
-        }
-        let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
-        let root = tree.lines().next().unwrap();
-        assert!(root.contains(&format!(".pl[Number({expected}.0)]")), "{platform}/{titlebar}/{fullscreen}/{width}/{lights}: {tree}");
-        assert!(tree.contains("tab-tab1"), "first tab must remain visible: {tree}");
-    }
-}
-
-#[gpui::test]
-fn windows_tab_buttons_use_matching_vector_icons(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    for platform in ["windows", "linux"] {
-        for maximized in [false, true] {
-            let mut values = fixture(true, props());
-            values.insert("window".into(), json!({"platform":platform,"buttons":true,"maximized":maximized}));
-            let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
-            if platform == "windows" {
-                for icon in ["win-min.svg", if maximized { "win-restore.svg" } else { "win-max.svg" }, "win-close.svg"] {
-                    assert!(tree.contains(icon), "missing {icon}: {tree}");
-                }
-            } else {
-                assert!(!tree.contains("mods/tabs/win-"), "{tree}");
-                assert!(tree.contains("mods/pane/close.svg"), "{tree}");
-            }
-        }
-    }
 }
 
 #[gpui::test]
@@ -930,6 +864,8 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         ("mods/menu", json!({"tab":"pane","target":{"pane":"p1","terminal":"t1"}})),
         ("mods/menu", json!({"tab":"tab","target":{"id":"tab1","space":"s1"}})),
         ("mods/menu", json!({"tab":"space","target":{"id":"s1"}})),
+        ("mods/menu", json!({"tab":"canvas-space","target":{"id":"s1"}})),
+        ("mods/changes", json!({"pane":"p1"})),
         ("mods/prompt", json!({"machines":true})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":["/tmp/project"]})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":[]})),
@@ -953,7 +889,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         p.as_object_mut().unwrap().extend(patch.as_object().unwrap().clone());
         describe(cx, &staged, entry, true, p, None).unwrap();
     }
-    eprintln!("18 local-state/overlay cases, each twice: {:?}", start.elapsed());
+    eprintln!("20 local-state/overlay cases, each twice: {:?}", start.elapsed());
 }
 
 #[gpui::test]

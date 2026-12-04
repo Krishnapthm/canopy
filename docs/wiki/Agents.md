@@ -31,8 +31,8 @@ The reason to run agents in Canopy is that you can stop watching them. herdr-cor
 | State | Meaning | Where you see it |
 |---|---|---|
 | Working | The agent is busy. | A spinner next to its name. A dot on its space's tab. |
-| Blocked | The agent is waiting for you: a question or a permission prompt. | A bell next to its name and on its space's card on Home. **Needs you** in the agents list. |
-| Done | It finished, and you have not looked at the result yet. | **Done** in the agents list. |
+| Blocked | The agent is waiting for you: a question or a permission prompt. | A bell next to its name and on its space's card on Home. Its status bar chip moves first, with the blocked color. |
+| Done | It finished, and you have not looked at the result yet. | Its status bar chip shows the done color. |
 | Idle | Nothing new to see. | Nothing. |
 
 Switch to your editor while an agent reviews a diff. If it finishes or needs your input while Canopy is in the background, the installed macOS app can show a desktop notification. Click the notification to jump to the agent. In Canopy, the alert appears as a clickable toast when the agent is out of view.
@@ -41,15 +41,9 @@ Manage desktop notifications and sounds in [Settings > Alerts](Settings-and-Them
 
 An alert says whether the agent finished, asks a question, or needs permission when its current status reports that detail. A blocked agent that reports no reason shows **Needs you**. Canopy includes the current status message for a question, permission prompt, or completed turn when the agent sends one. Otherwise the alert shows where to find the pane. Once you see a done agent's pane, the agent goes back to idle.
 
-## The agents list
+## See every agent
 
-The [Classic layout](Classic-Layout) has an agents list in its sidebar that shows every agent with its state. To switch to it, open the [command palette](Go-To-and-Palette) and select **Layout: Classic**.
-
-- Click an agent to go to its pane.
-- Click the sort icon beside **Agents** to choose **Priority** (grouped under **Needs you**, **Done**, **Working** and **Idle**) or **Grouped by space**.
-- Hover an agent and click **Pin to the top** to keep it first.
-- Click a group heading to fold or unfold it.
-- Click a helper that has no pane of its own to peek at its terminal. In the peek, **↗ go to** focuses its pane and **↗ keep** keeps it as a tab.
+The status bar at the bottom of the window shows one chip per agent in the current space, agents that need you first. Click a chip to go to that agent. Past six agents, a **+N** chip opens the picker with the rest. Home shows every space as a card, with a bell on a space where an agent needs you.
 
 These keys filter which terminal panes the canvas shows:
 
@@ -90,7 +84,7 @@ Add an entry inside `programs` in `programs.json` in your [app home](Files-and-F
 
 - **The Agent menu says No agents installed.** Canopy cannot find any CLI from its table on your `PATH`. Install one, or check the `run` command of your entry in `programs.json`.
 - **My shell alias does not appear in the menu.** The launcher does not expand shell aliases. Use a program or a script on your `PATH`, or a shell function.
-- **The agents list says No agent status yet.** Agents appear once they report a state. Older agent versions, and agents running inside tmux, may never report one.
+- **An agent shows no state.** Agents appear once they report a state. Older agent versions, and agents running inside tmux, may never report one.
 
 ## See also
 

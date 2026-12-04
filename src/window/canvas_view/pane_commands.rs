@@ -98,7 +98,8 @@ impl AppWindow {
             return Err(format!("canvas.pane_new: kind must be one of: {}", kinds.join(", ")));
         }
         use super::dock::Home;
-        let home = Home::parse(a, kind)?;
+        let dockable = matches!(kind, "browser" | "sim") || crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock);
+        let home = Home::parse(a, dockable)?;
         let doc = &self.canvas_state.doc;
         let (point, space) = if let Some(t) = a["wire"].as_str() {
             let pane = doc.panes.iter().find(|p| p.id == t && p.terminal().is_some()).ok_or_else(|| format!("{t} is not a terminal pane on the canvas"))?;
@@ -168,12 +169,12 @@ impl AppWindow {
         Ok(reply)
     }
 
-    /// Docks a browser or sim pane in the Files panel, or (`dock` false) puts it back on the
-    /// canvas; None toggles. Returns whether it is docked.
+    /// Docks a dockable pane (`Traits::dockable`) in the Files panel, or (`dock` false) puts it
+    /// back on the canvas; None toggles. Returns whether it is docked.
     fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
-        if !matches!(pane.kind, canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. }) {
-            return Err(format!("pane {id} is a {}: only browser and sim panes dock", pane.kind_name()));
+        if !canophy::traits(&pane.kind).dockable {
+            return Err(format!("pane {id} is a {}: only browser, sim and dockable mod panes dock", pane.kind_name()));
         }
         let was_docked = self.canvas_state.doc.docked(id);
         let dock = dock.unwrap_or(!was_docked);

@@ -81,6 +81,20 @@ fn agent_only_first_fit(cx: &mut gpui::TestAppContext) {
     });
 }
 
+/// A sidebar beside framed tabs under a bar: the shape a hand-made workspace layout has.
+fn workspace_layout() -> serde_json::Value {
+    serde_json::json!({"id": "root", "type": "row", "children": [
+        {"id": "sidebar", "type": "block", "size": {"px": 268}, "content": {"mod": "size-probe"}},
+        {"id": "work", "type": "column", "children": [
+            {"id": "bar", "type": "block", "size": {"px": 42}, "content": {"mod": "size-probe"}},
+            {"id": "main", "type": "block", "padding": 8, "content": {"tab": "active", "pane": {
+                "gap": 8, "radius": 10, "border": {"width": 1, "color": "border"},
+                "header": {"content": {"mod": "size-probe"}, "height": 30, "position": "top", "reveal": "always"}
+            }}}
+        ]}
+    ]})
+}
+
 #[test]
 fn initial_pane_size_matches_the_rendered_terminal() {
     in_own_process("initial_pane_size");
@@ -99,7 +113,7 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
             "header": {"height": 23, "content": {"mod": "size-probe"}}
         }}
     });
-    let main: serde_json::Value = serde_json::from_str(include_str!("../../defaults/layouts/classic.json")).unwrap();
+    let main = workspace_layout();
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", plain.clone());
     for (label, layout, steps) in [
         ("lone", plain.clone(), vec![]),
@@ -172,7 +186,7 @@ fn hidden_tabs_follow_the_window() {
 fn hidden_tabs_follow(cx: &mut gpui::TestAppContext) {
     use gpui::{px, size};
     if !running_alone("hidden_tabs_follow") { return; }
-    let main: serde_json::Value = serde_json::from_str(include_str!("../../defaults/layouts/classic.json")).unwrap();
+    let main = workspace_layout();
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", main);
     // Tab "a" has two panes side by side; tab "b" is the one shown.
     let mut root = crate::model::pane("a", "probe-a");

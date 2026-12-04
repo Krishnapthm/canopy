@@ -355,18 +355,20 @@ pub struct PaneHint {
     pub shape: Option<PaneShape>,
 }
 
-/// A mod pane's standard header and its opening and minimum sizes in world px.
+/// A mod pane's standard header, its opening and minimum sizes in world px, and whether it opens
+/// docked in the Files panel (and can move between panel and canvas).
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct PaneShape {
     pub header: bool,
     pub size: WorldSize,
     pub min: WorldSize,
+    pub dock: bool,
 }
 
 impl Default for PaneShape {
     fn default() -> Self {
-        Self { header: true, size: WorldSize::new(320., 240.), min: MIN }
+        Self { header: true, size: WorldSize::new(320., 240.), min: MIN, dock: false }
     }
 }
 
@@ -1395,13 +1397,15 @@ mod tests {
     #[test]
     fn mod_pane_shape_uses_world_sizes_and_falls_back_as_a_unit() {
         let parse = |json: &str| serde_json::from_str::<Hint>(json).unwrap().pane.unwrap();
-        let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.) };
+        let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.), dock: false };
         assert_eq!(parse(r#"{"pane":{"label":"Test","icon":"test.svg"}}"#).shape, Some(defaults));
         let note = parse(include_str!("../defaults/mods/note/mod.json"));
         assert_eq!(note.shape, Some(PaneShape { header: false, ..defaults }));
+        let changes = parse(include_str!("../defaults/mods/changes/mod.json"));
+        assert_eq!(changes.shape, Some(PaneShape { size: WorldSize::new(520., 640.), min: WorldSize::new(320., 240.), dock: true, ..defaults }));
 
         let custom = parse(r#"{"pane":{"label":"Test","icon":"test.svg","header":false,"size":[500,200],"min":[100,200]}}"#);
-        assert_eq!(custom.shape, Some(PaneShape { header: false, size: WorldSize::new(500., 200.), min: WorldSize::new(100., 200.) }));
+        assert_eq!(custom.shape, Some(PaneShape { header: false, size: WorldSize::new(500., 200.), min: WorldSize::new(100., 200.), dock: false }));
 
         for fields in [r#""min":[100,201]"#, r#""min":[-1,100]"#, r#""min":[1e39,100]"#, r#""min":[100]"#] {
             let invalid = parse(&format!(r#"{{"pane":{{"label":"Test","icon":"test.svg","header":false,"size":[500,200],{fields}}}}}"#));

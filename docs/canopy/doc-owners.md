@@ -37,14 +37,14 @@ Guides tell the story and link to feature pages for each control.
 | Panes | Pane kinds, opening, closing rules, stacking, pane IDs, what `canvas.json` keeps. | `src/panes.rs` |
 | Toolbar-and-Helper-Bar | Toolbar buttons and the shared helper bar. | `defaults/mods/toolbar`, `helper_bar.rs` |
 | Terminals | Terminal panes: expand, enter, rename, pop out, text zoom, restored shells. | `src/window/canvas_view*` |
-| Agents | Starting agents, agent states and notifications, the agents list, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/agents` |
+| Agents | Starting agents, agent states and notifications, the status bar's agent chips, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/workspace-status` |
 | Sub-Agents | Helper and in-process sub-agent panes, the spawn task sentence, clearing. | `src/wire.rs`, `src/subs.rs` |
 | Wiring | Drawing and removing wires, `canopy wire`, `hc` messaging commands, the wire hook. | `src/wire.rs`, `wire_view.rs` |
 | Quotes | The quote menu and quote formats. | `defaults/mods/quote`, `canvas_view.rs` `format_quote` |
-| Comments | Typed anchors, comment persistence, revisions, message formatting and prompt delivery, including mod access. | `src/comments.rs`, `src/mods.rs`, `defaults/herdr.d.ts`, `src/window/canvas_view.rs` |
+| Comments | Typed anchors, comment persistence, revisions, message formatting and prompt delivery, including mod access. | `src/comments.rs`, `src/mods.rs`, `defaults/canopy.d.ts`, `src/window/canvas_view.rs` |
 | Plan-Review | Automatic plan tabs, the review setting, approval and request changes. | `src/plan_review.rs`, `src/window/canvas_view.rs` |
 | File-and-Note-Panes, Images-and-PDFs, Browser-Pane, Simulator-Devices | Each pane kind: use, helper bar, limits. | their `canvas_view/*.rs` |
-| Files-Panel | The side panel: tree, previews, editing, Changes, transcripts. | `defaults/mods/files`, `changes` |
+| Files-Panel | The side panel: tree, previews, editing, the Changes pane, transcripts. | `defaults/mods/files`, `changes` |
 | Go-To-and-Palette | Go to and the command palette. | `defaults/mods/picker`, `defaults/frame/palette` |
 | Machines | Remote machine and mobile availability. | `src/hc.rs`, `src/window.rs` |
 | Agent-Setup | The `canopy` skill and the project instruction block. | `src/skill.rs`, `defaults/mods/project-setup` |
@@ -58,8 +58,6 @@ Guides tell the story and link to feature pages for each control.
 | Linux-Desktop | Main Menu, window controls, and launcher identity on Linux. |
 | Keys-and-Mouse | Every default key and gesture, changing keys, `keys.json`. |
 | Layouts-and-Mods | Built-in layouts, changing a layout, writing mods, mod panes, `openMenu` and the menu tabs. |
-| Classic-Layout | The Classic layout's sidebar, tabs and status bar. |
-| Other-Layouts | The Terminals layout. |
 
 ## Reference and help
 

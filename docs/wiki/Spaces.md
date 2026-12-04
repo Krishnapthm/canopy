@@ -71,11 +71,11 @@ Home lists up to five recently closed spaces under its shortcut hints, each with
 
 A worktree space is a space for a separate Git checkout of the same repository, on its own branch. Use one when you want agents to work on two branches at once without touching each other's files. The [Parallel Branches](Parallel-Branches) guide shows the whole workflow.
 
-The worktree commands are in the spaces list of the [Classic layout](Classic-Layout)'s sidebar, which groups each worktree space under its main checkout.
+The worktree commands are on a space's menu: right-click its tab in the top strip, or its card on Home. They appear only for a space whose folder is in a Git repository.
 
 **Create one:**
 
-1. Right-click a space whose folder is in a Git repository.
+1. Right-click the space's tab in the top strip.
 2. Select **New worktree** and type a branch name.
 3. Press `Enter`.
 

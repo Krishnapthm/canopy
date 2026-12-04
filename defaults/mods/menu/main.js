@@ -27,6 +27,14 @@ async function checkout(folder, on) {
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
 }
 
+// The worktree rows for a space whose folder is a checkout (see `checkout`).
+function worktreeItems(space, git) {
+  return [
+    ...(git ? [["New worktree", "worktree", { space, action: "new" }], ["Open worktree", "worktree", { space, action: "open" }]] : []),
+    ...(git === "linked" ? [["Remove worktree", "worktree", { space, action: "remove" }]] : []),
+  ];
+}
+
 // `agents`: knownAgents() for canvas-empty, undefined while it is still checking.
 function items(p, git, agents) {
   p = p ?? {};
@@ -55,6 +63,7 @@ function items(p, git, agents) {
       ["Arrange as", "sub:canvas-arrange", { space: tg.id }],
       ["Undo layout", "canvas.undo", {}],
       ["Rename", "space.rename", { id: tg.id }],
+      ...worktreeItems(tg.id, git),
       ["Color", "sub:canvas-colors", tg],
       ["Delete space", "space.close", { id: tg.id }],
     ];
@@ -112,8 +121,7 @@ function items(p, git, agents) {
     case "space":
       return [
         ["Rename", "space.rename", { id: tg.id }],
-        ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : []),
-        ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
+        ...worktreeItems(tg.id, git),
         ["Close", "space.close", { id: tg.id }],
       ];
     default:
@@ -167,7 +175,7 @@ export default class Menu extends View {
       });
     this.at = 0;
     this.group = p?.target?.group ?? null;
-    const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
+    const space = ["space", "canvas-space"].includes(p?.tab) && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
     if (folder)
       cx.spawn(async (cx) => {

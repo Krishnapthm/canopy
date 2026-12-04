@@ -69,7 +69,7 @@ An **agent** is a coding agent CLI running in a terminal pane. Canopy does not w
 |---|---|---|
 | Working | The agent is busy. | A spinner next to its name. |
 | Blocked | The agent is waiting for you: a question, a permission prompt. | A bell next to its name and on its space's card. |
-| Done | It finished a turn you have not looked at yet. | **Done** in the agents list. |
+| Done | It finished a turn you have not looked at yet. | Its status bar chip shows the done color. |
 | Idle | Nothing new. | No marker. |
 
 When an agent becomes blocked, or finishes while you are not looking at it, Canopy also shows a toast you can click to jump to it, and plays a sound if sounds are on.
@@ -146,9 +146,9 @@ A toast leaves after a few seconds, or about eight for errors. While your pointe
 
 The whole window, from the toolbar to the space tabs, is built from **layouts** (JSON files that arrange the window) and **mods** (small JavaScript programs that draw parts of it or add pane kinds). They live in your app home, `~/.config/canopy`, as plain files.
 
-That means you can change almost anything, and so can your agents. Ask one to "move the toolbar to the top" or "add a panel listing my open pull requests", and it can edit the files while Canopy reloads them live. Canopy also ships other layouts, including a classic editor-style window with a sidebar of agents.
+That means you can change almost anything, and so can your agents. Ask one to "move the toolbar to the top" or "add a panel listing my open pull requests", and it can edit the files while Canopy reloads them live.
 
-Details: [Layouts and Mods](Layouts-and-Mods), [Classic Layout](Classic-Layout).
+Details: [Layouts and Mods](Layouts-and-Mods).
 
 ## Next
 

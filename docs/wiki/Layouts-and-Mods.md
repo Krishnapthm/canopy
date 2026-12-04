@@ -27,8 +27,8 @@ card shows the canvas with a wired agent, terminal, and simulator.
 Select a layout in the [command palette](Go-To-and-Palette):
 
 - **Layout: Canopy** (`main`): the canvas with a floating toolbar and a status strip.
-- **Layout: Classic** (`classic`): spaces and agents on the left, tabs above the panes, and a status bar.
-- **Layout: Terminals** (`terminals`): a space picker and tabs above the terminal panes.
+
+Canopy ships this one layout. Duplicates you make, and layouts you or your agents write, appear beside it. Earlier versions also shipped **Classic** and **Terminals**: startup removes them unless you edited them, and if one was your layout, Canopy opens **Canopy** instead. An edited copy stays in `layouts/` but no longer loads, because the mods it used are gone.
 
 ## Change a layout
 
@@ -80,6 +80,9 @@ Mod panes declare the same geometry traits as built-in panes. Add a `pane` block
 | `header` | Shows the standard header when `true`. | `true` |
 | `size` | The opening size, as `[width, height]`. | `[320, 240]` |
 | `min` | The smallest resize, as `[width, height]`. | `[240, 120]` |
+| `dock` | Opens the pane as a tab in the Files panel, and lets it move between the panel and the canvas with **Move to canvas** and **Open in panel** in its helper bar. | `false` |
+
+The shipped Changes mod uses `dock`, so `canopy do canvas.pane_new --kind mod:changes` opens it in the Files panel. Add `--place canvas` to put it on the canvas instead.
 
 Sizes are in canvas pixels, the size at 100% zoom; the pane and its header scale with the canvas like every pane (see [Canvas](Canvas#how-panes-behave-when-you-zoom)). Each number must be positive and finite, and `min` must fit inside `size`. An invalid declaration shows a toast that opens the `mod.json`, and the pane uses the defaults for all three fields.
 
