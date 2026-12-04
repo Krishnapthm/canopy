@@ -13,7 +13,7 @@ An empty space (or Home with no spaces) shows shortcut hints for new terminal, n
 - **Pan:** scroll over the canvas (two fingers on a trackpad), drag with the middle mouse button, or hold `Space` and drag. You can also turn on the **Hand** tool on the toolbar and drag with the left button.
 - **Zoom:** hold `Cmd` (`Ctrl` on Linux and Windows) and scroll, or pinch. Zoom follows the pointer.
 - **Zoom limits:** zooming in stops while the biggest pane still fits the canvas the toolbar leaves open, with a margin, and zooming out stops once everything fits (or at 100% if everything already fits). Zoom stops right at the limit, with no bounce. Panning has no limit.
-- **Fit:** press `Shift+1` in canvas mode to fit everything in the space on screen, clear of the toolbar, and `Shift+0` to return to 100% zoom (or the nearest zoom inside the limits).
+- **Fit:** press `Shift+1` in canvas mode to fit everything in the space on screen, clear of the toolbar, and `Shift+0` to return to 100% zoom (or the nearest zoom inside the limits). Double-click empty canvas to fit everything too, which is the quickest way to find a pane you lost. Double-click again to go back to the view you had before; if you panned or zoomed in between, it fits again instead.
 
 Zooming the canvas scales each pane like a picture (see [How panes behave when you zoom](#how-panes-behave-when-you-zoom)).
 

@@ -4317,11 +4317,16 @@ impl AppWindow {
                 // Reached only on empty canvas: pills, space cards and controls stop propagation.
                 // A click takes the keyboard back to the canvas; dragging draws a selection box
                 // (Shift adds to the selection). Space+drag, middle drag and scrolling pan.
+                // A double-click fits every pane, and another one goes back (`canvas.fit_all`).
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     if this.wire_click(e.position, window, cx) { return; }
                     if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
+                    if e.click_count == 2 {
+                        this.canvas_command("canvas.fit_all", window, cx);
+                        return;
+                    }
                     let base = if e.modifiers.shift { this.canvas_state.selected.clone() } else { vec![] };
                     this.canvas_state.selected = base.clone();
                     this.canvas_state.marquee = Some(Marquee { start: e.position, area: [0.; 4], base });
@@ -5997,6 +6002,52 @@ mod input_tests {
                 });
             }
         }
+    }
+
+    const FIT_DOUBLE: &str = "window::canvas_view::input_tests::double_click_fits_all";
+
+    #[test]
+    fn double_click_on_empty_canvas_fits_all() { in_own_process(FIT_DOUBLE); }
+
+    #[gpui::test]
+    fn double_click_fits_all(cx: &mut TestAppContext) {
+        if !running_alone(FIT_DOUBLE) { return; }
+        let (view, cx) = panes(cx);
+        // Look far away from both panes, so every click lands on empty canvas.
+        let away = view.update(cx, |this, cx| {
+            let open = this.canvas_state.viewport.open;
+            let away = canophy::Camera::centered([-5000., -5000.], [open[2], open[3]], 2.);
+            this.canvas_state.step(canophy::Intent::Camera(away));
+            cx.notify();
+            away
+        });
+        cx.run_until_parked();
+        let origin = view.update(cx, |this, _| this.bounds.borrow()["canopy-canvas"].origin);
+        let none = Modifiers::default();
+        let double_click = |cx: &mut VisualTestContext, [x, y]: canophy::Point| {
+            let position = origin + point(px(x), px(y));
+            for click_count in [1, 2] {
+                cx.simulate_event(MouseDownEvent { position, modifiers: none, button: MouseButton::Left, click_count, first_mouse: false });
+                cx.simulate_mouse_up(position, MouseButton::Left, none);
+            }
+            view.read_with(cx, |this, _| this.canvas_state.motion.camera.target().unwrap_or(this.canvas_state.doc.camera))
+        };
+        let fitted = double_click(cx, [300., 300.]);
+        view.read_with(cx, |this, _| {
+            let open = this.canvas_state.viewport.open;
+            for pane in &this.canvas_state.doc.panes {
+                assert!(canophy::reveal(fitted, pane.rect, open, fitted.zoom()).is_none(), "{} is in view after the fit", pane.id);
+            }
+        });
+        // Finish the fit ease, as it does before a person double-clicks again (test windows draw no frames).
+        view.update(cx, |this, cx| {
+            this.canvas_state.step(canophy::Intent::Camera(fitted));
+            this.canvas_state.motion.camera = canophy::Motion::Rested;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // Below the terminal and left of the image: empty canvas inside the fitted view.
+        assert_eq!(double_click(cx, fitted.to_screen([300., 450.])), away, "a second double-click goes back to the view before the fit");
     }
 
     #[gpui::test]
