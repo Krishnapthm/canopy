@@ -1,6 +1,6 @@
 // Modified for Canopy.
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
-import { View, div, svg, Background } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle, Scrollbar } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "herdr";
 
@@ -208,10 +208,12 @@ export default class Files extends View {
     // When it scrolls, padding as tall as a fade keeps the rows at rest clear of it.
     const pad = overflows ? BRANCH_FADE : 4;
     const height = rows.length ? Math.min(rows.length, BRANCH_ROWS) * BRANCH_ROW + 2 * pad : 36;
-    const clear = /^#[0-9a-f]{6}$/i.test(t.popover) ? `${t.popover}00` : "transparent";
-    // Edge fades say there is more above or below; they never take clicks.
-    const fade = (top) => div().absolute().left_0().right_0().h(BRANCH_FADE).when(top, el => el.top_0()).when(!top, el => el.bottom_0())
-      .bg(Background.linear_gradient(top ? 0 : 180, clear, t.popover));
+    // Edge fades say there is more above or below; they never take clicks. Mods can't
+    // give a div a gradient, so each is 2px strips of the popover color, fading inward.
+    const steps = BRANCH_FADE / 2;
+    const fade = (top) => v_flex().absolute().left_0().right_0().h(BRANCH_FADE).when(top, el => el.top_0()).when(!top, el => el.bottom_0())
+      .children(Array.from({ length: steps }, (_, i) => div().h(2).flex_none().bg(t.popover)
+        .opacity(((top ? steps - i : i + 1) / steps) ** 1.5)));
     return div().relative().w_full().h(height).flex_none()
       .child(v_flex().id("branch-list").absolute().inset_0().py(pad).overflow_y_scroll().track_scroll(this.branchScroll)
         .when(!rows.length, el => el.child(div().px(8).py(6).text_size(12).text_color(t.dim)
