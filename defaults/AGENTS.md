@@ -246,7 +246,8 @@ Properties any node can have:
   the whole node under it. The main layout's status bar uses it with
   `"background": { "gradient": ["transparent", "canvas"], "angle": 180 }`, so
   content fades into the bar. A gradient end of `"transparent"` is the other
-  end's color at zero opacity.
+  end's color at zero opacity. On an overlay, `"canvas"` follows the configured
+  Canvas color. Overlays take pointer input where drawn and stay out of split resizing.
 - row/column: `gap` (px between children), `divider` (`{ "width": 1, "color": "border" }`),
   `resizable` (default true: drag the boundary). This applies to that row/column only.
 - `movable` (default true): panes can be dragged by the app's top-center grip within a split tab.

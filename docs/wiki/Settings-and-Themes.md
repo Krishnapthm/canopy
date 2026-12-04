@@ -77,7 +77,7 @@ Canopy keeps personal theme files in `themes/` in the app home.
 
 Code in the Source editor takes its colors from the theme. A theme file can set them in `colors` with `syntax-keyword`, `syntax-string`, `syntax-comment`, `syntax-function`, `syntax-type`, `syntax-number` and `syntax-constant`. Colors a theme leaves out follow its ANSI palette, so older themes keep their look.
 
-The Files panel and its tabs in the top strip use `page`. A theme sets it in `colors` to give the panel its own shade, such as `"page": "#262626"` in Canopy Dark, a step lighter than its `#1E1E1E` canvas. Without it, the panel takes the lighter of `canvas` and `surface`, so an open file never sits on a darker grey than the panes beside it.
+The Files panel and its tabs in the top strip use `page`. A theme sets it in `colors` to give the panel its own shade, such as `"page": "#262626"` in Canopy Dark, a step lighter than its `#1E1E1E` canvas. Without it, the panel takes the lighter of `canvas` and `surface`. If either color is invalid, Canopy uses the palette's default for that color when choosing the page shade.
 
 ```json
 {

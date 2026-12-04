@@ -684,7 +684,10 @@ impl AppWindow {
     /// Whether something drawn over the canvas takes input at `position`: an overlay, canvas
     /// chrome, or the open Files panel (its text scrolls and pinches as itself).
     fn canvas_input_covered(&self, position: Point<Pixels>) -> bool {
-        self.canvas_overlay_at(position) || self.canvas_chrome_at(position) || self.files_panel_at(position)
+        self.canvas_overlay_at(position)
+            || self.canvas_chrome_at(position)
+            || self.files_panel_at(position)
+            || self.layout_overlay_bounds.borrow().iter().any(|b| b.contains(&position))
     }
 
     fn files_panel_at(&self, position: Point<Pixels>) -> bool {
@@ -4787,7 +4790,7 @@ impl AppWindow {
         if !expanded {
             row = row.child(div().flex().flex_col().flex_1().min_w_0().min_h_0().overflow_hidden().bg(c(bg))
                 .child(div().flex().flex_1().min_w_0().min_h_0().child(area))
-                .when(self.connect_hint(), |d| d.child(div().h(px(32.)).flex_none().w_full().overflow_hidden()
+                .when(self.connect_hint(), |d| d.child(div().h(px(32.)).mb(super::bottom_overlay(&self.chrome)).flex_none().w_full().overflow_hidden()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(self.render_slot("canvas-keys", cx)))));
         }

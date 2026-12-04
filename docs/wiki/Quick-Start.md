@@ -9,7 +9,7 @@ If you have not installed Canopy yet, run the one-line installer from the [READM
 Open Canopy from your applications, or run `canopy` in a terminal. The first time, a **Welcome to Canopy** dialog shows one short page:
 
 - **Everything side by side.** Terminals, agents, browsers and files sit on one canvas.
-- **Your agents already know Canopy.** Agents you start in Canopy load its skill, so you can ask for panes and helpers in plain words.
+- **Ask in plain words.** Claude Code and Codex load the Canopy skill when you start them here, so you can ask for panes and helpers.
 - **Agents can start helpers.** Helpers appear on the canvas, wired to the agent that asked.
 - **Work keeps running.** Your terminals live in [herdr-core](herdr-core), not in the window, so closing Canopy never stops them.
 

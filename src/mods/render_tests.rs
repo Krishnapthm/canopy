@@ -891,7 +891,7 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
     let start = Instant::now();
     let staged = Staged::new();
     let tree = describe(cx, &staged, "frame/welcome", true, props(), None).unwrap();
-    assert!(tree.contains("Your agents already know Canopy"), "welcome: {tree}");
+    assert!(tree.contains("Supported agents load the Canopy skill"), "welcome: {tree}");
     for query in ["settings", "no-such-command"] {
         let tree = describe(
             cx,

@@ -30,6 +30,8 @@ Select a layout in the [command palette](Go-To-and-Palette):
 - **Layout: Classic** (`classic`): spaces and agents on the left, tabs above the panes, and a status bar.
 - **Layout: Terminals** (`terminals`): a space picker and tabs above the terminal panes.
 
+In the Canopy layout, the status strip fades into your configured canvas color. The floating toolbar and wire connection instructions sit above the strip, where you can still use them when the canvas is narrow.
+
 ## Change a layout
 
 Shipped layouts and mods update on start. Personal copies do not. When Canopy

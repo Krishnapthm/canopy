@@ -350,8 +350,21 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     // The Files panel and its tabs. Unset, it is the lighter of canvas and surface so a document
     // never sits on a darker grey than the panes around it.
     if !t.contains_key("page") {
-        let lum = |key: &str| { let Rgb(r, g, b) = rgb(&t[key]); is_light_luma(u32::from_be_bytes([0, r, g, b])) };
-        let page = if lum("canvas") >= lum("surface") { t["canvas"].clone() } else { t["surface"].clone() };
+        let valid = |key: &str, fallback| {
+            let value = &t[key];
+            if parse_hex(value).is_some() {
+                value.clone()
+            } else {
+                hex(fallback)
+            }
+        };
+        let canvas = valid("canvas", canvas);
+        let surface = valid("surface", bg);
+        let lum = |color: &str| {
+            let Rgb(r, g, b) = rgb(color);
+            is_light_luma(u32::from_be_bytes([0, r, g, b]))
+        };
+        let page = if lum(&canvas) >= lum(&surface) { canvas } else { surface };
         t.insert("page".into(), page);
     }
     let (toward, amount) = if light { (0, 0.12) } else { (0xffffff, 0.45) };
@@ -681,7 +694,7 @@ pub fn parse_hex(s: &str) -> Option<Hsla> {
 
 pub fn rgb(s: &str) -> Rgb {
     let h = s.trim().trim_start_matches('#');
-    let v = u32::from_str_radix(&h[..h.len().min(6)], 16).unwrap_or(0xff00ff);
+    let v = u32::from_str_radix(h.get(..6).unwrap_or(h), 16).unwrap_or(0xff00ff);
     Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
@@ -979,6 +992,22 @@ pub const DEFAULT_FONT: &str = "JetBrains Mono";
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rgb_survives_non_ascii_input() {
+        // Byte six falls inside "é": slicing there used to panic.
+        assert_eq!(super::rgb("12345é"), super::Rgb(0xff, 0x00, 0xff));
+        assert_eq!(super::rgb("#abc"), super::Rgb(0, 0x0a, 0xbc));
+    }
+
+    #[test]
+    fn page_fallback_uses_palette_when_overrides_are_invalid() {
+        let (palette, mut overrides) = super::palette("herdr-dark").unwrap();
+        let expected = super::resolve(&palette, &overrides)["page"].clone();
+        overrides.insert("canvas".into(), "12345é".into());
+        overrides.insert("surface".into(), "ffffffzz".into());
+        assert_eq!(super::resolve(&palette, &overrides)["page"], expected);
+    }
+
     #[test]
     fn terminal_alpha_color_uses_its_background() {
         assert_eq!(super::rgb_on("#ededed1f", crate::vt::Rgb(12, 12, 12)), crate::vt::Rgb(39, 39, 39));

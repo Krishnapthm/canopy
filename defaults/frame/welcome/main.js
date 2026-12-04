@@ -166,7 +166,7 @@ export default class Welcome extends View {
       .gap(18)
       .child(this.title(t, "Your agents, on one canvas"))
       .child(this.feature(t, "layers", "Everything side by side", "Terminals, agents, browsers and files sit on one canvas. Drag to arrange, pinch to zoom."))
-      .child(this.feature(t, "bot", "Your agents already know Canopy", "Agents you start here learn Canopy on their own, so ask in plain words: \u201copen localhost:3000 next to you\u201d or \u201cstart a reviewer\u201d."))
+      .child(this.feature(t, "bot", "Ask in plain words", "Supported agents load the Canopy skill when you start them here. Ask \u201copen localhost:3000 next to you\u201d or \u201cstart a reviewer\u201d."))
       .child(this.feature(t, "messages", "Agents can start helpers", "Helpers appear on the canvas, wired to the agent that asked. Click one to watch it or talk to it."))
       .child(this.feature(t, "terminal", "Work keeps running", "Close the window and your terminals and agents keep going. Open Canopy again and everything is where you left it."))
       .child(div().h(1).bg(t.border))
