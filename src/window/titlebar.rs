@@ -180,7 +180,7 @@ impl AppWindow {
         let button = gpui_base::Button::new("primary-menu")
             .accessibility_label("Main Menu").size(px(32.)).rounded(px(6.))
             .hover(|s| s.bg(c("hover")))
-            .tooltip(canvas_view::strip_tooltip("Main Menu".into(), Some("app.menu")))
+            .tooltip(canvas_view::top_strip_tooltip("Main Menu".into(), Some("app.menu")))
             .child(svg().path("icons/menu.svg").size(px(16.)).text_color(c("foreground")))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.dispatch("app.menu", &json!({}), true, window, cx);
@@ -286,19 +286,19 @@ pub(crate) mod linux {
             side.into_iter().flatten().filter_map(|button| {
                 let (label, icon): (_, &[u8]) = match button {
                     WindowButton::Minimize if controls.minimize =>
-                        ("Minimize", include_bytes!("../../defaults/mods/tabs/win-min.svg")),
+                        ("Minimize", include_bytes!("../../defaults/icons/win-min.svg")),
                     WindowButton::Maximize if controls.maximize && maximized =>
-                        ("Restore", include_bytes!("../../defaults/mods/tabs/win-restore.svg")),
+                        ("Restore", include_bytes!("../../defaults/icons/win-restore.svg")),
                     WindowButton::Maximize if controls.maximize =>
-                        ("Maximize", include_bytes!("../../defaults/mods/tabs/win-max.svg")),
+                        ("Maximize", include_bytes!("../../defaults/icons/win-max.svg")),
                     WindowButton::Close =>
-                        ("Close Window", include_bytes!("../../defaults/mods/tabs/win-close.svg")),
+                        ("Close Window", include_bytes!("../../defaults/icons/win-close.svg")),
                     WindowButton::Minimize | WindowButton::Maximize => return None,
                 };
                 let close = close.clone();
                 Some(gpui_base::Button::new((ElementId::from("linux-caption"), button.id()))
                     .flex_none().size(px(28.)).rounded(px(14.)).accessibility_label(label)
-                    .tooltip(canvas_view::strip_tooltip(label.into(), None))
+                    .tooltip(canvas_view::top_strip_tooltip(label.into(), None))
                     .hover(|s| s.bg(c("hover")))
                     .child(svg().data(icon).size(px(14.)).text_color(c("foreground")))
                     .on_click(move |_, window, cx| match button {
@@ -508,9 +508,9 @@ mod win {
             .w_full()
             .flex()
             .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
-            .child(button("win-min", include_bytes!("../../defaults/mods/tabs/win-min.svg"), WindowControlArea::Min, c("raised"), c("foreground")))
-            .child(button("win-max", if maximized { include_bytes!("../../defaults/mods/tabs/win-restore.svg") } else { include_bytes!("../../defaults/mods/tabs/win-max.svg") }, WindowControlArea::Max, c("raised"), c("foreground")))
-            .child(button("win-close", include_bytes!("../../defaults/mods/tabs/win-close.svg"), WindowControlArea::Close, red, gpui::white()))
+            .child(button("win-min", include_bytes!("../../defaults/icons/win-min.svg"), WindowControlArea::Min, c("raised"), c("foreground")))
+            .child(button("win-max", if maximized { include_bytes!("../../defaults/icons/win-restore.svg") } else { include_bytes!("../../defaults/icons/win-max.svg") }, WindowControlArea::Max, c("raised"), c("foreground")))
+            .child(button("win-close", include_bytes!("../../defaults/icons/win-close.svg"), WindowControlArea::Close, red, gpui::white()))
             .into_any_element()
     }
 }

@@ -78,12 +78,18 @@ impl AppWindow {
             canvas::Kind::Terminal { .. } => {}
         }
         if !canvas::view_allows(&state.doc.view, self.live.get(&card.id).is_some_and(canvas_agent)) { return None; }
-        // Match the drawn cell: an expanded one has its own size, a pill its measured one.
+        Some(self.drawn_rect(card))
+    }
+
+    /// The world rect used to draw this pane, before the camera and pin are applied.
+    pub(super) fn drawn_rect(&self, card: &canvas::Pane) -> canophy::Rect {
+        if card.terminal().is_none() { return card.rect.array(); }
+        let state = &self.canvas_state;
         let size = match card.size() {
             Some(_) => [card.rect.w.max(canvas::PILL_WIDTH), card.rect.h.max(canvas::HEADER)],
             None => state.pill_sizes.borrow().get(&card.id).map(|v| v.3).unwrap_or([canvas::PILL_WIDTH, canvas::HEADER]),
         };
-        Some([card.rect.x, card.rect.y, size[0], size[1]])
+        [card.rect.x, card.rect.y, size[0], size[1]]
     }
 
     /// A child's status word changed: glow its born edge to `parent` if both cells are on the canvas.

@@ -28,13 +28,7 @@ You now see an empty canvas. Along the top is the top strip, with **Home** and a
 
 ![An empty space with the top strip and the toolbar](images/quick-start-1.png)
 
-## 3. Teach your agents about Canopy
-
-When you open a space for a project folder for the first time, Canopy shows **Teach agents Canopy**. It offers to add a short block to your project's `AGENTS.md` or `CLAUDE.md` that says the project runs in Canopy and points agents at the `canopy` skill.
-
-Click **Add to AGENTS.md** (or **Add to CLAUDE.md**, whichever Canopy suggests). Together with the skill Canopy installs for Claude Code and Codex, this is what lets an agent understand you when you say "open the dev server in a pane" or "ask the reviewer". You can remove the block later from the same dialog. [Agent Setup](Agent-Setup) explains exactly what gets written and where.
-
-## 4. Start an agent
+## 3. Start an agent
 
 1. Click **Agent** on the toolbar. The menu lists every agent CLI Canopy found on your computer.
 2. Click the one you want. A new pane appears on the canvas with the agent starting in your project folder.
@@ -48,7 +42,7 @@ While the agent works, a spinner turns next to its name. If it stops to ask you 
 
 A note on the keyboard: a single click on a pane only selects it, so you can move it. A double-click enters it, and then your typing goes to that agent. To get back to arranging panes, press `Cmd+Esc` (`Ctrl+Esc` on Linux and Windows) or click empty canvas. [Concepts](Concepts#typing-into-a-pane-and-canvas-mode) explains why there are two modes.
 
-## 5. Add a reviewer and wire it
+## 4. Add a reviewer and wire it
 
 Now give the first agent a colleague.
 
@@ -60,7 +54,7 @@ Now give the first agent a colleague.
 
 That line is a wire. It is an introduction: each agent can now run `canopy wire` to learn who it is wired to and how to reach them. Wires do not move any text by themselves. The agents message each other through herdr-core's `hc send` command when you ask them to.
 
-## 6. Ask for a review
+## 5. Ask for a review
 
 Once the first agent has finished its change, double-click the second agent and type:
 
@@ -73,7 +67,7 @@ Watch what happens. The reviewer runs `canopy wire` to find its peer, reads the 
 
 [Pair Agents](Pair-Agents) goes much further with this pattern.
 
-## 7. Point at a line instead of describing it
+## 6. Point at a line instead of describing it
 
 Last, try a quote. Quotes let you show an agent exactly what you mean.
 

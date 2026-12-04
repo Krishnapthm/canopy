@@ -1,4 +1,4 @@
-use super::traits::Traits;
+use super::traits::{Enter, Traits};
 
 /// Where a pane is shown. Derived each time from window state, never stored.
 pub enum Placement {
@@ -35,6 +35,18 @@ pub fn wheel_owner(t: &Traits, at: Placement) -> Owner {
     }
 }
 
+/// Law 11: a press on a pane you have not entered moves it, when entering takes a double-click.
+/// Content that enters on a click, or is never entered, takes the press itself.
+pub fn press_owner(t: &Traits, at: Placement) -> Owner {
+    match at {
+        Placement::Canvas { entered: false } => match t.enter {
+            Enter::DoubleClick => Owner::Canvas,
+            Enter::Click | Enter::Never => Owner::Content,
+        },
+        Placement::Canvas { entered: true } | Placement::Docked | Placement::Popped => Owner::Content,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,7 +59,7 @@ mod tests {
         for at in [Placement::Canvas { entered: true }, Placement::Docked, Placement::Popped] {
             assert_eq!(pinch_owner(&browser, at), Owner::Content);
         }
-        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open }] {
+        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open, agent: None }] {
             assert_eq!(pinch_owner(&traits(&kind), Placement::Canvas { entered: true }), Owner::Canvas);
         }
     }
@@ -56,10 +68,26 @@ mod tests {
     fn wheel_scrolls_entered_content_and_pans_otherwise() {
         let pdf = traits(&Kind::Pdf { path: String::new(), highlights: vec![] });
         assert_eq!(wheel_owner(&pdf, Placement::Canvas { entered: false }), Owner::Canvas);
-        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::File { path: String::new(), role: crate::canvas::FileRole::Doc }, Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open }] {
+        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::File { path: String::new(), role: crate::canvas::FileRole::Doc }, Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open, agent: None }] {
             assert_eq!(wheel_owner(&traits(&kind), Placement::Canvas { entered: true }), Owner::Content);
         }
         let image = traits(&Kind::Image { path: String::new() });
         assert_eq!(wheel_owner(&image, Placement::Canvas { entered: true }), Owner::Canvas);
+    }
+
+    #[test]
+    fn press_moves_a_pane_until_it_is_entered() {
+        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::File { path: String::new(), role: crate::canvas::FileRole::Doc }, Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open, agent: None }] {
+            let t = traits(&kind);
+            assert_eq!(press_owner(&t, Placement::Canvas { entered: false }), Owner::Canvas);
+            for at in [Placement::Canvas { entered: true }, Placement::Docked, Placement::Popped] {
+                assert_eq!(press_owner(&t, at), Owner::Content);
+            }
+        }
+        let browser = traits(&Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None });
+        let image = traits(&Kind::Image { path: String::new() });
+        for t in [browser, image] {
+            assert_eq!(press_owner(&t, Placement::Canvas { entered: false }), Owner::Content);
+        }
     }
 }

@@ -3,7 +3,7 @@
 // earlier spaces (a click makes a space there); "Open space" shows the full form.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { run, props, closeOverlay, theme, pickFolder, spaces, ui } from "herdr";
+import { run, props, closeOverlay, theme, pickFolder, spaces, ui } from "canopy";
 const basename = path => path.split(/[\\/]/).filter(Boolean).pop() ?? "";
 export default class SpaceNew extends View {
   init(_props, cx) {

@@ -16,25 +16,29 @@
 #   scripts/sandbox hc <args>     hc against the sandbox core
 #   scripts/sandbox down          stop everything and delete it
 #
-# HERDR_APP_SANDBOX=<name> runs a second one side by side. HERDR_APP_BIN runs
+# CANOPY_SANDBOX=<name> runs a second one side by side. CANOPY_BIN runs
 # another canopy (an installed copy, to try updates) instead of this build.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-name=${HERDR_APP_SANDBOX:-sandbox}
+# HERDR_APP_SANDBOX and HERDR_APP_BIN are the names from before the rename; scripts that still set
+# them must not silently land on the default sandbox (down deletes it).
+name=${CANOPY_SANDBOX:-${HERDR_APP_SANDBOX:-sandbox}}
 root=/var/tmp/canopy-$name
-bin=${HERDR_APP_BIN:-$here/../target/debug/canopy}
-export HC_SESSION=canopy-$name HERDR_APP_HOME=$root/home
+bin=${CANOPY_BIN:-${HERDR_APP_BIN:-$here/../target/debug/canopy}}
+# Both home names: an installed copy from before the CANOPY_* rename reads only HERDR_APP_HOME.
+export HC_SESSION=canopy-$name CANOPY_HOME=$root/home HERDR_APP_HOME=$root/home
 # The core's state (machines, terminals) lives and dies with the sandbox:
 # a machine added in one run must not follow the next one there.
 export XDG_STATE_HOME=$root/state
 # Sounds would play on the real speakers.
-export HERDR_APP_NO_SOUND=1
+export CANOPY_NO_SOUND=1 HERDR_APP_NO_SOUND=1
 
 # The private X display, once started (Weston picks the number).
 if [[ -f $root/display ]]; then export DISPLAY=$(cat "$root/display"); fi
 
-ours() { { tr '\0' '\n' <"/proc/$1/environ"; } 2>/dev/null | grep -qx "HERDR_APP_HOME=$HERDR_APP_HOME"; }
+# Either home name: a window started before the rename carries only HERDR_APP_HOME.
+ours() { { tr '\0' '\n' <"/proc/$1/environ"; } 2>/dev/null | grep -qxE "(CANOPY|HERDR_APP)_HOME=$CANOPY_HOME"; }
 
 start_display() {
   mkdir -p "$root"
@@ -71,7 +75,7 @@ stop_window() {
 start_window() {
   (cd "$here/.." && cargo build)
   start_display
-  mkdir -p "$HERDR_APP_HOME" "$root/bin"
+  mkdir -p "$CANOPY_HOME" "$root/bin"
   # Opening a link would reach the real browser: log it instead (`scripts/sandbox opened`).
   for opener in xdg-open open; do
     printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%q\n' "$root/opened" >"$root/bin/$opener"

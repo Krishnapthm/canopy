@@ -29,7 +29,7 @@ const PLAYER_LIMIT: Duration = Duration::from_secs(15);
 
 /// `done`, `blocked`, or a file (absolute, or relative to ~/.config/canopy). Off the UI thread.
 pub fn play(sound: &str) {
-    if std::env::var_os("HERDR_APP_NO_SOUND").is_some() {
+    if crate::mods::app_env("NO_SOUND").is_some() {
         return;
     }
     let sound = sound.to_owned();

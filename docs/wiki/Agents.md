@@ -14,6 +14,14 @@ The menu lists only the agent CLIs installed on your computer. The agent starts 
 
 To start another copy of the selected agent, press `Cmd+Shift+T` (`Ctrl+Alt+T` on Linux and Windows).
 
+## Resume a paused session
+
+A paused pane keeps its agent name and icon when herdr-core restores its terminal as a shell. The agent starts only when you choose **Resume**. If the CLI is still running when you reopen Canopy, the pane continues to show that live agent.
+
+Click **Resume** in the pane, or choose **Resume session** from its floating helper bar. Canopy submits the agent's resume command in that pane's shell. Once the agent is running, the paused overlay goes away.
+
+Claude Code and Codex report their session IDs through a launch hook. Codex asks you to trust new hooks before running them. Canopy saves the ID with the pane layout and passes it to the CLI when you resume. When the ID is unavailable, Claude Code continues its latest conversation and Codex resumes its latest interactive session in the shell's current folder. A normal exit observed by Canopy clears the saved agent once the shell returns and the session hook record is gone.
+
 ## Know when an agent needs you
 
 The reason to run agents in Canopy is that you can stop watching them. herdr-core tracks each agent's state, and Canopy shows it everywhere the agent appears:
@@ -23,8 +31,8 @@ The reason to run agents in Canopy is that you can stop watching them. herdr-cor
 | State | Meaning | Where you see it |
 |---|---|---|
 | Working | The agent is busy. | A spinner next to its name. A dot on its space's tab. |
-| Blocked | The agent is waiting for you: a question or a permission prompt. | A bell next to its name and on its space's card on Home. **Needs you** in the agents list. |
-| Done | It finished, and you have not looked at the result yet. | **Done** in the agents list. |
+| Blocked | The agent is waiting for you: a question or a permission prompt. | A bell next to its name and on its space's card on Home. Its status bar chip moves first, with the blocked color. |
+| Done | It finished, and you have not looked at the result yet. | Its status bar chip shows the done color. |
 | Idle | Nothing new to see. | Nothing. |
 
 Switch to your editor while an agent reviews a diff. If it finishes or needs your input while Canopy is in the background, the installed macOS app can show a desktop notification. Click the notification to jump to the agent. In Canopy, the alert appears as a clickable toast when the agent is out of view.
@@ -33,15 +41,9 @@ Manage desktop notifications and sounds in [Settings > Alerts](Settings-and-Them
 
 An alert says whether the agent finished, asks a question, or needs permission when its current status reports that detail. A blocked agent that reports no reason shows **Needs you**. Canopy includes the current status message for a question, permission prompt, or completed turn when the agent sends one. Otherwise the alert shows where to find the pane. Once you see a done agent's pane, the agent goes back to idle.
 
-## The agents list
+## See every agent
 
-The [Classic layout](Classic-Layout) has an agents list in its sidebar that shows every agent with its state. To switch to it, open the [command palette](Go-To-and-Palette) and select **Layout: Classic**.
-
-- Click an agent to go to its pane.
-- Click the sort icon beside **Agents** to choose **Priority** (grouped under **Needs you**, **Done**, **Working** and **Idle**) or **Grouped by space**.
-- Hover an agent and click **Pin to the top** to keep it first.
-- Click a group heading to fold or unfold it.
-- Click a helper that has no pane of its own to peek at its terminal. In the peek, **↗ go to** focuses its pane and **↗ keep** keeps it as a tab.
+The status bar at the bottom of the window shows one chip per agent in the current space, agents that need you first. Click a chip to go to that agent. Past six agents, a **+N** chip opens the picker with the rest. Home shows every space as a card, with a bell on a space where an agent needs you.
 
 These keys filter which terminal panes the canvas shows:
 
@@ -66,7 +68,7 @@ Every agent works in Canopy as a terminal program with states and notifications.
 | In-process sub-agents shown | Yes | No | No |
 | [Plan review](Plan-Review) | Opens on the approval request | Opens after trusting the Stop hook | Open a Markdown plan manually |
 
-Other agents learn about Canopy from the project block in `AGENTS.md` (see [Agent Setup](Agent-Setup)), or from you.
+Other agents learn about Canopy from you: tell one to run `canopy --skill` (see [Agent Setup](Agent-Setup)).
 
 ### Add your own agent
 
@@ -76,13 +78,13 @@ Add an entry inside `programs` in `programs.json` in your [app home](Files-and-F
 "my-agent": { "name": "My Agent", "run": ["my-agent"] }
 ```
 
-`run` is the command that starts it. Add `match` with other process names if the program shows up under a different name once running.
+`run` is the command that starts it. To support paused panes, add `resume` and `continue` as argument arrays. Use `{session}` in the resume arguments where the CLI takes a session ID. Add `match` with other process names if the program shows up under a different name once running.
 
 ## Troubleshooting
 
 - **The Agent menu says No agents installed.** Canopy cannot find any CLI from its table on your `PATH`. Install one, or check the `run` command of your entry in `programs.json`.
 - **My shell alias does not appear in the menu.** The launcher does not expand shell aliases. Use a program or a script on your `PATH`, or a shell function.
-- **The agents list says No agent status yet.** Agents appear once they report a state. Older agent versions, and agents running inside tmux, may never report one.
+- **An agent shows no state.** Agents appear once they report a state. Older agent versions, and agents running inside tmux, may never report one.
 
 ## See also
 

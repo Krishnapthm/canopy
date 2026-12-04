@@ -2,7 +2,7 @@
 // `connecting` for the keyboard. Without either it lists the canvas-mode keys from keys.json.
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { keys, props, theme } from "herdr";
+import { keys, props, theme } from "canopy";
 
 export default class CanvasKeys extends View {
   render() {

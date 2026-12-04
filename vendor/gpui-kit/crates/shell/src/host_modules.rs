@@ -482,6 +482,12 @@ impl HostModule {
         &self.name
     }
 
+    /// CANOPY: the same module under another specifier, so scripts that import an older name
+    /// keep working. Both answer from the same functions and state.
+    pub fn alias(&self, name: impl Into<String>) -> Self {
+        Self { name: name.into(), ..self.clone() }
+    }
+
     /// Registers one function.
     ///
     /// The body must not call back into the script engine; see the module

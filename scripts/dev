@@ -7,7 +7,7 @@ set -euo pipefail
 # tokens) would reach every agent in the window and hide their status.
 if [[ -z ${CANOPY_DEV_CLEAN:-} ]]; then
     keep=()
-    for v in HOME USER LOGNAME SHELL LANG TERM PATH TMPDIR SSH_AUTH_SOCK HERDR_APP_LOG; do
+    for v in HOME USER LOGNAME SHELL LANG TERM PATH TMPDIR SSH_AUTH_SOCK CANOPY_LOG HERDR_APP_LOG; do
         [[ -z ${!v+x} ]] || keep+=("$v=${!v}")
     done
     exec env -i CANOPY_DEV_CLEAN=1 "${keep[@]}" "$0"
@@ -16,9 +16,11 @@ unset CANOPY_DEV_CLEAN
 repo=$(cd "$(dirname "$0")/.." && pwd)
 root=${TMPDIR:-/tmp}/canopy-dev
 [[ $root == /* ]] || { echo 'TMPDIR must be absolute' >&2; exit 1; }
-export HERDR_APP_HOME=$root/home HC_SESSION=canopy-dev HC_SOCKET=$root/c.sock
+# Both home names: a build from before the CANOPY_* rename reads only HERDR_APP_HOME, and
+# without it would open the real home.
+export CANOPY_HOME=$root/home HERDR_APP_HOME=$root/home HC_SESSION=canopy-dev HC_SOCKET=$root/c.sock
 export XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/config
-export HERDR_APP_NO_SOUND=1
+export CANOPY_NO_SOUND=1 HERDR_APP_NO_SOUND=1
 # The agent skill install writes here, never the person's real harness folders.
 export CANOPY_SKILL_HOME=$root/skill-home
 [[ ${#HC_SOCKET} -le 80 ]] || { echo 'TMPDIR socket path too long; use TMPDIR=/tmp' >&2; exit 1; }
@@ -26,7 +28,7 @@ export CANOPY_SKILL_HOME=$root/skill-home
 hc=$(command -v hc) || { echo 'hc missing from PATH' >&2; exit 1; }
 [[ $hc == /* && -x $hc ]] || { echo 'hc must be an executable absolute path' >&2; exit 1; }
 umask 077
-mkdir -p "$HERDR_APP_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"
+mkdir -p "$CANOPY_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"
 # A core this script reserved is still answering (the window was closed, not dev-stop):
 # attach to it, so the saved layout and running terminals come back.
 # shortcut: an open dev window is not detected, so a second run starts a second app on the same home; close it first.

@@ -1,7 +1,7 @@
 // Modified for Canopy.
 //! `canopy do <command> [--arg value ... | json]`, `canopy ls`, `canopy commands`
 //! and `canopy status`: drive a running window from a shell (agents, tests)
-//! over `$HERDR_APP_HOME/herdr-app.sock`, one JSON line each way.
+//! over `<app home>/canopy.sock`, one JSON line each way.
 
 use crate::mods::{self, Request};
 use serde_json::{Value, json};
@@ -15,7 +15,16 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 fn socket() -> PathBuf {
-    mods::app_dir().join("herdr-app.sock")
+    mods::app_dir().join("canopy.sock")
+}
+
+/// The socket to reach a running window at: the first of `canopy.sock` and the `herdr-app.sock` a
+/// window from before the rename serves that answers, so the CLI finds either one across an
+/// update or a rollback, even when one left a stale file behind. `canopy.sock` when neither does.
+fn running_socket() -> PathBuf {
+    let new = socket();
+    let old = mods::app_dir().join("herdr-app.sock");
+    if UnixStream::connect(&new).is_err() && UnixStream::connect(&old).is_ok() { old } else { new }
 }
 
 /// Serves the socket for this window. A live socket means another window owns this home.
@@ -30,7 +39,7 @@ pub fn listen(tx: async_channel::Sender<Request>) {
         Ok(l) => l,
         Err(e) => return tracing::warn!("cannot serve {}: {e}", path.display()),
     };
-    let _ = std::thread::Builder::new().name("herdr-app-control".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("canopy-control".into()).spawn(move || {
         for stream in listener.incoming().flatten() {
             let tx = tx.clone();
             std::thread::spawn(move || serve(stream, tx));
@@ -97,7 +106,7 @@ fn serve_plan(mut stream: UnixStream, tx: async_channel::Sender<Request>, args: 
 /// front and quits. True when one is running (even one too busy to answer:
 /// a second window would ring every alert twice).
 pub fn raise_running() -> bool {
-    raise_running_at(&socket())
+    raise_running_at(&running_socket())
 }
 
 fn raise_running_at(path: &std::path::Path) -> bool {
@@ -115,7 +124,8 @@ pub fn call(cmd: &Value) -> Result<Value, String> {
 }
 
 pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, String> {
-    let mut stream = UnixStream::connect(socket()).map_err(|e| format!("no Canopy window at {}: {e}", socket().display()))?;
+    let path = running_socket();
+    let mut stream = UnixStream::connect(&path).map_err(|e| format!("no Canopy window at {}: {e}", path.display()))?;
     let _ = stream.set_read_timeout(Some(timeout));
     let mut line = String::new();
     if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || BufReader::new(&stream).read_line(&mut line).is_err() {
@@ -235,9 +245,9 @@ mod tests {
 
     #[test]
     fn a_second_launch_raises_the_running_window() {
-        let dir = std::env::temp_dir().join(format!("herdr-app-raise-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("canopy-raise-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("herdr-app.sock");
+        let path = dir.join("canopy.sock");
         // Nothing running: this launch opens its own window.
         assert!(!raise_running_at(&path));
         // One running: it gets asked to come to the front.

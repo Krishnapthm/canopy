@@ -54,11 +54,13 @@ impl AppWindow {
     }
 
     /// What the keyboard can select in the current place: its cells and previews, and on Home the space cards.
-    pub(super) fn keyboard_cells(&self, cx: &App) -> Vec<(String, canophy::Rect)> {
-        let doc = &self.canvas_state.doc;
-        doc.panes.iter().filter(|c| doc.shown(c) && (c.boxed() || canvas::view_allows(&doc.view, matches!(c.kind, canvas::Kind::Sub { .. }) || self.live.get(&c.id).is_some_and(canvas_agent))))
-            .map(|c| (c.id.clone(), self.pill_rect(c, cx)))
-            .chain(doc.spaces.iter().filter(|_| doc.room.is_none()).map(|s| (s.space.clone(), s.rect))).collect()
+    fn keyboard_cells(&self) -> Vec<(String, canophy::Rect)> {
+        let state = &self.canvas_state;
+        let doc = state.shown.as_ref().unwrap_or(&state.doc);
+        let camera = state.doc.camera;
+        doc.panes.iter().filter(|c| doc.shown(c) && (c.boxed() || canvas::view_allows(&state.doc.view, matches!(c.kind, canvas::Kind::Sub { .. }) || self.live.get(&c.id).is_some_and(canvas_agent))))
+            .map(|c| (c.id.clone(), canophy::layout::screen(camera, c, self.drawn_rect(c))))
+            .chain(doc.spaces.iter().filter(|_| doc.room.is_none()).map(|s| (s.space.clone(), camera.rect_to_screen(s.rect)))).collect()
     }
 
     fn keyboard_select(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -86,7 +88,7 @@ impl AppWindow {
                 self.canvas_state.mode = true;
                 self.canvas_state.space_down = false;
                 if selected.is_none() {
-                    let cells = self.keyboard_cells(cx);
+                    let cells = self.keyboard_cells();
                     if let Some((key, _)) = cells.first() {
                         self.keyboard_select(key.clone(), window, cx);
                     }
@@ -149,7 +151,7 @@ impl AppWindow {
             }
             "canvas.go" => {
                 let Some(d) = args["direction"].as_str().and_then(direction) else { return self.fail("use left, right, up or down"); };
-                let cells = self.keyboard_cells(cx);
+                let cells = self.keyboard_cells();
                 let rects: Vec<_> = cells.iter().map(|(_, r)| *r).collect();
                 let next = selected.and_then(|key| cells.iter().position(|(k, _)| *k == key))
                     .and_then(|i| canvas::nearest(&rects, rects[i], d)).or_else(|| self.canvas_state.selected.is_empty().then_some(0));

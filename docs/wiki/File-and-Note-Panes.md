@@ -21,6 +21,7 @@ If the file already has a pane, Canopy moves that pane to you instead of opening
 ### What you can do with it
 
 - **Read it.** Double-click the pane to enter it, then scroll through the file's text right on the canvas. Until you enter it, scrolling over it pans the canvas.
+- **Read Markdown.** A Markdown file opens rendered, with local images, a **Copy** button on code blocks and a heading outline in the left gutter. See [Read Markdown](Files-Panel#read-markdown).
 - **Quote from it.** Select lines and click the quote icon to send them to an agent with the path and line numbers. See [Point Agents at Things](Point-Agents-at-Things#lines-in-a-file).
 - **Edit it.** Enter the pane and type in **Source**. For files that open in **Preview**, choose **Source** in the helper bar first. **Open as tab** opens a separate editor in the [Files panel](Files-Panel).
 - **Wire it.** Click **Connect** and then an agent. The agent then sees the file in `canopy wire` and can read it with `canopy pane read`. A file can be wired to terminals and agents, but not to another file.

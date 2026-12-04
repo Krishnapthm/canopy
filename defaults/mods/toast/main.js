@@ -3,7 +3,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, keepOverlay, run, theme } from "herdr";
+import { props, closeOverlay, keepOverlay, run, theme } from "canopy";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 

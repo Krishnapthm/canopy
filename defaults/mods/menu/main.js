@@ -1,5 +1,5 @@
 // Modified for Canopy.
-// In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in herdr.d.ts,
+// In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in canopy.d.ts,
 // src/menu.rs), which makes it a popup with props { tab, target }; the host sizes, flips and scrolls it.
 // ↑/↓ move, Enter runs, → opens a submenu, ← or Esc closes. An item is
 // [label, command, args, meta?]: meta is an agent's program, or { checked: true } for the current
@@ -11,7 +11,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, knownAgents, ui } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, knownAgents, ui } from "canopy";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -25,6 +25,14 @@ async function checkout(folder, on) {
   const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on });
   if (top.code !== 0 || common.code !== 0) return null;
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
+}
+
+// The worktree rows for a space whose folder is a checkout (see `checkout`).
+function worktreeItems(space, git) {
+  return [
+    ...(git ? [["New worktree", "worktree", { space, action: "new" }], ["Open worktree", "worktree", { space, action: "open" }]] : []),
+    ...(git === "linked" ? [["Remove worktree", "worktree", { space, action: "remove" }]] : []),
+  ];
 }
 
 // `agents`: knownAgents() for canvas-empty, undefined while it is still checking.
@@ -55,6 +63,7 @@ function items(p, git, agents) {
       ["Arrange as", "sub:canvas-arrange", { space: tg.id }],
       ["Undo layout", "canvas.undo", {}],
       ["Rename", "space.rename", { id: tg.id }],
+      ...worktreeItems(tg.id, git),
       ["Color", "sub:canvas-colors", tg],
       ["Delete space", "space.close", { id: tg.id }],
     ];
@@ -112,8 +121,7 @@ function items(p, git, agents) {
     case "space":
       return [
         ["Rename", "space.rename", { id: tg.id }],
-        ...(git ? [["New worktree", "worktree", { space: tg.id, action: "new" }], ["Open worktree", "worktree", { space: tg.id, action: "open" }]] : []),
-        ...(git === "linked" ? [["Remove worktree", "worktree", { space: tg.id, action: "remove" }]] : []),
+        ...worktreeItems(tg.id, git),
         ["Close", "space.close", { id: tg.id }],
       ];
     default:
@@ -167,7 +175,7 @@ export default class Menu extends View {
       });
     this.at = 0;
     this.group = p?.target?.group ?? null;
-    const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
+    const space = ["space", "canvas-space"].includes(p?.tab) && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
     if (folder)
       cx.spawn(async (cx) => {

@@ -1,12 +1,11 @@
 # Agent Setup
 
-An agent can only use Canopy's features if it knows they exist. Without help, an agent asked to "open the dev server next to you" or "ask the reviewer" has no idea what you mean. Canopy teaches agents in three ways, from automatic to opt-in:
+An agent can only use Canopy's features if it knows they exist. Without help, an agent asked to "open the dev server next to you" or "ask the reviewer" has no idea what you mean. Canopy teaches every agent it starts, in two ways:
 
 1. **The `canopy` skill**, loaded through a session plugin for Claude Code and installed automatically for Codex.
 2. **A launch note**, passed automatically when Canopy starts Claude Code or Codex.
-3. **A project block** in your project's `AGENTS.md` or `CLAUDE.md`, added only with your permission.
 
-None of this changes how the agent CLI is configured. Canopy never edits your global instruction files or the agents' settings.
+None of this changes how the agent CLI is configured. Canopy never edits your instruction files or the agents' settings.
 
 ## The canopy skill
 
@@ -34,50 +33,11 @@ Codex gets the full launch note through `developer_instructions`: how to message
 
 These flags apply only to that session. Nothing is written to the agent's configuration.
 
-## Teach a project
+## Agents Canopy does not start
 
-![The Teach agents Canopy dialog](images/agent-setup-1.png)
+An agent you start outside Canopy, or one without skill support, can still learn Canopy: tell it to run `canopy --skill`, which prints the skill and its reference files.
 
-The project block helps every agent that works in the project, including ones Canopy does not start or know about. It is a short marked block:
-
-```text
-<!-- canopy:begin -->
-## Canopy
-
-This project is open in Canopy, a canvas of terminals, agents and panes (files, notes). When the person mentions panes, the canvas, wiring, quotes or peers, use the `canopy` skill.
-<!-- canopy:end -->
-```
-
-The first time you open a space for a local project folder (other than your home folder), Canopy shows **Teach agents Canopy** with the target file and the block.
-
-1. Read the file path and block in the dialog.
-2. Click **Add to AGENTS.md** or **Add to CLAUDE.md** to write it.
-
-Or click **No** (or press `Esc`) to skip. Closing the dialog counts as an answer, so Canopy does not ask again for that folder. `Enter` alone never writes anything.
-
-Canopy chooses the file like this:
-
-- If `CLAUDE.md` imports `AGENTS.md` (an `@AGENTS.md` or `@./AGENTS.md` line), it uses `AGENTS.md`.
-- Otherwise it uses the file that exists, preferring `AGENTS.md` if both do.
-- If neither exists, it offers to create `AGENTS.md`.
-
-Adding replaces an existing marked block, or appends the block after a blank line. Canopy checks that the file has not changed since it read it before saving. If the write fails, an error toast says why and the dialog stays open.
-
-If either file already contains the block, Canopy does not ask. To open the dialog again, for example to remove the block, run:
-
-```sh
-canopy do mod.open --name project-setup
-```
-
-When a block exists, the dialog offers **Remove block**, which removes it and keeps the rest of the file, and **Close**.
-
-The project block can be written for local spaces only, not for spaces on [machines](Machines).
-
-## Global instruction files
-
-Canopy never writes your global `AGENTS.md` or `CLAUDE.md`. If you want every agent everywhere to know about Canopy, click **Copy instructions** in the dialog and paste the block into your global file yourself. The button changes to **Copied**.
-
-When the current space has no folder, the dialog offers only **Copy instructions** and **Close**.
+Canopy never writes your project's or your global `AGENTS.md` or `CLAUDE.md`. Earlier versions offered to add a marked block to a project's file. If you see one, starting with `<!-- canopy:begin -->` and ending with `<!-- canopy:end -->`, you can delete it by hand; Canopy no longer reads or changes it.
 
 ## Remove the skill
 
@@ -91,10 +51,9 @@ This removes the skill files Canopy marked as its own from every configured skil
 
 ## Troubleshooting
 
-- **The dialog offers "a new file", then a toast says "Could not write AGENTS.md" and "Text file exceeds 1 MiB".** Your instruction file is over 1 MiB, which is more than Canopy reads. Make it smaller, then open the dialog again.
-- **An agent does not use Canopy features.** Check which layers it gets: see the table in [Agents](Agents#which-agents-canopy-knows). For agents without a skill or launch note, add the project block, or tell the agent to run `canopy --skill`.
+- **An agent does not use Canopy features.** Check which layers it gets: see the table in [Agents](Agents#which-agents-canopy-knows). For agents without a skill or launch note, tell the agent to run `canopy --skill`.
 
 ## See also
 
 - [Agents](Agents): which agents get which integration.
-- [Concepts](Concepts#how-agents-learn-canopy): the three layers in context.
+- [Concepts](Concepts#how-agents-learn-canopy): the two layers in context.

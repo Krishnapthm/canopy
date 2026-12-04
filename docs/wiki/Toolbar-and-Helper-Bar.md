@@ -26,8 +26,6 @@ From left to right, or top to bottom on a side edge:
 
 To wire from the toolbar: select a pane, click **Connect**, use the arrow keys to choose the other pane, and press `Enter` (or `Esc` to cancel). Dragging a pane's **+** handle does the same with the mouse. See [Wiring](Wiring).
 
-The first time you open a space for a local project folder, the toolbar opens **Teach agents Canopy**. See [Agent Setup](Agent-Setup).
-
 ## Helper bar
 
 ![A helper bar above a terminal pane](images/toolbar-and-helper-bar-2.png)

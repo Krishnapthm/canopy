@@ -27,8 +27,8 @@ card shows the canvas with a wired agent, terminal, and simulator.
 Select a layout in the [command palette](Go-To-and-Palette):
 
 - **Layout: Canopy** (`main`): the canvas with a floating toolbar and a status strip.
-- **Layout: Classic** (`classic`): spaces and agents on the left, tabs above the panes, and a status bar.
-- **Layout: Terminals** (`terminals`): a space picker and tabs above the terminal panes.
+
+Canopy ships this one layout. Duplicates you make, and layouts you or your agents write, appear beside it. Earlier versions also shipped **Classic** and **Terminals**: startup removes them unless you edited them, and if one was your layout, Canopy opens **Canopy** instead. An edited copy stays in `layouts/` but no longer loads, because the mods it used are gone.
 
 In the Canopy layout, the status strip fades into your configured canvas color. The floating toolbar and wire connection instructions sit above the strip, where you can still use them when the canvas is narrow.
 
@@ -61,9 +61,9 @@ Read [Security and Privacy](Security-and-Privacy) before you install a mod.
 
 Read the [layout and mod guide](https://github.com/Krishnapthm/canopy/blob/main/defaults/AGENTS.md) for the API.
 Canopy installs this guide as `AGENTS.md` in your app home.
-The generated `herdr.d.ts` and `gpui-kit.d.ts` beside it describe the full API for your version.
+The generated `canopy.d.ts` and `gpui-kit.d.ts` beside it describe the full API for your version.
 
-Canopy keeps the upstream names `herdr` for the JavaScript module and `HERDR_APP_HOME` for the app home override.
+Mods import the app's API from `canopy`. Mods written before the rename import it from `herdr`, which still works and gives the same functions.
 
 ## Mod panes
 
@@ -82,6 +82,10 @@ Mod panes declare the same geometry traits as built-in panes. Add a `pane` block
 | `header` | Shows the standard header when `true`. | `true` |
 | `size` | The opening size, as `[width, height]`. | `[320, 240]` |
 | `min` | The smallest resize, as `[width, height]`. | `[240, 120]` |
+| `dock` | Opens the pane as a tab in the Files panel, and lets it move between the panel and the canvas with **Move to canvas** and **Open in panel** in its helper bar. | `false` |
+| `scroll` | Marks the body as scrollable: once you enter the pane (double-click on the canvas), the wheel scrolls it instead of panning the canvas. | `false` |
+
+The shipped Changes mod uses `dock` and `scroll`, so `canopy do canvas.pane_new --kind mod:changes` opens it in the Files panel. Add `--place canvas` to put it on the canvas instead.
 
 Sizes are in canvas pixels, the size at 100% zoom; the pane and its header scale with the canvas like every pane (see [Canvas](Canvas#how-panes-behave-when-you-zoom)). Each number must be positive and finite, and `min` must fit inside `size`. An invalid declaration shows a toast that opens the `mod.json`, and the pane uses the defaults for all three fields.
 
@@ -92,7 +96,7 @@ Each entry in `actions` declares `{icon, label, command, args}` and runs an app 
 A mod opens a context menu with `openMenu({ tab, target })`. Every menu in Canopy opens this way, so they all behave alike: the frame is sized for its rows, moves left at the right window edge so a submenu still fits, scrolls when it is taller than the window, and replaces any other open menu. Escape, a click outside it (even over a web page), resizing the window, or panning or zooming the canvas closes it.
 
 ```js
-import { openMenu } from "herdr";
+import { openMenu } from "canopy";
 
 // A right-click menu with your own rows: [label, command, args].
 openMenu({ tab: "primary", target: { items: [["Reload", "canvas.browser_reload", { pane: "p3" }]] } });
@@ -100,7 +104,7 @@ openMenu({ tab: "primary", target: { items: [["Reload", "canvas.browser_reload",
 
 Add `{ checked: true }` as a fourth entry to mark the current choice, such as `["Auto save", "files.auto_save", { on: false }, { checked: true }]`. The menu draws a check on the right of that row.
 
-`tab` picks a page of the shipped `menu` mod. The names are the `MenuTab` type in `herdr.d.ts`. `primary` shows the rows you give in `target.items`; the others, such as `tab` or `canvas-agents`, build their rows from the ids in `target`. An unknown `tab` shows an error toast. Use `at: "above"` to open the menu over the floating block under the pointer, as the toolbar's agent button does.
+`tab` picks a page of the shipped `menu` mod. The names are the `MenuTab` type in `canopy.d.ts`. `primary` shows the rows you give in `target.items`; the others, such as `tab` or `canvas-agents`, build their rows from the ids in `target`. An unknown `tab` shows an error toast. Use `at: "above"` to open the menu over the floating block under the pointer, as the toolbar's agent button does.
 
 ## Check a mod
 

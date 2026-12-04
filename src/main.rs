@@ -29,7 +29,6 @@ mod sim_live;
 mod skill;
 mod place;
 mod persist;
-#[cfg(target_os = "macos")]
 mod usage;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -86,7 +85,7 @@ The terminals run in herdr-core (`hc`), which keeps them alive when the
 window closes. `hc --help`: start, read, wait on and talk to terminals and
 agents. The app shows them and arranges them in spaces and tabs.
 
-Home: ~/.config/canopy (HERDR_APP_HOME picks another).
+Home: ~/.config/canopy (CANOPY_HOME picks another).
 ";
 
 /// A Windows window app has no console: answers to `canopy ls` and the
@@ -121,7 +120,8 @@ fn main() {
     core_bin::hand_off_to_owner(&args);
     if args.get(1).is_some_and(|s| s == "hook") {
         match args.get(2).map(String::as_str) {
-            Some("wire") => wire::hook(),
+            Some("wire") => wire::hook(args.get(3).map(String::as_str)),
+            Some("status") => usage::hook_status(),
             Some("idle") => wire::hook_idle(),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
             Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
@@ -180,8 +180,8 @@ fn main() {
     core_bin::put_cli_on_path();
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("HERDR_APP_LOG")
-                .unwrap_or_else(|_| "warn,canopy=info,gpui_shell=info".into()),
+            mods::app_env("LOG").and_then(|filter| tracing_subscriber::EnvFilter::try_new(filter.to_string_lossy()).ok())
+                .unwrap_or_else(|| "warn,canopy=info,gpui_shell=info".into()),
         )
         .init();
 

@@ -24,7 +24,7 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 ## Where a pane goes
 
 `--place canvas` (the default for `canopy pane new`), `--place panel` (a tab in the
-Files panel, browsers and sims only) or `--place pinned` (the screen's top right,
+Files panel: browsers, sims and dockable mod panes such as `mod:changes`) or `--place pinned` (the screen's top right,
 fixed while the canvas moves). Later: `canvas.pane_pin {pane, pinned?}`,
 `canvas.pane_dock {pane, docked?}`. `canvas.pane_color {pane, color}` takes a
 palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
@@ -97,7 +97,8 @@ take absolute paths; `into` picks a free name inside a folder.
 `file.mode {path, mode: "source" | "preview", pane?}` switches Markdown, JSONL,
 HTML and SVG between source and preview. On macOS, `preview.external {path}`
 opens an image or PDF in Apple Preview.
-HTML opens in a browser pane on macOS and in Source on Linux and Windows. Editing a
+HTML opens in a browser pane on macOS, with the page's scripts off and network loads
+blocked, and in Source on Linux and Windows. Editing a
 file keeps a draft: closing a file pane or its tab with unsaved edits asks first, and a
 save conflict keeps the draft and pauses Auto save (`files.auto_save {on}`).
 `file.copy_path {path}` copies a file's absolute path to the clipboard.
