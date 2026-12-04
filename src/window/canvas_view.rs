@@ -3703,14 +3703,17 @@ impl AppWindow {
             .text_color(c("foreground")).overflow_hidden()
     }
 
-    /// Unselected panes show their effective tint in the frame.
-    fn pane_frame_color(&self, id: &str) -> Hsla {
+    /// The frame every pane draws: see [`Ring::of`].
+    fn pane_ring(&self, id: &str, synced: bool) -> Ring {
         let state = &self.canvas_state;
-        if state.selected.iter().any(|key| key == id) {
-            c("ring")
+        let focus = if state.entered() == Some(id) {
+            Focus::Entered
+        } else if state.selected.iter().any(|key| key == id) {
+            Focus::Selected
         } else {
-            state.doc.effective_color(id).map_or_else(|| c("border"), |hue| c(&hue.tint_token()))
-        }
+            Focus::Idle
+        };
+        Ring::of(focus, state.doc.effective_color(id).map(|hue| c(&hue.tint_token())), synced)
     }
 
     /// A button (18 world px) that shows the pane's current color and opens its choices.
@@ -3750,7 +3753,7 @@ impl AppWindow {
         let rest = card.id.clone();
         let card_element = div().id(SharedString::from(format!("preview-{}", card.id))).debug_selector(|| "pane-card".into()).absolute().left(px(px0)).top(px(py0))
                 .w(px(pw)).h(px(ph))
-                .flex().flex_col().text_size(rems(1.)).bg(c("surface")).border_1().border_color(self.pane_frame_color(&card.id)).rounded(wpx(ui::RADIUS)).overflow_hidden()
+                .flex().flex_col().text_size(rems(1.)).bg(c("surface")).map(|d| self.pane_ring(&card.id, false).paint(d)).rounded(wpx(ui::RADIUS)).overflow_hidden()
                 .occlude()
                 // Capture phase: raise and select before the body handles input and can take focus.
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -4415,7 +4418,7 @@ impl AppWindow {
             let (icon, tint) = program_icon(&json!({"program":sub.program}));
             let mut pill = Self::pane_header().id(SharedString::from(format!("canvas-sub-{parent}-{}", sub.id)))
                 .absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
-                .rounded(wpx(ui::RADIUS)).border_1().border_color(self.pane_frame_color(&key)).bg(c("surface"))
+                .rounded(wpx(ui::RADIUS)).map(|d| self.pane_ring(&key, false).paint(d)).bg(c("surface"))
                 .when(sub.done, |d| d.opacity(0.5)).occlude()
                 .child(div().flex_none().mt(wpx(1.)).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
             let text = div().flex_1().min_w_0().child(div().text_ellipsis().when(sub.done, |d| d.text_color(c("muted-foreground")))
@@ -4452,11 +4455,11 @@ impl AppWindow {
             let [x, y, sw, sh] = layout.screen;
             let expanded = card.size().is_some();
             let is_synced = synced.contains(&addr);
-            let frame_color = if is_synced { c("accent") } else { self.pane_frame_color(&addr) };
+            let frame = self.pane_ring(&addr, is_synced);
             let mut pill = Self::pane_header()
                 .id(SharedString::from(format!("canvas-{addr}")))
                 .debug_selector(|| "cell-pill".into())
-                .when(!expanded, |d| d.absolute().left(px(x)).top(px(y)).rounded(wpx(ui::RADIUS)).border_1().border_color(frame_color).bg(c("surface")).occlude())
+                .when(!expanded, |d| frame.paint(d.absolute().left(px(x)).top(px(y)).rounded(wpx(ui::RADIUS))).bg(c("surface")).occlude())
                 .w(px(sw))
                 .map(|d| if expanded { d.h(wpx(canvas::HEADER)) } else { d.h(px(sh)) });
             let (icon, tint) = program_icon(rec);
@@ -4639,8 +4642,7 @@ impl AppWindow {
                 .h(px(sh))
                 .text_size(rems(1.))
                 .rounded(wpx(ui::RADIUS))
-                .when(is_synced, |d| d.border_2()).when(!is_synced, |d| d.border_1())
-                .border_color(frame_color)
+                .map(|d| frame.paint(d))
                 .bg(c("surface"))
                 .overflow_hidden()
                 .flex()
@@ -5435,6 +5437,41 @@ fn numbered_code(text: &str) -> String {
         .join("\n")
 }
 
+/// How focused a pane is: picked (selected) or taking input (entered).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Focus { Idle, Selected, Entered }
+
+/// A pane's frame: a 1px border plus, past 1px, a zero-blur outer shadow in the same color.
+/// The extra width sits outside the pane, so selecting or entering never moves or reflows content.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Ring { color: Hsla, width: f32 }
+
+impl Ring {
+    /// A pane keeps its color whatever its focus (synced accent, else its tint, else `ring`
+    /// when picked, else `border`); focus only thickens the ring: 1px, 2px picked, 3px entered.
+    fn of(focus: Focus, tint: Option<Hsla>, synced: bool) -> Ring {
+        let color = match (synced, tint, focus) {
+            (true, _, _) => c("accent"),
+            (false, Some(tint), _) => tint,
+            (false, None, Focus::Idle) => c("border"),
+            (false, None, Focus::Selected | Focus::Entered) => c("ring"),
+        };
+        let width = match focus {
+            Focus::Idle if synced => 2.,
+            Focus::Idle => 1.,
+            Focus::Selected => 2.,
+            Focus::Entered => 3.,
+        };
+        Ring { color, width }
+    }
+
+    fn paint<E: Styled>(self, el: E) -> E {
+        let el = el.border_1().border_color(self.color);
+        if self.width <= 1. { return el; }
+        el.shadow(vec![gpui::BoxShadow { color: self.color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(self.width - 1.), inset: false }])
+    }
+}
+
 #[cfg(test)]
 mod files_button_tests {
     #[test]
@@ -5618,6 +5655,21 @@ mod input_tests {
     use serde_json::json;
     use std::time::Instant;
     use crate::{canophy, canvas};
+
+    #[test]
+    fn a_pane_keeps_its_color_and_thickens_with_focus() {
+        use super::{Focus, Ring, c};
+        let tint = c("ansi1");
+        let widths: Vec<_> = [Focus::Idle, Focus::Selected, Focus::Entered].into_iter().map(|f| {
+            let ring = Ring::of(f, Some(tint), false);
+            assert_eq!(ring.color, tint, "{f:?}: a colored pane keeps its color");
+            ring.width
+        }).collect();
+        assert_eq!(widths, [1., 2., 3.]);
+        assert_eq!(Ring::of(Focus::Idle, None, false).color, c("border"));
+        assert_eq!(Ring::of(Focus::Entered, None, false).color, c("ring"));
+        assert_eq!(Ring::of(Focus::Idle, Some(tint), true), Ring { color: c("accent"), width: 2. }, "sync wins and stays visible");
+    }
 
     #[test]
     fn a_pan_in_progress_keeps_the_wheel_until_it_goes_quiet() {

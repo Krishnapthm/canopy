@@ -39,7 +39,13 @@ Give a pane its own color to pick it out from the rest of its space. Click the c
 - Choose **Suggest a color** to cycle through colors unused in this space. Canopy generates a new color if all saved colors are in use.
 - Choose **Space color** to restore inheritance.
 
-The tint appears in the frame when you deselect the pane. Selection and sync input have their own outlines. Choose **gray** for an explicit gray tint, even in a space with another color.
+The tint appears in the pane's frame and stays there when you select or enter the pane. Focus shows as thickness instead of color:
+
+- A pane at rest has a 1px frame.
+- A selected pane has a 2px ring.
+- The pane you entered, the one taking your typing, has a 3px ring.
+
+A pane without a color uses the theme's border at rest and its ring color when selected or entered. Sync input turns the frame accent, at least 2px. The extra thickness is drawn outside the pane, so selecting or entering never moves or rewraps what is inside. Choose **gray** for an explicit gray tint, even in a space with another color.
 
 ## Close panes
 
