@@ -12,7 +12,7 @@ Create a sticky note with `Option+Cmd+N` on macOS or `Ctrl+Alt+N` on Linux and W
 - Drag empty canvas to select panes with a box. Hold `Shift` to add to the selection.
 - Double-click empty canvas to fit every pane on screen. Double-click again to go back to the previous view.
 - Double-click a terminal, PDF or file pane to enter it. Until you do, dragging anywhere on it moves the pane. Click empty canvas or another pane to leave it.
-- Pan with `Space`+drag, middle-button drag or wheel or two-finger scroll. Scroll pans over empty canvas and panes you have not entered. Inside an entered pane, plain scroll moves its content: a terminal's output, a PDF's pages or a file's text.
+- Pan with `Space`+drag, middle-button drag or wheel or two-finger scroll. Scroll pans over empty canvas and panes you have not entered. Inside an entered pane, plain scroll moves its content: a terminal's output, a PDF's pages or a file's text. At the end of its content, scroll stops there and does not pan the canvas.
 - Pinch or use `Cmd`+scroll (`Ctrl`+scroll on Linux and Windows) to zoom the canvas around the pointer.
 - Drag a pane edge or corner to resize. Moving a pane until it touches a canvas edge pans the canvas that way. While resizing, hold the pointer near a canvas edge to pan. See [Canvas](Canvas#select-and-move-panes).
 

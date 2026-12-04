@@ -300,7 +300,7 @@ impl AppWindow {
                 )
                 .into_any_element();
         }
-        let Some((view, _)) = self.canvas_state.previews.get(path) else {
+        let Some(view) = self.canvas_state.previews.get(path).and_then(|p| p.views.get(&host)) else {
             return body
                 .px(x)
                 .py(y)
@@ -387,7 +387,7 @@ impl AppWindow {
             .absolute().top_0().left_0().size_full();
         // A plan is short and reviewed top to bottom, so it gets no outline.
         let outline = (kind == Some(Previewable::Markdown) && !is_plan)
-            .then(|| self.file_outline(&path, format!("outline:{}", host.slot(&path)), y, cx)).flatten();
+            .then(|| self.file_outline(&path, &host, y, cx)).flatten();
         body.relative().flex().child(div().flex_none().children(outline))
             .child(div().relative().flex_1().min_w_0().h_full().child(preview).child(marker)
                 .when_some(self.file_comment_layer(&target, &key, cx), |body, layer| body.child(layer)))
@@ -437,12 +437,13 @@ impl AppWindow {
 
     /// The heading outline in a Markdown preview's left gutter, for documents with two or
     /// more headings. Its active bar follows the section at the top of the view.
-    fn file_outline(&self, path: &str, id: String, top: gpui::DefiniteLength, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = &self.canvas_state.previews.get(path)?.0;
+    fn file_outline(&self, path: &str, host: &FileHost, top: gpui::DefiniteLength, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let view = self.canvas_state.previews.get(path)?.views.get(host)?;
+        let slot = host.slot(path);
         let state = view.read(cx);
         let rendered = state.rendered_text();
         let mut outlines = self.canvas_state.outlines.borrow_mut();
-        let cached = outlines.get(path).filter(|(id, revision, _)| *id == view.entity_id() && *revision == rendered.revision());
+        let cached = outlines.get(&slot).filter(|(id, revision, _)| *id == view.entity_id() && *revision == rendered.revision());
         let headings = match cached {
             Some((_, _, headings)) => headings.clone(),
             None => {
@@ -450,7 +451,7 @@ impl AppWindow {
                     .into_iter()
                     .map(|(level, title, anchor)| gpui_base::OutlineHeading { level, title, anchor })
                     .collect();
-                outlines.insert(path.to_owned(), (view.entity_id(), rendered.revision(), headings.clone()));
+                outlines.insert(slot.clone(), (view.entity_id(), rendered.revision(), headings.clone()));
                 headings
             }
         };
@@ -461,7 +462,7 @@ impl AppWindow {
         let active = active_heading(&starts, state.top_source_offset().unwrap_or(0));
         let view = view.clone();
         Some(div().pt(top).pl(px(8.)).child(
-            gpui_base::HeadingOutline::new(ElementId::Name(id.into()), headings)
+            gpui_base::HeadingOutline::new(ElementId::Name(format!("outline:{slot}").into()), headings)
                 .active(Some(active))
                 .on_select(move |anchor, _, cx| view.update(cx, |view, cx| view.scroll_to_source_offset(anchor, cx))),
         ).into_any_element())

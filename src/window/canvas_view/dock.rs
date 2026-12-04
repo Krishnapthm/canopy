@@ -308,8 +308,9 @@ impl AppWindow {
             PanelTab::File { path, .. } => {
                 state.doc.panel.file_spaces.remove(path);
                 state.modes.remove(&(FileHost::Panel, path.clone()));
-                if !state.doc.panes.iter().any(|pane| pane.file() == Some(path)) {
-                    state.previews.remove(path);
+                if let Some(preview) = state.previews.get_mut(path) {
+                    preview.views.remove(&FileHost::Panel);
+                    if preview.views.is_empty() { state.previews.remove(path); }
                 }
                 let next = canvas::close_panel_tab(&mut state.doc.panel.tabs, state.file.as_ref(), tab);
                 state.file = next.filter(|next| state.panel_tab_here(next))

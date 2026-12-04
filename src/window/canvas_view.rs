@@ -81,9 +81,10 @@ pub(super) struct State {
     pub(super) selected: Vec<String>,
     pub subs: HashMap<String, Vec<crate::subs::Sub>>,
     sub_watches: HashMap<String, Task<()>>,
-    previews: HashMap<String, (Entity<gpui_base::TextViewState>, Task<()>)>,
-    /// Each Markdown preview's headings, by path, for the outline: (view, rendered revision,
-    /// headings). Rebuilt only when the text changes, not on every scroll frame.
+    /// Rendered Markdown and JSONL files by path.
+    previews: HashMap<String, Preview>,
+    /// Each Markdown view's headings, by its host slot, for the outline: (view, rendered
+    /// revision, headings). Rebuilt only when the text changes, not on every scroll frame.
     outlines: RefCell<HashMap<String, (EntityId, usize, Rc<[gpui_base::OutlineHeading]>)>>,
     comment_sets: HashMap<crate::comments::Target, crate::comments::CommentSet>,
     comment_ui: HashMap<crate::comments::Target, comments_ui::State>,
@@ -219,6 +220,13 @@ struct Motion {
     velocity: [f32; 2],
     sample: Option<std::time::Instant>,
     frame: bool,
+}
+
+/// One rendered file. Each host (the panel tab, each pane) draws its own view, so scroll and
+/// selection stay with the view. One watcher reloads them all, so a change reads and toasts once.
+struct Preview {
+    views: HashMap<FileHost, Entity<gpui_base::TextViewState>>,
+    _watch: Task<()>,
 }
 
 /// Zoom anchor and, on inputs without an end event, its pending quiet-period timer.
@@ -781,15 +789,20 @@ impl AppWindow {
         }
     }
 
-    fn content_owns_pinch(&self, position: Point<Pixels>) -> bool {
+    /// The topmost pane drawn under a window position on the canvas.
+    fn canvas_pane_at(&self, position: Point<Pixels>) -> Option<&canvas::Pane> {
         let state = &self.canvas_state;
-        if state.entered().is_none() { return false; }
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         let [x, y] = self.wire_local(position);
         doc.panes.iter().filter(|p| doc.shown(p)).filter(|p| {
             let [left, top, width, height] = canophy::layout(state.doc.camera, p).screen;
             x >= left && x < left + width && y >= top && y < top + height
-        }).max_by_key(|p| paint_order(p)).is_some_and(|p| {
+        }).max_by_key(|p| paint_order(p))
+    }
+
+    fn content_owns_pinch(&self, position: Point<Pixels>) -> bool {
+        if self.canvas_state.entered().is_none() { return false; }
+        self.canvas_pane_at(position).is_some_and(|p| {
             !self.browser_popped(&p.id)
                 && canophy::pinch_owner(&canophy::traits(&p.kind), self.placement(&p.id)) == canophy::Owner::Content
         })
@@ -1311,6 +1324,9 @@ impl AppWindow {
         self.forget_sims(ids, cx);
         let state = &mut self.canvas_state;
         state.modes.retain(|(host, _), _| !matches!(host, FileHost::Card { pane } if ids.contains(pane)));
+        for preview in state.previews.values_mut() {
+            preview.views.retain(|host, _| !matches!(host, FileHost::Card { pane } if ids.contains(pane)));
+        }
         for path in paths {
             if state.file_path() != Some(&path) && !state.doc.panes.iter().any(|p| p.file() == Some(path.as_str())) {
                 state.previews.remove(&path);
@@ -1743,7 +1759,7 @@ impl AppWindow {
                         if let Some(review) = self.plan_reviews.get_mut(&path) {
                             review.revision = revision;
                         }
-                        if let Some((view, _)) = self.canvas_state.previews.get(&path) {
+                        for view in self.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
                             view.update(cx, |view, cx| view.set_text(&text, cx));
                         }
                         if let Some(editor) = self.plan_editors.remove(&path) {
@@ -1994,7 +2010,7 @@ impl AppWindow {
         }
         self.open_plan_tab(&path, Some(terminal.clone()), Some(terminal), window, cx)?;
         self.set_file_mode(&path, FileMode::Preview, None, window, cx)?;
-        if let Some((view, _)) = self.canvas_state.previews.get(&path) {
+        for view in self.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
             view.update(cx, |view, cx| view.set_text(&content, cx));
         }
         let revision = request.sha256.clone();
@@ -2513,32 +2529,45 @@ impl AppWindow {
             | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. }
             | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } => None,
         })).collect();
-        let mut paths: Vec<_> = self.canvas_state.doc.panes.iter().filter_map(|p| p.file().map(str::to_owned)).collect();
-        if let Some(path) = self.canvas_state.file_path() {
-            paths.push(path.clone());
-        }
-        paths.retain(|path| matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)));
-        self.canvas_state.previews.retain(|path, _| paths.contains(path));
-        self.canvas_state.outlines.get_mut().retain(|path, _| paths.contains(path));
-        for path in paths {
-            if self.canvas_state.previews.contains_key(&path) { continue; }
+        let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
+            .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
+        // Every open file tab keeps its view, so switching tabs keeps each one's scroll.
+        shown.extend(self.canvas_state.doc.panel.tabs.iter().filter_map(|tab| match tab {
+            canvas::PanelTab::File { path, .. } => Some((FileHost::Panel, path.clone())),
+            canvas::PanelTab::Pane(_) => None,
+        }).chain(self.canvas_state.file_path().map(|path| (FileHost::Panel, path.clone()))));
+        shown.retain(|(_, path)| matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)));
+        self.canvas_state.previews.retain(|path, preview| {
+            preview.views.retain(|host, _| shown.iter().any(|(h, p)| h == host && p == path));
+            !preview.views.is_empty()
+        });
+        self.canvas_state.outlines.get_mut().retain(|slot, _| shown.iter().any(|(h, p)| h.slot(p) == *slot));
+        for (host, path) in shown {
+            if self.canvas_state.previews.get(&path).is_some_and(|p| p.views.contains_key(&host)) { continue; }
             let is_plan = plan_paths.contains(&path);
             let text = preview_source(&path);
             let view = cx.new(|cx| gpui_base::TextViewState::markdown(&text, cx));
-            if is_plan {
-                let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
-                if let Err(error) = self.load_comment_set(target.clone(), window, cx) {
-                    self.command_error("Load plan comments", &error, window, cx);
+            let target = if is_plan {
+                crate::comments::Target::Plan(Path::new(&path).to_owned())
+            } else {
+                crate::comments::Target::File(Path::new(&path).to_owned())
+            };
+            if is_plan && let Err(error) = self.load_comment_set(target.clone(), window, cx) {
+                self.command_error("Load plan comments", &error, window, cx);
+            }
+            self.refresh_text_comment_highlights(&target, &view, cx);
+            // Highlights need the parsed text, which may land after this first refresh.
+            let mut revision = view.read(cx).rendered_text().revision();
+            cx.observe(&view, move |this, view, cx| {
+                let committed = view.read(cx).rendered_text().revision();
+                if revision != committed {
+                    revision = committed;
+                    this.refresh_text_comment_highlights(&target, &view, cx);
                 }
-                self.refresh_text_comment_highlights(&target, &view, cx);
-                let mut revision = view.read(cx).rendered_text().revision();
-                cx.observe(&view, move |this, view, cx| {
-                    let committed = view.read(cx).rendered_text().revision();
-                    if revision != committed {
-                        revision = committed;
-                        this.refresh_text_comment_highlights(&target, &view, cx);
-                    }
-                }).detach();
+            }).detach();
+            if let Some(preview) = self.canvas_state.previews.get_mut(&path) {
+                preview.views.insert(host, view);
+                continue;
             }
             let cache_path = path.clone();
             let folder = std::path::Path::new(&path)
@@ -2591,7 +2620,7 @@ impl AppWindow {
                                 let stale = this.canvas_state.comment_sets.get(&target)
                                     .is_some_and(|set| revision.as_ref() != Some(&set.revision));
                                 if stale {
-                                    if let Some((view, _)) = this.canvas_state.previews.get(&path) {
+                                    for view in this.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
                                         view.update(cx, |view, cx| view.clear_range_highlights(cx));
                                     }
                                     this.canvas_state.comment_sending.remove(&target);
@@ -2631,8 +2660,7 @@ impl AppWindow {
                                     }
                                 }
                             }
-                            if let Some((view, _)) = this.canvas_state.previews.get(&path)
-                            {
+                            for view in this.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
                                 view.update(cx, |view, cx| view.set_text(&text, cx));
                             }
                             cx.notify();
@@ -2643,7 +2671,7 @@ impl AppWindow {
                     }
                 }
             });
-            self.canvas_state.previews.insert(cache_path, (view, task));
+            self.canvas_state.previews.insert(cache_path, Preview { views: HashMap::from([(host, view)]), _watch: task });
         }
     }
 
@@ -4302,10 +4330,12 @@ impl AppWindow {
                         window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                             if !b.contains(&e.position) || wheel.read(cx).canvas_input_covered(e.position) { return; }
                             // Capture before inactive panes can scroll. Bubble after eligible children,
-                            // so a terminal that owns keyboard focus can scroll its own output.
+                            // so a terminal that owns keyboard focus can scroll its own output. Content
+                            // that owns the wheel keeps it even when it does not stop it (a list scrolls
+                            // without stopping) or is at its edge, so the pane never pans as it scrolls.
                             let claim = match phase {
                                 DispatchPhase::Capture => wheel.read(cx).claims_wheel(e),
-                                DispatchPhase::Bubble => true,
+                                DispatchPhase::Bubble => wheel.read(cx).wheel_pane_owner(e.position) != Some(canophy::Owner::Content),
                             };
                             if claim {
                                 wheel.update(cx, |this, cx| this.canvas_wheel(e, window, cx));
@@ -5508,11 +5538,17 @@ impl AppWindow {
     fn claims_wheel(&self, e: &ScrollWheelEvent) -> bool {
         wheel_claimed(wheel_zooms(e.modifiers), self.canvas_state.wheel_pan_at, std::time::Instant::now())
             || (gesture_ended(e.touch_phase) && self.canvas_state.wheel_zoom.is_some())
-            || self.wire_cell_at(e.position, 0.).is_some_and(|id| {
-                self.canvas_state.doc.panes.iter().find(|p| p.id == id).is_none_or(|p| {
-                    canophy::wheel_owner(&canophy::traits(&p.kind), self.placement(&p.id)) == canophy::Owner::Canvas
-                })
-            })
+            || self.wheel_pane_owner(e.position) == Some(canophy::Owner::Canvas)
+    }
+
+    /// Law 10 for the pane under the pointer on this canvas: None over empty canvas. A popped-out
+    /// pane's placeholder here is not its content, so it pans.
+    fn wheel_pane_owner(&self, position: Point<Pixels>) -> Option<canophy::Owner> {
+        let pane = self.canvas_pane_at(position)?;
+        Some(match self.placement(&pane.id) {
+            canophy::Placement::Popped => canophy::Owner::Canvas,
+            at => canophy::wheel_owner(&canophy::traits(&pane.kind), at),
+        })
     }
 }
 
@@ -6293,7 +6329,7 @@ mod input_tests {
 
         // Law 10: a file pane pans the canvas until it is entered, then scrolls its text.
         let path = std::env::temp_dir().join(format!("canopy-wheel-{}.md", std::process::id()));
-        std::fs::write(&path, "# Notes\n").unwrap();
+        std::fs::write(&path, "A paragraph of text.\n\n".repeat(150)).unwrap();
         view.update_in(cx, |this, window, cx| {
             let file: canvas::Pane = serde_json::from_value(json!({
                 "id":"f1","kind":"file","props":{"path":path},"rect":[100,120,300,200],"z":3
@@ -6314,7 +6350,25 @@ mod input_tests {
         cx.simulate_event(MouseDownEvent { position, modifiers: none, button: MouseButton::Left, click_count: 2, first_mouse: false });
         cx.simulate_mouse_up(position, MouseButton::Left, none);
         assert_eq!(view.read_with(cx, |this, _| this.canvas_state.entered().map(str::to_owned)), Some("f1".into()), "a double-click enters");
+        // Entering zooms the camera onto the pane, so scroll where the pane is now.
+        cx.run_until_parked();
+        let position = view.read_with(cx, |this, _| {
+            let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == "f1").unwrap();
+            let [left, top, width, height] = canophy::layout(this.canvas_state.doc.camera, pane).screen;
+            at(left + width / 2., top + height / 2.)
+        });
+        let plain = ScrollWheelEvent { position, ..plain };
+        assert_eq!(view.read_with(cx, |this, _| this.wheel_pane_owner(position)), Some(canophy::Owner::Content), "the pointer is over the entered pane");
         assert!(!view.read_with(cx, |this, _| this.claims_wheel(&plain)), "an entered file pane scrolls its own text");
+        let offset = |cx: &mut VisualTestContext| view.read_with(cx, |this, cx| {
+            this.canvas_state.previews.values().next().and_then(|p| p.views.get(&super::FileHost::Card { pane: "f1".into() }))
+                .map(|text| text.read(cx).list_state().scroll_px_offset_for_scrollbar())
+        });
+        let (before, scrolled) = (camera(cx), offset(cx));
+        wheel(cx, position, -60., TouchPhase::Moved, none);
+        cx.run_until_parked();
+        assert_eq!(camera(cx), before, "the canvas does not pan under an entered file pane");
+        assert!(scrolled.zip(offset(cx)).is_some_and(|(a, b)| a != b), "the entered file pane's text scrolls");
         assert!(view.read_with(cx, |this, _| this.claims_wheel(&ScrollWheelEvent { modifiers: zoom, ..plain.clone() })), "Cmd+wheel still zooms the canvas");
         let _ = std::fs::remove_file(path);
     }
@@ -6529,7 +6583,7 @@ mod input_tests {
         });
         cx.run_until_parked();
         view.read_with(cx, |this, cx| {
-            let (preview, _) = &this.canvas_state.previews[canonical.to_str().unwrap()];
+            let preview = this.canvas_state.previews[canonical.to_str().unwrap()].views.values().next().unwrap();
             assert_eq!(preview.read(cx).rendered_text().as_str().trim(), "Fixture plan for terminal two");
         });
         view.update_in(cx, |this, window, cx| {
@@ -6655,24 +6709,33 @@ mod input_tests {
             // File tabs can open before the core sends its first listing.
             this.listed_once = false;
             this.canvas_state.doc.panel.tree_hidden = true;
+            // The same file as a canvas pane keeps its own scroll.
+            this.canvas_state.doc.panes.push(serde_json::from_value(json!({
+                "id":"f1","kind":"file","props":{"path":path},"rect":[100,120,300,200],"z":3
+            })).unwrap());
             this.open_preview(json!({"path":path}), true, window, cx);
         });
         cx.run_until_parked();
         let position = view.read_with(cx, |this, _| this.bounds.borrow()["canvas-panel"].center());
-        let offset = |cx: &mut VisualTestContext| {
-            view.read_with(cx, |this, cx| this.canvas_state.previews.get(&path)
-                .map(|(text, _)| text.read(cx).list_state().scroll_px_offset_for_scrollbar()))
+        let offset_in = |cx: &mut VisualTestContext, host: super::FileHost| {
+            view.read_with(cx, |this, cx| this.canvas_state.previews.get(&path).and_then(|p| p.views.get(&host))
+                .map(|text| text.read(cx).list_state().scroll_px_offset_for_scrollbar()))
         };
-        let before = offset(cx);
+        let offset = |cx: &mut VisualTestContext| offset_in(cx, super::FileHost::Panel);
+        let card = |cx: &mut VisualTestContext| offset_in(cx, super::FileHost::Card { pane: "f1".into() });
+        let (before, card_before) = (offset(cx), card(cx));
+        assert!(card_before.is_some(), "the pane has its own view of the file");
         cx.simulate_event(ScrollWheelEvent {
             position, delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
             modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved,
         });
         cx.run_until_parked();
         let after = offset(cx);
+        let card_after = card(cx);
         let _ = std::fs::remove_file(path);
         assert!(before.zip(after).is_some_and(|(before, after)| before != after),
             "a Markdown tab has a preview that scrolls on a plain wheel event");
+        assert_eq!(card_after, card_before, "scrolling the tab leaves the pane's view where it was");
     }
 
     #[gpui::test]
