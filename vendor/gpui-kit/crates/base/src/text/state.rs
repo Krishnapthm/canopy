@@ -805,6 +805,31 @@ impl TextViewState {
         count.checked_sub(1)
     }
 
+    /// Where the top block in view starts in the Markdown source, for a
+    /// scrollable view: which section is being read, as an outline needs.
+    pub fn top_source_offset(&self) -> Option<usize> {
+        let ix = self.list_state.logical_scroll_top().item_ix;
+        Some(self.parsed_content.document.blocks.get(ix)?.span()?.start)
+    }
+
+    /// Scrolls a scrollable view so the top-level block holding Markdown
+    /// source `offset` starts at the top, as an outline jumping to a heading
+    /// needs. Unlike [`Self::reveal_range`], it always aligns to the top.
+    pub fn scroll_to_source_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let blocks = &self.parsed_content.document.blocks;
+        let Some(item_ix) = blocks
+            .iter()
+            .rposition(|block| block.span().is_some_and(|span| span.start <= offset))
+        else {
+            return;
+        };
+        self.list_state.scroll_to(gpui::ListOffset {
+            item_ix,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    }
+
     #[doc(hidden)]
     pub fn bounds(&self) -> Bounds<Pixels> {
         self.bounds
