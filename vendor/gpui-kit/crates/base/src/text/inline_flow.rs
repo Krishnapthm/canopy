@@ -260,6 +260,7 @@ impl InlineFlow {
         link: &Option<LinkMark>,
         _title: &str,
         size: Size<Pixels>,
+        radius: Pixels,
         link_click_handler: Option<Arc<LinkClickHandlerFn>>,
     ) -> AnyElement {
         img(source.clone())
@@ -268,6 +269,7 @@ impl InlineFlow {
             .max_w(relative(1.))
             .w(size.width)
             .h(size.height)
+            .rounded(radius)
             .when_some(link.clone(), |this, link| {
                 let aux_link = link.clone();
                 let aux_link_click_handler = link_click_handler.clone();
@@ -629,6 +631,7 @@ impl Element for InlineFlow {
                         link,
                         title.as_str(),
                         fragment_size,
+                        crate::Theme::global(cx).tokens.radius.md,
                         self.link_click_handler.clone(),
                     );
                     element.prepaint_as_root(
@@ -883,7 +886,12 @@ fn layout_measured_flow(
         .iter()
         .map(|object| object.clone().map(|object| object.fit_text(wrap_width)))
         .collect::<Vec<_>>();
-    let line_ranges = line_ranges(items, image_sizes, &objects, text_style, wrap_width, window);
+    // An image wider than the column shrinks to fit it, keeping its proportions.
+    let image_sizes = image_sizes
+        .iter()
+        .map(|image| image.map(|image| fit_width(image, wrap_width)))
+        .collect::<Vec<_>>();
+    let line_ranges = line_ranges(items, &image_sizes, &objects, text_style, wrap_width, window);
     let font_size = text_style.font_size.to_pixels(rem_size);
     let mut fragments = Vec::new();
     let mut max_width = Pixels::ZERO;
@@ -1547,6 +1555,16 @@ fn intrinsic_image_size(
         None
     } else {
         Some(measured_size)
+    }
+}
+
+/// `image` scaled down to `width` when wider, with its aspect ratio kept.
+fn fit_width(image: Size<Pixels>, width: Option<Pixels>) -> Size<Pixels> {
+    match width {
+        Some(width) if image.width > width && width > Pixels::ZERO => {
+            size(width, image.height * (width / image.width))
+        }
+        _ => image,
     }
 }
 
