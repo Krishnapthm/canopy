@@ -989,7 +989,8 @@ All of it is in `herdr.d.ts`. In short:
   once someone looks at it on any Canopy client), `terminals()`
   (every core terminal), `canvasPanes()` (every canvas pane: id, kind, props, rect, z, space),
   `paneKinds()` (pane kinds and their verbs), `focused()`, `layout()`, `theme()` (every color by
-  name: background (the terminals', cards), canvas (behind cards), chrome
+  name: background (the terminals', cards), canvas (behind cards), page
+  (the Files panel and its tabs, the lighter of canvas and surface unless a theme sets it), chrome
   (sidebars, bars), surface, popover, raised, hover, selected, border,
   input (a stronger border), foreground, muted, dim, accent,
   accent_foreground, solid and solid_foreground (a primary button),

@@ -228,8 +228,13 @@ pub fn theme_is_light(name: &str) -> bool {
 }
 
 fn is_light(c: u32) -> bool {
+    is_light_luma(c) > 0.5
+}
+
+/// Relative brightness of a color, 0 to 1.
+fn is_light_luma(c: u32) -> f32 {
     let ch = |s: u32| ((c >> s) & 255) as f32 / 255.0;
-    0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0) > 0.5
+    0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
 }
 
 /// Every theme that can be shown, presets first, each with its colors
@@ -341,6 +346,13 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     }
     for (k, v) in overrides {
         t.insert(k.clone(), v.clone());
+    }
+    // The Files panel and its tabs. Unset, it is the lighter of canvas and surface so a document
+    // never sits on a darker grey than the panes around it.
+    if !t.contains_key("page") {
+        let lum = |key: &str| { let Rgb(r, g, b) = rgb(&t[key]); is_light_luma(u32::from_be_bytes([0, r, g, b])) };
+        let page = if lum("canvas") >= lum("surface") { t["canvas"].clone() } else { t["surface"].clone() };
+        t.insert("page".into(), page);
     }
     let (toward, amount) = if light { (0, 0.12) } else { (0xffffff, 0.45) };
     for hue in crate::canvas::Hue::ALL {
@@ -991,9 +1003,13 @@ mod tests {
         for name in ["canopy-dark", "canopy-light", "herdr-dark", "herdr-light"] {
             let (p, o) = palette(name).unwrap();
             let t = resolve(&p, &o);
+            if name.starts_with("herdr") {
+                let lighter = if luminance(rgb(&t["canvas"], [0.0; 3])) >= luminance(rgb(&t["surface"], [0.0; 3])) { &t["canvas"] } else { &t["surface"] };
+                assert_eq!(&t["page"], lighter, "{name}: an unset page is the lighter of canvas and surface");
+            }
             let mut pairs = vec![];
-            for bg in ["canvas", "surface", "raised"] { pairs.push(("foreground".to_string(), bg, 4.5)); }
-            for bg in ["canvas", "surface"] {
+            for bg in ["canvas", "surface", "raised", "page"] { pairs.push(("foreground".to_string(), bg, 4.5)); }
+            for bg in ["canvas", "surface", "page"] {
                 pairs.push(("muted".to_string(), bg, 4.5));
                 pairs.push(("accent".to_string(), bg, 3.0));
             }

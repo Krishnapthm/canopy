@@ -4830,6 +4830,8 @@ impl AppWindow {
                     .w(px(6.))
                     .flex()
                     .justify_center()
+                    // The canvas's color, so only the hairline sits between canvas and panel.
+                    .bg(c(bg))
                     .cursor(CursorStyle::ResizeLeftRight)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -4871,7 +4873,8 @@ impl AppWindow {
                 let activate = tab.clone();
                 let close = tab.clone();
                 let group = SharedString::from(format!("panel-tab-{key}"));
-                tabs = tabs.child(strip_tab(group.clone(), active, c(bg), c("chrome")).role(gpui::Role::Tab).aria_selected(active).aria_label(label.clone()).flex().items_center().h_full()
+                // A panel tab joins the panel below it, as a space tab joins the canvas.
+                tabs = tabs.child(strip_tab(group.clone(), active, c("page"), c("chrome")).role(gpui::Role::Tab).aria_selected(active).aria_label(label.clone()).flex().items_center().h_full()
                     .w(px(180.)).min_w(px(96.)).px(px(12.)).gap(px(6.))
                     .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                     .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
