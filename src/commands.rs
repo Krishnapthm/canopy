@@ -286,12 +286,17 @@ pub fn listing() -> Value {
 mod tests {
     use super::*;
 
-    /// The guide agents read (written to the home folder) names every command.
+    /// `canopy commands`, the reference agents read, lists and explains every command once.
     #[test]
-    fn the_guide_names_every_command() {
-        let guide = include_str!("../defaults/AGENTS.md");
-        let missing: Vec<&str> = COMMANDS.iter().map(|c| c.name).filter(|n| !guide.contains(&format!("`{n}"))).collect();
-        assert!(missing.is_empty(), "defaults/AGENTS.md (## Commands) doesn't name: {missing:?}");
+    fn canopy_commands_explains_every_command() {
+        let listing = listing();
+        let listed: Vec<&str> = listing.as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+        let unexplained: Vec<&str> = COMMANDS.iter().filter(|c| c.about.trim().is_empty()).map(|c| c.name).collect();
+        assert!(unexplained.is_empty(), "commands without an about: {unexplained:?}");
+        let mut unique = listed.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), listed.len(), "a command is listed twice");
     }
 
     #[test]

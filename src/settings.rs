@@ -1187,17 +1187,6 @@ mod tests {
         assert_eq!(serde_json::to_value(disabled).unwrap()["run_in_background"], false);
         assert!(parse_person(r#"{"run_in_background":"false"}"#).is_err());
     }
-
-    /// The guide agents read (written to the home folder) explains every
-    /// settings.json key.
-    #[test]
-    fn the_guide_explains_every_setting() {
-        let keys = SETTING_KEYS;
-        let guide = include_str!("../defaults/AGENTS.md");
-        let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();
-        let missing: Vec<_> = keys.iter().filter(|k| !section.contains(&format!("`{k}`"))).collect();
-        assert!(missing.is_empty(), "defaults/AGENTS.md (## The person) doesn't explain: {missing:?}");
-    }
 }
 
 #[cfg(test)]

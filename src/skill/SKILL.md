@@ -38,6 +38,8 @@ When asked to start visible helpers, use `canopy spawn <program> --name <name> -
 Use `canopy wire` to look up peers and `hc send <terminal> "<message>"` to
 reach one. Use `hc wait --children any` for helpers or `hc wait <terminal>`
 for one agent. Your terminal address is `$HC_TERMINAL_ID`.
+Exit codes and what to do when a command fails are in
+[panes, plans and quotes](references/panes-and-canvas.md#when-something-fails).
 
 ## Customize the app
 
