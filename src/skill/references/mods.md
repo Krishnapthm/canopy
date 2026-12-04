@@ -215,6 +215,8 @@ export default class Confirm extends View {
 ```
 
 Open it from another mod: `openOverlay({ mod: "my-confirm", kind: "dialog", props: { title: "Delete it?", command: { name: "...", args: {} } } })`.
+The shipped `confirm` also takes `detail`, `panes`, `accept`, `cancel`, `destructive`, `dontAsk` and
+`alternate: { label, command, destructive? }`, a second action left of the main one that only a click runs.
 
 ## Recipes
 

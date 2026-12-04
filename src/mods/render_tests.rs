@@ -673,6 +673,20 @@ fn process_details_have_only_a_close_button(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn confirm_dialog_draws_an_alternate_action_between_cancel_and_accept(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let mut p = props();
+    p["accept"] = json!("Close, cut wires");
+    p["command"] = json!({"name": "canvas.close", "args": {"terminals": ["t1"], "wired": "cut"}});
+    p["alternate"] = json!({"label": "Close all…", "destructive": true, "command": {"name": "canvas.close", "args": {"terminals": ["t1"], "wired": "all"}}});
+    let tree = describe(cx, &staged, "mods/confirm", true, p, None).unwrap();
+    let at = |id: &str| tree.find(&format!(":id[Str(\"{id}\")]")).unwrap_or_else(|| panic!("no {id} button: {tree}"));
+    assert!(at("no") < at("other") && at("other") < at("yes"), "Cancel, the alternate, then the main action");
+    assert!(tree.contains("Close all…"));
+}
+
+#[gpui::test]
 fn pane_header_divider_faces_the_terminal(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();

@@ -81,7 +81,8 @@ function items(p, git, agents) {
       ["Bring to front", "canvas.front", { terminal: tg.terminal }],
       ["Send to back", "canvas.back", { terminal: tg.terminal }],
       ["Close terminal", "canvas.close", { terminal: tg.terminal }],
-      ["Kill terminal", "terminal.kill", { terminal: tg.terminal }],
+      // Kills without the plain-terminal prompt, but still asks when panes are wired to it.
+      ["Kill terminal", "canvas.close", { terminals: [tg.terminal] }],
     ];
     case "pane": {
       // A kept sub-agent can go back under its parent, still running.
