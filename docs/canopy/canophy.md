@@ -47,8 +47,10 @@ destination from its first bitmap and keeps its current raster during a gesture.
 Files panel and in a pop-out.
 
 **10. Plain scroll moves the content you're working in.** A pane that scrolls gets the wheel
-when entered on the canvas (double-click), docked or popped out. Over any other pane, plain
-scroll pans the canvas, and Cmd/Ctrl+wheel always zooms it.
+when entered on the canvas (double-click), docked or popped out, even at its edge, so the
+canvas never pans under it. Over any other pane, plain scroll pans the canvas, and
+Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, the Files panel tab) keeps its
+own scroll.
 
 ## The pieces
 

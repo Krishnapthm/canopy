@@ -4269,10 +4269,12 @@ impl AppWindow {
                         window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                             if !b.contains(&e.position) || wheel.read(cx).canvas_input_covered(e.position) { return; }
                             // Capture before inactive panes can scroll. Bubble after eligible children,
-                            // so a terminal that owns keyboard focus can scroll its own output.
+                            // so a terminal that owns keyboard focus can scroll its own output. Content
+                            // that owns the wheel keeps it even when it does not stop it (a list scrolls
+                            // without stopping) or is at its edge, so the pane never pans as it scrolls.
                             let claim = match phase {
                                 DispatchPhase::Capture => wheel.read(cx).claims_wheel(e),
-                                DispatchPhase::Bubble => true,
+                                DispatchPhase::Bubble => wheel.read(cx).wheel_pane_owner(e.position) != Some(canophy::Owner::Content),
                             };
                             if claim {
                                 wheel.update(cx, |this, cx| this.canvas_wheel(e, window, cx));
@@ -5451,11 +5453,15 @@ impl AppWindow {
     fn claims_wheel(&self, e: &ScrollWheelEvent) -> bool {
         wheel_claimed(wheel_zooms(e.modifiers), self.canvas_state.wheel_pan_at, std::time::Instant::now())
             || (gesture_ended(e.touch_phase) && self.canvas_state.wheel_zoom.is_some())
-            || self.wire_cell_at(e.position, 0.).is_some_and(|id| {
-                self.canvas_state.doc.panes.iter().find(|p| p.id == id).is_none_or(|p| {
-                    canophy::wheel_owner(&canophy::traits(&p.kind), self.placement(&p.id)) == canophy::Owner::Canvas
-                })
-            })
+            || self.wheel_pane_owner(e.position) == Some(canophy::Owner::Canvas)
+    }
+
+    /// Law 10 for the pane under the pointer: None over empty canvas.
+    fn wheel_pane_owner(&self, position: Point<Pixels>) -> Option<canophy::Owner> {
+        let id = self.wire_cell_at(position, 0.)?;
+        Some(self.canvas_state.doc.panes.iter().find(|p| p.id == id).map_or(canophy::Owner::Canvas, |p| {
+            canophy::wheel_owner(&canophy::traits(&p.kind), self.placement(&p.id))
+        }))
     }
 }
 
@@ -6099,7 +6105,7 @@ mod input_tests {
 
         // Law 10: a file pane pans the canvas until it is entered, then scrolls its text.
         let path = std::env::temp_dir().join(format!("canopy-wheel-{}.md", std::process::id()));
-        std::fs::write(&path, "# Notes\n").unwrap();
+        std::fs::write(&path, "A paragraph of text.\n\n".repeat(150)).unwrap();
         view.update_in(cx, |this, window, cx| {
             let file: canvas::Pane = serde_json::from_value(json!({
                 "id":"f1","kind":"file","props":{"path":path},"rect":[100,120,300,200],"z":3
@@ -6121,6 +6127,15 @@ mod input_tests {
         cx.simulate_mouse_up(position, MouseButton::Left, none);
         assert_eq!(view.read_with(cx, |this, _| this.canvas_state.entered().map(str::to_owned)), Some("f1".into()), "a double-click enters");
         assert!(!view.read_with(cx, |this, _| this.claims_wheel(&plain)), "an entered file pane scrolls its own text");
+        let offset = |cx: &mut VisualTestContext| view.read_with(cx, |this, cx| {
+            this.canvas_state.previews.values().next().and_then(|p| p.views.get(&super::FileHost::Card { pane: "f1".into() }))
+                .map(|text| text.read(cx).list_state().scroll_px_offset_for_scrollbar())
+        });
+        let (before, scrolled) = (camera(cx), offset(cx));
+        wheel(cx, position, -60., TouchPhase::Moved, none);
+        cx.run_until_parked();
+        assert_eq!(camera(cx), before, "the canvas does not pan under an entered file pane");
+        assert!(scrolled.zip(offset(cx)).is_some_and(|(a, b)| a != b), "the entered file pane's text scrolls");
         assert!(view.read_with(cx, |this, _| this.claims_wheel(&ScrollWheelEvent { modifiers: zoom, ..plain.clone() })), "Cmd+wheel still zooms the canvas");
         let _ = std::fs::remove_file(path);
     }

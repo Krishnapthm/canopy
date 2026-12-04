@@ -378,8 +378,7 @@ impl AppWindow {
             .relative()
             .size_full()
             .child(view.clone())
-            .children(self.comment_cards(&target, cx))
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation());
+            .children(self.comment_cards(&target, cx));
         let header = self.comment_header(&target, cx).map(|comments| {
             div()
                 .flex()
