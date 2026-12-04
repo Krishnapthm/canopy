@@ -77,6 +77,8 @@ pub(super) fn card(
         .border_color(c("border"))
         .rounded(px(ui::RADIUS))
         .shadow_lg()
+        // Over an unentered pane's body, the card's controls still take the press.
+        .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
@@ -103,6 +105,7 @@ pub(super) fn card(
 
 /// A shared target picker and batch-send control. Pass agents in `ranked_agents` order so wired
 /// agents come first and the remaining agents retain their space and name ranking.
+/// Sizes are world px (`wpx`), so inside a pane the strip scales with it.
 pub(super) fn header(
     key: &str,
     state: &State,
@@ -124,11 +127,11 @@ pub(super) fn header(
         .aria_label(format!("Comment target: {label}"))
         .flex()
         .items_center()
-        .gap(px(4.))
-        .px(px(7.))
-        .py(px(4.))
-        .rounded(px(ui::RADIUS_SM))
-        .text_size(px(12.))
+        .gap(wpx(4.))
+        .px(wpx(7.))
+        .py(wpx(4.))
+        .rounded(wpx(ui::RADIUS_SM))
+        .text_size(wpx(12.))
         .text_color(c("foreground"))
         .hover(|d| d.bg(c("hover")))
         .cursor_pointer()
@@ -137,7 +140,7 @@ pub(super) fn header(
             d.child(
                 svg()
                     .path("icons/chevron-down.svg")
-                    .size(px(12.))
+                    .size(wpx(12.))
                     .text_color(c("muted-foreground")),
             )
         })
@@ -148,17 +151,17 @@ pub(super) fn header(
         div()
             .id(SharedString::from(format!("comment-target-menu-{key}")))
             .absolute()
-            .top(px(28.))
+            .top(wpx(28.))
             .left_0()
-            .min_w(px(160.))
-            .p(px(4.))
+            .min_w(wpx(160.))
+            .p(wpx(4.))
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(wpx(2.))
             .bg(c("popover"))
             .border_1()
             .border_color(c("border"))
-            .rounded(px(ui::RADIUS_SM))
+            .rounded(wpx(ui::RADIUS_SM))
             .shadow_lg()
             .children(agents.iter().map(|agent| {
                 let address = agent.address.clone();
@@ -176,19 +179,19 @@ pub(super) fn header(
                         wired,
                         if selected { ", selected" } else { "" }
                     ))
-                    .px(px(8.))
-                    .py(px(5.))
-                    .rounded(px(ui::RADIUS_SM))
-                    .text_size(px(12.))
+                    .px(wpx(8.))
+                    .py(wpx(5.))
+                    .rounded(wpx(ui::RADIUS_SM))
+                    .text_size(wpx(12.))
                     .text_color(c("foreground"))
                     .hover(|d| d.bg(c("hover")))
                     .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(9.))
+                    .gap(wpx(9.))
                     .child(format!("{}{wired}", agent.name))
-                    .when(selected, |d| d.child(svg().path("icons/check.svg").size(px(14.)).flex_none().text_color(c("accent"))))
+                    .when(selected, |d| d.child(svg().path("icons/check.svg").size(wpx(14.)).flex_none().text_color(c("accent"))))
                     .on_click(cx.listener({
                         let choose = choose.clone();
                         move |this, _, window, cx| choose(address.clone(), this, window, cx)
@@ -199,6 +202,8 @@ pub(super) fn header(
     div()
         .id(SharedString::from(format!("comments-header-{key}")))
         .relative()
+        // Over an unentered pane's body, Choose agent and Send all still take the press.
+        .occlude()
         .flex()
         .items_center()
         .justify_between()
@@ -210,18 +215,18 @@ pub(super) fn header(
                 .aria_label(send_label.clone())
                 .flex()
                 .items_center()
-                .gap(px(5.))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(ui::RADIUS_SM))
-                .text_size(px(12.))
+                .gap(wpx(5.))
+                .px(wpx(8.))
+                .py(wpx(4.))
+                .rounded(wpx(ui::RADIUS_SM))
+                .text_size(wpx(12.))
                 .text_color(c("foreground"))
                 .hover(|d| d.bg(c("hover")))
                 .cursor_pointer()
                 .child(
                     svg()
                         .path("icons/send.svg")
-                        .size(px(13.))
+                        .size(wpx(13.))
                         .text_color(c("foreground")),
                 )
                 .child(send_label)

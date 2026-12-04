@@ -13,7 +13,7 @@ An empty space (or Home with no spaces) shows shortcut hints for new terminal, n
 - **Pan:** scroll over the canvas (two fingers on a trackpad), drag with the middle mouse button, or hold `Space` and drag. You can also turn on the **Hand** tool on the toolbar and drag with the left button.
 - **Zoom:** hold `Cmd` (`Ctrl` on Linux and Windows) and scroll, or pinch. Zoom follows the pointer.
 - **Zoom limits:** zooming in stops while the biggest pane still fits the canvas the toolbar leaves open, with a margin, and zooming out stops once everything fits (or at 100% if everything already fits). Zoom stops right at the limit, with no bounce. Panning has no limit.
-- **Fit:** press `Shift+1` in canvas mode to fit everything in the space on screen, clear of the toolbar, and `Shift+0` to return to 100% zoom (or the nearest zoom inside the limits).
+- **Fit:** press `Shift+1` in canvas mode to fit everything in the space on screen, clear of the toolbar, and `Shift+0` to return to 100% zoom (or the nearest zoom inside the limits). Double-click empty canvas to fit everything too, which is the quickest way to find a pane you lost. Double-click again to go back to the view you had before; if you panned or zoomed in between, it fits again instead.
 
 Zooming the canvas scales each pane like a picture (see [How panes behave when you zoom](#how-panes-behave-when-you-zoom)).
 
@@ -31,6 +31,7 @@ By default, when a pane takes input, the canvas eases to 100%. Double-click a te
 In canvas mode, a click on a pane selects it. Selection is how you tell Canopy which panes an action applies to.
 
 - `Shift`-click adds a pane to the selection or removes it.
+- Drag a pane to move it. A terminal, file or PDF pane moves from anywhere on it until you double-click to enter it; after that, presses go to its text or pages.
 - Drag on empty canvas to draw a selection box. It selects any pane the box overlaps, even if it only covers one edge. Hold `Shift` to add to the selection. Click empty canvas to clear it.
 - Drag a selected pane to move the whole selection.
 - Drag a pane until it touches the edge of the canvas and the canvas pans that way to make room. Push further to pan faster, and move back to stop.

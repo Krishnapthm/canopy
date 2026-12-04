@@ -22,6 +22,17 @@ pub enum Content {
     Mod,
 }
 
+/// How the person enters a pane on the canvas to work in it (laws 10 and 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Enter {
+    /// A double-click (or Enter): until then a press on the body moves the pane.
+    DoubleClick,
+    /// A click on its content enters it at once (a browser page).
+    Click,
+    /// Its body takes presses as they come (an image draws a comment region, a mod its own UI).
+    Never,
+}
+
 /// How a new pane gets its size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fit {
@@ -52,6 +63,8 @@ pub struct Traits {
     pub zooms: bool,
     /// Whether the content scrolls with the wheel when the person is working in it.
     pub scrolls: bool,
+    /// How the person enters it (see `input::press_owner`).
+    pub enter: Enter,
     pub content: Content,
 }
 
@@ -71,19 +84,19 @@ pub const SIM: WorldSize = WorldSize::new(340., 700.);
 
 /// The declared behavior of a pane of `kind`.
 pub fn traits(kind: &Kind) -> Traits {
-    let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, scrolls: false, content: Content::Text };
+    let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, scrolls: false, enter: Enter::Never, content: Content::Text };
     match kind {
         // An expanded terminal keeps at least a 1.5-pill-wide, three-header-tall body.
-        Kind::Terminal { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), min: WorldSize::new(PILL_WIDTH * 1.5, HEADER * 3.), scrolls: true, content: Content::Grid, ..base },
+        Kind::Terminal { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), min: WorldSize::new(PILL_WIDTH * 1.5, HEADER * 3.), scrolls: true, enter: Enter::DoubleClick, content: Content::Grid, ..base },
         Kind::Sub { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), ..base },
-        Kind::File { .. } => Traits { fit: Fit::Column, scrolls: true, ..base },
+        Kind::File { .. } => Traits { fit: Fit::Column, scrolls: true, enter: Enter::DoubleClick, ..base },
         Kind::Image { .. } => Traits { fit: Fit::Natural, content: Content::Picture, ..base },
-        Kind::Pdf { .. } => Traits { default: WorldSize::new(560., 720.), fit: Fit::Natural, scrolls: true, content: Content::Document, ..base },
+        Kind::Pdf { .. } => Traits { default: WorldSize::new(560., 720.), fit: Fit::Natural, scrolls: true, enter: Enter::DoubleClick, content: Content::Document, ..base },
         Kind::Mod { kind, .. } => {
             let shape = crate::mods::pane_shape(kind).unwrap_or_default();
             Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), content: Content::Mod, ..base }
         }
-        Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, scrolls: true, content: Content::Page, ..base },
+        Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, scrolls: true, enter: Enter::Click, content: Content::Page, ..base },
         Kind::Sim { .. } => Traits { default: SIM, dockable: true, content: Content::Device, ..base },
     }
 }
