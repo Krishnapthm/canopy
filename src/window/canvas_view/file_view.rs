@@ -300,7 +300,7 @@ impl AppWindow {
                 )
                 .into_any_element();
         }
-        let Some((view, _)) = self.canvas_state.previews.get(path) else {
+        let Some(view) = self.canvas_state.previews.get(path).and_then(|p| p.views.get(&host)) else {
             return body
                 .px(x)
                 .py(y)
@@ -419,7 +419,7 @@ impl AppWindow {
     }
 
     pub(super) fn file_outline(&self, path: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = &self.canvas_state.previews.get(path)?.0;
+        let view = self.canvas_state.previews.get(path)?.views.get(&FileHost::Panel)?;
         let rendered = view.read(cx).rendered_text();
         let source = rendered.source();
         let mut rail = div()

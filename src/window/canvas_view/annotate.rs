@@ -494,7 +494,7 @@ impl AppWindow {
         }
         for target in self.canvas_state.comment_sets.keys() {
             let (crate::comments::Target::File(path) | crate::comments::Target::Plan(path)) = target else { continue };
-            if let Some((view, _)) = self.canvas_state.previews.get(path.to_string_lossy().as_ref()) {
+            for view in self.canvas_state.previews.get(path.to_string_lossy().as_ref()).into_iter().flat_map(|p| p.views.values()) {
                 self.refresh_text_comment_highlights(target, view, cx);
             }
         }

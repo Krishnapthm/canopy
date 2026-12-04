@@ -80,7 +80,8 @@ pub(super) struct State {
     pub(super) selected: Vec<String>,
     pub subs: HashMap<String, Vec<crate::subs::Sub>>,
     sub_watches: HashMap<String, Task<()>>,
-    previews: HashMap<String, (Entity<gpui_base::TextViewState>, Task<()>)>,
+    /// Rendered Markdown and JSONL files by path.
+    previews: HashMap<String, Preview>,
     comment_sets: HashMap<crate::comments::Target, crate::comments::CommentSet>,
     comment_ui: HashMap<crate::comments::Target, comments_ui::State>,
     comment_inputs: HashMap<crate::comments::CommentId, Entity<gpui_base::input::TextareaState>>,
@@ -213,6 +214,13 @@ struct Motion {
     velocity: [f32; 2],
     sample: Option<std::time::Instant>,
     frame: bool,
+}
+
+/// One rendered file. Each host (the panel tab, each pane) draws its own view, so scroll and
+/// selection stay with the view. One watcher reloads them all, so a change reads and toasts once.
+struct Preview {
+    views: HashMap<FileHost, Entity<gpui_base::TextViewState>>,
+    _watch: Task<()>,
 }
 
 /// Zoom anchor and, on inputs without an end event, its pending quiet-period timer.
@@ -1299,6 +1307,9 @@ impl AppWindow {
         self.forget_sims(ids, cx);
         let state = &mut self.canvas_state;
         state.modes.retain(|(host, _), _| !matches!(host, FileHost::Card { pane } if ids.contains(pane)));
+        for preview in state.previews.values_mut() {
+            preview.views.retain(|host, _| !matches!(host, FileHost::Card { pane } if ids.contains(pane)));
+        }
         for path in paths {
             if state.file_path() != Some(&path) && !state.doc.panes.iter().any(|p| p.file() == Some(path.as_str())) {
                 state.previews.remove(&path);
@@ -1716,7 +1727,7 @@ impl AppWindow {
                         if let Some(review) = self.plan_reviews.get_mut(&path) {
                             review.revision = revision;
                         }
-                        if let Some((view, _)) = self.canvas_state.previews.get(&path) {
+                        for view in self.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
                             view.update(cx, |view, cx| view.set_text(&text, cx));
                         }
                         if let Some(editor) = self.plan_editors.remove(&path) {
@@ -1960,7 +1971,7 @@ impl AppWindow {
         }
         self.open_plan_tab(&path, Some(terminal.clone()), Some(terminal), window, cx)?;
         self.set_file_mode(&path, FileMode::Preview, None, window, cx)?;
-        if let Some((view, _)) = self.canvas_state.previews.get(&path) {
+        for view in self.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
             view.update(cx, |view, cx| view.set_text(&content, cx));
         }
         let revision = request.sha256.clone();
@@ -2479,23 +2490,31 @@ impl AppWindow {
             | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. }
             | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } => None,
         })).collect();
-        let mut paths: Vec<_> = self.canvas_state.doc.panes.iter().filter_map(|p| p.file().map(str::to_owned)).collect();
+        let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
+            .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
         if let Some(path) = self.canvas_state.file_path() {
-            paths.push(path.clone());
+            shown.push((FileHost::Panel, path.clone()));
         }
-        paths.retain(|path| matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)));
-        self.canvas_state.previews.retain(|path, _| paths.contains(path));
-        for path in paths {
-            if self.canvas_state.previews.contains_key(&path) { continue; }
+        shown.retain(|(_, path)| matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)));
+        self.canvas_state.previews.retain(|path, preview| {
+            preview.views.retain(|host, _| shown.iter().any(|(h, p)| h == host && p == path));
+            !preview.views.is_empty()
+        });
+        for (host, path) in shown {
+            if self.canvas_state.previews.get(&path).is_some_and(|p| p.views.contains_key(&host)) { continue; }
             let is_plan = plan_paths.contains(&path);
             let text = preview_source(&path);
             let view = cx.new(|cx| gpui_base::TextViewState::markdown(&text, cx));
+            let target = if is_plan {
+                crate::comments::Target::Plan(Path::new(&path).to_owned())
+            } else {
+                crate::comments::Target::File(Path::new(&path).to_owned())
+            };
+            if is_plan && let Err(error) = self.load_comment_set(target.clone(), window, cx) {
+                self.command_error("Load plan comments", &error, window, cx);
+            }
+            self.refresh_text_comment_highlights(&target, &view, cx);
             if is_plan {
-                let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
-                if let Err(error) = self.load_comment_set(target.clone(), window, cx) {
-                    self.command_error("Load plan comments", &error, window, cx);
-                }
-                self.refresh_text_comment_highlights(&target, &view, cx);
                 let mut revision = view.read(cx).rendered_text().revision();
                 cx.observe(&view, move |this, view, cx| {
                     let committed = view.read(cx).rendered_text().revision();
@@ -2504,6 +2523,10 @@ impl AppWindow {
                         this.refresh_text_comment_highlights(&target, &view, cx);
                     }
                 }).detach();
+            }
+            if let Some(preview) = self.canvas_state.previews.get_mut(&path) {
+                preview.views.insert(host, view);
+                continue;
             }
             let cache_path = path.clone();
             let folder = std::path::Path::new(&path)
@@ -2556,7 +2579,7 @@ impl AppWindow {
                                 let stale = this.canvas_state.comment_sets.get(&target)
                                     .is_some_and(|set| revision.as_ref() != Some(&set.revision));
                                 if stale {
-                                    if let Some((view, _)) = this.canvas_state.previews.get(&path) {
+                                    for view in this.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
                                         view.update(cx, |view, cx| view.clear_range_highlights(cx));
                                     }
                                     this.canvas_state.comment_sending.remove(&target);
@@ -2596,8 +2619,7 @@ impl AppWindow {
                                     }
                                 }
                             }
-                            if let Some((view, _)) = this.canvas_state.previews.get(&path)
-                            {
+                            for view in this.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
                                 view.update(cx, |view, cx| view.set_text(&text, cx));
                             }
                             cx.notify();
@@ -2608,7 +2630,7 @@ impl AppWindow {
                     }
                 }
             });
-            self.canvas_state.previews.insert(cache_path, (view, task));
+            self.canvas_state.previews.insert(cache_path, Preview { views: HashMap::from([(host, view)]), _watch: task });
         }
     }
 
@@ -6439,24 +6461,33 @@ mod input_tests {
             // File tabs can open before the core sends its first listing.
             this.listed_once = false;
             this.canvas_state.doc.panel.tree_hidden = true;
+            // The same file as a canvas pane keeps its own scroll.
+            this.canvas_state.doc.panes.push(serde_json::from_value(json!({
+                "id":"f1","kind":"file","props":{"path":path},"rect":[100,120,300,200],"z":3
+            })).unwrap());
             this.open_preview(json!({"path":path}), true, window, cx);
         });
         cx.run_until_parked();
         let position = view.read_with(cx, |this, _| this.bounds.borrow()["canvas-panel"].center());
-        let offset = |cx: &mut VisualTestContext| {
-            view.read_with(cx, |this, cx| this.canvas_state.previews.get(&path)
-                .map(|(text, _)| text.read(cx).list_state().scroll_px_offset_for_scrollbar()))
+        let offset_in = |cx: &mut VisualTestContext, host: super::FileHost| {
+            view.read_with(cx, |this, cx| this.canvas_state.previews.get(&path).and_then(|p| p.views.get(&host))
+                .map(|text| text.read(cx).list_state().scroll_px_offset_for_scrollbar()))
         };
-        let before = offset(cx);
+        let offset = |cx: &mut VisualTestContext| offset_in(cx, super::FileHost::Panel);
+        let card = |cx: &mut VisualTestContext| offset_in(cx, super::FileHost::Card { pane: "f1".into() });
+        let (before, card_before) = (offset(cx), card(cx));
+        assert!(card_before.is_some(), "the pane has its own view of the file");
         cx.simulate_event(ScrollWheelEvent {
             position, delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
             modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved,
         });
         cx.run_until_parked();
         let after = offset(cx);
+        let card_after = card(cx);
         let _ = std::fs::remove_file(path);
         assert!(before.zip(after).is_some_and(|(before, after)| before != after),
             "a Markdown tab has a preview that scrolls on a plain wheel event");
+        assert_eq!(card_after, card_before, "scrolling the tab leaves the pane's view where it was");
     }
 
     #[gpui::test]
