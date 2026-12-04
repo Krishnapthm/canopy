@@ -76,7 +76,7 @@ To end the pairing, remove the wire: right-click it and click **Remove**.
 ## Troubleshooting
 
 - **The agent says it has no wires.** Make sure the wire joins the two agent panes and that both are in the same space. Run `canopy wire` in the agent's pane to see what it sees.
-- **An agent does not know about Canopy.** Claude Code and Codex learn about Canopy when Canopy starts them. Other agents, or agents started by hand in a plain terminal, need the project block from [Agent Setup](Agent-Setup), or you can paste the commands into the prompt yourself.
+- **An agent does not know about Canopy.** Claude Code and Codex learn about Canopy when Canopy starts them. Other agents, or agents started by hand in a plain terminal, can run `canopy --skill` (see [Agent Setup](Agent-Setup)), or you can paste the commands into the prompt yourself.
 - **A message never arrives.** The receiving agent may be blocked on a question. `hc send` does not type into a blocked agent unless the sender adds `--force`. Answer its question first.
 
 ## See also

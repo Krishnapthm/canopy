@@ -126,13 +126,11 @@ Details: [herdr-core](herdr-core).
 
 ## How agents learn Canopy
 
-An agent only uses wires, panes and helpers if it knows they exist. Canopy teaches agents in three layers:
+An agent only uses wires, panes and helpers if it knows they exist. Canopy teaches the agents it starts in two layers:
 
 1. **The `canopy` skill.** Canopy installs a skill into the global skills folder of supported agents (Claude Code and Codex). Agents load it when a task involves panes, wiring, quotes or helpers.
 2. **A launch note.** When Canopy starts Claude Code or Codex, it passes a short note saying the agent runs inside Canopy, how to reach peers, and that peer messages are not approval.
-3. **A project block.** With your permission, Canopy adds a short marked block to your project's `AGENTS.md` or `CLAUDE.md`, so any agent working in that project knows to use the skill.
-
-Other agent CLIs run fine in Canopy, but know about it only through the project block or what you tell them.
+Other agent CLIs run fine in Canopy, but know about it only from what you tell them, such as running `canopy --skill`. Canopy never writes your instruction files.
 
 Details: [Agent Setup](Agent-Setup).
 

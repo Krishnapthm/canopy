@@ -299,8 +299,8 @@ export interface ModPaneManifest {
 }
 
 /** Pane kinds and the `canopy pane` verbs they answer. Open image and pdf through kind file.
- *  Mod kinds carry their label and icon. */
-export function paneKinds(): { kind: string; verbs: string[]; label?: string; icon?: string }[];
+ *  Mod kinds carry their label and icon, and `dock` when they open in the Files panel. */
+export function paneKinds(): { kind: string; verbs: string[]; label?: string; icon?: string; dock?: boolean }[];
 
 /** Sets agent.next / agent.prev order to match the list a mod displays.
  *  Call when rendering the list. In memory only; missing agents are ignored, new agents

@@ -47,7 +47,7 @@ Guides tell the story and link to feature pages for each control.
 | Files-Panel | The side panel: tree, previews, editing, the Changes pane, transcripts. | `defaults/mods/files`, `changes` |
 | Go-To-and-Palette | Go to and the command palette. | `defaults/mods/picker`, `defaults/frame/palette` |
 | Machines | Remote machine and mobile availability. | `src/hc.rs`, `src/window.rs` |
-| Agent-Setup | The `canopy` skill and the project instruction block. | `src/skill.rs`, `defaults/mods/project-setup` |
+| Agent-Setup | The `canopy` skill, the launch note and `canopy --skill`. | `src/skill.rs` |
 | Agent-Pane-Commands | `canopy pane` verbs and the envelope. | `src/panes.rs`, `pane_commands.rs` |
 
 ## Make it yours

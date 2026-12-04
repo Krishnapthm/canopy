@@ -68,7 +68,7 @@ Every agent works in Canopy as a terminal program with states and notifications.
 | In-process sub-agents shown | Yes | No | No |
 | [Plan review](Plan-Review) | Opens on the approval request | Opens after trusting the Stop hook | Open a Markdown plan manually |
 
-Other agents learn about Canopy from the project block in `AGENTS.md` (see [Agent Setup](Agent-Setup)), or from you.
+Other agents learn about Canopy from you: tell one to run `canopy --skill` (see [Agent Setup](Agent-Setup)).
 
 ### Add your own agent
 

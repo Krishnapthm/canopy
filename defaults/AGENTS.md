@@ -1396,9 +1396,9 @@ startup files normally. Canopy never edits the person's shell files.
 Remote terminals, bash, other shells and Windows have no typed-agent wrapper;
 remote and Windows menu launches also omit these flags.
 
-## Project setup
+## Instruction files
 
-When a space with a folder opens, Canopy asks the person once per folder whether to add a short marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) to the project's `AGENTS.md` or `CLAUDE.md`. Never add, edit or remove that block yourself unless the person asks; it is theirs.
+Canopy never writes project or global `AGENTS.md` or `CLAUDE.md` files. An old marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) left by an earlier version is the person's: never add, edit or remove one unless they ask.
 
 ## Canvas selection and views
 

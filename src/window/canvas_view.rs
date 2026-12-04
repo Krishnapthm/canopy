@@ -2459,7 +2459,8 @@ impl AppWindow {
         let kind_name = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).map_or(kind_name, |pane| pane.kind_name().into());
         Ok((id, path, kind_name))
     }
-    /// Opens a mod pane at its own saved rect; its mod copy receives the pane id.
+    /// Adds a mod pane at `point` without arranging the canvas around it (the caller decides:
+    /// a docked one never shows there); its mod copy receives the pane id.
     fn add_mod_pane(&mut self, kind: String, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
@@ -2467,7 +2468,6 @@ impl AppWindow {
         let kind = canvas::Kind::Mod { kind, props: serde_json::Map::new() };
         let rect = canophy::WorldRect::at(point.into(), canophy::traits(&kind).default);
         doc.panes.push(canvas::Pane { id: id.clone(), kind, rect, z, space, color: None, pinned: None });
-        self.solve_layout(Some(&id), None, cx);
         self.canvas_changed(cx);
         cx.notify();
         id
@@ -4954,23 +4954,27 @@ impl AppWindow {
             .aria_label(label).tooltip(top_strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         let usage_bounds = self.bounds.clone();
-        // Changes shows its space's open Changes tab, or docks a new one. The welcome's panel
-        // choice (`workspace.panels`) can turn the button off.
-        let changes = self.folders.get("changes").is_some_and(|f| f.hint.pane.is_some())
-            && mods::shared("workspace.panels").and_then(|v| v.as_array().cloned())
-                .is_none_or(|panels| panels.iter().any(|p| p == "changes"));
+        // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) gets a
+        // button that shows its space's open tab of that kind, or docks a new one. Changes can be
+        // turned off on the welcome's panel page (`workspace.panels`).
+        let panels = mods::shared("workspace.panels").and_then(|v| v.as_array().cloned());
+        let dockable: Vec<_> = self.folders.iter().filter_map(|(id, folder)| {
+            let pane = folder.hint.pane.as_ref().filter(|pane| pane.shape.is_some_and(|shape| shape.dock))?;
+            let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
+            shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
+        }).collect();
         tabs = control()
-            .when(changes, |d| d.child(panel_button("canvas-changes", "mods/changes/changes.svg", c("muted-foreground"), c("hover"))
-                .aria_label("Changes").tooltip(top_strip_tooltip("Changes".into(), None))
-                .on_click(cx.listener(|this, _, window, cx| {
+            .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
+                .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
+                .on_click(cx.listener(move |this, _, window, cx| {
                     let state = &this.canvas_state;
                     let space = state.active_dock_space();
                     let open = state.doc.panes.iter()
-                        .find(|p| p.kind_name() == "mod:changes" && p.space.as_deref() == space && state.doc.docked(&p.id))
+                        .find(|p| p.kind_name() == kind && p.space.as_deref() == space && state.doc.docked(&p.id))
                         .map(|p| canvas::PanelTab::Pane(p.id.clone()));
                     match open {
                         Some(tab) => this.select_panel_tab(Some(tab), window, cx),
-                        None => this.run_key("canvas.pane_new", json!({"kind":"mod:changes"}), window, cx),
+                        None => this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
                     }
                 }))))
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
@@ -5593,10 +5597,11 @@ fn strip_tab(group: impl Into<SharedString>, active: bool, fill: Hsla, strip: Hs
 }
 
 /// A 24 px plain icon button for canvas and panel controls.
-fn panel_button(id: &'static str, icon: impl Into<SharedString>, fg: Hsla, hover: Hsla) -> Stateful<Div> {
+fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: Hsla, hover: Hsla) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(id)
-        .group(id)
+        .id(id.clone())
+        .group(id.clone())
         .role(gpui::Role::Button)
         .size(wpx(24.))
         .flex_none()

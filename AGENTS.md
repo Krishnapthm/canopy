@@ -85,18 +85,10 @@ without skill support.
   updates only its own skill folder. Remove only Canopy-owned files when
   changing how a harness discovers the skill. Verify discovery against
   the installed CLI.
-- **Project instruction files, only with explicit permission.** Canopy asks
-  before appending a short marked block to the project's `AGENTS.md` or
-  `CLAUDE.md`. The block says the project runs in Canopy and names the
-  `canopy` skill and when to use it (panes, wiring, quotes, peers); it does
-  not tell the agent to run a command to read instructions. A small
-  script picks the file: if `CLAUDE.md` imports `AGENTS.md` (an `@AGENTS.md`
-  line), append to `AGENTS.md` only; if only one exists, use it; if neither,
-  offer to create `AGENTS.md`. The block has begin and end markers so
-  updates replace it and removal is clean. Never append twice.
-- **Global instruction files, never.** Canopy does not write the person's
-  global `AGENTS.md` or `CLAUDE.md`. It offers the same block to copy and
-  paste; using it is entirely the person's choice.
+- **Instruction files, never.** Canopy never writes project or global
+  `AGENTS.md` or `CLAUDE.md` files. Agents it does not start can run
+  `canopy --skill`. Never touch a `<!-- canopy:begin -->` block an earlier
+  version wrote into someone's file.
 
 ## Panes and floating helpers
 

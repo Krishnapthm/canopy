@@ -137,9 +137,10 @@ impl AppWindow {
             if let Some(crate::sim::Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) { return Err("The simulator is shutting down".into()); }
             (target, sim_url)
         } else { (None, None) };
-        let browser_or_sim = matches!(kind, "browser" | "sim");
-        // File and mod opening still places panes directly on the canvas.
-        let before = (home == Home::Pinned && !browser_or_sim).then(|| canvas::Rest::capture(doc));
+        // A file pane is arranged as it opens (pinning it puts the others back); the rest are
+        // arranged here, and only when they land on the canvas.
+        let arranged = kind == "file";
+        let before = (home == Home::Pinned && arranged).then(|| canvas::Rest::capture(doc));
         let (id, path, kind) = if let Some(url) = url.clone() {
             (self.add_browser_pane(url, point, space, None, cx), None, kind.to_owned())
         } else if kind == "file" {
@@ -155,7 +156,7 @@ impl AppWindow {
         match home {
             Home::Pinned => { self.pin_pane(&id, Some(true), true, cx)?; }
             Home::Panel => self.dock_pane(&id, window, cx),
-            Home::Canvas if browser_or_sim => self.solve_layout(Some(&id), None, cx),
+            Home::Canvas if !arranged => self.solve_layout(Some(&id), None, cx),
             Home::Canvas => {}
         }
         let wired = a["wire"].as_str().is_some_and(|t| self.canvas_state.doc.connect(&id, t));
@@ -354,6 +355,28 @@ mod tests {
             this.canvas_state.doc.panes.push(canvas::Pane { id: "p9".into(), kind: canvas::Kind::Sim { udid: String::new() }, rect: [0., 0., 320., 720.].into(), z: 9, space: None, color: None, pinned: None });
             assert_eq!(this.pane_read(&json!({"pane":"p9"}), cx).unwrap()["text"], canvas::envelope("p9", "sim", &[("udid", "")], "No simulator picked yet."));
             assert_eq!(this.pane_open(&json!({"pane":"p9"}), window, cx).unwrap_err(), "canvas.pane_open needs target");
+            this.canvas_state.doc.panes.retain(|p| p.id != "p9");
+            // A mod pane whose mod.json sets dock opens as a panel tab, moves nothing on the
+            // canvas, and moves to the canvas and back.
+            let dir = crate::mods::mods_dir().join("dockprobe");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("main.js"), "").unwrap();
+            std::fs::write(dir.join("mod.json"), r#"{"place":"none","pane":{"label":"Probe","icon":"x.svg","dock":true}}"#).unwrap();
+            let found = crate::mods::scan().into_iter().find(|f| f.id == "dockprobe").unwrap();
+            this.folders.insert("dockprobe".into(), found);
+            this.canvas_state.doc.place("t2", [0., 0.], [220., 36.]);
+            let rects = |this: &crate::window::AppWindow| this.canvas_state.doc.panes.iter().map(|p| (p.id.clone(), p.rect)).collect::<Vec<_>>();
+            let before = rects(this);
+            let docked = this.pane_new(&json!({"kind":"mod:dockprobe"}), false, window, cx).unwrap();
+            let id = docked["pane"].as_str().unwrap().to_owned();
+            assert_eq!(docked["docked"], json!(true));
+            assert!(this.canvas_state.doc.docked(&id));
+            assert_eq!(rects(this).into_iter().filter(|(i, _)| *i != id).collect::<Vec<_>>(), before);
+            assert_eq!(this.docked_tab(&id, cx).1, "Probe");
+            assert_eq!(this.pane_dock(&id, Some(false), window, cx), Ok(false));
+            assert!(!this.canvas_state.doc.docked(&id));
+            assert_eq!(this.pane_dock(&id, Some(true), window, cx), Ok(true));
+            assert!(this.pane_dock("t2", Some(true), window, cx).is_err(), "a terminal never docks");
         });
     }
 

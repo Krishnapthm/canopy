@@ -18,6 +18,14 @@ fn socket() -> PathBuf {
     mods::app_dir().join("canopy.sock")
 }
 
+/// The socket to reach a running window at: `canopy.sock`, else the `herdr-app.sock` a window
+/// from before the rename serves, so the CLI still finds it right after an update.
+fn running_socket() -> PathBuf {
+    let new = socket();
+    let old = mods::app_dir().join("herdr-app.sock");
+    if !new.exists() && old.exists() { old } else { new }
+}
+
 /// Serves the socket for this window. A live socket means another window owns this home.
 pub fn listen(tx: async_channel::Sender<Request>) {
     let path = socket();
@@ -97,7 +105,7 @@ fn serve_plan(mut stream: UnixStream, tx: async_channel::Sender<Request>, args: 
 /// front and quits. True when one is running (even one too busy to answer:
 /// a second window would ring every alert twice).
 pub fn raise_running() -> bool {
-    raise_running_at(&socket())
+    raise_running_at(&running_socket())
 }
 
 fn raise_running_at(path: &std::path::Path) -> bool {
@@ -115,7 +123,8 @@ pub fn call(cmd: &Value) -> Result<Value, String> {
 }
 
 pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, String> {
-    let mut stream = UnixStream::connect(socket()).map_err(|e| format!("no Canopy window at {}: {e}", socket().display()))?;
+    let path = running_socket();
+    let mut stream = UnixStream::connect(&path).map_err(|e| format!("no Canopy window at {}: {e}", path.display()))?;
     let _ = stream.set_read_timeout(Some(timeout));
     let mut line = String::new();
     if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || BufReader::new(&stream).read_line(&mut line).is_err() {
