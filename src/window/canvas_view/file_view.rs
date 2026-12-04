@@ -438,10 +438,20 @@ impl AppWindow {
     fn file_outline(&self, path: &str, id: String, top: gpui::DefiniteLength, cx: &mut Context<Self>) -> Option<AnyElement> {
         let view = &self.canvas_state.previews.get(path)?.0;
         let state = view.read(cx);
-        let headings: Vec<_> = headings(state.rendered_text().source())
-            .into_iter()
-            .map(|(level, title, anchor)| gpui_base::OutlineHeading { level, title: title.into(), anchor })
-            .collect();
+        let rendered = state.rendered_text();
+        let mut outlines = self.canvas_state.outlines.borrow_mut();
+        let cached = outlines.get(path).filter(|(id, revision, _)| *id == view.entity_id() && *revision == rendered.revision());
+        let headings = match cached {
+            Some((_, _, headings)) => headings.clone(),
+            None => {
+                let headings: Rc<[_]> = headings(rendered.source())
+                    .into_iter()
+                    .map(|(level, title, anchor)| gpui_base::OutlineHeading { level, title: title.into(), anchor })
+                    .collect();
+                outlines.insert(path.to_owned(), (view.entity_id(), rendered.revision(), headings.clone()));
+                headings
+            }
+        };
         if headings.len() < 2 {
             return None;
         }
@@ -460,7 +470,8 @@ impl AppWindow {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ImageRef {
     Local(PathBuf),
-    /// Remote (`https:`), embedded (`data:`) or any other scheme: never loaded.
+    /// Remote (`https:`), embedded (`data:`), any other scheme, or a file that is not an
+    /// image: never loaded.
     External,
 }
 
@@ -468,7 +479,7 @@ pub(super) fn image_ref(url: &str, folder: &Path) -> ImageRef {
     let url = url.trim();
     if let Some(rest) = url.strip_prefix("file://") {
         let path = rest.strip_prefix("localhost").unwrap_or(rest);
-        return if path.starts_with('/') { ImageRef::Local(percent_decoded(path).into()) } else { ImageRef::External };
+        return if path.starts_with('/') { image_file(percent_decoded(path).into()) } else { ImageRef::External };
     }
     // A scheme is letters before a colon; one letter is a Windows drive.
     let scheme = url.split_once(':').is_some_and(|(scheme, _)| {
@@ -477,8 +488,16 @@ pub(super) fn image_ref(url: &str, folder: &Path) -> ImageRef {
     if scheme || url.starts_with("//") || url.is_empty() {
         return ImageRef::External;
     }
-    let path = url.split(['?', '#']).next().unwrap_or_default();
-    ImageRef::Local(folder.join(percent_decoded(path)))
+    let path = PathBuf::from(percent_decoded(url.split(['?', '#']).next().unwrap_or_default()));
+    image_file(folder.join(path))
+}
+
+/// Only image files load: gpui reads the whole file, so `![](/dev/zero)` in an agent's
+/// Markdown must not reach it.
+fn image_file(path: PathBuf) -> ImageRef {
+    const IMAGES: [&str; 11] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "tif", "tiff", "avif"];
+    let ext = path.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase);
+    if ext.is_some_and(|ext| IMAGES.contains(&ext.as_str())) { ImageRef::Local(path) } else { ImageRef::External }
 }
 
 /// `%XX` escapes decoded, as Markdown links write spaces (`my%20shot.png`).
@@ -626,6 +645,9 @@ mod tests {
         assert_eq!(image_ref("/abs/a.png", folder), local("/abs/a.png"));
         assert_eq!(image_ref("file:///abs/a%20b.png", folder), local("/abs/a b.png"));
         assert_eq!(image_ref("file://localhost/abs/a.png", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("/dev/zero", folder), ImageRef::External, "only image files load");
+        assert_eq!(image_ref("notes.md", folder), ImageRef::External);
+        assert_eq!(image_ref("A.PNG", folder), local("/docs/guide/A.PNG"));
         for external in ["https://x.dev/a.png", "HTTP://x.dev/a.png", "//cdn/a.png", "data:image/png;base64,AA", "file://host/a.png", ""] {
             assert_eq!(image_ref(external, folder), ImageRef::External, "{external}");
         }

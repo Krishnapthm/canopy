@@ -81,6 +81,9 @@ pub(super) struct State {
     pub subs: HashMap<String, Vec<crate::subs::Sub>>,
     sub_watches: HashMap<String, Task<()>>,
     previews: HashMap<String, (Entity<gpui_base::TextViewState>, Task<()>)>,
+    /// Each Markdown preview's headings, by path, for the outline: (view, rendered revision,
+    /// headings). Rebuilt only when the text changes, not on every scroll frame.
+    outlines: RefCell<HashMap<String, (EntityId, usize, Rc<[gpui_base::OutlineHeading]>)>>,
     comment_sets: HashMap<crate::comments::Target, crate::comments::CommentSet>,
     comment_ui: HashMap<crate::comments::Target, comments_ui::State>,
     comment_inputs: HashMap<crate::comments::CommentId, Entity<gpui_base::input::TextareaState>>,
@@ -308,6 +311,7 @@ impl State {
             subs: HashMap::new(),
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
+            outlines: RefCell::default(),
             comment_sets: HashMap::new(),
             comment_ui: HashMap::new(),
             comment_inputs: HashMap::new(),
@@ -2487,6 +2491,7 @@ impl AppWindow {
         }
         paths.retain(|path| matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)));
         self.canvas_state.previews.retain(|path, _| paths.contains(path));
+        self.canvas_state.outlines.get_mut().retain(|path, _| paths.contains(path));
         for path in paths {
             if self.canvas_state.previews.contains_key(&path) { continue; }
             let is_plan = plan_paths.contains(&path);
