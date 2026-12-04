@@ -3903,9 +3903,11 @@ impl AppWindow {
         let raise = drag.clone();
         let shutdown = card.sim().is_some_and(|udid| !udid.is_empty() && !self.canvas_state.shutting_down_sims.contains(udid));
         let browser = card.url().is_some();
-        // A browser enters through its own path (`select_browser_pane`).
-        let scrolls = !browser && canophy::traits(&card.kind).scrolls;
+        let traits = canophy::traits(&card.kind);
+        // A browser (`Enter::Click`) enters through its own path (`select_browser_pane`).
+        let double_click_enters = matches!(traits.enter, canophy::Enter::DoubleClick);
         let pane_menu = card.id.clone();
+        let body_drag = card.id.clone();
         #[cfg(target_os = "macos")]
         let rest = card.id.clone();
         let card_element = div().id(SharedString::from(format!("preview-{}", card.id))).debug_selector(|| "pane-card".into()).absolute().left(px(px0)).top(px(py0))
@@ -3916,16 +3918,16 @@ impl AppWindow {
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if e.button != MouseButton::Left { return; }
                     this.canvas_state.close_panel_focus = false;
-                    // A click leaves the entered pane; a double-click enters a pane that scrolls (law 10).
+                    // A click leaves the entered pane; a double-click enters an `Enter::DoubleClick` pane.
                     if this.canvas_state.entered() != Some(raise.as_str()) {
                         if !this.canvas_state.mode { this.leave_zoom(window, cx); }
-                        this.canvas_state.mode = !(scrolls && e.click_count == 2);
+                        this.canvas_state.mode = !(double_click_enters && e.click_count == 2);
                     }
                     this.raise_pane(&raise, cx);
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![raise.clone()];
                     this.canvas_state.wire.selected = None;
-                    if scrolls && e.click_count == 2 { this.enter_zoom(&raise, true, window, cx); }
+                    if double_click_enters && e.click_count == 2 { this.enter_zoom(&raise, true, window, cx); }
                     if browser { this.select_browser_pane(&raise); }
                     cx.notify();
                 }))
@@ -3972,7 +3974,21 @@ impl AppWindow {
                             .child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail))
                             .child(self.pane_color_swatch(&card.id, cx)),
                     })))
-                .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+                .child(div().flex_1().min_h_0().overflow_hidden().child(body)
+                    // Law 11: until the pane is entered, a press on its body moves it and the
+                    // content never sees it. The frame's capture above already selected it, or
+                    // entered it on a double-click.
+                    .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        if e.button != MouseButton::Left { return; }
+                        let entered = this.canvas_state.entered() == Some(body_drag.as_str());
+                        match canophy::press_owner(&traits, canophy::Placement::Canvas { entered }) {
+                            canophy::Owner::Canvas => {
+                                this.start_preview_drag(&body_drag, e.position);
+                                cx.stop_propagation();
+                            }
+                            canophy::Owner::Content => {}
+                        }
+                    })))
                 .children(Self::resize_zones(card, &layout, cx));
         ScaledPane::new(layout.scale, card_element).into_any_element()
     }
@@ -4744,6 +4760,7 @@ impl AppWindow {
             let live = self.terms.get(&slot);
             let compact = terminal_compact(state, &card);
             let (select_addr, mode_addr) = (card.id.clone(), card.id.clone());
+            let cell_traits = canophy::traits(&card.kind);
             let body = div()
                 .id(SharedString::from(format!("canvas-body-{}", card.id)))
                 .flex_1()
@@ -4751,10 +4768,11 @@ impl AppWindow {
                 .w_full()
                 .overflow_hidden()
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    // Only the entered cell's terminal takes clicks. Elsewhere a click selects the
-                    // cell (and leaves the entered one), a drag moves it, a double-click enters it.
+                    // Law 11: only the entered cell's terminal takes clicks. Elsewhere a click selects
+                    // the cell (and leaves the entered one), a drag moves it, a double-click enters it.
                     let entered = this.canvas_state.entered() == Some(mode_addr.as_str());
-                    if !entered && e.button == MouseButton::Left {
+                    let owner = canophy::press_owner(&cell_traits, canophy::Placement::Canvas { entered });
+                    if e.button == MouseButton::Left && owner == canophy::Owner::Canvas {
                         this.raise_pane(&mode_addr, cx);
                         if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                         this.canvas_state.mode = true;
@@ -6048,6 +6066,46 @@ mod input_tests {
         cx.run_until_parked();
         // Below the terminal and left of the image: empty canvas inside the fitted view.
         assert_eq!(double_click(cx, fitted.to_screen([300., 450.])), away, "a second double-click goes back to the view before the fit");
+    }
+
+    const BODY_DRAG: &str = "window::canvas_view::input_tests::file_body_drag";
+
+    #[test]
+    fn dragging_an_unentered_file_body_moves_the_pane() { in_own_process(BODY_DRAG); }
+
+    #[gpui::test]
+    fn file_body_drag(cx: &mut TestAppContext) {
+        if !running_alone(BODY_DRAG) { return; }
+        let (view, cx) = panes(cx);
+        let path = std::env::temp_dir().join(format!("canopy-body-drag-{}.md", std::process::id()));
+        std::fs::write(&path, "# Notes\n\nsome text to select\n").unwrap();
+        view.update_in(cx, |this, window, cx| {
+            let file: canvas::Pane = serde_json::from_value(json!({
+                "id":"f1","kind":"file","props":{"path":path},"rect":[100,600,300,200],"z":3
+            })).unwrap();
+            this.canvas_state.doc.panes.push(file);
+            this.load_previews(None, window, cx);
+            this.canvas_state.mode = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let origin = view.update(cx, |this, _| this.bounds.borrow()["canopy-canvas"].origin);
+        let camera = view.read_with(cx, |this, _| this.canvas_state.doc.camera);
+        let at = |p: canophy::Point| { let s = camera.to_screen(p); origin + point(px(s[0]), px(s[1])) };
+        let rect = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.panes.iter().find(|p| p.id == "f1").unwrap().rect);
+        let before = rect(cx);
+        let none = Modifiers::default();
+        // Press in the body, well below the header, and drag.
+        cx.simulate_event(MouseDownEvent { position: at([250., 720.]), modifiers: none, button: MouseButton::Left, click_count: 1, first_mouse: false });
+        cx.simulate_mouse_move(at([290., 750.]), MouseButton::Left, none);
+        cx.simulate_mouse_up(at([290., 750.]), MouseButton::Left, none);
+        view.read_with(cx, |this, _| {
+            assert!(this.canvas_state.entered().is_none(), "a body drag does not enter the pane");
+            assert_eq!(this.canvas_state.selected, ["f1"], "a body press selects the pane");
+        });
+        let after = rect(cx);
+        assert_ne!((after.x, after.y), (before.x, before.y), "a body drag moves an unentered file pane");
+        let _ = std::fs::remove_file(path);
     }
 
     #[gpui::test]

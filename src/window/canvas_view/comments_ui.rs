@@ -77,6 +77,8 @@ pub(super) fn card(
         .border_color(c("border"))
         .rounded(px(ui::RADIUS))
         .shadow_lg()
+        // Over an unentered pane's body, the card's controls still take the press.
+        .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(
             div()
@@ -200,6 +202,8 @@ pub(super) fn header(
     div()
         .id(SharedString::from(format!("comments-header-{key}")))
         .relative()
+        // Over an unentered pane's body, Choose agent and Send all still take the press.
+        .occlude()
         .flex()
         .items_center()
         .justify_between()

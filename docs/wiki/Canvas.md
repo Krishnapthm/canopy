@@ -31,6 +31,7 @@ By default, when a pane takes input, the canvas eases to 100%. Double-click a te
 In canvas mode, a click on a pane selects it. Selection is how you tell Canopy which panes an action applies to.
 
 - `Shift`-click adds a pane to the selection or removes it.
+- Drag a pane to move it. A terminal, file or PDF pane moves from anywhere on it until you double-click to enter it; after that, presses go to its text or pages.
 - Drag on empty canvas to draw a selection box. It selects any pane the box overlaps, even if it only covers one edge. Hold `Shift` to add to the selection. Click empty canvas to clear it.
 - Drag a selected pane to move the whole selection.
 - Drag a pane until it touches the edge of the canvas and the canvas pans that way to make room. Push further to pan faster, and move back to stop.
