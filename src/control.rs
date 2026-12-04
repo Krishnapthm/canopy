@@ -18,12 +18,13 @@ fn socket() -> PathBuf {
     mods::app_dir().join("canopy.sock")
 }
 
-/// The socket to reach a running window at: `canopy.sock`, else the `herdr-app.sock` a window
-/// from before the rename serves, so the CLI still finds it right after an update.
+/// The socket to reach a running window at: the first of `canopy.sock` and the `herdr-app.sock` a
+/// window from before the rename serves that answers, so the CLI finds either one across an
+/// update or a rollback, even when one left a stale file behind. `canopy.sock` when neither does.
 fn running_socket() -> PathBuf {
     let new = socket();
     let old = mods::app_dir().join("herdr-app.sock");
-    if !new.exists() && old.exists() { old } else { new }
+    if UnixStream::connect(&new).is_err() && UnixStream::connect(&old).is_ok() { old } else { new }
 }
 
 /// Serves the socket for this window. A live socket means another window owns this home.
