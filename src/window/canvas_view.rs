@@ -3963,8 +3963,9 @@ impl AppWindow {
                         cx.stop_propagation();
                     }))
                     .map(|head| match header {
+                        // A custom header pads itself; it fills the height so it can center.
                         Some(header) => head.p(px(0.))
-                            .child(div().flex_1().min_w_0().child(header)),
+                            .child(div().flex_1().min_w_0().h_full().child(header)),
                         None => head
                             .child(div().flex_none().mt(wpx(1.)).debug_selector(|| "pane-icon".into()).child(svg().path(icon).size(wpx(16.)).text_color(c("foreground"))))
                             .child(div().min_w_0().truncate().child(title))
