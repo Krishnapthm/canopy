@@ -25,7 +25,7 @@ For the whole round (other plans, merge order, names) read `00-orchestrator.md` 
 
 ---
 
-## Decisions (from Krishna)
+## Decisions (from the maintainer)
 - **Notifications**: a macOS system notification when Canopy isn't the front app. It uses the
   app icon. The body is the agent's OSC 9/777 text, else the terminal title, else a generic
   line. Settings points to macOS's own banner (temporary) vs alert (persistent) style.
@@ -112,7 +112,7 @@ radii and type), not a copy of either app's look.
   command and route it into the Annotate Select tool.
 - Cut controls that aren't in the target, and list each one in the report: crop, hide,
   compare/adjust form, the "more" menu, the grip. Undo/redo stay as keys (Cmd+Z /
-  Shift+Cmd+Z) without buttons. Krishna asked for exactly the screenshot set, so ask him before
+  Shift+Cmd+Z) without buttons. The maintainer asked for exactly the screenshot set, so ask them before
   keeping any other.
 - **Icons "failing".** Reproduce first:
   - Icons are served from `~/.config/canopy/icons`, written by `programs::install_icons`

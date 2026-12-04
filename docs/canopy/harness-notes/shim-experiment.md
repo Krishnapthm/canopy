@@ -1,8 +1,8 @@
 # Editor shim experiment - needs live run
 
-Not executed. Krishna's explicit OK is required before any CLI launch below. This gate comes from plan 3/7A and the task's hard limit. Installed targets: Claude Code 2.1.322 and Codex CLI 0.167.1. No claim about model awareness is established by this document.
+Not executed. The maintainer's explicit OK is required before any CLI launch below. This gate comes from plan 3/7A and the task's hard limit. Installed targets: Claude Code 2.1.322 and Codex CLI 0.167.1. No claim about model awareness is established by this document.
 
-Use a fresh terminal for each CLI. The commands create only throwaway state. Do not copy credentials, existing settings, plugins or transcripts. If isolated authentication is unavailable, stop and let Krishna choose an approved scratch authentication setup; do not repoint these commands to his real home. Do not log in automatically. A bare isolated launch may still make vendor network requests, so it belongs exclusively to the approved live phase.
+Use a fresh terminal for each CLI. The commands create only throwaway state. Do not copy credentials, existing settings, plugins or transcripts. If isolated authentication is unavailable, stop and let the maintainer choose an approved scratch authentication setup; do not repoint these commands to their real home. Do not log in automatically. A bare isolated launch may still make vendor network requests, so it belongs exclusively to the approved live phase.
 
 After approval, prepare:
 
@@ -48,7 +48,7 @@ export EDITOR="$experiment_root/editor-shim"
 cd "$experiment_root/work"
 ```
 
-The harness homes and XDG paths above are isolated; HOME itself is unchanged. Use a clean terminal so unrelated inherited harness/provider variables, home-based discovery and IDE connections cannot select existing sessions or credentials. Before launch, Krishna must confirm the scratch auth and environment are appropriate. Do not print the environment or inspect credential files.
+The harness homes and XDG paths above are isolated; HOME itself is unchanged. Use a clean terminal so unrelated inherited harness/provider variables, home-based discovery and IDE connections cannot select existing sessions or credentials. Before launch, the maintainer must confirm the scratch auth and environment are appropriate. Do not print the environment or inspect credential files.
 
 Claude, exact launch after approval:
 

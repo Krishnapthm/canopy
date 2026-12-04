@@ -9,7 +9,7 @@ Agents talk through herdr core (`hc`) directly. Canopy stops carrying
 messages and keeps only what hc cannot know: edges on the canvas, a peer
 hint, and launch flags. Roughly 1,100 of about 1,700 Wire lines go.
 
-## Decisions (Krishna, 2026-11-16)
+## Decisions (the maintainer, 2026-11-16)
 
 - Build on hc, do not wrap it. No Canopy command sits in the message path.
 - No fork of herdr-core now. Revisit after launch; ask upstream for a
@@ -222,7 +222,7 @@ its `env PATH=` prefix and explicit `--cwd`/`--parent`. Still open:
   to report status).
 - `hc wait --children any` returns when a child's turn ends.
 
-## Open questions for Krishna
+## Open questions for the maintainer
 
 1. Person writes along an edge. Today clicking an edge opens the thread and
    typing there sends to both ends. With the thread gone, either drop it

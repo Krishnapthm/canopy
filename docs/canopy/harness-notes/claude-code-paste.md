@@ -8,7 +8,7 @@ the executable below. Earlier checks are in [Claude Code](claude-code.md).
 
 `claude --version` returned `2.1.322 (Claude Code)`. Both `command -v claude`
 and `realpath` returned
-`/Users/krishna/.local/share/claude/ClaudeCode.app/Contents/MacOS/claude`.
+`~/.local/share/claude/ClaudeCode.app/Contents/MacOS/claude`.
 It is an arm64 Mach-O with embedded Bun JavaScript. The embedded
 `// @bun @bytecode` and `// Version: 2.1.322` precede the paste helpers
 around byte 277981700.

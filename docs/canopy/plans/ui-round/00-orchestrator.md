@@ -1,10 +1,10 @@
 # Canopy UI round - orchestrator
 
 ## Context
-Krishna wants one round of UI/UX fixes, run with maximum parallelism: Claude takes the
+The maintainer wants one round of UI/UX fixes, run with maximum parallelism: Claude takes the
 complex pieces and Codex takes the rest. The plans live in `docs/canopy/plans/ui-round/`, one file per task, each starting with the shared rules.
 
-Names, for Krishna:
+Names, for the maintainer:
 - **Status strip**: the 24 px bar at the bottom, the `workspace-status` mod
   (`defaults/layouts/main.json:19-24`). The Classic layout calls it the "status bar".
 - **Toolbar**: the floating pill at the bottom center of the canvas.
@@ -14,9 +14,9 @@ Names, for Krishna:
 
 Already built, so not planned: agent sounds (`src/sound.rs`, Settings > Alerts, played
 from `fn alert` at `src/window.rs:2186`) and per-space canvas colors (`canvas::Space.color`).
-"Cancelled" is dropped, per Krishna.
+"Cancelled" is dropped, per the maintainer.
 
-## Decisions (from Krishna)
+## Decisions (from the maintainer)
 - **Notifications**: a macOS system notification when Canopy isn't the front app. It uses the
   app icon. The body is the agent's OSC 9/777 text, else the terminal title, else a generic
   line. Settings points to macOS's own banner (temporary) vs alert (persistent) style.
@@ -57,7 +57,7 @@ from `fn alert` at `src/window.rs:2186`) and per-space canvas colors (`canvas::S
 | P7 notifications | Codex | feat/desktop-notifications | new src/notify_mac.rs, vt.rs, window.rs alert, settings | - |
 | P8 layout art | Codex (small) | feat/layout-preview | defaults/layouts/main.svg | - |
 
-**Sequential steps for Krishna:**
+**Sequential steps for the maintainer:**
 1. Merge `feat/linux-desktop-integration` before P6 starts.
 2. Suggested merge order: P8, P7, P1, P2, P3, then rebase P5 and P4, then P6.
 3. P5 and P6 both touch the top strip's right-hand buttons (`canvas_view.rs:3526-3537`), so
@@ -69,8 +69,8 @@ from `fn alert` at `src/window.rs:2186`) and per-space canvas colors (`canvas::S
 ## Orchestrator prompt
 > You orchestrate the Canopy UI round. The plans are in `docs/canopy/plans/ui-round/` on
 > every task branch and on `integration/ui-round`. Every task PR targets
-> `integration/ui-round`; Krishna reviews one final PR from it into main.
-> 1. `feat/linux-desktop-integration` gets a PR into `integration/ui-round`. Krishna reviews and
+> `integration/ui-round`; the maintainer reviews one final PR from it into main.
+> 1. `feat/linux-desktop-integration` gets a PR into `integration/ui-round`. The maintainer reviews and
 >    merges it first; P6 waits for it and then rebases onto the integration branch.
 > 2. Each session creates its own worktree on the branch named in the table (the branches already exist and are pushed).
 >    Export one shared `CARGO_TARGET_DIR` for all of them. Give P4 and P5 to Claude and the
@@ -88,12 +88,12 @@ from `fn alert` at `src/window.rs:2186`) and per-space canvas colors (`canvas::S
 > 4. Merge every task PR into `integration/ui-round`, never main. Order: P8, P7, P1, P2, P3, then P5 and P4 (rebased; resolve the top-strip and
 >    browser.rs conflicts), then P6. Run `cargo test --locked` and `just test` on the integration branch after
 >    each merge.
-> 5. After all of them, run ponytail-audit and ponytail-debt, and report to Krishna:
+> 5. After all of them, run ponytail-audit and ponytail-debt, and report to the maintainer:
 >    - what shipped, per plan;
 >    - what was not verified, especially real macOS notifications (needs the installed app)
 >      and Linux trackpad on real hardware;
 >    - any leftover `shortcut:` debt.
-> Never touch the daily app or core, never push to main without Krishna, and never run paid
+> Never touch the daily app or core, never push to main without the maintainer, and never run paid
 > agent sessions without asking.
 
 ## Verification summary
