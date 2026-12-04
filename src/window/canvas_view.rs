@@ -777,15 +777,20 @@ impl AppWindow {
         }
     }
 
-    fn content_owns_pinch(&self, position: Point<Pixels>) -> bool {
+    /// The topmost pane drawn under a window position on the canvas.
+    fn canvas_pane_at(&self, position: Point<Pixels>) -> Option<&canvas::Pane> {
         let state = &self.canvas_state;
-        if state.entered().is_none() { return false; }
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         let [x, y] = self.wire_local(position);
         doc.panes.iter().filter(|p| doc.shown(p)).filter(|p| {
             let [left, top, width, height] = canophy::layout(state.doc.camera, p).screen;
             x >= left && x < left + width && y >= top && y < top + height
-        }).max_by_key(|p| paint_order(p)).is_some_and(|p| {
+        }).max_by_key(|p| paint_order(p))
+    }
+
+    fn content_owns_pinch(&self, position: Point<Pixels>) -> bool {
+        if self.canvas_state.entered().is_none() { return false; }
+        self.canvas_pane_at(position).is_some_and(|p| {
             !self.browser_popped(&p.id)
                 && canophy::pinch_owner(&canophy::traits(&p.kind), self.placement(&p.id)) == canophy::Owner::Content
         })
@@ -2492,9 +2497,11 @@ impl AppWindow {
         })).collect();
         let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
             .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
-        if let Some(path) = self.canvas_state.file_path() {
-            shown.push((FileHost::Panel, path.clone()));
-        }
+        // Every open file tab keeps its view, so switching tabs keeps each one's scroll.
+        shown.extend(self.canvas_state.doc.panel.tabs.iter().filter_map(|tab| match tab {
+            canvas::PanelTab::File { path, .. } => Some((FileHost::Panel, path.clone())),
+            canvas::PanelTab::Pane(_) => None,
+        }).chain(self.canvas_state.file_path().map(|path| (FileHost::Panel, path.clone()))));
         shown.retain(|(_, path)| matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)));
         self.canvas_state.previews.retain(|path, preview| {
             preview.views.retain(|host, _| shown.iter().any(|(h, p)| h == host && p == path));
@@ -2514,16 +2521,15 @@ impl AppWindow {
                 self.command_error("Load plan comments", &error, window, cx);
             }
             self.refresh_text_comment_highlights(&target, &view, cx);
-            if is_plan {
-                let mut revision = view.read(cx).rendered_text().revision();
-                cx.observe(&view, move |this, view, cx| {
-                    let committed = view.read(cx).rendered_text().revision();
-                    if revision != committed {
-                        revision = committed;
-                        this.refresh_text_comment_highlights(&target, &view, cx);
-                    }
-                }).detach();
-            }
+            // Highlights need the parsed text, which may land after this first refresh.
+            let mut revision = view.read(cx).rendered_text().revision();
+            cx.observe(&view, move |this, view, cx| {
+                let committed = view.read(cx).rendered_text().revision();
+                if revision != committed {
+                    revision = committed;
+                    this.refresh_text_comment_highlights(&target, &view, cx);
+                }
+            }).detach();
             if let Some(preview) = self.canvas_state.previews.get_mut(&path) {
                 preview.views.insert(host, view);
                 continue;
@@ -5456,12 +5462,14 @@ impl AppWindow {
             || self.wheel_pane_owner(e.position) == Some(canophy::Owner::Canvas)
     }
 
-    /// Law 10 for the pane under the pointer: None over empty canvas.
+    /// Law 10 for the pane under the pointer on this canvas: None over empty canvas. A popped-out
+    /// pane's placeholder here is not its content, so it pans.
     fn wheel_pane_owner(&self, position: Point<Pixels>) -> Option<canophy::Owner> {
-        let id = self.wire_cell_at(position, 0.)?;
-        Some(self.canvas_state.doc.panes.iter().find(|p| p.id == id).map_or(canophy::Owner::Canvas, |p| {
-            canophy::wheel_owner(&canophy::traits(&p.kind), self.placement(&p.id))
-        }))
+        let pane = self.canvas_pane_at(position)?;
+        Some(match self.placement(&pane.id) {
+            canophy::Placement::Popped => canophy::Owner::Canvas,
+            at => canophy::wheel_owner(&canophy::traits(&pane.kind), at),
+        })
     }
 }
 
@@ -6350,7 +6358,7 @@ mod input_tests {
         });
         cx.run_until_parked();
         view.read_with(cx, |this, cx| {
-            let (preview, _) = &this.canvas_state.previews[canonical.to_str().unwrap()];
+            let preview = this.canvas_state.previews[canonical.to_str().unwrap()].views.values().next().unwrap();
             assert_eq!(preview.read(cx).rendered_text().as_str().trim(), "Fixture plan for terminal two");
         });
         view.update_in(cx, |this, window, cx| {
