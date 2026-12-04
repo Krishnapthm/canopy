@@ -96,6 +96,17 @@ fn home(owner: Bounds<Pixels>, size: Size<Pixels>, (edge, align): (Edge, Align))
     point(x, y)
 }
 
+/// How much of an owner's bottom edge a floating block must stay clear of (the canvas's status bar).
+fn float_inset(chrome: &Node, owner_bounds: &str) -> Pixels {
+    if owner_bounds == "canopy-canvas" { super::bottom_overlay(chrome) } else { px(0.0) }
+}
+
+/// The part of an owner a floating block can sit in; rendering and dropping both use it.
+fn float_area(chrome: &Node, owner_bounds: &str, mut ob: Bounds<Pixels>) -> Bounds<Pixels> {
+    ob.size.height -= float_inset(chrome, owner_bounds);
+    ob
+}
+
 impl AppWindow {
     /// What `placement()` tells each floating mod (a dragged one: where it would land).
     pub(super) fn float_placements(&self) -> Value {
@@ -244,20 +255,22 @@ impl AppWindow {
             return div().absolute().inset_0().child(outer.absolute().left(x).top(y).opacity(0.92)).into_any_element();
         }
         let margin = settings::z(MARGIN);
-        let mut layer = div().absolute().inset_0().p(margin).flex();
+        // The canvas runs under a status bar overlay: keep floats (the toolbar) above it.
+        let inset = float_inset(&self.chrome, owner_bounds);
+        let mut layer = div().absolute().inset_0().p(margin).pb(margin + inset).flex();
         layer = if f.edge.vertical() { layer.flex_row() } else { layer.flex_col() };
         // Longer than its owner along its edge: it scrolls in a lane across the owner instead
         // of clipping its ends. The lane's padding keeps the frame's shadow.
         let frame = (pad + border) * 2.0;
         let overflow = natural.zip(bounds.get(owner_bounds)).is_some_and(|(n, ob)| if f.edge.vertical() {
-            n.height + frame > ob.size.height - margin * 2.0
+            n.height + frame > ob.size.height - margin * 2.0 - inset
         } else {
             n.width + frame > ob.size.width - margin * 2.0
         });
         let outer = if overflow {
             let lane = div().id(SharedString::from(format!("float-lane:{}", f.id))).flex().p(margin);
             let lane = if f.edge.vertical() { lane.h_full().flex_col().overflow_y_scroll() } else { lane.w_full().overflow_x_scroll() };
-            layer = layer.p(px(0.0));
+            layer = layer.p(px(0.0)).pb(inset);
             lane.child(outer).into_any_element()
         } else { outer.into_any_element() };
         layer = match f.edge {
@@ -297,7 +310,8 @@ impl AppWindow {
         if let (Some(ob), Some(b)) = (bounds.get(&d.owner), bounds.get(&slot(&d.id))) {
             let cx_ = at.x - b.size.width * d.grab.0 + b.size.width / 2.0 - ob.origin.x;
             let cy_ = at.y - b.size.height * d.grab.1 + b.size.height / 2.0 - ob.origin.y;
-            d.target = snap(f32::from(cx_), f32::from(cy_), f32::from(ob.size.width), f32::from(ob.size.height));
+            let area = float_area(&self.chrome, &d.owner, *ob).size;
+            d.target = snap(f32::from(cx_), f32::from(cy_), f32::from(area.width), f32::from(area.height));
         }
         drop(bounds);
         if mods::publish_floats(self.float_placements()) {
@@ -318,7 +332,7 @@ impl AppWindow {
         let anim = match (bounds.get(&d.owner), bounds.get(&slot(&d.id))) {
             (Some(ob), Some(b)) => {
                 let from = point(at.x - b.size.width * d.grab.0, at.y - b.size.height * d.grab.1);
-                let to = home(*ob, b.size, d.target);
+                let to = home(float_area(&self.chrome, &d.owner, *ob), b.size, d.target);
                 Some(FloatAnim { from: point(from.x - to.x, from.y - to.y), start: Instant::now() })
             }
             _ => None,

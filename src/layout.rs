@@ -370,6 +370,11 @@ pub struct Node {
     /// Blocks floating over this node.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub floating: Vec<Float>,
+    /// A row/column child drawn over its siblings at its edge (the end edge when it
+    /// is the last child, else the start), spanning the cross axis. The siblings
+    /// fill the whole node underneath, like content scrolling under a translucent bar.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub overlay: bool,
     /// Root only: `"system"` (default) or `"none"` (the layout draws its own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub titlebar: Option<Titlebar>,
@@ -421,6 +426,7 @@ impl Node {
             closable: None,
             resizable: None,
             floating: Vec::new(),
+            overlay: false,
             titlebar: None,
             traffic_lights: None,
             preview: None,

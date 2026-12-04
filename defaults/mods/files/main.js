@@ -658,7 +658,7 @@ export default class Files extends View {
     if (key() !== this.context?.key) this.refresh(cx);
     if (props()?.canvas === "viewer") {
       const dismissTip = (_e, cx) => { setShared("files.auto_save_tip", "seen"); cx.notify(); };
-      return v_flex().relative().size_full().min_h(0).bg(t.canvas).text_color(t.foreground)
+      return v_flex().relative().size_full().min_h(0).bg(t.page).text_color(t.foreground)
         .on_key_down((e, cx) => {
           const saveKey = window()?.platform === "macos" ? "cmd-s" : "ctrl-s";
           if (props()?.editing && e.keystroke === saveKey) { this.save(true, cx); cx.stop_propagation(); }

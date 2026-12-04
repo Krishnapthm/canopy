@@ -30,6 +30,8 @@ Select a layout in the [command palette](Go-To-and-Palette):
 
 Canopy ships this one layout. Duplicates you make, and layouts you or your agents write, appear beside it. Earlier versions also shipped **Classic** and **Terminals**: startup removes them unless you edited them, and if one was your layout, Canopy opens **Canopy** instead. An edited copy stays in `layouts/` but no longer loads, because the mods it used are gone.
 
+In the Canopy layout, the status strip fades into your configured canvas color. The floating toolbar and wire connection instructions sit above the strip, where you can still use them when the canvas is narrow.
+
 ## Change a layout
 
 Shipped layouts and mods update on start. Personal copies do not. When Canopy

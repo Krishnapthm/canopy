@@ -758,7 +758,10 @@ impl AppWindow {
     /// Whether something drawn over the canvas takes input at `position`: an overlay, canvas
     /// chrome, or the open Files panel (its text scrolls and pinches as itself).
     fn canvas_input_covered(&self, position: Point<Pixels>) -> bool {
-        self.canvas_overlay_at(position) || self.canvas_chrome_at(position) || self.files_panel_at(position)
+        self.canvas_overlay_at(position)
+            || self.canvas_chrome_at(position)
+            || self.files_panel_at(position)
+            || self.layout_overlay_bounds.borrow().iter().any(|b| b.contains(&position))
     }
 
     fn files_panel_at(&self, position: Point<Pixels>) -> bool {
@@ -5071,7 +5074,7 @@ impl AppWindow {
         if !expanded {
             row = row.child(div().flex().flex_col().flex_1().min_w_0().min_h_0().overflow_hidden().bg(c(bg))
                 .child(div().flex().flex_1().min_w_0().min_h_0().child(area))
-                .when(self.connect_hint(), |d| d.child(div().h(px(32.)).flex_none().w_full().overflow_hidden()
+                .when(self.connect_hint(), |d| d.child(div().h(px(32.)).mb(super::bottom_overlay(&self.chrome)).flex_none().w_full().overflow_hidden()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(self.render_slot("canvas-keys", cx)))));
         }
@@ -5103,7 +5106,9 @@ impl AppWindow {
                 .flex_none()
                 .flex()
                 .flex_col()
-                .bg(c(bg));
+                // The panel's color runs under a status bar overlay; its content stops above it.
+                .pb(super::bottom_overlay(&self.chrome))
+                .bg(c("page"));
             // The panel's left border is a 1 px line in a 6 px grab area.
             if !expanded {
                 row = row.child(div()
@@ -5114,6 +5119,8 @@ impl AppWindow {
                     .w(px(6.))
                     .flex()
                     .justify_center()
+                    // The canvas's color, so only the hairline sits between canvas and panel.
+                    .bg(c(bg))
                     .cursor(CursorStyle::ResizeLeftRight)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -5155,7 +5162,8 @@ impl AppWindow {
                 let activate = tab.clone();
                 let close = tab.clone();
                 let group = SharedString::from(format!("panel-tab-{key}"));
-                tabs = tabs.child(strip_tab(group.clone(), active, c(bg), c("chrome")).role(gpui::Role::Tab).aria_selected(active).aria_label(label.clone()).flex().items_center().h_full()
+                // A panel tab joins the panel below it, as a space tab joins the canvas.
+                tabs = tabs.child(strip_tab(group.clone(), active, c("page"), c("chrome")).role(gpui::Role::Tab).aria_selected(active).aria_label(label.clone()).flex().items_center().h_full()
                     .w(px(180.)).min_w(px(96.)).px(px(12.)).gap(px(6.))
                     .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                     .hover(|d| d.text_color(c("foreground"))).cursor_pointer()

@@ -6,13 +6,14 @@ If you have not installed Canopy yet, run the one-line installer from the [READM
 
 ## 1. Get through the welcome
 
-Open Canopy from your applications, or run `canopy` in a terminal. The first time, a **Welcome to Canopy** dialog walks through three short pages:
+Open Canopy from your applications, or run `canopy` in a terminal. The first time, a **Welcome to Canopy** dialog shows one short page:
 
-1. **Canopy runs your terminals in the background.** This is the one idea worth remembering now: your agents live in herdr-core, not in the window, so closing Canopy never stops them. You can also pick light or dark appearance here.
-2. **Choose your panels.** Pick which panels you want to see beside the canvas.
-3. **Make it yours.** Review how to find Settings and shortcuts.
+- **Everything side by side.** Terminals, agents, browsers and files sit on one canvas.
+- **Ask in plain words.** Claude Code and Codex load the Canopy skill when you start them here, so you can ask for panes and helpers.
+- **Agents can start helpers.** Helpers appear on the canvas, wired to the agent that asked.
+- **Work keeps running.** Your terminals live in [herdr-core](herdr-core), not in the window, so closing Canopy never stops them.
 
-The last button, **Open a space**, takes you to the next step.
+Pick light or dark appearance and a size, then click **Open a space** to go to the next step. Press `Esc` to skip; the command palette's **Welcome** command shows it again.
 
 ## 2. Open your project as a space
 
