@@ -5,8 +5,8 @@ pages may restate a fact in a sentence to save the reader a click, using the
 same values, and link here for the rest. The style is in
 [doc-style.md](doc-style.md).
 
-When you change a feature, update its owner page. When you add a feature, give
-it an owner here and list the page in `docs/wiki/_Sidebar.md`.
+Update the owner page when a feature changes. When you add a feature, give it
+an owner here. The docs check requires each page to appear in the wiki sidebar.
 
 ## Get started
 

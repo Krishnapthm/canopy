@@ -2,8 +2,8 @@
 
 How the pages in `docs/wiki/` are written. These are principles, not quotas:
 when one gets in the way of a reader understanding something, the reader wins.
-`bun scripts/doc-style.ts` checks the few mechanical rules (filler words, em
-dashes, portable Markdown). Review checks everything else.
+`bun scripts/doc-style.ts` checks style and verifies that every wiki page
+appears exactly once in the sidebar.
 
 ## Who the pages are for
 
@@ -53,9 +53,7 @@ the rest. A restatement uses the same values, never a variation.
 
 **Write clearly, not tersely.** Prefer active voice, present tense and "you".
 Vary sentence length. One idea per paragraph. Use verbs over nominalizations
-("search the PDF", not "perform a search"). Cut filler: simply, easily,
-seamless, powerful, robust, leverage, utilize, "note that". No em dashes:
-use a plain dash, a comma or two sentences.
+("search the PDF", not "perform a search").
 
 ## Page types
 
@@ -96,17 +94,10 @@ Leave out a section with nothing real in it.
 
 ## Portable Markdown
 
-The wiki may move to Fumadocs later, so pages stay plain:
+Write a short opening paragraph that says what the page is about. Use a full
+GitHub URL for repo files. Describe what an image shows in its alt text.
+Headings are anchors, so update incoming links when you rename one.
 
-- Line 1 is `# Title`. The next paragraph says what the page is about.
-- CommonMark, GFM tables and code fences only. No raw HTML, no `[[wiki links]]`, no `> [!NOTE]` alerts.
-- Internal links: `[text](Page-Name)` or `[text](Page-Name#heading)`.
-  Repo files: a full `https://github.com/Krishnapthm/canopy/blob/main/...` URL.
-- Images: `![What the image shows](images/<page>-<n>.png)`, always with alt text
-  that describes what the image shows.
-- Headings are anchors. Renaming one means updating every link to it.
-- Code links to some pages by name (`grep -rn 'wiki/' src defaults`). Do not
-  rename those pages.
 
 ## Before and after
 

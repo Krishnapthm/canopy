@@ -30,6 +30,14 @@ fixed while the canvas moves). Later: `canvas.pane_pin {pane, pinned?}`,
 palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 `purple`) or `#RRGGBB`; `null` inherits the space's hue.
 
+## Helper agents
+
+Start a helper the person can see with `canopy spawn <program> --name <name> -- <task>`.
+The program is a key in `programs.json` (`claude`, `codex`, ...). Each helper is a
+real agent in its own pane, wired to you, and reports back with `hc send`. Do not
+start agent CLIs directly from your shell. Your harness's built-in sub-agent tool
+is still fine for your own quick lookups.
+
 ## Wires
 
 A wire introduces two panes in the same space so their agents can find each
@@ -42,6 +50,12 @@ canopy wire                                     # you, your peers and wired pane
 canopy do wire.connect '{"a":"t7","b":"p3"}'
 canopy do wire.remove '{"a":"t7","b":"p3"}'
 ```
+
+## Plans and comments
+
+Use `canopy pane new plan docs/plan.md` to show an existing plan. Comments go
+to the plan's author. A changed plan clears comments on the old revision,
+so save edits before asking the person to comment.
 
 ## Quotes and annotations
 
@@ -108,3 +122,14 @@ save conflict keeps the draft and pauses Auto save (`files.auto_save {on}`).
 `canopy-shot.png` here) and prints the path: the app's own rendering, even when
 covered or minimized, no screen permission needed. Look at it before claiming a
 visual change worked.
+
+## When something fails
+
+- `canopy ping` exits 3 when this terminal cannot reach the window. Tell the
+  person Canopy is unreachable and continue the task without it.
+- A failing pane command prints its reason and exits 1 (2 for usage or no
+  window). Fix the cause the reason names; do not retry blindly.
+- `no answer within 30 s` means a page or simulator is still loading.
+  `canopy pane read` shows where it is.
+- `canopy status` lists file, layout and mod errors. Invalid settings keep the
+  last good values and show a toast with file:line:column.

@@ -57,6 +57,7 @@ canopy pane press p4 home                   # home, lock, power, siri, volume-up
 canopy pane shot p4 /tmp/p4.png             # the pane as drawn on the canvas
 ```
 
+Never tap Safari's address bar to type a URL: use `canopy pane open <pane> <url>`.
 Open the screenshot file from `read` before and after you act; points come from
 its `points` attribute. Tap and type only when a URL or app link cannot do the
 job. Install and launch apps with Xcode's tools (`xcodebuild`,

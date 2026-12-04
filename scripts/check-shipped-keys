@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The previous defaults must remain eligible for a byte-identical upgrade.
+set -euo pipefail
+base=${1:?usage: scripts/check-shipped-keys <base revision>}
+previous=$(mktemp)
+trap 'rm -f "$previous"' EXIT
+
+# Prints the include_str! lines of one list in src/keys.rs.
+list() { awk -v start="const $1: &[&str] = &[" '$0 == start { on = 1; next } on && $0 == "];" { exit } on' src/keys.rs; }
+
+for pair in keys.json:SHIPPED_KEYS keys.macos.json:SHIPPED_MACOS_KEYS; do
+  name=${pair%%:*} const=${pair#*:}
+  git show "$base:defaults/$name" > "$previous"
+  if cmp -s "$previous" "defaults/$name"; then continue; fi
+
+  found=false
+  for snapshot in src/keys/shipped/*-"$name"; do
+    if cmp -s "$previous" "$snapshot" &&
+      list "$const" | grep -Fx "    include_str!(\"${snapshot#src/}\")," >/dev/null; then
+      found=true
+      break
+    fi
+  done
+  if ! "$found"; then
+    printf 'Keep %s:defaults/%s as an exact snapshot in src/keys/shipped/ and include it in %s in src/keys.rs.\n' "$base" "$name" "$const" >&2
+    exit 1
+  fi
+done

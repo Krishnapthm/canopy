@@ -1,9 +1,8 @@
 # Settings, keys, layouts and agent setup
 
 Everything here lives in the app home: `~/.config/canopy`, or `$HERDR_APP_HOME`
-when set. Read `<app home>/AGENTS.md` first: it is the installed guide to
-settings, layouts, keys, commands and mods for this exact version. Do not edit it
-or the generated `.d.ts` files; the app rewrites them on start.
+when set. Use `<app home>/AGENTS.md` for the editing workflow. Canopy rewrites
+that guide and the generated `.d.ts` files on start.
 
 Make only the change asked for. Touch nothing else.
 

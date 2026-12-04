@@ -86,5 +86,6 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 
 - Edit [app-home](Files-and-Folders) `keys.json`. Saved changes apply live. Sections are `global` (window), `terminal`, `layout:<name>` (shown layout), `mod:<name>` (focused mod) and `canvas-mode`.
 - Actions accept command strings, `{"command":"canvas.new","args":{"like":true}}`, `send:<text>` or `terminal` to pass the key to the terminal. The recorder preserves action arguments.
+- On startup, Canopy upgrades an untouched copy of earlier shipped keys. Editing the file, even its whitespace, keeps your copy.
 - Canvas mode bindings accept modifiers but no key sequences. Unbound keys without `Ctrl`, `Alt` or `Cmd` are swallowed.
 - Press `Ctrl+Alt+Shift+Esc` to recover the default layout and keys. Canopy preserves the previous files as `*.reset-<time>` backups. This key cannot be reassigned.

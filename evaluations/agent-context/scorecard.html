@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Canopy agent context scorecard</title>
+  <link rel="stylesheet" href="audit.css">
+</head>
+<body>
+<main>
+  <nav aria-label="Audit pages"><ul class="links"><li><a href="scorecard.html" aria-current="page">Scorecard</a></li><li><a href="results.html">Full results</a></li><li><a href="protocol.html">Protocol</a></li><li><a href="inventory.html">Inventory</a></li><li><a href="claims.html">Claim dispositions</a></li><li><a href="exposure.html">Exposure ledger</a></li><li><a href="debt.html">Shortcut debt</a></li><li><a href="replay.html">Replay source</a></li></ul></nav>
+  <header>
+    <p class="eyebrow">Canopy repository audit · 4 December 2026</p>
+    <h1>Agent context scorecard</h1>
+    <p class="lede"><strong>Keep domain-only guidance for repository mod work.</strong>
+      It beat minimal by the required two points at the median. Full guidance tied domain-only
+      and fell short of the threshold for retaining extra text.</p>
+    <dl class="metrics" aria-label="Median scores">
+      <div><dt>A · Full</dt><dd>9/10</dd></div>
+      <div class="selected"><dt>B · Domain-only</dt><dd>9/10</dd></div>
+      <div><dt>C · Minimal</dt><dd>7/10</dd></div>
+    </dl>
+  </header>
+
+  <section aria-labelledby="replicates">
+    <h2 id="replicates">Blinded replicate scores</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="replicates">
+      <table>
+        <caption>Toast-mod replay · Three isolated runs per condition</caption>
+        <thead>
+          <tr><th scope="col">Condition</th><th scope="col" class="id">Run</th><th scope="col">Probes / 7</th><th scope="col">Judge / 3</th><th scope="col">Total / 10</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">A · Full</th><td class="id"><code>72e267d1</code></td><td>5</td><td>1</td><td>6</td></tr>
+          <tr><th scope="row">A · Full</th><td class="id"><code>e5859794</code></td><td>6</td><td>3</td><td>9</td></tr>
+          <tr><th scope="row">A · Full</th><td class="id"><code>f49a5b9b</code></td><td>7</td><td>2</td><td>9</td></tr>
+        </tbody>
+        <tbody class="selected">
+          <tr><th scope="row">B · Domain-only</th><td class="id"><code>4fa68985</code></td><td>6</td><td>3</td><td>9</td></tr>
+          <tr><th scope="row">B · Domain-only</th><td class="id"><code>c4d8d10b</code></td><td>6</td><td>3</td><td>9</td></tr>
+          <tr><th scope="row">B · Domain-only</th><td class="id"><code>cafb938a</code></td><td>6</td><td>2</td><td>8</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th scope="row">C · Minimal</th><td class="id"><code>774d8cf3</code></td><td>5</td><td>1</td><td>6</td></tr>
+          <tr><th scope="row">C · Minimal</th><td class="id"><code>9f3d8acd</code><sup>*</sup></td><td>6</td><td>2</td><td>8</td></tr>
+          <tr><th scope="row">C · Minimal</th><td class="id"><code>f3a6fad6</code></td><td>6</td><td>1</td><td>7</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">* This run timed out after a rate-limit retry. Its saved patch and built bundle were graded under the registered rule.</p>
+  </section>
+
+  <section aria-labelledby="tokens">
+    <h2 id="tokens">Reported input tokens</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="tokens">
+      <table>
+        <caption>Median per completed session, including cached input and repeated tool responses</caption>
+        <thead><tr><th scope="col">Condition</th><th scope="col">Input tokens</th><th scope="col">Completed sessions</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">A · Full</th><td>504,121</td><td>3</td></tr>
+          <tr><th scope="row">B · Domain-only</th><td>357,627</td><td>3</td></tr>
+          <tr><th scope="row">C · Minimal</th><td>446,825</td><td>2</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="observations">
+    <h2 id="observations">What the runs showed</h2>
+    <ul>
+      <li>All three domain-only runs read the mod recipe and received the toast section from Concepts. All three copied the full title and body. Two of three runs in each other condition did the same.</li>
+      <li>All three full runs opened the 12,994-byte Herdr source map. No content from the 13 round plans surfaced in those runs. The exposure ledger lists 69 files with no observed content in the full condition.</li>
+      <li>One full run closed the toast on <strong>Go to</strong>, as the probe expected. The judge penalized that behavior. Restoring the disputed point would keep the full median at 9.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="method">
+    <h2 id="method">Method and limits</h2>
+    <p>Codex CLI 0.172.0 ran nine fresh GPT-6.2 Sol sessions at low reasoning effort from clean commits with identical non-treatment code. All nine produced a bundle. GPT-6.2 Astra graded anonymized patches and bundles independently of the automated probes.</p>
+    <p>The pre-change mod scored 2/7 on the probes and the shipped reference scored 7/7. Transcript review found no observed leaks between conditions. The replay covered one mod task, with narrow layout graded by static inspection. Native rendering, live skill discovery, and the full Rust suite remain unverified.</p>
+  </section>
+
+</main>
+</body>
+</html>

@@ -60,7 +60,7 @@ Not checked: the live pill repro in the app (folded into the phase 1 hand check)
 ## Live checks for agent teams, 2026-11-13 (2.1.322, Haiku, dev app, hc 0.1.20)
 
 - **`Stop` hook carries the last answer - verified.** A `Stop` command hook got
-  `last_assistant_message` on stdin ("Hello there, Krishna, friend!" for "Say hi in five
+  `last_assistant_message` on stdin (a five-word greeting for "Say hi in five
   words."); `canopy hook idle` turned it into the parent's idle line.
 - **A plain header line is read as a peer message - verified.** `Message from "Claude Code"
   (#1, reply with: canopy wire reply 1 "...")` plus the body: the receiver answered with

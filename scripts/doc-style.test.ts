@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lintStyle } from "./doc-style";
+import { lintSidebar, lintStyle } from "./doc-style";
 
 const page = (body: string) => `# Page\n\nA short description.\n\n${body}\n`;
 
@@ -22,4 +22,15 @@ test("flags filler and portability problems with lines", () => {
 test("needs a title except in sidebar and footer", () => {
   expect(lintStyle("docs/wiki/P.md", "Text.\n")).toEqual(["docs/wiki/P.md:1: line 1 must be the page title (# Title)"]);
   expect(lintStyle("docs/wiki/_Sidebar.md", "- [Home](Home)\n")).toEqual([]);
+});
+
+
+test("wiki navigation lists every published page once", () => {
+  const pages = ["docs/wiki/Commands.md", "docs/wiki/Panes.md", "docs/wiki/_Sidebar.md", "docs/wiki/_Footer.md"];
+  expect(lintSidebar(pages, "- [Commands](Commands)\n* [Panes](Panes)")).toEqual([]);
+  expect(lintSidebar(pages, "- [Commands](Commands)\n  - [Again](Commands)\n- [Gone](Gone)")).toEqual([
+    "docs/wiki/_Sidebar.md:2: duplicate page: Commands",
+    "docs/wiki/_Sidebar.md:3: unknown page: Gone",
+    "docs/wiki/_Sidebar.md: missing page: Panes",
+  ]);
 });
