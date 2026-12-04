@@ -17,7 +17,7 @@ On macOS, right-click a local image or PDF in the file tree and choose **Open in
 
 ## Switch branches
 
-The button below the Files tree shows the branch of the checkout you are browsing, or **Detached HEAD**. Click it and type in **Search branches**. Exact matches come first, then names that start with what you typed. Use the arrow keys and Enter, or click a branch. Press Escape to close the menu.
+The button below the Files tree shows the branch of the checkout you are browsing, or **Detached HEAD**. Click it to see your local branches, with the current one marked **Current**. Type in **Search branches** to narrow the list. Exact matches come first, then names that start with what you typed. The list shows eight branches at a time and scrolls past that, with a soft fade at its top and bottom edges. Use the arrow keys and Enter, or click a branch. Press Escape to close the menu.
 
 Save any Canopy editor drafts in that checkout first. Canopy switches to an existing local branch and refreshes the tree and previews after Git succeeds. Git may refuse if the switch would overwrite working changes or the branch is checked out in another worktree.
 
