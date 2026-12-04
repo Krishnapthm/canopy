@@ -36,11 +36,11 @@ on macOS, **Run in Background** is on by default. after you quit with live termi
 
 to stop the core and every terminal and agent in it, open the background tile's menu, choose **Quit Completely**, and confirm. the Dock's regular **Quit** removes the tile and leaves the core running. you can also quit Canopy and run `hc server stop` from another terminal app using the same core session.
 
-while Canopy is open, **Run in Background** shows its menu bar icon. choose **Show Canopy** to bring the window forward or **Quit Canopy** to exit the app.
+while Canopy is open, **Run in Background** shows its menu bar icon. choose **Open Canopy** to bring the window forward or **Quit Canopy** to exit the app.
 
-Open the Canopy menu bar icon to see remaining quota for installed Codex and Claude Code accounts. Each reported window shows a bar, the percentage left and a reset time when the CLI supplies one. The menu opens with cached readings, then refreshes missing or minute-old readings while the menu is open. Choose **Refresh Usage** to request fresh readings for both installed CLIs.
+Open the Canopy menu bar icon to see how much of each plan limit your installed agents have used. Each agent lists its limits, such as **5-hour limit** and **Weekly limit**, each with a bar, the percentage used and when it resets: a time within the next day (`Resets at 11:40 PM`), otherwise a weekday and time (`Resets Wed 8:30 AM`). The refresh button at the top right rereads every agent's limits without closing the menu. The Canvas [Usage button](Canvas#check-agent-usage) shows the same layout on all platforms.
 
-If a refresh fails, the menu gives the reason and keeps the last reading with its age. Canopy asks the local CLIs for quotas without starting a model turn.
+Claude reports its limits only to its status line, so Canopy sets the status line in `~/.claude/settings.json` (or `settings.json` in the first directory in `CLAUDE_CONFIG_DIR`) when it starts. That covers every Claude session, inside Canopy or not. Canopy's status line saves the limits locally, then runs your previous status-line command with the same input, so your status line looks as before. Project status-line settings still take precedence. Limits appear after your next Claude reply, and only for subscription plans: an API key has none.
 
 turn off **Run in Background** in **Settings** > **Look** > **App**, or set `run_in_background` to `false` in `settings.json`, to remove the menu bar icon and skip the Dock tile after Quit.
 

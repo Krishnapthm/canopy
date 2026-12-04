@@ -1206,6 +1206,13 @@ through its parent's terminal. The parent's "Clear finished" menu or
 `canvas.clear_finished {terminal}` clears done cells; SessionEnd clears all
 its sub-agent labels. These cells describe work, not terminal processes.
 
+After a restart, a terminal pane whose agent is no longer running shows as a
+paused session. `canvas.resume {pane}` types the agent's resume command into
+that pane. Only the person runs it; agents never resume a session themselves.
+
+`usage.refresh` rereads every agent's plan limits in the open Usage popup. It
+does nothing while the popup is closed.
+
 ## Wire
 
 Wire is the set of edges between cells. The person draws an edge between two

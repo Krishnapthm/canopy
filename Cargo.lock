@@ -1022,17 +1022,19 @@ dependencies = [
 
 [[package]]
 name = "canopy"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "async-channel",
  "base64",
  "block2 0.6.2",
  "cc",
+ "chrono",
  "core-foundation 0.10.1",
  "core-video",
  "fancy-regex 0.19.2",
  "ghostty-sys",
+ "glob",
  "gpui-base",
  "gpui-pdf",
  "gpui-pre",

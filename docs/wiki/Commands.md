@@ -149,6 +149,14 @@ Open the installed agent list beside the selected cell.
 
 No arguments.
 
+## `canvas.resume`
+
+Resume the saved agent session in its terminal pane. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
 ## `canvas.close_focused`
 
 Close the focused Files panel tab, or the one selected canvas pane. A browser closes its active tab, and its last tab closes the pane; with several or no panes selected, nothing closes. Only the person can run it.
@@ -1261,6 +1269,12 @@ No arguments.
 ## `app.palette`
 
 Toggle the command palette: every command by name, with its key; calling again closes it.
+
+No arguments.
+
+## `usage.refresh`
+
+Reread every agent's plan limits in the open Usage popup.
 
 No arguments.
 

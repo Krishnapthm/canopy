@@ -772,6 +772,13 @@ impl TerminalView {
         self.send_own(&bytes)
     }
 
+    /// Paste and submit to this terminal only, even when sync input is on.
+    pub(crate) fn submit_line(&self, text: &str) -> bool {
+        let mut bytes = self.grid.borrow().vt.paste_bytes(text);
+        bytes.push(b'\r');
+        self.send_own(&bytes)
+    }
+
     pub(crate) fn press_enter(&self) -> bool {
         self.send_own(b"\r")
     }

@@ -3,14 +3,14 @@ use crate::keys::CommandBinding;
 use gpui::*;
 use gpui_shell::action::ShellAction;
 use objc2::rc::Retained;
-use objc2::runtime::NSObject;
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSColor, NSEventMask, NSEventTrackingRunLoopMode, NSFont, NSImage, NSMenu,
+    NSApplication, NSButton, NSColor, NSFont, NSImage, NSMenu, NSMenuDelegate,
     NSMenuItem, NSProgressIndicator, NSProgressIndicatorStyle, NSTextField, NSView,
-    NSStatusBar, NSStatusBarButton, NSStatusItem, NSVariableStatusItemLength,
+    NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
 };
-use objc2_foundation::{NSData, NSPoint, NSRect, NSRunLoop, NSSize, NSString, NSTimer, ns_string};
+use objc2_foundation::{NSData, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer, ns_string};
 
 actions!(herdr, [Quit, Hide, HideOthers, ShowAll, Settings, Minimize, Zoom, ToggleFullScreen]);
 
@@ -57,67 +57,33 @@ define_class!(
     #[ivars = AsyncApp]
     struct StatusTarget;
 
+    unsafe impl NSObjectProtocol for StatusTarget {}
+
+    unsafe impl NSMenuDelegate for StatusTarget {
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            self.fill(menu);
+        }
+    }
+
     impl StatusTarget {
-        #[unsafe(method(statusClick:))]
-        fn status_click(&self, button: &NSStatusBarButton) {
-            let mtm = self.mtm();
-            let menu = NSMenu::new(mtm);
-            let mut pending = Vec::new();
-            let programs = crate::usage::programs();
-            for (provider, name, executable) in &programs {
-                crate::usage::request(*provider, executable, false);
-                let item = unsafe { menu.addItemWithTitle_action_keyEquivalent(&NSString::from_str(name), None, ns_string!("")) };
-                let reading = crate::usage::reading(*provider);
-                usage_section(&item, name, &reading, mtm);
-                if reading.pending { pending.push((item, *provider, name.clone())); }
-            }
-            if !programs.is_empty() {
-                menu.addItem(&NSMenuItem::separatorItem(mtm));
-            }
-            unsafe {
-                let refresh = menu.addItemWithTitle_action_keyEquivalent(ns_string!("Refresh Usage"), Some(sel!(refreshUsage:)), ns_string!(""));
-                refresh.setTarget(Some(self));
-                menu.addItemWithTitle_action_keyEquivalent(
-                    ns_string!("Show Canopy"), Some(sel!(showCanopy:)), ns_string!(""),
-                ).setTarget(Some(self));
-                menu.addItemWithTitle_action_keyEquivalent(
-                    ns_string!("Quit Canopy"), Some(sel!(quitCanopy:)), ns_string!(""),
-                ).setTarget(Some(self));
-            }
-            let timer = if pending.is_empty() { None } else {
-                let pending = std::cell::RefCell::new(pending);
-                let update = block2::RcBlock::new(move |timer: std::ptr::NonNull<NSTimer>| {
-                    let Some(mtm) = MainThreadMarker::new() else { return };
-                    let mut pending = pending.borrow_mut();
-                    pending.retain(|(item, provider, name)| {
-                        let reading = crate::usage::reading(*provider);
-                        if !reading.pending { usage_section(item, name, &reading, mtm); }
-                        reading.pending
-                    });
-                    if pending.is_empty() {
-                        // AppKit owns the timer throughout this callback.
-                        unsafe { timer.as_ref() }.invalidate();
-                    }
-                });
-                // Menu tracking runs in its own AppKit run-loop mode.
-                let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(0.1, true, &update) };
-                unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSEventTrackingRunLoopMode); }
-                Some(timer)
-            };
-            menu.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(0.0, 0.0), Some(button));
-            if let Some(timer) = timer { timer.invalidate(); }
-        }
-
-        #[unsafe(method(refreshUsage:))]
-        fn refresh_usage(&self, _: &NSObject) {
-            for (provider, _, executable) in crate::usage::programs() {
-                crate::usage::request(provider, &executable, true);
-            }
-        }
-
         #[unsafe(method(showCanopy:))]
         fn show_from_menu(&self, _: &NSObject) {
             self.show_canopy();
+        }
+
+        #[unsafe(method(refreshUsage:))]
+        fn refresh_usage(&self, sender: &NSButton) {
+            // SAFETY: the menu owns this item while the item's action runs.
+            let Some(menu) = sender.enclosingMenuItem().and_then(|item| unsafe { item.menu() }) else { return; };
+            // Rebuilding now would free this button mid-click; a zero-delay timer in the common
+            // modes runs right after, while the menu stays open.
+            let target = self.retain();
+            let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| target.fill(&menu));
+            unsafe {
+                let timer = NSTimer::timerWithTimeInterval_repeats_block(0., false, &block);
+                NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
+            }
         }
 
         #[unsafe(method(quitCanopy:))]
@@ -127,43 +93,85 @@ define_class!(
     }
 );
 
-/// A native menu section with readable labels and a remaining-quota bar for each window.
-fn usage_section(item: &NSMenuItem, name: &str, reading: &crate::usage::Reading, mtm: MainThreadMarker) {
-    const WIDTH: f64 = 244.;
+/// One native menu row group for an agent's current usage. The Usage mod draws the same layout in the app.
+/// `refresh` puts the one Refresh button, for every agent, at its top right.
+fn usage_section(item: &NSMenuItem, reading: &crate::usage::Reading, refresh: Option<&StatusTarget>, mtm: MainThreadMarker) {
+    const WIDTH: f64 = crate::usage::WIDTH as f64;
+    const PAD: f64 = 8.;
+    const ROW: f64 = 17.;
+    const BAR: f64 = 10.;
+    let limits = reading.limits();
+    let hint = reading.hint();
+    let blocks = if limits.is_empty() { 6. + ROW } else { limits.len() as f64 * (6. + ROW + 2. + BAR) };
+    let height = PAD + ROW + blocks + PAD;
     let frame = |x, y, width, height| NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
-    let height = 28. + 45. * reading.quotas.len() as f64 + if reading.message.is_some() { 20. } else { 0. };
-    let view = item.view().unwrap_or_else(|| {
-        let view = NSView::initWithFrame(NSView::alloc(mtm), frame(0., 0., WIDTH, height));
-        item.setView(Some(&view));
-        view
-    });
-    for child in view.subviews().iter() { child.removeFromSuperview(); }
-    view.setFrameSize(NSSize::new(WIDTH, height));
-    let label = |text: &str, y, size, weight| {
+    let view = NSView::initWithFrame(NSView::alloc(mtm), frame(0., 0., WIDTH, height));
+    // Places a label `top` points below the section's top edge (AppKit counts y from the bottom)
+    // and `x` from the left, or from the right edge when `right`; returns its width.
+    let label = |text: &str, x: f64, top: f64, size, weight, right, muted| {
         let field = NSTextField::labelWithString(&NSString::from_str(text), mtm);
         field.setFont(Some(&NSFont::systemFontOfSize_weight(size, weight)));
-        field.setTextColor(Some(&NSColor::labelColor()));
-        field.setFrame(frame(14., y, WIDTH - 28., 17.));
+        let color = if muted { NSColor::secondaryLabelColor() } else { NSColor::labelColor() };
+        field.setTextColor(Some(&color));
+        field.sizeToFit();
+        let width = field.frame().size.width;
+        field.setFrame(frame(if right { WIDTH - x - width } else { x }, height - top - ROW, width, ROW));
         view.addSubview(&field);
+        width
     };
-    let mut y = height - 23.;
-    label(name, y, 13., 0.3);
-    for quota in &reading.quotas {
-        label(&quota.label, y - 18., 12., 0.);
-        label(&quota.detail(), y - 33., 11., 0.);
-        let bar = NSProgressIndicator::initWithFrame(NSProgressIndicator::alloc(mtm), frame(14., y - 42., WIDTH - 28., 6.));
+    label(&reading.name, 14., PAD, 13., 0.4, false, false);
+    if let Some(target) = refresh
+        && let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(ns_string!("arrow.clockwise"), Some(ns_string!("Refresh")))
+    {
+        let button = unsafe { NSButton::buttonWithImage_target_action(&image, Some(target), Some(sel!(refreshUsage:)), mtm) };
+        button.setBordered(false);
+        button.setToolTip(Some(ns_string!("Refresh")));
+        button.setFrame(frame(WIDTH - 14. - 16., height - PAD - ROW, 16., ROW));
+        view.addSubview(&button);
+    }
+    let mut top = PAD + ROW;
+    if let Some(hint) = hint {
+        label(&hint, 14., top + 6., 11., 0., false, true);
+    }
+    for limit in &limits {
+        top += 6.;
+        label(limit.title, 14., top, 11., 0., false, false);
+        let percent = label(&limit.value, 14., top, 11., 0., true, true);
+        label(&limit.reset, 14. + percent + 8., top, 11., 0., true, true);
+        top += ROW + 2.;
+        let bar = NSProgressIndicator::initWithFrame(NSProgressIndicator::alloc(mtm), frame(14., height - top - BAR, WIDTH - 28., BAR));
         bar.setStyle(NSProgressIndicatorStyle::Bar);
         bar.setIndeterminate(false);
         bar.setMinValue(0.);
         bar.setMaxValue(100.);
-        bar.setDoubleValue(f64::from(quota.remaining));
+        bar.setDoubleValue(f64::from(limit.percent));
         view.addSubview(&bar);
-        y -= 45.;
+        top += BAR;
     }
-    if let Some(message) = &reading.message { label(message, 5., 11., 0.); }
+    item.setView(Some(&view));
 }
 
 impl StatusTarget {
+    /// Read every agent's usage into the menu, followed by the app items.
+    fn fill(&self, menu: &NSMenu) {
+        let mtm = self.mtm();
+        menu.removeAllItems();
+        for (i, reading) in crate::usage::readings().iter().enumerate() {
+            let item = NSMenuItem::new(mtm);
+            usage_section(&item, reading, (i == 0).then_some(self), mtm);
+            menu.addItem(&item);
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+        }
+        unsafe {
+            menu.addItemWithTitle_action_keyEquivalent(
+                ns_string!("Open Canopy"), Some(sel!(showCanopy:)), ns_string!(""),
+            ).setTarget(Some(self));
+            menu.addItemWithTitle_action_keyEquivalent(
+                ns_string!("Quit Canopy"), Some(sel!(quitCanopy:)), ns_string!(""),
+            ).setTarget(Some(self));
+        }
+    }
+
     fn show_canopy(&self) {
         NSApplication::sharedApplication(self.mtm()).unhide(None);
         self.ivars().update(|cx| {
@@ -196,11 +204,9 @@ fn create_status_item(
     };
     button.setImage(Some(&image));
     button.setToolTip(Some(ns_string!("Canopy")));
-    unsafe {
-        button.setTarget(Some(&target));
-        button.setAction(Some(sel!(statusClick:)));
-    }
-    button.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
+    let menu = NSMenu::new(mtm);
+    menu.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    item.setMenu(Some(&menu));
     item.setVisible(visible);
     Some((item, target))
 }
