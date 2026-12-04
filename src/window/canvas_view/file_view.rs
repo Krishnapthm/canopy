@@ -331,7 +331,9 @@ impl AppWindow {
                 .px(x)
                 .py(y)
                 .image_source(move |url| match image_ref(url, &folder) {
-                    ImageRef::Local(path) => Some(path.into()),
+                    // shortcut: one stat per drawn image per frame, cache by path if long image galleries scroll slowly.
+                    ImageRef::Local(path) if drawable(&path) => Some(path.into()),
+                    ImageRef::Local(_) => None,
                     // Canopy makes no network requests of its own: a placeholder shows alt and URL.
                     ImageRef::External => None,
                 })
@@ -444,9 +446,9 @@ impl AppWindow {
         let headings = match cached {
             Some((_, _, headings)) => headings.clone(),
             None => {
-                let headings: Rc<[_]> = headings(rendered.source())
+                let headings: Rc<[_]> = state.headings()
                     .into_iter()
-                    .map(|(level, title, anchor)| gpui_base::OutlineHeading { level, title: title.into(), anchor })
+                    .map(|(level, title, anchor)| gpui_base::OutlineHeading { level, title, anchor })
                     .collect();
                 outlines.insert(path.to_owned(), (view.entity_id(), rendered.revision(), headings.clone()));
                 headings
@@ -477,9 +479,15 @@ pub(super) enum ImageRef {
 
 pub(super) fn image_ref(url: &str, folder: &Path) -> ImageRef {
     let url = url.trim();
+    let without_query = |text: &str| percent_decoded(text.split(['?', '#']).next().unwrap_or_default());
     if let Some(rest) = url.strip_prefix("file://") {
-        let path = rest.strip_prefix("localhost").unwrap_or(rest);
-        return if path.starts_with('/') { image_file(percent_decoded(path).into()) } else { ImageRef::External };
+        let path = without_query(rest.strip_prefix("localhost").unwrap_or(rest));
+        // `file:///C:/x.png` names a Windows drive path.
+        let path = match path.as_bytes() {
+            [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &path[1..],
+            _ => path.as_str(),
+        };
+        return if path.starts_with('/') || cfg!(windows) { image_file(path.into()) } else { ImageRef::External };
     }
     // A scheme is letters before a colon; one letter is a Windows drive.
     let scheme = url.split_once(':').is_some_and(|(scheme, _)| {
@@ -488,16 +496,22 @@ pub(super) fn image_ref(url: &str, folder: &Path) -> ImageRef {
     if scheme || url.starts_with("//") || url.is_empty() {
         return ImageRef::External;
     }
-    let path = PathBuf::from(percent_decoded(url.split(['?', '#']).next().unwrap_or_default()));
-    image_file(folder.join(path))
+    image_file(folder.join(without_query(url)))
 }
 
-/// Only image files load: gpui reads the whole file, so `![](/dev/zero)` in an agent's
-/// Markdown must not reach it.
+/// Only image files load: gpui reads the whole file, so `![](/dev/zero)` or a network share
+/// in an agent's Markdown must not reach it. Whether the file exists is checked when drawn.
 fn image_file(path: PathBuf) -> ImageRef {
     const IMAGES: [&str; 11] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "tif", "tiff", "avif"];
     let ext = path.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase);
-    if ext.is_some_and(|ext| IMAGES.contains(&ext.as_str())) { ImageRef::Local(path) } else { ImageRef::External }
+    let text = path.to_string_lossy();
+    let share = text.starts_with("//") || text.starts_with("\\\\");
+    if !share && ext.is_some_and(|ext| IMAGES.contains(&ext.as_str())) { ImageRef::Local(path) } else { ImageRef::External }
+}
+
+/// A local image small enough to draw: a regular file (after links) up to 32 MiB.
+fn drawable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= 32 << 20)
 }
 
 /// `%XX` escapes decoded, as Markdown links write spaces (`my%20shot.png`).
@@ -537,48 +551,6 @@ fn code_actions(block: &gpui_base::text::CodeBlock, copied: &Option<SharedString
         .into_any_element()
 }
 
-/// The ATX headings of Markdown `text` outside fenced code: level, title, and the byte
-/// offset where the heading's line starts.
-fn headings(text: &str) -> Vec<(u8, String, usize)> {
-    let mut result = Vec::new();
-    let mut fence = None;
-    let mut start = 0;
-    for raw in text.split_inclusive('\n') {
-        let offset = start;
-        start += raw.len();
-        let line = raw.trim_end_matches(['\r', '\n']);
-        let trimmed = line.trim_start_matches(' ');
-        if line.len() - trimmed.len() <= 3
-            && let Some(marker @ (b'`' | b'~')) = trimmed.bytes().next()
-        {
-            let count = trimmed.bytes().take_while(|&b| b == marker).count();
-            if let Some((open, width)) = fence {
-                if open == marker && count >= width && trimmed[count..].trim().is_empty() {
-                    fence = None;
-                }
-            } else if count >= 3 && (marker != b'`' || !trimmed[count..].contains('`')) {
-                fence = Some((marker, count));
-            }
-        }
-        if fence.is_some() {
-            continue;
-        }
-        let level = line.bytes().take_while(|&b| b == b'#').count();
-        if (1..=6).contains(&level)
-            && let Some(title) = line[level..].strip_prefix(' ')
-        {
-            // A closing sequence (`## Title ##`) is not part of the title; `## C#` keeps its hash.
-            let title = title.trim();
-            let title = match title.trim_end_matches('#') {
-                rest if rest.is_empty() || rest.ends_with(' ') => rest.trim_end(),
-                _ => title,
-            };
-            result.push((level as u8, title.to_owned(), offset));
-        }
-    }
-    result
-}
-
 /// The heading whose section is at the top of the view: the last one starting at or before
 /// the top block's source offset, or the first while the view is above every heading.
 fn active_heading(starts: &[usize], top: usize) -> usize {
@@ -587,7 +559,7 @@ fn active_heading(starts: &[usize], top: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileMode, ImageRef, Path, Previewable, active_heading, browser, headings, image_ref, previewable};
+    use super::{FileMode, ImageRef, Path, Previewable, active_heading, browser, image_ref, previewable};
 
     #[test]
     fn extensions_and_default_modes() {
@@ -616,16 +588,6 @@ mod tests {
     }
 
     #[test]
-    fn outline_skips_fences_and_hashtags() {
-        let text = "# Top\n#hashtag\n````md\n# Hidden\n```\n# Still hidden\n````\n~~~\n# Hidden\n~~~\n###### Final";
-        assert_eq!(
-            headings(text),
-            vec![(1, "Top".into(), 0), (6, "Final".into(), 72)]
-        );
-        assert_eq!(headings("intro\r\n## Usage ##\r\n### C#"), vec![(2, "Usage".into(), 7), (3, "C#".into(), 20)]);
-    }
-
-    #[test]
     fn active_heading_is_the_section_at_the_top() {
         let starts = [10, 40, 90];
         assert_eq!(active_heading(&starts, 0), 0, "above every heading the first is active");
@@ -645,6 +607,8 @@ mod tests {
         assert_eq!(image_ref("/abs/a.png", folder), local("/abs/a.png"));
         assert_eq!(image_ref("file:///abs/a%20b.png", folder), local("/abs/a b.png"));
         assert_eq!(image_ref("file://localhost/abs/a.png", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("file:///abs/a.png#frag", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("%2F%2Fshare/a.png", Path::new("")), ImageRef::External, "a network share");
         assert_eq!(image_ref("/dev/zero", folder), ImageRef::External, "only image files load");
         assert_eq!(image_ref("notes.md", folder), ImageRef::External);
         assert_eq!(image_ref("A.PNG", folder), local("/docs/guide/A.PNG"));

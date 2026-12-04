@@ -805,9 +805,34 @@ impl TextViewState {
         count.checked_sub(1)
     }
 
+    /// The document's top-level headings as the view renders them: level,
+    /// plain title, and the source offset its block starts at, which
+    /// [`Self::scroll_to_source_offset`] takes. Headings inside quotes, lists
+    /// and HTML blocks are left out.
+    pub fn headings(&self) -> Vec<(u8, SharedString, usize)> {
+        self.parsed_content
+            .document
+            .blocks
+            .iter()
+            .filter_map(|block| match block {
+                node::BlockNode::Heading {
+                    level,
+                    children,
+                    span,
+                } => Some((*level, children.text().trim().to_owned().into(), span.as_ref()?.start)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Where the top block in view starts in the Markdown source, for a
     /// scrollable view: which section is being read, as an outline needs.
+    /// A view scrolled to its end gives the source's end instead, so a last
+    /// section too short to reach the top still counts as the one in view.
     pub fn top_source_offset(&self) -> Option<usize> {
+        if self.list_state.is_scrolled_to_end() == Some(true) {
+            return Some(self.parsed_content.document.source.len());
+        }
         let ix = self.list_state.logical_scroll_top().item_ix;
         Some(self.parsed_content.document.blocks.get(ix)?.span()?.start)
     }
@@ -1971,6 +1996,21 @@ mod tests {
         state.read_with(cx, |state, _| {
             assert_eq!(state.text.as_str(), "");
             assert_eq!(state.source().as_str(), "");
+        });
+    }
+
+    #[gpui::test]
+    fn headings_follow_the_parsed_document(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let text = "# Top\n\nSetext\n===\n\n```\n# fenced\n```\n\n<div>\n# in html\n</div>\n\n> # quoted\n\n## Last **bold** `code`\n";
+        let state = cx.update(|cx| cx.new(|cx| TextViewState::markdown(text, cx)));
+        cx.run_until_parked();
+        state.read_with(cx, |state, _| {
+            let headings = state.headings();
+            let titles: Vec<_> = headings.iter().map(|(level, title, _)| (*level, title.as_ref())).collect();
+            assert_eq!(titles, [(1, "Top"), (1, "Setext"), (2, "Last bold code")]);
+            assert_eq!(headings[0].2, 0);
+            assert_eq!(headings[2].2, text.find("## Last").unwrap());
         });
     }
 

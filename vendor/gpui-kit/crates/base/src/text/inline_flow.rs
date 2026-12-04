@@ -341,6 +341,7 @@ impl Element for InlineFlow {
             rem_size: window.rem_size(),
             line_height: window.line_height(),
         };
+        let natural = images_only(&measure_items);
         let image_sizes = measure_items
             .iter()
             .enumerate()
@@ -354,6 +355,7 @@ impl Element for InlineFlow {
                     source,
                     *width,
                     *height,
+                    natural,
                     typography.line_height,
                     typography.rem_size,
                     window,
@@ -773,6 +775,7 @@ pub(super) fn intrinsic_width(
     let items = items.iter().map(MeasureItem::from).collect::<Vec<_>>();
     let line_height = window.line_height();
     let rem_size = window.rem_size();
+    let natural = images_only(&items);
     let images = items
         .iter()
         .enumerate()
@@ -786,6 +789,7 @@ pub(super) fn intrinsic_width(
                 source,
                 *width,
                 *height,
+                natural,
                 line_height,
                 rem_size,
                 window,
@@ -1515,12 +1519,19 @@ fn push_text_wrap_fragments<'a>(
     }
 }
 
+/// Whether a flow holds only images (a screenshot paragraph, a row of badges),
+/// which draw at their natural size rather than at the text's line height.
+fn images_only(items: &[MeasureItem]) -> bool {
+    items.iter().all(|item| matches!(item, MeasureItem::Image { .. }))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn measure_image_size(
     ix: usize,
     source: &ImageSource,
     width: Option<DefiniteLength>,
     height: Option<DefiniteLength>,
+    natural: bool,
     line_height: Pixels,
     rem_size: Pixels,
     window: &mut Window,
@@ -1531,7 +1542,11 @@ fn measure_image_size(
     } else {
         intrinsic_image_size(ix, source, width, height, window, cx)
     };
-    image_size(width, height, intrinsic_size, line_height, rem_size)
+    match intrinsic_size {
+        // `layout_measured_flow` then shrinks it to the column.
+        Some(intrinsic) if natural && width.is_none() && height.is_none() => intrinsic,
+        _ => image_size(width, height, intrinsic_size, line_height, rem_size),
+    }
 }
 
 fn intrinsic_image_size(

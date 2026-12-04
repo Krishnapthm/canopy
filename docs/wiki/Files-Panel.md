@@ -80,7 +80,9 @@ design doc reads as a page instead of raw text. Canvas file panes render it the 
   shows at its natural size, shrinks to fit the column and has rounded corners.
   Canopy does not fetch remote images (`https:`) or decode embedded `data:` images,
   because it makes no network requests of its own. A small outlined label with
-  the image's alt text and URL takes their place.
+  the image's alt text and URL takes their place. The same label stands in for a
+  missing file, a file over 32 MiB, a network share, or a file without an image
+  extension (`.png`, `.jpg`, `.gif`, `.webp`, `.svg` and the like).
 - **Code blocks.** Long lines scroll sideways instead of wrapping, with a
   scrollbar under the block. The language and a **Copy** button sit at the top right of
   each block. Click **Copy** to put the code on the clipboard. A check replaces
@@ -88,7 +90,8 @@ design doc reads as a page instead of raw text. Canvas file panes render it the 
 - **Outline.** A document with two or more headings gets a stack of short bars
   in its left gutter, one per heading. Headings of level 3 and deeper have
   shorter, indented bars. The bar of the section at the top of the view is
-  longer and in the accent color, and it follows you as you scroll. Hover the
+  longer and in the accent color, and it follows you as you scroll. At the end
+  of the document the last heading is the active one. Hover the
   bars to list every heading, then click a title (or a bar) to scroll that
   heading to the top. Plans have no outline, since you review them top to bottom.
 
