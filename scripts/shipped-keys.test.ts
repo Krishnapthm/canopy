@@ -31,7 +31,12 @@ test("changing a default requires an exact original used by the loader", async (
     await write(`src/${snapshot}`, "{}\n");
     expect(run("bash", check, "HEAD").exitCode).toBe(1);
 
-    await write("src/keys.rs", `    include_str!("${snapshot}"),\n`);
+    const lists = (keys: string, macos: string) =>
+      `const SHIPPED_KEYS: &[&str] = &[\n${keys}];\nconst SHIPPED_MACOS_KEYS: &[&str] = &[\n${macos}];\n`;
+    const line = `    include_str!("${snapshot}"),\n`;
+    await write("src/keys.rs", lists(line, ""));
+    expect(run("bash", check, "HEAD").exitCode).toBe(1);
+    await write("src/keys.rs", lists("", line));
     expect(run("bash", check, "HEAD").exitCode).toBe(0);
     await write(`src/${snapshot}`, "{}");
     expect(run("bash", check, "HEAD").exitCode).toBe(1);
