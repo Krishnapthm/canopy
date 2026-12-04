@@ -1923,6 +1923,8 @@ impl AppWindow {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap();
         let (url, frame) = (tab.url.clone(), self.host_frame(pane));
         let magnifies = canophy::pinch_owner(&canophy::traits(&pane.kind), self.placement(id)) == canophy::Owner::Content;
+        // A file's Preview shows its HTML, inert: no page scripts (Canopy's own still run).
+        let preview = matches!(&pane.kind, canvas::Kind::Browser { source: Some(_), .. });
         let local = if url.starts_with("file:") {
             let path = checked_file(&file_path(&url)?)?;
             // Recheck after rest, pop-out, or restore. A stale folder grant cannot follow a
@@ -1955,6 +1957,7 @@ impl AppWindow {
             // 14). Their own content rules still block network loads.
             let builder = wry::WebViewBuilder::new();
             let builder = if is_local && !persistent_browser_store() { builder } else { browser_store(builder) };
+            let builder = if preview { builder.with_javascript_disabled() } else { builder };
             let webview = builder
                 .with_navigation_handler(move |url| {
                     let permitted = permits_navigation(local_url.as_deref(), &url);
