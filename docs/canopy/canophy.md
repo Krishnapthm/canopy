@@ -8,8 +8,7 @@ before you touch pane geometry, zoom, resize or docking, or before you add a pan
 
 Before canophy, about 90 places in the window code did their own zoom math. A pane's rect was
 in canvas pixels but its header was a fixed number of screen pixels, so every content kind
-corrected for the header differently, and each fix broke another kind at another zoom. The
-history is in [plans/canophy/plan.md](plans/canophy/plan.md). canophy replaces those sites
+corrected for the header differently, and each fix broke another kind at another zoom. canophy replaces those sites
 with three things: each kind declares how it behaves once, every change goes through one
 function, and everything draws from one layout.
 
@@ -50,31 +49,19 @@ Files panel and in a pop-out.
 when entered on the canvas (double-click), docked or popped out. Over any other pane, plain
 scroll pans the canvas, and Cmd/Ctrl+wheel always zooms it.
 
-## The pieces
+## How it works
 
-| Piece | File | What it is |
-|---|---|---|
-| World and screen px | `units.rs`, `camera.rs` | World px are canvas px at 100% zoom. Screen px are GPUI's. Only `Camera` converts between them, and its fields are private. |
-| `Traits` | `traits.rs` | What a pane kind is: default size, min, header height, whether it pushes neighbours or docks, and what its body draws. |
-| `open_size`, `Fit` | `open.rs`, `traits.rs` | Size a new pane at 100% from its fit mode and the uncovered viewport. Natural content shrinks uniformly, with room for chrome and a 32 px gap at each canvas edge. |
-| `pinch_owner`, `wheel_owner` | `input.rs` | Choose whether the canvas or pane content handles a pinch or a plain wheel, from the pane kind's traits (`zooms`, `scrolls`) and its current placement. |
-| `step(doc, Intent, &Viewport)` | `step.rs` | The only way to change pane geometry or the camera. Applies the intent, then the size law, the camera law and (debug builds) the invariants, in that order. |
-| `Layout` | `layout.rs` | `layout(camera, pane)` gives the pane's screen rect, header height, body rect, scale, and body size in world px. Render reads this and nothing else. |
-| `rest_scale` | `layout.rs` | Pick the raster scale from the current camera or the ease's destination. Return no scale while a zoom gesture is moving. |
-| `ScaledPane`, `wpx` | `src/window/canvas_view/scaled.rs` | Draws one pane subtree at its layout scale by changing the rem size, so chrome written in `wpx(n)` is `n` px at 100%. |
-| `Motion` | `motion.rs` | Camera eases and momentum. Time is passed in; each frame is an `Intent::Camera`. |
-| `check` | `check.rs` | The invariants (no bad rects, nothing below its min, zoom in range, the camera round trip, camera actions leaving panes where they are). |
+The [canophy module](../../src/canophy/mod.rs) owns camera conversion, pane
+traits, and layout. Input becomes an intent. The layout step applies the
+intent and runs the geometry laws. Render consumes the resulting layout.
 
-A frame goes like this. Input becomes an `Intent`, `step` applies it, the window runs push
-(`solve_layout`, which needs each pill's measured size), and render calls `layout` for each
-pane and wraps its subtree in `ScaledPane::new(layout.scale, ...)`. `sync_panes` then hands
-each live view what it needs from the layout: a terminal its scale and `body_world` (its
-grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size,
-display scale and raster scale.
+A terminal uses the pane's world size for its grid. A PDF uses the world
+size, display scale, and raster scale separately. These distinctions keep
+zoom from reflowing content or rasterizing PDFs on every gesture frame.
 
-Who asked matters for laws 2 and 5. Commands carry `person`: true for clicks, keys and mods, false
-for the control socket (agents and scripts). Paths that open panes take it and call
-`show_full_size` for the person or `toast_out_of_view` for an agent.
+Commands carry their origin. A person opening a pane moves the camera to it.
+A control-socket caller leaves the camera alone and gets an out-of-view
+toast when needed.
 
 ## Add a pane kind
 
@@ -106,9 +93,7 @@ A mod pane kind needs no Rust: its `mod.json` `"pane"` block declares `header`, 
 
 ## Testing
 
-`cargo test --locked` runs the unit laws, the property test (set `PROPTEST_CASES=5000` for a
-deeper local run), a `canvas.json` round trip, and the scale-equivalence test, which renders
-real pane chrome at 100% and 50% and checks every part is exactly half. A debug build panics
-on a broken invariant with the violation, the intent that broke it and the last 256 intents,
-so feeding those intents to `step` in a test reproduces the bug. Delete any
-`proptest-regressions/` folder a failing run leaves behind once the bug has its own test.
+The [geometry tests](../../src/canophy/tests.rs) exercise the laws and random
+intent sequences. The native render test compares the same pane chrome at
+two scales. If a debug invariant fails, replay the recorded intents as a
+focused test.

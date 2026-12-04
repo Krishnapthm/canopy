@@ -20,7 +20,7 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
   and `herdr` (the app: data, commands, toasts, state). Their exact types are in
   `gpui-kit.d.ts` and `herdr.d.ts` in the app home, regenerated for this version
   on every start. When unsure of a name or argument, read them; do not guess.
-- The app home's `AGENTS.md` is the full guide; this page is the fast path.
+- The app home's `AGENTS.md` points to shipped examples and explains how to edit a personal copy.
 - Mods are trusted code: they can run programs and fetch URLs. Make only the mod
   the person asked for.
 

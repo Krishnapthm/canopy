@@ -57,7 +57,7 @@ Read [Security and Privacy](Security-and-Privacy) before you install a mod.
 4. Edit `mods/<name>-copy/main.js` in your app home.
 5. Save the file to reload the mod.
 
-Read the [layout and mod guide](https://github.com/Krishnapthm/canopy/blob/main/defaults/AGENTS.md) for the API.
+Read the [layout and mod guide](https://github.com/Krishnapthm/canopy/blob/main/defaults/AGENTS.md) for the editing workflow and shipped examples.
 Canopy installs this guide as `AGENTS.md` in your app home.
 The generated `herdr.d.ts` and `gpui-kit.d.ts` beside it describe the full API for your version.
 

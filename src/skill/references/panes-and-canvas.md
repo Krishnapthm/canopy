@@ -43,6 +43,12 @@ canopy do wire.connect '{"a":"t7","b":"p3"}'
 canopy do wire.remove '{"a":"t7","b":"p3"}'
 ```
 
+## Plans and comments
+
+Use `canopy pane new plan docs/plan.md` to show an existing plan. Comments go
+to the plan's author. A changed plan clears comments on the old revision,
+so save edits before asking the person to comment.
+
 ## Quotes and annotations
 
 - The person selects lines in a file pane and sends them: they arrive pasted in

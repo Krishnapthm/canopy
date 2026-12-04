@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The previous defaults must remain eligible for a byte-identical upgrade.
+set -euo pipefail
+base=${1:?usage: scripts/check-shipped-keys <base revision>}
+previous=$(mktemp)
+trap 'rm -f "$previous"' EXIT
+
+for name in keys.json keys.macos.json; do
+  git show "$base:defaults/$name" > "$previous"
+  if cmp -s "$previous" "defaults/$name"; then continue; fi
+
+  found=false
+  for snapshot in src/keys/shipped/*-"$name"; do
+    if cmp -s "$previous" "$snapshot" &&
+      grep -Fxq "    include_str!(\"${snapshot#src/}\")," src/keys.rs; then
+      found=true
+      break
+    fi
+  done
+  if ! "$found"; then
+    printf 'Keep %s:defaults/%s as an exact snapshot in src/keys/shipped/ and include it in src/keys.rs.\n' "$base" "$name" >&2
+    exit 1
+  fi
+done

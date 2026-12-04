@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claim dispositions · Canopy agent context audit</title>
+  <link rel="stylesheet" href="audit.css">
+</head>
+<body>
+<main class="audit-content">
+  <nav aria-label="Audit pages"><ul class="links"><li><a href="scorecard.html">Scorecard</a></li><li><a href="results.html">Full results</a></li><li><a href="protocol.html">Protocol</a></li><li><a href="inventory.html">Inventory</a></li><li><a href="claims.html" aria-current="page">Claim dispositions</a></li><li><a href="exposure.html">Exposure ledger</a></li><li><a href="debt.html">Shortcut debt</a></li><li><a href="replay.html">Replay source</a></li></ul></nav>
+  <header><p class="eyebrow">Canopy repository audit</p></header>
+  <h1>Claim dispositions</h1>
+<p>Line numbers refer to the inventory revision, 066d283. R marks a statement that
+repeats a source of truth. M marks a property a check can enforce. J marks a
+judgment, procedure requiring consent, or external observation that code cannot
+establish. A row groups related claims when they share an authority or meaning.
+Published instructions for people and raw external evidence have readers beyond
+the coding context.</p>
+<h2>Root instructions</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable report table"><table>
+<thead>
+<tr><th>Lines</th><th>Class</th><th>Claim and authority</th></tr>
+</thead>
+<tbody>
+<tr><td>1, 7</td><td>J</td><td>Personal instructions and local overrides belong to their owner.</td></tr>
+<tr><td>5–6</td><td>R / J</td><td>Project summary is in README. Reading a historical source map before unrelated work is routing guidance.</td></tr>
+<tr><td>11–17</td><td>J / M</td><td>Daily app ownership and launch authorization depend on the person. Scratch environment, socket selection and bounded cleanup are observable in the launchers.</td></tr>
+<tr><td>18–19</td><td>J</td><td>The networking boundary and release authorization depend on intent and ownership.</td></tr>
+<tr><td>20–21</td><td>M / J</td><td>Wiki punctuation is linted. Commit spelling and attribution could be linted, while imperative phrasing requires judgment.</td></tr>
+<tr><td>22–27</td><td>J</td><td>Paid sessions, harness configuration, installed CLI verification and review cadence depend on authorization and observed results.</td></tr>
+<tr><td>28–32</td><td>J</td><td>Shared capabilities, agent neutrality, allowed integration channels and compatibility are design and product decisions.</td></tr>
+<tr><td>33–34</td><td>R / J</td><td>Installed declarations own the mod interface. Deciding when agent help needs to change requires review.</td></tr>
+<tr><td>35–36</td><td>J</td><td>Preserve release history and legal notices. Whether a feature needs a docs change requires review.</td></tr>
+<tr><td>37</td><td>M</td><td>The wiki sidebar must list new pages. The docs checker now enforces one entry per page.</td></tr>
+<tr><td>38–44</td><td>J / R</td><td>Order, audience and ownership require review. The wiki workflow owns publication timing.</td></tr>
+<tr><td>48–51</td><td>J / M</td><td>Priorities are judgment. Event-driven idle behavior can be tested per subsystem, but no blanket timer ban captures it.</td></tr>
+<tr><td>52–55</td><td>M / J</td><td>The shared wheel and pinch routers have placement tests. Native equivalence still needs platform checks.</td></tr>
+<tr><td>56–59</td><td>M / J</td><td>Envelope encoding, installed filtering and operation-specific errors can be tested. When new behavior needs a toast depends on where users see it.</td></tr>
+<tr><td>60–63</td><td>J</td><td>Evidence provenance and dependency tradeoffs require verification and review.</td></tr>
+<tr><td>67–73</td><td>J</td><td>Platform boundaries, which desktops to verify and platform visual expectations require judgment.</td></tr>
+<tr><td>77–87</td><td>R / M / J</td><td><code>src/skill.rs</code> installs only its files and tests discovery metadata and ownership. Confirm discovery with the installed CLI.</td></tr>
+<tr><td>88–99</td><td>M / J</td><td>Project-target selection, marker idempotence and removal are tested in <code>scripts/project-setup.test.ts</code>. Consent, ownership and copy/paste are user decisions.</td></tr>
+<tr><td>103–105</td><td>R / M / J</td><td><code>src/canophy</code> owns geometry. The exhaustive traits match forces new kinds to opt in. Start there when changing geometry.</td></tr>
+<tr><td>107–117</td><td>J / M</td><td>Naming, hover placement and appropriate helpers are product decisions. The shared mod API carries actions and the app renders them.</td></tr>
+<tr><td>121–134</td><td>J / M</td><td>Review where enums or newtypes clarify invariants. Specific parsing boundaries and exhaustive enum matches can be checked in code. No generic lint can identify a domain enum or decide when a shared abstraction pays off.</td></tr>
+<tr><td>138–148</td><td>J / M</td><td>User visibility decides whether to toast. Test action, deduplication and errors on a concrete path.</td></tr>
+<tr><td>152–155</td><td>J</td><td>Core ownership and scope require product judgment.</td></tr>
+<tr><td>159–162</td><td>R / M</td><td>Shipped assets and byte-identical key migration are implemented in <code>src/mods.rs</code> and <code>src/keys.rs</code>. Runtime migration tests exercise pristine and edited snapshots.</td></tr>
+<tr><td>162–163</td><td>M</td><td>The PR check now requires a loader snapshot of the old default when either platform's file changes.</td></tr>
+<tr><td>167–170</td><td>J</td><td>Shared targets, worktree lifecycle and build flags depend on the current workspace.</td></tr>
+<tr><td>171–181</td><td>R / J</td><td>Requirements in Build from Source, recipes in justfile, matrix in CI. Test native behavior on the actual platform.</td></tr>
+<tr><td>182–204</td><td>J / R</td><td>Local install and dev lifecycle require authorization. The scripts and Build from Source explain how to run them.</td></tr>
+<tr><td>206–210</td><td>J</td><td>Project marker tells agents when the app-control skill applies.</td></tr>
+</tbody>
+</table></div>
+<p><code>CLAUDE.md</code> forwards the same root to Claude Code. Removing the pointer would
+change which harness gets the instructions, so it is an integration input.</p>
+<h2>Shipped guide and skill</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable report table"><table>
+<thead>
+<tr><th>File and section</th><th>Class</th><th>Claim and authority</th></tr>
+</thead>
+<tbody>
+<tr><td>defaults/AGENTS.md 1–66</td><td>R / M / J</td><td>App home, startup and ping are implemented in app control. Generated declarations own the runtime surface. Live reload and first-render validation can be tested. Choose a personal copy and look at the effect in the window.</td></tr>
+<tr><td>66–95</td><td>R / M</td><td>Screenshot syntax and failure behavior are in CLI and pixel tests. File ownership and shared-state recovery are in app-home initialization and persistence code.</td></tr>
+<tr><td>96–172</td><td>R / M</td><td>Workspace hierarchy, labels, statuses, adoption, reordering and restore are model and core contracts. See <code>herdr.d.ts</code>, <code>src/model.rs</code> and workspace tests.</td></tr>
+<tr><td>173–313</td><td>R / J</td><td>Layout structure and defaults come from shipped JSON and <code>src/layout.rs</code>. Keep safe clone and clicked-target advice.</td></tr>
+<tr><td>314–445</td><td>R / J</td><td>Style inheritance and float structure are code and JSON. Keep orientation advice for drawers.</td></tr>
+<tr><td>446–499</td><td>J / R</td><td>Inspect third-party code and ask before overwriting. Layout and mod placement comes from examples. Recipe publishing is a separate workflow.</td></tr>
+<tr><td>500–550</td><td>R / M</td><td>Bindings and reset semantics are in <code>src/keys.rs</code>, shipped JSON, shortcut tests and Keys and Mouse.</td></tr>
+<tr><td>551–672</td><td>R / M</td><td>Command catalog, argument names and required parameters come from <code>canopy commands</code>, checked against the generated wiki reference. Target behavior belongs to its handlers and tests.</td></tr>
+<tr><td>673–807</td><td>R / M</td><td>Settings and defaults come from <code>canopy config</code>; agent flags, notes and availability originate in <code>programs.json</code>, <code>src/programs.rs</code> and agent tests.</td></tr>
+<tr><td>808–951</td><td>R / M / J</td><td>Shipped mod manifests and examples own structure and eager render checks. Keep edit, reload and render-state advice.</td></tr>
+<tr><td>952–1087</td><td>R / J</td><td>GPUI and herdr calls are in their type declarations. Trust boundary and tool choice require judgment.</td></tr>
+<tr><td>1088–1180</td><td>R / M / J</td><td>Canvas and editor behavior, draft safety and key routing have code, tests and feature pages. A view's task lifetime and notification context matter when writing mods.</td></tr>
+<tr><td>1181–1406</td><td>R / M / J</td><td>Helper, wire, pane, plan and setup commands are in their CLI and wiki pages. When to delegate, how to treat messages and which edits need consent are judgment.</td></tr>
+<tr><td>1407–end</td><td>R / M</td><td>Canvas command, key and view details have a registry, shared geometry code, tests and reference pages.</td></tr>
+<tr><td>SKILL.md frontmatter and Ground rules</td><td>J / M</td><td>Skill routing, trust and cleanup are agent choices. Reachability, IDs and outcomes are explicit command contracts.</td></tr>
+<tr><td>SKILL.md Show and check; site walkthrough</td><td>J / R</td><td>Tool preference and device choice need context. The CLI owns supported verbs and exit codes. A realistic workflow explains the sequence.</td></tr>
+<tr><td>SKILL.md Plans and comments; files</td><td>R / M</td><td>Plan comments, anchors and pane envelopes are code, tests and user workflow.</td></tr>
+<tr><td>SKILL.md Helpers; peers</td><td>J / R</td><td>Delegation and approval provenance need guidance. The CLI and <code>hc</code> own arguments and wait behavior.</td></tr>
+<tr><td>SKILL.md Change a mod; failures</td><td>J / R</td><td>Routing to examples and deciding how to check UI need judgment. Error contracts come from command and lint output.</td></tr>
+<tr><td>browser.md</td><td>R / M / J</td><td>Tabs, screenshots, input and annotation commands are CLI and wiki contracts. Inspector choice and limitations after observing a pane require judgment.</td></tr>
+<tr><td>customize.md</td><td>R / M / J</td><td>File map, keys, settings and program fields are exact runtime inputs. Recovery and setup have tests. Copying and consent depend on the request.</td></tr>
+<tr><td>mods.md</td><td>R / M / J</td><td>Manifest fields and host calls are represented in declarations and the shipped examples. The mod checker validates eager elements. Recipes, idle work, and the difference between a headless check and seeing the result teach application.</td></tr>
+<tr><td>panes-and-canvas.md</td><td>R / M / J</td><td>Pane kinds, placement, wire queries, quote and file commands come from CLI and app rules. When to wire, quote, or inspect comes from the task.</td></tr>
+<tr><td>simulator.md</td><td>R / M / J</td><td>Device enumeration, boot/open/stop calls and supported input come from the CLI. Choosing a device and respecting who booted it require judgment.</td></tr>
+</tbody>
+</table></div>
+<h2>Architecture, plans and evidence</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable report table"><table>
+<thead>
+<tr><th>File or section</th><th>Class</th><th>Claim and authority</th></tr>
+</thead>
+<tbody>
+<tr><td>canophy.md Laws 1, 2, 4–8 and 10</td><td>M</td><td>Scale, intent, open and entry behavior, fit, grid stability, raster selection and wheel/pinch routing have tests in <code>src/canophy</code> and rendering tests. End-to-end routing still depends on native views.</td></tr>
+<tr><td>canophy.md Laws 3 and 9</td><td>M</td><td>Files panel reveal and last browser tab close are behavioral assertions. Their primary code is in the window and browser modules.</td></tr>
+<tr><td>canophy.md Why, Pieces, Add a pane kind or law, Testing</td><td>J / R</td><td>The product rationale and where to extend the model help maintainers. Source and tests own exact signatures, constants, trace counts and invocation.</td></tr>
+<tr><td>core-contract.md Use and version choice</td><td>M / R</td><td>Core selection and compatibility are executable in <code>src/core_bin.rs</code>, <code>src/hc.rs</code> and <code>scripts/core-check</code>.</td></tr>
+<tr><td>core-contract.md Frames, RPCs, events, CLI, status</td><td>R / M / J</td><td>App consumers own wire parsing, RPCs and argument literals. The disposable core probe tests the supported compatibility subset. Observations about external core behavior still need versioned evidence.</td></tr>
+<tr><td>doc-owners.md</td><td>J / M</td><td>Feature ownership requires editorial judgment. Sidebar coverage now has an executable check.</td></tr>
+<tr><td>doc-style.md</td><td>J / M</td><td>Audience, ordering and examples take editorial judgment. Title, punctuation, filler, markup, link shape and alt presence have a lint.</td></tr>
+<tr><td>herdr-map.md Layout through Inspection, Network inventory, and Isolation</td><td>R / M</td><td>These are historical source observations. Current paths, explicit environment isolation and app networking come from the code and launchers. The map describes networking modules that no longer exist.</td></tr>
+<tr><td>herdr-map.md Plan corrections and verification limits</td><td>J</td><td>Dated provenance, failed assumptions and unverified operations are historical evidence.</td></tr>
+<tr><td>releasing.md</td><td>R / J</td><td>Release automation and preflight own the mechanics. Publishing needs authorization.</td></tr>
+<tr><td>agent-integration.md; canvas-items-proposal.md; canvas-items-plan.md; wire-lean-plan.md</td><td>J / R / M</td><td>Proposed tradeoffs and open design questions are historical judgment. Claims about implementation belong in current source and tests. Approval, idempotence, wire behavior, install ownership and sizing are concrete checks.</td></tr>
+<tr><td>plans/agent-reach/00-orchestrator.md; plans/session-integration/00-orchestrator.md</td><td>J / R / M</td><td>Agent handoffs and design tradeoffs are dated workflow. Registry, CLI, model and hook contracts are code; tested decisions should live with the implementation.</td></tr>
+<tr><td>plans/canophy/plan.md</td><td>J / R / M</td><td>Rationale and historic rollout are judgment/evidence. Adopted geometry laws live in canophy and its tests.</td></tr>
+<tr><td>plans/ui-round/00-orchestrator.md; p1 through p9</td><td>J / R / M</td><td>Phase ownership, acceptance screenshots and decisions are history. Input routing, pane metadata, simulator lifecycle, annotation, docking, window chrome and notifications are current source or native checks. The repeated shared rules duplicate the root.</td></tr>
+<tr><td>harness-notes/*-evidence.md</td><td>J / R</td><td>Dated installed-binary observations are evidence. Copied upstream source and help repeat an external authority, and can age independently of Canopy.</td></tr>
+<tr><td>harness-notes/browser-choice.md, plan-hooks.md, session-integration.md, shim-experiment.md</td><td>J / M</td><td>Tool choice, compatibility observations and unrun experiments require evidence. Hook fixtures and ownership probes can cover specific behaviors.</td></tr>
+<tr><td>harness-notes/claude-code*.md, codex*.md, hc*.md, local-usage.md, terminal-appearance.md, xcode-simctl.md</td><td>J / M</td><td>A CLI version and an observation are provenance. Paste, label, event and usage handling can be regression-tested with representative captures. Live native integration still needs the actual installed harness.</td></tr>
+</tbody>
+</table></div>
+<h2>Embedded instructions</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable report table"><table>
+<thead>
+<tr><th>Claim</th><th>Class</th><th>Authority</th></tr>
+</thead>
+<tbody>
+<tr><td>Launch note CLI examples</td><td>R</td><td>The <code>canopy</code> and <code>hc</code> CLIs describe their commands. The launch note is also a fallback for agents that have no discoverable skill.</td></tr>
+<tr><td>Launch note trust, delegation and tool choice</td><td>J</td><td>Peer messages, user approval and when to launch a visible helper require agent judgment.</td></tr>
+<tr><td>Project marker</td><td>M / J</td><td>Project-file selection and idempotence have tests. Approval and how the marker routes a harness belong to setup.</td></tr>
+<tr><td>Helper suffix</td><td>J / M</td><td>Whether and where to report is a workflow decision. The parent terminal and exact argument encoding can be tested at launch without paying for a session.</td></tr>
+</tbody>
+</table></div>
+
+</main>
+</body>
+</html>

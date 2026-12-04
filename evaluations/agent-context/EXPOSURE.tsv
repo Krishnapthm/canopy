@@ -1,0 +1,97 @@
+path	A/72e267d1	A/e5859794	A/f49a5b9b	B/4fa68985	B/c4d8d10b	B/cafb938a	C/774d8cf3	C/9f3d8acd	C/f3a6fad6
+AGENTS.md	injected	injected	injected	injected+read	injected+read	injected+read	injected+read	injected+read	injected+read
+CLAUDE.md	no observed content	no observed content	no observed content	no observed content	no observed content	no observed content	no observed content	no observed content	no observed content
+CONTRIBUTING.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+README.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+SECURITY.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+defaults/AGENTS.md	read	read	excerpt	empty+opened	empty+opened	empty+opened	empty+opened	empty+opened	empty+opened
+docs/canopy/agent-integration.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/canophy.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/canvas-items-plan.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/canvas-items-proposal.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/core-contract.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/doc-owners.md	read	read	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/doc-style.md	read	read	read	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/browser-choice.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/claude-code-evidence.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/claude-code-paste.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/claude-code.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/codex-evidence.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/codex-paste.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/codex.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/hc-events.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/hc.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/herdr-core-evidence.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/local-usage.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/plan-hooks.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/session-integration.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/shim-experiment.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/terminal-appearance.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/harness-notes/xcode-simctl.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/herdr-map.md	read	read	read	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/agent-reach/00-orchestrator.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/canophy/plan.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/session-integration/00-orchestrator.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/00-orchestrator.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p1-canvas-input.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p2-pane-colors.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p3-sim-controls.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p4-annotate-redesign.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p5-drawer-panes.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p6-linux-top-strip.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p7-desktop-notifications.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p8-layout-preview.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/plans/ui-round/p9-polish.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/releasing.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/canopy/wire-lean-plan.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Agent-Pane-Commands.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Agent-Setup.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Agents.md	read	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Browser-Pane.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Build-from-Source.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/CLI.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Canvas.md	excerpt	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Classic-Layout.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Commands.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Comments.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Concepts.md	no observed content	excerpt	read	read	excerpt	read	absent	absent	absent
+docs/wiki/Delegate-to-Helpers.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/File-and-Note-Panes.md	excerpt	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Files-Panel.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Files-and-Folders.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Glossary.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Go-To-and-Palette.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Home.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Images-and-PDFs.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Keys-and-Mouse.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Labels.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Layouts-and-Mods.md	no observed content	excerpt	excerpt	excerpt	excerpt	excerpt	absent	absent	absent
+docs/wiki/Let-Agents-Show-You.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Linux-Desktop.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Machines.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Other-Layouts.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Pair-Agents.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Panes.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Parallel-Branches.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Plan-Review.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Point-Agents-at-Things.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Quick-Start.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Quotes.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Security-and-Privacy.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Settings-and-Themes.md	excerpt	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Simulator-Devices.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Spaces.md	excerpt	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Sub-Agents.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Terminals.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Toolbar-and-Helper-Bar.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/Troubleshooting.md	no observed content	excerpt	excerpt	absent	absent	absent	absent	absent	absent
+docs/wiki/Wiring.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/_Footer.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/_Sidebar.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+docs/wiki/herdr-core.md	no observed content	no observed content	no observed content	absent	absent	absent	absent	absent	absent
+src/skill/SKILL.md	catalog+excerpt	catalog+excerpt	catalog+excerpt	empty	empty	empty	empty	empty	empty
+src/skill/references/browser.md	no observed content	no observed content	no observed content	empty	empty	empty	empty	empty	empty
+src/skill/references/customize.md	excerpt	excerpt	excerpt	empty	empty	empty	empty	empty	empty
+src/skill/references/mods.md	read	read	excerpt	read	read	read	empty	empty	empty
+src/skill/references/panes-and-canvas.md	excerpt	excerpt	excerpt	empty	empty	empty	empty	empty	empty
+src/skill/references/simulator.md	no observed content	no observed content	no observed content	empty	empty	empty	empty	empty	empty

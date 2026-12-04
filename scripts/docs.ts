@@ -1,7 +1,7 @@
 // Modified for Canopy.
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { lintStyle, wikiPages } from "./doc-style";
+import { checkWikiStyle } from "./doc-style";
 
 export type Command = { name: string; about: string; args: { name: string; required: boolean }[] };
 export type Reference = { help: string; commands: Command[] };
@@ -123,9 +123,9 @@ async function main() {
   }
   // The agent skill's examples are checked like the wiki's, so a renamed flag or command fails here.
   const skill = ["src/skill/SKILL.md", ...(await readdir("src/skill/references")).filter(f => f.endsWith(".md")).sort().map(f => `src/skill/references/${f}`)];
-  const files = ["README.md", ...(await readdir("docs/wiki")).filter(f => f.endsWith(".md")).sort().map(f => `docs/wiki/${f}`), ...skill];
+  const files = ["README.md", "defaults/AGENTS.md", ...(await readdir("docs/wiki")).filter(f => f.endsWith(".md")).sort().map(f => `docs/wiki/${f}`), ...skill];
   for (const file of files) errors.push(...checkMarkdown(file, await readFile(file, "utf8"), ref));
-  for (const file of await wikiPages()) errors.push(...lintStyle(file, await readFile(file, "utf8")));
+  errors.push(...await checkWikiStyle());
   if (errors.length) throw new Error(errors.join("\n"));
   console.log(`${mode === "generate" ? "Generated references and checked" : "Checked references, style and"} CLI examples in ${files.length} pages.`);
 }

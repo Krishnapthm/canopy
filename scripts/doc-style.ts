@@ -2,8 +2,9 @@
 // docs/canopy/doc-style.md (filler words, em dashes, portable Markdown for a
 // later Fumadocs move). How well a page reads is left to review.
 // Run on files: `bun scripts/doc-style.ts docs/wiki/Panes.md`; with no files it
-// checks every hand-written page. `bun scripts/docs.ts check` runs it too.
+// checks every hand-written page and the sidebar. `bun scripts/docs.ts check` runs it too.
 import { readdir, readFile } from "node:fs/promises";
+import { basename } from "node:path";
 
 const banned = ["simply", "easily", "seamless", "seamlessly", "powerful", "robust", "leverage", "utilize"];
 // "Note that" is filler only as an opener, not in "a note that has text".
@@ -42,9 +43,35 @@ export async function wikiPages(): Promise<string[]> {
   return (await readdir("docs/wiki")).filter(f => f.endsWith(".md") && f !== "Commands.md").sort().map(f => `docs/wiki/${f}`);
 }
 
+/** Each published page needs exactly one entry in the wiki navigation. */
+export function lintSidebar(pages: string[], sidebar: string): string[] {
+  const file = "docs/wiki/_Sidebar.md";
+  const missing = new Set(pages.filter(page => !basename(page).startsWith("_")).map(page => basename(page, ".md")));
+  const seen = new Set<string>();
+  const errors: string[] = [];
+  for (const [i, line] of sidebar.split("\n").entries()) {
+    const target = line.match(/^\s*[-*+] \[[^\]]+\]\(([A-Za-z][\w-]*)\)\s*$/)?.[1];
+    if (!target) continue;
+    if (seen.has(target)) errors.push(`${file}:${i + 1}: duplicate page: ${target}`);
+    else if (!missing.delete(target)) errors.push(`${file}:${i + 1}: unknown page: ${target}`);
+    seen.add(target);
+  }
+  for (const target of missing) errors.push(`${file}: missing page: ${target}`);
+  return errors;
+}
+
+export async function checkWikiStyle(): Promise<string[]> {
+  const pages = await wikiPages();
+  const errors = await Promise.all(pages.map(async file => lintStyle(file, await readFile(file, "utf8"))));
+  const sidebar = await readFile("docs/wiki/_Sidebar.md", "utf8");
+  return [...errors.flat(), ...lintSidebar([...pages, "docs/wiki/Commands.md"], sidebar)];
+}
+
 if (import.meta.main) {
-  const files = process.argv.slice(2).length ? process.argv.slice(2) : await wikiPages();
-  const errors = (await Promise.all(files.map(async f => lintStyle(f, await readFile(f, "utf8"))))).flat();
+  const files = process.argv.slice(2);
+  const errors = files.length
+    ? (await Promise.all(files.map(async file => lintStyle(file, await readFile(file, "utf8"))))).flat()
+    : await checkWikiStyle();
   if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
-  console.log(`Style clean in ${files.length} page${files.length === 1 ? "" : "s"}.`);
+  console.log("Wiki style check passed.");
 }
