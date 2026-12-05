@@ -107,11 +107,13 @@ linear filtering.
 `Layout` gains `raster` (the scale content is laid out at) and `picture = scale / raster`.
 `rest_scale` already holds this rule for PDFs. Make it the one source for every pane:
 - Rested: `raster = scale`, `picture = 1`. This is exactly today's crisp path.
-- Easing: `raster` = the destination scale. Text is laid out once at the final size and
-  slides into place, sharp the whole way when zooming out.
-- Gesture: `raster` = the scale when the gesture started. If the picture drifts past
-  `[0.5, 1.4]`, it is re-rasterized at the current scale. The wide band is hysteresis, so it
-  never toggles. Past 1.4 an upscaled bitmap gets soft, and below 0.5 minification aliases.
+- Easing and gesture: `raster` starts at the zoom when the motion began. If the picture
+  drifts past `[0.5, 1.4]`, it is re-rasterized at the current scale. The wide band is
+  hysteresis, so it never toggles. Past 1.4 an upscaled bitmap gets soft, and below 0.5
+  minification aliases. (Laying an ease out at its destination was dropped: a zoom-out ease
+  would start with tiny text blown up 4x.)
+- State, not the clock, rests a gesture: on the gesture's end event, else `GESTURE_REST`
+  after its last event.
 
 Store the gesture's raster in `Motion::Gesture`, so it stays one state and needs no extra
 flags.
@@ -144,6 +146,10 @@ GPUI scene and keep their current path.
   400 ms) is checked in the same run.
 
 ### 3. Pane corners and outline
+
+(On `main` every frame is `border_1` with thicker rings drawn as an outer shadow, so the
+`BORDER` mismatch below no longer applies. The fix that shipped is `Layout::inner_radius`:
+the terminal rounds its background fills, root and grid, to the frame's inner bottom radius.)
 
 - `Layout` gets the frame width (1, or 2 when synced) instead of the `BORDER` constant, so
   the body never covers the outline. Callers that pass synced state go through `layout()`.
