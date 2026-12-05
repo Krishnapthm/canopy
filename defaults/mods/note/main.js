@@ -14,6 +14,6 @@ export default class Note extends View {
   }
   render() {
     const t = theme();
-    return div().size_full().min_h(0).p(8).bg(t.canvas).text_color(t.foreground).child(Editor.new(this.code).size_full());
+    return div().size_full().min_h(0).p(8).bg(t.page).text_color(t.foreground).child(Editor.new(this.code).size_full());
   }
 }
