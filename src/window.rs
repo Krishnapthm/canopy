@@ -5388,6 +5388,8 @@ impl Render for AppWindow {
         self.release_pdf_drops(window, cx);
         self.sync_viewport(window);
         self.sync_panes(cx);
+        // Keys on the canvas itself are commands (Space pans), not typing, so the pointer stays.
+        cx.set_cursor_hide_mode(if self.focus.is_focused(window) { gpui::CursorHideMode::Never } else { gpui::CursorHideMode::OnTyping });
         crate::bench::count(&crate::bench::WINDOW);
         let _timed = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::bench::frame_start();

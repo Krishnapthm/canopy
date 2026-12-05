@@ -6111,6 +6111,7 @@ impl Window {
             keystroke = Some(key_down_event.keystroke.clone());
             // Once per typing run: re-hiding on every repeat fights each pointer move (flicker).
             if key_down_event.keystroke.key_char.is_some()
+                && !key_down_event.is_held
                 && matches!(
                     cx.cursor_hide_mode,
                     CursorHideMode::OnTyping | CursorHideMode::OnTypingAndAction
