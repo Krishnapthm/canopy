@@ -406,6 +406,7 @@ mod tests {
         assert_eq!(claude_reply(Decision::Cancel, input), Value::Null);
     }
 
+    #[cfg(unix)]
     #[test]
     fn codex_reads_only_the_current_turn_and_dedupes_private_snapshots() {
         use std::os::unix::fs::PermissionsExt;
