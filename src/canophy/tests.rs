@@ -403,13 +403,57 @@ fn rest_scale_uses_the_destination_or_waits_for_a_gesture() {
     let now = Instant::now();
     let camera = Camera::new(0., 0., 0.5);
     let ease = Motion::ease(camera, Camera::new(0., 0., 1.25), [0., 0.], now);
-    let gesture = Motion::Gesture { since: now };
+    let gesture = Motion::Gesture { since: now, raster: 0.5 };
     assert_eq!(rest_scale(&Motion::Rested, camera, &pane, now), Some(0.5));
     assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.25));
     assert_eq!(rest_scale(&gesture, camera, &pane, now), None);
     assert_eq!(rest_scale(&gesture, camera, &pane, now + GESTURE_REST), Some(0.5));
     pane.pinned = Some([0., 0., 560., 720.]);
     assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.));
+}
+
+/// Law 8: while the camera moves, panes stay laid out at the raster zoom and the picture scales
+/// them; they are laid out again only past `PICTURE`, and at the camera's zoom once it rests.
+#[test]
+fn a_moving_camera_holds_the_raster_within_the_picture_band() {
+    use super::{Motion, drawn};
+    use std::time::Instant;
+
+    let now = Instant::now();
+    let mut gesture = Motion::Rested.gesture(1., now);
+    for zoom in [1.1, 1.25, 1.4] {
+        gesture = gesture.gesture(zoom, now);
+        gesture.hold(zoom);
+        assert_eq!(gesture.raster(zoom), 1., "held at {zoom}");
+    }
+    gesture.hold(1.5);
+    assert_eq!(gesture.raster(1.5), 1.5, "laid out again past the band");
+    gesture.hold(0.76);
+    assert_eq!(gesture.raster(0.76), 1.5, "0.76 / 1.5 is still inside the band");
+    assert_eq!(Motion::Rested.raster(0.8), 0.8, "a rested camera draws at its zoom");
+
+    let live = Camera::new(40., -20., 0.6);
+    let at = drawn(&gesture, live);
+    assert_eq!((at.origin(), at.zoom()), (live.origin(), 1.5));
+    // The picture (live / raster about the canvas origin) puts every world point where the live camera does.
+    let p = [300., 120.];
+    let [dx, dy] = at.to_screen(p);
+    let s = live.zoom() / at.zoom();
+    let [lx, ly] = live.to_screen(p);
+    assert!((dx * s - lx).abs() < 1e-3 && (dy * s - ly).abs() < 1e-3);
+}
+
+/// An ease zooms by the same ratio each frame, so halfway from 0.25 to 1 is 0.5, not 0.625.
+#[test]
+fn an_ease_zooms_geometrically() {
+    use super::{Motion, motion::EASE};
+    use std::time::Instant;
+
+    let now = Instant::now();
+    let ease = Motion::ease(Camera::new(0., 0., 0.25), Camera::new(0., 0., 1.), [0., 0.], now);
+    let t = (1. - 0.5f32.powf(1. / 3.)) * EASE.as_secs_f32(); // ease_out(t) == 0.5
+    let (camera, going) = ease.frame(now + std::time::Duration::from_secs_f32(t)).unwrap();
+    assert!(going && (camera.zoom() - 0.5).abs() < 1e-3, "{}", camera.zoom());
 }
 
 /// A saved canvas with every pane kind, in the exact bytes `Document::save` writes.

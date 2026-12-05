@@ -6,7 +6,7 @@
 //! chrome is written in `wpx(n)`: `n` px at 100%, `n * scale` px in a pane. Outside a pane the
 //! window rem is the UI font size, so `wpx(n)` is exactly `n` px there and shared components can
 //! use it too. Lengths written in px stay screen-fixed: overlay chrome (frame, resize grips).
-use gpui::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Rems, Window, px, rems};
+use gpui::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, Rems, Styled, Window, div, px, rems};
 
 /// `n` world px of pane chrome (see the module docs).
 pub(in crate::window) fn wpx(n: f32) -> Rems { rems(n / crate::settings::ui_font_size()) }
@@ -48,6 +48,47 @@ impl Element for ScaledPane {
     }
 }
 
+/// A canvas layer drawn as a picture: `child` (positioned like any pane on the canvas) laid
+/// out as usual, then scaled by `scale` about the canvas's top-left as it draws (law 8, see
+/// `canophy::drawn` and `Window::with_picture`). Panes stay in this scope at scale 1 too, so a
+/// cached terminal recorded at rest replays at the scale of a later frame.
+pub(in crate::window) struct Picture {
+    scale: f32,
+    layer: AnyElement,
+}
+
+impl Picture {
+    pub(in crate::window) fn new(scale: f32, child: impl IntoElement) -> Self {
+        // The full-canvas layer gives the picture its origin; it has no handlers, so no hitbox.
+        Self { scale, layer: div().absolute().inset_0().child(child).into_any_element() }
+    }
+}
+
+impl IntoElement for Picture {
+    type Element = Self;
+    fn into_element(self) -> Self { self }
+}
+
+impl Element for Picture {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> { None }
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> { None }
+
+    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        (self.layer.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        window.with_picture(bounds.origin, self.scale, |window| { self.layer.prepaint(window, cx); });
+    }
+
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        window.with_picture(bounds.origin, self.scale, |window| self.layer.paint(window, cx));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ScaledPane, wpx};
@@ -84,5 +125,38 @@ mod tests {
                 assert!((f32::from(*w) - f32::from(g)).abs() <= 1., "full {f:?} half {h:?}");
             }
         }
+    }
+}
+
+/// GPUI's picture map (`Scene::picture`, vendored patch): a replayed cached view draws under
+/// the picture current at replay, so an idle terminal follows a zoom it was not redrawn for.
+#[cfg(test)]
+mod picture_tests {
+    use gpui::{Bounds, ContentMask, Picture, Quad, Scene, ScaledPixels, Size, point};
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
+        Bounds { origin: point(ScaledPixels(x), ScaledPixels(y)), size: Size { width: ScaledPixels(w), height: ScaledPixels(h) } }
+    }
+
+    #[test]
+    fn a_replay_draws_under_the_current_picture() {
+        let quad = Quad { bounds: rect(100., 100., 40., 20.), content_mask: ContentMask { bounds: rect(0., 0., 1000., 1000.) }, ..Default::default() };
+        let mut first = Scene::default();
+        first.picture = Some(Picture { scale: 0.5, offset: point(ScaledPixels(10.), ScaledPixels(0.)) });
+        first.insert_primitive(quad);
+        assert_eq!(first.quads[0].bounds, rect(60., 50., 20., 10.));
+
+        let mut next = Scene::default();
+        next.picture = Some(Picture { scale: 2., offset: point(ScaledPixels(0.), ScaledPixels(0.)) });
+        next.replay(0..first.len(), &first);
+        assert_eq!(next.quads[0].bounds, rect(200., 200., 80., 40.));
+    }
+
+    #[test]
+    fn nested_pictures_compose() {
+        let inner = Picture { scale: 2., offset: point(ScaledPixels(5.), ScaledPixels(0.)) };
+        let outer = Picture { scale: 0.5, offset: point(ScaledPixels(0.), ScaledPixels(10.)) };
+        let p = point(ScaledPixels(3.), ScaledPixels(4.));
+        assert_eq!(inner.then(outer).point(p), outer.point(inner.point(p)));
     }
 }
