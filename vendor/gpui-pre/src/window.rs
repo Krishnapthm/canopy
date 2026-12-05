@@ -4266,10 +4266,11 @@ impl Window {
     }
 
     /// Draws `f` as a picture of itself: laid out as usual, then scaled by `scale` about
-    /// `origin` (window px) as its primitives and hitboxes enter the frame. Nothing inside is
-    /// laid out, shaped or rasterized again for the scale, so a moving zoom stays rigid and
-    /// cheap. Scale 1 still opens the scope, so a cached view recorded at rest replays at
-    /// whatever scale is current later. Call it around both prepaint and paint.
+    /// `origin` and moved by `shift` (window px) as its primitives and hitboxes enter the
+    /// frame. Nothing inside is laid out, shaped or rasterized again, so a moving pan or zoom
+    /// stays rigid and cheap, and a cached view keeps its bounds and replays. The identity
+    /// still opens the scope, so a cached view recorded at rest replays under whatever picture
+    /// is current later. Call it around both prepaint and paint.
     ///
     /// shortcut: deferred draws inside the scope and handlers that compare raw event positions
     /// with layout bounds see laid-out space, not drawn space; fine while the picture is only
@@ -4278,23 +4279,24 @@ impl Window {
         &mut self,
         origin: Point<Pixels>,
         scale: f32,
+        shift: Point<Pixels>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let sf = self.scale_factor();
         let inner = Picture {
             scale,
             offset: point(
-                ScaledPixels(origin.x.0 * sf * (1. - scale)),
-                ScaledPixels(origin.y.0 * sf * (1. - scale)),
+                ScaledPixels((origin.x.0 * (1. - scale) + shift.x.0) * sf),
+                ScaledPixels((origin.y.0 * (1. - scale) + shift.y.0) * sf),
             ),
         };
         let outer = self.next_frame.scene.picture;
         // The clip so far is in drawn space; inside, everything is laid out, so unmap it once.
         let mask = self.content_mask().bounds;
-        let unmap = |v: Pixels, o: Pixels| o + (v - o) / scale;
+        let unmap = |v: Pixels, o: Pixels, s: Pixels| o + (v - s - o) / scale;
         self.content_mask_stack.push(ContentMask {
             bounds: Bounds {
-                origin: point(unmap(mask.origin.x, origin.x), unmap(mask.origin.y, origin.y)),
+                origin: point(unmap(mask.origin.x, origin.x, shift.x), unmap(mask.origin.y, origin.y, shift.y)),
                 size: size(mask.size.width / scale, mask.size.height / scale),
             },
         });

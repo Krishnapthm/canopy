@@ -161,7 +161,7 @@ pub(super) struct State {
     cascade: Option<(Option<String>, canophy::Point)>,
     /// Which edge or corner the pane resize drags (see `canophy::resize_from`).
     resize_zone: (i8, i8),
-    zoom_task: Option<Task<()>>,
+    gesture_task: Option<Task<()>>,
     /// When a plain wheel last panned the canvas: that gesture keeps panning across cells (`claims_wheel`).
     wheel_pan_at: Option<std::time::Instant>,
     wheel_zoom: Option<WheelZoom>,
@@ -371,7 +371,7 @@ impl State {
             resize_zone: (1, 1),
             cascade: None,
             synced: RefCell::new(Vec::new()),
-            zoom_task: None,
+            gesture_task: None,
             wheel_pan_at: None,
             wheel_zoom: None,
             wire: Default::default(),
@@ -440,7 +440,7 @@ impl State {
             self.entry_camera.remove(&self.doc.room);
         }
         let effects = canophy::step(&mut self.doc, intent, &self.viewport);
-        self.motion.camera.hold(self.doc.camera.zoom());
+        self.motion.camera.hold(self.doc.camera);
         if let Some(shown) = &mut self.shown { canophy::derive_pinned(shown, self.doc.camera, &self.viewport); }
         effects
     }
@@ -2826,17 +2826,28 @@ impl AppWindow {
         self.set_expanded(&addr, expand, window, cx);
     }
 
-    /// Rests a canvas zoom gesture once it has been still for `GESTURE_REST`: panes are laid
-    /// out crisp at the zoom again, and terminal grids and pages refit.
-    fn zoom_moved(&mut self, since: std::time::Instant, window: &mut Window, cx: &mut Context<Self>) {
-        self.canvas_state.zoom_task = Some(cx.spawn_in(window, async move |this, cx| {
+    /// Call before each step of a pan or zoom gesture (wheel, pinch, drag): panes stay laid out
+    /// under the camera before its first step and move as one picture (law 8), so idle
+    /// terminals replay their cached drawing. It rests once still for `GESTURE_REST`.
+    fn camera_gesture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let since = std::time::Instant::now();
+        let state = &mut self.canvas_state;
+        state.motion.camera = state.motion.camera.gesture(state.doc.camera, since);
+        state.gesture_task = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(canophy::motion::GESTURE_REST).await;
             let _ = this.update(cx, |this, cx| {
-                let motion = &mut this.canvas_state.motion.camera;
-                if matches!(*motion, canophy::Motion::Gesture { since: s, .. } if s == since) { *motion = canophy::Motion::Rested; }
-                cx.notify();
+                if matches!(this.canvas_state.motion.camera, canophy::Motion::Gesture { since: s, .. } if s == since) { this.rest_camera(cx); }
             });
         }));
+    }
+
+    /// Ends a pan or zoom gesture: panes are laid out crisp under the live camera again, grids
+    /// and pages refit, and mods see the panes once (a pinned pane's world rect followed the camera).
+    fn rest_camera(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.canvas_state.motion.camera, canophy::Motion::Gesture { .. }) { return; }
+        self.canvas_state.motion.camera = canophy::Motion::Rested;
+        self.canvas_changed(cx);
+        cx.notify();
     }
 
     /// Whether nothing moves the camera, so stills and grids may refit to the zoom.
@@ -2854,7 +2865,7 @@ impl AppWindow {
             self.zoom_gesture(f32::from(delta.y) * 0.005, anchor, window, cx);
             self.canvas_state.wheel_zoom = Some(WheelZoom { anchor, timeout: None });
         } else if !zoom && delta != point(px(0.), px(0.)) {
-            self.canvas_state.motion.camera = canophy::Motion::Rested;
+            self.camera_gesture(window, cx);
             self.canvas_state.motion.velocity = [0.; 2];
             self.canvas_state.step(canophy::Intent::Pan([delta.x.into(), delta.y.into()]));
             self.canvas_state.wheel_pan_at = Some(std::time::Instant::now());
@@ -2897,15 +2908,12 @@ impl AppWindow {
     }
 
     fn zoom_gesture(&mut self, delta: f32, anchor: canophy::Point, window: &mut Window, cx: &mut Context<Self>) {
-        let now = std::time::Instant::now();
-        let before = self.canvas_state.doc.camera.zoom();
         // Ends an ease or momentum; a gesture already moving keeps its raster.
-        self.canvas_state.motion.camera = self.canvas_state.motion.camera.gesture(before, now);
+        self.camera_gesture(window, cx);
         self.canvas_state.motion.velocity = [0.; 2];
-        let zoom = before * canvas::zoom_factor(delta);
+        let zoom = self.canvas_state.doc.camera.zoom() * canvas::zoom_factor(delta);
         let range = self.gesture_range(window, cx);
         self.canvas_state.step(canophy::Intent::ZoomAt { zoom, anchor, range });
-        self.zoom_moved(now, window, cx);
         self.camera_changed(cx);
         cx.notify();
     }
@@ -3034,13 +3042,16 @@ impl AppWindow {
                 } else if state.drag.is_none() {
                     let dt = state.motion.sample.map(|t| now.duration_since(t).as_secs_f32()).unwrap_or(0.016).min(0.05);
                     state.motion.sample = Some(now);
-                    let v = state.motion.velocity;
+                    let (v, before) = (state.motion.velocity, state.doc.camera);
                     state.step(canophy::Intent::Pan([v[0]*dt, v[1]*dt]));
                     let v = &mut state.motion.velocity;
                     let decay = canvas::friction(dt);
                     v[0] *= decay; v[1] *= decay;
                     active = v[0].abs().max(v[1].abs()) > 5.;
                     if !active { *v = [0.; 2]; }
+                    // Momentum carries the drag's gesture on, so panes move as one picture until
+                    // it stops; the save below also shows mods the panes.
+                    state.motion.camera = if active { state.motion.camera.gesture(before, now) } else { canophy::Motion::Rested };
                 }
                 if active { this.animate_camera(window, cx); }
                 else { this.canvas_changed(cx); }
@@ -3052,10 +3063,7 @@ impl AppWindow {
     }
     fn settle_zoom(&mut self, anchor: canophy::Point, window: &mut Window, cx: &mut Context<Self>) {
         // The gesture ended: draw crisp now rather than after `GESTURE_REST`.
-        if matches!(self.canvas_state.motion.camera, canophy::Motion::Gesture { .. }) {
-            self.canvas_state.motion.camera = canophy::Motion::Rested;
-            cx.notify();
-        }
+        self.rest_camera(cx);
         let range = self.zoom_range(window, cx);
         let from = self.canvas_state.doc.camera;
         let zoom = from.zoom().clamp(range[0], range[1]);
@@ -4199,10 +4207,10 @@ impl AppWindow {
         // Law 8: panes are laid out under `drawn` and scaled onto the live view as one picture,
         // except panes that keep a screen size (pinned) or hold a native view (browser, sim).
         let drawn = canophy::drawn(&state.motion.camera, camera);
-        let picture = camera.zoom() / drawn.zoom();
+        let (picture, shift) = canophy::picture(drawn, camera);
         let pictured = |card: &canvas::Pane| card.pinned.is_none() && !matches!(card.kind, canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. });
         let cam = |card: &canvas::Pane| if pictured(card) { drawn } else { camera };
-        let framed = |card: &canvas::Pane, e: AnyElement| if pictured(card) { Picture::new(picture, e).into_any_element() } else { e };
+        let framed = |card: &canvas::Pane, e: AnyElement| if pictured(card) { Picture::new(picture, shift, e).into_any_element() } else { e };
         let mut marquee_cells = state.marquee_cells.borrow_mut();
         marquee_cells.clear();
         let bounds = self.canvas_bounds();
@@ -4232,6 +4240,8 @@ impl AppWindow {
                 if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = false; }
                 if (e.button == MouseButton::Left && this.canvas_state.wire.sticky)
                     || this.canvas_input_covered(e.position) { return; }
+                // A press ends any camera motion; a gesture's end also shows mods the panes.
+                this.rest_camera(cx);
                 let state = &mut this.canvas_state;
                 state.motion.camera = canophy::Motion::Rested;
                 state.motion.velocity = [0.; 2];
@@ -4445,7 +4455,7 @@ impl AppWindow {
                     cx.notify();
                 }),
             )
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
                 // The button came up outside the window: end any drag instead of panning on hover.
                 if e.pressed_button.is_none()
                     && matches!(this.canvas_state.drag, Some((None, _)))
@@ -4464,10 +4474,11 @@ impl AppWindow {
                 let dt = this.canvas_state.motion.sample.map(|t| now.duration_since(t).as_secs_f32()).unwrap_or(0.016).max(0.001);
                 this.canvas_state.motion.velocity = [d[0]/dt, d[1]/dt];
                 this.canvas_state.motion.sample = Some(now);
+                this.camera_gesture(window, cx);
                 this.canvas_state.step(canophy::Intent::Pan(d));
                 this.canvas_state.pan_moved = true;
                 this.canvas_state.drag.as_mut().unwrap().1 = e.position;
-                this.canvas_changed(cx);
+                this.camera_changed(cx);
                 cx.notify();
             }))
             .on_mouse_up(

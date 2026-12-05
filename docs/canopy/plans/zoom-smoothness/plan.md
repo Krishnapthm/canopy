@@ -203,6 +203,22 @@ camera rests` · `fix(input): hide the pointer once per typing run, never on the
 `fix(panes): round pane bodies inside the frame` · `docs(canophy): every pane draws for its
 resting scale`
 
+## Review follow-up: pans are pictures too
+
+Zoom held the raster zoom but laid panes out at the live camera's origin, so every pan step
+moved each pane's laid-out bounds. GPUI's view cache compares bounds (origin included), so an
+idle terminal ran `render` and `paint_grid` again on every pan frame. Now `Motion` holds the
+whole raster camera, `canophy::picture` turns raster and live camera into a scale plus a
+screen shift, and `Window::with_picture` takes that shift. Wheel pans, Space and middle drags
+and their momentum are gestures (`camera_gesture`), so laid-out bounds stay still while they
+move. Drag pans save through `camera_changed` and no longer serialize every pane per move;
+`rest_camera` shows mods the panes once when a gesture rests, so pinned panes' world rects
+are current.
+
+Still costs a redraw: a terminal crossing the canvas edge, whose clip changes each frame.
+Check with `HERDR_APP_BENCH=<file>` and `scripts/bench.py`: `GRID` should stay near 0 while
+panning over idle terminals.
+
 ## Not doing
 
 - No offscreen per-pane textures or private SkyLight APIs. The picture transform gets the

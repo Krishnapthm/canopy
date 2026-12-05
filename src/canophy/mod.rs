@@ -65,7 +65,7 @@ pub use input::{Placement, Owner, pinch_owner, press_owner, wheel_owner};
 pub use layout::{Layout, layout, rest_scale};
 pub use open::{Natural, open_size};
 pub use rules::{arrange, cascade, child_position, free_spot, solve, tile};
-pub use motion::{Motion, drawn};
+pub use motion::{Motion, drawn, picture};
 pub use step::{Effects, Intent, Viewport, derive_pinned, step};
 pub use traits::{Enter, traits};
 pub use units::{Point, Rect, WorldRect, WorldSize, intersects, union};

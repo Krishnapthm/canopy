@@ -40,11 +40,13 @@ pane's minimum size takes priority when space runs out.
 **7. Content you're working in gets the pinch.** A pane that handles pinch gets it when
 entered on the canvas, docked or popped out. Otherwise, the pinch zooms the canvas.
 
-**8. A moving camera shows a picture of the panes.** While a pinch, wheel zoom or ease moves
-the camera, panes stay laid out at one zoom (the raster) and the GPU scales that drawing to the
-live zoom, the way macOS moves finished window pictures in Stage Manager. Text keeps its shape
-and live output keeps streaming. Once the picture would scale past 0.5x or 1.4x the panes are
-laid out again at the live zoom, and when the camera rests they are drawn crisp at it. Pinned,
+**8. A moving camera shows a picture of the panes.** While a pan, pinch, wheel zoom, ease or
+pan momentum moves the camera, panes stay laid out under one camera (the raster) and the GPU
+moves and scales that drawing onto the live camera, the way macOS moves finished window
+pictures in Stage Manager. Text keeps its shape, live output keeps streaming, and an idle
+terminal replays its cached drawing instead of painting its grid again. Once the picture would
+scale past 0.5x or 1.4x the panes are laid out again under the live camera, and when the camera
+rests (the gesture ends, or 160 ms after its last event) they are drawn crisp under it. Pinned,
 browser and simulator panes keep the live camera. A PDF rasterizes its page bitmap for the
 ease's destination and keeps its current bitmap during a gesture.
 
@@ -73,7 +75,7 @@ takes the press. `Traits.enter` declares which, and `press_owner` decides.
 | `step(doc, Intent, &Viewport)` | `step.rs` | The only way to change pane geometry or the camera. Applies the intent, then the size law, the camera law and (debug builds) the invariants, in that order. |
 | `Layout` | `layout.rs` | `layout(camera, pane)` gives the pane's screen rect, header height, body rect, scale, and body size in world px. Render reads this and nothing else. |
 | `rest_scale` | `layout.rs` | Pick the raster scale from the current camera or the ease's destination. Return no scale while a zoom gesture is moving. |
-| `drawn`, `Picture` | `motion.rs`, `src/window/canvas_view/scaled.rs` | Law 8. `Motion` holds the raster zoom while the camera moves, and `drawn` is the live camera at that zoom. Render lays panes out under `drawn` and wraps each in `Picture`, which scales it by `live / raster` through GPUI's `Window::with_picture` (a vendored patch). |
+| `drawn`, `picture`, `Picture` | `motion.rs`, `src/window/canvas_view/scaled.rs` | Law 8. `Motion` holds the raster camera while the camera moves, and `drawn` returns it. Render lays panes out under `drawn` and wraps each in `Picture`, which scales and moves it onto the live camera (`picture`) through GPUI's `Window::with_picture` (a vendored patch). Laid-out bounds stay still during a pan, so GPUI's view cache reuses each idle terminal. |
 | `ScaledPane`, `wpx` | `src/window/canvas_view/scaled.rs` | Draws one pane subtree at its layout scale by changing the rem size, so chrome written in `wpx(n)` is `n` px at 100%. |
 | `Motion` | `motion.rs` | Camera eases and momentum. Time is passed in; each frame is an `Intent::Camera`. Eases zoom geometrically, by the same ratio each frame. |
 | `check` | `check.rs` | The invariants (no bad rects, nothing below its min, zoom in range, the camera round trip, camera actions leaving panes where they are). |

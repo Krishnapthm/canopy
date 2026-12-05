@@ -49,18 +49,20 @@ impl Element for ScaledPane {
 }
 
 /// A canvas layer drawn as a picture: `child` (positioned like any pane on the canvas) laid
-/// out as usual, then scaled by `scale` about the canvas's top-left as it draws (law 8, see
-/// `canophy::drawn` and `Window::with_picture`). Panes stay in this scope at scale 1 too, so a
-/// cached terminal recorded at rest replays at the scale of a later frame.
+/// out as usual, then scaled by `scale` about the canvas's top-left and moved by `shift`
+/// screen px as it draws (law 8, see `canophy::picture` and `Window::with_picture`). Panes
+/// stay in this scope at rest too, so a cached terminal recorded at rest replays under the
+/// picture of a later frame.
 pub(in crate::window) struct Picture {
     scale: f32,
+    shift: gpui::Point<Pixels>,
     layer: AnyElement,
 }
 
 impl Picture {
-    pub(in crate::window) fn new(scale: f32, child: impl IntoElement) -> Self {
+    pub(in crate::window) fn new(scale: f32, [x, y]: [f32; 2], child: impl IntoElement) -> Self {
         // The full-canvas layer gives the picture its origin; it has no handlers, so no hitbox.
-        Self { scale, layer: div().absolute().inset_0().child(child).into_any_element() }
+        Self { scale, shift: gpui::point(px(x), px(y)), layer: div().absolute().inset_0().child(child).into_any_element() }
     }
 }
 
@@ -81,11 +83,11 @@ impl Element for Picture {
     }
 
     fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
-        window.with_picture(bounds.origin, self.scale, |window| { self.layer.prepaint(window, cx); });
+        window.with_picture(bounds.origin, self.scale, self.shift, |window| { self.layer.prepaint(window, cx); });
     }
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
-        window.with_picture(bounds.origin, self.scale, |window| self.layer.paint(window, cx));
+        window.with_picture(bounds.origin, self.scale, self.shift, |window| self.layer.paint(window, cx));
     }
 }
 

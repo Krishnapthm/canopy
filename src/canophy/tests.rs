@@ -403,7 +403,7 @@ fn rest_scale_uses_the_destination_or_waits_for_a_gesture() {
     let now = Instant::now();
     let camera = Camera::new(0., 0., 0.5);
     let ease = Motion::ease(camera, Camera::new(0., 0., 1.25), [0., 0.], now);
-    let gesture = Motion::Gesture { since: now, raster: 0.5 };
+    let gesture = Motion::Gesture { since: now, raster: camera };
     assert_eq!(rest_scale(&Motion::Rested, camera, &pane, now), Some(0.5));
     assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.25));
     assert_eq!(rest_scale(&gesture, camera, &pane, now), None);
@@ -412,35 +412,43 @@ fn rest_scale_uses_the_destination_or_waits_for_a_gesture() {
     assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.));
 }
 
-/// Law 8: while the camera moves, panes stay laid out at the raster zoom and the picture scales
-/// them; they are laid out again only past `PICTURE`, and at the camera's zoom once it rests.
+/// Law 8: while the camera moves, panes stay laid out under the raster camera and the picture
+/// moves and scales them; a pan never lays them out again, a zoom only past `PICTURE`, and
+/// they are laid out under the live camera once it rests.
 #[test]
 fn a_moving_camera_holds_the_raster_within_the_picture_band() {
-    use super::{Motion, drawn};
+    use super::{Motion, drawn, picture};
     use std::time::Instant;
 
     let now = Instant::now();
-    let mut gesture = Motion::Rested.gesture(1., now);
+    let start = Camera::new(0., 0., 1.);
+    let mut gesture = Motion::Rested.gesture(start, now);
+    let mut live = start;
     for zoom in [1.1, 1.25, 1.4] {
-        gesture = gesture.gesture(zoom, now);
-        gesture.hold(zoom);
-        assert_eq!(gesture.raster(zoom), 1., "held at {zoom}");
+        live.zoom_at(zoom, [200., 100.]);
+        live.pan([30., -12.]);
+        gesture = gesture.gesture(live, now);
+        gesture.hold(live);
+        assert_eq!(drawn(&gesture, live), start, "held at {zoom}");
     }
-    gesture.hold(1.5);
-    assert_eq!(gesture.raster(1.5), 1.5, "laid out again past the band");
-    gesture.hold(0.76);
-    assert_eq!(gesture.raster(0.76), 1.5, "0.76 / 1.5 is still inside the band");
-    assert_eq!(Motion::Rested.raster(0.8), 0.8, "a rested camera draws at its zoom");
+    live.zoom_at(1.5, [0., 0.]);
+    gesture.hold(live);
+    assert_eq!(drawn(&gesture, live), live, "laid out again past the band");
+    let raster = live;
+    live.zoom_at(0.76, [0., 0.]);
+    gesture.hold(live);
+    assert_eq!(drawn(&gesture, live), raster, "0.76 / 1.5 is still inside the band");
+    assert_eq!(drawn(&Motion::Rested, live), live, "a rested camera draws under itself");
 
+    // The picture puts every world point where the live camera does.
     let live = Camera::new(40., -20., 0.6);
-    let at = drawn(&gesture, live);
-    assert_eq!((at.origin(), at.zoom()), (live.origin(), 1.5));
-    // The picture (live / raster about the canvas origin) puts every world point where the live camera does.
-    let p = [300., 120.];
-    let [dx, dy] = at.to_screen(p);
-    let s = live.zoom() / at.zoom();
-    let [lx, ly] = live.to_screen(p);
-    assert!((dx * s - lx).abs() < 1e-3 && (dy * s - ly).abs() < 1e-3);
+    let at = Camera::new(-15., 35., 1.5);
+    let (scale, [sx, sy]) = picture(at, live);
+    for p in [[300., 120.], [-80., 400.]] {
+        let [dx, dy] = at.to_screen(p);
+        let [lx, ly] = live.to_screen(p);
+        assert!((dx * scale + sx - lx).abs() < 1e-3 && (dy * scale + sy - ly).abs() < 1e-3);
+    }
 }
 
 /// An ease zooms by the same ratio each frame, so halfway from 0.25 to 1 is 0.5, not 0.625.

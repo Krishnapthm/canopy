@@ -1,17 +1,18 @@
 //! The camera's one motion state. Before it, "has the camera come to rest?" was answered by
 //! three separate checks; now `settled` answers it.
 //!
-//! While the camera moves, panes are laid out at a held zoom, the raster, and drawn as a
-//! picture scaled to the live zoom (law 8, `drawn`), the way macOS moves finished window
-//! pictures. Nothing is laid out, shaped or rasterized again until the picture would scale
-//! past `PICTURE` or the camera rests.
+//! While the camera moves, panes are laid out under a held camera, the raster, and drawn as
+//! a picture moved and scaled onto the live camera (law 8, `drawn`), the way macOS moves
+//! finished window pictures. A pan or zoom leaves every pane's laid-out bounds as they were,
+//! so nothing is laid out, shaped or rasterized again (and a cached terminal replays) until
+//! the picture would scale past `PICTURE` or the camera rests.
 use super::camera::Camera;
 use super::units::Point;
 use std::time::{Duration, Instant};
 
 /// How long a camera ease takes.
 pub const EASE: Duration = Duration::from_millis(180);
-/// How long a zoom gesture must be still before it counts as over.
+/// How long a pan or zoom gesture must be still before it counts as over.
 pub const GESTURE_REST: Duration = Duration::from_millis(160);
 /// How far a moving picture may scale its laid-out panes: past 1.4 upscaled glyphs go soft,
 /// below 0.5 they alias. The wide band is the hysteresis, so a zoom never toggles between rasters.
@@ -22,39 +23,31 @@ pub enum Motion {
     /// Nothing is moving the camera.
     #[default]
     Rested,
-    /// A pinch or modified wheel moved the zoom at `since`; it rests `GESTURE_REST` later.
-    /// Panes are laid out at zoom `raster` meanwhile.
-    Gesture { since: Instant, raster: f32 },
+    /// A pinch, wheel, drag or its momentum moved the camera at `since`; it rests on the
+    /// gesture's end or `GESTURE_REST` later. Panes are laid out under `raster` meanwhile.
+    Gesture { since: Instant, raster: Camera },
     /// The camera glides from `from` to `to`, keeping screen point `anchor` on its path.
-    /// Panes are laid out at zoom `raster` meanwhile.
-    Easing { from: Camera, to: Camera, start: Instant, anchor: Point, raster: f32 },
+    /// Panes are laid out under `raster` meanwhile.
+    Easing { from: Camera, to: Camera, start: Instant, anchor: Point, raster: Camera },
 }
 
 impl Motion {
     pub fn ease(from: Camera, to: Camera, anchor: Point, now: Instant) -> Self {
-        Self::Easing { from, to, start: now, anchor, raster: from.zoom() }
+        Self::Easing { from, to, start: now, anchor, raster: from }
     }
-    /// A zoom gesture moving at `now`. One already moving keeps its raster; a new one starts
-    /// at `zoom`, the zoom before its first step.
-    pub fn gesture(self, zoom: f32, now: Instant) -> Self {
-        let raster = match self { Self::Gesture { raster, .. } => raster, Self::Rested | Self::Easing { .. } => zoom };
+    /// A gesture moving at `now`. One already moving keeps its raster; a new one starts at
+    /// `live`, the camera before its first step.
+    pub fn gesture(self, live: Camera, now: Instant) -> Self {
+        let raster = match self { Self::Gesture { raster, .. } => raster, Self::Rested | Self::Easing { .. } => live };
         Self::Gesture { since: now, raster }
     }
-    /// After the camera moved to `zoom`: lay out again at it once the picture would leave `PICTURE`.
-    pub fn hold(&mut self, zoom: f32) {
+    /// After the camera moved to `live`: lay out again under it once the picture would scale
+    /// past `PICTURE`. A pan alone never does: moving a picture costs no sharpness.
+    pub fn hold(&mut self, live: Camera) {
         if let Self::Gesture { raster, .. } | Self::Easing { raster, .. } = self
-            && !(PICTURE[0]..=PICTURE[1]).contains(&(zoom / *raster))
+            && !(PICTURE[0]..=PICTURE[1]).contains(&(live.zoom() / raster.zoom()))
         {
-            *raster = zoom;
-        }
-    }
-    /// The zoom panes are laid out at this frame: the camera's own once nothing moves it.
-    /// State, not the clock, decides: a gesture holds its raster until the window rests it
-    /// (on the gesture's end, or `GESTURE_REST` after its last event), so every reader agrees.
-    pub fn raster(&self, zoom: f32) -> f32 {
-        match *self {
-            Self::Gesture { raster, .. } | Self::Easing { raster, .. } => raster,
-            Self::Rested => zoom,
+            *raster = live;
         }
     }
     /// Whether terminal grids and PDF pages may refit to the zoom (nothing is moving it).
@@ -85,10 +78,18 @@ impl Motion {
 /// Cubic ease-out over `t` in 0..=1.
 pub fn ease_out(t: f32) -> f32 { 1. - (1. - t.clamp(0., 1.)).powi(3) }
 
-/// The camera panes are laid out under this frame: the live camera at the raster zoom, with
-/// its origin, so a picture scaled by `live.zoom() / raster` about the canvas's top-left lands
-/// each pane where the live camera shows it. The live camera itself once nothing moves.
+/// The camera panes are laid out under this frame: the held raster while the camera moves,
+/// the live camera itself once nothing moves it. State, not the clock, decides: a gesture
+/// holds its raster until the window rests it, so every reader agrees.
 pub fn drawn(motion: &Motion, live: Camera) -> Camera {
-    let [x, y] = live.origin();
-    Camera::new(x, y, motion.raster(live.zoom()))
+    match *motion {
+        Motion::Gesture { raster, .. } | Motion::Easing { raster, .. } => raster,
+        Motion::Rested => live,
+    }
+}
+
+/// The picture that lands panes laid out under `drawn` where `live` shows them: scale them by
+/// the returned factor about the canvas's top-left, then move them by the returned screen px.
+pub fn picture(drawn: Camera, live: Camera) -> (f32, Point) {
+    (live.zoom() / drawn.zoom(), live.to_screen(drawn.origin()))
 }
