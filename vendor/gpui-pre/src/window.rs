@@ -5,6 +5,7 @@ use crate::Inspector;
 #[cfg(feature = "profiler")]
 use crate::profiler;
 use crate::{
+    Picture,
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AtlasTile, AvailableSpace, Background, BorderStyle, Bounds, BoxShadow,
     Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
@@ -993,6 +994,9 @@ pub(crate) struct Frame {
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
     pub(crate) hitboxes: Vec<Hitbox>,
+    /// For each of `hitboxes` inserted inside `Window::with_picture`, its laid-out bounds and
+    /// mask, so a reused hitbox is mapped with the current picture.
+    hitbox_rest: Vec<Option<(Bounds<Pixels>, ContentMask<Pixels>)>>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
@@ -1049,6 +1053,7 @@ impl Frame {
             dispatch_tree,
             scene: Scene::default(),
             hitboxes: Vec::new(),
+            hitbox_rest: Vec::new(),
             window_control_hitboxes: Vec::new(),
             deferred_draws: Vec::new(),
             input_handlers: Vec::new(),
@@ -1079,6 +1084,7 @@ impl Frame {
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
         self.hitboxes.clear();
+        self.hitbox_rest.clear();
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
@@ -3923,11 +3929,16 @@ impl Window {
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
-        self.next_frame.hitboxes.extend(
-            self.rendered_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
-                .iter()
-                .cloned(),
-        );
+        for i in range.start.hitboxes_index..range.end.hitboxes_index {
+            let mut hitbox = self.rendered_frame.hitboxes[i].clone();
+            let rest = self.rendered_frame.hitbox_rest[i].clone();
+            if let Some((bounds, mask)) = &rest {
+                hitbox.bounds = self.drawn(*bounds);
+                hitbox.content_mask = ContentMask { bounds: self.drawn(mask.bounds) };
+            }
+            self.next_frame.hitboxes.push(hitbox);
+            self.next_frame.hitbox_rest.push(rest);
+        }
         self.next_frame.tooltip_requests.extend(
             self.rendered_frame.tooltip_requests
                 [range.start.tooltips_index..range.end.tooltips_index]
@@ -4167,6 +4178,7 @@ impl Window {
         let result = f(self);
         if result.is_err() {
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
+            self.next_frame.hitbox_rest.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
                 .truncate(index.tooltips_index);
@@ -4251,6 +4263,57 @@ impl Window {
     pub(crate) fn element_opacity(&self) -> f32 {
         self.invalidator.debug_assert_paint_or_prepaint();
         self.element_opacity
+    }
+
+    /// Draws `f` as a picture of itself: laid out as usual, then scaled by `scale` about
+    /// `origin` (window px) as its primitives and hitboxes enter the frame. Nothing inside is
+    /// laid out, shaped or rasterized again for the scale, so a moving zoom stays rigid and
+    /// cheap. Scale 1 still opens the scope, so a cached view recorded at rest replays at
+    /// whatever scale is current later. Call it around both prepaint and paint.
+    ///
+    /// shortcut: deferred draws inside the scope and handlers that compare raw event positions
+    /// with layout bounds see laid-out space, not drawn space; fine while the picture is only
+    /// non-identity during a camera motion, revisit if a picture ever stays scaled at rest.
+    pub fn with_picture<R>(
+        &mut self,
+        origin: Point<Pixels>,
+        scale: f32,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let sf = self.scale_factor();
+        let inner = Picture {
+            scale,
+            offset: point(
+                ScaledPixels(origin.x.0 * sf * (1. - scale)),
+                ScaledPixels(origin.y.0 * sf * (1. - scale)),
+            ),
+        };
+        let outer = self.next_frame.scene.picture;
+        // The clip so far is in drawn space; inside, everything is laid out, so unmap it once.
+        let mask = self.content_mask().bounds;
+        let unmap = |v: Pixels, o: Pixels| o + (v - o) / scale;
+        self.content_mask_stack.push(ContentMask {
+            bounds: Bounds {
+                origin: point(unmap(mask.origin.x, origin.x), unmap(mask.origin.y, origin.y)),
+                size: size(mask.size.width / scale, mask.size.height / scale),
+            },
+        });
+        self.next_frame.scene.picture = Some(outer.map_or(inner, |o| inner.then(o)));
+        let result = f(self);
+        self.next_frame.scene.picture = outer;
+        self.content_mask_stack.pop();
+        result
+    }
+
+    /// Where laid-out `bounds` draw under the current picture (themselves outside one).
+    fn drawn(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let Some(picture) = self.next_frame.scene.picture else { return bounds };
+        let sf = self.scale_factor();
+        let b = picture.bounds(bounds.scale(sf));
+        Bounds {
+            origin: point(Pixels(b.origin.x.0 / sf), Pixels(b.origin.y.0 / sf)),
+            size: size(Pixels(b.size.width.0 / sf), Pixels(b.size.height.0 / sf)),
+        }
     }
 
     /// Obtain the current content mask. This method should only be called during element drawing.
@@ -5287,6 +5350,8 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let content_mask = self.content_mask();
+        let rest = self.next_frame.scene.picture.map(|_| (bounds, content_mask.clone()));
+        let (bounds, content_mask) = (self.drawn(bounds), ContentMask { bounds: self.drawn(content_mask.bounds) });
         let mut id = self.next_hitbox_id;
         self.next_hitbox_id = self.next_hitbox_id.next();
         let hitbox = Hitbox {
@@ -5296,6 +5361,7 @@ impl Window {
             behavior,
         };
         self.next_frame.hitboxes.push(hitbox.clone());
+        self.next_frame.hitbox_rest.push(rest);
         hitbox
     }
 
@@ -6043,6 +6109,7 @@ impl Window {
         } else if let Some(key_down_event) = event.downcast_ref::<KeyDownEvent>() {
             self.pending_modifier.saw_other_input = true;
             keystroke = Some(key_down_event.keystroke.clone());
+            // Once per typing run: re-hiding on every repeat fights each pointer move (flicker).
             if key_down_event.keystroke.key_char.is_some()
                 && matches!(
                     cx.cursor_hide_mode,
