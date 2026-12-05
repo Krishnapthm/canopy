@@ -2196,7 +2196,10 @@ impl AppWindow {
         });
         let (pane, path, _) = self.add_file_pane(Path::new(&path), point, space, canvas::FileRole::Plan, window, cx)?;
         self.open_preview(json!({"path":path,"role":"plan","opener":opener,"pane_id":pane}), false, window, cx);
-        let wired = wire.as_ref().is_some_and(|address| self.canvas_state.doc.connect(&pane, &address.0));
+        let wired = wire.as_ref().is_some_and(|address| {
+            !self.is_quick_command(&address.0)
+                && self.canvas_state.doc.connect(&pane, &address.0)
+        });
         self.canvas_changed(cx);
         Ok(json!({"kind":"plan","pane":pane,"path":path,"wired":wired}))
     }
@@ -3370,6 +3373,20 @@ impl AppWindow {
             .iter()
             .any(|n| matches!(n.kind, Kind::Canvas))
     }
+
+    /// Whether `addr` is a quick command terminal (defaults/mods/quick-commands).
+    pub(in crate::window) fn is_quick_command(&self, addr: &str) -> bool {
+        self.live.get(addr).is_some_and(|rec| crate::quick_command::quick_command(&rec["labels"]).is_some())
+    }
+
+    /// A quick command running headless: no model pane and no pane change in flight.
+    /// The canvas neither adopts it nor keeps a card for it.
+    fn hidden_command(&self, addr: &str) -> bool {
+        self.is_quick_command(addr)
+            && self.model.pane_of(addr).is_none()
+            && !self.changing_terminals.contains(addr)
+    }
+
     pub(super) fn sync_canvas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_canvas() || !self.listed_once || !core_layout_answered(self.documents.get("")) {
             return;
@@ -3385,6 +3402,7 @@ impl AppWindow {
                     && !self.changing_terminals.contains(*a)
                     && !self.closing_terminals.contains_key(*a)
                     && !a.contains('/')
+                    && !self.hidden_command(a)
             })
             .cloned()
             .collect();
@@ -3466,6 +3484,8 @@ impl AppWindow {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             }
         }
+        let hidden: std::collections::HashSet<String> = self.live.keys()
+            .filter(|a| self.hidden_command(a)).cloned().collect();
         let state = &mut self.canvas_state;
         let mut changed = false;
         let before = state.doc.spaces.len();
@@ -3493,7 +3513,9 @@ impl AppWindow {
         }
         let before = state.doc.panes.len();
         state.doc.panes.retain(|c| {
-            c.terminal().is_none() || self.live.contains_key(&c.id) || self.born.borrow().contains_key(&c.id)
+            c.terminal().is_none()
+                || ((self.live.contains_key(&c.id) || self.born.borrow().contains_key(&c.id))
+                    && !hidden.contains(&c.id))
         });
         changed |= before != state.doc.panes.len();
         state.selected.retain(|id|state.doc.panes.iter().any(|c|&c.id==id));
@@ -3507,6 +3529,9 @@ impl AppWindow {
             let mut progress = false;
             for addr in &addresses {
                 if state.doc.panes.iter().any(|c| c.terminal() == Some(addr.as_str())) {
+                    continue;
+                }
+                if hidden.contains(addr) {
                     continue;
                 }
                 let parent = self.live[addr]["parent"].as_str();
@@ -5697,10 +5722,16 @@ fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: 
 }
 
 /// What a terminal is called on its pill, panel tab and quote row: a name the
-/// person gave it, else an agent's program name ("Claude Code"), else "terminal"
-/// for a shell, else the command's basename ("uv"), never its flags. An agent's own
-/// title is left out so the name is stable, including before the agent reports.
+/// person gave it, else a quick command's name (docs/wiki/Quick-Commands.md),
+/// else an agent's program name ("Claude Code"), else "terminal" for a shell,
+/// else the command's basename ("uv"), never its flags. An agent's own title is
+/// left out so the name is stable, including before the agent reports.
 fn pill_label(given: Option<&str>, rec: &Value) -> String {
+    if given.is_none() {
+        if let Some(name) = crate::quick_command::quick_command(&rec["labels"]) {
+            return name.to_owned();
+        }
+    }
     let program = &rec["program"];
     let key = program["key"].as_str().unwrap_or_default();
     let shown = program["name"].as_str().unwrap_or_default();
@@ -5727,6 +5758,9 @@ fn pill_label(given: Option<&str>, rec: &Value) -> String {
 
 /// A program's icon and whether to draw it in one color (`tint`) or its own colors.
 fn program_icon(rec: &Value) -> (String, bool) {
+    if crate::quick_command::quick_command(&rec["labels"]).is_some() {
+        return ("icons/zap.svg".into(), true);
+    }
     let program = &rec["program"];
     let fallback = if canvas_agent(rec) { "icons/agent.svg" } else { "icons/shell.svg" };
     (program["icon"].as_str().unwrap_or(fallback).to_owned(), program["tint"].as_bool().unwrap_or(true))
@@ -6775,7 +6809,7 @@ mod input_tests {
 
 #[cfg(test)]
 mod pill_label_tests {
-    use super::pill_label;
+    use super::{pill_label, program_icon};
     use serde_json::json;
     #[test]
     fn pills_say_what_runs() {
@@ -6798,6 +6832,15 @@ mod pill_label_tests {
         assert_eq!(pill_label(None, &uv), "uv");
         let wrapped = json!({"foreground":{"argv":["/bin/zsh","-lic","\"$@\"; exec \"$0\" -li","/bin/zsh","claude"]},"program":{"key":"zsh","name":"zsh","shell":false}});
         assert_eq!(pill_label(None, &wrapped), "claude");
+    }
+
+    /// Quick commands use their label and glyph, with pane names taking precedence.
+    #[test]
+    fn quick_command_pills_use_the_command_name_and_icon() {
+        let rec = json!({"labels":{"canopy.command":"api","canopy.command.name":"compose up"},"program":{"shell":true,"key":"shell","name":"shell"}});
+        assert_eq!(pill_label(None, &rec), "compose up");
+        assert_eq!(pill_label(Some("mine"), &rec), "mine");
+        assert_eq!(program_icon(&rec), ("icons/zap.svg".to_owned(), true));
     }
 }
 
@@ -7068,6 +7111,35 @@ mod pane_action_tests {
             assert!(this.targets(window).is_empty());
         });
     }
+
+    const QUICK_COMMAND: &str = "window::canvas_view::pane_action_tests::quick_command_headless";
+
+    /// Runs the quick command canvas check in an isolated test window.
+    #[test]
+    fn quick_command_terminals_stay_off_the_canvas_until_kept() { in_own_process(QUICK_COMMAND); }
+
+    /// Sync leaves a headless quick command without a model pane or card.
+    #[gpui::test]
+    fn quick_command_headless(cx: &mut TestAppContext) {
+        if !running_alone(QUICK_COMMAND) { return; }
+        let (view, cx) = open_window(cx, "quick-command", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            let addr = "t1";
+            this.listed_once = true;
+            let document = this.documents.entry("".into()).or_default();
+            document.read_attempted = true;
+            document.available = true;
+            this.live.insert(addr.into(), json!({"address":addr,"labels":{
+                "canopy.command":"api","canopy.command.name":"compose up","canopy.command.space":"sp1"
+            }}));
+            this.canvas_state.doc.place(addr, [0., 0.], [220., 36.]);
+            this.sync_canvas(window, cx);
+            assert!(!this.changing_terminals.contains(addr));
+            assert!(this.model.pane_of(addr).is_none());
+            assert!(!this.canvas_state.doc.panes.iter().any(|c| c.terminal() == Some(addr)));
+        });
+    }
+
     const CLOSE: &str = "window::canvas_view::pane_action_tests::close_headless";
 
     #[test]

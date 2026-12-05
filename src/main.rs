@@ -41,6 +41,7 @@ mod mod_files;
 mod process_cwd;
 mod subs;
 mod programs;
+mod quick_command;
 mod remote_shell;
 mod settings;
 mod setup;
