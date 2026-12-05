@@ -15,7 +15,7 @@
     {
       "id": "canvas",
       "type": "canvas",
-      "floating": [ { "id": "toolbar", "content": { "mod": "toolbar" }, "edge": "bottom", "align": "center" } ]
+      "floating": [ { "id": "toolbar", "content": { "mod": "toolbar" }, "edge": "bottom", "align": "center" }, { "id": "quick-commands", "content": { "mod": "quick-commands" }, "edge": "top", "align": "end" } ]
     },
     {
       "id": "status",
