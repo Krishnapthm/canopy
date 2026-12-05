@@ -117,6 +117,14 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
     }
 }
 
+/// Replaces Connect and Close with Back to commands (park) and Stop (kill).
+fn command_actions(mut actions: Vec<BarAction>, terminal: &str) -> Vec<BarAction> {
+    actions.retain(|a| a.command != "canvas.connect" && a.command != "canvas.close");
+    actions.push(BarAction { icon: "icons/undo-2.svg".into(), label: "Back to commands".into(), command: "terminal.park".into(), args: json!({ "terminal": terminal }) });
+    actions.push(BarAction { icon: "icons/square.svg".into(), label: "Stop".into(), command: "terminal.kill".into(), args: json!({ "terminal": terminal }) });
+    actions
+}
+
 /// Shuts down the device belonging to this bar's pane.
 #[cfg(target_os = "macos")]
 pub(super) fn sim_shutdown_action(pane: &str) -> BarAction {
@@ -222,6 +230,11 @@ impl AppWindow {
         let actions = self.sim_relabel(&pane.id, actions, cx);
         #[cfg(not(target_os = "macos"))]
         let _ = cx;
+        if let Some(addr) = pane.terminal()
+            && self.is_quick_command(addr)
+        {
+            return command_actions(actions, addr);
+        }
         actions
     }
 
@@ -294,7 +307,7 @@ impl AppWindow {
 
 #[cfg(test)]
 mod helper_bar_tests {
-    use super::{connect_active, pane_actions, sim_device_actions};
+    use super::{BarAction, command_actions, connect_active, pane_actions, sim_device_actions};
     use crate::canvas::{self, Wire};
     use serde_json::json;
 
@@ -336,6 +349,20 @@ mod helper_bar_tests {
         pane.kind = canvas::Kind::Sub { parent: "t1".into(), sub: "a".into() };
         assert!(pane_actions(&pane, None, false, None).is_empty());
     }
+    /// Quick command actions preserve the view controls and target the same terminal.
+    #[test]
+    fn quick_command_actions_park_and_stop() {
+        let actions = ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]
+            .into_iter().map(|command| BarAction {
+                icon: "".into(), label: "".into(), command: command.into(), args: json!({}),
+            }).collect();
+        let actions = command_actions(actions, "t7");
+        let commands: Vec<_> = actions.iter().map(|a| a.command.as_str()).collect();
+        assert_eq!(commands, ["canvas.enter", "canvas.expand", "terminal.park", "terminal.kill"]);
+        assert_eq!(actions[2].args, json!({"terminal":"t7"}));
+        assert_eq!(actions[3].args, json!({"terminal":"t7"}));
+    }
+
     #[test]
     fn viewer_actions_include_clear_only_when_there_are_marks() {
         let mut pane = canvas::Pane { id: "p1".into(), kind: canvas::Kind::Image { path: "/a.png".into() }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None };
