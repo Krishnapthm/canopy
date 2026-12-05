@@ -159,7 +159,10 @@ impl AppWindow {
             Home::Canvas if !arranged => self.solve_layout(Some(&id), None, cx),
             Home::Canvas => {}
         }
-        let wired = a["wire"].as_str().is_some_and(|t| self.canvas_state.doc.connect(&id, t));
+        let wired = a["wire"].as_str().is_some_and(|t| {
+            !self.is_quick_command(t)
+                && self.canvas_state.doc.connect(&id, t)
+        });
         if wired { self.canvas_changed(cx); }
         if person { self.show_full_size(&id, window, cx); } else { self.toast_out_of_view(&id, window, cx); }
         let mut reply = json!({"pane":id,"kind":kind,"wired":wired});

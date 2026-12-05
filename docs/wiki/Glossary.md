@@ -26,6 +26,7 @@ The words Canopy uses, each with one meaning. [Concepts](Concepts) explains how 
 | Pane | Anything on the canvas: a terminal, agent, sub-agent, file, note, image, PDF, browser, simulator or mod pane. |
 | Parent | The agent that started a helper or sub-agent. |
 | Peer | A pane wired to your pane. |
+| Quick command | A saved shell command you can run in the current space from the canvas. See [Quick Commands](Quick-Commands). |
 | Quote | A selection from a pane, pasted into an agent's prompt with its source, without pressing `Enter`. See [Quotes](Quotes). |
 | Skill | The `canopy` instructions agents load to learn Canopy. See [Agent Setup](Agent-Setup). |
 | Space | A room for one project folder, with its own canvas, name and color. See [Spaces](Spaces). |

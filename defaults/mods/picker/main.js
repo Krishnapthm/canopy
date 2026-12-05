@@ -53,7 +53,8 @@ function finds(q, spaceList, terminalList, files) {
   const base = (p) => p.split("/").pop();
   const all = [
     ...spaceList.filter((w) => w.name !== "~").map((w) => ({ kind: "find", what: "space", id: w.id, label: w.name, sub: w.folder ?? "" })),
-    ...terminalList.filter((x) => x.state === "live").map((x) => ({ kind: "find", what: "pane", id: x.address, label: x.name ?? x.agent ?? x.address, sub: x.where ?? "" })),
+    // Headless quick commands live in their own popup.
+    ...terminalList.filter((x) => x.state === "live" && !(x.labels?.["canopy.command"] && !x.labels?.["herdr.space"])).map((x) => ({ kind: "find", what: "pane", id: x.address, label: x.name ?? x.agent ?? x.address, sub: x.where ?? "" })),
     ...files.map((p) => ({ kind: "find", what: "file", id: p, label: base(p), sub: p })),
   ];
   return all.map((r) => ({ r, score: fuzzy(q, r.label) }))
