@@ -50,6 +50,8 @@ pub struct Scene {
     pub subpixel_sprites: Vec<SubpixelSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
     pub surfaces: Vec<PaintSurface>,
+    /// The map applied to primitives as they enter the draw lists (see `Picture`).
+    pub picture: Option<Picture>,
 }
 
 #[expect(missing_docs)]
@@ -73,7 +75,8 @@ impl Scene {
     }
 
     pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
-        let order = self.primitive_bounds.insert(bounds);
+        let drawn = self.picture.map_or(bounds, |p| p.bounds(bounds));
+        let order = self.primitive_bounds.insert(drawn);
         self.layer_stack.push(order);
         self.paint_operations
             .push(PaintOperation::StartLayer(bounds));
@@ -86,6 +89,12 @@ impl Scene {
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let mut primitive = primitive.into();
+        // Draw the mapped copy; record the unmapped one, so a replay takes the current map.
+        let recorded = self.picture.filter(|p| !p.is_identity()).map(|picture| {
+            let recorded = primitive.clone();
+            picture.primitive(&mut primitive);
+            recorded
+        });
         let clipped_bounds = primitive
             .bounds()
             .intersect(&primitive.content_mask().bounds);
@@ -135,7 +144,7 @@ impl Scene {
             }
         }
         self.paint_operations
-            .push(PaintOperation::Primitive(primitive));
+            .push(PaintOperation::Primitive(recorded.unwrap_or(primitive)));
     }
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
@@ -228,6 +237,146 @@ pub enum Primitive {
     SubpixelSprite(SubpixelSprite),
     PolychromeSprite(PolychromeSprite),
     Surface(PaintSurface),
+}
+
+/// A uniform scale then offset, applied to primitives as they enter a scene's draw lists, so
+/// a subtree laid out at one size draws as a picture of itself at another (see
+/// `Window::with_picture`). Nothing is laid out, shaped or rasterized again: glyph bitmaps
+/// are sampled at the new size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picture {
+    /// Device px drawn per device px laid out.
+    pub scale: f32,
+    /// Added after scaling, in device px.
+    pub offset: Point<ScaledPixels>,
+}
+
+impl Picture {
+    /// Whether this map leaves everything where it is.
+    pub fn is_identity(self) -> bool {
+        self.scale == 1. && self.offset.x.0 == 0. && self.offset.y.0 == 0.
+    }
+
+    /// This map followed by `outer`.
+    pub fn then(self, outer: Picture) -> Picture {
+        Picture {
+            scale: self.scale * outer.scale,
+            offset: outer.point(self.offset),
+        }
+    }
+
+    /// Where a laid-out point is drawn.
+    pub fn point(self, p: Point<ScaledPixels>) -> Point<ScaledPixels> {
+        point(
+            ScaledPixels(p.x.0 * self.scale + self.offset.x.0),
+            ScaledPixels(p.y.0 * self.scale + self.offset.y.0),
+        )
+    }
+
+    /// A laid-out length as drawn.
+    pub fn len(self, v: ScaledPixels) -> ScaledPixels {
+        ScaledPixels(v.0 * self.scale)
+    }
+
+    /// Where laid-out bounds are drawn.
+    pub fn bounds(self, b: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+        Bounds {
+            origin: self.point(b.origin),
+            size: Size {
+                width: self.len(b.size.width),
+                height: self.len(b.size.height),
+            },
+        }
+    }
+
+    fn mask(self, m: ContentMask<ScaledPixels>) -> ContentMask<ScaledPixels> {
+        ContentMask {
+            bounds: self.bounds(m.bounds),
+        }
+    }
+
+    fn corners(self, c: Corners<ScaledPixels>) -> Corners<ScaledPixels> {
+        Corners {
+            top_left: self.len(c.top_left),
+            top_right: self.len(c.top_right),
+            bottom_right: self.len(c.bottom_right),
+            bottom_left: self.len(c.bottom_left),
+        }
+    }
+
+    fn edges(self, e: Edges<ScaledPixels>) -> Edges<ScaledPixels> {
+        Edges {
+            top: self.len(e.top),
+            right: self.len(e.right),
+            bottom: self.len(e.bottom),
+            left: self.len(e.left),
+        }
+    }
+
+    /// A sprite transform for mapped bounds: it keeps rotating about the same drawn point.
+    fn transform(self, t: TransformationMatrix) -> TransformationMatrix {
+        let m = t.rotation_scale;
+        let (ox, oy) = (self.offset.x.0, self.offset.y.0);
+        TransformationMatrix {
+            rotation_scale: m,
+            translation: [
+                t.translation[0] * self.scale + ox - (m[0][0] * ox + m[0][1] * oy),
+                t.translation[1] * self.scale + oy - (m[1][0] * ox + m[1][1] * oy),
+            ],
+        }
+    }
+
+    /// Maps every length and position in `p`.
+    pub(crate) fn primitive(self, p: &mut Primitive) {
+        match p {
+            Primitive::Shadow(s) => {
+                s.bounds = self.bounds(s.bounds);
+                s.content_mask = self.mask(s.content_mask.clone());
+                s.corner_radii = self.corners(s.corner_radii.clone());
+                s.blur_radius = self.len(s.blur_radius);
+                s.element_bounds = self.bounds(s.element_bounds);
+                s.element_corner_radii = self.corners(s.element_corner_radii.clone());
+            }
+            Primitive::Quad(q) => {
+                q.bounds = self.bounds(q.bounds);
+                q.content_mask = self.mask(q.content_mask.clone());
+                q.corner_radii = self.corners(q.corner_radii.clone());
+                q.border_widths = self.edges(q.border_widths.clone());
+            }
+            Primitive::Path(path) => {
+                path.bounds = self.bounds(path.bounds);
+                path.content_mask = self.mask(path.content_mask.clone());
+                for v in &mut path.vertices {
+                    v.xy_position = self.point(v.xy_position);
+                    v.content_mask = self.mask(v.content_mask.clone());
+                }
+            }
+            Primitive::Underline(u) => {
+                u.bounds = self.bounds(u.bounds);
+                u.content_mask = self.mask(u.content_mask.clone());
+                u.thickness = self.len(u.thickness);
+            }
+            Primitive::MonochromeSprite(s) => {
+                s.bounds = self.bounds(s.bounds);
+                s.content_mask = self.mask(s.content_mask.clone());
+                s.transformation = self.transform(s.transformation);
+            }
+            Primitive::SubpixelSprite(s) => {
+                s.bounds = self.bounds(s.bounds);
+                s.content_mask = self.mask(s.content_mask.clone());
+                s.transformation = self.transform(s.transformation);
+            }
+            Primitive::PolychromeSprite(s) => {
+                s.bounds = self.bounds(s.bounds);
+                s.content_mask = self.mask(s.content_mask.clone());
+                s.corner_radii = self.corners(s.corner_radii.clone());
+            }
+            Primitive::Surface(s) => {
+                s.bounds = self.bounds(s.bounds);
+                s.content_mask = self.mask(s.content_mask.clone());
+            }
+        }
+    }
 }
 
 #[expect(missing_docs)]
