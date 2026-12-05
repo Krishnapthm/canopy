@@ -43,7 +43,7 @@ An alert says whether the agent finished, asks a question, or needs permission w
 
 ## See every agent
 
-The status bar at the bottom of the window shows one chip per agent in the current space, agents that need you first. Click a chip to go to that agent. Past six agents, a **+N** chip opens the picker with the rest. Home shows every space as a card, with a bell on a space where an agent needs you.
+The status bar at the bottom of the window shows one chip per agent in the current space, agents that need you first. Click a chip to go to that agent. Past six agents, a **+N** chip opens the picker with the rest. Home shows every space as a card, with a bell on a space where an agent needs you. The dot of a working agent blinks slowly and the dot of a blocked agent blinks faster; idle and done dots stay still.
 
 These keys filter which terminal panes the canvas shows:
 
