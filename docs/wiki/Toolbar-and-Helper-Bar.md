@@ -10,17 +10,17 @@ The sticky note's helper bar holds its move grip and color swatch.
 
 The toolbar floats over the bottom center of the canvas, beside the files panel when it is open. The canvas runs underneath it to the window edge, so panes can pan behind it. Fit, the zoom limits and the empty-canvas hints use the canvas the toolbar leaves open. Drag the toolbar frame to move it to another canvas edge. Scroll along the toolbar if there is too little room for all its buttons.
 
-From left to right, or top to bottom on a side edge:
+The buttons are icons without labels. Hover one to see its name and shortcut. From left to right, or top to bottom on a side edge:
 
 | Button | What it does |
 |---|---|
-| **Select** | The normal pointer: click to select, drag to move. |
-| **Hand (pan)** | Drag anywhere with the left button to pan. Click **Select** to go back. |
-| **Terminal** | Opens a [terminal](Terminals) in the current space. |
-| **Agent** | Opens a menu of the agent CLIs installed on your computer. Pick one to start it. See [Agents](Agents). |
-| **Open file** | Opens a [file](File-and-Note-Panes), [image or PDF](Images-and-PDFs) as a pane. |
-| Mod pane kinds, such as **Note** | Opens that kind of pane. Each installed [mod pane kind](Layouts-and-Mods#mod-panes) gets a button. |
-| **Connect (select a pane first)** | Starts a wire from the selected pane. Select a pane before you click it. |
+| **Select** (arrow) | The normal pointer: click to select, drag to move. |
+| **Hand (pan)** (open hand) | Drag anywhere with the left button to pan. Click **Select** to go back. |
+| **Terminal** (a prompt in a box) | Opens a [terminal](Terminals) in the current space. |
+| **Agent** (a robot) | Opens a menu of the agent CLIs installed on your computer. Pick one to start it. See [Agents](Agents). |
+| **Open file** (a page with a plus) | Opens a [file](File-and-Note-Panes), [image or PDF](Images-and-PDFs) as a pane. |
+| Mod pane kinds, such as **Note** (a blank page) | Opens that kind of pane. Each installed [mod pane kind](Layouts-and-Mods#mod-panes) gets a button. |
+| **Connect (select a pane first)** (a chain link) | Starts a wire from the selected pane. Select a pane before you click it. |
 
 **Browser** and **Simulator** sit in the bar at the top right of the window, beside **Tile view** and **Files**. They open the pane docked as a tab in the [files panel](Files-Panel). Choose **Move to canvas** from the browser’s **⋯** menu or from the simulator’s helper bar to place it on the canvas. On the canvas, **Open in panel** docks it again, and **Pin to screen** pins it to the top right corner while you pan and zoom (**Unpin** undoes it). **Browser** shows on macOS only, and **Simulator** only on a Mac where Xcode's `xcrun simctl` is installed.
 

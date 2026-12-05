@@ -8,7 +8,7 @@ Both can be wired to agents, which lets those agents find and read them.
 
 ### Open a file
 
-- Click **Open file** on the toolbar, or press `Cmd+O` (`Ctrl+O` on Linux and Windows) in canvas mode, and pick a file.
+- Click **Open file** (the page with a plus) on the toolbar, or press `Cmd+O` (`Ctrl+O` on Linux and Windows) in canvas mode, and pick a file.
 - Drag a file onto the canvas.
 - Ask an agent to open one next to itself. It runs:
 

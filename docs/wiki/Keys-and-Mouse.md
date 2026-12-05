@@ -4,8 +4,10 @@ Every default shortcut and mouse gesture, for reference. In the app, press `?` i
 
 Keys are shown for macOS first. Many canvas-mode keys are single letters, and work only when the canvas has the keyboard (see [Concepts](Concepts#typing-into-a-pane-and-canvas-mode)).
 
+The same list is in the app. Press `?` on the canvas to open the **Keybinds** dialog, type to filter it, and press `Esc` to close it. It lists the bindings of every context, so a key can appear more than once; the tables below show the ones that apply on the canvas.
 
-Create a sticky note with `Option+Cmd+N` on macOS or `Ctrl+Alt+N` on Linux and Windows.
+![The Keybinds dialog listing space shortcuts, with a filter box at the top](images/keys-and-mouse-1.png)
+
 ## Mouse
 
 - Click a pane to select it. Drag it to move the selection. `Shift`+click adds or removes a pane.
@@ -62,6 +64,7 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 | Recent space / oldest space | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | **Go to** | `Cmd+K` or `Cmd+P` | `Ctrl+Shift+K` |
 | New space | `Cmd+N` | `Ctrl+Shift+N` |
+| New sticky note | `Option+Cmd+N` | `Ctrl+Alt+N` |
 | New terminal / terminal like the selection | `Cmd+T` / `Cmd+Shift+T` | `Ctrl+Shift+T` / `Ctrl+Alt+T` |
 | Focus fit / tile view | `Cmd+Shift+F` / `Cmd+Shift+G` | `Ctrl+Shift+F` (canvas focus) / `Ctrl+Shift+G` |
 | Expand or collapse | `Cmd+Enter` | `Ctrl+Shift+Enter` |

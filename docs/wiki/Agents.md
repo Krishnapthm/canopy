@@ -2,12 +2,11 @@
 
 An agent is a coding agent CLI, such as Claude Code or Codex, running in a terminal pane. Canopy runs the same CLI you would run in any terminal, in your space's folder, with your own login and settings. What Canopy adds is around it: you can see at a glance which agents are working, which are done and which are waiting for you, and agents can talk to each other and to the panes on your canvas.
 
-
 The bottom strip shows agents across the active space's tabs. Click a chip to enter its pane. Click **+N** to search the agents in that space when more chips are available.
 
 ## Start an agent
 
-1. Click **Agent** on the toolbar, or press `Shift+N` in canvas mode.
+1. Click **Agent** (the robot icon) on the toolbar, or press `Shift+N` in canvas mode.
 2. Click an agent in the menu, or press its number (`1` to `9`).
 
 The menu lists only the agent CLIs installed on your computer. The agent starts in a new pane, in the space's folder. Double-click the pane to type to it.
@@ -25,8 +24,6 @@ Claude Code and Codex report their session IDs through a launch hook. Codex asks
 ## Know when an agent needs you
 
 The reason to run agents in Canopy is that you can stop watching them. herdr-core tracks each agent's state, and Canopy shows it everywhere the agent appears:
-
-![An agent pane showing it is blocked and needs you](images/agents-1.png)
 
 | State | Meaning | Where you see it |
 |---|---|---|

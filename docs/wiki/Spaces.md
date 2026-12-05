@@ -4,8 +4,6 @@ A space is a room for one project. It has a folder, a name, a color and its own 
 
 Home shows all your spaces at once, so you can see where work is happening and jump straight to the agent that needs you.
 
-![Home with three space cards](images/spaces-1.png)
-
 ## Create a space
 
 1. Click **+** in the top strip, or press `Cmd+N` (`Ctrl+Shift+N` on Linux and Windows). The **New space** dialog opens.

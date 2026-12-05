@@ -2,7 +2,7 @@
 
 The canvas is the open surface that holds a space's panes. Unlike a terminal multiplexer, there is no fixed grid: you place panes wherever they make sense, zoom out to see everything, and zoom in on what you are doing. When you want structure, Canopy can arrange or tile your panes for you.
 
-![A canvas with agents and terminals, two of them wired](images/canvas-1.png)
+![A space with two terminals, a README and a web page, with the first terminal wired to the second and to the README](images/canvas-1.png)
 
 This page covers moving around, selecting and arranging panes, and the views that help you focus. If "canvas mode" is new to you, read [Concepts](Concepts#typing-into-a-pane-and-canvas-mode) first.
 
@@ -68,7 +68,7 @@ Changed your mind? Click **Undo layout** in the canvas or space menu, or press `
 
 ## Tile view
 
-![Tile view with four panes in a grid](images/canvas-2.png)
+![Tile view with two terminals filling the canvas side by side](images/canvas-2.png)
 
 Tile view temporarily fits your panes into an even grid that fills the screen at 100% zoom, so every terminal is readable at once. It is the view for "show me all four agents while they work".
 

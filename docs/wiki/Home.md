@@ -2,7 +2,7 @@
 
 Canopy is a desktop app for running several coding agents at once. Your terminals and agents sit side by side on one canvas, Canopy tells you which one is waiting for you, and the agents can talk to each other and to the things on your screen.
 
-![A canvas with agents, a terminal, a browser pane and a simulator](images/home-1.png)
+![A space with two terminals, a README and a web page side by side, a wire joining two of the panes](images/canvas-1.png)
 
 ## Why Canopy
 

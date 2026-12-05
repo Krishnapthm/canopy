@@ -24,8 +24,6 @@ The image helper bar also has **Connect** and **Close**.
 
 ## PDFs
 
-![A PDF pane with highlighted text](images/images-and-pdfs-1.png)
-
 PDF panes let you read, search, highlight and quote a document. a new pane uses the first page's proportions to fit the visible canvas at 100% canvas zoom. the PDF starts in fit-width mode, which adjusts the page when you resize the pane. reopening an existing pane keeps its size.
 
 zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. when the canvas eases to a new zoom, the first page bitmap is drawn for the zoom where the canvas will come to rest.

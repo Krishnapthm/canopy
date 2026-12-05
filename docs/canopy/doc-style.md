@@ -104,6 +104,14 @@ The wiki may move to Fumadocs later, so pages stay plain:
   Repo files: a full `https://github.com/Krishnapthm/canopy/blob/main/...` URL.
 - Images: `![What the image shows](images/<page>-<n>.png)`, always with alt text
   that describes what the image shows.
+- Taking screenshots: run the installed or dev app with an isolated app home and
+  core (never your daily one), open a throwaway demo project, and save the window
+  with `canopy shot file.png`, which needs no screen-recording permission. Keep the
+  shell prompt neutral (a private `ZDOTDIR` with `PROMPT='%1~ %# '`) so no user or
+  machine name shows, and avoid `ls -la`. Downscale to 1600 px wide
+  (`sips -Z 1600`). On macOS a window that is covered stops drawing, so bring it
+  to the front before each shot. Agent panes need a real agent session, so ask the
+  maintainer before capturing one.
 - Headings are anchors. Renaming one means updating every link to it.
 - Code links to some pages by name (`grep -rn 'wiki/' src defaults`). Do not
   rename those pages.

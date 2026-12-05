@@ -2,6 +2,8 @@
 
 A terminal pane runs a shell or any program, exactly like a terminal window, but it lives on the canvas next to everything else. Agents are terminal panes too, so everything on this page also applies to them. [Agents](Agents) covers what is specific to agents.
 
+![A terminal pane in a space, showing a shell prompt and the output of two commands](images/terminals-1.png)
+
 Terminal panes come in two sizes:
 
 - **Expanded:** a full, live terminal you can read and type into. Use this for things you are watching or working in.
@@ -9,7 +11,7 @@ Terminal panes come in two sizes:
 
 ## Open a terminal
 
-- Click **Terminal** on the toolbar, press `n` in canvas mode, or press `Cmd+T` (`Ctrl+Shift+T` on Linux and Windows).
+- Click **Terminal** (the prompt icon) on the toolbar, press `n` in canvas mode, or press `Cmd+T` (`Ctrl+Shift+T` on Linux and Windows).
 - To start another copy of what the selected pane runs, such as a second Claude Code, press `Cmd+Shift+T` (`Ctrl+Alt+T` on Linux and Windows). If that program cannot be started again, you get a plain terminal.
 
 New terminals start expanded at the configured terminal size, in the space's folder, and

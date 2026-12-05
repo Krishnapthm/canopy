@@ -21,6 +21,19 @@ flowchart LR
 
 Inside the window, your work is organized into spaces. Each space has a canvas, and everything on a canvas is a pane.
 
+## What is on screen
+
+![A Canopy window: space tabs along the top, four panes on the canvas, the toolbar at the bottom](images/canvas-1.png)
+
+Most of the window is the canvas, an open surface where your panes sit. Around it are four things, all of them small:
+
+- **The top strip** runs along the top. At its left are **Home** (the house icon) and one tab per space, with **+** to add a space. At its right are icon buttons: **Changes** (the compare icon, what your agents changed), **Browser**, **Simulator**, the usage gauge, **Tile view** and **Files**. Hover any icon to see its name.
+- **The toolbar** floats at the bottom center. It creates panes: terminal, agent, file, note. See [Toolbar and Helper Bar](Toolbar-and-Helper-Bar).
+- **The helper bar** is a small row of buttons that appears next to a pane when you select it. It holds that pane's common actions.
+- **The hint line** in the bottom right corner says which key opens the command palette.
+
+On a space with no panes yet, the canvas shows a short list of keys in the middle. They are the fastest way in: `N` for a terminal, `Shift+N` for an agent.
+
 ## Spaces and Home
 
 A **space** is a room for one project. It has a folder, a name, a color and its own canvas. New terminals and agents in a space start in its folder. You might have one space for your API, one for the web app, and one for a branch you are experimenting on.
@@ -130,6 +143,7 @@ An agent only uses wires, panes and helpers if it knows they exist. Canopy teach
 
 1. **The `canopy` skill.** Canopy installs a skill into the global skills folder of supported agents (Claude Code and Codex). Agents load it when a task involves panes, wiring, quotes or helpers.
 2. **A launch note.** When Canopy starts Claude Code or Codex, it passes a short note saying the agent runs inside Canopy, how to reach peers, and that peer messages are not approval.
+
 Other agent CLIs run fine in Canopy, but know about it only from what you tell them, such as running `canopy --skill`. Canopy never writes your instruction files.
 
 Details: [Agent Setup](Agent-Setup).

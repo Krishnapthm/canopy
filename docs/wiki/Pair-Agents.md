@@ -10,10 +10,8 @@ A single agent reviewing its own work tends to agree with itself. A second agent
 
 ## Set up the pair
 
-1. In your project's space, start two agents from **Agent** on the toolbar. Mixing CLIs works well, for example Claude Code as the writer and Codex as the reviewer.
+1. In your project's space, start two agents from **Agent** (the robot icon) on the toolbar. Mixing CLIs works well, for example Claude Code as the writer and Codex as the reviewer.
 2. Hover the writer, drag one of its **+** handles onto the reviewer, and let go.
-
-![A writer agent and a reviewer agent side by side, joined by a wire](images/pair-agents-1.png)
 
 Agents started by Canopy already know how wires work. To check, enter the writer and ask: "Who are you wired to?" It runs `canopy wire` and sees something like:
 

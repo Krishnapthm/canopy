@@ -44,8 +44,6 @@ What happens next:
 3. The parent waits with `hc wait --children any`, which returns each time a helper finishes, blocks or exits.
 4. When a helper's status changes, the wire to its parent glows briefly, so you can see activity at a glance.
 
-![An agent with two helpers beside it, joined by wires](images/sub-agents-1.png)
-
 The program name after `canopy spawn` is any agent Canopy knows (`claude`, `codex` and so on), so a Claude Code parent can start Codex helpers, or the other way round. Add `--model <model>` to choose a model for the helper.
 
 ## Work with your helpers

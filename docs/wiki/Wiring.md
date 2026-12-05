@@ -4,7 +4,7 @@ A wire is a line between two panes in the same space. It is an introduction: it 
 
 You can wire two agents so they can work together, or wire a file or note pane to an agent so it can find and read that pane. Wiring a browser, image, PDF or simulator pane to an agent lists that agent first when you quote from the pane. For a full walkthrough, see [Pair Agents](Pair-Agents).
 
-![Two agents joined by a wire](images/wiring-1.png)
+![A terminal wired to a second terminal and to a README pane](images/canvas-1.png)
 
 ## Draw a wire
 

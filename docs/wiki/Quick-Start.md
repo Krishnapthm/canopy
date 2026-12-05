@@ -13,7 +13,9 @@ Open Canopy from your applications, or run `canopy` in a terminal. The first tim
 - **Agents can start helpers.** Helpers appear on the canvas, wired to the agent that asked.
 - **Work keeps running.** Your terminals live in [herdr-core](herdr-core), not in the window, so closing Canopy never stops them.
 
-Pick light or dark appearance and a size, then click **Open a space** to go to the next step. Press `Esc` to skip; the command palette's **Welcome** command shows it again.
+![The Welcome to Canopy dialog over an empty Home screen](images/quick-start-1.png)
+
+Pick light or dark appearance and a size, then click **Open a space** to go to the next step. Press `Esc` or click the **x** to skip; the command palette's **Welcome** command shows it again.
 
 ## 2. Open your project as a space
 
@@ -24,13 +26,15 @@ A space is Canopy's room for one project: a folder, a name, a color, and its own
 3. Optionally type a **Name**. Without one, the space takes the folder's name.
 4. Click **Open space**.
 
-You now see an empty canvas. Along the top is the top strip, with **Home** and a tab for your new space. At the bottom is the toolbar, where you create new panes.
+You now see an empty canvas with a short list of keys in the middle: `N` for a new terminal, `Shift+N` for a new agent, `Cmd+K` to jump to a pane, `Cmd+Shift+P` for the command palette (`Ctrl` instead of `Cmd` on Linux and Windows) and `F` to fit every pane on screen. Along the top is the top strip, with **Home** (the house icon) and a tab for your new space. At the bottom is the toolbar, a floating row of icon buttons that creates new panes.
 
-![An empty space with the top strip and the toolbar](images/quick-start-1.png)
+![An empty space: the top strip with a space tab, the key hints in the middle and the toolbar at the bottom](images/quick-start-2.png)
+
+The toolbar buttons have no labels. Hover one to see its name and shortcut. From left to right they are **Select**, **Hand (pan)**, **Terminal**, **Agent** (the robot), **Open file**, **Note** and **Connect**. [Toolbar and Helper Bar](Toolbar-and-Helper-Bar) shows each one.
 
 ## 3. Start an agent
 
-1. Click **Agent** on the toolbar. The menu lists every agent CLI Canopy found on your computer.
+1. Click **Agent** (the robot icon) on the toolbar, or press `Shift+N` on the empty canvas. The menu lists every agent CLI Canopy found on your computer.
 2. Click the one you want. A new pane appears on the canvas with the agent starting in your project folder.
 3. Double-click the pane so your typing goes to it, and give the agent something real but small to do. For example:
 
@@ -46,13 +50,13 @@ A note on the keyboard: a single click on a pane only selects it, so you can mov
 
 Now give the first agent a colleague.
 
-1. Click **Agent** on the toolbar again and start a second agent. It can be the same CLI or a different one.
+1. Click **Agent** (the robot icon) on the toolbar again and start a second agent. It can be the same CLI or a different one.
 2. Hover over the first agent's pane. Small **+** handles appear on its edges.
 3. Drag from a **+** handle to the second agent's pane and let go. A line now joins the two panes.
 
-![Two agent panes joined by a wire](images/quick-start-2.png)
+![A space with a terminal wired to a second terminal and to a README pane](images/quick-start-3.png)
 
-That line is a wire. It is an introduction: each agent can now run `canopy wire` to learn who it is wired to and how to reach them. Wires do not move any text by themselves. The agents message each other through herdr-core's `hc send` command when you ask them to.
+The picture shows plain panes; yours will be two agents. That line is a wire. It is an introduction: each agent can now run `canopy wire` to learn who it is wired to and how to reach them. Wires do not move any text by themselves. The agents message each other through herdr-core's `hc send` command when you ask them to.
 
 ## 5. Ask for a review
 
@@ -71,7 +75,7 @@ Watch what happens. The reviewer runs `canopy wire` to find its peer, reads the 
 
 Last, try a quote. Quotes let you show an agent exactly what you mean.
 
-1. Click **Open file** on the toolbar and open the `README.md` you just had changed.
+1. Click **Open file** (the page with a plus) on the toolbar and open the `README.md` you just had changed.
 2. In the file pane, select a few lines with the mouse.
 3. Click the quote icon that appears next to the selection.
 4. The menu lists your running agents. Type a request such as `Make this shorter` in **Add a message (optional)**, then click an agent.

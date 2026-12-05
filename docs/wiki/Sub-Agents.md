@@ -7,8 +7,6 @@ When an agent starts other agents to help it, Canopy shows them on the canvas ne
 
 For the workflow, with examples of what to ask for, read [Delegate to Helpers](Delegate-to-Helpers). This page is the reference.
 
-![An agent with two sub-agents beside it](images/sub-agents-1.png)
-
 ## Helpers
 
 An agent starts a helper from its terminal:
