@@ -2392,7 +2392,7 @@ impl AppWindow {
                     t.view.update(cx, |v, cx| {
                         // Unentered cells let the wheel through, so the canvas pans over them.
                         v.wheel_needs_focus = true;
-                        v.set_scale(layout.scale, size(px(w), px(h)), reflow, cx);
+                        v.set_scale(layout.scale, size(px(w), px(h)), reflow, layout.inner_radius(ui::RADIUS), cx);
                     });
                 }
                 canvas::Kind::Pdf { .. } => {
@@ -4882,7 +4882,7 @@ impl AppWindow {
                         .child(icon_element(&icon, tint, wpx(28.), c("foreground")))
                         .child(div().max_w_full().truncate().child(name.clone()))
                         .into_any_element(),
-                    None => div().size_full().bg(crate::terminal::hsla(crate::vt::theme().bg)).into_any_element(),
+                    None => div().size_full().rounded_b(px(layout.inner_radius(ui::RADIUS) * layout.scale)).bg(crate::terminal::hsla(crate::vt::theme().bg)).into_any_element(),
                 });
             pills.push((paint_order(&card), ScaledPane::new(layout.scale, div()
                 .id(SharedString::from(format!("canvas-cell-{}", card.id)))

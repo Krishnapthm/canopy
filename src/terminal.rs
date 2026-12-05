@@ -193,6 +193,9 @@ pub struct TerminalView {
     /// On the canvas: the body (world px) the PTY grid was last fitted to. It follows `body`
     /// only when the canvas says the pane settled, so zoom never changes the grid.
     rest: Option<Size<Pixels>>,
+    /// On the canvas: the radius (world px) of the pane frame's inner bottom corners, which the
+    /// background rounds to so it stays inside the frame. 0 elsewhere.
+    corner: f32,
     /// In-memory text zoom of this terminal (1 = the app's font size); the grid refits to it.
     font_zoom: f32,
     /// The wheel only scrolls this terminal while it has the keyboard (the canvas pans otherwise).
@@ -387,6 +390,7 @@ impl TerminalView {
             scale: 1.0,
             body: None,
             rest: None,
+            corner: 0.0,
             font_zoom: 1.0,
 
             wheel_needs_focus: false,
@@ -582,10 +586,11 @@ impl TerminalView {
     /// A canvas terminal: draws at `scale` in a pane whose body is `body` world px. With
     /// `reflow` the grid refits to that body (at scale 1, so never to the zoom); without it the
     /// grid stays and is drawn to fit, so a pinch or a corner drag reflows once, when it settles.
-    pub fn set_scale(&mut self, scale: f32, body: Size<Pixels>, reflow: bool, cx: &mut Context<Self>) {
+    /// `corner` is the frame's inner bottom radius in world px (see `corner`).
+    pub fn set_scale(&mut self, scale: f32, body: Size<Pixels>, reflow: bool, corner: f32, cx: &mut Context<Self>) {
         let rest = if reflow || self.rest.is_none() { Some(body) } else { self.rest };
-        if self.scale != scale || self.body != Some(body) || self.rest != rest {
-            (self.scale, self.body, self.rest) = (scale, Some(body), rest);
+        if self.scale != scale || self.body != Some(body) || self.rest != rest || self.corner != corner {
+            (self.scale, self.body, self.rest, self.corner) = (scale, Some(body), rest, corner);
             cx.notify();
         }
     }
@@ -2042,7 +2047,8 @@ fn find_input_style() -> InputEditorStyle {
     }
 }
 
-fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, window: &mut Window, cx: &mut App) {
+/// `corner` rounds the background's bottom corners to sit inside a rounded pane frame.
+fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, corner: Pixels, window: &mut Window, cx: &mut App) {
     crate::bench::count(&crate::bench::GRID);
     let mut g = grid.borrow_mut();
     let cell = g.cell;
@@ -2087,7 +2093,8 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
     let marked = g.marked.clone();
     drop(g);
 
-    window.paint_quad(fill(bounds, hsla(frame.bg).opacity(crate::settings::get().terminal_opacity)));
+    let bg = fill(bounds, hsla(frame.bg).opacity(crate::settings::get().terminal_opacity));
+    window.paint_quad(bg.corner_radii(Corners { bottom_right: corner, bottom_left: corner, ..Corners::default() }));
     let at = |x: usize, y: usize| origin + point(cell.width * x as f32, cell.height * y as f32);
     // Edges round to device pixels, so cells side by side meet without seams.
     let snap_box = |b: Bounds<Pixels>| {
@@ -2358,6 +2365,7 @@ impl Render for TerminalView {
             }
         }
         let (zoom, font_zoom) = (self.scale, self.font_zoom);
+        let corner = px(self.corner * zoom);
         // On the canvas the grid fills the rest body at scale 1, whatever the zoom.
         let kept = self.rest.map(|rest| grid_at(rest, font_zoom, window));
         // Drawn at the pane's scale, smaller only where the grid would overflow the body: glyph
@@ -2407,6 +2415,7 @@ impl Render for TerminalView {
             .relative()
             // Below 1, the layout's background shows through (cells a program colors stay solid).
             .bg(hsla(vt::theme().bg).opacity(crate::settings::get().terminal_opacity))
+            .rounded_b(corner)
             .on_action(cx.listener(|this, a: &gpui_shell::action::ShellAction, window, cx| {
                 if this.find_field_focused(window, cx) {
                     let action: Option<Box<dyn gpui::Action>> = match a.id() {
@@ -2516,7 +2525,7 @@ impl Render for TerminalView {
                     },
                     move |bounds, _, window, cx| {
                         let _scaled = Scaled::new(scale);
-                        paint_grid(bounds, &grid_paint, focused, window, cx);
+                        paint_grid(bounds, &grid_paint, focused, corner, window, cx);
                         let view = selection_view.clone();
                         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture {
