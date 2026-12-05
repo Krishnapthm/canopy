@@ -22,6 +22,7 @@ Paths below are relative to the app home.
 | `layouts/.state/` | Saved layout adjustments. |
 | `mods/<name>/` | Mod code. See [Layouts and Mods](Layouts-and-Mods). |
 | `programs.json` | Program definitions that override the built-in table. See [Agents](Agents). |
+| `quick-commands.json` | Saved shell commands and their pins. See [Quick Commands](Quick-Commands). |
 | `canvas.json` | Saved canvas data. See [Panes](Panes). |
 | `comments/` | Saved comment sets and their image stills. See [Comments](Comments). |
 | `shared.json` | State shared between mods. |

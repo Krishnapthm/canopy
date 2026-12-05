@@ -36,6 +36,7 @@ Guides tell the story and link to feature pages for each control.
 | Spaces | Spaces, Home, the top strip, switching, worktree dialogs. | `defaults/mods/space-new`, `spaces`, `worktree` |
 | Panes | Pane kinds, opening, closing rules, stacking, pane IDs, what `canvas.json` keeps. | `src/panes.rs` |
 | Toolbar-and-Helper-Bar | Toolbar buttons and the shared helper bar. | `defaults/mods/toolbar`, `helper_bar.rs` |
+| Quick-Commands | Saved commands, the top-right pill and dropdown, headless command terminals, quick-commands.json. | `defaults/mods/quick-commands`, `src/quick_command.rs` |
 | Terminals | Terminal panes: expand, enter, rename, pop out, text zoom, restored shells. | `src/window/canvas_view*` |
 | Agents | Starting agents, agent states and notifications, the status bar's agent chips, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/workspace-status` |
 | Sub-Agents | Helper and in-process sub-agent panes, the spawn task sentence, clearing. | `src/wire.rs`, `src/subs.rs` |

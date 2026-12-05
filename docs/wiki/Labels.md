@@ -44,6 +44,14 @@ Each client chooses how long a done row stays in place while you look at it.
 - In Canopy mods, use `terminal.pin {terminal, pinned}` and read `pinned` from `agents()`.
   Do not write the label directly from a mod.
 
+## `canopy.command=<id>`: quick commands
+
+Canopy marks each saved command's terminal with three labels. See [Quick Commands](Quick-Commands).
+
+- `canopy.command=<id>`
+- `canopy.command.name=<name>`
+- `canopy.command.space=<space id>`
+
 ## Adding more
 
 - Use labels for small values that change at human speed.

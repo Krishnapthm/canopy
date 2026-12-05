@@ -401,7 +401,14 @@ The tab block says how each pane of the shown tab is wrapped:
 "floating": [ { "id": "board", "content": { "mod": "board" }, "edge": "left", "align": "center", "peek": 52 } ]
 ```
 
-The main canvas layout floats the `toolbar` mod at bottom-centre for tools and new panes.
+The main canvas layout floats the `toolbar` mod at bottom-centre for tools and new panes, and `quick-commands` at the top right for saved commands.
+
+Quick command terminals carry `canopy.command=<id>`, `canopy.command.name=<name>`
+and `canopy.command.space=<space id>`. The mod handles
+`quick-commands.run|show|stop|open`. Use `{name|id, space?, terminal?}` to
+target a command with `run`, `show` or `stop`. With `run`, `terminal` picks
+that terminal's space. With `show` or `stop`, it can address the command terminal
+directly. Call `quick-commands.open` without arguments to open the dropdown.
 
 A floating block sits over its node, `edge` (`top`, `right`, `bottom`,
 `left`) and `align` along it (`start`, `center`, `end`), 12 px in. It sizes

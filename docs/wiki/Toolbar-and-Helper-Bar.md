@@ -32,10 +32,12 @@ To wire from the toolbar: select a pane, click **Connect**, use the arrow keys t
 
 Hover or select a pane to see its helper bar near its top-left corner. If another pane or the canvas edge is in the way, Canopy tries the other sides. Right-click the pane for its actions if no side has enough room. The bar hides while you drag, resize, draw a selection box or select an image region.
 
-Every pane kind's bar ends with the same two buttons:
+Most helper bars end with these two buttons:
 
 - **Connect** starts a wire. A line follows the pointer. Click another pane to connect, or press `Esc` or click empty canvas to cancel. **Connect** stays highlighted while the pane has any wire, including the automatic one to a parent agent. In the right-click menu, **Connect** starts the keyboard [wiring](Wiring#draw-a-wire) flow.
 - **Close** closes the pane, with the same rules as anywhere else ([Panes](Panes#close-panes)).
+
+Panes for [Quick Commands](Quick-Commands) show **Back to commands** and **Stop** in place of **Connect** and **Close**.
 
 The other buttons depend on the kind. Each kind's page lists them:
 

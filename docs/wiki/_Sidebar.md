@@ -18,6 +18,7 @@
 - [Spaces](Spaces)
 - [Panes](Panes)
 - [Toolbar and Helper Bar](Toolbar-and-Helper-Bar)
+- [Quick Commands](Quick-Commands)
 - [Files Panel](Files-Panel)
 - [Go To and Palette](Go-To-and-Palette)
 - [Machines](Machines)
