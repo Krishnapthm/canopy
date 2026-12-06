@@ -478,17 +478,24 @@ pub(super) enum ImageRef {
     External,
 }
 
+/// Resolve local paths and file URLs with an empty host or localhost.
 pub(super) fn image_ref(url: &str, folder: &Path) -> ImageRef {
     let url = url.trim();
     let without_query = |text: &str| percent_decoded(text.split(['?', '#']).next().unwrap_or_default());
     if let Some(rest) = url.strip_prefix("file://") {
-        let path = without_query(rest.strip_prefix("localhost").unwrap_or(rest));
+        let Some((host, _)) = rest.split_once('/') else {
+            return ImageRef::External;
+        };
+        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+            return ImageRef::External;
+        }
+        let path = without_query(&rest[host.len()..]);
         // `file:///C:/x.png` names a Windows drive path.
         let path = match path.as_bytes() {
             [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &path[1..],
             _ => path.as_str(),
         };
-        return if path.starts_with('/') || cfg!(windows) { image_file(path.into()) } else { ImageRef::External };
+        return image_file(path.into());
     }
     // A scheme is letters before a colon; one letter is a Windows drive.
     let scheme = url.split_once(':').is_some_and(|(scheme, _)| {
@@ -608,12 +615,15 @@ mod tests {
         assert_eq!(image_ref("/abs/a.png", folder), local("/abs/a.png"));
         assert_eq!(image_ref("file:///abs/a%20b.png", folder), local("/abs/a b.png"));
         assert_eq!(image_ref("file://localhost/abs/a.png", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("file://LOCALHOST/abs/a.png", folder), local("/abs/a.png"));
+        #[cfg(windows)]
+        assert_eq!(image_ref("file:///C:/abs/a.png", folder), local("C:/abs/a.png"));
         assert_eq!(image_ref("file:///abs/a.png#frag", folder), local("/abs/a.png"));
         assert_eq!(image_ref("%2F%2Fshare/a.png", Path::new("")), ImageRef::External, "a network share");
         assert_eq!(image_ref("/dev/zero", folder), ImageRef::External, "only image files load");
         assert_eq!(image_ref("notes.md", folder), ImageRef::External);
         assert_eq!(image_ref("A.PNG", folder), local("/docs/guide/A.PNG"));
-        for external in ["https://x.dev/a.png", "HTTP://x.dev/a.png", "//cdn/a.png", "data:image/png;base64,AA", "file://host/a.png", ""] {
+        for external in ["https://x.dev/a.png", "HTTP://x.dev/a.png", "//cdn/a.png", "data:image/png;base64,AA", "file://host/a.png", "file://localhost%2Fabs/a.png", ""] {
             assert_eq!(image_ref(external, folder), ImageRef::External, "{external}");
         }
     }
