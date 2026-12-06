@@ -75,8 +75,10 @@ A Markdown preview renders the file the way a chat reply looks, so a README or a
 design doc reads as a page instead of raw text. Canvas file panes render it the same way.
 
 - **Images.** A relative path such as `![flow](./img/flow.png)` loads from the
-  Markdown file's folder. Absolute paths and `file:` URLs load too. Each image
-  shows at its natural size, shrinks to fit the column and has rounded corners.
+  Markdown file's folder. Absolute paths and local `file://` URLs load too. Use
+  `file:///path/to/image.png` or `file://localhost/path/to/image.png`. URLs with
+  other hosts show a placeholder. Each image shows at its natural size, shrinks
+  to fit the column and has rounded corners.
   Canopy does not fetch remote images (`https:`) or decode embedded `data:` images,
   because it makes no network requests of its own. A small outlined label with
   the image's alt text and URL takes their place. The same label stands in for a
