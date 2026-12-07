@@ -933,11 +933,15 @@ impl AppWindow {
     /// Opens a menu of `[label, command, args]` rows at the pointer: the menu mod's popup in the
     /// main window, or in the pop-out the menu `pop_menu` draws.
     pub(super) fn show_browser_menu(&mut self, id: &str, host: Host, items: Vec<Value>, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_browser_menu_at(id, host, items, window.mouse_position(), window, cx);
+    }
+
+    pub(super) fn show_browser_menu_at(&mut self, id: &str, host: Host, items: Vec<Value>, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if host == Host::Window {
-            self.canvas_state.browsers.panes.entry(id.to_owned()).or_default().pop_menu = Some((window.mouse_position(), items));
+            self.canvas_state.browsers.panes.entry(id.to_owned()).or_default().pop_menu = Some((at, items));
             return cx.notify();
         }
-        self.open_menu(MenuTab::Primary, json!({"items": items}), Some(window.mouse_position()), window, cx);
+        self.open_menu(MenuTab::Primary, json!({"items": items}), Some(at), window, cx);
     }
 
     #[cfg(target_os = "macos")]
@@ -960,9 +964,21 @@ impl AppWindow {
                     .text_color(c("muted-foreground")).child(label).into_any_element();
             };
             let (args, pane) = (item[2].clone(), id.to_owned());
-            div().id(SharedString::from(format!("pop-menu-{i}"))).role(gpui::Role::Button).aria_label(label.clone())
+            let preview = serde_json::from_value::<crate::menu::ChoicePreview>(item[3]["preview"].clone()).ok();
+            let content = match preview {
+                Some(crate::menu::ChoicePreview::Swatch(color)) => div().size(px(16.)).rounded_full()
+                    .bg(gpui::rgba(u32::from_be_bytes(color))).into_any_element(),
+                Some(crate::menu::ChoicePreview::Stroke(width)) => div().w(px(30.)).h(px(width))
+                    .rounded_full().bg(c("foreground")).into_any_element(),
+                None => label.clone().into_any_element(),
+            };
+            div().id(SharedString::from(format!("pop-menu-{i}"))).role(gpui::Role::Button).aria_label(label)
                 .h(px(32.)).px(px(8.)).flex().items_center().rounded(px(ui::RADIUS_SM)).cursor_pointer().hover(|d| d.bg(c("hover")))
-                .child(label)
+                .when(preview.is_some(), |d| d.justify_between())
+                .child(content)
+                .when(preview.is_some() && item[3]["checked"] == true, |d| {
+                    d.child(svg().path("icons/check.svg").size(px(14.)).text_color(c("accent")))
+                })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(ui) = this.canvas_state.browsers.panes.get_mut(&pane) { ui.pop_menu = None; }
@@ -1815,7 +1831,7 @@ fn pop_menu_rect(at: Point<Pixels>, items: &[Value], view: Size<Pixels>) -> [f32
     // Rows as `pop_menu` draws them: 32 px commands, 25 px headings, 5 px padding and a 1 px
     // border on each side.
     let rows: f32 = items.iter().map(|item| if item[1].is_string() { 32. } else { 25. }).sum();
-    let (width, height) = (220., rows + 12.);
+    let (width, height) = (crate::menu::preview_width(items).unwrap_or(220.), rows + 12.);
     let x = f32::from(at.x).min(f32::from(view.width) - width - 4.).max(4.);
     let y = f32::from(at.y).min(f32::from(view.height) - height - 4.).max(4.);
     [x, y, width, height]
