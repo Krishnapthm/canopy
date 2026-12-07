@@ -12,9 +12,15 @@ pub(super) struct Placed {
 pub(super) struct Control {
     pub pane: String,
     pub host: Bounds<Pixels>,
-    /// Canvas-local origin for a wire handle. Helper bars choose an edge.
-    pub port: Option<Point<Pixels>>,
+    pub placement: Placement,
     pub element: AnyElement,
+}
+
+pub(super) enum Placement {
+    Helper,
+    Below,
+    /// Canvas-local origin for a wire handle.
+    Port(Point<Pixels>),
 }
 
 pub(super) struct Layer {
@@ -92,11 +98,14 @@ impl Element for Layer {
                 window,
                 cx,
             );
-            let placement = if let Some(at) = control.port {
-                let bounds = Bounds::new(at, size);
-                fits(bounds, local_canvas, &occupied).then_some(bounds)
-            } else {
-                place_helper(size, control.host, local_canvas, &occupied)
+            let placement = match control.placement {
+                Placement::Port(at) => {
+                    let bounds = Bounds::new(at, size);
+                    fits(bounds, local_canvas, &occupied).then_some(bounds)
+                }
+                Placement::Helper | Placement::Below => place_helper(
+                    size, control.host, local_canvas, &occupied, matches!(control.placement, Placement::Below),
+                ),
             };
             if let Some(bounds) = placement {
                 occupied.push(bounds);
@@ -107,7 +116,7 @@ impl Element for Layer {
                 placed.push(Placed {
                     pane: control.pane.clone(),
                     bounds,
-                    port: control.port.is_some(),
+                    port: matches!(control.placement, Placement::Port(_)),
                 });
                 drawn.push((index, bounds));
             }
@@ -150,23 +159,27 @@ fn place_helper(
     pane: Bounds<Pixels>,
     clip: Bounds<Pixels>,
     occupied: &[Bounds<Pixels>],
+    below_first: bool,
 ) -> Option<Bounds<Pixels>> {
     let gap = px(12.);
     if size.width > clip.size.width || size.height > clip.size.height {
         return None;
     }
 
-    for (horizontal, across) in [
+    let mut edges = [
         (true, pane.top() - size.height - gap),
         (true, pane.bottom() + gap),
         (false, pane.right() + gap),
         (false, pane.left() - size.width - gap),
-    ] {
+    ];
+    if below_first { edges.swap(0, 1); }
+    for (horizontal, across) in edges {
         let (preferred, low, high, length) = if horizontal {
             (pane.left(), clip.left(), clip.right(), size.width)
         } else {
             (pane.top(), clip.top(), clip.bottom(), size.height)
         };
+        let preferred = if below_first && horizontal { preferred + (pane.size.width - length) / 2. } else { preferred };
         let preferred = preferred.clamp(low, high - length);
         let anchor = if horizontal {
             (pane.left(), pane.right())
@@ -390,11 +403,12 @@ mod tests {
         let pane = rect(40., 50., 100., 100.);
         let blocker = rect(30., 10., 70., 30.);
         let size = size(px(50.), px(24.));
-        let first = place_helper(size, pane, clip, &[pane, blocker]).unwrap();
+        let first = place_helper(size, pane, clip, &[pane, blocker], false).unwrap();
         assert_eq!(first, rect(100., 14., 50., 24.));
-        let second = place_helper(size, pane, clip, &[pane, blocker, first]).unwrap();
+        let second = place_helper(size, pane, clip, &[pane, blocker, first], false).unwrap();
         assert_eq!(second, rect(40., 162., 50., 24.));
         assert!(fits(second, clip, &[pane, blocker, first]));
+        assert_eq!(place_helper(size, pane, clip, &[pane], true), Some(rect(65., 162., 50., 24.)));
     }
 
     #[test]
@@ -403,7 +417,7 @@ mod tests {
         let pane = rect(100., -25., 60., 100.);
         let size = size(px(65.), px(24.));
         assert_eq!(
-            place_helper(size, pane, clip, &[pane]),
+            place_helper(size, pane, clip, &[pane], false),
             Some(rect(75., 87., 65., 24.))
         );
         assert_eq!(
@@ -411,12 +425,13 @@ mod tests {
                 size,
                 pane,
                 clip,
-                &[pane, rect(0., 75., 140., 45.), rect(0., 0., 100., 75.)]
+                &[pane, rect(0., 75., 140., 45.), rect(0., 0., 100., 75.)],
+                false
             ),
             None
         );
         assert_eq!(
-            place_helper(gpui::size(px(141.), px(24.)), pane, clip, &[pane]),
+            place_helper(gpui::size(px(141.), px(24.)), pane, clip, &[pane], false),
             None
         );
     }

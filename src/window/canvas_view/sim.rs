@@ -424,6 +424,10 @@ impl AppWindow {
     /// Points a sim pane at a simulator (None: back to the list) and shows it, booting it if needed.
     /// `booted` resolves in the refresh, off the UI thread.
     pub(super) fn point_sim(&mut self, id: &str, target: Option<Target>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        self.point_sim_at(id, target, None, window, cx)
+    }
+
+    pub(super) fn point_sim_at(&mut self, id: &str, target: Option<Target>, url: Option<sim::Url>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if let Some(Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) {
             return Err("The simulator is shutting down".into());
         }
@@ -439,7 +443,7 @@ impl AppWindow {
             *saved = udid;
             self.canvas_changed(cx);
         }
-        self.new_sim_view(id).request(pending, None);
+        self.new_sim_view(id).request(pending, url);
         self.refresh_sim(id, true, window, cx);
         Ok(())
     }

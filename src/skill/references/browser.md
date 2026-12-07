@@ -2,10 +2,12 @@
 
 A browser pane holds web pages in tabs on the canvas (macOS). Its main use is
 showing the person your work: put their dev server beside you and check every
-change yourself before you report it.
+change yourself before you report it. Run `canopy wire` first and use the wired
+browser pane ID if one already exists. The `new` command can reuse that pane or
+select its matching tab. Use `--fresh` for a separate wired pane.
 
 ```sh
-canopy pane new browser localhost:3000                 # beside you, wired to you
+canopy pane new browser localhost:3000                 # reuse a wired pane or open one beside you
 canopy pane new browser /work/site/index.html          # an absolute local file
 canopy pane open p2 http://localhost:3000/pricing      # another page in the active tab
 canopy pane read p2                                    # URL, title and page text

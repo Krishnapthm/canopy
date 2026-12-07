@@ -320,3 +320,26 @@ shared Markdown preview updates from filesystem events
   [Hook source](https://gist.github.com/umputun/acab5de55bbe9babe0fc6ae06f0bdbc8)
 
 Canopy hashes the plan file bytes at hook time because `tool_input.plan` is not guaranteed byte-identical to `planFilePath`. CLI byte-identity: not verified against the installed CLI.
+
+
+## Wired panes and development services
+
+Installed help was checked for Codex CLI 0.174.0, Claude Code 2.1.332 and
+herdr-core 0.1.23. Codex lists session config overrides and hook trust
+controls. Claude Code lists session plugins. The installed `hc run --help`
+lists argv, `--bg`, `--cwd` and the current caller as the default parent.
+
+The shell hook sends the same `PreToolUse` denial with a retry command to
+both harnesses. The retry is a regular tool call and keeps the harness's
+approval flow. Codex applies the injected hook after the person trusts its
+definition in `/hooks`. No hook trust override is injected.
+[Codex hooks](https://learn.chatgpt.com/docs/hooks#pretooluse)
+[Claude Code hooks](https://code.claude.com/docs/en/hooks#pretooluse)
+
+A loopback model fixture exercised these events on both installed harnesses
+with disposable configuration. The next model request received the ID of a
+manually wired simulator. A synthetic Bash call to `npm run dev` was denied
+before the stub executable ran, and the denial told the model to retry in a
+wired terminal. The Codex fixture used its one-invocation hook trust override
+and Claude loaded the same handlers through session settings. Neither test
+used credentials or a paid model.

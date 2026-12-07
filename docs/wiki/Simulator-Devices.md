@@ -67,7 +67,7 @@ The bar hides while annotating. In the device's own window, the bottom bar also 
 
 ## Annotate
 
-To point out a problem on a booted simulator, click **Annotate** in the bar below the device. Canopy freezes the screen inside its bezel at the current size. With **Select**, click a point or drag over an area to open the shared comment card. Type a note and press `Enter` to add it. The card buttons delete the comment or send it by itself. If the device is in its own window, click **Bring back** first.
+To point out a problem on a booted simulator, click **Annotate** in the bar below the device. Canopy freezes the screen inside its bezel at the current size. The horizontal annotation bar floats below the pane on the canvas when there is room. Open **Annotation tool**, **Color** or **Stroke width** to choose from a vertical menu. With **Select**, click a point or drag over an area to open the shared comment card. Type a note and press `Enter` to add it. The card buttons delete the comment or send it by itself. If the device is in its own window, click **Bring back** first.
 
 Use the comment header to choose a running agent and send all saved comments. Wired agents appear first. When one agent is available, Canopy selects it automatically. The agent receives the device target, the point or region and your note; Canopy attaches the annotated still when available. See [Comments](Comments) for the message shape and send behavior.
 

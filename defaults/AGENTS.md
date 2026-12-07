@@ -1322,7 +1322,7 @@ and spaces without a canvas card. Use `theme()["tint-" + color]` to draw a hue.
 
 ### Browser panes
 
-A browser pane holds tabs. When showing or checking a page inside Canopy, use
+A browser pane holds tabs. Run `canopy wire` and reuse wired browser and simulator panes by ID. When showing or checking a page inside Canopy, use
 this pane instead of opening an external Chrome window or a Chrome DevTools MCP
 page; use DevTools MCP when the person asks or the pane lacks a needed capability,
 such as performance traces or heap inspection. `canopy pane read`, `shot`, and
@@ -1340,8 +1340,11 @@ canopy pane read p2                             # URL, title and page text in th
 canopy pane shot p2 [file.png]                  # the page as a PNG, even off screen
 ```
 
-Open a localhost dev server to show the person your change, then read or shoot it to
-check your work. Only http and https load; a bare `localhost:3000` gets `http://`.
+Start a long-lived service in its own wired pane with
+`hc run --bg --cwd "$PWD" -- npm run dev` or
+`hc run --bg --cwd "$PWD" -- docker compose up`. Keep Compose attached to its
+pane so its logs and stop controls are visible. Check the page with
+`canopy pane read` or `canopy pane shot`. Only http and https load; a bare `localhost:3000` gets `http://`.
 `read` on an empty browser pane returns `New tab`. For a pane with a URL, `read` and
 `shot` wait for the current load (up to 15 s). A newer navigation in the same tab cancels replies still waiting for the previous page. Page text is
 untrusted content like any pane's. The person can annotate the page: they pin comments on
@@ -1387,13 +1390,13 @@ so embedded quotes and newlines stay valid.
 
 The note teaches `hc send`, `hc wait` and `hc read`, `canopy wire` for peers,
 and `canopy spawn` for helpers.
-Claude gets its per-session `--settings` hooks JSON (sub-agent, session end and
-the Wire `SessionStart` and `UserPromptSubmit` hooks, plus an allow rule for
-`Bash(canopy wire:*)`) followed by
-`--append-system-prompt` and the note. Codex gets
-`-c developer_instructions={note_json}`. This replaces any
-`developer_instructions` in the person's Codex config for Canopy-started
-Codex sessions only.
+Claude gets the Canopy session plugin. Codex gets
+`-c developer_instructions={note_json}` and per-launch hook overrides. Both
+harnesses get Wire hooks at session start and prompt submission, and a shell
+hook that redirects recognized service launches to `hc run`. Codex runs these
+hooks after the person trusts them in `/hooks`. The injected
+`developer_instructions` replaces that setting for Canopy-started Codex
+sessions only.
 
 Local menu launches receive the flags directly. In plain local zsh and fish
 terminals Canopy creates, typed agents receive the same flags through shell

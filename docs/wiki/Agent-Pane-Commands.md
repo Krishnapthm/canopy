@@ -11,9 +11,10 @@ canopy pane new file ./README.md  # open a file beside the calling terminal
 canopy pane new mod:note          # open a note beside the calling terminal
 ```
 
-- `--place panel|canvas|pinned` chooses where a browser or simulator opens. From `canopy pane` the default is `canvas`, beside the calling terminal. Browsers and simulators you open yourself from the toolbar start in the [files panel](Files-Panel).
+- When called inside a Canopy terminal, `new browser` and `new sim` look up a compatible pane wired to that terminal. Existing panes stay in place. The browser reuses a matching tab, or opens the address in the only wired browser. A simulator request for a specific device prefers a pane showing that device. An ambiguous match returns the pane IDs so you can choose one with `open`. Pass `--fresh` for a separate wired pane.
+- `--place panel|canvas|pinned` opens a separate pane and chooses where a browser or simulator opens. From `canopy pane` the default is `canvas`, beside the calling terminal. Browsers and simulators you open yourself from the toolbar start in the [files panel](Files-Panel).
 - A pane opened from a Canopy terminal is wired to that terminal when the two panes can connect. This also applies to the person's own terminal. `--wire` is accepted for older instructions; `--no-wire` skips automatic wiring for this open. Outside Canopy there is no caller to wire to.
-- `new` prints the pane ID, its path, URL or kind, and a command to read it. It says `wired to you` when this call connects the panes. For a web page it waits until the page loads and adds its title. For a named simulator it waits until the device is ready and adds its name, state and a screenshot path.
+- `new` prints the pane ID, its path, URL or kind, and a command to read it. It says `wired to you` when this call connects the panes or `reusing your wired pane` when it uses an existing connection. For a web page it waits until the page loads and adds its title. For a named simulator it waits until the device is ready and adds its name, state and a screenshot path.
 - See [Browser Pane](Browser-Pane) and [Simulator Devices](Simulator-Devices) for their opening commands.
 
 `canopy pane open <pane> <target>` changes a browser or simulator pane's target. File panes refuse `open`.

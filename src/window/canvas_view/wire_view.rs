@@ -346,7 +346,7 @@ impl AppWindow {
                     cx.stop_propagation();
                     cx.notify();
                 })).into_any_element();
-            chrome::Control { pane: id.clone(), host, port: Some(side + offset - point(half, half)), element }
+            chrome::Control { pane: id.clone(), host, placement: chrome::Placement::Port(side + offset - point(half, half)), element }
         }).collect()
     }
 

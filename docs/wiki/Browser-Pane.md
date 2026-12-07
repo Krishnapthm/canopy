@@ -181,7 +181,7 @@ The bar sits at the bottom of the still:
 
 Choose a page element or region to open the shared comment card. Type a note and press `Enter` to add it. The card's buttons delete the comment or send it by itself. Use the comment header to choose a running agent and send all saved comments. Canopy lists agents wired to the pane first, then other running agents; when exactly one agent is available, it uses that agent automatically. Comments survive closing the still and reopening **Annotate**.
 
-The page remains available while you work. Hold `Space` to temporarily interact with it, then release to capture an updated still. **Pen**, **Box** and **Text** add marks to the still; `Cmd+Z` and `Shift+Cmd+Z` undo and redo those marks. Press `Esc` or click the close control to leave annotation mode. The comments remain with the pane until sent or deleted.
+The page remains available while you work. Hold `Space` to temporarily interact with it, then release to capture an updated still. The horizontal annotation bar floats below the browser on the canvas when there is room. Open **Annotation tool** to choose **Pen**, **Box** or **Text**, then open **Color** or **Stroke width** for their vertical menus. `Cmd+Z` and `Shift+Cmd+Z` undo and redo those marks. Press `Esc` or click the close control to leave annotation mode. The comments remain with the pane until sent or deleted.
 
 When you send a comment, Canopy attaches the annotated still and formats its URL and element or region anchor with your note. See [Comments](Comments) for the message shape and delivery behavior.
 

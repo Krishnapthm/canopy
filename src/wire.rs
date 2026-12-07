@@ -168,6 +168,19 @@ impl Peer {
             let kind = pane.kind_name();
             return Peer { key: key.into(), name: kind.into(), rec: None, pane: Some((kind.into(), format!("{kind} - canopy pane {} {key}", pane.verbs().join("|")))) };
         }
+        if let Some(pane) = doc.panes.iter().find(|p| p.id == key) {
+            let kind = match &pane.kind {
+                crate::canvas::Kind::Browser { .. } => Some("browser"),
+                crate::canvas::Kind::Sim { .. } => Some("simulator"),
+                crate::canvas::Kind::Terminal { .. } | crate::canvas::Kind::Sub { .. }
+                | crate::canvas::Kind::File { .. } | crate::canvas::Kind::Image { .. }
+                | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } => None,
+            };
+            if let Some(kind) = kind {
+                return Peer { key: key.into(), name: kind.into(), rec: None,
+                    pane: Some((kind.into(), format!("wired {kind} - reuse with canopy pane read|open|shot {key}"))) };
+            }
+        }
         match sub_parts(key) {
             Some((parent, id)) => {
                 let rec = Rec::get(parent);
@@ -327,9 +340,15 @@ fn told_path(terminal: &str) -> Option<PathBuf> {
     crate::subs::valid_id(terminal).then(|| crate::mods::app_dir().join("wires").join("told").join(format!("{terminal}.json")))
 }
 
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+enum WireEvent {
+    SessionStart,
+    UserPromptSubmit,
+}
+
+#[derive(serde::Deserialize)]
 struct SessionHook {
-    hook_event_name: Option<String>,
+    hook_event_name: WireEvent,
     session_id: Option<crate::programs::SessionId>,
     cwd: Option<PathBuf>,
 }
@@ -362,7 +381,7 @@ pub fn end_session(terminal: &str) {
 
 impl SessionHook {
     fn capture(self, app_dir: &Path, terminal: &str, program: Option<&str>) -> std::io::Result<bool> {
-        if self.hook_event_name.as_deref() != Some("SessionStart") { return Ok(false); }
+        if !matches!(self.hook_event_name, WireEvent::SessionStart) { return Ok(false); }
         let (Some(path), Some(program), Some(session), Some(cwd)) =
             (session_path(app_dir, terminal), program, self.session_id, self.cwd)
         else { return Ok(false) };
@@ -392,8 +411,8 @@ pub fn hook(program: Option<&str>) {
     if let Ok(b) = rx.recv_timeout(Duration::from_millis(700)) {
         bytes = b;
     }
-    let payload: SessionHook = serde_json::from_slice(&bytes).unwrap_or_default();
-    let event = payload.hook_event_name.clone().unwrap_or_else(|| "UserPromptSubmit".into());
+    let Ok(payload) = serde_json::from_slice::<SessionHook>(&bytes) else { return; };
+    let event = payload.hook_event_name;
     match payload.capture(&crate::mods::app_dir(), &terminal, program) {
         Ok(true) if std::env::var_os("HC_SOCKET").is_some_and(|s| Path::new(&s).exists()) => {
             // A foreground update can arrive before SessionStart. Wake the same listing path again.
@@ -403,7 +422,7 @@ pub fn hook(program: Option<&str>) {
         Ok(_) => {}
         Err(error) => eprintln!("Canopy could not save the session: {error}"),
     }
-    let fresh = event == "SessionStart";
+    let fresh = matches!(event, WireEvent::SessionStart);
     let session_note = fresh.then(crate::programs::session_note);
     let Ok(doc) = load_doc() else {
         if let Some(note) = session_note {
@@ -421,14 +440,20 @@ pub fn hook(program: Option<&str>) {
     let now: std::collections::BTreeMap<String, String> = keys.iter().map(|k| {
         let peer = Peer::new(k, &doc);
         let program = peer.pane.as_ref().map(|(kind, _)| (*kind).to_owned()).or_else(|| peer.rec.as_ref().filter(|r| !r.agent).map(|_| "terminal".to_owned())).or_else(|| peer.rec.as_ref().and_then(|r| r.raw["status"]["app"].as_str().map(crate::programs::name)));
-        (k.clone(), program.filter(|p| *p != peer.name).map_or(peer.name.clone(), |p| format!("{} ({p})", peer.name)))
+        let label = match peer.pane.as_ref().map(|(kind, _)| kind.as_str()) {
+            Some("browser" | "simulator") => format!("{} {k}", peer.name),
+            _ => program.filter(|p| *p != peer.name).map_or(peer.name.clone(), |p| format!("{} ({p})", peer.name)),
+        };
+        (k.clone(), label)
     }).collect();
     if let Some(parent) = told_file.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = crate::persist::write_atomic(&told_file, serde_json::to_string(&now).unwrap_or_default());
     let line = told_line(&told, &now, fresh);
-    let context = [session_note, line].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let reuse = (line.is_some() && now.values().any(|label| label.starts_with("browser ") || label.starts_with("simulator ")))
+        .then(|| "Use the wired browser and simulator pane IDs above. Read, open or take a screenshot in those panes before starting another pane or external session.".to_owned());
+    let context = [session_note, line, reuse].into_iter().flatten().collect::<Vec<_>>().join("\n");
     if !context.is_empty() {
         println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}}));
     }
@@ -500,6 +525,18 @@ mod tests {
             "panes":[{"id":"t1","kind":"terminal","props":{},"rect":[0,0,220,36],"z":1},{"id":"t2","kind":"terminal","props":{},"rect":[300,0,220,36],"z":2},{"id":"t3","kind":"terminal","props":{},"rect":[600,0,220,36],"z":3}]});
         base.as_object_mut().unwrap().extend(json.as_object().unwrap().clone());
         serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn simulator_peers_have_a_pane_id_and_wire_hook_requires_a_known_event() {
+        let mut d = doc(serde_json::json!({}));
+        d.panes.push(crate::canvas::Pane { id: "p3".into(), kind: crate::canvas::Kind::Sim { udid: "test-device".into() },
+            rect: [0., 0., 560., 420.].into(), z: 0, space: None, color: None, pinned: None });
+        let peer = Peer::new("p3", &d);
+        assert!(peer.rec.is_none());
+        assert_eq!(peer.describe(), "wired simulator - reuse with canopy pane read|open|shot p3");
+        assert!(serde_json::from_value::<SessionHook>(serde_json::json!({"hook_event_name":"SessionStart"})).is_ok());
+        assert!(serde_json::from_value::<SessionHook>(serde_json::json!({"hook_event_name":"Stop"})).is_err());
     }
 
     #[test]
