@@ -14,7 +14,8 @@ a tab and holds the terminal chooser while you review.
 
 - Select text and type a comment. **Request changes** sends the comments
   and any saved edits to the agent that wrote that plan. Saving an edit
-  clears earlier comments, so edit first and comment after.
+  clears earlier comments, so edit first and comment after. Saved comments
+  underline their passage in the active [theme](Settings-and-Themes#themes).
 - **Approve** sends the displayed plan to Claude. You can also respond in
   Claude's terminal.
 - **Continue in Codex** releases Codex's implementation chooser. If you

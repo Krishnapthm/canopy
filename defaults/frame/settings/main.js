@@ -448,7 +448,7 @@ export default class Settings extends View {
           .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)))
           .map(({ name, colors: c }) => {
           const on = name === current || (current === "herdr-dark" && name === "graphite") || (current === "herdr-light" && name === "paper");
-          const label = ["canopy-dark", "canopy-light"].includes(name)
+          const label = ["canopy-vivid-dark", "canopy-vivid-light", "canopy-dark", "canopy-light"].includes(name)
             ? name.split("-").map(word => word[0].toUpperCase() + word.slice(1)).join(" ")
             : name.replace(/-/g, " ");
           const dot = (color) => div().w(8).h(8).rounded(4).bg(color);

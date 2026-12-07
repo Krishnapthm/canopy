@@ -44,16 +44,6 @@ enum PlanReviewAction {
     RequestChanges(Option<crate::comments::CommentId>),
 }
 
-/// Selection, comment fill, and comment underline for a plan on the active surface.
-fn plan_highlight_colors() -> (Hsla, Hsla, Hsla) {
-    let (selection, comment, underline) = if c("foreground").l > 0.5 {
-        (0x2b5079, 0x274765, 0x4e9cf7)
-    } else {
-        (0xbad9ff, 0xd8e9ff, 0x2369b2)
-    };
-    (gpui::rgb(selection).into(), gpui::rgb(comment).into(), gpui::rgb(underline).into())
-}
-
 pub(super) struct State {
     pub doc: Document,
     paused_remote: Option<canvas::PausedRemote>,

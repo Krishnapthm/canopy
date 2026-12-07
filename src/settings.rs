@@ -2,9 +2,9 @@
 //! Live settings and the resolved layout look, including persisted app zoom.
 //!
 //! A theme is a palette plus optional color overrides: a built-in preset
-//! (Canopy Dark/Light, graphite, paper, ink, moss) or `themes/<name>.json`. Chrome colors are
-//! derived from the palette (dark or light by its background), so every
-//! theme is consistent and overrides only need what they change.
+//! (Canopy Vivid Dark/Light, Canopy Dark/Light, graphite, paper, ink, moss) or
+//! `themes/<name>.json`. Chrome colors follow the palette and its background.
+//! A theme can override individual colors.
 
 use crate::vt::Rgb;
 use gpui::{Hsla, Pixels, Rgba, px};
@@ -53,11 +53,11 @@ const MOSS: Palette = Palette {
     ],
 };
 
-pub const PRESETS: &[&str] = &["canopy-dark", "canopy-light", "graphite", "paper", "ink", "moss"];
+pub const PRESETS: &[&str] = &[DEFAULT_DARK, DEFAULT_LIGHT, "canopy-dark", "canopy-light", "graphite", "paper", "ink", "moss"];
 
 /// The theme a layout without one shows, by appearance.
-pub const DEFAULT_DARK: &str = "canopy-dark";
-pub const DEFAULT_LIGHT: &str = "canopy-light";
+pub const DEFAULT_DARK: &str = "canopy-vivid-dark";
+pub const DEFAULT_LIGHT: &str = "canopy-vivid-light";
 
 fn preset(name: &str) -> Option<&'static Palette> {
     match name {
@@ -132,6 +132,8 @@ fn install_theme(path: &std::path::Path, name: &str, text: &str) {
 /// A theme by name: a preset, or `themes/<name>.json`.
 fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let builtin = match name {
+        DEFAULT_DARK => Some(include_str!("../defaults/themes/canopy-vivid-dark.json")),
+        DEFAULT_LIGHT => Some(include_str!("../defaults/themes/canopy-vivid-light.json")),
         "canopy-dark" => Some(include_str!("../defaults/themes/canopy-dark.json")),
         "canopy-light" => Some(include_str!("../defaults/themes/canopy-light.json")),
         // herdr-dark and herdr-light are their names from before the rename, kept for saved settings.
@@ -347,6 +349,21 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     }
     for (k, v) in overrides {
         t.insert(k.clone(), v.clone());
+    }
+    // Keep each legacy diff tint tied to its ANSI color, including overrides.
+    for (key, ansi) in [("diff-added", "ansi2"), ("diff-removed", "ansi1")] {
+        if !t.contains_key(key) {
+            let Rgb(r, g, b) = rgb(&t[ansi]);
+            t.insert(key.into(), format!("#{r:02x}{g:02x}{b:02x}18"));
+        }
+    }
+    let plan = if parse_hex(&t["foreground"]).map_or(!light, |color| color.l > 0.5) {
+        [0x2b5079, 0x274765, 0x4e9cf7]
+    } else {
+        [0xbad9ff, 0xd8e9ff, 0x2369b2]
+    };
+    for (key, color) in ["plan-selection", "plan-comment", "plan-underline"].into_iter().zip(plan) {
+        t.entry(key.into()).or_insert_with(|| hex(color));
     }
     // The Files panel and its tabs. Unset, it is the lighter of canvas and surface so a document
     // never sits on a darker grey than the panes around it.
@@ -1016,6 +1033,20 @@ mod tests {
     }
 
     #[test]
+    fn vivid_is_the_default_and_saved_theme_pairs_still_apply() {
+        let look = crate::layout::Look::default();
+        let person = Person::default();
+        assert_eq!(Settings::compose(&person, &look, true).theme, "canopy-vivid-dark");
+        assert_eq!(Settings::compose(&person, &look, false).theme, "canopy-vivid-light");
+
+        let person: Person = serde_json::from_value(serde_json::json!({
+            "theme": { "dark": "canopy-dark", "light": "canopy-light" }
+        })).unwrap();
+        assert_eq!(Settings::compose(&person, &look, true).theme, "canopy-dark");
+        assert_eq!(Settings::compose(&person, &look, false).theme, "canopy-light");
+    }
+
+    #[test]
     fn builtin_contrast() {
         fn rgb(value: &str, bg: [f64; 3]) -> [f64; 3] {
             let hex = value.trim_start_matches('#');
@@ -1030,7 +1061,7 @@ mod tests {
             let (q, r) = palette(new).unwrap();
             assert_eq!(resolve(&p, &o), resolve(&q, &r));
         }
-        for name in ["canopy-dark", "canopy-light", "graphite", "paper"] {
+        for name in [DEFAULT_DARK, DEFAULT_LIGHT, "canopy-dark", "canopy-light", "graphite", "paper"] {
             let (p, o) = palette(name).unwrap();
             let t = resolve(&p, &o);
             if name.starts_with("herdr") {
@@ -1045,10 +1076,23 @@ mod tests {
             }
             if [DEFAULT_DARK, DEFAULT_LIGHT].contains(&name) {
                 pairs.extend(crate::canvas::Hue::ALL.map(|hue| (hue.tint_token(), "canvas", 3.0)));
+                for bg in ["plan-selection", "plan-comment"] {
+                    for fg in ["foreground", "muted", "accent"] {
+                        pairs.push((fg.into(), bg, 4.5));
+                    }
+                }
+                pairs.push(("plan-underline".into(), "plan-comment", 3.0));
+                for (bg, marker) in [("diff-added", "ansi2"), ("diff-removed", "ansi1")] {
+                    pairs.push(("foreground".into(), bg, 4.5));
+                    pairs.push((marker.into(), bg, 4.5));
+                }
+                for token in ["keyword", "string", "comment", "function", "type", "number", "constant"] {
+                    pairs.push((format!("syntax-{token}"), "page", 4.5));
+                }
             }
             for i in 0..16 { pairs.push((format!("ansi{i}"), "background", if [4,5,12,13].contains(&i) { 3.0 } else { 4.5 })); }
             for (fg, bg, min) in pairs {
-                let background = rgb(&t[bg], [0.0;3]);
+                let background = rgb(&t[bg], rgb(&t["background"], [0.0; 3]));
                 let a = luminance(rgb(&t[&fg], background));
                 let b = luminance(background);
                 let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);

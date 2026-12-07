@@ -70,12 +70,15 @@ See [Cookies and site data](Browser-Pane#cookies-and-site-data) for data control
 3. Click a theme under **Dark** or **Light**.
 
 Each layout keeps its own light and dark theme. Terminal programs that support color scheme reports can follow the terminal background when the theme changes. Programs with a fixed theme keep their own choice.
-The four built-in Canopy themes are **Canopy Dark**, **Canopy Light**, **graphite** and **paper**. Settings that name `herdr-dark` or `herdr-light`, their older names, show graphite and paper.
-The default themes are **Canopy Dark** and **Canopy Light**.
+**Canopy Vivid Dark** and **Canopy Vivid Light** are the defaults. They use stronger pane and wire colors, clearer focus rings, and more distinct colors for terminal output, code, diffs and plan review. To use the original Canopy colors, choose **Canopy Dark** or **Canopy Light**. Layouts with a saved theme keep that choice.
+
+The other built-in presets are **graphite**, **paper**, **ink** and **moss**. The older names `herdr-dark` and `herdr-light` still select graphite and paper.
 
 Canopy keeps personal theme files in `themes/` in the app home.
 
 Code in the Source editor takes its colors from the theme. A theme file can set them in `colors` with `syntax-keyword`, `syntax-string`, `syntax-comment`, `syntax-function`, `syntax-type`, `syntax-number` and `syntax-constant`. Colors a theme leaves out follow its ANSI palette, so older themes keep their look.
+
+The Changes pane uses `diff-added` and `diff-removed` for row backgrounds. If a theme leaves them out, Canopy makes translucent fills from ANSI green and red. Plan review uses `plan-selection` for selected text, `plan-comment` for saved comment highlights and `plan-underline` for their underlines.
 
 The Files panel and its tabs in the top strip use `page`. A theme sets it in `colors` to give the panel its own shade, such as `"page": "#262626"` in Canopy Dark, a step lighter than its `#1E1E1E` canvas. Without it, the panel takes the lighter of `canvas` and `surface`. If either color is invalid, Canopy uses the palette's default for that color when choosing the page shade.
 

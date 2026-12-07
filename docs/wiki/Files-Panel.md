@@ -121,7 +121,7 @@ The editor colors code and Markdown by syntax, using the theme's code colors (se
 ## Changes
 
 Changes is a quick review screen for what your agents did: every uncommitted file in the repository, with its diff. Click **Changes** (the compare icon) in the top strip. It opens as a tab in the Files panel and shows the uncommitted changes in the active space's Git repository. Click it again later to return to the same tab.
-Click a file to see its diff, with added and removed lines.
+Click a file to see its diff. Green rows mark additions and red rows mark removals in the default [themes](Settings-and-Themes#themes).
 
 Changes is a pane, so it can also sit on the canvas next to the agent whose work you are reviewing: hover its tab's header and click **Move to canvas**. On the canvas, **Open in panel** puts it back. If you turned Changes off on the welcome screen's panel page, its button stays hidden.
 
