@@ -378,11 +378,13 @@ impl AppWindow {
         let actions = helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None);
         #[cfg(target_os = "macos")]
         let actions = self.sim_relabel(id, actions, cx);
-        let label = wired.as_ref().map_or(title, |agent| format!("Wired to {}", self.pill_name(agent)));
+        let label = if pane.mod_name() == Some("changes") { String::new() } else { title };
+        let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.pill_name(agent)));
         let header = div().flex().flex_col().flex_none().min_w_0().overflow_hidden()
             .children(chrome)
             .when(!actions.is_empty(), |d| d.child(div().flex().items_center().gap(px(6.)).px(px(12.)).h(px(36.)).border_b_1().border_color(c("border"))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label))
+                .children(Self::changes_summary(pane))
                 .child(self.pane_color_swatch(id, cx))
                 .child(div().id("dock-pane-controls").min_w_0().overflow_x_scroll()
                     .child(self.bar(id, actions, 1., wired.is_some(), cx)))))

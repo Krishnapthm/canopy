@@ -176,8 +176,8 @@ with the floating `toolbar`, and a status strip, `workspace-status`: the
 branch, a chip per agent that jumps to it). The canvas's top strip holds the
 space tabs and the Files panel, whose tabs are files and docked panes; the
 Changes button there docks a `mod:changes` pane (hidden when shared
-`"workspace.panels"`, set by the welcome, leaves out `"changes"`). Layouts
-Canopy used to ship (`classic`, `terminals`) are removed on start unless
+`"workspace.panels"`, set by the welcome, leaves out `"changes"`). The Changes header shows totals, and clicking a file
+expands its diff in place. Layouts Canopy used to ship (`classic`, `terminals`) are removed on start unless
 edited, and a saved choice of one opens `main`. Add a layout by writing a
 new file. The Files panel supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names

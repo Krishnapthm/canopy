@@ -166,7 +166,8 @@ pub(in crate::materialize) fn virtual_list(
         Axis::Vertical => v_virtual_list(host, identity, sizes, describe),
         Axis::Horizontal => h_virtual_list(host, identity, sizes, describe),
     }
-    .track_scroll(&scroll);
+    .track_scroll(&scroll)
+    .with_sticky_sections(behavior.sticky_sections);
 
     if let Some(index) = behavior.item_to_measure_index {
         list = list.with_item_to_measure_index(index);
