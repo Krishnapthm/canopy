@@ -176,8 +176,8 @@ with the floating `toolbar`, and a status strip, `workspace-status`: the
 branch, a chip per agent that jumps to it). The canvas's top strip holds the
 space tabs and the Files panel, whose tabs are files and docked panes; the
 Changes button there docks a `mod:changes` pane (hidden when shared
-`"workspace.panels"`, set by the welcome, leaves out `"changes"`). Layouts
-Canopy used to ship (`classic`, `terminals`) are removed on start unless
+`"workspace.panels"`, set by the welcome, leaves out `"changes"`). The Changes header shows totals, and clicking a file
+expands its diff in place. Layouts Canopy used to ship (`classic`, `terminals`) are removed on start unless
 edited, and a saved choice of one opens `main`. Add a layout by writing a
 new file. The Files panel supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
@@ -323,19 +323,19 @@ on any node, and the nearest node up the tree wins, so the root sets the
 layout's look and a block can differ:
 
 ```json
-{ "id": "root", "type": "row", "theme": "canopy-dark", "colors": { "accent": "#a7b4c6" },
+{ "id": "root", "type": "row", "theme": "canopy-vivid-dark", "colors": { "accent": "#74aefa" },
   "font": "Geist Mono", "font_size": 15, "ui_font": "Geist",
   "terminal_padding": [10, 6], "terminal_opacity": 1, ... }
 ```
 
-- `theme`: `canopy-dark`, `graphite`, `ink`, `moss` (dark),
-  `canopy-light`, `paper` (light), or the name
+- `theme`: `canopy-vivid-dark`, `canopy-dark`, `graphite`, `ink`, `moss` (dark),
+  `canopy-vivid-light`, `canopy-light`, `paper` (light), or the name
   of a file in `themes/`; or one for each appearance:
-  `"theme": { "light": "canopy-light", "dark": "canopy-dark" }` follows the system's
+  `"theme": { "light": "canopy-vivid-light", "dark": "canopy-vivid-dark" }` follows the system's
   light or dark mode (or the person's `appearance`). `app.theme {name}`
   sets the half of the name's lightness. A layout without a theme shows
-  settings.json's theme, else Canopy Dark or Canopy Light. Saved `graphite` and `paper` names alias
-  graphite and paper respectively (`herdr-dark` and `herdr-light`, their older names, still work). `colors` overrides any theme color by name (see
+  settings.json's theme, else Canopy Vivid Dark or Canopy Vivid Light.
+  `herdr-dark` and `herdr-light` still select graphite and paper. `colors` overrides any theme color by name (see
   `theme()` below), for terminals and panels alike: overrides apply in
   both appearances, so name theme colors (`chrome`, `canvas`) rather than
   writing hex when a layout should work light and dark.
@@ -997,7 +997,8 @@ All of it is in `canopy.d.ts`. In short:
   (sidebars, bars), surface, popover, raised, hover, selected, border,
   input (a stronger border), foreground, muted, dim, accent,
   accent_foreground, solid and solid_foreground (a primary button),
-  selection, working, blocked, done, idle, unknown, ansi0..15; light and
+  selection, working, blocked, done, idle, unknown, ansi0..15,
+  `diff-added`, `diff-removed`, `plan-selection`, `plan-comment`, `plan-underline`; light and
   dark themes name the same ones), `settings()` (with `dark`: the
   appearance now), `keys()`, `commands()` (every app
   command, its arguments and what it does), `layouts()` (the layout names).

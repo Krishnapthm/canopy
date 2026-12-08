@@ -946,11 +946,15 @@ impl AppWindow {
         if !problems.is_empty() {
             self.report_layout(&problems.join("; "));
         }
+        let old_theme = settings::theme();
         if settings::set(s) {
             for term in self.terms.values() {
                 term.view.read(cx).refresh_theme();
             }
             mods::apply_theme(cx);
+            if old_theme != settings::theme() {
+                self.refresh_preview_comment_highlights(cx);
+            }
             self.refresh_mods(cx);
             window.refresh();
         }

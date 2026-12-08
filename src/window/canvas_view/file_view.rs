@@ -372,7 +372,7 @@ impl AppWindow {
         let theme = gpui_base::Theme::global(cx);
         let style = gpui_base::TextViewStyle::from_theme(&theme)
             .with_code_block(gpui::StyleRefinement::default().rounded(theme.tokens.radius.md));
-        let preview = preview.style(if is_plan { style.with_selection(plan_highlight_colors().0) } else { style });
+        let preview = preview.style(if is_plan { style.with_selection(c("plan-selection")) } else { style });
         let selection_target = target.clone();
         let preview = div().size_full().child(preview).on_mouse_up(
             MouseButton::Left,

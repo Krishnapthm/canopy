@@ -492,15 +492,20 @@ impl AppWindow {
         for target in pdf_targets {
             self.refresh_pdf_comment_highlights(&target, cx);
         }
+        self.refresh_preview_comment_highlights(cx);
+        let sets: Vec<_> = self.canvas_state.comment_sets.values().cloned().collect();
+        if mods::publish_pane_comments(&sets) {
+            self.refresh_snapshot_mods(cx);
+        }
+    }
+
+    /// Repaints open text and plan comments when their ranges or theme colors change.
+    pub(in crate::window) fn refresh_preview_comment_highlights(&self, cx: &mut Context<Self>) {
         for target in self.canvas_state.comment_sets.keys() {
             let (crate::comments::Target::File(path) | crate::comments::Target::Plan(path)) = target else { continue };
             for view in self.canvas_state.previews.get(path.to_string_lossy().as_ref()).into_iter().flat_map(|p| p.views.values()) {
                 self.refresh_text_comment_highlights(target, view, cx);
             }
-        }
-        let sets: Vec<_> = self.canvas_state.comment_sets.values().cloned().collect();
-        if mods::publish_pane_comments(&sets) {
-            self.refresh_snapshot_mods(cx);
         }
     }
 
@@ -521,8 +526,11 @@ impl AppWindow {
                 state.clear_range_highlights(cx);
                 return;
             }
-            let (_, plan_fill, plan_line) = plan_highlight_colors();
-            let (fill, line) = if plan { (plan_fill, plan_line) } else { (c("accent").opacity(0.18), c("accent")) };
+            let (fill, line) = if plan {
+                (c("plan-comment"), c("plan-underline"))
+            } else {
+                (c("accent").opacity(0.18), c("accent"))
+            };
             let highlights = set.comments.iter().filter_map(|comment| {
                 let crate::comments::Anchor::Text { start, end, .. } = &comment.anchor else { return None };
                 if start == end { return None; }

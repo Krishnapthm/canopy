@@ -44,16 +44,6 @@ enum PlanReviewAction {
     RequestChanges(Option<crate::comments::CommentId>),
 }
 
-/// Selection, comment fill, and comment underline for a plan on the active surface.
-fn plan_highlight_colors() -> (Hsla, Hsla, Hsla) {
-    let (selection, comment, underline) = if c("foreground").l > 0.5 {
-        (0x2b5079, 0x274765, 0x4e9cf7)
-    } else {
-        (0xbad9ff, 0xd8e9ff, 0x2369b2)
-    };
-    (gpui::rgb(selection).into(), gpui::rgb(comment).into(), gpui::rgb(underline).into())
-}
-
 pub(super) struct State {
     pub doc: Document,
     paused_remote: Option<canvas::PausedRemote>,
@@ -3985,6 +3975,20 @@ impl AppWindow {
             }))
     }
 
+    /// Changes publishes its Git totals from the mod that owns the file list.
+    fn changes_summary(pane: &canvas::Pane) -> Option<Div> {
+        let canvas::Kind::Mod { props, .. } = &pane.kind else { return None };
+        if pane.mod_name() != Some("changes") { return None; }
+        let summary = props.get("changes_summary")?;
+        let files = summary["files"].as_u64()?;
+        let add = summary["add"].as_u64()?;
+        let del = summary["del"].as_u64()?;
+        Some(div().flex().flex_none().items_center().gap(wpx(8.)).text_size(wpx(11.))
+            .child(div().text_color(c("muted-foreground")).child(format!("{files} {}", if files == 1 { "file" } else { "files" })))
+            .child(div().text_color(c("ansi2")).child(format!("+{add}")))
+            .child(div().text_color(c("ansi1")).child(format!("−{del}"))))
+    }
+
     /// The shared saved-rect frame, header drag and resize corner for boxed panes. It occludes
     /// the panes beneath it and raises itself on a click. `header` (a browser pane's controls)
     /// replaces the icon, title and detail inside the same header.
@@ -4066,6 +4070,7 @@ impl AppWindow {
                             .child(div().flex_none().mt(wpx(1.)).debug_selector(|| "pane-icon".into()).child(svg().path(icon).size(wpx(16.)).text_color(c("foreground"))))
                             .child(div().min_w_0().truncate().child(title))
                             .child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail))
+                            .children(Self::changes_summary(card))
                             .child(self.pane_color_swatch(&card.id, cx)),
                     })))
                 .child(div().flex_1().min_h_0().overflow_hidden().child(body)
