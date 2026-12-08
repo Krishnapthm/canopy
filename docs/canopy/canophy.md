@@ -18,8 +18,9 @@ function, and everything draws from one layout.
 These are product decisions. Code that breaks one is a bug, whatever the test suite says.
 
 **1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.
-Only overlay chrome keeps its screen size: the helper bar, resize grips, the selection
-outline, wires and the marquee.
+Only overlay chrome keeps its screen size: helper bars, annotation controls, resize grips, the selection outline, wires and the marquee.
+The canvas places a horizontal annotation bar below its pane when possible and
+uses the shared helper placement to keep it clear of panes and window edges.
 
 **2. A pane the person opens eases the camera to 100%.** Panes an agent creates never move
 the camera. When one lands out of view, a toast with a jump action says so.

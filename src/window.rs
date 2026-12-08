@@ -3986,7 +3986,10 @@ impl AppWindow {
         let home = target["group"].is_null();
         let mut spec = terminal_menu_spec(name, &defaults, tab, target);
         if name == "menu" {
-            spec["width"] = json!(tab.width(spec["width"].as_f64().unwrap_or(f64::from(MENU_BOX)) as f32));
+            let previews = spec["props"]["target"]["items"].as_array()
+                .and_then(|items| crate::menu::preview_width(items));
+            spec["width"] = json!(previews.unwrap_or_else(|| tab.width(spec["width"].as_f64().unwrap_or(f64::from(MENU_BOX)) as f32)));
+            if let Some(width) = previews { spec["props"]["previewWidth"] = json!(width); }
         }
         // A menu opens a submenu beside itself (the frame is two boxes wide). Near the right edge the
         // frame moves left so its first box stays under the pointer and the submenu opens on the left.

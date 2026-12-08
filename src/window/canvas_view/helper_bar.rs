@@ -165,7 +165,7 @@ impl AppWindow {
         let wiring = state.wire.drag.as_ref().filter(|_| state.wire.sticky).map(|d| d.0.as_str());
         let edges = crate::wire::all(doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
         let mut targets: Vec<_> = doc.panes.iter().filter(|pane| {
-            doc.shown(pane) && (wiring == Some(pane.id.as_str())
+            doc.shown(pane) && (self.canvas_annotation_bar(pane) || wiring == Some(pane.id.as_str())
                 || state.bar_hover.as_ref() == Some(&pane.id)
                 || state.selected.contains(&pane.id))
         }).collect();
@@ -178,6 +178,13 @@ impl AppWindow {
         targets.into_iter().filter_map(|pane| {
             let id = &pane.id;
             let host = self.pane_screen_bounds(pane)?;
+            #[cfg(target_os = "macos")]
+            if self.canvas_annotation_bar(pane) {
+                return Some(chrome::Control {
+                    pane: id.clone(), host, placement: chrome::Placement::Below,
+                    element: self.annotation_controls(id, false, f32::from(host.size.width), cx).into_any_element(),
+                });
+            }
             // The bar follows the pane's scale only between 75% and 100%, so it stays usable.
             let scale = canophy::layout(doc.camera, pane).scale.clamp(0.75, 1.0);
             let actions = self.helper_actions(pane, cx);
@@ -189,7 +196,7 @@ impl AppWindow {
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
-            Some(chrome::Control { pane: id.clone(), host, port: None, element: bar.into_any_element() })
+            Some(chrome::Control { pane: id.clone(), host, placement: chrome::Placement::Helper, element: bar.into_any_element() })
         }).collect()
     }
 

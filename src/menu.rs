@@ -16,6 +16,25 @@ pub(crate) fn choice(label: impl Into<String>, command: &str, args: Value, check
     row
 }
 
+/// The graphic a choice displays in place of its accessible label.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Clone, Copy, serde::Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "lowercase")]
+pub(crate) enum ChoicePreview {
+    Swatch([u8; 4]),
+    Stroke(f32),
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn preview_choice(label: &str, command: &str, args: Value, preview: ChoicePreview, checked: bool) -> Value {
+    json!([label, command, args, {"checked":checked, "preview":preview}])
+}
+
+/// Graphic-only menus need room for a sample and a selection check.
+pub(crate) fn preview_width(items: &[Value]) -> Option<f32> {
+    (!items.is_empty() && items.iter().all(|item| item[3].get("preview").is_some())).then_some(84.)
+}
+
 /// Which page of the `menu` mod to show (its `props().tab`). Keep in step with `case` in
 /// defaults/mods/menu/main.js and `MenuTab` in defaults/canopy.d.ts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

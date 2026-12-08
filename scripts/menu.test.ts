@@ -256,3 +256,27 @@ test("the primary menu follows keyboard navigation without opening another overl
   expect(closed).toBe(1);
   expect(sent).toEqual([["app.settings", {}]]);
 });
+
+test("annotation menu uses visible samples and keeps the choice names accessible", () => {
+  const calls: [string, unknown][] = [];
+  const element: any = new Proxy({}, { get: (_, name: string) => (...args: any[]) => {
+    if (name === "when" && args[0]) args[1](element);
+    if (["child", "accessibility_label", "bg", "h", "w"].includes(name)) calls.push([name, args[0]]);
+    return element;
+  } });
+  const Menu = new Function("View", "div", "h_flex", "v_flex", "props", "ui", `${source}; return Menu;`)(
+    class {}, () => element, () => element, () => element, () => ({ previewWidth: 84 }), { size: {} });
+  const rows = [
+    ["Red", "canvas.annotate_action", {}, { preview: { kind: "swatch", value: [239, 68, 68, 255] } }],
+    ["Thick", "canvas.annotate_action", {}, { preview: { kind: "stroke", value: 8 } }],
+  ];
+  new Menu().box({ foreground: "#ffffff" }, rows, -1, (row: unknown) => row, "main");
+  expect(calls).toContainEqual(["w", 84]);
+  expect(calls).toContainEqual(["bg", "#ef4444"]);
+  expect(calls).toContainEqual(["h", 8]);
+  expect(calls.filter(([name]) => name === "accessibility_label")).toEqual([
+    ["accessibility_label", "Red"], ["accessibility_label", "Thick"],
+  ]);
+  expect(calls).not.toContainEqual(["child", "Red"]);
+  expect(calls).not.toContainEqual(["child", "Thick"]);
+});

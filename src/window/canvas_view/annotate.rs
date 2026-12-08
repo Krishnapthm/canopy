@@ -1309,6 +1309,9 @@ impl AppWindow {
     }
 
     #[cfg(not(target_os = "macos"))]
+    pub(super) fn canvas_annotation_bar(&self, _: &canvas::Pane) -> bool { false }
+
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn annotate_body(&self, _: &canvas::Pane, body: AnyElement, _: Pos, _: &mut Context<Self>) -> AnyElement { body }
 }
 
@@ -1700,6 +1703,26 @@ const TOOLS: [(Tool, &str, &str, &str); 4] = [
     (Tool::Text, "text", "Text", "icons/type.svg"),
 ];
 
+/// The selected tool supplies graphic choices only for properties it uses.
+#[cfg(any(target_os = "macos", test))]
+fn annotation_options(id: &str, tool: Tool, color: Color, width: f32) -> Vec<Value> {
+    use crate::menu::{ChoicePreview, preview_choice};
+
+    let row = |label, preview, checked| preview_choice(
+        label, "canvas.annotate_action", json!({"pane":id, "action":label}), preview, checked,
+    );
+    let mut rows = match tool {
+        Tool::Select => return vec![],
+        Tool::Pen | Tool::Box | Tool::Text => COLORS.iter()
+            .map(|&(label, swatch)| row(label, ChoicePreview::Swatch(swatch), color == swatch))
+            .collect::<Vec<_>>(),
+    };
+    if matches!(tool, Tool::Pen | Tool::Box) {
+        rows.extend(STROKES.iter().map(|&(label, stroke)| row(label, ChoicePreview::Stroke(stroke), width == stroke)));
+    }
+    rows
+}
+
 #[cfg(target_os = "macos")]
 impl Gesture {
     fn end(&self) -> Pos { *self.points.last().unwrap_or(&self.start) }
@@ -2038,17 +2061,27 @@ impl AppWindow {
                 root = root.child(self.annotation_composer(id, draft, reference, at, [w, h], cx));
             }
         }
-        let bar = self.annotation_bar(id, a, cx);
-        let bar = if matches!(a.host, Host::Sim { .. }) {
-            div().id("sim-annotation-controls").max_w_full().overflow_x_scroll()
-                .child(bar.flex_none().flex_nowrap()).into_any_element()
-        } else {
-            bar.into_any_element()
-        };
-        root.child(div().absolute().bottom(px(12.)).left_0().w_full().flex().flex_col().items_center().gap(px(8.))
-            .when(a.hint, |controls| controls.child(self.annotation_hint(id, a, w, cx)))
-            .child(bar))
-            .into_any_element()
+        if !self.canvas_annotation_bar(pane) {
+            root = root.child(div().absolute().bottom(px(12.)).left_0().w_full().flex().justify_center()
+                .child(self.annotation_controls(id, true, w, cx)));
+        }
+        root.into_any_element()
+    }
+
+    /// Canvas annotation controls use the same placement as other floating helpers.
+    pub(super) fn canvas_annotation_bar(&self, pane: &canvas::Pane) -> bool {
+        self.canvas_state.doc.shown(pane)
+            && self.canvas_state.annotations.get(&pane.id).is_some_and(Annotate::annotating)
+            && !self.browser_popped(&pane.id)
+            && !self.canvas_state.sims.get(&pane.id).is_some_and(|view| view.popped.is_some())
+    }
+
+    pub(super) fn annotation_controls(&self, id: &str, inset: bool, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let a = &self.canvas_state.annotations[id];
+        div().id(SharedString::from(format!("annotation-controls-{id}")))
+            .flex().flex_col().items_center().gap(px(8.))
+            .child(self.annotation_bar(id, a, inset, cx))
+            .when(a.hint, |controls| controls.child(self.annotation_hint(id, a, inset, width, cx)))
     }
 
     /// Swaps the component file the page reported (a dev-server URL or a bare name) for its path on
@@ -2388,36 +2421,38 @@ impl AppWindow {
         self.comment_header(&target, cx)
     }
 
-    fn annotation_bar(&self, id: &str, a: &Annotate, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn annotation_bar(&self, id: &str, a: &Annotate, inset: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let gap = || div().w(px(1.)).h(px(16.)).flex_none().bg(c("border"));
-        let mut bar = super::helper_bar::bar_shell(1.).id("annotation-bar").relative().items_center().justify_center().occlude()
-            .when(matches!(a.host, Host::Browser { .. }), |bar| bar.max_w_full().flex_wrap())
+        let mut bar = super::helper_bar::bar_shell(1.).id("annotation-bar").relative().items_center().flex_nowrap().occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         for (tool, action, label, icon) in TOOLS {
-            bar = bar.child(annotation_button(action, icon, label, a.tool == tool).on_click(self.annotation_click(id, action, cx)));
-        }
-        // Colour and stroke appear only for a tool that draws with them.
-        if a.tool != Tool::Select {
-            bar = bar.child(gap());
-            for (label, color) in COLORS {
-                bar = bar.child(div().id(label).role(gpui::Role::Button).aria_label(label)
-                    .size(px(24.)).flex_none().flex().items_center().justify_center().rounded(px(ui::RADIUS_SM))
-                    .cursor_pointer().hover(|d| d.bg(c("hover"))).when(a.color == color, |d| d.bg(c("hover")))
-                    .child(div().size(px(14.)).rounded_full().bg(swatch(color)))
-                    .tooltip(strip_tooltip(label.into(), None))
-                    .on_click(self.annotation_click(id, label, cx)));
+            let active = a.tool == tool;
+            let mut button = annotation_button(action, icon, label, active);
+            if tool == Tool::Select {
+                button = button.on_click(self.annotation_click(id, action, cx));
+            } else {
+                let pane = id.to_owned();
+                button = button.relative()
+                    .child(svg().path("icons/chevron-down.svg").absolute().bottom(px(0.)).right(px(0.))
+                        .size(px(7.)).text_color(c("muted-foreground")))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if this.canvas_state.annotations.get(&pane).is_some_and(|a| a.tool == tool) {
+                            this.open_annotation_options(&pane, tool, event.position(), window, cx);
+                        } else if let Err(error) = this.annotation_action(&pane, action, window, cx) {
+                            this.annotation_error(error, window, cx);
+                        }
+                    }));
+                let pane = id.to_owned();
+                button = button.on_aux_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if let Err(error) = this.annotation_action(&pane, action, window, cx) {
+                        this.annotation_error(error, window, cx);
+                        return;
+                    }
+                    this.open_annotation_options(&pane, tool, event.position(), window, cx);
+                    cx.stop_propagation();
+                }));
             }
-        }
-        if matches!(a.tool, Tool::Pen | Tool::Box) {
-            bar = bar.child(gap());
-            for (label, width) in STROKES {
-                bar = bar.child(div().id(label).role(gpui::Role::Button).aria_label(label)
-                    .size(px(24.)).flex_none().flex().items_center().justify_center().rounded(px(ui::RADIUS_SM))
-                    .cursor_pointer().hover(|d| d.bg(c("hover"))).when(a.width == width, |d| d.bg(c("hover")))
-                    .child(div().size(px(width + 2.)).rounded_full().bg(c("foreground")))
-                    .tooltip(strip_tooltip(label.into(), None))
-                    .on_click(self.annotation_click(id, label, cx)));
-            }
+            bar = bar.child(button);
         }
         bar = bar.child(gap());
         if let Some(target) = self.annotation_comment_target(id)
@@ -2426,7 +2461,7 @@ impl AppWindow {
             bar = bar.child(header);
         }
         bar = bar.child(annotation_button("close", "icons/x.svg", "Stop annotating", false).on_click(self.annotation_click(id, "close", cx)));
-        if matches!(a.phase, Phase::Live) && matches!(a.host, Host::Browser { .. }) {
+        if inset && matches!(a.phase, Phase::Live) && matches!(a.host, Host::Browser { .. }) {
             let bounds = self.bounds.clone();
             let cover = format!("cover:annotate:{id}");
             bar = bar.child(canvas(move |b, _, _| { bounds.borrow_mut().insert(cover, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
@@ -2434,7 +2469,16 @@ impl AppWindow {
         bar
     }
 
-    fn annotation_hint(&self, id: &str, a: &Annotate, width: f32, cx: &mut Context<Self>) -> Div {
+    fn open_annotation_options(&mut self, id: &str, tool: Tool, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(a) = self.canvas_state.annotations.get(id)
+            .filter(|a| a.tool == tool && matches!(a.phase, Phase::Still)) else { return; };
+        let rows = annotation_options(id, tool, a.color, a.width);
+        if !rows.is_empty() {
+            self.show_browser_menu_at(id, self.browser_menu_host(id, window), rows, at, window, cx);
+        }
+    }
+
+    fn annotation_hint(&self, id: &str, a: &Annotate, inset: bool, width: f32, cx: &mut Context<Self>) -> Div {
         let target = id.to_owned();
         let surface = if matches!(a.host, Host::Browser { .. }) { "webpage" } else { "simulator" };
         let bounds = self.bounds.clone();
@@ -2449,7 +2493,7 @@ impl AppWindow {
                 .child("Got it").on_click(cx.listener(move |this, _, window, cx| {
                     if let Err(error) = this.annotation_action(&target, "hint", window, cx) { this.annotation_error(error, window, cx); }
                 })))
-            .when(matches!(a.phase, Phase::Live) && matches!(a.host, Host::Browser { .. }), |d| {
+            .when(inset && matches!(a.phase, Phase::Live) && matches!(a.host, Host::Browser { .. }), |d| {
                 d.child(canvas(move |b, _, _| { bounds.borrow_mut().insert(cover, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             })
     }
@@ -2554,6 +2598,19 @@ mod tests {
     use super::{Action, Anchor, Annotate, COLORS, Comment, Host, Item, Mark, Mode, Phase, Probe, SendState, STROKES, Tool, annotation_recipient, burn, fit, message, tidy_element};
     use gpui::{RenderImage, TestAppContext};
     use serde_json::json;
+
+    #[test]
+    fn each_annotation_tool_offers_only_its_visual_options() {
+        let rows = super::annotation_options("p3", Tool::Pen, COLORS[0].1, STROKES[2].1);
+        assert_eq!(rows.len(), COLORS.len() + STROKES.len());
+        assert_eq!(rows[0][3]["preview"]["kind"], "swatch");
+        assert_eq!(rows.last().unwrap()[3]["preview"]["value"], STROKES[2].1);
+        assert_eq!(rows.last().unwrap()[3]["checked"], true);
+        assert_eq!(crate::menu::preview_width(&rows), Some(84.));
+        let text = super::annotation_options("p3", Tool::Text, COLORS[0].1, STROKES[2].1);
+        assert!(text.iter().all(|row| row[3]["preview"]["kind"] == "swatch"));
+        assert!(super::annotation_options("p3", Tool::Select, COLORS[0].1, STROKES[2].1).is_empty());
+    }
 
     #[test]
     fn copied_element_reference_names_original_page_and_source() {

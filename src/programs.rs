@@ -791,12 +791,16 @@ mod tests {
         assert!(note.contains("canopy spawn <program>") && note.contains("never your user's approval") && !note.contains("tell|ask"));
         let hooks = &table.programs["claude"].session_plugin.as_ref().unwrap()["hooks"];
         assert!(hooks["UserPromptSubmit"].to_string().contains("hook wire"));
+        assert_eq!(hooks["PreToolUse"][0]["matcher"], "Bash");
+        assert!(hooks["PreToolUse"].to_string().contains("hook work"));
         assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
         assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
         assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
         let codex_flags = table.programs["codex"].flags.join(" ");
         assert!(codex_flags.contains("hooks.Stop=") && codex_flags.contains("hook plan codex"));
         assert!(codex_flags.contains("developer_instructions={note_json}"));
+        assert!(codex_flags.contains("hooks.SessionStart=") && codex_flags.contains("hooks.UserPromptSubmit="));
+        assert!(codex_flags.contains("hooks.PreToolUse=") && codex_flags.contains("hook work"));
     }
 
     #[test]

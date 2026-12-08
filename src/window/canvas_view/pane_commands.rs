@@ -4,6 +4,44 @@ use super::*;
 #[derive(serde::Deserialize)]
 struct PlanArgs { path: String, opener: Option<crate::comments::AgentAddr>, wire: Option<crate::comments::AgentAddr> }
 
+/// A wired simulator or browser can satisfy a terminal's open request in place.
+enum ReuseTarget<'a> {
+    Browser(&'a str),
+    Sim(Option<&'a crate::sim::Target>),
+}
+
+/// WebKit spells an empty HTTP path as a root slash.
+fn same_browser_address(a: &str, b: &str) -> bool {
+    let root = |url: &str| {
+        url.split_once("://").is_some_and(|(scheme, rest)| {
+            matches!(scheme, "http" | "https") && !rest.contains(['/', '?', '#'])
+        })
+    };
+    a == b || a.strip_suffix('/').is_some_and(|host| host == b && root(b))
+        || b.strip_suffix('/').is_some_and(|host| host == a && root(a))
+}
+
+fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>) -> Result<Option<&'a canvas::Pane>, String> {
+    let neighbors = crate::wire::neighbors(&doc.wires, &caller.0);
+    let candidates: Vec<_> = doc.panes.iter().filter(|pane| neighbors.contains(&pane.id)).filter_map(|pane| {
+        let priority = match (&target, &pane.kind) {
+            (ReuseTarget::Browser(url), canvas::Kind::Browser { tabs, .. }) => u8::from(tabs.iter().any(|tab| same_browser_address(&tab.url, url))),
+            (ReuseTarget::Sim(None | Some(crate::sim::Target::Booted)), canvas::Kind::Sim { udid }) => u8::from(!udid.is_empty()),
+            (ReuseTarget::Sim(Some(crate::sim::Target::Udid(wanted))), canvas::Kind::Sim { udid }) if udid == wanted || udid.is_empty() => u8::from(udid == wanted),
+            _ => return None,
+        };
+        Some((priority, pane))
+    }).collect();
+    let Some(priority) = candidates.iter().map(|(priority, _)| *priority).max() else { return Ok(None); };
+    let matches: Vec<_> = candidates.into_iter().filter_map(|(p, pane)| (p == priority).then_some(pane)).collect();
+    match matches.as_slice() {
+        [] => Ok(None),
+        [pane] => Ok(Some(pane)),
+        _ => Err(format!("Multiple wired panes ({}): use canopy pane open <pane> <target> or --fresh",
+            matches.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 impl AppWindow {
     /// Runs one canvas.pane_* command and answers the caller. `person` is false for agents and
     /// scripts on the control socket.
@@ -100,9 +138,13 @@ impl AppWindow {
         use super::dock::Home;
         let dockable = matches!(kind, "browser" | "sim") || crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock);
         let home = Home::parse(a, dockable)?;
+        let wire: Option<crate::comments::AgentAddr> = serde_json::from_value(a["wire"].clone())
+            .map_err(|_| "canvas.pane_new: wire must be a terminal address")?;
+        let reuse: Option<bool> = serde_json::from_value(a["reuse"].clone())
+            .map_err(|_| "canvas.pane_new: reuse must be a boolean")?;
         let doc = &self.canvas_state.doc;
-        let (point, space) = if let Some(t) = a["wire"].as_str() {
-            let pane = doc.panes.iter().find(|p| p.id == t && p.terminal().is_some()).ok_or_else(|| format!("{t} is not a terminal pane on the canvas"))?;
+        let (point, space) = if let Some(crate::comments::AgentAddr(t)) = &wire {
+            let pane = doc.panes.iter().find(|p| &p.id == t && p.terminal().is_some()).ok_or_else(|| format!("{t} is not a terminal pane on the canvas"))?;
             let r = self.wire_cell(doc, t).unwrap_or(pane.rect.array());
             ([r[0] + r[2] + self.person.canvas_gap, r[1]], pane.space.clone())
         } else {
@@ -137,6 +179,42 @@ impl AppWindow {
             if let Some(crate::sim::Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) { return Err("The simulator is shutting down".into()); }
             (target, sim_url)
         } else { (None, None) };
+        if !person && reuse == Some(true) && let Some(caller) = &wire {
+            if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url))? {
+                let id = pane.id.clone();
+                let mut reply = json!({"pane":id,"kind":"browser","url":url,"wired":true,"reused":true});
+                if !url.is_empty() && !pane.url().is_some_and(|current| same_browser_address(current, url)) {
+                    let canvas::Kind::Browser { tabs, .. } = &pane.kind else { unreachable!() };
+                    let existing = tabs.iter().find(|tab| same_browser_address(&tab.url, url)).map(|tab| tab.id.clone());
+                    if self.canvas_state.annotations.get(&id).is_some_and(|a| a.annotating()) {
+                        return Err(format!("{id} is being annotated; finish annotating before switching pages"));
+                    }
+                    if let Some(tab) = existing {
+                        self.select_tab(&id, &tab, window, cx)?;
+                    } else {
+                        let tab = if pane.url() == Some("") { Value::Null } else { json!("new") };
+                        reply = self.browser_open(&id, url, &tab, window, cx)?;
+                        reply["kind"] = json!("browser");
+                        reply["wired"] = json!(true);
+                        reply["reused"] = json!(true);
+                    }
+                }
+                return Ok(reply);
+            }
+            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()))? {
+                let id = pane.id.clone();
+                let udid = pane.sim().filter(|udid| !udid.is_empty()).map(str::to_owned);
+                if let Some(target) = target {
+                    // A wired device is the user's choice; resolve booted only for an empty picker.
+                    let target = match target {
+                        crate::sim::Target::Booted => udid.map_or(crate::sim::Target::Booted, crate::sim::Target::Udid),
+                        crate::sim::Target::Udid(_) => target,
+                    };
+                    self.point_sim_at(&id, Some(target), sim_url, window, cx)?;
+                }
+                return Ok(json!({"pane":id,"kind":"sim","wired":true,"reused":true}));
+            }
+        }
         // A file pane is arranged as it opens (pinning it puts the others back); the rest are
         // arranged here, and only when they land on the canvas.
         let arranged = kind == "file";
@@ -159,7 +237,7 @@ impl AppWindow {
             Home::Canvas if !arranged => self.solve_layout(Some(&id), None, cx),
             Home::Canvas => {}
         }
-        let wired = a["wire"].as_str().is_some_and(|t| self.canvas_state.doc.connect(&id, t));
+        let wired = wire.is_some_and(|t| self.canvas_state.doc.connect(&id, &t.0));
         if wired { self.canvas_changed(cx); }
         if person { self.show_full_size(&id, window, cx); } else { self.toast_out_of_view(&id, window, cx); }
         let mut reply = json!({"pane":id,"kind":kind,"wired":wired});
@@ -307,8 +385,35 @@ impl AppWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{canvas, json, FileHost, FileMode, Bounds, point, px, size, TestAppContext, Value};
+    use super::{canvas, json, FileHost, FileMode, Bounds, point, px, size, TestAppContext, Value, wired_pane, ReuseTarget};
     use crate::window::tests::{in_own_process, open_window, running_alone};
+    #[test]
+    fn reuse_resolves_manual_wires_by_kind_and_target() {
+        use crate::{comments::AgentAddr, sim::Target};
+        let mut doc = canvas::Document::default();
+        doc.place("t1", [0., 0.], [200., 100.]);
+        let mut add = |id: &str, kind| {
+            doc.panes.push(canvas::Pane { id: id.into(), kind, rect: [0., 0., 560., 420.].into(),
+                z: 0, space: None, color: None, pinned: None });
+            assert!(doc.connect("t1", id));
+        };
+        let browser = |urls: &[&str]| canvas::Kind::Browser {
+            tabs: urls.iter().enumerate().map(|(i, url)| canvas::Tab { id: i.to_string(), url: (*url).into(), title: String::new() }).collect(),
+            active: 0, home: String::new(), viewport: None, source: None,
+        };
+        add("p1", browser(&["https://example.test/", "http://localhost:3000/"]));
+        add("p2", browser(&["https://example.test/"]));
+        add("p3", canvas::Kind::Sim { udid: "my-device".into() });
+        add("p4", canvas::Kind::Sim { udid: String::new() });
+        let caller = AgentAddr("t1".into());
+        let resolve = |target| wired_pane(&doc, &caller, target).map(|p| p.map(|p| p.id.as_str()));
+        assert_eq!(resolve(ReuseTarget::Browser("http://localhost:3000")).unwrap(), Some("p1"));
+        assert!(resolve(ReuseTarget::Browser("https://example.test/")).is_err());
+        assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Booted))).unwrap(), Some("p3"));
+        assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Udid("other-device".into())))).unwrap(), Some("p4"));
+        assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None)).unwrap().is_none());
+    }
+
     const TEST: &str = "window::canvas_view::pane_commands::tests::pane_commands_headless";
 
     #[test]
