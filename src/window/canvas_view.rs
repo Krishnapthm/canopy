@@ -40,6 +40,21 @@ pub(super) enum Rename {
     Tab(String),
 }
 
+pub(super) enum PanelChange {
+    Select(Option<canvas::PanelTab>),
+    SelectInSpace { space: String, path: String },
+    Open(Value),
+    Hide,
+}
+
+struct DraftPrompt {
+    id: String,
+    space: Option<String>,
+    path: String,
+    generation: u64,
+    change: PanelChange,
+}
+
 enum PlanReviewAction {
     Accept,
     RequestChanges(Option<crate::comments::CommentId>),
@@ -111,6 +126,7 @@ pub(super) struct State {
     pub(super) dirty: HashMap<String, u64>,
     /// Bumps each time the draft turns dirty, so a discard dialog for older text cannot confirm.
     pub(super) dirty_generation: u64,
+    draft_prompt: Option<DraftPrompt>,
     /// The mouse last went down in the Files panel, so the panel owns Cmd+W (WebKit and terminals take key focus without telling GPUI).
     close_panel_focus: bool,
     /// The file panel fills the window (like Claude's expanded side panel); not saved.
@@ -348,6 +364,7 @@ impl State {
             copied_code: None,
             dirty: HashMap::new(),
             dirty_generation: 0,
+            draft_prompt: None,
             close_panel_focus: false,
             panel_expanded: false,
             editors: Vec::new(),
@@ -1597,31 +1614,55 @@ impl AppWindow {
         } else { self.canvas_state.editors.clone() }
     }
 
-    /// Switches the panel view after confirming any unsaved edits in its active file.
+    /// A tab change may replace the editor. Keep the current draft until Discard is clicked.
+    pub(super) fn change_panel(&mut self, change: PanelChange, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        if let Some((path, generation)) = state.file_path().and_then(|path| Some((path.clone(), *state.dirty.get(path)?))) {
+            let space = state.active_dock_space().map(str::to_owned);
+            if let Some(old) = state.draft_prompt.take() {
+                self.close_overlay(&old.id, window, cx);
+            }
+            let id = mods::new_overlay_id();
+            self.canvas_state.draft_prompt = Some(DraftPrompt { id: id.clone(), space, path, generation, change });
+            self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,
+                "props":{"title":"Discard unsaved changes?","detail":"Your changes to this file will be lost.",
+                "cancel":"Keep editing","alternate":{"label":"Discard","destructive":true,
+                "command":{"name":"panel.discard_draft","args":{"id":id}}}}}), window, cx);
+            return;
+        }
+        match change {
+            PanelChange::Select(tab) => self.select_panel_tab(tab, window, cx),
+            PanelChange::SelectInSpace { space, path } => {
+                self.go_room(Some(space), window, cx);
+                let tab = self.canvas_state.panel_tabs().find(|tab| tab.file() == Some(&path)).cloned();
+                if let Some(tab) = tab { self.select_panel_tab(Some(tab), window, cx); }
+            }
+            PanelChange::Open(args) => self.open_preview(args, true, window, cx),
+            PanelChange::Hide => self.canvas_command("panel.close", window, cx),
+        }
+    }
+
+    pub(super) fn discard_panel_draft(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        if state.draft_prompt.as_ref().is_none_or(|prompt| prompt.id != id) { return; }
+        let DraftPrompt { path, generation, space, change, .. } = state.draft_prompt.take().unwrap();
+        if state.active_dock_space() != space.as_deref() || state.file_path() != Some(&path)
+            || state.dirty.get(&path) != Some(&generation)
+            || matches!(&change, PanelChange::Select(Some(tab)) if !state.panel_tabs().any(|saved| saved == tab))
+        { return; }
+        if !self.finish_open_text_comment(window, cx) { return; }
+        let state = &mut self.canvas_state;
+        state.dirty.remove(&path);
+        state.modes.remove(&(FileHost::Panel, path));
+        self.change_panel(change, window, cx);
+    }
+
+    /// Selects a Files tab, keeping the active editor until the person discards its draft.
     pub(super) fn select_panel_tab(&mut self, tab: Option<canvas::PanelTab>, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
         if state.file == tab || tab.as_ref().is_some_and(|tab| !state.panel_tabs().any(|saved| saved == tab)) { return; }
-        if let Some((path, generation)) = state.file_path().and_then(|path| Some((path.clone(), *state.dirty.get(path)?))) {
-            let space = state.active_dock_space().map(str::to_owned);
-            let answer = window.prompt(
-                gpui::PromptLevel::Warning,
-                "Discard unsaved changes?",
-                Some("Your changes to this file will be lost."),
-                &[gpui::PromptButton::cancel("Cancel"), gpui::PromptButton::new("Discard changes")],
-                cx,
-            );
-            cx.spawn_in(window, async move |this, cx| {
-                if !matches!(answer.await, Ok(1)) { return; }
-                let _ = this.update_in(cx, |this, window, cx| {
-                    let state = &mut this.canvas_state;
-                    if state.active_dock_space() != space.as_deref() || state.file_path() != Some(&path)
-                        || state.dirty.get(&path) != Some(&generation)
-                        || tab.as_ref().is_some_and(|tab| !state.panel_tabs().any(|saved| saved == tab)) { return; }
-                    state.dirty.remove(&path);
-                    state.modes.remove(&(FileHost::Panel, path));
-                    this.select_panel_tab(tab, window, cx);
-                });
-            }).detach();
+        if state.file_path().is_some_and(|path| state.dirty.contains_key(path)) {
+            self.change_panel(PanelChange::Select(tab), window, cx);
             return;
         }
         if !self.finish_open_text_comment(window, cx) { return; }
@@ -2282,6 +2323,12 @@ impl AppWindow {
             }
             let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
             let kind = file_kind(&canonical);
+            let state = &self.canvas_state;
+            if state.file_path().is_some_and(|path| state.dirty.contains_key(path)) {
+                if state.file_path().is_some_and(|path| Path::new(path) == canonical) { return; }
+                if !person { return self.fail("Save or discard the open Source draft first."); }
+                return self.change_panel(PanelChange::Open(args), window, cx);
+            }
             if kind.uses_pane_in_dock() {
                 let space = self.canvas_state.active_dock_space().map(str::to_owned);
                 match self.add_file_pane(path, point, space.clone(), role, true, window, cx) {
@@ -4100,8 +4147,7 @@ impl AppWindow {
         } else { vec![] };
         if name == "panel.close" {
             if self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) {
-                self.command_error("Hide panel", "Save or discard the open Source draft first.", window, cx);
-                return;
+                return self.change_panel(PanelChange::Hide, window, cx);
             }
             if !self.finish_open_text_comment(window, cx) { return; }
         }
@@ -6256,7 +6302,7 @@ mod layout_answer_tests {
 
 #[cfg(test)]
 mod input_tests {
-    use super::{AppWindow, PlanReviewAction, WHEEL_GESTURE, edge_pan, edge_push, wheel_claimed};
+    use super::{AppWindow, FileHost, FileMode, PlanReviewAction, WHEEL_GESTURE, edge_pan, edge_push, wheel_claimed};
     use gpui::{Context, Window};
     use std::path::Path;
     use super::super::tests::{in_own_process, open_window, running_alone};
@@ -6350,6 +6396,70 @@ mod input_tests {
         });
         cx.run_until_parked();
         (view, cx)
+    }
+
+    const DRAFT: &str = "window::canvas_view::input_tests::dirty_panel_guard";
+
+    #[test]
+    fn dirty_draft_requires_discard_to_leave_the_editor() { in_own_process(DRAFT); }
+
+    #[gpui::test]
+    fn dirty_panel_guard(cx: &mut TestAppContext) {
+        if !running_alone(DRAFT) { return; }
+        let (view, cx) = panes(cx);
+        let path = Path::new(&super::super::home()).join("first.md");
+        let next = path.with_file_name("second.md");
+        std::fs::write(&path, "original text").unwrap();
+        std::fs::write(&next, "next tab").unwrap();
+        let path = path.to_str().unwrap();
+        let next = next.to_str().unwrap();
+        let (slot, editor) = view.update_in(cx, |this, window, cx| {
+            for path in [next, path] {
+                this.open_preview(json!({"path":path}), true, window, cx);
+            }
+            this.set_file_mode(path, FileMode::Source, None, window, cx).unwrap();
+            let slot = FileHost::Panel.slot(path);
+            let editor = this.copies[&slot].id;
+            this.panel_editor(&json!({"path":path,"dirty":true}), window, cx);
+            (slot, editor)
+        });
+        for hide in [false, true] {
+            let prompt = |cx: &mut VisualTestContext| view.update_in(cx, |this, window, cx| {
+                if hide {
+                    this.canvas_command("panel.close", window, cx);
+                } else {
+                    this.select_panel_tab(Some(canvas::PanelTab::doc(next)), window, cx);
+                }
+                let overlay = this.overlays.last().unwrap();
+                let copy = &this.copies[&overlay.slot];
+                assert_eq!(copy.inst.name, "confirm");
+                assert_eq!(copy.inst.props["cancel"], "Keep editing");
+                assert_eq!(copy.inst.props["alternate"]["label"], "Discard");
+                assert!(copy.inst.props["command"].is_null(), "Enter keeps the draft");
+                overlay.id.clone()
+            });
+            let cancel = prompt(cx);
+            view.update_in(cx, |this, window, cx| this.close_overlay(&cancel, window, cx));
+            view.read_with(cx, |this, _| {
+                assert_eq!(this.canvas_state.file_path().map(String::as_str), Some(path));
+                assert!(this.canvas_state.dirty.contains_key(path));
+                assert_eq!(this.copies[&slot].id, editor, "the same Source editor holds the draft");
+            });
+            let id = prompt(cx);
+            view.update_in(cx, |this, window, cx| {
+                this.close_overlay(&id, window, cx);
+                this.discard_panel_draft(&id, window, cx);
+                let selected = if hide { None } else { Some(next) };
+                assert_eq!(this.canvas_state.file_path().map(String::as_str), selected);
+                assert!(!this.canvas_state.dirty.contains_key(path));
+                if !hide {
+                    this.select_panel_tab(Some(canvas::PanelTab::doc(path)), window, cx);
+                    this.set_file_mode(path, FileMode::Source, None, window, cx).unwrap();
+                    this.panel_editor(&json!({"path":path,"dirty":true}), window, cx);
+                }
+            });
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original text");
     }
 
     const MARQUEE: &str = "window::canvas_view::input_tests::marquee_over_panes";
