@@ -74,7 +74,9 @@ Tile view temporarily fits your panes into an even grid that fills the screen at
 
 Press `Cmd+Shift+G` (`Ctrl+Shift+G` on Linux and Windows), or click **Tile view** in the canvas menu or the grid button in the top strip. The button stays lit while tile view is on, and the shortcut and the button turn the same switch.
 
-While tiled, the canvas is locked so the grid cannot drift. You cannot pan, zoom, drag or resize a pane, and the pointer shows a not-allowed cursor when you try to grab one. Scrolling over a terminal tile scrolls that terminal's history. Tiles fill the whole canvas, and opening or closing the Files panel does not change their size.
+While tiled, the canvas is locked so the grid cannot drift. You cannot pan, zoom, drag or resize a pane, and the pointer shows a not-allowed cursor when you try to grab one. Scrolling over a terminal tile scrolls that terminal's history, and scrolling anywhere else does nothing. The view also stays put when you open or focus a pane, so a pane that lands off screen stays there until you turn tile view off. Zoom and fit commands show a "Tile view is on" toast with a **Turn off** button.
+
+Tiles fill the whole canvas. Opening or closing the Files panel does not change their size, but resizing the window tiles again to the new size.
 
 Double-click a tiled pane to enter it without changing the view. After you turn tile view off, double-click enters and centers a pane as usual.
 

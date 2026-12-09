@@ -3,7 +3,7 @@ use super::traits::{Enter, Traits};
 /// Where a pane is shown. Derived each time from window state, never stored.
 pub enum Placement {
     Canvas { entered: bool },
-    /// On the canvas, not entered, while tile view locks it (law 12).
+    /// A tile of tile view, not entered (law 12).
     Tiled,
     Docked,
     Popped,

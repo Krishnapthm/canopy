@@ -67,8 +67,9 @@ takes the press. `Traits.enter` declares which, and `press_owner` decides.
 
 **12. Tile view locks the canvas.** While tile view is on, the person cannot pan, zoom, move or
 resize by hand: `State::step` drops every `Intent` for which `Intent::by_hand` is true, and
-the Files panel opening never re-tiles. Pointers over a grab show the not-allowed cursor. A tile
-that scrolls gets the plain wheel without being entered (`Placement::Tiled`). The one question
+`glide_to` (open, focus, reveal) leaves the camera alone. The Files panel opening never re-tiles;
+a window resize does. Pointers over a grab show the not-allowed cursor. A tile that scrolls gets
+the plain wheel without being entered (`Placement::Tiled`); any other pane gets nothing. The one question
 "is it locked" is `State::locked`, which reads `tile`; the grid button reads it too.
 
 ## The pieces

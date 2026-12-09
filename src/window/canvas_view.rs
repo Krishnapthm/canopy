@@ -194,10 +194,11 @@ pub(super) struct State {
 /// from before, by pane id or space id.
 pub(super) struct Tile {
     camera: canophy::Camera,
-    /// The canvas size the tiles fill, fixed when tile view starts: the Files panel opening or
-    /// closing resizes the canvas but never re-tiles. shortcut: a window resize keeps the tile
-    /// sizes too, until tile view is toggled off and on.
+    /// The canvas size the tiles fill: the Files panel opening or closing resizes the canvas but
+    /// never re-tiles. A window resize moves it by the same amount (`window` is the window size
+    /// it was last measured at) and re-tiles.
     size: canophy::Point,
+    window: canophy::Point,
     before: Vec<(String, canophy::Rect, Option<canophy::Point>)>,
     /// Keys of the members in layout order, fixed when tile view starts. A selection of two or
     /// more tiles only those (the others stay put, under them); otherwise `all` is set and cells
@@ -396,6 +397,11 @@ impl State {
     pub(super) fn settle_for_test(&mut self) {
         self.layout_motion = None;
         self.shown = None;
+    }
+
+    /// Whether the window was resized since tile view last tiled.
+    pub(in crate::window) fn tile_window_changed(&self, window: &Window) -> bool {
+        self.tile.as_ref().is_some_and(|t| t.window != window_size(window))
     }
 
     /// Law 12: tile view locks the canvas. The one answer every input path reads (`step` drops
@@ -787,7 +793,7 @@ impl AppWindow {
             canophy::Placement::Docked
         } else if state.entered() == Some(id) {
             canophy::Placement::Canvas { entered: true }
-        } else if state.locked() {
+        } else if state.tile.as_ref().is_some_and(|t| t.order.iter().any(|k| k == id)) {
             canophy::Placement::Tiled
         } else {
             canophy::Placement::Canvas { entered: false }
@@ -1145,6 +1151,11 @@ impl AppWindow {
             return cx.notify();
         }
         if !toggle && state.tile.is_none() { return; }
+        let win = window_size(window);
+        if let Some(t) = &mut state.tile {
+            t.size = [t.size[0] + win[0] - t.window[0], t.size[1] + win[1] - t.window[1]];
+            t.window = win;
+        }
         if state.drag.is_some() || state.cell_resize.is_some() || state.preview_drag.is_some() || state.space_drag.is_some() { return; }
         let visible = self.canvas_state.tile.as_ref().map_or(self.canvas_state.viewport.size, |t| t.size);
         let doc = &self.canvas_state.doc;
@@ -1203,7 +1214,7 @@ impl AppWindow {
             // Members draw above the cells that stay put.
             let top = doc.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
             for c in &mut doc.panes { if let Some(r) = rank(&c.id) { c.z = top + r as u64; } }
-            state.tile = Some(Tile { camera, size: visible, before, order, all });
+            state.tile = Some(Tile { camera, size: visible, window: win, before, order, all });
         } else if let Some(t) = &mut state.tile { t.order = order; }
         if state.shown.is_none() { state.shown = Some(state.doc.clone()); }
         let mut places = vec![];
@@ -3023,6 +3034,8 @@ impl AppWindow {
 
     /// Eases the camera to show pane `id` at `zoom` (`canophy::reveal`).
     fn glide_to(&mut self, id: &str, zoom: f32, window: &mut Window, cx: &mut Context<Self>) {
+        // Law 12: a locked camera stays put; a pane opened or focused while tiled stays where it lands.
+        if self.canvas_state.locked() { return; }
         let (doc, view) = (&self.canvas_state.doc, self.canvas_state.viewport);
         let Some(pane) = doc.panes.iter().find(|p| p.id == id && p.pinned.is_none() && doc.shown(p)) else { return };
         let from = doc.camera;
@@ -3887,7 +3900,13 @@ impl AppWindow {
     ) {
         // Law 12: tile view locks the camera.
         if self.canvas_state.locked() && (name.starts_with("canvas.zoom") || name.starts_with("canvas.fit")) {
-            return self.layout_notice("Tile view is on", "Turn it off to zoom or fit the canvas.", window, cx);
+            // One toast at a time, with a way out.
+            if !self.overlays.iter().any(|o| o.id == TILE_LOCKED_TOAST) {
+                let spec = json!({"kind":"toast","notification":{"title":"Tile view is on","body":"Turn it off to zoom or fit the canvas.","level":"info",
+                    "action":{"name":"canvas.tile","args":{},"label":"Turn off"}}});
+                self.open_overlay(TILE_LOCKED_TOAST.into(), spec, window, cx);
+            }
+            return;
         }
         // An entered cell takes the zoom keys (and the View menu) for its own text.
         if matches!(name, "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset") {
@@ -4483,7 +4502,8 @@ impl AppWindow {
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     if e.click_count == 2 {
-                        this.canvas_command("canvas.fit_all", window, cx);
+                        // A locked canvas has nothing to fit.
+                        if !this.canvas_state.locked() { this.canvas_command("canvas.fit_all", window, cx); }
                         return;
                     }
                     let base = if e.modifiers.shift { this.canvas_state.selected.clone() } else { vec![] };
@@ -5636,6 +5656,14 @@ impl AppWindow {
 /// runs again when the answer arrives.
 fn core_layout_answered(slot: Option<&crate::mirror_sync::Slot>) -> bool {
     slot.is_some_and(|s| s.document.is_some() || s.read_attempted)
+}
+
+/// The overlay id of the "Tile view is on" toast, so a second one is not opened while it shows.
+const TILE_LOCKED_TOAST: &str = "tile-locked";
+
+fn window_size(window: &Window) -> canophy::Point {
+    let s = window.viewport_size();
+    [f32::from(s.width), f32::from(s.height)]
 }
 
 /// The window slot of an expanded cell's terminal view.
@@ -7035,7 +7063,8 @@ mod tile_tests {
         view.update_in(cx, |this, window, cx| {
             this.canvas_state.doc.panes = serde_json::from_value(json!([
                 {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
-                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1}
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1},
+                {"id":"far","kind":"image","props":{"path":"/missing.png"},"rect":[5000,5000,300,180],"z":2}
             ])).unwrap();
             for t in ["t1", "t2"] { this.live.insert(t.into(), json!({})); }
             this.person.zoom_on_enter = true;
@@ -7065,6 +7094,22 @@ mod tile_tests {
         });
         assert_eq!(state(cx), (true, tiled_camera, tiled.clone()), "pan, zoom, move and resize do nothing while tiled");
 
+        // A pane that is not a tile stays put and the camera never glides to it; zoom keys toast once.
+        let target = view.read_with(cx, |this, _| this.canvas_state.motion.camera.target());
+        view.update_in(cx, |this, window, cx| {
+            assert!(matches!(this.placement("t1"), crate::canophy::Placement::Tiled));
+            assert!(matches!(this.placement("far"), crate::canophy::Placement::Canvas { entered: false }), "only tiles scroll without being entered");
+            this.reveal_pane("far", window, cx);
+            this.show_full_size("far", window, cx);
+            this.run_key("pane.focus", json!({"pane":"far"}), window, cx);
+            this.canvas_command("canvas.zoom_in", window, cx);
+            this.canvas_command("canvas.fit", window, cx);
+            assert_eq!(this.overlays.iter().filter(|o| o.id == super::TILE_LOCKED_TOAST).count(), 1, "one toast, not one per key");
+        });
+        cx.run_until_parked();
+        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()), "the camera does not glide away while tiled");
+        assert!(view.read_with(cx, |this, _| this.canvas_state.motion.camera.target() == target), "no ease toward a pane");
+
         // Wheel, Cmd/Ctrl+wheel and pinch over a tile never move the view; a plain wheel goes to the tile.
         let (position, owner) = view.read_with(cx, |this, _| {
             let [x, y, w, h] = crate::canophy::layout(this.canvas_state.doc.camera, &this.canvas_state.doc.panes[0]).screen;
@@ -7087,6 +7132,7 @@ mod tile_tests {
         cx.run_until_parked();
         assert_eq!(state(cx), (true, tiled_camera, tiled.clone()));
 
+        // Resizing the window re-tiles to the new size (checked after the panel, which must not).
         // The Files panel resizes the canvas but never re-tiles.
         let before = view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"].size.width);
         view.update_in(cx, |this, window, cx| { this.canvas_state.files = true; this.sync(window, cx); cx.notify(); });
@@ -7097,7 +7143,13 @@ mod tile_tests {
         assert_eq!(state(cx), (true, tiled_camera, tiled.clone()), "opening the panel keeps every tile as it was");
         view.update_in(cx, |this, window, cx| { this.canvas_state.files = false; this.sync(window, cx); cx.notify(); });
         cx.run_until_parked();
-        assert_eq!(state(cx), (true, tiled_camera, tiled));
+        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()));
+        cx.simulate_resize(gpui::size(px(900.), px(600.)));
+        cx.run_until_parked();
+        view.update_in(cx, |_, _, cx| cx.notify());
+        cx.run_until_parked();
+        let (still_locked, _, resized) = state(cx);
+        assert!(still_locked && resized != tiled, "a window resize re-tiles");
 
         // The button path turns it off: panes and view return, and nothing stays "tiled".
         view.update_in(cx, |this, window, cx| { this.tile_canvas(true, window, cx); this.canvas_state.settle_for_test(); });
@@ -7108,7 +7160,7 @@ mod tile_tests {
         view.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert!(needs_focus(cx), "outside tile view the wheel pans over an unentered terminal again");
-        assert_eq!(rects, vec![[0., 0., 600., 400.].into(), [700., 0., 600., 400.].into()], "panes go back where they were");
+        assert_eq!(rects, vec![[0., 0., 600., 400.].into(), [700., 0., 600., 400.].into(), [5000., 5000., 300., 180.].into()], "panes go back where they were");
         view.update(cx, |this, _| { this.canvas_state.step(Intent::Pan([5., 5.])); });
         assert_ne!(state(cx).1, free, "the canvas pans again");
 
