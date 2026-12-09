@@ -364,8 +364,8 @@ def main():
     os.makedirs(f"{ROOT}/home")
     with open(f"{ROOT}/home/shared.json", "w") as f:
         json.dump({"frame.welcomed": True, "layout": "main"}, f)
-    with open(f"{ROOT}/home/settings.json", "w") as f:
-        json.dump({"zoom": a.zoom}, f)
+    with open(f"{ROOT}/home/config.toml", "w") as f:
+        f.write(f"[app]\nzoom = {a.zoom}\n")
     with open(f"{ROOT}/agent.py", "w") as f:
         f.write(AGENT)
     with open(f"{ROOT}/reports.py", "w") as f:

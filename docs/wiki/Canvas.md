@@ -44,7 +44,7 @@ A drag follows the pointer even across other panes. The canvas uses the latest p
 
 A few more things you can do with selected panes:
 
-- Press `=` to give the selected terminals the standard size from the `terminal_size` setting. With none selected, it resizes the focused terminal.
+- Press `=` to give the selected terminals the standard size from the `terminal.size` setting. With none selected, it resizes the focused terminal.
 - Right-click a terminal pane for **Bring to front** or **Send to back** when panes overlap.
 
 [Terminals](Terminals) covers expanding, collapsing and resizing terminals. [Panes](Panes) covers closing them.
@@ -76,7 +76,7 @@ Press `Cmd+Shift+G` (`Ctrl+Shift+G` on Linux and Windows) or click the grid butt
 
 Click a terminal to focus it. Press `Cmd+D` (`Ctrl+Shift+O`) to add a terminal to its right, or `Cmd+Shift+D` (`Ctrl+Shift+E`) to add one below. The new terminal starts in the source pane's working directory by default.
 
-Drag a divider to resize the two sides that share it. For example, with a log on the left and three terminals stacked on the right, dragging a divider on the right resizes just the two terminals it touches. Drag the vertical divider to resize the log and the entire column. To grow the focused pane with the keyboard, press `Cmd+Ctrl` with an arrow key (`Ctrl+Alt+Shift` with an arrow key on Linux and Windows). Press `Cmd+Option+=` (`Ctrl+Alt+=`) to equalize the splits.
+Drag the dotted grip in a [terminal header](Panes#use-a-terminal-pane-header) onto another tiled pane to swap their positions. Drag a divider to resize the two sides that share it. For example, with a log on the left and three terminals stacked on the right, dragging a divider on the right resizes just the two terminals it touches. Drag the vertical divider to resize the log and the entire column. To grow the focused pane with the keyboard, press `Cmd+Ctrl` with an arrow key (`Ctrl+Alt+Shift` with an arrow key on Linux and Windows). Press `Cmd+Option+=` (`Ctrl+Alt+=`) to equalize the splits.
 
 Press `Cmd+Shift+Enter` (`Ctrl+Shift+Z`) to give one pane the whole split area. Press it again to bring the other panes back. See [Keys and Mouse](Keys-and-Mouse#keys-anywhere) for focus, swap and close shortcuts. The canvas stays fixed while tiled, and a wheel or two-finger scroll over a terminal scrolls its history.
 

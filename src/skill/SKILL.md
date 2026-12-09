@@ -171,6 +171,7 @@ that keep a mod fast.
 The Files footer can switch the checkout to an existing local branch after editor drafts are saved.
 Remote machines and mobile access are paused. Local Simulator panes remain available.
 
+Preferences and shortcut overrides live in the app home’s `config.toml`.
 For settings, keys, layouts, agent flags or instruction files, read
 [references/customize.md](references/customize.md).
 

@@ -27,13 +27,31 @@ Everything on the canvas is a pane: a terminal, an agent, a file, a note, an ima
 
 A pane you open on the canvas brings the camera to 100% with the pane in view. A pane an agent opens leaves your view alone, and a toast tells you when it lands out of view (see [Canvas](Canvas#where-the-camera-goes)).
 
+## Use a terminal pane header
+
+The header on an expanded terminal or agent pane shows its program, folder and Git branch, for example `zsh  ~/projects/canopy · feat/x`. An agent's spinner means it is working, **Needs you** means it is blocked, and a dot marks a finished turn you have not seen.
+
+Hover over the pane or select it to reveal **Split right**, **Split down**, **Zoom** and **Close**. Hover a button to see its shortcut. Click the header to select the pane, double-click the name to rename it, or double-click elsewhere in the header to enter the terminal. Drag the dotted grip to move the pane on the free canvas or drop it onto another pane to swap their positions in [tile view](Canvas#tile-view). **Zoom** fills the split area in tile view and toggles the expanded terminal on the free canvas.
+
+In [config.toml](Settings-and-Themes#edit-configtoml), `pane.header.position` sets the header to `"top"` (default), `"bottom"` or `"hidden"`. `pane.header.height` sets its height at 100% zoom, from 20 to 48 px (36 by default). Use `pane.header.buttons` to show the controls on hover or selection (`"hover"`), `"always"` or `"never"`. `pane.header.button_list` sets their order and which to show. `pane.header.show_grip` and `pane.header.show_status` are on by default.
+
+For example, this makes the program and the terminal's title visible together:
+
+```toml
+[pane.title]
+format = "{name}: {title}"
+detail = "{cwd} · {branch}"
+```
+
+The default name is `"{name}"`, which uses the given pane name when set and the program name otherwise. Both templates accept `{name}`, `{program}` (program display name), `{title}` (the program's terminal title), `{cwd}`, `{branch}`, `{agent}` (agent name), and `{status}`. The folder shortens home to `~`, and the default detail drops the divider when there is no branch.
+
 ## The helper bar
 
-Hover or select any pane and a small bar of buttons appears above its top-left corner. It holds that pane kind's common actions, such as **Reload** on a browser or **Annotate** on a simulator, plus **Connect** to draw a wire and **Close**. Hover a button to see its name and shortcut. See [Toolbar and Helper Bar](Toolbar-and-Helper-Bar).
+Hover or select a pane to see its [helper bar](Toolbar-and-Helper-Bar). It holds actions such as **Connect**, which draws a wire, and **Annotate** on a simulator.
 
 ## Color a pane
 
-Give a pane its own color to pick it out from the rest of its space. Click the color swatch in its top controls. On a sticky note, the swatch is in the helper bar.
+Give a pane its own color to pick it out from the rest of its space. Right-click a terminal and choose **Color**. For other panes, use the color swatch. On a sticky note, the swatch is in the helper bar.
 
 - Choose a named color or **Custom hex color** and enter a value such as `#3a78e8`. Saved colors appear in other pane color menus and stay available after you quit Canopy.
 - Choose **Suggest a color** to cycle through colors unused in this space. Canopy generates a new color if all saved colors are in use.
@@ -49,7 +67,7 @@ A pane without a color uses the theme's border at rest and its ring color when s
 
 ## Close panes
 
-Select one or more panes in canvas mode and press `Backspace` or `Delete`, or click **Close** in a pane's helper bar. A docked pane closes with its tab's X.
+Select one or more panes in canvas mode and press `Backspace` or `Delete`, or click **Close** in the pane header or helper bar. A docked pane closes with its tab's X.
 
 What happens next depends on the kind:
 
@@ -62,7 +80,7 @@ If you select a mix and cancel the terminal dialog, the other selected panes sti
 
 Closing the last terminal in a space leaves the space open, with its files, browsers and other panes. Only **Delete space** removes a space (see [Spaces](Spaces)).
 
-To stop being asked about plain terminals, set `confirm_close_terminal` to `false` in [settings](Settings-and-Themes), or tick **Don't ask again** when you close one from its own menu. Agents always ask.
+To stop being asked about plain terminals, set `terminal.confirm_close` to `false` in [settings](Settings-and-Themes), or tick **Don't ask again** when you close one from its own menu. Agents always ask.
 
 ### Which panes an action uses
 
@@ -70,7 +88,7 @@ Terminal actions, such as closing or expanding, use the selected terminal, agent
 
 ## Stacking
 
-Panes can overlap when `canvas_push` is `"off"`. Click a pane to bring it to the front. Where panes overlap, the frontmost pane takes the clicks. Right-click a terminal for **Bring to front** or **Send to back**. Canopy saves the stacking order.
+Panes can overlap when `canvas.push` is `"off"`. Click a pane to bring it to the front. Where panes overlap, the frontmost pane takes the clicks. Right-click a terminal for **Bring to front** or **Send to back**. Canopy saves the stacking order.
 
 ## What Canopy saves
 

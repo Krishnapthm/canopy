@@ -60,8 +60,8 @@ commands. They're rewritten on every start to match this version.
   async states. Never call a mod done without a passing check; also try it
   in the app.
 - **Escape hatch:** `ctrl-alt-shift-escape` always works: it sets the shown
-  layout and `keys.json` aside (`*.reset-<time>`) and goes back to the
-  default `main` layout. Nothing can rebind it.
+  layout aside (`*.reset-<time>`) and goes back to the default `main` layout.
+  Nothing can rebind it. Use **Settings** > **Shortcuts** to reset shortcuts.
 
 ## Seeing the window
 
@@ -79,8 +79,7 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 | File | What it decides | Applied |
 |---|---|---|
 | `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`main`, `terminals`, any you add) | live |
-| `keys.json` | what every key does | live |
-| `settings.json` | the person: zoom, sounds, fonts for every layout | live |
+| `config.toml` | preferences and shortcut overrides | live (except `app.core`) |
 | `mods/<name>/` | panels: small JavaScript programs | live (hot reload) |
 | `programs.json` | how programs show (name, icon, tile), on top of the built-in table | live |
 | `icons/` | the shipped program icons | written by Canopy (put your own elsewhere) |
@@ -185,7 +184,7 @@ parentheses and apostrophes, and preserves Unicode file and folder names
 only when expanded.
 
 **Canopy's own layouts and mods are read-only.** They are replaced whole
-on every start. Use settings.json for look (fonts, sizes, theme, colors,
+on every start. Use `config.toml` for look (fonts, sizes, theme, colors,
 sounds), where the layout leaves them unset. Canopy (main) has no look of
 its own, so your settings decide it; a layout you write may bring its own
 look. The theme picker overrides any layout. To change a shipped layout's
@@ -317,7 +316,7 @@ export default class MyMenu extends View {
 
 ### The look: on the layout, cascading
 
-A layout's own look wins; settings.json fills what it leaves unset.
+A layout's own look wins; `config.toml` fills what it leaves unset.
 The theme picker overrides both. These go
 on any node, and the nearest node up the tree wins, so the root sets the
 layout's look and a block can differ:
@@ -332,9 +331,9 @@ layout's look and a block can differ:
   `canopy-vivid-light`, `canopy-light`, `paper` (light), or the name
   of a file in `themes/`; or one for each appearance:
   `"theme": { "light": "canopy-vivid-light", "dark": "canopy-vivid-dark" }` follows the system's
-  light or dark mode (or the person's `appearance`). `app.theme {name}`
+  light or dark mode (or `theme.appearance`). `app.theme {name}`
   sets the half of the name's lightness. A layout without a theme shows
-  settings.json's theme, else Canopy Vivid Dark or Canopy Vivid Light.
+  `theme.name` in config.toml, else Canopy Vivid Dark or Canopy Vivid Light.
   `herdr-dark` and `herdr-light` still select graphite and paper. `colors` overrides any theme color by name (see
   `theme()` below), for terminals and panels alike: overrides apply in
   both appearances, so name theme colors (`chrome`, `canvas`) rather than
@@ -352,14 +351,15 @@ layout's look and a block can differ:
   to 0.1..5), including mouse reports to programs. Small moves accumulate.
 - `font` / `font_size`: the terminals' (px at zoom 1); `ui_font`: the mods'
   (their text sizes are their own, in px, and follow zoom). Optional: without
-  them a layout uses settings.json's, else Canopy's (JetBrains Mono 14, Geist).
+  them a layout uses `terminal.font`, `terminal.font_size` and `app.ui_font`
+  from config.toml, then Canopy's defaults (JetBrains Mono 14, Geist).
   Canopy (main) leaves these unset; Terminals sets text size 15.
   JetBrains Mono, Geist Mono and Geist ship with Canopy; any installed font
   works (a terminal font the machine lacks falls back to JetBrains Mono).
   A layout brings its own fonts: `.ttf`/`.otf` files in a mod's `fonts/`
   folder (or the home's `fonts/`) load at start and on the next look change,
   so a layout and its mod folder travel together.
-- `pane_scrollbars` in settings.json (default `true`): show terminal scrollback
+- `terminal.scrollbars` in config.toml (default `true`): show terminal scrollback
   with a slim thumb and track. Drag the thumb or click the track to jump there.
   With little or no terminal padding, the hit lane overlays the last 8px;
   terminal columns do not change. Hidden in alternate-screen programs.
@@ -443,7 +443,7 @@ The default window:
 
 Sidebar on the right: swap the two children of `root`. No sidebar: set
 `"hidden": true` on `sidebar` (bind `layout.toggle:sidebar` to a key in
-keys.json to toggle it).
+the `[keys."layout:<name>"]` table in config.toml to toggle it).
 
 ### Layouts and mods other people made
 
@@ -466,8 +466,8 @@ expects. Both have a `RECIPE.md` (the brief to build it from scratch) and a
    program, a name clash) or the person asks. If the files don't work on
    this version, or the person wants it different, build it from the
    recipe instead.
-4. A mod's `keys.json`: merge it into the person's. Add its sections and
-   keys, and ask before replacing a key they already use.
+4. If the mod ships a `keys.json`, copy its bindings into the matching
+   `[keys]` sections of the user's config.toml. Ask before replacing a key they use.
 5. `canopy check` each mod; for a layout, then `layout.switch {name}`.
    The person's own layout stays as it was; `ctrl-shift-l` switches back,
    and deleting the files removes it.
@@ -499,19 +499,28 @@ The person and what they see come first; code only in Built from and
 Watch out. Exact over vague (`#ab7748`, 29px, `agent.focus`), and nothing
 the build doesn't do.
 
-## Keys: `keys.json`
+## Keys in config.toml
 
-On upgrade, an untouched keys file from an earlier release gets the current
-shortcuts. Any edit, even whitespace, keeps the entire file as yours; new default
-shortcuts must then be added by hand.
+Canopy ships current defaults. **Settings** > **Shortcuts** or the `[keys]`
+tables in config.toml override them. Set a key to `""` to unbind it.
 
-```json
-{
-  "global":   { "ctrl-shift-t": "tab.new", "ctrl-shift-o": "pane.split:right", "alt-1": "space.select:1" },
-  "terminal": { "ctrl-shift-c": "terminal.copy", "ctrl-left": "send:\u001bb", "ctrl-1": "terminal" },
-  "layout:terminals": { "ctrl-shift-pagedown": "space.next", "ctrl-shift-pageup": "space.prev" },
-  "mod:editor": { "ctrl-s": "editor.save" }
-}
+```toml
+[keys.global]
+"ctrl-shift-t" = "tab.new"
+"ctrl-shift-o" = "pane.split:right"
+"alt-1" = "space.select:1"
+
+[keys.terminal]
+"ctrl-shift-c" = "terminal.copy"
+"ctrl-left" = "send:\u001Bb"
+"ctrl-1" = "terminal"
+
+[keys."layout:terminals"]
+"ctrl-shift-pagedown" = "space.next"
+"ctrl-shift-pageup" = "space.prev"
+
+[keys."mod:editor"]
+"ctrl-s" = "editor.save"
 ```
 
 - Sections: `canvas-mode` (first while the canvas has the keyboard; unbound plain keys swallowed),
@@ -523,7 +532,7 @@ shortcuts must then be added by hand.
   `<mod>.<command>` (delivered to that mod's `nextCommand()`), or `terminal`
   (the program gets the key).
 - Named, typed command arguments use an object instead of a string:
-  `"ctrl-shift-r": {"command": "layout.resize", "args": {"id": "sidebar", "px": 240}}`.
+  `"ctrl-shift-r" = { command = "layout.resize", args = { id = "sidebar", px = 240 } }`.
   `command` names an app command; `args` is an object (optional, defaults to `{}`).
   It can pass several arguments, numbers, booleans, arrays or nested objects.
   String actions keep their literal first-argument shorthand, including numeric
@@ -541,7 +550,6 @@ shortcuts must then be added by hand.
   keyboard-layout characters rather than acting as Alt.
 - On macOS, shifted punctuation shortcuts accept both spellings from the
   current layout: `cmd-shift-]` and `cmd-}` match the same US-layout keypress.
-  Existing `keys.json` files don't need to change.
 - Terminal keys honor the program's negotiated Kitty mode, including on Windows.
 - Windows terminal Escape stays separate from the following key.
 - Search: `ctrl-shift-f` (Cmd-F on macOS) opens a find bar inside the focused terminal;
@@ -635,7 +643,7 @@ The main ones:
   with no terminal holding keyboard focus, they use the focused pane or block.
   Dragging a text selection past the terminal's top or bottom scrolls while held;
   releasing stops it. Programs that track the mouse still get their mouse events
-  (hold Shift to select text instead). A drag stays with the terminal where it
+  (hold Shift by default to select text instead, set by `terminal.select_modifier`). A drag stays with the terminal where it
   started, including its release outside the pane; other panes don't receive it.
   Terminals display Kitty graphics, including Unicode placeholder images used by
   programs such as yazi; partial images and scrolling follow the placeholder cells.
@@ -647,7 +655,7 @@ The main ones:
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
-  (sections: `look`, `keyboard` on macOS, `shortcuts`, `alerts`; Shortcuts searches and edits app-home keys.json, records one combination and resets defaults).
+  (sections: `look`, `keyboard` on macOS, `shortcuts`, `alerts`; Shortcuts searches and edits shortcut overrides in config.toml, records one combination and resets defaults).
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`.
   Remote machines and mobile access are paused. Local Simulator panes remain available.
 - Files: the branch button below the tree searches local branches. `files.branch_switch {root, branch}` switches the local checkout. Save Canopy editor drafts before switching.
@@ -686,6 +694,19 @@ the rest of the file still applies. The corresponding `.error` file remains unti
 successful reload.
 
 - `terminal.confirm_close`: true asks before closing a plain terminal cell; "Don't ask again" writes false. Running agents always ask.
+
+- `pane.header.position`: `"top"` (default), `"bottom"` or `"hidden"` on expanded terminal and agent panes.
+- `pane.header.buttons`: `"hover"` shows controls on hover or selection. Also accepts `"always"` and `"never"`.
+- `pane.header.button_list`: ordered list, default `["split_right", "split_down", "zoom", "close"]`.
+- `pane.header.show_grip`: show the move grip (default true). Drop the grip onto another tiled pane to swap positions.
+- `pane.header.show_status`: show agent activity on the header (default true).
+- `pane.header.height`: header height at 100% zoom in px (default 36, range 20..48).
+- `pane.helper.position`: preferred helper bar edge, `"top"` (default) or `"bottom"`.
+- `pane.title.format`: header name template, default `"{name}"`.
+- `pane.title.detail`: header detail template, default `"{cwd} · {branch}"`; the separator is omitted without a branch. Both templates accept `{name}`, `{program}`, `{title}`, `{cwd}`, `{branch}`, `{agent}`, and `{status}`.
+- `terminal.copy_on_select`: copy text when a drag selection ends (default true).
+- `terminal.select_modifier`: `"shift"` (default), `"alt"`, or `"none"` to select through program mouse reporting without a modifier.
+- `terminal.trim_trailing_spaces`: trim trailing spaces on each copied line (default true).
 
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
@@ -1121,7 +1142,7 @@ including a small herdr-core skill you can install with the user's permission.
   rewrites them). Don't touch other mods unless the request
   needs it.
 
-Canvas settings: `canvas_color` is null for theme default or a hex color.
+Use `canvas.color` to override the theme with a hex color. Omit it to use the theme.
 Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.expand`, `panel.close`.
 Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
 Tile view (`canvas.tile`) locks the canvas camera and pane positions. Drag a split divider to resize
@@ -1359,7 +1380,7 @@ such as performance traces or heap inspection. `canopy pane read`, `shot`, and
 open a tab and get its id, `canvas.browser_tab_select {pane?, tab}` to switch by id, or
 `canvas.browser_tab_close {pane?, tab?}` to close a tab (the active tab by
 default). Closing the last tab closes the browser pane. Clicked HTTP and HTTPS
-terminal links open in a built-in browser tab when `browser_open_links` is
+terminal links open in a built-in browser tab when `browser.open_links` is
 `built_in`.
 
 ```sh
@@ -1448,13 +1469,13 @@ Canopy never writes project or global `AGENTS.md` or `CLAUDE.md` files. An old m
 Double-click a cell to enter it; a click only selects it.
 Enter enters the selected cell; Esc clears the selection, then goes Home. `canvas.close` (Backspace or Delete) closes
 every selected pane (else the focused one) behind one dialog that lists them, with "Terminate and close all" and
-"Cancel". With `confirm_close_terminal: false` in settings.json (default true) and no agent among them they close
+"Cancel". With `terminal.confirm_close = false` in config.toml (default true) and no agent among them they close
 without asking. `canvas.close {terminal}` closes one cell: running agents ask "Terminate agent?", plain terminals
 "Close this terminal?". Done sub-agent cells clear; working ones refuse with a toast.
 `canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first. `panel.select_tab {space, path}` goes into a space and shows one of its Files tabs. Closing a space closes the Files tabs only it owned, and refuses while one of them has unsaved changes.
 `canvas.front` and `canvas.back` raise or lower the selected panes; the order is saved.
 `canvas.sync` turns sync input on for the selected panes (typing in one reaches all) or off.
-`canvas.equalize` gives the selected panes (else the focused one) the standard `terminal_size`; `canvas.new` opens a full terminal pane, cascading from the last one.
+`canvas.equalize` gives the selected panes (else the focused one) the standard `terminal.size`; `canvas.new` opens a full terminal pane, cascading from the last one.
 
 Views are in the macOS View menu or the Linux Main Menu (F10).
 The Main Menu also opens Settings, Keyboard Shortcuts and Welcome.

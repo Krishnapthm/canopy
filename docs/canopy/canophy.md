@@ -21,6 +21,8 @@ These are product decisions. Code that breaks one is a bug, whatever the test su
 Only overlay chrome keeps its screen size: helper bars, annotation controls, resize grips, the selection outline, wires and the marquee.
 The canvas places a horizontal annotation bar below its pane when possible and
 uses the shared helper placement to keep it clear of panes and window edges.
+An expanded terminal header can move below the body or be hidden. Its configured
+height applies in world pixels, and layout takes it out of the terminal grid area.
 
 **2. A pane the person opens eases the camera to 100%.** Panes an agent creates never move
 the camera. When one lands out of view, a toast with a jump action says so.
@@ -69,7 +71,8 @@ takes the press. `Traits.enter` declares which, and `press_owner` decides.
 intents for pan, zoom, move and pane edge resize. `glide_to` leaves the camera alone.
 The split tree supplies pane rects and divider hit strips. A divider moves size
 between its two immediate children, and zoom gives one pane the entire split
-area until toggled off. Wheel scroll still reaches a terminal. Leaving tile view
+area until toggled off. Wheel scroll and presses reach terminal text. Drag a terminal
+header grip onto another tiled pane to swap their places. Leaving tile view
 restores the previous camera and the saved pane positions.
 
 ## The pieces
