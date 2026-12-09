@@ -51,6 +51,7 @@ pub fn settings(root: &Value) -> Map<String, Value> {
 pub fn unknown(root: &Value) -> Vec<String> {
     let mut found = vec![];
     if let Some(table) = root.as_object() { walk(table, "", &mut found); }
+    found.sort();
     found
 }
 
@@ -443,7 +444,8 @@ mod tests {
         assert_eq!(level, "info", "{note}");
         let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
         let parsed = root(&text);
-        assert_eq!(settings(&parsed), Map::from_iter([("tile_gap".to_owned(), json!(6.0))]), "defaults and retired keys are left out");
+        let moved = settings(&parsed);
+        assert!(moved.len() == 1 && same(&moved["tile_gap"], &json!(6.0)), "defaults and retired keys are left out: {moved:?}");
         let shipped: Value = serde_json::from_str(crate::keys::DEFAULTS).unwrap();
         assert_eq!(keys(&parsed, &shipped).unwrap(), mine);
         assert!(dir.join("settings.json.migrated").exists() && dir.join("keys.json.migrated").exists());
@@ -454,7 +456,7 @@ mod tests {
         std::fs::write(dir.join("settings.json"), "{broken").unwrap();
         let (_, level) = migrate(&dir).unwrap();
         assert_eq!(level, "warning");
-        assert!(!std::fs::read_to_string(dir.join(FILE)).unwrap().contains("[keys"));
+        assert!(root(&std::fs::read_to_string(dir.join(FILE)).unwrap()).get("keys").is_none(), "an untouched keys.json adds no overrides");
         assert!(dir.join("settings.json").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
