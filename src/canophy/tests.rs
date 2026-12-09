@@ -423,6 +423,7 @@ fn a_moving_camera_holds_the_raster_within_the_picture_band() {
     let now = Instant::now();
     let start = Camera::new(0., 0., 1.);
     let mut gesture = Motion::Rested.gesture(start, now);
+    assert_eq!(picture(drawn(&gesture, start), start), (1., [0., 0.]), "the first gesture frame matches the rested frame");
     let mut live = start;
     for zoom in [1.1, 1.25, 1.4] {
         live.zoom_at(zoom, [200., 100.]);
