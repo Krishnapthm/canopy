@@ -359,7 +359,7 @@ fn untouched(dir: &Path, files: &Files) -> bool {
     files.iter().all(|(path, want)| std::fs::read(dir.join(path)).is_ok_and(|b| fingerprint(&b) == *want))
 }
 
-fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
+pub(crate) fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
     let content = content.as_ref();
     if std::fs::read(path).ok().as_deref() != Some(content) {
         std::fs::write(path, content)?;
