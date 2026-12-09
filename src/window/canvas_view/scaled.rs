@@ -6,7 +6,7 @@
 //! chrome is written in `wpx(n)`: `n` px at 100%, `n * scale` px in a pane. Outside a pane the
 //! window rem is the UI font size, so `wpx(n)` is exactly `n` px there and shared components can
 //! use it too. Lengths written in px stay screen-fixed: overlay chrome (frame, resize grips).
-use gpui::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, Rems, Styled, Window, div, px, rems};
+use gpui::{AnyElement, App, Bounds, ContentMask, Element, ElementId, EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement, PaintIndex, Pixels, PrepaintStateIndex, Rems, SharedString, Styled, Window, div, px, rems};
 
 /// `n` world px of pane chrome (see the module docs).
 pub(in crate::window) fn wpx(n: f32) -> Rems { rems(n / crate::settings::ui_font_size()) }
@@ -14,12 +14,44 @@ pub(in crate::window) fn wpx(n: f32) -> Rems { rems(n / crate::settings::ui_font
 pub(in crate::window) struct ScaledPane {
     rem: Pixels,
     child: AnyElement,
+    replay: Option<Replay>,
+}
+
+/// What lets a pane replay last frame's prepaint and paint (GPUI's `reuse_prepaint` and
+/// `reuse_paint`, the same mechanism a cached view uses) instead of drawing again.
+pub(in crate::window) struct Replay {
+    /// The pane's id: names its saved frame.
+    pub id: SharedString,
+    /// Counts the window's own changes (`AppWindow::pane_rev`): while it holds, the pane's
+    /// elements are what they were. A terminal changing does not touch it.
+    pub rev: u64,
+    /// The one view inside the pane (its terminal): when that changed, the pane draws again.
+    pub watch: Option<EntityId>,
+}
+
+/// A pane's last drawn frame and what it was drawn from.
+#[derive(Default)]
+struct Saved {
+    rev: Option<u64>,
+    bounds: Bounds<Pixels>,
+    mask: Option<ContentMask<Pixels>>,
+    rem: Pixels,
+    prepaint: std::ops::Range<PrepaintStateIndex>,
+    paint: std::ops::Range<PaintIndex>,
+    /// This frame's prepaint replayed, so its paint replays too.
+    replayed: bool,
 }
 
 impl ScaledPane {
     /// `child` drawn at `scale` (the pane's `canophy::Layout::scale`).
     pub(in crate::window) fn new(scale: f32, child: impl IntoElement) -> Self {
-        Self { rem: px(crate::settings::ui_font_size() * scale), child: child.into_any_element() }
+        Self { rem: px(crate::settings::ui_font_size() * scale), child: child.into_any_element(), replay: None }
+    }
+
+    /// Replays the pane's last frame while nothing it shows changed (see [`Replay`]).
+    pub(in crate::window) fn replay(mut self, replay: Replay) -> Self {
+        self.replay = Some(replay);
+        self
     }
 }
 
@@ -32,19 +64,55 @@ impl Element for ScaledPane {
     type RequestLayoutState = ();
     type PrepaintState = ();
 
-    fn id(&self) -> Option<ElementId> { None }
+    fn id(&self) -> Option<ElementId> { self.replay.as_ref().map(|r| ElementId::Name(r.id.clone())) }
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> { None }
 
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
         (window.with_rem_size(Some(self.rem), |window| self.child.request_layout(window, cx)), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
-        window.with_rem_size(Some(self.rem), |window| { self.child.prepaint(window, cx); });
+    fn prepaint(&mut self, id: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+        let (Some(replay), Some(id)) = (&self.replay, id) else {
+            window.with_rem_size(Some(self.rem), |window| { self.child.prepaint(window, cx); });
+            return;
+        };
+        let (rem, mask) = (self.rem, window.content_mask());
+        let child = &mut self.child;
+        window.with_element_state::<Saved, _>(id, |saved, window| {
+            let mut saved = saved.unwrap_or_default();
+            saved.replayed = saved.rev == Some(replay.rev) && saved.bounds == bounds && saved.mask.as_ref() == Some(&mask) && saved.rem == rem
+                && !window.is_refreshing() && !replay.watch.is_some_and(|view| window.view_is_dirty(view));
+            let start = window.prepaint_index();
+            if saved.replayed {
+                window.reuse_prepaint(saved.prepaint.clone());
+            } else {
+                window.with_rem_size(Some(rem), |window| { child.prepaint(window, cx); });
+            }
+            saved.prepaint = start..window.prepaint_index();
+            (saved.rev, saved.bounds, saved.mask, saved.rem) = (Some(replay.rev), bounds, Some(mask), rem);
+            ((), saved)
+        });
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
-        window.with_rem_size(Some(self.rem), |window| self.child.paint(window, cx));
+    fn paint(&mut self, id: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        let Some(id) = id.filter(|_| self.replay.is_some()) else {
+            crate::bench::PANE_PAINTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            window.with_rem_size(Some(self.rem), |window| self.child.paint(window, cx));
+            return;
+        };
+        let (rem, child) = (self.rem, &mut self.child);
+        window.with_element_state::<Saved, _>(id, |saved, window| {
+            let mut saved = saved.unwrap();
+            let start = window.paint_index();
+            if saved.replayed {
+                window.reuse_paint(saved.paint.clone());
+            } else {
+                crate::bench::PANE_PAINTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                window.with_rem_size(Some(rem), |window| child.paint(window, cx));
+            }
+            saved.paint = start..window.paint_index();
+            ((), saved)
+        });
     }
 }
 

@@ -1014,7 +1014,8 @@ pub(crate) struct Frame {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PrepaintStateIndex {
+/// HERDR: public so `ScaledPane` can replay a subtree (see `reuse_prepaint`).
+pub struct PrepaintStateIndex {
     hitboxes_index: usize,
     tooltips_index: usize,
     deferred_draws_index: usize,
@@ -1024,7 +1025,8 @@ pub(crate) struct PrepaintStateIndex {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PaintIndex {
+/// HERDR: public so `ScaledPane` can replay a subtree (see `reuse_paint`).
+pub struct PaintIndex {
     scene_index: usize,
     #[cfg(any(test, feature = "test-support"))]
     debug_bounds_index: usize,
@@ -3917,7 +3919,7 @@ impl Window {
         sorted_indices
     }
 
-    pub(crate) fn prepaint_index(&self) -> PrepaintStateIndex {
+    pub fn prepaint_index(&self) -> PrepaintStateIndex {
         PrepaintStateIndex {
             hitboxes_index: self.next_frame.hitboxes.len(),
             tooltips_index: self.next_frame.tooltip_requests.len(),
@@ -3928,7 +3930,7 @@ impl Window {
         }
     }
 
-    pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+    pub fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
         for i in range.start.hitboxes_index..range.end.hitboxes_index {
             let mut hitbox = self.rendered_frame.hitboxes[i].clone();
             let rest = self.rendered_frame.hitbox_rest[i].clone();
@@ -3984,7 +3986,7 @@ impl Window {
         );
     }
 
-    pub(crate) fn paint_index(&self) -> PaintIndex {
+    pub fn paint_index(&self) -> PaintIndex {
         PaintIndex {
             scene_index: self.next_frame.scene.len(),
             #[cfg(any(test, feature = "test-support"))]
@@ -3998,7 +4000,7 @@ impl Window {
         }
     }
 
-    pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+    pub fn reuse_paint(&mut self, range: Range<PaintIndex>) {
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
@@ -4316,6 +4318,17 @@ impl Window {
             origin: point(Pixels(b.origin.x.0 / sf), Pixels(b.origin.y.0 / sf)),
             size: size(Pixels(b.size.width.0 / sf), Pixels(b.size.height.0 / sf)),
         }
+    }
+
+    /// HERDR: whether `view` (or a view inside it) changed since the last frame, so an
+    /// element that replays its last frame must draw again. See `ScaledPane`.
+    pub fn view_is_dirty(&self, view: EntityId) -> bool {
+        self.dirty_views.contains(&view)
+    }
+
+    /// HERDR: whether this frame is a full refresh (`refresh()`), where nothing replays.
+    pub fn is_refreshing(&self) -> bool {
+        self.refreshing
     }
 
     /// Obtain the current content mask. This method should only be called during element drawing.
