@@ -85,6 +85,7 @@ impl AppWindow {
     pub(super) fn drawn_rect(&self, card: &canvas::Pane) -> canophy::Rect {
         if card.terminal().is_none() { return card.rect.array(); }
         let state = &self.canvas_state;
+        if state.tile.as_ref().is_some_and(|tile| tile.contains(&card.id)) { return card.rect.array(); }
         let size = match card.size() {
             Some(_) => [card.rect.w.max(canvas::PILL_WIDTH), card.rect.h.max(canvas::HEADER)],
             None => state.pill_sizes.borrow().get(&card.id).map(|v| v.3).unwrap_or([canvas::PILL_WIDTH, canvas::HEADER]),

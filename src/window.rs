@@ -1060,6 +1060,7 @@ impl AppWindow {
                 self.canvas_changed(cx);
             }
             self.tile_canvas(false, window, cx);
+            cx.notify();
         }
         let k_time = mtime(&crate::keys::path());
         if k_time.is_none() || k_time != self.watched.keys {
@@ -2266,7 +2267,10 @@ impl AppWindow {
             }
             TerminalEvent::OpenUrl(url) => this.open_link(&addr, url.clone(), window, cx),
             TerminalEvent::Peek(address) => this.peek_terminal(address, window, cx),
-            TerminalEvent::TitleChanged => this.publish(cx),
+            TerminalEvent::TitleChanged => {
+                this.publish(cx);
+                if this.has_canvas() { cx.notify(); }
+            }
             TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
             // A canvas cell gets its own menu; tab layouts keep the pane menu.
             TerminalEvent::ContextMenu(at) if this.has_canvas() && this.canvas_state.doc.panes.iter().any(|c| c.id == addr) => {

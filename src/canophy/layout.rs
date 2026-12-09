@@ -8,7 +8,8 @@ use super::camera::Camera;
 use super::motion::Motion;
 use super::traits::traits;
 use super::units::{Point, Rect};
-use crate::canvas::Pane;
+use crate::canvas::{Kind, Pane, TermView};
+use crate::settings::{self, HeaderPosition};
 use std::time::Instant;
 
 /// The pane frame, in screen px at every zoom.
@@ -21,7 +22,7 @@ pub struct Layout {
     pub screen: Rect,
     /// The header strip's height (0 for a pane without one).
     pub header: f32,
-    /// Inside the frame, under the header: where the content draws.
+    /// Inside the frame, beside the header: where the content draws.
     pub body: Rect,
     /// Screen px per world px for everything inside the pane.
     pub scale: f32,
@@ -54,11 +55,25 @@ pub fn layout(camera: Camera, pane: &Pane) -> Layout {
     let [x, y, ..] = screen(camera, pane, pane.rect.array());
     // The pane's own size, in the units its scale draws: world px, or screen px when pinned.
     let (scale, [w, h]) = match pane.pinned { Some([_, _, w, h]) => (1., [w, h]), None => (camera.zoom(), [pane.rect.w, pane.rect.h]) };
-    let header = traits(&pane.kind).header.unwrap_or(0.).min(h);
+    let (height, bottom) = match pane.kind {
+        Kind::Terminal { view: TermView::Open, .. } => terminal_header(),
+        _ => (traits(&pane.kind).header.unwrap_or(0.), false),
+    };
+    let header = height.min(h);
     let body_world = [(w - 2. * BORDER).max(0.), (h - header - 2. * BORDER).max(0.)];
     let [sw, sh, header] = [w * scale, h * scale, header * scale];
-    let body = [x + BORDER, y + header + BORDER, (sw - 2. * BORDER).max(0.), (sh - header - 2. * BORDER).max(0.)];
+    let body = [x + BORDER, y + if bottom { BORDER } else { header + BORDER }, (sw - 2. * BORDER).max(0.), (sh - header - 2. * BORDER).max(0.)];
     Layout { screen: [x, y, sw, sh], header, body, scale, body_world }
+}
+
+/// Expanded terminal header height in world pixels and whether it follows the body.
+pub fn terminal_header() -> (f32, bool) {
+    let settings = settings::get();
+    match settings.pane_header_position {
+        HeaderPosition::Top => (settings.pane_header_height, false),
+        HeaderPosition::Bottom => (settings.pane_header_height, true),
+        HeaderPosition::Hidden => (0., false),
+    }
 }
 
 /// The scale a pane will rest at (law 8). Rasterized content can use the

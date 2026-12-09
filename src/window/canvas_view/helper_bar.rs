@@ -9,8 +9,8 @@ pub(super) struct BarAction {
     pub args: Value,
 }
 
-/// The helper bar buttons for a pane, left to right. Sub-agent cells have none. Sim
-/// panes also pin to the screen (or unpin), and dock in the Files panel, before Connect.
+/// The helper bar buttons for a pane, left to right. Expanded terminals split, zoom and
+/// close from their header. Sim panes also pin and dock in the Files panel before Connect.
 /// Docked, the bar is the panel header's: it offers Move to canvas, and leaves out Expand and
 /// Close (the tab closes the pane).
 pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, docked: bool, mode: Option<FileMode>) -> Vec<BarAction> {
@@ -57,16 +57,17 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
 
 fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAction> {
     match &pane.kind {
-        canvas::Kind::Terminal { view, .. } => vec![
-            BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
-            if *view == canvas::TermView::Open {
-                BarAction { icon: "icons/minimize-2.svg".into(), label: "Collapse".into(), command: "canvas.collapse".into(), args: json!({}) }
-            } else {
-                BarAction { icon: "icons/maximize-2.svg".into(), label: "Expand".into(), command: "canvas.expand".into(), args: json!({}) }
-            },
-            BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
-            BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
-        ],
+        canvas::Kind::Terminal { view, .. } => {
+            let mut actions = vec![
+                BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
+                BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
+            ];
+            if *view == canvas::TermView::Collapsed {
+                actions.insert(1, BarAction { icon: "icons/maximize-2.svg".into(), label: "Expand".into(), command: "canvas.expand".into(), args: json!({}) });
+                actions.push(BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) });
+            }
+            actions
+        }
         canvas::Kind::File { path, .. } => vec![
             BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
@@ -319,7 +320,7 @@ mod helper_bar_tests {
         let commands = |pane: &canvas::Pane| pane_actions(pane, None, false, None).into_iter().map(|a| a.command).collect::<Vec<_>>();
         assert_eq!(commands(&pane), ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]);
         pane.set_term_view(canvas::TermView::Open);
-        assert_eq!(commands(&pane)[1], "canvas.collapse");
+        assert_eq!(commands(&pane), ["canvas.enter", "canvas.connect"]);
         pane.kind = canvas::Kind::File { path: "/tmp/a.md".into(), role: canvas::FileRole::Doc };
         assert_eq!(commands(&pane), ["file.mode", "preview.open", "canvas.connect", "canvas.close"]);
         assert_eq!(pane_actions(&pane, None, false, None)[0].args, json!({"path":"/tmp/a.md","mode":"source","pane":pane.id}));

@@ -336,6 +336,23 @@ fn traits_keep_the_sizes_the_app_used() {
 }
 
 #[test]
+fn expanded_terminal_header_reflows_the_body_at_either_edge() {
+    use crate::settings::{self, HeaderPosition::*};
+    let original = settings::get();
+    let pane = Pane { id: "t1".into(), kind: Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open, agent: None },
+        rect: [0., 0., 400., 250.].into(), z: 0, space: None, color: None, pinned: None };
+    for (position, height, y, body_height) in [(Top, 12., 13., 224.), (Bottom, 12., 1., 224.), (Hidden, 0., 1., 248.)] {
+        let mut settings = (*original).clone();
+        settings.pane_header_position = position;
+        settings.pane_header_height = 24.;
+        settings::set(settings);
+        let layout = super::layout(Camera::new(0., 0., 0.5), &pane);
+        assert_eq!((layout.header, layout.body[1], layout.body_world[1]), (height, y, body_height));
+    }
+    settings::set((*original).clone());
+}
+
+#[test]
 fn pdf_open_size_fits_the_first_page() {
     use super::{Natural, WorldSize, open::OPEN_MARGIN, open_size, traits};
 

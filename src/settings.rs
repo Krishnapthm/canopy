@@ -451,6 +451,18 @@ pub fn config() -> String {
 person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
+    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Expanded terminal pane header edge: top, bottom or hidden.";
+    pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: hover (or selected), always or never.";
+    pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::SplitRight, HeaderButton::SplitDown, HeaderButton::Zoom, HeaderButton::Close], "pane.header" => "Header buttons in order: split_right, split_down, zoom, close.";
+    pane_header_show_grip: bool = true, "pane.header" => "Show the grip for moving a pane or swapping tiled panes.";
+    pane_header_show_status: bool = true, "pane.header" => "Show agent activity in the header.";
+    pane_header_height: f32 = crate::canvas::HEADER, "pane.header" => "Header height at 100% canvas zoom (20..48 px).";
+    pane_helper_position: HelperPosition = HelperPosition::Top, "pane.helper" => "Preferred helper bar edge: top or bottom.";
+    pane_title_format: String = "{name}".into(), "pane.title" => "Header name template; tokens: {name}, {program}, {title}, {cwd}, {branch}, {agent}, {status}.";
+    pane_title_detail: String = "{cwd} · {branch}".into(), "pane.title" => "Header detail template; accepts the same tokens as format.";
+    terminal_copy_on_select: bool = true, "terminal" => "Copy the selection when you finish dragging over text.";
+    terminal_select_modifier: SelectModifier = SelectModifier::Shift, "terminal" => "Select in a mouse-reporting program with shift, alt or none (no modifier required).";
+    terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_corner_radius: f32 = 8., "canvas" => "Pane corner radius on the free canvas in px (0..32).";
@@ -512,6 +524,46 @@ person_settings! {
     theme: Option<crate::layout::ThemeChoice> = None, "theme" as "name" => "Theme name or light/dark names; unset follows the layout.";
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderPosition {
+    Top,
+    Bottom,
+    Hidden,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderButtons {
+    Hover,
+    Always,
+    Never,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderButton {
+    SplitRight,
+    SplitDown,
+    Zoom,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelperPosition {
+    Top,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectModifier {
+    Shift,
+    Alt,
+    None,
 }
 
 /// When neighbours move while a canvas cell is manipulated.
@@ -609,6 +661,12 @@ fn is_true(b: &bool) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub pane_header_position: HeaderPosition,
+    pub pane_header_height: f32,
+    pub pane_helper_position: HelperPosition,
+    pub terminal_copy_on_select: bool,
+    pub terminal_select_modifier: SelectModifier,
+    pub terminal_trim_trailing_spaces: bool,
     /// Cell and space gap in world pixels.
     pub canvas_gap: f32,
     /// Whether neighbours move during a drag or on release.
@@ -675,6 +733,12 @@ impl Default for Settings {
     fn default() -> Self {
         let person = Person::default();
         Settings {
+            pane_header_position: person.pane_header_position,
+            pane_header_height: person.pane_header_height,
+            pane_helper_position: person.pane_helper_position,
+            terminal_copy_on_select: person.terminal_copy_on_select,
+            terminal_select_modifier: person.terminal_select_modifier,
+            terminal_trim_trailing_spaces: person.terminal_trim_trailing_spaces,
             canvas_gap: person.canvas_gap,
             canvas_push: person.canvas_push,
             browser_keep_cookies: person.browser_keep_cookies,
@@ -721,6 +785,12 @@ impl Settings {
             None => (DEFAULT_LIGHT.to_owned(), DEFAULT_DARK.to_owned()),
         };
         Settings {
+            pane_header_position: person.pane_header_position,
+            pane_header_height: person.pane_header_height,
+            pane_helper_position: person.pane_helper_position,
+            terminal_copy_on_select: person.terminal_copy_on_select,
+            terminal_select_modifier: person.terminal_select_modifier,
+            terminal_trim_trailing_spaces: person.terminal_trim_trailing_spaces,
             canvas_gap: person.canvas_gap,
             canvas_push: person.canvas_push,
             browser_keep_cookies: person.browser_keep_cookies,
@@ -863,6 +933,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
     for (valid, problem) in [
         ((ZOOM_MIN..=ZOOM_MAX).contains(&person.zoom), "app.zoom must be in 0.5..3"),
         ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
+        ((20.0..=48.0).contains(&person.pane_header_height), "pane.header.height must be in 20..48"),
         ((0.0..=32.0).contains(&person.canvas_corner_radius), "canvas.corner_radius must be in 0..32"),
         ((0.0..=32.0).contains(&person.tile_corner_radius), "tile.corner_radius must be in 0..32"),
         ((0.0..=32.0).contains(&person.tile_divider_width), "tile.divider_width must be in 0..32"),
@@ -878,7 +949,32 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
     ] {
         if !valid { return Err(format!("config.toml: {problem}")); }
     }
+    for (key, template) in [("format", &person.pane_title_format), ("detail", &person.pane_title_detail)] {
+        format_pane_title(template, [""; 7]).map_err(|error| format!("config.toml: pane.title.{key}: {error}"))?;
+    }
     Ok(person)
+}
+
+/// Expand a header template once. Text from a terminal is never interpreted as a template.
+pub fn format_pane_title(mut template: &str, values: [&str; 7]) -> Result<String, String> {
+    const TOKENS: [&str; 7] = ["name", "program", "title", "cwd", "branch", "agent", "status"];
+    let mut text = String::new();
+    while let Some((literal, token)) = template.split_once('{') {
+        let (token, rest) = token.split_once('}').ok_or("unclosed token")?;
+        let index = TOKENS.iter().position(|known| *known == token)
+            .ok_or_else(|| format!("unknown token {{{token}}}"))?;
+        let value = values[index];
+        let literal = if token == "branch" && value.is_empty() {
+            literal.strip_suffix(" · ").unwrap_or(literal)
+        } else {
+            literal
+        };
+        text.push_str(literal);
+        text.push_str(value);
+        template = rest;
+    }
+    text.push_str(template);
+    Ok(text)
 }
 
 /// The entries of config.toml that no setting reads, each with a close spelling when there
@@ -1381,5 +1477,19 @@ mod close_tests {
         let fresh = std::fs::read_to_string(&path).unwrap();
         assert!(fresh.contains("# Ask before closing") && !parse_person(&fresh).unwrap().confirm_close_terminal, "a missing file starts from the template");
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod pane_title_tests {
+    use super::*;
+
+    #[test]
+    fn title_templates_validate_and_expand_without_reinterpreting_values() {
+        let config = parse_person("[pane.title]\nformat = \"{x}\"").unwrap_err();
+        assert_eq!(config, "config.toml: pane.title.format: unknown token {x}");
+        let values = ["{agent}", "zsh", "", "~/projects/canopy", "", "", ""];
+        assert_eq!(format_pane_title("{name} {cwd} · {branch}", values).unwrap(), "{agent} ~/projects/canopy");
+        assert_eq!(format_pane_title("{title} · {branch}", ["zsh", "zsh", "Build", "", "feat/x", "", ""]).unwrap(), "Build · feat/x");
     }
 }

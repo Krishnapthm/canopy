@@ -104,7 +104,7 @@ impl Element for Layer {
                     fits(bounds, local_canvas, &occupied).then_some(bounds)
                 }
                 Placement::Helper | Placement::Below => place_helper(
-                    size, control.host, local_canvas, &occupied, matches!(control.placement, Placement::Below),
+                    size, control.host, local_canvas, &occupied, matches!(control.placement, Placement::Below) || settings::get().pane_helper_position == settings::HelperPosition::Bottom,
                 ),
             };
             if let Some(bounds) = placement {

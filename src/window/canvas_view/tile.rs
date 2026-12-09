@@ -217,6 +217,10 @@ impl AppWindow {
     }
 
     pub(super) fn tile_drag_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(tile) = &mut self.canvas_state.tile && tile.swap_drag.is_some() {
+            if event.pressed_button != Some(MouseButton::Left) { tile.swap_drag = None; }
+            return true;
+        }
         if event.pressed_button != Some(MouseButton::Left) { return self.end_tile_drag(cx); }
         let zoom = self.canvas_state.doc.camera.zoom();
         let Some(tile) = &mut self.canvas_state.tile else { return false };
@@ -229,6 +233,25 @@ impl AppWindow {
             tile.tree = Some(tree);
             self.tile_canvas(false, window, cx);
         }
+        true
+    }
+
+    /// Release a header grip over a visible tile to exchange the two panes.
+    pub(super) fn end_tile_swap(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.canvas_state.tile.as_mut().and_then(|tile| tile.swap_drag.take()) else { return false };
+        if self.canvas_input_covered(position) { return true; }
+        let target = self.canvas_bounds().filter(|bounds| bounds.contains(&position)).and_then(|bounds| {
+            let at = position - bounds.origin;
+            let tile = self.canvas_state.tile.as_ref()?;
+            let rects = self.canvas_state.marquee_cells.borrow();
+            let tree = tile.tree.as_ref()?;
+            if !tree.contains(&pane) { return None; }
+            rects.iter().find_map(|(id, &[x, y, w, h])| {
+                (id != &pane && tree.contains(id) && !tile.hides(id)
+                    && Bounds::new(point(px(x), px(y)), size(px(w), px(h))).contains(&at)).then(|| id.clone())
+            })
+        });
+        if let Some(target) = target { self.run("pane.swap", json!({"pane":pane,"target":target}), window, cx); }
         true
     }
 
