@@ -208,6 +208,7 @@ pub struct TerminalView {
     pub standalone: bool,
     /// When the person last typed here: output right after is shown at once.
     typed_at: Cell<Option<Instant>>,
+    redraw_queued: bool,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
     /// Search UI and query belong to this terminal view, not the window. Each
@@ -404,6 +405,7 @@ impl TerminalView {
             shown_in: Cell::new(0),
             standalone: false,
             typed_at: Cell::new(None),
+            redraw_queued: false,
             scrolled: point(0.0, 0.0),
             search_open: false,
             search_keys: false,
@@ -714,11 +716,24 @@ impl TerminalView {
         open
     }
 
+    #[cfg(test)]
+    pub(crate) fn ingest_test(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        self.ingest([Stream::Data(bytes.to_vec())], cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn first_row_test(&self) -> String {
+        self.grid.borrow_mut().vt.frame().rows[0].iter().map(|cell| cell.text.as_str()).collect()
+    }
+
     /// Output is drawn on a shared clock (~30 a second), so panes printing
     /// out of step share window frames; right after typing, at once.
-    fn redraw_soon(&self, cx: &mut Context<Self>) {
+    fn redraw_soon(&mut self, cx: &mut Context<Self>) {
         if self.typed_at.get().is_some_and(|t| t.elapsed() < Duration::from_millis(200)) {
-            cx.notify();
+            if !self.redraw_queued {
+                self.redraw_queued = true;
+                cx.notify();
+            }
             return;
         }
         let me = cx.entity().downgrade();
@@ -2346,6 +2361,7 @@ impl EntityInputHandler for TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.redraw_queued = false;
         crate::bench::count(&crate::bench::TERMINAL);
         let terminal_focused = self.focus.is_focused(window);
         if terminal_focused {
@@ -2767,6 +2783,38 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(ends.read_with(cx, |count, _| *count), 1);
+    }
+
+    #[gpui::test]
+    fn typing_burst_notifies_once_per_frame(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+        use std::{cell::Cell, rc::Rc};
+        struct Root(Entity<super::TerminalView>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        cx.update(gpui_base::init);
+        let terminal = cx.new(|cx| {
+            let mut terminal = super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 5), cx);
+            terminal.standalone = true;
+            terminal
+        });
+        cx.run_until_parked();
+        let count = Rc::new(Cell::new(0));
+        let observed = count.clone();
+        let _subscription = cx.update(|cx| cx.observe(&terminal, move |_, _| observed.set(observed.get() + 1)));
+        terminal.update(cx, |terminal, _| terminal.typed_at.set(Some(std::time::Instant::now())));
+        for _ in 0..5 {
+            terminal.update(cx, |terminal, cx| terminal.ingest_test(b"x", cx));
+        }
+        assert_eq!(count.get(), 1);
+        let (_, cx) = cx.add_window_view(|_, _| Root(terminal.clone()));
+        cx.run_until_parked();
+        let after_frame = count.get();
+        terminal.update(cx, |terminal, cx| terminal.ingest_test(b"x", cx));
+        assert_eq!(count.get(), after_frame + 1);
     }
 
     #[gpui::test]

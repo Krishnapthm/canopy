@@ -414,6 +414,8 @@ struct Watched {
 }
 
 pub struct AppWindow {
+    #[cfg(test)]
+    pub(crate) renders: usize,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
@@ -557,6 +559,8 @@ impl AppWindow {
         mods::note_fonts(cx);
         let seen = std::fs::read_to_string(file("seen.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let mut w = AppWindow {
+            #[cfg(test)]
+            renders: 0,
             canvas_state: canvas_view::State::load(),
             core,
             runtime,
@@ -5393,6 +5397,8 @@ fn shadow(el: Div, s: Option<&str>) -> Div {
 
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        { self.renders += 1; }
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.sync_viewport(window);
