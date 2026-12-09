@@ -269,6 +269,57 @@ fn outline([x, y, w, h]: Rect) -> [Pos; 4] {
     [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
 }
 
+/// Label size in page px: what the on-screen label is drawn at.
+const LABEL_SIZE: f32 = 14.;
+
+/// Maps a glyph's font units into page px, flipping y, as it feeds a tiny-skia path.
+struct GlyphPath { path: tiny_skia::PathBuilder, x: f32, baseline: f32, k: f32 }
+
+impl GlyphPath {
+    fn at(&self, px: f32, py: f32) -> (f32, f32) { (self.x + px * self.k, self.baseline - py * self.k) }
+}
+
+impl ttf_parser::OutlineBuilder for GlyphPath {
+    fn move_to(&mut self, x: f32, y: f32) { let (x, y) = self.at(x, y); self.path.move_to(x, y); }
+    fn line_to(&mut self, x: f32, y: f32) { let (x, y) = self.at(x, y); self.path.line_to(x, y); }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let ((x1, y1), (x, y)) = (self.at(x1, y1), self.at(x, y));
+        self.path.quad_to(x1, y1, x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let ((x1, y1), (x2, y2), (x, y)) = (self.at(x1, y1), self.at(x2, y2), self.at(x, y));
+        self.path.cubic_to(x1, y1, x2, y2, x, y);
+    }
+    fn close(&mut self) { self.path.close(); }
+}
+
+/// Fills a label's glyph outlines (Geist, the on-screen UI font) with `at` as the top-left of
+/// its line box. tiny-skia has no text, so the outlines come from ttf-parser; no shaping, so
+/// kerning and ligatures are skipped, which a short note does not need.
+fn burn_label(pix: &mut tiny_skia::PixmapMut<'_>, transform: tiny_skia::Transform, at: Pos, text: &str, color: Color) {
+    use std::sync::OnceLock;
+    static FACE: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
+    let Some(face) = FACE.get_or_init(|| ttf_parser::Face::parse(crate::settings::GEIST_FONT, 0).ok()).as_ref() else { return };
+    let k = LABEL_SIZE / f32::from(face.units_per_em());
+    let (ascent, descent) = (f32::from(face.ascender()) * k, f32::from(face.descender()) * k);
+    // The label's box is 1.618 lines tall (GPUI's default) with its text centered in it.
+    let line = LABEL_SIZE * 1.618;
+    let mut glyphs = GlyphPath { path: tiny_skia::PathBuilder::new(), x: 0., baseline: 0., k };
+    for (row, text) in text.lines().enumerate() {
+        glyphs.x = at[0];
+        glyphs.baseline = at[1] + row as f32 * line + (line - (ascent - descent)) / 2. + ascent;
+        for ch in text.chars() {
+            let Some(glyph) = face.glyph_index(ch) else { continue };
+            face.outline_glyph(glyph, &mut glyphs);
+            glyphs.x += face.glyph_hor_advance(glyph).map_or(LABEL_SIZE / 2., |advance| f32::from(advance) * k);
+        }
+    }
+    let [r, g, b, a] = color;
+    let mut paint = tiny_skia::Paint { anti_alias: true, ..tiny_skia::Paint::default() };
+    paint.set_color_rgba8(r, g, b, a);
+    if let Some(path) = glyphs.path.finish() { pix.fill_path(&path, &paint, tiny_skia::FillRule::Winding, transform, None); }
+}
+
 fn burn(mut image: image::RgbaImage, page_size: Pos, marks: &[Mark], pins: &[Pos]) -> anyhow::Result<image::RgbaImage> {
     use tiny_skia::{Paint, PathBuilder, PixmapMut, Stroke, Transform};
     let (w, h) = image.dimensions();
@@ -305,8 +356,10 @@ fn burn(mut image: image::RgbaImage, page_size: Pos, marks: &[Mark], pins: &[Pos
             }
             Mark::Pen { points, width, color } => (path(points, false), width, color),
             Mark::Box { rect, width, color } => (path(&outline(*rect), true), width, color),
-            // shortcut: tiny-skia has no text, add a font renderer to burn labels if needed.
-            Mark::Text { .. } => continue,
+            Mark::Text { at, text, color } => {
+                burn_label(&mut pix, transform, *at, text, *color);
+                continue;
+            }
         };
         if let Some(outline) = outline {
             let stroke = Stroke { width: *width, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
@@ -2490,7 +2543,7 @@ impl AppWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Anchor, Annotate, COLORS, Comment, Host, Item, Mark, Mode, Phase, Probe, SendState, STROKES, Tool, annotation_recipient, burn, fit, tidy_element};
+    use super::{Action, Anchor, Annotate, COLORS, Comment, Host, Item, Mark, Mode, Phase, Probe, SendState, STROKES, Tool, annotation_recipient, burn, fit};
     use gpui::{RenderImage, TestAppContext};
     use serde_json::json;
 
@@ -2589,6 +2642,17 @@ mod tests {
         let out = burn(still, [20., 20.], &[mark], &[]).unwrap();
         assert_eq!(out.get_pixel(3, 10).0, COLORS[0].1);
         assert_eq!(out.get_pixel(10, 10).0, [255; 4]);
+    }
+
+    #[test]
+    fn burn_draws_a_label_in_its_color_near_its_anchor() {
+        let still = image::RgbaImage::from_pixel(100, 40, image::Rgba([255; 4]));
+        let mark = Mark::Text { at: [10., 5.], text: "Hi".into(), color: COLORS[0].1 };
+        let out = burn(still, [100., 40.], &[mark], &[]).unwrap();
+        let inked: Vec<_> = out.enumerate_pixels().filter(|(_, _, p)| p.0 != [255; 4]).collect();
+        assert!(inked.len() > 20, "the label leaves ink");
+        assert!(inked.iter().all(|(x, y, _)| (10..40).contains(x) && (5..30).contains(y)), "the ink stays in the label's box");
+        assert!(inked.iter().any(|(_, _, p)| p.0 == COLORS[0].1), "the stroke core has the mark's color");
     }
 
     #[gpui::test]
