@@ -756,7 +756,7 @@ impl Vt {
         }
     }
 
-    /// Switches colors live (settings.json changed).
+    /// Switches colors live (config.toml changed).
     pub fn set_theme(&mut self, theme: Theme) {
         if self.theme != theme {
             let old_scheme = self.shared.color_scheme;

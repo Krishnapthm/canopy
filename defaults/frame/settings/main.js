@@ -3,7 +3,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
-import { commands, keys, nextCommand, openOverlay, setShared, notify, run, theme, themes, fonts, settings, exec, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, window, ui } from "canopy";
+import { commands, keys, nextCommand, openOverlay, setShared, notify, run, theme, themes, fonts, settings, exec, layouts, shared, appHome, readTextFile, writeTextFile, configSettings, withSettings, configKeys, withKeys, playSound, props, closeOverlay, window, ui } from "canopy";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -21,7 +21,7 @@ const APPEARANCES = [
   ["dark", "Dark"],
 ];
 
-// What the app uses when settings.json names no font (settings.rs).
+// What the app uses when config.toml names no font (settings.rs).
 const DEFAULT_FONT = "JetBrains Mono";
 const DEFAULT_UI_FONT = "Geist";
 
@@ -59,7 +59,7 @@ function parseShortcuts(raw) {
   const value = JSON.parse(raw);
   const object = v => v !== null && typeof v === "object" && !Array.isArray(v);
   if (!object(value) || Object.values(value).some(section => !object(section) || Object.values(section).some(action => typeof action !== "string" && !(object(action) && typeof action.command === "string")))) {
-    throw new Error("keys.json must contain sections of key actions.");
+    throw new Error("Shortcuts must be sections of key actions.");
   }
   return value;
 }
@@ -172,8 +172,9 @@ export default class Settings extends View {
     });
   }
 
+  // Settings and shortcuts both live in config.toml.
   file() {
-    return `${appHome()}/settings.json`;
+    return `${appHome()}/config.toml`;
   }
 
   // Each layout file may name a picture of itself (`"preview"` on its root).
@@ -195,13 +196,13 @@ export default class Settings extends View {
   async load() {
     this.raw = await readTextFile(this.file());
     try {
-      this.person = this.raw ? JSON.parse(this.raw) : {};
+      this.person = configSettings(this.raw ?? "");
     } catch {
       this.person = {};
     }
   }
 
-  // Changes settings.json the way an agent would: read, change, write back
+  // Changes config.toml the way an agent would: read, change, write back
   // only if nobody changed it meanwhile (else read again and redo).
   change(edit, cx) {
     cx.spawn(async (cx) => {
@@ -211,7 +212,7 @@ export default class Settings extends View {
           const next = JSON.parse(JSON.stringify(this.person));
           edit(next);
           try {
-            await writeTextFile(this.file(), JSON.stringify(next, null, 2) + "\n", this.raw);
+            await writeTextFile(this.file(), withSettings(this.raw ?? "", next), this.raw);
             this.person = next;
             break;
           } catch (e) {
@@ -613,7 +614,7 @@ export default class Settings extends View {
       .child(div().h(18))
       .child(this.row(t, "Canvas color", "Hex color or theme default.", h_flex().gap(8).child(Input.new(this.canvasColorInput).w(120).h(28)).child(this.button(t, "canvas-color-default", "Default", (_e, cx) => this.change((q) => { q.canvas_color = null; }, cx)))))
       .child(this.heading(t, "Canvas"))
-      .child(this.row(t, "Push neighbours", "Cells nudge each other apart. Off lets them overlap. For drop-on-release, set canvas_push to \"drop\" in settings.json.", this.toggle(t, "st-canvas-push", this.person.canvas_push !== "off", (_e, cx) => this.change((q) => { if (q.canvas_push === "off") delete q.canvas_push; else q.canvas_push = "off"; }, cx))))
+      .child(this.row(t, "Push neighbours", "Cells nudge each other apart. Off lets them overlap. For drop-on-release, set push = \"drop\" under [canvas] in config.toml.", this.toggle(t, "st-canvas-push", this.person.canvas_push !== "off", (_e, cx) => this.change((q) => { if (q.canvas_push === "off") delete q.canvas_push; else q.canvas_push = "off"; }, cx))))
       .child(this.row(t, "Focused tile grows", "In tile view the selected tile takes more room. Off keeps every tile the same size.", this.toggle(t, "st-tile-grows", this.person.tile_focus_grows === true, (_e, cx) => this.change((q) => { if (q.tile_focus_grows) delete q.tile_focus_grows; else q.tile_focus_grows = true; }, cx))))
       .child(this.row(t, "Zoom on pane entry", "Zoom to 100% when you enter a pane, then restore your previous view when you leave.", this.toggle(t, "st-zoom-on-enter", this.person.zoom_on_enter !== false, (_e, cx) => this.change((q) => { if (q.zoom_on_enter === false) delete q.zoom_on_enter; else q.zoom_on_enter = false; }, cx))))
       .child(this.row(t, "Open plans in Canopy", "Show plans from supported agents in the right panel.", this.toggle(t, "st-open-plans", this.person.open_plans_in_canopy !== false, (_e, cx) => this.change((q) => { if (q.open_plans_in_canopy === false) delete q.open_plans_in_canopy; else q.open_plans_in_canopy = false; }, cx))))
@@ -660,8 +661,7 @@ export default class Settings extends View {
       const shipped = await readTextFile(`${appHome()}/frame/settings/${name}`);
       if (shipped === null) throw new Error("Shipped shortcuts are missing. Restart Canopy to install them.");
       this.shortcutDefaults = parseShortcuts(shipped);
-      const raw = await readTextFile(`${appHome()}/keys.json`);
-      this.prepareShortcuts(parseShortcuts(raw ?? shipped));
+      this.prepareShortcuts(parseShortcuts(JSON.stringify(configKeys((await readTextFile(this.file())) ?? ""))));
       this.shortcutRevision = JSON.stringify(keys());
       this.shortcutError = null;
     } catch (e) {
@@ -695,13 +695,13 @@ export default class Settings extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const file = `${appHome()}/keys.json`;
+        const file = this.file();
         for (let attempt = 0; ; attempt++) {
           const raw = await readTextFile(file);
-          const current = parseShortcuts(raw ?? JSON.stringify(this.shortcutDefaults));
+          const current = parseShortcuts(JSON.stringify(configKeys(raw ?? "")));
           edit(current);
           try {
-            await writeTextFile(file, JSON.stringify(current, null, 2) + "\n", raw);
+            await writeTextFile(file, withKeys(raw ?? "", current), raw);
             this.prepareShortcuts(current);
             this.shortcutRevision = JSON.stringify(keys());
             break;
@@ -824,7 +824,7 @@ export default class Settings extends View {
       )
       .child(this.row(t, "An agent needs you", file(sounds.blocked), this.button(t, "st-play-blocked", "Play", () => playSound("blocked"))))
       .child(this.row(t, "An agent finished", file(sounds.done), this.button(t, "st-play-done", "Play", () => playSound("done"))))
-      .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("Want your own sounds? Ask your agent to set sounds.done and sounds.blocked in settings.json to an MP3."));
+      .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("Want your own sounds? Ask your agent to set sounds.done and sounds.blocked under [app.sounds] in config.toml to an MP3."));
   }
 
   // ----------------------------------------------------------------------

@@ -469,7 +469,7 @@ pub struct AppWindow {
     /// missing): a broken one is never written over.
     layout_file_ok: bool,
     written_view: String,
-    /// settings.json: zoom and sounds.
+    /// config.toml: zoom and sounds.
     person: settings::Person,
     /// What the last command made or why it didn't (for callers that wait for it).
     reply: Option<Value>,
@@ -979,21 +979,23 @@ impl AppWindow {
     }
 
     fn report(&mut self, what: &str, message: &str, window: &mut Window, cx: &mut Context<Self>) {
-        tracing::warn!("{what}.json not applied: {message}");
-        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":format!("{what}.json was not applied"), "body":message, "level":"error"}}), window, cx);
-        let _ = std::fs::write(file(&format!("{what}.error")), format!("{what}.json was not applied: {message}\n"));
+        // Settings and keys both live in config.toml.
+        let name = if matches!(what, "settings" | "keys") { crate::config::FILE.to_owned() } else { format!("{what}.json") };
+        tracing::warn!("{name} not applied: {message}");
+        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":format!("{name} was not applied"), "body":message, "level":"error", "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
+        let _ = std::fs::write(file(&format!("{what}.error")), format!("{name} was not applied: {message}\n"));
     }
 
     // ---- config files ------------------------------------------------------
 
-    /// Changes settings.json from inside the app (the zoom keys). If the file
+    /// Changes config.toml from inside the app (the zoom keys). If the file
     /// is broken mid-edit, the change applies for now without touching it.
     fn write_person(&mut self, change: impl FnOnce(&mut settings::Person), window: &mut Window, cx: &mut Context<Self>) {
         let broken = settings::load_person().is_err();
         change(&mut self.person);
         if !broken {
             if let Err(e) = settings::write_person(&self.person) {
-                tracing::warn!("cannot write settings.json: {e}");
+                tracing::warn!("cannot write config.toml: {e}");
             }
             self.watched.settings = mtime(&settings::path());
         }
@@ -1028,6 +1030,11 @@ impl AppWindow {
     }
 
     fn reload_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What starting did to the config (moved in from settings.json and keys.json), once.
+        if let Some((body, level)) = crate::config::take_note() {
+            self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"Settings now live in config.toml", "body":body, "level":level,
+                "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
+        }
         let s_time = mtime(&settings::path());
         if s_time.is_none() || s_time != self.watched.settings {
             let (old_gap, old_tile_gap) = (self.person.canvas_gap, self.person.tile_gap);
@@ -1037,7 +1044,8 @@ impl AppWindow {
                     self.person = p;
                     let _ = std::fs::remove_file(file("settings.error"));
                     if let Some(warning) = std::fs::read_to_string(settings::path()).ok().and_then(|t| settings::unknown_keys(&t)) {
-                        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"settings.json", "body":warning, "level":"warning"}}), window, cx);
+                        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":crate::config::FILE, "body":warning, "level":"warning",
+                            "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
                     }
                 }
                 Err(e) => self.report("settings", &e, window, cx),
@@ -4584,7 +4592,7 @@ impl AppWindow {
             invalidate_asset(&path, window, cx);
         }
         let top = |p: &std::path::PathBuf| p.components().next().and_then(|c| c.as_os_str().to_str().map(str::to_owned)).unwrap_or_default();
-        if changed.iter().any(|p| matches!(top(p).as_str(), "settings.json" | "keys.json" | "programs.json" | "themes")) {
+        if changed.iter().any(|p| matches!(top(p).as_str(), "config.toml" | "programs.json" | "themes")) {
             self.reload_config(window, cx);
         }
         // The theme showing may be the file that changed.
@@ -6726,7 +6734,7 @@ export default class Probe extends View {
                 {"id":"t2","kind":"terminal","props":{"size":[200,100]},"rect":[224,0,200,100],"z":1}
             ])).unwrap();
             let settings = crate::settings::path();
-            std::fs::write(&settings, r#"{"canvas_gap":60,"space_fill":0.08,"canvas_push":"drop","terminal_size":[140,45]}"#).unwrap();
+            std::fs::write(&settings, "[canvas]\ngap = 60\nspace_fill = 0.08\npush = \"drop\"\n[terminal]\nsize = [140, 45]\n").unwrap();
             this.watched.settings = None;
             this.reload_config(window, cx);
             assert_eq!(this.person.canvas_gap, 60.);
@@ -6745,16 +6753,20 @@ export default class Probe extends View {
             let keys_before: Vec<_> = cx.key_bindings().borrow().bindings()
                 .filter(|b| b.action().name() == "gpui_shell::ShellAction")
                 .map(|b| b.keystrokes().to_vec()).collect();
-            for (name, path) in [("settings", settings.clone()), ("keys", crate::keys::path()), ("programs", programs)] {
-                std::fs::write(&path, "{\n  \"broken\": \n}").unwrap();
-                match name {
-                    "settings" => this.watched.settings = None,
-                    "keys" => this.watched.keys = Some(std::time::UNIX_EPOCH),
-                    _ => this.watched.programs = None,
+            // Settings and keys share config.toml: one broken file reports both.
+            for (names, path, broken, diagnostic) in [(&["settings", "keys"][..], settings.clone(), "[canvas\n", "config.toml:1:"),
+                (&["programs"][..], programs, "{\n  \"broken\": \n}", "programs.json:3:1:")] {
+                std::fs::write(&path, broken).unwrap();
+                if names[0] == "settings" {
+                    this.watched.settings = None;
+                    this.watched.keys = Some(std::time::UNIX_EPOCH);
+                } else {
+                    this.watched.programs = None;
                 }
                 this.reload_config(window, cx);
-                let diagnostic = format!("{name}.json:3:1:");
-                assert!(std::fs::read_to_string(super::file(&format!("{name}.error"))).unwrap().contains(&diagnostic));
+                for name in names {
+                    assert!(std::fs::read_to_string(super::file(&format!("{name}.error"))).unwrap().contains(diagnostic), "{name}");
+                }
                 let toast = this.overlays.last().unwrap();
                 let props = &this.copies[&format!("overlay:{}", toast.id)].inst.props;
                 assert_eq!(props["level"], "error");
@@ -6766,14 +6778,14 @@ export default class Probe extends View {
                 .map(|b| b.keystrokes().to_vec()).collect();
                 assert_eq!(keys_after, keys_before);
             }
-            std::fs::write(settings, r#"{"canvas_gab":24,"canvas_gap":40}"#).unwrap();
+            std::fs::write(settings, "[canvas]\ngab = 24\ngap = 40\n").unwrap();
             this.watched.settings = None;
             this.reload_config(window, cx);
             assert_eq!(this.person.canvas_gap, 40., "the known keys still apply");
             let toast = this.overlays.last().unwrap();
             let props = &this.copies[&format!("overlay:{}", toast.id)].inst.props;
             assert_eq!(props["level"], "warning");
-            assert!(props["body"].as_str().unwrap().contains("did you mean `canvas_gap`?"));
+            assert!(props["body"].as_str().unwrap().contains("did you mean `canvas.gap`?"));
         });
     }
 

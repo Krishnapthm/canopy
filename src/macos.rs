@@ -40,7 +40,7 @@ pub(crate) fn background_enabled(cx: &App) -> bool {
     cx.try_global::<BackgroundMode>().is_some_and(|mode| mode.enabled)
 }
 
-/// Update the status item when a valid settings.json change is applied.
+/// Update the status item when a valid config.toml change is applied.
 pub(crate) fn set_background_enabled(enabled: bool, cx: &mut App) {
     let Some(mode) = cx.try_global::<BackgroundMode>() else { return };
     if mode.enabled == enabled { return; }
