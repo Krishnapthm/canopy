@@ -45,7 +45,7 @@ ttf-parser = "0.25"
 smallvec = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# config.toml: parsed and edited in place so the person's comments survive. MIT/Apache-2.0.
+# config.toml: parsed and edited in place so the user's comments survive. MIT/Apache-2.0.
 toml_edit = { version = "0.22.27", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

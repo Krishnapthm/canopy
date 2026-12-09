@@ -1,4 +1,4 @@
-//! config.toml: the one file people (and their agents) edit to change Canopy.
+//! config.toml: the one file users (and their agents) edit to change Canopy.
 //!
 //! Settings sit in sections: `[tile] gap = 4` is the setting `tile_gap` (see
 //! `settings::SPECS`). Shortcuts sit in `[keys.<section>]` tables that override the
@@ -431,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn old_settings_and_personal_keys_move_in_once() {
+    fn old_settings_and_custom_keys_move_in_once() {
         let dir = std::env::temp_dir().join(format!("canopy-config-migrate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

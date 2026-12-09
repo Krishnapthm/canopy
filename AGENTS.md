@@ -152,13 +152,13 @@ three are no, it belongs in a mod. Otherwise ask the maintainer first.
 defaults/ is built into the app. Shipped layouts and mods are replaced on
 start; edited ones move to personal copies. Default keys ship in
 defaults/keys.json (keys.macos.json on Mac) and are always current; the
-person's `[keys.*]` tables in config.toml only override them. Keep the earlier
+user's `[keys.*]` tables in config.toml only override them. Keep the earlier
 shipped originals in src/keys/shipped/: migration uses them to tell an
 untouched old keys.json from a personal one.
 
 ## Config and variants (must)
 
-config.toml is the one place a person changes Canopy, and it should let them
+config.toml is the one place a user changes Canopy, and it should let them
 change more than herdr does. These rules apply to every change, no exceptions.
 
 - **Ask before you build.** Before implementing a feature or touching a
