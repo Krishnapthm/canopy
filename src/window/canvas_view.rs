@@ -2471,12 +2471,10 @@ impl AppWindow {
         let motion = &state.motion.camera;
         let rested = motion.settled(now);
         let camera = state.doc.camera;
-        // Panes are laid out at the raster zoom while the camera moves (law 8, as in render).
-        let drawn = canophy::drawn(motion, camera);
         let locked = state.locked();
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         for card in doc.panes.iter().filter(|p| doc.shown(p)) {
-            let layout = canophy::layout(if card.pinned.is_none() { drawn } else { camera }, card);
+            let layout = canophy::layout(canophy::pane_camera(motion, camera, card), card);
             match &card.kind {
                 canvas::Kind::Terminal { view: canvas::TermView::Open, .. } if !state.popped.contains_key(&card.id) => {
                     let Some(t) = self.terms.get(&cell_slot(&card.id)) else { continue };
@@ -2493,7 +2491,8 @@ impl AppWindow {
                 }
                 canvas::Kind::Pdf { .. } => {
                     let Some(view) = state.pdfs.get(&card.id) else { continue };
-                    let raster = canophy::rest_scale(motion, camera, card, now);
+                    // The picture scales the page layout. Only the bitmap density changes.
+                    let raster = rested.then(|| canophy::layout(camera, card).scale);
                     view.update(cx, |view, cx| {
                         view.set_fit_size(layout.body_world, cx);
                         view.set_display_scale(layout.scale, raster, cx);
@@ -4480,13 +4479,13 @@ impl AppWindow {
         };
         let shown_doc = state.shown.as_ref().unwrap_or(&state.doc);
         let camera = state.doc.camera;
-        // Law 8: panes are laid out under `drawn` and scaled onto the live view as one picture,
-        // except panes that keep a screen size (pinned) or hold a native view (browser, sim).
-        let drawn = canophy::drawn(&state.motion.camera, camera);
-        let (picture, shift) = canophy::picture(drawn, camera);
-        let pictured = |card: &canvas::Pane| card.pinned.is_none() && !matches!(card.kind, canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. });
-        let cam = |card: &canvas::Pane| if pictured(card) { drawn } else { camera };
-        let framed = |card: &canvas::Pane, e: AnyElement| if pictured(card) { Picture::new(picture, shift, e).into_any_element() } else { e };
+        let motion = &state.motion.camera;
+        let cam = |card: &canvas::Pane| canophy::pane_camera(motion, camera, card);
+        let framed = |card: &canvas::Pane, element: AnyElement| {
+            if card.pinned.is_some() { return element; }
+            let (scale, shift) = canophy::picture(cam(card), camera);
+            Picture::new(scale, shift, element).into_any_element()
+        };
         let mut marquee_cells = state.marquee_cells.borrow_mut();
         marquee_cells.clear();
         let bounds = self.canvas_bounds();
@@ -4915,14 +4914,12 @@ impl AppWindow {
                 canvas::Kind::Browser { .. } => {
                     drawn_pages.extend(self.page_key(&card.id));
                     let header = self.browser_chrome(&card.id, browser::Host::Pane, cx);
-                    let body = self.browser_body(card, canophy::layout(camera, card), cx);
-                    self.pane_card(card, SharedString::default(), String::new(), String::new(), Some(header), body, camera, cx)
+                    let body = self.browser_body(card, canophy::layout(cam(card), card), cx);
+                    self.pane_card(card, SharedString::default(), String::new(), String::new(), Some(header), body, cam(card), cx)
                 }
                 canvas::Kind::Mod { .. } => {
                     let name = card.mod_name().unwrap();
                     let (icon, title, body) = if let Some(hint) = self.folders.get(name).and_then(|f| f.hint.pane.as_ref()) {
-                        // A mod lays out at screen size inside the scaling pane: GPUI cannot scale
-                        // its px lengths, so its text does not scale either.
                         (SharedString::from(hint.icon.clone()), hint.label.clone(), div().size_full().text_size(px(settings::ui_font_size())).child(self.render_slot(&format!("pane:{}", card.id), cx)).into_any_element())
                     } else {
                         ("icons/x.svg".into(), card.kind_name().to_owned(), div().p(wpx(12.)).text_color(c("muted-foreground")).child(format!("Mod {name} is not installed")).into_any_element())
@@ -4932,8 +4929,8 @@ impl AppWindow {
                 canvas::Kind::Sim { .. } => {
                     drawn_sims.push(card.id.clone());
                     let (title, detail) = self.sim_title(card, cx);
-                    let body = self.sim_card_body(card, canophy::layout(camera, card), cx);
-                    self.pane_card(card, "icons/smartphone.svg".into(), title, detail, None, body, camera, cx)
+                    let body = self.sim_card_body(card, canophy::layout(cam(card), card), cx);
+                    self.pane_card(card, "icons/smartphone.svg".into(), title, detail, None, body, cam(card), cx)
                 }
             };
             marquee_cells.insert(card.id.clone(), canophy::layout(camera, card).screen);

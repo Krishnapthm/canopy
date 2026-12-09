@@ -1819,13 +1819,13 @@ impl AppWindow {
         let target = id.clone();
         let mut root = div().id(SharedString::from(format!("annotate-{id}"))).relative().size_full()
             .track_focus(&a.focus)
-            .child(canvas(move |b, _, _| {
+            .child(canvas(move |b, window, _| {
                 let b = if let Some([x, y, w, h]) = sim_screen {
                     Bounds::new(b.origin + point(px(x), px(y)), size(px(w), px(h)))
                 } else {
                     b
                 };
-                bounds.borrow_mut().insert(mark_key, b);
+                bounds.borrow_mut().insert(mark_key, window.drawn_bounds(b));
             }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 let mods = e.keystroke.modifiers;

@@ -92,9 +92,9 @@ A browser pane is either resting or live:
 - **Pinch the page** to magnify it while you're working in it on the canvas, in the Files panel or in a pop-out. An unentered browser pane passes the pinch to the [canvas](Canvas).
 - **Click outside the pane** to rest the page and take a fresh snapshot.
 
-A page lays out at the size its pane is drawn. Canopy waits for that size before taking the first snapshot. A resting page scales like a picture while you zoom the canvas. When the camera settles more than 5% above the snapshot's scale, Canopy takes a sharper snapshot. Choosing another **Viewport** also refits a resting page and retakes its snapshot.
+A canvas browser in **Responsive** mode uses the pane's width and height at 100% canvas zoom as its CSS viewport. With a fixed **Viewport** preset, it uses the preset's size. On macOS, canvas zoom scales the frame around the viewport, so line breaks and responsive breakpoints stay put while you zoom. Resizing the pane can change a responsive layout.
 
-A live page keeps its CSS width while you zoom the canvas. Canopy hands WebKit the new size and page zoom together, so text keeps the same line breaks.
+A resting page scales its snapshot during zoom and refreshes it after a zoom-in of more than 5%. Choosing another **Viewport** refits the page and refreshes its snapshot. The Linux CEF prototype still resizes its page with the canvas.
 
 ## The header
 
