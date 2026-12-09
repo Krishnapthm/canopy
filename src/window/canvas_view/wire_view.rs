@@ -131,9 +131,9 @@ impl AppWindow {
         let camera = self.canvas_state.doc.camera;
         let p = camera.to_world(self.wire_local(position));
         let s = camera.len_to_world(slop);
-        doc.panes.iter().filter(|c| doc.shown(c)).filter(|c| {
+        doc.panes.iter().filter(|c| doc.shown(c) && !self.canvas_state.tile.as_ref().is_some_and(|tile| tile.hides(&c.id))).filter(|c| {
             self.wire_cell_rect(c).is_some_and(|r| p[0] >= r[0] - s && p[0] <= r[0] + r[2] + s && p[1] >= r[1] - s && p[1] <= r[1] + r[3] + s)
-        }).max_by_key(|c| super::paint_order(c)).map(|c| c.id.clone())
+        }).max_by_key(|c| super::canvas_paint_order(&self.canvas_state, c)).map(|c| c.id.clone())
     }
 
     fn wire_edge_at(&self, position: Point<Pixels>) -> Option<Edge> {

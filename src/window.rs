@@ -1037,7 +1037,7 @@ impl AppWindow {
         }
         let s_time = mtime(&settings::path());
         if s_time.is_none() || s_time != self.watched.settings {
-            let (old_gap, old_tile_gap) = (self.person.canvas_gap, self.person.tile_gap);
+            let old_gap = self.person.canvas_gap;
             let loaded = settings::load_person();
             match loaded {
                 Ok(p) => {
@@ -1059,7 +1059,7 @@ impl AppWindow {
                 for space in spaces { self.solve_layout(None, Some(&space), cx); }
                 self.canvas_changed(cx);
             }
-            if old_tile_gap != self.person.tile_gap { self.tile_canvas(false, window, cx); }
+            self.tile_canvas(false, window, cx);
         }
         let k_time = mtime(&crate::keys::path());
         if k_time.is_none() || k_time != self.watched.keys {
@@ -1344,7 +1344,11 @@ impl AppWindow {
     fn visible(&self) -> (Vec<(String, String)>, Vec<(String, Instance)>) {
         let mut terms = Vec::new();
         if self.has_canvas() {
-            for card in self.canvas_state.doc.panes.iter().filter(|c| c.size().is_some() && self.live.contains_key(&c.id)) {
+            let born = self.born.borrow();
+            let selected = self.canvas_state.selected.last();
+            for card in self.canvas_state.doc.panes.iter().filter(|c| c.size().is_some()
+                && (self.live.contains_key(&c.id) || (selected == Some(&c.id) && born.contains_key(&c.id))))
+            {
                 terms.push((canvas_view::cell_slot(&card.id), card.id.clone()));
             }
         }
@@ -3169,8 +3173,10 @@ impl AppWindow {
         {
             return json!({"error":crate::hc::REMOTE_PAUSED});
         }
+        let canvas_pane = self.has_canvas() && matches!(name,
+            "pane.split" | "pane.close" | "pane.zoom" | "pane.go" | "pane.swap" | "pane.resize" | "pane.equalize");
         // pane.go from a mod block starts at the block, not at the terminal block focused before it.
-        if terminal_block(&self.chrome, self.focused_pane.as_deref()).is_some()
+        if !canvas_pane && terminal_block(&self.chrome, self.focused_pane.as_deref()).is_some()
             && needs_model_pane(name, &args)
             && !(name == "pane.go" && self.focused_block.is_some())
         {
@@ -3208,7 +3214,7 @@ impl AppWindow {
             if !args.is_object() { args = json!({}); }
             args["machine"] = json!(machine);
         }
-        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park") {
+        if !canvas_pane && matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park") {
             let node = ["id", "space", "pane"].into_iter().find_map(|k| Self::arg(&args, k));
             let target = node.and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id))).or_else(|| self.model.active_space());
             let machine = if name == "space.new" { Self::arg(&args, "machine") }
@@ -3221,7 +3227,11 @@ impl AppWindow {
             && let Err(error) = self.require_document(space.machine.as_deref())
         { return json!({"error":error}); }
         self.reply = None;
-        self.dispatch(name, &args, person, window, cx);
+        if canvas_pane {
+            self.canvas_pane_command(name, &args, person, window, cx);
+        } else {
+            self.dispatch(name, &args, person, window, cx);
+        }
         self.flush_documents(false, window, cx);
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
     }
@@ -3546,6 +3556,7 @@ impl AppWindow {
                 }
             }
             // ---- panes
+            "pane.resize" | "pane.equalize" => return self.fail(format!("{name} requires tile view")),
             "pane.split" => {
                 let axis = match Self::arg(a, "direction") {
                     Some("right") => Axis::Row,
@@ -4728,6 +4739,12 @@ impl AppWindow {
         el = el.child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         let canvas_color = self.person.canvas_color.as_deref().filter(|_| n.overlay);
         el = apply_look(el, n, focused.contains(&n.id), canvas_color);
+        if n.overlay && n.id == "status" && self.has_canvas() {
+            let background = if self.canvas_state.locked() { self.person.status_tile_background } else { self.person.status_background };
+            if background == settings::StatusBackground::Opaque {
+                el = el.bg(c(canvas_color.unwrap_or("canvas")));
+            }
+        }
         if n.window_drag {
             el = self.window_drag(el, cx);
         }
@@ -5515,8 +5532,8 @@ impl Render for AppWindow {
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.sync_viewport(window);
-        // A window resize re-tiles (the Files panel does not: it resizes the canvas, not the window).
-        if self.canvas_state.tile_window_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
+        // Window size and toolbar or status coverage determine the area the split tree fills.
+        if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);
         self.sync_panes(cx);
         // Keys on the canvas itself are commands (Space pans), not typing, so the pointer stays.

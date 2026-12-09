@@ -41,8 +41,6 @@ pub fn header_height(kind: &Kind) -> f32 { traits(kind).header.unwrap_or(0.) }
 
 /// Screen px a pressed cell must move before the press is a drag; less is a click.
 pub const DRAG_THRESHOLD: f32 = 3.;
-/// A tile smaller than this (world px) shows its icon and name instead of terminal text.
-pub const TILE_COMPACT: Point = [320., 140.];
 
 /// The indices of `rects` in reading order: top to bottom, then left to right.
 pub fn reading(rects: &[Rect]) -> Vec<usize> {

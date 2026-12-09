@@ -6,6 +6,7 @@
 use super::*;
 use crate::canvas::{PanelTab, SpaceId};
 
+#[derive(Clone, PartialEq)]
 pub(super) enum Content {
     Tree,
     Tab { tab: PanelTab, return_to_tree: bool },

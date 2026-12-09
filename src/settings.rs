@@ -453,8 +453,26 @@ person_settings! {
     confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
+    canvas_corner_radius: f32 = 8., "canvas" => "Pane corner radius on the free canvas in px (0..32).";
+    tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
+    tile_close_dock: bool = true, "tile" => "Hide the Files panel when entering tile view.";
+    tile_restore_dock: bool = true, "tile" => "Reopen the Files panel tab hidden on entry when leaving tile view.";
+    tile_hide_toolbar: bool = true, "tile" => "Hide the floating canvas toolbar in tile view.";
+    tile_above_status: bool = true, "tile" => "Stop tiled panes above the bottom status strip.";
+    tile_corner_radius: f32 = 0., "tile" => "Pane corner radius in tile view in px (0..32).";
+    tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
+    tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
+    tile_focus_border_color: String = "ring".into(), "tile" => "Selected pane border color as a theme token or #rrggbb[aa].";
+    tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
+    tile_min_pane: f32 = 80., "tile" => "Minimum split size when resizing in px (1..1024).";
+    tile_split_ratio: f32 = 0.5, "tile" => "Share given to a new split pane (0.05..0.95).";
+    tile_new_pane_cwd: SplitCwd = SplitCwd::Follow, "tile" => "Directory for a split terminal: follow the source pane or start at home.";
+    tile_resize_step: f32 = 40., "tile" => "Distance moved by a pane resize shortcut in px (1..1024).";
+    tile_focus_follows_mouse: bool = false, "tile" => "Select and focus a tiled pane when the pointer enters it.";
+    status_background: StatusBackground = StatusBackground::Fade, "status" as "background" => "Status strip background on the free canvas: fade or opaque.";
+    status_tile_background: StatusBackground = StatusBackground::Opaque, "status" as "tile_background" => "Status strip background in tile view: fade or opaque.";
     tile_gap: f32 = 0., "tile" => "Gap between cells in tile view in world pixels (0..1024).";
-    tile_focus_grows: bool = false, "tile" => "In tile view the selected tile takes more room; off keeps every tile the same size.";
+    tile_focus_grows: bool = false, "tile" => "Give the selected pane more room when entering tile view with the grid arrangement.";
     #[serde(skip_serializing_if = "is_true")]
     zoom_on_enter: bool = true, "canvas" => "Zoom the canvas to a pane when you enter it, then restore the previous view when you leave.";
     canvas_push: CanvasPush = CanvasPush::Live, "canvas" => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
@@ -497,6 +515,20 @@ person_settings! {
 }
 
 /// When neighbours move while a canvas cell is manipulated.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitCwd {
+    Follow,
+    Home,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusBackground {
+    Fade,
+    Opaque,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CanvasPush {
@@ -824,9 +856,22 @@ fn parse_person(text: &str) -> Result<Person, String> {
 /// `Person` from its flat JSON (config.toml's sections already flattened), checked.
 fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Person, String> {
     let person: Person = serde_json::from_value(flat.into()).map_err(|e| format!("config.toml: {e}"))?;
+    let valid_color = |value: &str| {
+        if value.starts_with('#') { parse_hex(value).is_some() }
+        else { !value.is_empty() && value.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) }
+    };
     for (valid, problem) in [
         ((ZOOM_MIN..=ZOOM_MAX).contains(&person.zoom), "app.zoom must be in 0.5..3"),
         ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
+        ((0.0..=32.0).contains(&person.canvas_corner_radius), "canvas.corner_radius must be in 0..32"),
+        ((0.0..=32.0).contains(&person.tile_corner_radius), "tile.corner_radius must be in 0..32"),
+        ((0.0..=32.0).contains(&person.tile_divider_width), "tile.divider_width must be in 0..32"),
+        ((0.3..=1.0).contains(&person.tile_dim_inactive), "tile.dim_inactive must be in 0.3..1"),
+        ((1.0..=1024.0).contains(&person.tile_min_pane), "tile.min_pane must be in 1..1024"),
+        ((0.05..=0.95).contains(&person.tile_split_ratio), "tile.split_ratio must be in 0.05..0.95"),
+        ((1.0..=1024.0).contains(&person.tile_resize_step), "tile.resize_step must be in 1..1024"),
+        (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
+        (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
         ((0.0..=1024.0).contains(&person.tile_gap), "tile.gap must be in 0..1024"),
         ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
