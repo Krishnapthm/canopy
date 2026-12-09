@@ -3336,7 +3336,7 @@ impl AppWindow {
                         // The draft changed after the dialog opened, so the person has not seen this one.
                         if a["generation"].as_u64() != Some(*generation) { return; }
                         state.dirty.remove(path);
-                        state.doc.panel.file_spaces.remove(path);
+                        if saved.pane_id().is_none() { state.doc.panel.file_spaces.remove(path); }
                     }
                     self.close_panel_tab(&saved, window, cx);
                 }

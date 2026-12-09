@@ -26,6 +26,10 @@ impl State {
         self.active_dock.space.as_ref().map(|id| id.0.as_str())
     }
 
+    pub(super) fn home_dock_space(&self) -> Option<&SpaceId> {
+        self.active_dock.home.as_ref()
+    }
+
     pub(in crate::window) fn panel_tabs(&self) -> impl DoubleEndedIterator<Item = &PanelTab> {
         self.doc.panel.tabs.iter().filter(|tab| self.panel_tab_here(tab))
     }
@@ -437,5 +441,42 @@ mod tests {
         assert!(home(r#"{"place":"panel"}"#, false).is_err());
         assert!(home(r#"{"place":"dock"}"#, true).is_err());
         assert!(home(r#"{"place":3}"#, true).is_err());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::input_tests::panes;
+    use crate::window::tests::{in_own_process, running_alone};
+    use gpui::TestAppContext;
+
+    const OWNERS: &str = "window::canvas_view::dock::tests::closing_linked_file_keeps_the_other_owner";
+
+    #[test]
+    fn closing_a_docked_file_preserves_its_other_owner() { in_own_process(OWNERS); }
+
+    #[gpui::test]
+    fn closing_linked_file_keeps_the_other_owner(cx: &mut TestAppContext) {
+        if !running_alone(OWNERS) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            let path = Path::new(&crate::window::home()).join("shared.md");
+            std::fs::write(&path, "# Shared").unwrap();
+            let path = path.to_str().unwrap().to_owned();
+            this.model.add_space("other", "Other", &crate::window::home(), crate::model::Tab::new("tab2", "", "pane2", "t2"));
+            let pane: canvas::Pane = serde_json::from_value(json!({
+                "id":"linked","kind":"file","props":{"path":path,"role":"plan"},"rect":[20,40,560,720],"z":0
+            })).unwrap();
+            let state = &mut this.canvas_state;
+            state.doc.panes.push(pane);
+            state.doc.panel.tabs.push(canvas::PanelTab::plan(path.clone(), None, Some("linked".into())));
+            state.doc.panel.file_spaces.insert(path.clone(), vec![Some(canvas::SpaceId("root".into())), Some(canvas::SpaceId("other".into()))]);
+            this.close_boxed_panes(&["linked".into()], cx);
+            assert_eq!(this.canvas_state.doc.panel.file_spaces[&path], [Some(canvas::SpaceId("other".into()))]);
+            assert!(!this.canvas_state.doc.panes.iter().any(|pane| pane.id == "linked"));
+            this.go_room(Some("other".into()), window, cx);
+            assert!(this.canvas_state.panel_tabs().any(|tab| tab.file() == Some(&path) && tab.pane_id().is_none()));
+        });
     }
 }

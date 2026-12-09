@@ -38,6 +38,7 @@ Choose **Copy** or **Cut** on a row, then **Paste** on a folder or any file insi
 Content search starts 300 ms after you stop typing. In a Git working tree it searches tracked files using Git. Elsewhere it uses recursive grep. It matches literal text, skips binary files, and shows up to five matching lines per file and 200 lines total.
 
 - On the canvas, file tabs appear in the top strip above the panel.
+- If two spaces have opened the same file, closing a linked pane in one space leaves the file tab in the other space.
 - Click a tab to select it. Hover for its full path. Click its X to close it.
 - Markdown and transcript previews accept text files up to 2 MiB. Word previews show the body text from up to 2 MiB of document XML.
 - Other text previews accept files up to 1 MiB and show the first 400,000 UTF-16 code units.

@@ -1350,19 +1350,23 @@ impl AppWindow {
             canvas::Kind::Browser { source: Some(path), .. } => Some(path.clone()),
             _ => p.file().map(str::to_owned),
         }).collect();
-        for tab in &state.doc.panel.tabs {
-            if let Some(path) = tab.file().filter(|_| tab.pane_id().is_some_and(|id| ids.contains(id))) {
-                if let Some(pane) = state.doc.panes.iter().find(|p| tab.pane_id() == Some(&p.id)) {
-                    let owner = pane.space.clone().map(canvas::SpaceId);
-                    if let Some(owners) = state.doc.panel.file_spaces.get_mut(path) {
-                        owners.retain(|saved| *saved != owner);
-                        if owners.is_empty() { state.doc.panel.file_spaces.remove(path); }
-                    }
-                }
+        let home = state.home_dock_space().cloned();
+        state.doc.panel.tabs.retain_mut(|tab| {
+            let Some(id) = tab.pane_id().filter(|id| ids.contains(id)) else { return true };
+            let Some(pane) = state.doc.panes.iter().find(|pane| &pane.id == id) else { return false };
+            let canvas::PanelTab::File { path, pane_id, .. } = tab else { return false };
+            let owner = pane.space.as_deref().or_else(|| home.as_ref().map(|space| space.0.as_str()));
+            let Some(owners) = state.doc.panel.file_spaces.get_mut(path) else { return false };
+            owners.retain(|saved| saved.as_ref().or(home.as_ref()).map(|space| space.0.as_str()) != owner);
+            if owners.is_empty() {
+                state.doc.panel.file_spaces.remove(path);
+                return false;
             }
-        }
+            // The remaining spaces still own the file, so keep it as an unlinked tab.
+            *pane_id = None;
+            true
+        });
         state.doc.panes.retain(|p| !ids.contains(&p.id));
-        state.doc.panel.tabs.retain(|t| t.pane_id().is_none_or(|id| !ids.contains(id)));
         if state.file.as_ref().and_then(canvas::PanelTab::pane_id).is_some_and(|id| ids.contains(id)) {
             let next = state.panel_tabs().next_back().cloned();
             state.file = next;
@@ -6380,7 +6384,7 @@ mod input_tests {
     #[test]
     fn pane_edges_can_shrink_and_drag_past_the_view() { in_own_process(RESIZE); }
 
-    fn panes(cx: &mut TestAppContext) -> (Entity<AppWindow>, &mut VisualTestContext) {
+    pub(super) fn panes(cx: &mut TestAppContext) -> (Entity<AppWindow>, &mut VisualTestContext) {
         let (view, cx) = open_window(cx, "canvas-input", "", json!({"id":"root","type":"canvas"}));
         cx.run_until_parked();
         view.update_in(cx, |this, window, cx| {
