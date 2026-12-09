@@ -4371,6 +4371,8 @@ impl AppWindow {
                     None => self.copies.get(&o.slot).map(|c| c.inst.name.clone()),
                 }).collect::<Vec<_>>(),
                 "errors": errors,
+                // MB, from the OS: the footprint on macOS, resident memory on Linux.
+                "memory": crate::bench::memory().map(|(now, peak)| json!({ "mb": now >> 20, "peak_mb": peak >> 20 })),
             });
         }
         json!({ "error": "expected { do }, { ls }, { commands } or { status }" })
