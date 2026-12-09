@@ -23,8 +23,9 @@ pub(super) enum SimEvent {
     Saved { title: String, path: PathBuf },
     /// The header or device bar changed.
     Changed,
-    /// Live failed: show a fresh screenshot instead.
-    Fallback,
+    /// Live failed with this reason: look the device up again. A booted one shows screenshots
+    /// and the reason as a toast; a device shut down meanwhile (in Xcode) shows its picker state.
+    Fallback(String),
     /// Escape returns keyboard input to the canvas, including from a pop-out.
     FocusCanvas,
 }
@@ -188,8 +189,7 @@ impl SimScreen {
         self._pump = None;
         self.surface = None;
         self.live = Live::Failed(error.clone());
-        cx.emit(SimEvent::Toast(format!("Live simulator: {error}. Showing screenshots.")));
-        cx.emit(SimEvent::Fallback);
+        cx.emit(SimEvent::Fallback(error));
         cx.emit(SimEvent::Changed);
         cx.notify();
     }

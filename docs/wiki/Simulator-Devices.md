@@ -111,6 +111,7 @@ The helper stops 5 seconds after the pane leaves the screen (so panning past it 
 - **The toolbar has no Simulator button.** Xcode's `simctl` is missing. Install Xcode and open it once.
 - **"No simulators."** No simulator exists. Add one in Xcode's Device Hub.
 - **The header says Screenshot, not Live.** The live view failed, and the toast says why. Click **Refresh** in the bottom bar to try again.
+- **The pane says "is shut down" after you shut the device down in Xcode.** Canopy notices the live view ended and looks the device up again. Click **Boot** to start it, and the live view resumes.
 - **"This simulator no longer exists."** The simulator was deleted in Xcode. Click **Choose another**.
 - **The device does not rotate.** Rotation is not supported.
 
