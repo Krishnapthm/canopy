@@ -9,8 +9,15 @@ use std::{io, path::Path};
 pub struct SaveSchedule {
     pub dirty: bool,
     pub pending: bool,
+    /// Writes that failed in a row: later failures stay quiet (one toast per streak) and each
+    /// waits longer (`retry_after`) until one succeeds.
+    pub failures: u32,
 }
 impl SaveSchedule {
+    /// How long to wait before trying a failed save again: 2 s, 10 s, then every 60 s.
+    pub fn retry_after(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(match self.failures { 0 | 1 => 2, 2 => 10, _ => 60 })
+    }
     pub fn changed(&mut self) -> bool {
         self.dirty = true;
         if self.pending {

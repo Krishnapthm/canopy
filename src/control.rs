@@ -47,11 +47,48 @@ pub fn listen(tx: async_channel::Sender<Request>) {
     });
 }
 
+/// The largest request line served (plan text and pane payloads included).
+const MAX_REQUEST: u64 = 8 << 20;
+/// How long a client has in total to finish sending its request line.
+const REQUEST_TIME: Duration = Duration::from_secs(5);
+
+/// Reads one request line: at most `max` bytes, and `time` in total from the first read, however
+/// slowly the client sends (a byte at a time does not extend it). A client that stalls, drips or
+/// floods gets an error, not a held thread.
+fn read_request(stream: &UnixStream, max: u64, time: Duration) -> Result<String, String> {
+    let deadline = std::time::Instant::now() + time;
+    let (mut bytes, mut chunk) = (Vec::new(), [0u8; 4096]);
+    let outcome = loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() { break Err(format!("request not finished within {} s", time.as_secs_f32())); }
+        // The remaining time, set before each read: the deadline covers the whole line.
+        let _ = stream.set_read_timeout(Some(left));
+        match (&*stream).read(&mut chunk) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                let end = chunk[..n].iter().position(|b| *b == b'\n');
+                bytes.extend_from_slice(&chunk[..end.map_or(n, |i| i + 1)]);
+                if bytes.len() as u64 > max { break Err(format!("request is larger than {max} bytes")); }
+                if end.is_some() { break Ok(()); }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => break Err(format!("request not finished within {} s", time.as_secs_f32())),
+            Err(e) => break Err(format!("could not read the request: {e}")),
+        }
+    };
+    // The deadline was for the request only: a plan review holds the socket open on purpose.
+    let _ = stream.set_read_timeout(None);
+    outcome.map(|()| String::from_utf8_lossy(&bytes).into_owned())
+}
+
 pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
-    let mut line = String::new();
-    if BufReader::new(&stream).read_line(&mut line).is_err() {
-        return;
-    }
+    let line = match read_request(&stream, MAX_REQUEST, REQUEST_TIME) {
+        Ok(line) => line,
+        Err(e) => {
+            let _ = (&stream).write_all(format!("{}\n", json!({ "error": e })).as_bytes());
+            return;
+        }
+    };
     let reply = match serde_json::from_str::<Value>(&line) {
         Ok(cmd) if matches!(cmd["do"].as_str(), Some("plan.review" | "plan.edit")) => {
             return serve_plan(stream, tx, cmd["args"].clone(), cmd["do"] == "plan.edit");
@@ -262,5 +299,50 @@ mod tests {
         assert!(raise_running_at(&path));
         assert_eq!(asked.join().unwrap(), json!({ "raise": true }));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn reply_to(stream: &UnixStream) -> String {
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).unwrap();
+        reply
+    }
+
+    #[test]
+    fn a_stalled_or_oversized_request_gets_an_error_not_a_held_thread() {
+        // Half a line and silence: the read gives up at the deadline.
+        let (client, server) = UnixStream::pair().unwrap();
+        (&client).write_all(b"{\"do\":").unwrap();
+        let error = read_request(&server, 1024, Duration::from_millis(50)).unwrap_err();
+        assert!(error.contains("not finished"), "{error}");
+        // A client dripping one byte at a time does not get a fresh deadline per byte.
+        let (client, server) = UnixStream::pair().unwrap();
+        let drip = std::thread::spawn(move || for _ in 0..40 {
+            if (&client).write_all(b"x").is_err() { break; }
+            std::thread::sleep(Duration::from_millis(25));
+        });
+        let started = std::time::Instant::now();
+        let error = read_request(&server, 1024, Duration::from_millis(200)).unwrap_err();
+        assert!(error.contains("not finished") && started.elapsed() < Duration::from_millis(600), "{error} after {:?}", started.elapsed());
+        drop(server);
+        drip.join().unwrap();
+        // A line past the cap stops at the cap, without waiting for its end.
+        let (client, server) = UnixStream::pair().unwrap();
+        (&client).write_all(&[b'x'; 64]).unwrap();
+        let error = read_request(&server, 16, Duration::from_secs(5)).unwrap_err();
+        assert!(error.contains("larger than 16"), "{error}");
+        // A normal line passes, and the socket is left without a deadline.
+        let (client, server) = UnixStream::pair().unwrap();
+        (&client).write_all(b"{\"ls\":true}\n").unwrap();
+        assert_eq!(read_request(&server, 1024, Duration::from_secs(5)).unwrap(), "{\"ls\":true}\n");
+        assert_eq!(server.read_timeout().unwrap(), None);
+    }
+
+    #[test]
+    fn serve_answers_a_bad_request_with_an_error() {
+        let (client, server) = UnixStream::pair().unwrap();
+        let (tx, _rx) = async_channel::unbounded();
+        (&client).write_all(b"not json\n").unwrap();
+        serve(server, tx);
+        assert!(reply_to(&client).contains("bad request"));
     }
 }

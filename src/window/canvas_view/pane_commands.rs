@@ -82,9 +82,23 @@ impl AppWindow {
                 if self.hold_sim_reply(&id, super::sim::Waiter::Read) { return; }
                 self.pane_read(a, cx)
             }
+            // A PDF is read and its text extracted off the UI thread; the held reply carries it.
+            "canvas.pane_read" if self.held_reply.is_some() && self.pane_pdf(a).is_some() => {
+                let (id, path) = self.pane_pdf(a).unwrap();
+                let tx = self.held_reply.take().unwrap();
+                cx.background_executor().spawn(async move {
+                    let _ = tx.send(match pdf::read_pdf(&id, &path) { Ok(text) => json!({"text": text}), Err(error) => json!({"error": error}) });
+                }).detach();
+                return;
+            }
             "canvas.pane_read" => self.pane_read(a, cx),
             "canvas.pane_set" => self.pane_set(a, cx),
-            "canvas.pane_shot" => self.pane_shot(a, window),
+            "canvas.pane_shot" => match self.pane_shot(a, window, cx) {
+                Ok(Some(reply)) => Ok(reply),
+                // The reply comes from the background thread.
+                Ok(None) => return,
+                Err(e) => Err(e),
+            },
             _ if self.is_browser(a) => self.browser_open(a["pane"].as_str().unwrap(), a["target"].as_str().unwrap_or_default(), &a["tab"], window, cx),
             _ => self.pane_open(a, window, cx),
         };
@@ -308,6 +322,15 @@ impl AppWindow {
         Ok(json!({}))
     }
 
+    /// The pane id and file of a PDF pane `a["pane"]` names.
+    fn pane_pdf(&self, a: &Value) -> Option<(String, String)> {
+        let id = a["pane"].as_str()?;
+        match &self.canvas_state.doc.panes.iter().find(|p| p.id == id)?.kind {
+            canvas::Kind::Pdf { path, .. } => Some((id.to_owned(), path.clone())),
+            _ => None,
+        }
+    }
+
     fn pane_read(&self, a: &Value, cx: &App) -> Result<Value, String> {
         let Some(id) = a["pane"].as_str() else { return Err("canvas.pane_read needs pane".into()); };
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
@@ -329,7 +352,10 @@ impl AppWindow {
         }
     }
 
-    fn pane_shot(&self, a: &Value, window: &mut Window) -> Result<Value, String> {
+    /// The window is drawn to an image here (the GPU needs the UI thread); cropping and encoding
+    /// the PNG run on a background thread and answer the held reply. Without one (a person's
+    /// own call) the whole shot is made before returning, which is `Some`.
+    fn pane_shot(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Option<Value>, String> {
         let Some(id) = a["pane"].as_str() else { return Err("canvas.pane_shot needs pane".into()); };
         let doc = &self.canvas_state.doc;
         let pane = doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
@@ -351,9 +377,16 @@ impl AppWindow {
         let physical = |origin: Pixels, local: f32, limit: u32| ((f32::from(origin) + local) * s).round().clamp(0., limit as f32) as u32;
         let (x0, x1) = (physical(bounds.origin.x, x0, image.width()), physical(bounds.origin.x, x1, image.width()));
         let (y0, y1) = (physical(bounds.origin.y, y0, image.height()), physical(bounds.origin.y, y1, image.height()));
-        let crop = image::imageops::crop_imm(&image, x0, y0, x1 - x0, y1 - y0).to_image();
-        crate::control::save_png(&crop, &path).map_err(|e| format!("cannot save the shot: {e:#}"))?;
-        Ok(json!({"path":path}))
+        let save = move || -> Result<Value, String> {
+            let crop = image::imageops::crop_imm(&image, x0, y0, x1 - x0, y1 - y0).to_image();
+            crate::control::save_png(&crop, &path).map_err(|e| format!("cannot save the shot: {e:#}"))?;
+            Ok(json!({"path":path}))
+        };
+        let Some(tx) = self.held_reply.take() else { return save().map(Some) };
+        cx.background_executor().spawn(async move {
+            let _ = tx.send(save().unwrap_or_else(|error| json!({"error": error})));
+        }).detach();
+        Ok(None)
     }
 
     /// Where canvas.pane_shot saves: `path` (absolute, .png), else <temp>/canopy/<pane>.png.
@@ -637,13 +670,13 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.pane_open(&json!({"pane":id,"target":"x"}), window, cx).unwrap_err(), format!("pane {id} (file) has no verb open"));
             this.model.add_space("other", "Fixture", path.parent().unwrap().to_str().unwrap(), crate::model::Tab::new("tb1", "", "fixture", "t99"));
             this.canvas_state.doc.room = Some("other".into());
-            assert_eq!(this.pane_shot(&json!({"pane":id}), window).unwrap_err(), format!("pane {id} is in another space: go there first"));
+            assert_eq!(this.pane_shot(&json!({"pane":id}), window, cx).unwrap_err(), format!("pane {id} is in another space: go there first"));
             let moved = this.pane_new(&json!({"kind":"file","path":path,"point":[10000,10000]}), false, window, cx).unwrap();
             assert_eq!(moved["pane"], id);
             assert_eq!(this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap().space.as_deref(), Some("other"));
             assert!(this.canvas_state.doc.wires.is_empty(), "a pane moved to another space leaves its wires");
             this.bounds.borrow_mut().insert("canopy-canvas".into(), Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.))));
-            assert_eq!(this.pane_shot(&json!({"pane":id}), window).unwrap_err(), format!("pane {id} is off screen: bring it into view first"));
+            assert_eq!(this.pane_shot(&json!({"pane":id}), window, cx).unwrap_err(), format!("pane {id} is off screen: bring it into view first"));
             let source = reply["path"].as_str().unwrap();
             let preview = json!({"path":source,"pane":id,"mode":"preview"});
             assert_eq!(this.run_as("file.mode", json!({"path":source,"pane":id,"mode":"source"}), false, window, cx)["ok"], true);

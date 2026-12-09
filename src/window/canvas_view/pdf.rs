@@ -26,7 +26,7 @@ pub(super) fn parse_pdf(path: &str) -> Result<ParsedPdf, String> {
     if !Path::new(path).is_file() {
         return Err(format!("cannot read {path}: not a file"));
     }
-    // shortcut: parse for sizing and reads on the canvas thread, move it off-thread if large PDFs stall the canvas.
+    // shortcut: opening a PDF parses it on the canvas thread (the pane needs its page size to be placed); `canvas.pane_read` runs this off-thread. Place it at a default size and fit later if large PDFs stall the open.
     let bytes = Arc::new(std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?);
     let doc = gpui_pdf::parse(bytes.clone()).map_err(|e| match e {
         gpui_pdf::LoadError::Locked => format!("cannot read {path}: the PDF is password protected"),

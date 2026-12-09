@@ -3214,13 +3214,34 @@ impl AppWindow {
             let _ = this.update(cx, |this, cx| {
                 this.canvas_state.save_task = None;
                 this.canvas_state.save.pending = false;
-                if let Some(result) = this.canvas_state.write_result.take() {
-                    if let Ok(Err(e)) = result.recv() {
-                        this.canvas_state.error = Some(format!("Canvas could not save: {e}"));
-                        this.canvas_state.save.dirty = true;
+                // Changed while writing: save again. A failed write keeps the canvas dirty and
+                // retries after a growing wait (2 s, 10 s, then every 60 s), so a transient
+                // error does not leave unsaved data until the next change; a new change
+                // saves at once instead. One toast per failure streak.
+                let newer = this.canvas_state.save.dirty;
+                let failure = match this.canvas_state.write_result.take().map(|rx| rx.recv()) {
+                    Some(Ok(Err(e))) => Some(e.to_string()),
+                    Some(Err(_)) => Some("the save thread ended".to_owned()),
+                    Some(Ok(Ok(()))) | None => None,
+                };
+                match failure {
+                    Some(e) => {
+                        let save = &mut this.canvas_state.save;
+                        save.failures += 1;
+                        save.dirty = true;
+                        if save.failures == 1 {
+                            this.canvas_state.error = Some(format!("Canvas could not save: {e}"));
+                        }
+                        let wait = this.canvas_state.save.retry_after();
+                        this.canvas_state.save_task = Some(cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(wait).await;
+                            let _ = this.update(cx, |this, cx| this.canvas_changed(cx));
+                        }));
+                        cx.notify();
                     }
+                    None => this.canvas_state.save.failures = 0,
                 }
-                if this.canvas_state.save.dirty {
+                if newer {
                     this.canvas_changed(cx);
                 }
             });
@@ -7105,6 +7126,81 @@ mod tile_tests {
         cx.executor().advance_clock(std::time::Duration::from_secs(2));
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |this, _| this.renders), before);
+    }
+
+    #[test]
+    fn failed_canvas_save_check() { in_own_process("window::canvas_view::tile_tests::failed_canvas_save_retries_with_backoff"); }
+
+    /// A write that fails (a folder sits where canvas.json goes) shows one toast and is retried
+    /// after 2 s, 10 s, then every 60 s, until it succeeds.
+    #[gpui::test]
+    fn failed_canvas_save_retries_with_backoff(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::failed_canvas_save_retries_with_backoff") { return; }
+        let (view, cx) = open_window(cx, "save", "", json!({"id":"root","type":"canvas"}));
+        cx.run_until_parked();
+        let path = crate::mods::app_dir().join("canvas.json");
+        let _ = std::fs::remove_file(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        let toasts = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.overlays.len());
+        let tick = |cx: &mut gpui::VisualTestContext, ms| { cx.executor().advance_clock(std::time::Duration::from_millis(ms)); cx.run_until_parked(); };
+        let change = |cx: &mut gpui::VisualTestContext| view.update(cx, |this, cx| { this.canvas_state.writable = true; this.canvas_changed(cx); });
+        let timer = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.save_task.is_some());
+        let failures = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.save.failures);
+        change(cx);
+        assert!(timer(cx), "a change schedules the save");
+        tick(cx, 600);
+        assert_eq!(failures(cx), 1, "the write failed");
+        tick(cx, 300);
+        assert_eq!(toasts(cx), 1, "one toast says the canvas could not save");
+        assert!(timer(cx), "the unsaved canvas is retried after a wait, not forgotten");
+        tick(cx, 1000);
+        assert_eq!(failures(cx), 1, "not retried before 2 s");
+        tick(cx, 1800);
+        assert_eq!(failures(cx), 2, "retried after 2 s");
+        tick(cx, 9000);
+        assert_eq!(failures(cx), 2, "then waits 10 s");
+        tick(cx, 1500);
+        assert_eq!(failures(cx), 3, "retried after 10 s");
+        assert_eq!(toasts(cx), 1, "later failures in the streak stay quiet");
+        // The folder goes away: the next retry succeeds and the streak ends.
+        std::fs::remove_dir_all(&path).unwrap();
+        tick(cx, 61_000);
+        assert_eq!(failures(cx), 0, "a success ends the streak");
+        assert!(!timer(cx), "nothing pending once saved");
+        let _ = std::fs::remove_dir_all(&path);
+    }
+
+    #[test]
+    fn resize_wakes_housekeeping_check() { in_own_process("window::canvas_view::tile_tests::a_resize_wakes_housekeeping"); }
+
+    /// A resize notifies nothing else, so hidden tabs are refit only if the bounds observer asks.
+    #[gpui::test]
+    fn a_resize_wakes_housekeeping(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::a_resize_wakes_housekeeping") { return; }
+        let (view, cx) = open_window(cx, "resize", "", json!({"id":"root","type":"canvas"}));
+        cx.executor().advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |this, _| this.wake.is_empty()), "idle: nothing is asking for a pass");
+        cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(700.)));
+        assert!(view.read_with(cx, |this, _| !this.wake.is_empty()), "a resize asks for a pass");
+    }
+
+    #[test]
+    fn toast_clock_check() { in_own_process("window::canvas_view::tile_tests::a_toast_closes_and_its_clock_stops"); }
+
+    #[gpui::test]
+    fn a_toast_closes_and_its_clock_stops(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::a_toast_closes_and_its_clock_stops") { return; }
+        let (view, cx) = open_window(cx, "clock", "", json!({"id":"root","type":"canvas"}));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |this, _| this.toast_clock.is_none()), "no toast, no clock");
+        view.update_in(cx, |this, window, cx| this.toast(crate::window::Toast { title: "hi".into(), body: None, level: crate::window::Level::Info, action: None }, window, cx));
+        assert!(view.read_with(cx, |this, _| this.toast_clock.is_some() && this.overlays.len() == 1));
+        // Deadlines are real time, not the test clock's: make this one due now.
+        view.update(cx, |this, _| for o in &mut this.overlays { o.expires = Some((std::time::Instant::now(), std::time::Duration::from_secs(5))); });
+        cx.executor().advance_clock(std::time::Duration::from_millis(500));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |this, _| this.toast_clock.is_none() && this.overlays.is_empty()), "the toast is gone and the clock stopped");
     }
 
     #[test]

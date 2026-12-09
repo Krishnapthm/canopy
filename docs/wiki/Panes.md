@@ -74,7 +74,7 @@ Panes can overlap when `canvas_push` is `"off"`. Click a pane to bring it to the
 
 ## What Canopy saves
 
-Your canvas lives in `canvas.json` in the [app home](Files-and-Folders). For each pane it keeps the kind, position, size, stacking order, space and any color override, plus what that kind needs: a file's path, a note's text, a PDF's highlights. The terminals themselves are kept by herdr-core, which is why they survive a restart.
+Your canvas lives in `canvas.json` in the [app home](Files-and-Folders). For each pane it keeps the kind, position, size, stacking order, space and any color override, plus what that kind needs: a file's path, a note's text, a PDF's highlights. The terminals themselves are kept by herdr-core, which is why they survive a restart. If Canopy cannot write `canvas.json` (a full disk, a read-only folder), it shows one error toast and tries again after 2 seconds, 10 seconds, then every 60 seconds until it works. A change to the canvas tries at once, and quitting tries once more.
 
 ## Pane IDs
 
