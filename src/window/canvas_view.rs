@@ -6933,6 +6933,36 @@ mod tile_tests {
     const TEST: &str = "window::canvas_view::tile_tests::tile_toggles";
 
     #[test]
+    fn one_busy_terminal_render_check() { in_own_process("window::canvas_view::tile_tests::one_busy_terminal_renders_only_itself"); }
+
+    #[gpui::test]
+    fn one_busy_terminal_renders_only_itself(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::one_busy_terminal_renders_only_itself") { return; }
+        let (view, cx) = open_window(cx, "busy", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = (0..5).map(|i| serde_json::from_value(json!({
+                "id":format!("t{}", i + 1), "kind":"terminal", "props":{"size":[200,120]},
+                "rect":[i * 100,0,200,120], "z":i
+            })).unwrap()).collect();
+            for i in 1..=5 { this.live.insert(format!("t{i}"), json!({})); }
+            this.sync(window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let terminals = view.read_with(cx, |this, _| (1..=5).map(|i| this.terms[&super::cell_slot(&format!("t{i}"))].view.clone()).collect::<Vec<_>>());
+        assert!(terminals.iter().all(|t| t.read_with(cx, |terminal, _| terminal.on_screen_this_frame())));
+        let before = crate::bench::TERMINAL.load(std::sync::atomic::Ordering::Relaxed);
+        let windows_before = view.read_with(cx, |this, _| this.renders);
+        terminals[0].update(cx, |terminal, cx| terminal.ingest_test(b"busy output", cx));
+        cx.executor().advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let delta = crate::bench::TERMINAL.load(std::sync::atomic::Ordering::Relaxed) - before;
+        eprintln!("busy output: terminal renders {delta}, window renders {}", view.read_with(cx, |this, _| this.renders) - windows_before);
+        assert_eq!(delta, 1);
+    }
+
+    #[test]
     fn idle_canvas_render_check() { in_own_process("window::canvas_view::tile_tests::idle_canvas_does_not_render"); }
 
     #[gpui::test]

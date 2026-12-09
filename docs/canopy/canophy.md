@@ -90,7 +90,9 @@ display scale and raster scale.
 
 Canvas pane bodies are drawn only in the current place and when they intersect the viewport.
 `sync_panes` still computes layout for panes in the current place, including off-screen panes.
-Terminal views stay attached while hidden and ingest output into their grids; output requests a
+Terminal views use GPUI's view cache, so output in one visible terminal redraws that terminal
+without re-rendering the other unchanged terminals. Terminal views stay attached while hidden
+and ingest output into their grids; output requests a
 redraw only when the view was drawn in the latest window frame. After typing, the first changed
 output requests a frame immediately and further chunks wait for that terminal's next render.
 Other output shares a 33 ms clock. The 400 ms poll and 500 ms core sync still run while idle,
