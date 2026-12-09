@@ -3595,7 +3595,6 @@ mod tests {
                     if let RowOp::Text { line, .. } = op { assert_eq!(line.font_size, px(24.)); }
                 }
             }
-            if let Ok(path) = std::env::var("HERDR_SYMBOL_PIXELS") { image.save(path).unwrap(); }
             let scale = window.scale_factor();
             let cell = cell_size(window);
             for (y, slots) in [1, 1, 1, 2, 2, 2, 1].into_iter().enumerate() {

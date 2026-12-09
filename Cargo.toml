@@ -65,6 +65,7 @@ proptest = "1.12"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui_wgpu = { package = "gpui-pre-wgpu", path = "vendor/gpui-pre-wgpu", features = ["test-support"] }
+# Not used directly: exact pins for gpui-pre-wgpu's font stack, which tests/colrv1.rs checks.
 skrifa = "=0.44.0"
 swash = "=0.2.10"
 

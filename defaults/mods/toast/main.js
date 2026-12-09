@@ -12,7 +12,7 @@ const DOT = { error: "blocked", warning: "working", success: "done", info: "acce
 export const long = (p) => (p.title ?? "").length > 40 || (p.body ?? "").length > 45 || /\n/.test(p.body ?? "");
 
 // What Copy puts on the clipboard: the whole message.
-export const fullText = (p) => [p.title, p.body].filter(Boolean).join("\n");
+const fullText = (p) => [p.title, p.body].filter(Boolean).join("\n");
 
 export default class Toast extends View {
   render(cx) {

@@ -69,7 +69,7 @@ function addFileComment(path, text, start, end) {
 
 /** @typedef {{kind: "file" | "dir", path: string, on?: string | null, canvas?: boolean}} TreeTarget */
 /** @type {ReadonlyArray<{id: string, label: string, when: (target: TreeTarget, clip: unknown) => boolean} | null>} */
-export const TREE_ACTIONS = [
+const TREE_ACTIONS = [
   { id: "copy-path", label: "Copy path", when: () => true },
   { id: "copy-relative", label: "Copy relative path", when: () => true },
   null,
