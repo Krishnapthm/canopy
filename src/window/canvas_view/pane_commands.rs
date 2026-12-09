@@ -223,8 +223,13 @@ impl AppWindow {
             (self.add_browser_pane(url, point, space, None, cx), None, kind.to_owned())
         } else if kind == "file" {
             let path = a["path"].as_str().filter(|p| std::path::Path::new(p).is_absolute()).ok_or("canvas.pane_new: path must be absolute")?;
-            let (id, path, kind) = self.add_file_pane(std::path::Path::new(path), point, space, canvas::FileRole::Doc, window, cx)?;
-            (id, Some(path), kind)
+            match self.add_file_pane(Path::new(path), point, space, canvas::FileRole::Doc, false, window, cx) {
+                Ok((id, path, kind)) => (id, Some(path), kind),
+                Err(error) => {
+                    self.file_preview_error(Path::new(path), error.clone(), window, cx);
+                    return Err(error);
+                }
+            }
         } else if kind == "sim" {
             (self.add_sim_pane(target, sim_url, point, space, window, cx), None, kind.to_owned())
         } else {
@@ -672,7 +677,7 @@ export default class extends View { render() { return div(); } }
             this.close_canvas_cell(&json!({"pane":id}), window, cx);
             assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == id));
             assert!(this.canvas_state.doc.wires.is_empty());
-            // macOS swaps the same pane between Preview and Source. Linux and Windows keep Source.
+            // macOS uses the browser viewer. Other platforms keep the rendered text in the file pane.
             let html = std::env::temp_dir().join(format!("canopy-mode-{}.html", std::process::id()));
             std::fs::write(&html, "<p>hi</p>").unwrap();
             let opened = this.pane_new(&json!({"kind":"file","path":html}), false, window, cx).unwrap();
@@ -694,8 +699,8 @@ export default class extends View { render() { return div(); } }
                 assert!(matches!(kind(this), Some(canvas::Kind::Browser { source: Some(s), .. }) if s == html));
             } else {
                 assert!(matches!(kind(this), Some(canvas::Kind::File { path, .. }) if path == html));
-                assert!(!has_mode_action(this));
-                assert!(this.run_as("file.mode", preview, false, window, cx)["error"].is_string());
+                assert!(has_mode_action(this));
+                assert_eq!(this.run_as("file.mode", preview, false, window, cx)["ok"], true);
                 assert!(matches!(kind(this), Some(canvas::Kind::File { path, .. }) if path == html));
             }
             assert_eq!(this.pane_new(&json!({"kind":"file","path":html}), false, window, cx).unwrap()["pane"], id.as_str());
@@ -749,7 +754,7 @@ export default class extends View { render() { return div(); } }
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
             let target = crate::comments::Target::Pdf(pdf.canonicalize().unwrap());
             let anchor = crate::comments::Anchor::PageQuote { page: 1, quote: "Hello canvas".into(), occurrence: 0 };
-            this.persist_migrated_comment(target.clone(), anchor, window, cx).unwrap();
+            this.persist_pdf_highlight(target.clone(), anchor, window, cx).unwrap();
             assert!(this.canvas_state.comment_sets[&target].comments.iter().any(|comment| comment.text.is_empty()));
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
             // Clear removes the saved marks of the selected pane and never touches the file.
@@ -763,6 +768,100 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.canvas_state.pdf_drops.len(), 1);
             this.release_pdf_drops(window, cx);
         });
+    }
+
+    const FILE_PREVIEWS: &str = "window::canvas_view::pane_commands::tests::preview_surfaces_headless";
+
+    #[test]
+    fn file_kinds_open_on_both_surfaces_and_pdf_selection_needs_a_gesture() { in_own_process(FILE_PREVIEWS); }
+
+    #[gpui::test]
+    fn preview_surfaces_headless(cx: &mut TestAppContext) {
+        if !running_alone(FILE_PREVIEWS) { return; }
+        use gpui::{Modifiers, MouseButton, point};
+        use std::{io::Write, path::Path};
+        let (app, cx) = open_window(cx, "preview-surfaces", "", json!({"id":"root","type":"canvas"}));
+        let dir = crate::mods::app_dir();
+        for (name, bytes, kind) in [
+            ("notes.md", b"**Markdown**".as_slice(), "file"),
+            ("plain.txt", b"plain text".as_slice(), "file"),
+            ("report.jsonl", b"{}\n".as_slice(), "file"),
+            ("diagram.svg", b"<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>".as_slice(), "file"),
+            ("page.html", b"<p>Local HTML</p>".as_slice(), "file"),
+            ("report.docx", b"".as_slice(), "file"),
+            ("figure.png", b"".as_slice(), "image"),
+            ("reference.pdf", sample_pdf().as_slice(), "pdf"),
+        ] {
+            let path = dir.join(name);
+            match name {
+                "report.docx" => {
+                    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+                    zip.start_file("word/document.xml", zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated)).unwrap();
+                    write!(zip, "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:body><w:p><w:r><w:t>Word &amp; text</w:t></w:r></w:p></w:body></w:document>").unwrap();
+                    zip.finish().unwrap();
+                    assert_eq!(canvas::read_preview(&path).unwrap(), "Word & text\n");
+                }
+                "figure.png" => image::RgbaImage::new(3, 2).save(&path).unwrap(),
+                _ => std::fs::write(&path, bytes).unwrap(),
+            }
+            app.update_in(cx, |this, window, cx| {
+                let opened = this.run_as("canvas.pane_new", json!({"kind":"file","path":path}), false, window, cx);
+                let canvas_pane = opened["pane"].as_str().expect("a canvas file pane opened").to_owned();
+                let browser = name == "page.html" && cfg!(target_os = "macos");
+                assert_eq!(opened["kind"], if browser { "browser" } else { kind });
+                let opened = this.run_as("preview.open", json!({"path":path}), true, window, cx);
+                assert!(opened["error"].is_null(), "{opened}");
+                let tab = this.canvas_state.file.as_ref().unwrap();
+                if matches!(kind, "pdf" | "image") || browser {
+                    let id = tab.pane().expect("the dock mounts the same specialized viewer");
+                    assert_ne!(id, &canvas_pane);
+                    assert!(this.docked_panel(id, cx).is_some());
+                } else {
+                    assert_eq!(tab.file().map(|path| Path::new(path)), Some(path.canonicalize().unwrap().as_path()));
+                }
+                this.close_canvas_cell(&json!({"pane":canvas_pane}), window, cx);
+                if name != "reference.pdf" {
+                    let tab = this.canvas_state.file.clone().unwrap();
+                    this.close_panel_tab(&tab, window, cx);
+                }
+            });
+        }
+        cx.run_until_parked();
+        let page = cx.debug_bounds("pdf-page-0").expect("the dock displays the PDF page");
+        let from = point(page.origin.x + page.size.width * 0.053, page.origin.y + page.size.height * 0.55);
+        let to = point(page.origin.x + page.size.width * 0.42, from.y);
+        let mods = Modifiers::default();
+        cx.simulate_mouse_move(from, None, mods);
+        cx.simulate_mouse_move(to, None, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none());
+        cx.simulate_mouse_down(from, MouseButton::Left, mods);
+        cx.simulate_mouse_move(to, MouseButton::Left, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none(), "the gesture is still in progress");
+        cx.simulate_mouse_up(to, MouseButton::Left, mods);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pdf-selection-bar").is_some(), "the selection has its actions");
+        app.update_in(cx, |this, window, cx| {
+            this.pdf_command("canvas.pdf_copy_selection", window, cx);
+            let copy = cx.read_from_clipboard().and_then(|item| item.text()).unwrap();
+            assert_eq!(copy, "Hello canvas");
+        });
+        cx.simulate_mouse_down(from, MouseButton::Left, mods);
+        cx.simulate_mouse_up(from, MouseButton::Left, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none(), "clearing hides the actions");
+        cx.simulate_mouse_move(to, None, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none(), "hover cannot restart the gesture");
+        cx.simulate_mouse_down(from, MouseButton::Left, mods);
+        cx.simulate_mouse_move(to, MouseButton::Left, mods);
+        cx.simulate_mouse_up(to, MouseButton::Left, mods);
+        app.update_in(cx, |this, window, cx| {
+            this.pdf_command("canvas.pdf_highlight", window, cx);
+            let target = crate::comments::Target::Pdf(dir.join("reference.pdf").canonicalize().unwrap());
+            let comments = &this.canvas_state.comment_sets[&target].comments;
+            assert!(matches!(&comments[0].anchor, crate::comments::Anchor::PageQuote { page: 1, quote, .. }
+                if quote == "Hello canvas"));
+        });
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none());
     }
 
     fn sample_pdf() -> Vec<u8> {

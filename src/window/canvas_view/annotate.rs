@@ -562,7 +562,7 @@ impl AppWindow {
 
     /// Persists a legacy highlight before its old mark is removed. Exact anchor
     /// equality makes a retry safe if shutdown interrupts the migration.
-    pub(super) fn persist_migrated_comment(
+    pub(super) fn persist_pdf_highlight(
         &mut self,
         target: crate::comments::Target,
         anchor: crate::comments::Anchor,
@@ -581,7 +581,7 @@ impl AppWindow {
         set.comments.push(comment);
         crate::comments::Store::app_home()
             .save(&set)
-            .map_err(|error| format!("Cannot save migrated highlight: {error}"))?;
+            .map_err(|error| format!("Cannot save highlight: {error}"))?;
         self.canvas_state.comment_sets.insert(target.clone(), set);
         self.ensure_comment_input(target, id, "", window, cx);
         self.publish_comment_sets(cx);
