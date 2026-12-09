@@ -46,8 +46,7 @@ fn output_turn(
 /// Whether the core record's foreground program (or its argv, before one is reported) is a plain shell.
 fn is_plain_shell(record: &serde_json::Value) -> bool {
     let name = record["foreground"]["name"].as_str().or_else(|| record["argv"][0].as_str()).unwrap_or_default();
-    let name = name.rsplit('/').next().unwrap_or_default().trim_start_matches('-');
-    matches!(name, "zsh" | "bash" | "fish" | "sh")
+    crate::programs::is_shell(name)
 }
 
 thread_local! {
@@ -922,7 +921,7 @@ impl TerminalView {
     /// Returns whether anything was copied. Does not clear the selection: mouse
     /// copy-on-select uses this and keeps the highlight.
     pub fn copy(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(text) = self.grid.borrow().vt.selection_text() else {
+        let Some(text) = self.grid.borrow().vt.selection_text(crate::settings::get().terminal_trim_trailing_spaces) else {
             return false;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
@@ -1121,14 +1120,12 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// Sends a mouse event to a program that tracks the mouse. Returns whether it did
-    /// (shift keeps the mouse for Canopy: selecting, the menu).
+    /// Sends mouse events for presses the reporting program owns.
     fn mouse(&mut self, action: GhosttyMouseAction, button: Option<MouseButton>, pos: Point<Pixels>, mods: Modifiers) -> bool {
         let mut g = self.grid.borrow_mut();
-        if !track_mouse_button(&mut g.buttons_down, action, button) {
-            return false;
-        }
-        if !g.vt.mouse_tracking() || mods.shift {
+        if (!g.vt.mouse_tracking() && action != GHOSTTY_MOUSE_ACTION_RELEASE)
+            || !track_mouse_button(&mut g.buttons_down, action, button)
+        {
             return false;
         }
         let b = button.map(|b| match b {
@@ -1177,6 +1174,11 @@ impl TerminalView {
         // OSC 8 links bypass text detection.
         let target = target.or_else(|| links::resolve(&hit.target, self.cwd.as_deref()).map(LinkTarget::External))?;
         Some((target, hit.spans))
+    }
+
+    /// A terminal that owns a text drag keeps it across pane boundaries.
+    pub(crate) fn is_selecting(&self) -> bool {
+        self.selecting
     }
 
     fn start_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
@@ -1229,8 +1231,7 @@ impl TerminalView {
         let height = ch * g.vt.rows as f32;
         g.vt.select(step, col, row, x, y, cw, height);
         drop(g);
-        if matches!(step, Select::Release) {
-            // Copy on select, as in Canopy.
+        if matches!(step, Select::Release) && crate::settings::get().terminal_copy_on_select {
             self.copy(cx);
         }
         cx.notify();
@@ -1281,6 +1282,15 @@ fn edge_arg(args: &Value) -> Result<ScrollTarget, String> {
 
 fn pages_to_lines(pages: f64, rows: u16) -> isize {
     (pages * f64::from(rows)).round() as isize
+}
+
+fn local_selection(modifier: crate::settings::SelectModifier, keys: Modifiers) -> bool {
+    use crate::settings::SelectModifier::*;
+    match modifier {
+        Shift => keys.shift,
+        Alt => keys.alt,
+        None => true,
+    }
 }
 
 fn selection_scroll_lines(y: f32, cell_height: f32, rows: u16) -> isize {
@@ -2441,7 +2451,7 @@ impl Render for TerminalView {
                         return;
                     }
                 }
-                // `send:<text>` bindings from keys.json type into this terminal.
+                // `send:<text>` bindings type into this terminal.
                 match a.id().strip_prefix("send:") {
                     Some(_) if this.find_field_focused(window, cx) => cx.stop_propagation(),
                     Some(text) => this.send(text.as_bytes()),
@@ -2501,7 +2511,9 @@ impl Render for TerminalView {
                     return;
                 }
                 drop(g);
-                if this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
+                if !local_selection(crate::settings::get().terminal_select_modifier, ev.modifiers)
+                    && this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers)
+                {
                     // The program took the click: Canopy's old selection ends, so a copy can't repeat it.
                     this.clear_selection(cx);
                 } else {
@@ -2515,7 +2527,7 @@ impl Render for TerminalView {
                 cx.emit(TerminalEvent::ContextMenu(ev.position));
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                if !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
+                if ev.modifiers.shift || !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
                     this.paste(cx);
                 }
             }))
@@ -2524,7 +2536,7 @@ impl Render for TerminalView {
                 if link_mods(&ev.modifiers) || this.link.is_some() {
                     cx.notify();
                 }
-                if !this.selecting && ev.pressed_button.is_none() {
+                if !this.selecting && !ev.modifiers.shift && ev.pressed_button.is_none() {
                     this.mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, ev.position, ev.modifiers);
                 }
             }))
@@ -2704,6 +2716,20 @@ impl Focusable for TerminalView {
 mod tests {
     use super::{ScrollTarget, pages_to_lines, scroll_target};
     use serde_json::{Value, json};
+
+    #[test]
+    fn selection_override_uses_the_configured_modifier() {
+        use crate::settings::SelectModifier::*;
+        use gpui::Modifiers;
+        use super::local_selection;
+        let shift = Modifiers { shift: true, ..Modifiers::default() };
+        let alt = Modifiers { alt: true, ..Modifiers::default() };
+        assert!(local_selection(Shift, shift));
+        assert!(!local_selection(Shift, alt));
+        assert!(local_selection(Alt, alt));
+        assert!(!local_selection(Alt, shift));
+        assert!(local_selection(None, Modifiers::default()));
+    }
 
     #[gpui::test]
     fn closing_terminal_releases_cached_images(cx: &mut gpui::TestAppContext) {
@@ -3118,7 +3144,7 @@ mod tests {
                     is_held: false,
                     prefer_character_input: false,
                 }, window, cx);
-                assert_eq!(terminal.grid.borrow().vt.selection_text(), None);
+                assert_eq!(terminal.grid.borrow().vt.selection_text(true), None);
             });
         });
     }
@@ -3798,7 +3824,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_click_the_program_takes_ends_the_selection(cx: &mut gpui::TestAppContext) {
+    fn a_mouse_reporting_program_allows_modified_copy_then_takes_an_unmodified_click(cx: &mut gpui::TestAppContext) {
         use gpui::*;
 
         struct Root(Entity<super::TerminalView>);
@@ -3813,19 +3839,23 @@ mod tests {
         });
         cx.run_until_parked();
         let terminal = root.read_with(cx, |root, _| root.0.clone());
-        terminal.update(cx, |t, _| {
+        let (start, end) = terminal.update(cx, |t, _| {
             let mut g = t.grid.borrow_mut();
-            // The program tracks the mouse, and a Shift+drag selected some text.
             g.vt.write(b"\x1b[?1000hold text");
-            g.vt.select(super::Select::Press, 0, 0, 0., 5., 10., 60.);
-            g.vt.select(super::Select::Drag, 2, 0, 25., 5., 10., 60.);
-            g.vt.select(super::Select::Release, 2, 0, 25., 5., 10., 60.);
             assert!(g.vt.mouse_tracking());
-            assert!(g.vt.selection_text().is_some());
+            let start = g.origin + point(g.cell.width * 0.1, g.cell.height * 0.5);
+            let end = g.origin + point(g.cell.width * 9.1, g.cell.height * 0.5);
+            (start, end)
         });
+        let shift = Modifiers { shift: true, ..Modifiers::default() };
+        cx.simulate_mouse_down(start, MouseButton::Left, shift);
+        // The drag remains a selection even after releasing the override key.
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        cx.update(|_, app| assert_eq!(app.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("old text")));
         cx.simulate_mouse_down(point(px(50.), px(50.)), MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(point(px(50.), px(50.)), MouseButton::Left, Modifiers::default());
-        assert_eq!(terminal.read_with(cx, |t, _| t.grid.borrow().vt.selection_text()), None);
+        assert_eq!(terminal.read_with(cx, |t, _| t.grid.borrow().vt.selection_text(true)), None);
     }
 
     #[gpui::test]
@@ -3840,7 +3870,7 @@ mod tests {
         vt.select(Select::Press, 2, 0, 25., 5., 10., 60.);
         vt.select(Select::Drag, 3, 0, 30., 5., 10., 60.);
         vt.select(Select::Release, 3, 0, 30., 5., 10., 60.);
-        assert_eq!(vt.selection_text().as_deref(), Some(">"));
+        assert_eq!(vt.selection_text(true).as_deref(), Some(">"));
         let window = cx.add_window(|_, _| Empty);
 
         window.update(cx, |_, window, _| {
