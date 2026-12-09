@@ -6933,6 +6933,65 @@ mod tile_tests {
     const TEST: &str = "window::canvas_view::tile_tests::tile_toggles";
 
     #[test]
+    fn idle_canvas_render_check() { in_own_process("window::canvas_view::tile_tests::idle_canvas_does_not_render"); }
+
+    #[gpui::test]
+    fn idle_canvas_does_not_render(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::idle_canvas_does_not_render") { return; }
+        let (view, cx) = open_window(cx, "idle", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({})); }
+            this.sync(window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let before = view.read_with(cx, |this, _| this.renders);
+        assert!(before > 0, "the canvas must have rendered before the idle check");
+        cx.executor().advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |this, _| this.renders), before);
+    }
+
+    #[test]
+    fn hidden_terminal_render_check() { in_own_process("window::canvas_view::tile_tests::hidden_terminal_output_does_not_render"); }
+
+    #[gpui::test]
+    fn hidden_terminal_output_does_not_render(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::hidden_terminal_output_does_not_render") { return; }
+        let (view, cx) = open_window(cx, "hidden", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"space":"other","rect":[0,0,600,400],"z":1}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({})); }
+            this.sync(window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let hidden = view.read_with(cx, |this, _| this.terms[&super::cell_slot("t2")].view.clone());
+        let before = view.read_with(cx, |this, _| this.renders);
+        assert!(before > 0 && !hidden.read_with(cx, |terminal, _| terminal.on_screen_this_frame()));
+        hidden.update(cx, |terminal, cx| terminal.ingest_test(b"hidden output", cx));
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |this, _| this.renders), before);
+        view.update(cx, |this, cx| {
+            this.canvas_state.doc.room = Some("other".into());
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(hidden.read_with(cx, |terminal, _| terminal.on_screen_this_frame()));
+        assert!(hidden.read_with(cx, |terminal, _| terminal.first_row_test()).starts_with("hidden output"));
+    }
+
+    #[test]
     fn tile_view_fills_the_view_and_puts_everything_back() { in_own_process(TEST); }
 
     #[gpui::test]

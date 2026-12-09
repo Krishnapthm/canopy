@@ -88,6 +88,14 @@ each live view what it needs from the layout: a terminal its scale and `body_wor
 grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size,
 display scale and raster scale.
 
+Canvas pane bodies are drawn only in the current place and when they intersect the viewport.
+`sync_panes` still computes layout for panes in the current place, including off-screen panes.
+Terminal views stay attached while hidden and ingest output into their grids; output requests a
+redraw only when the view was drawn in the latest window frame. After typing, the first changed
+output requests a frame immediately and further chunks wait for that terminal's next render.
+Other output shares a 33 ms clock. The 400 ms poll and 500 ms core sync still run while idle,
+but an unchanged tick must not request a redraw.
+
 Who asked matters for laws 2 and 5. Commands carry `person`: true for clicks, keys and mods, false
 for the control socket (agents and scripts). Paths that open panes take it and call
 `show_full_size` for the person or `toast_out_of_view` for an agent.
