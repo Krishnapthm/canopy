@@ -7,7 +7,7 @@
 //! - Law 1. Zoom scales pane content and its header together.
 //! - Law 2. Panes the person opens ease the camera to 100%. Panes agents open leave it in place.
 //! - Law 3. The Files panel shrinks the visible canvas.
-//! - Law 4. Terminal grids reflow on resize, once on release.
+//! - Law 4. Terminal grids reflow during resize.
 //! - A terminal's collapsed view keeps its last open size and never changes its grid.
 //! - Law 5. Entering with zoom-on-enter enabled eases to 100%; leaving restores the prior view unless it changed.
 //! - Law 6. New file-backed panes use `open_size` to fit their content to the visible canvas at 100%.

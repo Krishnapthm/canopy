@@ -796,7 +796,7 @@ impl AppWindow {
     }
 
     /// Resize the held edge in world pixels, or in screen pixels for a pinned pane.
-    fn apply_resize(&mut self, position: Point<Pixels>, pan: canophy::Point, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_resize(&mut self, position: Point<Pixels>, pan: canophy::Point, _window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.canvas_state;
         let (id, previous) = if let Some((id, previous)) = &mut state.cell_resize {
             (id, previous)
@@ -811,13 +811,14 @@ impl AppWindow {
 
         let id = id.clone();
         let world = state.doc.camera.size_to_world([screen[0] - pan[0], screen[1] - pan[1]]);
-        state.shown.get_or_insert_with(|| state.doc.clone());
         if !state.doc.panes.iter().any(|p| p.id == id) { return }
+        state.shown = None;
+        state.layout_motion = None;
         let zone = state.resize_zone;
         state.step(canophy::Intent::Resize { id: id.clone(), zone, world, screen });
         self.solve_layout(Some(&id), None, cx);
-        self.animate_layout(window, cx);
         self.canvas_changed(cx);
+        cx.notify();
     }
 
     /// Resolve cell and space spacing, deferring neighbours until release in drop mode.
@@ -2358,7 +2359,7 @@ impl AppWindow {
     }
 
     /// Pushes each pane's layout into the views that draw it: a terminal's scale and world body
-    /// (its grid reflows only once nothing moves the camera or the pane), and a PDF's page
+    /// (its grid reflows with the pane, including during edge scrolling), and a PDF's page
     /// display and destination raster scales. Runs after `sync_viewport`, so render only reads.
     pub(in crate::window) fn sync_panes(&mut self, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
@@ -2374,9 +2375,9 @@ impl AppWindow {
             match &card.kind {
                 canvas::Kind::Terminal { view: canvas::TermView::Open, .. } if !state.popped.contains_key(&card.id) => {
                     let Some(t) = self.terms.get(&cell_slot(&card.id)) else { continue };
-                    let resizing = state.cell_resize.as_ref().is_some_and(|(key, _)| key == &card.id);
-                    // A pinch or a corner drag reflows the program once, when it settles.
-                    let reflow = rested && !resizing && !terminal_compact(state, card);
+                    // Resize follows the pane even while edge scrolling moves the camera.
+                    let resizing = state.cell_resize.as_ref().is_some_and(|(id, _)| id == &card.id);
+                    let reflow = (rested || resizing) && !terminal_compact(state, card);
                     let [w, h] = layout.body_world;
                     t.view.update(cx, |v, cx| {
                         // Unentered cells let the wheel through, so the canvas pans over them.
@@ -6747,8 +6748,15 @@ mod input_tests {
         let left = MouseButton::Left;
         let rect = |cx: &mut VisualTestContext, id| view.read_with(cx, |this, _| this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap().rect.array());
 
+        let grid = |cx: &mut VisualTestContext| view.read_with(cx, |this, cx| {
+            this.terms.get(&super::cell_slot("t1")).unwrap().view.read(cx).dimensions()
+        });
+        let before_grid = grid(cx);
         cx.simulate_mouse_down(at(104., 188.), left, none);
         cx.simulate_mouse_move(at(150., 188.), left, none);
+        assert!(view.read_with(cx, |this, _| this.canvas_state.layout_motion.is_none()), "resize follows the pointer without layout motion");
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert_ne!(grid(cx), before_grid, "the terminal reflows before release");
         cx.simulate_mouse_up(at(150., 188.), left, none);
         assert_eq!(rect(cx, "t1"), [146., 120., 354., 250.]);
 
