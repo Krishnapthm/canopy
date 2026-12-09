@@ -67,10 +67,93 @@ fn changes(base: &Path, event: notify::Result<notify::Event>) -> (Changed, bool)
     (changed, rescan)
 }
 
+/// Open previews share the app watcher. Watch the parent so an atomic rename
+/// can replace the file's inode, and dispatch only to the requested paths.
+static WATCHER: OnceLock<(PathBuf, Mutex<notify::RecommendedWatcher>)> = OnceLock::new();
+static OPEN_FILES: Mutex<Vec<OpenFile>> = Mutex::new(Vec::new());
+
+struct OpenFile {
+    path: PathBuf,
+    sibling: Option<PathBuf>,
+    sender: async_channel::Sender<()>,
+}
+
+pub struct FileWatch {
+    parent: PathBuf,
+    receiver: async_channel::Receiver<()>,
+}
+
+pub fn watch_file(path: &Path, sibling: Option<PathBuf>) -> Result<FileWatch, String> {
+    let (home, watcher) = WATCHER.get().ok_or("File notifications are unavailable")?;
+    let parent = path.parent().ok_or("File has no parent directory")?;
+    let mut watcher = watcher.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (sender, receiver) = async_channel::bounded(1);
+    let first = {
+        let mut open = OPEN_FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let first = !open.iter().any(|file| file.path.parent() == Some(parent));
+        open.push(OpenFile { path: path.to_owned(), sibling, sender });
+        first
+    };
+    let watch = FileWatch { parent: parent.to_owned(), receiver };
+    if first && !parent.starts_with(home) && let Err(error) = watcher.watch(parent, RecursiveMode::NonRecursive) {
+        drop(watcher);
+        return Err(error.to_string());
+    }
+    Ok(watch)
+}
+
+impl FileWatch {
+    pub async fn changed(&self) -> Result<(), async_channel::RecvError> {
+        #[cfg(test)]
+        if let Some(executor) = TEST_EXECUTOR.with_borrow(Clone::clone) {
+            loop {
+                match self.receiver.try_recv() {
+                    Ok(()) => return Ok(()),
+                    Err(async_channel::TryRecvError::Closed) => return Err(async_channel::RecvError),
+                    Err(async_channel::TryRecvError::Empty) => executor.timer(std::time::Duration::from_millis(10)).await,
+                }
+            }
+        }
+        self.receiver.recv().await
+    }
+
+    pub fn coalesce(&self) {
+        let _ = self.receiver.try_recv();
+    }
+}
+
+impl Drop for FileWatch {
+    fn drop(&mut self) {
+        let Some((home, watcher)) = WATCHER.get() else { return };
+        let mut watcher = watcher.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.receiver.close();
+        let last = {
+            let mut open = OPEN_FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            open.retain(|file| !file.sender.is_closed());
+            !open.iter().any(|file| file.path.parent() == Some(&self.parent))
+        };
+        if last && !self.parent.starts_with(home) {
+            let _ = watcher.unwatch(&self.parent);
+        }
+    }
+}
+
+fn notify_open_files(open: &[OpenFile], event: &notify::Result<notify::Event>) {
+    if event.as_ref().is_ok_and(|event| !event.need_rescan() && matches!(event.kind, notify::EventKind::Access(_))) {
+        return;
+    }
+    for file in open {
+        if event.as_ref().map_or(true, |event| event.need_rescan()
+            || event.paths.iter().any(|path| file.path.starts_with(path) || file.sibling.as_ref().is_some_and(|sibling| sibling.starts_with(path))))
+        {
+            let _ = file.sender.try_send(());
+        }
+    }
+}
+
 /// Starts watching `home`; None if the OS watcher can't start (the app then
 /// polls as before).
 pub fn watch(home: &Path, #[cfg(test)] executor: gpui::BackgroundExecutor) -> Option<FileEvents> {
-    static WATCHER: OnceLock<std::sync::Mutex<notify::RecommendedWatcher>> = OnceLock::new();
     let (tx, rx) = async_channel::unbounded();
     #[cfg(test)]
     TEST_EXECUTOR.set(Some(executor.clone()));
@@ -81,6 +164,7 @@ pub fn watch(home: &Path, #[cfg(test)] executor: gpui::BackgroundExecutor) -> Op
     let revisions = Arc::new(Mutex::new(Revisions::default()));
     let event_revisions = revisions.clone();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        notify_open_files(&OPEN_FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner), &event);
         let mut revisions = event_revisions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (changed, rescan) = changes(&base, event);
         revisions.changed(&changed, rescan);
@@ -95,7 +179,7 @@ pub fn watch(home: &Path, #[cfg(test)] executor: gpui::BackgroundExecutor) -> Op
     .map_err(|e| tracing::warn!("file watching unavailable ({e}); polling instead"))
     .ok()?;
     watcher.watch(&root, RecursiveMode::Recursive).map_err(|e| tracing::warn!("cannot watch {} ({e}); polling instead", root.display())).ok()?;
-    WATCHER.set(std::sync::Mutex::new(watcher)).ok()?;
+    WATCHER.set((root.clone(), Mutex::new(watcher))).ok()?;
     Some(FileEvents { changes: rx, root, revisions })
 }
 
@@ -635,6 +719,38 @@ mod tests {
         cx.executor().advance_clock(std::time::Duration::from_millis(10));
         cx.run_until_parked();
         assert_eq!(*result.lock().unwrap(), Some(paths));
+    }
+
+    #[test]
+    fn open_file_watch_follows_the_path_through_atomic_replacement() {
+        use notify::{Event, EventKind, event::{ModifyKind, RenameMode}};
+        let dir = std::env::temp_dir().join(format!("canopy-open-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("open.md");
+        let temporary = dir.join("save.tmp");
+        let (sender, receiver) = async_channel::bounded(1);
+        let open = [OpenFile { path: path.clone(), sibling: None, sender }];
+        std::fs::write(&path, "original").unwrap();
+        let mut last = crate::canvas::read_preview(&path).unwrap();
+        let mut reload = |kind, paths: &[&Path]| {
+            let event = paths.iter().fold(Event::new(kind), |event, p| event.add_path(p.to_path_buf()));
+            notify_open_files(&open, &Ok(event));
+            let notified = receiver.try_recv().is_ok();
+            if notified && let Ok(text) = crate::canvas::read_preview(&path) { last = text; }
+            (notified, last.clone())
+        };
+        std::fs::write(&temporary, "replacement").unwrap();
+        assert_eq!(reload(EventKind::Any, &[&temporary]), (false, "original".into()));
+        std::fs::rename(&temporary, &path).unwrap();
+        assert_eq!(reload(EventKind::Modify(ModifyKind::Name(RenameMode::Both)), &[&temporary, &path]),
+            (true, "replacement".into()));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(reload(EventKind::Any, &[&path]), (true, "replacement".into()));
+        std::fs::write(&path, [0xff]).unwrap();
+        assert_eq!(reload(EventKind::Any, &[&path]), (true, "replacement".into()));
+        std::fs::write(&path, "saved again").unwrap();
+        assert_eq!(reload(EventKind::Any, &[&path]), (true, "saved again".into()));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

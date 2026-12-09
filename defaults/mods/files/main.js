@@ -253,12 +253,15 @@ export default class Files extends View {
             cx.notify();
           } else if (name === "tree_action" && args.treeId === this.treeId && args.context === this.context?.key && this.current(this.context)) {
             this.treeAction(args, cx);
+          } else if (name === "preview_changed" && !this.on && props()?.canvas === "viewer" &&
+              args.path.replaceAll("\\", "/") === `${this.root}/${this.file}`.replaceAll("\\", "/")) {
+            this.reloadPreview(cx);
           } else if (name === "branch_changed" && !this.on) {
             const root = args.root.replaceAll("\\", "/");
             const here = this.root?.replaceAll("\\", "/");
             if (this.repo === args.root || here === root || here?.startsWith(root + "/") || args.paths?.includes(`${this.root}/${this.file}`)) {
               if (props()?.canvas === "viewer") {
-                if (!this.saving && (!this.code || this.code.value() === this.original)) this.show(this.file, cx);
+                this.reloadPreview(cx);
               } else {
                 this.refreshAfterBranch = this.loading;
                 this.refresh(cx);
@@ -281,7 +284,7 @@ export default class Files extends View {
     this.saved = new Map();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     this.refresh(cx);
-    // A viewer shows no tree: its folder watch is enough to notice outside edits.
+    // Canvas viewers get file events from their host. The tree refreshes its Git state.
     if (props()?.canvas !== "viewer") cx.timer.every(10000, cx => this.refresh(cx));
   }
 
@@ -319,7 +322,6 @@ export default class Files extends View {
       if (props()?.file || saved?.file) this.show(props()?.file || saved.file, cx);
     }
     if (!cwd || this.loading || props()?.canvas === "viewer") {
-      if (cwd && props()?.canvas === "viewer") this.watch(cwd, cx);
       return;
     }
     const context = this.context;
@@ -392,6 +394,29 @@ export default class Files extends View {
       }
     }
     cx.notify();
+  }
+
+  reloadPreview(cx) {
+    if (!this.file || this.saving || (this.code && this.code.value() !== this.original)) return;
+    const code = this.code;
+    if (!code) { this.show(this.file, cx); return; }
+    const load = this.fileLoad, context = this.context, path = this.file, root = this.root;
+    const reload = this.previewReload = {};
+    cx.spawn(async cx => {
+      try {
+        const text = await readTextFile(`${root}/${path}`);
+        if (text === null || text.includes("\0") || this.previewReload !== reload || this.fileLoad !== load || !this.current(context)
+            || this.code !== code || this.saving || code.value() !== this.original || text === this.original) return;
+        this.original = text;
+        code.set_value(text, true);
+        this.reportDirty();
+        cx.notify();
+        const marks = await fileMarks(path, text, { cwd: root });
+        if (this.code === code && this.original === text) code.set_line_marks(marks);
+      } catch {
+        // Keep the last good editor state while an external save is incomplete.
+      }
+    });
   }
 
   show(path, cx) {

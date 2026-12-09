@@ -7124,7 +7124,7 @@ globalThis.__gpui = (() => {
           // HERDR: null or text with 1-based inclusive source lines.
           selection: () => JSON.parse(__editor_selection(handle)),
           set_line_marks: (marks) => __editor_set_line_marks(handle, JSON.stringify(marks)),
-          set_value: (value) => __editor_set_value(handle, String(value)),
+          set_value: (value, preserveView = false) => __editor_set_value(handle, String(value), Boolean(preserveView)),
           on: (event, handler) => __editor_on(handle, String(event), handler),
           release: () => __editor_release(handle),
         };

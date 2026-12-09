@@ -37,18 +37,18 @@ use std::sync::Arc;
 use gpui::{
     AnyView, App, AppContext, Context, EventEmitter, FocusHandle, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, RenderImage,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div, hsla, img, point,
-    px,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Task, Window, div, hsla, img, point,
+    px, Pixels,
 };
 // Only the forms layer maps field rects to window space.
 #[cfg(feature = "forms")]
-use gpui::{Bounds, Pixels};
+use gpui::Bounds;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use image::{Frame, RgbaImage};
 
 #[cfg(feature = "markup")]
-use gpui::{MouseMoveEvent, deferred};
+use gpui::{MouseMoveEvent, Point, deferred};
 
 #[cfg(feature = "markup")]
 mod text;
@@ -511,6 +511,8 @@ struct SearchMatch {
 /// re-render. (Fired only on these transitions, not on every redraw.)
 pub enum PdfEvent {
     LockChanged,
+    /// The completed text selection changed or cleared.
+    SelectionChanged,
     /// The file couldn't be read or parsed (see [`PdfView::load_error`]) —
     /// terminal for this view; the viewer shows the message in place of the
     /// loading placeholder. Also fired when a retry-unlock fails with a
@@ -529,6 +531,32 @@ pub enum PdfEvent {
     },
 }
 
+#[cfg(feature = "markup")]
+#[derive(Clone, Copy)]
+struct TextSelection {
+    page: usize,
+    start: NormPoint,
+    end: NormPoint,
+    word: bool,
+}
+
+#[cfg(feature = "markup")]
+impl TextSelection {
+    fn endpoints(self, text: &PageText) -> Option<(NormPoint, NormPoint)> {
+        if self.word {
+            text.word_at(self.start)
+        } else {
+            Some((self.start, self.end))
+        }
+    }
+
+    fn finish(self) -> Option<Self> {
+        const MIN_DRAG: f32 = 0.005;
+        (self.word || (self.start.x - self.end.x).abs() >= MIN_DRAG
+            || (self.start.y - self.end.y).abs() >= MIN_DRAG).then_some(self)
+    }
+}
+
 /// Construct with [`PdfView::new`] inside `cx.new`; it loads and measures the file
 /// off-thread. Render the resulting `Entity<PdfView>` like any child view. Call
 /// [`release`](PdfView::release) before dropping it (e.g. when its tab closes) to
@@ -545,6 +573,7 @@ pub struct PdfView {
     /// The raw file bytes, kept so an encrypted PDF can be retried with a password
     /// without re-reading the file. `None` until the load reads them.
     bytes: Option<Arc<Vec<u8>>>,
+    document_load: Option<Task<()>>,
     /// The PDF is encrypted and not yet unlocked — the host shows a password prompt
     /// and calls [`PdfView::unlock`] instead of rendering the viewer.
     locked: bool,
@@ -629,11 +658,13 @@ pub struct PdfView {
     selecting: bool,
     /// In-progress drag selection: (page, start, current) in normalized coords.
     #[cfg(feature = "markup")]
-    sel_drag: Option<(usize, NormPoint, NormPoint)>,
+    sel_drag: Option<TextSelection>,
     /// A finished drag outside highlight mode: text selected for ⌘C. Cleared by
     /// the next mouse-down.
     #[cfg(feature = "markup")]
-    text_sel: Option<(usize, NormPoint, NormPoint)>,
+    text_sel: Option<TextSelection>,
+    #[cfg(feature = "markup")]
+    reloading_selection: Option<String>,
     /// Called when a drag-selection finishes, so the host stores the note (markup).
     #[cfg(feature = "markup")]
     on_create: Option<CreateHighlightFn>,
@@ -694,7 +725,7 @@ impl PdfView {
         cx: &mut Context<Self>,
     ) -> Self {
         let load_path = path.clone();
-        cx.spawn(async move |this, cx| {
+        let document_load = cx.spawn(async move |this, cx| {
             // Read the file off-thread, keep the bytes (so an encrypted PDF can be
             // retried with a password without re-reading), then parse + measure.
             let loaded = cx
@@ -734,8 +765,7 @@ impl PdfView {
                     }
                 }
             });
-        })
-        .detach();
+        });
 
         let last_quality = quality().clamp(MIN_QUALITY, MAX_QUALITY);
         Self {
@@ -746,6 +776,7 @@ impl PdfView {
             quality,
             pdf: None,
             bytes: None,
+            document_load: Some(document_load),
             locked: false,
             unlock_failed: false,
             load_error: None,
@@ -782,6 +813,8 @@ impl PdfView {
             selecting: false,
             #[cfg(feature = "markup")]
             text_sel: None,
+            #[cfg(feature = "markup")]
+            reloading_selection: None,
             #[cfg(feature = "markup")]
             area_mode: false,
             #[cfg(feature = "markup")]
@@ -832,8 +865,8 @@ impl PdfView {
         // stale page paints until its crisp replacement lands, the same
         // no-blanking swap zoom and quality changes use (blanking every slot
         // flashed the whole viewer black on each form-field write).
+        self.generation = self.generation.wrapping_add(1);
         if self.pages.len() == n {
-            self.generation += 1;
             for slot in &mut self.pages {
                 slot.loading = false;
             }
@@ -846,7 +879,23 @@ impl PdfView {
         }
         // Stale text layers would locate highlights against the old bytes.
         #[cfg(feature = "markup")]
-        self.page_text.clear();
+        {
+            self.reloading_selection = self.selected_text().map(|(_, text, _)| text)
+                .or_else(|| self.reloading_selection.take());
+            self.page_text.clear();
+            self.sel_drag = None;
+            self.text_sel = self.text_sel.filter(|selection| selection.page < n);
+            cx.emit(PdfEvent::SelectionChanged);
+            if let Some(selection) = self.text_sel {
+                self.ensure_page_text(selection.page, cx);
+            }
+        }
+        #[cfg(feature = "search")]
+        if self.search_open && !self.search_query.trim().is_empty() {
+            self.matches.clear();
+            self.current_match = None;
+            self.ensure_all_text(cx);
+        }
         self.locked = false;
         self.unlock_failed = false;
         cx.emit(PdfEvent::LockChanged);
@@ -954,6 +1003,22 @@ impl PdfView {
             });
         })
         .detach();
+    }
+
+    /// Install a successfully parsed disk revision, keeping the old view until then.
+    pub fn replace_parsed(&mut self, bytes: Arc<Vec<u8>>, doc: Arc<Document>, cx: &mut Context<Self>) {
+        // Installing the newest disk revision cancels any older open or replacement.
+        self.document_load = Some(cx.spawn(async move |this, cx| {
+            let original = bytes.clone();
+            let prepared = cx.background_executor().spawn(async move {
+                prepare_document(&original, doc)
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.bytes = Some(bytes);
+                this.load_error = None;
+                this.install_document(prepared, cx);
+            });
+        }));
     }
 
     /// Whether the PDF is encrypted and awaiting a password — the host should show a
@@ -1389,6 +1454,57 @@ impl PdfView {
         None
     }
 
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
+    /// The committed page selection, for copying, quoting or highlighting.
+    #[cfg(feature = "markup")]
+    pub fn selected_text(&self) -> Option<(usize, String, usize)> {
+        let selection = self.text_sel?;
+        let TextSlot::Ready(text) = self.page_text.get(&selection.page)? else { return None };
+        let (a, b) = selection.endpoints(text)?;
+        let selected = text.select(a, b)?;
+        Some((selection.page, text.selected_text(a, b)?, selected.occurrence))
+    }
+
+    /// The end of the committed selection in window pixels, if visible.
+    #[cfg(feature = "markup")]
+    pub fn selection_end(&self) -> Option<Point<Pixels>> {
+        let selection = self.text_sel?;
+        let TextSlot::Ready(text) = self.page_text.get(&selection.page)? else { return None };
+        let (start, end) = selection.endpoints(text)?;
+        let rects = text.select(start, end)?.rects;
+        let rect = if (start.y, start.x) <= (end.y, end.x) { rects.last()? } else { rects.first()? };
+        let page = self.scroll.bounds_for_item(selection.page)?;
+        let at = point(page.origin.x + page.size.width * (rect.x + rect.w),
+            page.origin.y + self.scroll.offset().y + page.size.height * (rect.y + rect.h));
+        self.scroll.bounds().contains(&at).then_some(at)
+    }
+
+    #[cfg(feature = "markup")]
+    pub fn clear_text_selection(&mut self, cx: &mut Context<Self>) {
+        let dragged = self.sel_drag.take().is_some();
+        self.reloading_selection = None;
+        if self.text_sel.take().is_some() {
+            cx.emit(PdfEvent::SelectionChanged);
+            cx.notify();
+        } else if dragged {
+            cx.notify();
+        }
+    }
+
+    #[cfg(feature = "markup")]
+    fn highlight_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(selection) = self.text_sel else { return };
+        let Some(TextSlot::Ready(text)) = self.page_text.get(&selection.page) else { return };
+        let Some((a, b)) = selection.endpoints(text) else { return };
+        if let Some(selected) = text.select(a, b) && let Some(cb) = self.on_create.clone() {
+            cb(selection.page, selected.quote, selected.occurrence, self.active_color_name(), window, cx);
+            self.clear_text_selection(cx);
+        }
+    }
+
     /// Extract `page`'s text layer off-thread (cached), so its highlights can be
     /// located on the next frame. (`markup` feature.)
     #[cfg(feature = "markup")]
@@ -1401,11 +1517,13 @@ impl PdfView {
         };
         self.page_text.insert(page, TextSlot::Loading);
         cx.spawn(async move |this, cx| {
+            let document = pdf.clone();
             let extracted = cx
                 .background_executor()
-                .spawn(async move { extract_page_text(&pdf, page) })
+                .spawn(async move { extract_page_text(&document, page) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if !this.pdf.as_ref().is_some_and(|current| Arc::ptr_eq(current, &pdf)) { return; }
                 this.page_text.insert(
                     page,
                     match extracted {
@@ -1413,6 +1531,14 @@ impl PdfView {
                         None => TextSlot::Failed,
                     },
                 );
+                if this.text_sel.is_some_and(|selection| selection.page == page) {
+                    if let Some(before) = this.reloading_selection.take()
+                        && this.selected_text().is_none_or(|(_, after, _)| before != after)
+                    {
+                        this.text_sel = None;
+                    }
+                    cx.emit(PdfEvent::SelectionChanged);
+                }
                 cx.notify();
                 // If a search is running and this was the last page to extract, fold in
                 // its matches (keeping the focused one). Doing it once at the end keeps
@@ -1912,6 +2038,7 @@ impl Render for PdfView {
         for (i, dim) in self.dims.iter().enumerate() {
             let disp_h = display_height(*dim, page_width);
             let slot = div()
+                .debug_selector(|| format!("pdf-page-{i}"))
                 .relative()
                 // The scroll container is now a flex column, so pages must NOT shrink to
                 // fit the viewport — keep their full height and let the column overflow.
@@ -1987,12 +2114,13 @@ impl Render for PdfView {
                 }
                 // Live drag feedback: the raw box in area mode, the text
                 // selection's line rects otherwise (also a finished copy selection).
-                if let Some((pg, a, b)) = self.sel_drag.or(self.text_sel)
-                    && pg == i
+                if let Some(selection) = self.sel_drag.or(self.text_sel)
+                    && selection.page == i
                 {
                     let rects: Vec<NormRect> = if self.selecting && self.area_mode {
-                        vec![norm_rect_between(a, b)]
+                        vec![norm_rect_between(selection.start, selection.end)]
                     } else if let Some(TextSlot::Ready(pt)) = self.page_text.get(&i)
+                        && let Some((a, b)) = selection.endpoints(pt)
                         && let Some(sel) = pt.select(a, b)
                     {
                         sel.rects
@@ -2373,10 +2501,10 @@ impl Render for PdfView {
                     window.focus(&this.focus, cx);
                     #[cfg(feature = "markup")]
                     {
-                        this.text_sel = None;
-                        if let Some((pg, n)) = this.point_to_page(_ev.position) {
-                            this.ensure_page_text(pg, cx);
-                            this.sel_drag = Some((pg, n, n));
+                        this.clear_text_selection(cx);
+                        if let Some((page, start)) = this.point_to_page(_ev.position) {
+                            this.ensure_page_text(page, cx);
+                            this.sel_drag = Some(TextSelection { page, start, end: start, word: _ev.click_count >= 2 && !this.area_mode });
                         }
                         cx.notify();
                     }
@@ -2486,15 +2614,14 @@ impl Render for PdfView {
                     this.toggle_select_mode(cx);
                     return;
                 }
-                // ⌘C: copy the selected text.
                 #[cfg(feature = "markup")]
-                if secondary
-                    && key == "c"
-                    && let Some((pg, a, b)) = this.text_sel
-                    && let Some(TextSlot::Ready(pt)) = this.page_text.get(&pg)
-                    && let Some(text) = pt.selected_text(a, b)
-                {
+                if key == "escape" {
+                    this.clear_text_selection(cx);
+                }
+                #[cfg(feature = "markup")]
+                if secondary && key == "c" && let Some((_, text, _)) = this.selected_text() {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    cx.stop_propagation();
                     return;
                 }
                 match key {
@@ -2517,56 +2644,41 @@ impl Render for PdfView {
         #[cfg(feature = "markup")]
         let root = root
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _window, cx| {
-                let Some((pg, start, _)) = this.sel_drag else {
+                let Some(mut selection) = this.sel_drag else { return };
+                if ev.pressed_button != Some(MouseButton::Left) {
+                    this.sel_drag = None;
+                    cx.notify();
                     return;
-                };
-                if let Some((p, n)) = this.point_to_page(ev.position)
-                    && p == pg
+                }
+                if let Some((page, end)) = this.point_to_page(ev.position)
+                    && page == selection.page && !selection.word
                 {
-                    this.sel_drag = Some((pg, start, n));
+                    selection.end = end;
+                    this.sel_drag = Some(selection);
                     cx.notify();
                 }
             }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _ev, window, cx| {
-                    let Some((pg, a, b)) = this.sel_drag.take() else {
-                        return;
-                    };
-                    // Require a real drag: a bare click (or tiny jitter) must not create a
-                    // highlight. Threshold is in normalized page coords (~a few pixels).
-                    const MIN_DRAG: f32 = 0.005;
-                    if (a.x - b.x).abs() < MIN_DRAG && (a.y - b.y).abs() < MIN_DRAG {
-                        cx.notify();
-                        return;
-                    }
-                    // Outside highlight mode the drag just selects text to copy.
-                    if !this.selecting {
-                        this.text_sel = Some((pg, a, b));
-                        cx.notify();
-                        return;
-                    }
-                    if this.area_mode {
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if this.sel_drag.take().is_some() { cx.notify(); }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                let finished = this.sel_drag.take().and_then(TextSelection::finish);
+                if let Some(selection) = finished {
+                    if this.selecting && this.area_mode {
                         if let Some(cb) = this.on_create_area.clone() {
-                            let color = this.active_color_name();
-                            cb(pg, norm_rect_between(a, b), color, window, cx);
+                            cb(selection.page, norm_rect_between(selection.start, selection.end), this.active_color_name(), window, cx);
                         }
-                        cx.notify();
-                        return;
+                    } else {
+                        this.text_sel = Some(selection);
+                        if this.selecting && this.selected_text().is_some() {
+                            this.highlight_selection(window, cx);
+                        } else {
+                            cx.emit(PdfEvent::SelectionChanged);
+                        }
                     }
-                    let sel = match this.page_text.get(&pg) {
-                        Some(TextSlot::Ready(pt)) => pt.select(a, b),
-                        _ => None,
-                    };
-                    if let Some(sel) = sel
-                        && let Some(cb) = this.on_create.clone()
-                    {
-                        let color = this.active_color_name();
-                        cb(pg, sel.quote, sel.occurrence, color, window, cx);
-                    }
-                    cx.notify();
-                }),
-            );
+                }
+                cx.notify();
+            }));
 
         // Find bar overlay (search): a floating bar with the query, match count, and
         // prev/next/close. Deferred so it paints over the page area below the header.
@@ -2842,6 +2954,8 @@ impl Render for PdfView {
                                     // Scrolling doesn't re-run render on its own; notify so
                                     // the next frame re-runs `ensure_window` + page counter.
                                     .on_scroll_wheel(cx.listener(|_this, _ev, _window, cx| {
+                                        #[cfg(feature = "markup")]
+                                        if _this.text_sel.is_some() { cx.emit(PdfEvent::SelectionChanged); }
                                         cx.notify();
                                     }))
                                     .children(slots),

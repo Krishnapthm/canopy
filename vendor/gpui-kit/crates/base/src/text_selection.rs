@@ -3100,7 +3100,11 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
                 if state.touch.drag.is_some() {
                     return;
                 }
-                state.update_in_window(event.position, window, cx)
+                if event.pressed_button == Some(MouseButton::Left) {
+                    state.update_in_window(event.position, window, cx);
+                } else {
+                    state.end(cx);
+                }
             });
             WindowSelectionState::resolve_content_keys(&state, cx);
         }

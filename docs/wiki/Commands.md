@@ -1372,7 +1372,7 @@ No arguments.
 
 ## `canvas.pane_quote`
 
-Add a comment to the last selected image pane.
+Send the selected PDF text to its wired agent, or add a comment to the selected image.
 
 No arguments.
 
@@ -1384,7 +1384,13 @@ No arguments.
 
 ## `canvas.pdf_highlight`
 
-Toggle text highlight mode in the last selected PDF pane.
+Highlight selected PDF text, or toggle highlight mode.
+
+No arguments.
+
+## `canvas.pdf_copy_selection`
+
+Copy the selected text in the PDF preview.
 
 No arguments.
 

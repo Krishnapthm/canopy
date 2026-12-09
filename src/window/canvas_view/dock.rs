@@ -327,7 +327,7 @@ impl AppWindow {
     }
 
     /// The first wired agent, in wire order. Boxed panes have only drawn wires.
-    fn wired_agent(&self, id: &str) -> Option<String> {
+    pub(super) fn wired_agent(&self, id: &str) -> Option<String> {
         crate::wire::neighbors(&self.canvas_state.doc.wires, id).into_iter()
             .find(|other| self.live.get(other).is_some_and(canvas_agent))
     }
@@ -343,8 +343,9 @@ impl AppWindow {
                 Some(hint) => (hint.icon.clone().into(), hint.label.clone()),
                 None => return ("icons/x.svg".into(), id.to_owned(), None),
             },
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. }
-            | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } => {
+            canvas::Kind::Pdf { path, .. } | canvas::Kind::Image { path } =>
+                ("icons/file-text.svg".into(), file_name(path)),
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => {
                 return ("icons/x.svg".into(), id.to_owned(), None);
             }
         };
@@ -372,7 +373,13 @@ impl AppWindow {
                 let label = self.mod_pane_hint(pane)?.label.clone();
                 (None, div().size_full().text_size(px(settings::ui_font_size())).child(self.render_slot(&format!("pane:{id}"), cx)).into_any_element(), label)
             }
-            _ => return None,
+            canvas::Kind::Pdf { path, .. } => (
+                self.comment_header(&crate::comments::Target::Pdf(Path::new(path).to_owned()), cx),
+                self.pdf_body(id, path, cx)?,
+                file_name(path),
+            ),
+            canvas::Kind::Image { path } => (None, self.image_body(pane, path, cx), file_name(path)),
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => return None,
         };
         let wired = self.wired_agent(id);
         let actions = helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None);
@@ -394,7 +401,12 @@ impl AppWindow {
         let select = id.to_owned();
         let body = div().relative().flex_1().min_h_0().overflow_hidden()
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                this.select_browser_pane(&select);
+                this.canvas_state.close_panel_focus = true;
+                if this.canvas_state.doc.panes.iter().any(|pane| pane.id == select && pane.url().is_some()) {
+                    this.select_browser_pane(&select);
+                } else {
+                    this.canvas_state.selected = vec![select.clone()];
+                }
                 cx.notify();
             }))
             .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
@@ -402,6 +414,10 @@ impl AppWindow {
             .into_any_element();
         Some((header, body))
     }
+}
+
+fn file_name(path: &str) -> String {
+    Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 #[cfg(test)]

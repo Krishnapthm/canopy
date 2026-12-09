@@ -1592,6 +1592,25 @@ impl AppWindow {
         cx.notify();
     }
 
+    /// Refresh only the local file tab, keeping its current browser viewport.
+    pub(super) fn reload_html_previews(&mut self, path: &str) {
+        #[cfg(target_os = "macos")]
+        {
+            let Ok(url) = browser_target_url(path) else { return };
+            for pane in &self.canvas_state.doc.panes {
+                let canvas::Kind::Browser { source: Some(source), tabs, .. } = &pane.kind else { continue };
+                if source != path { continue; }
+                for tab in tabs.iter().filter(|tab| tab.url == url) {
+                    if let Some(raw) = self.raw_page(&format!("{}/{}", pane.id, tab.id)) {
+                        let _ = raw.raw().reload();
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = path;
+    }
+
     /// Runs script in a page that has a view; else loads `url` (a reload with no view is a load).
     fn eval_or_load(&mut self, id: &str, script: &str, url: &str, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(all(target_os = "linux", feature = "cef-prototype"))]

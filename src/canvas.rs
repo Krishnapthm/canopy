@@ -502,15 +502,40 @@ pub const PANE_KINDS: &[(&str, &[&str])] = &[
     ("sim", &["read", "shot", "open", "tap", "swipe", "type", "press", "close"]),
 ];
 
-/// The pane kind for a local file, picked by extension.
-pub fn file_kind(path: &Path) -> &'static str {
-    let ext = path.extension().unwrap_or_default();
-    if ext.eq_ignore_ascii_case("pdf") {
-        "pdf"
-    } else if ["png", "jpg", "jpeg", "gif", "webp"].iter().any(|kind| ext.eq_ignore_ascii_case(kind)) {
-        "image"
-    } else {
-        "file"
+/// One classification for file panes and Files tabs. Text is validated when read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Pdf,
+    Image,
+    Svg,
+    Word,
+    Html,
+    Markdown,
+    Jsonl,
+    Text,
+}
+
+impl FileKind {
+    /// PDFs and raster images use their registered pane viewer even in the dock.
+    pub fn uses_pane_in_dock(self) -> bool {
+        match self {
+            Self::Pdf | Self::Image => true,
+            Self::Svg | Self::Word | Self::Html | Self::Markdown | Self::Jsonl | Self::Text => false,
+        }
+    }
+}
+
+pub fn file_kind(path: &Path) -> FileKind {
+    let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    match ext.as_str() {
+        "pdf" => FileKind::Pdf,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" => FileKind::Image,
+        "svg" => FileKind::Svg,
+        "docx" => FileKind::Word,
+        "html" | "htm" => FileKind::Html,
+        "md" | "markdown" | "mdx" => FileKind::Markdown,
+        "jsonl" => FileKind::Jsonl,
+        _ => FileKind::Text,
     }
 }
 
@@ -765,9 +790,47 @@ pub fn read_preview(path: &Path) -> io::Result<String> {
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file"));
     }
+    if file_kind(path) == FileKind::Word {
+        return read_word(file);
+    }
     let mut bytes = Vec::new();
     file.take(PREVIEW_LIMIT + 1).read_to_end(&mut bytes)?;
     preview_text(bytes)
+}
+
+/// Reads the body text of a DOCX without extracting files or resolving external resources.
+// shortcut: text and paragraph breaks only, add a layout renderer if the preview needs Word formatting.
+fn read_word(file: std::fs::File) -> io::Result<String> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(file)?;
+    let mut xml = String::new();
+    archive.by_name("word/document.xml")?.take(PREVIEW_LIMIT + 1).read_to_string(&mut xml)?;
+    let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
+    if xml.len() as u64 > PREVIEW_LIMIT {
+        return Err(invalid("Word document body exceeds the preview limit"));
+    }
+    let doc = roxmltree::Document::parse(&xml).map_err(io::Error::other)?;
+    let root = doc.root_element();
+    let namespace = match root.tag_name().namespace() {
+        Some(ns @ ("http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            | "http://purl.oclc.org/ooxml/wordprocessingml/main")) if root.has_tag_name((ns, "document")) => ns,
+        _ => return Err(invalid("invalid Word document")),
+    };
+    let body = root.children().find(|node| node.has_tag_name((namespace, "body")))
+        .ok_or_else(|| invalid("missing Word document body"))?;
+    let mut text = String::new();
+    for paragraph in body.descendants().filter(|node| node.has_tag_name((namespace, "p"))) {
+        for node in paragraph.descendants().filter(|node| node.tag_name().namespace() == Some(namespace)) {
+            match node.tag_name().name() {
+                "t" => text.push_str(node.text().unwrap_or_default()),
+                "tab" => text.push('\t'),
+                "br" | "cr" => text.push('\n'),
+                _ => {}
+            }
+        }
+        text.push('\n');
+    }
+    Ok(text)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -2027,10 +2090,10 @@ mod viewer_tests {
     #[test]
     fn file_kind_uses_case_insensitive_extensions() {
         for name in ["a.png", "a.JPG", "a.jpeg", "a.gif", "a.webp"] {
-            assert_eq!(file_kind(Path::new(name)), "image");
+            assert_eq!(file_kind(Path::new(name)), FileKind::Image);
         }
-        assert_eq!(file_kind(Path::new("a.PDF")), "pdf");
-        assert_eq!(file_kind(Path::new("a.txt")), "file");
-        assert_eq!(file_kind(Path::new("README")), "file");
+        assert_eq!(file_kind(Path::new("a.PDF")), FileKind::Pdf);
+        assert_eq!(file_kind(Path::new("a.txt")), FileKind::Text);
+        assert_eq!(file_kind(Path::new("README")), FileKind::Text);
     }
 }

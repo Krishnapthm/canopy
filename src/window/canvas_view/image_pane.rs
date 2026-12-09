@@ -35,6 +35,25 @@ fn image_size(path: &Path) -> image::ImageResult<(u32, u32)> {
     image::ImageReader::open(path)?.with_guessed_format()?.into_dimensions()
 }
 
+/// Decodes a replacement before the live surface gives up its last good frame.
+pub(super) fn decode_preview(path: &Path, kind: FileKind, svg: gpui::SvgRenderer) -> anyhow::Result<Arc<gpui::RenderImage>> {
+    let bytes = std::fs::read(path)?;
+    let format = if kind == FileKind::Svg {
+        gpui::ImageFormat::Svg
+    } else {
+        match image::guess_format(&bytes)? {
+            image::ImageFormat::Png => gpui::ImageFormat::Png,
+            image::ImageFormat::Jpeg => gpui::ImageFormat::Jpeg,
+            image::ImageFormat::Gif => gpui::ImageFormat::Gif,
+            image::ImageFormat::WebP => gpui::ImageFormat::Webp,
+            image::ImageFormat::Bmp => gpui::ImageFormat::Bmp,
+            image::ImageFormat::Tiff => gpui::ImageFormat::Tiff,
+            _ => anyhow::bail!("Unsupported image encoding"),
+        }
+    };
+    gpui::Image::from_bytes(format, bytes).to_image_data(svg)
+}
+
 fn bounds_key(id: &str) -> String {
     format!("pane-image-{id}")
 }
@@ -127,14 +146,16 @@ impl AppWindow {
         camera: canophy::Camera,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let source = Path::new(path);
+        let title = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let detail = source.parent().unwrap_or(source).to_string_lossy().into_owned();
+        self.pane_card(card, "icons/image.svg".into(), title, detail, None, self.image_body(card, path, cx), camera, cx)
+    }
+
+    pub(super) fn image_body(&self, card: &canvas::Pane, path: &str, cx: &mut Context<Self>) -> AnyElement {
         let dimensions = self.canvas_state.image_sizes.get(path).copied();
+        let image = self.file_image(path);
         let path = Path::new(path);
-        let title = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
         let id = card.id.clone();
         let key = bounds_key(&id);
         let target = crate::comments::Target::Image(path.to_owned());
@@ -172,7 +193,7 @@ impl AppWindow {
             .bg(c("surface"))
             .when_some(dimensions, |body, (w, h)| {
                 body.child(
-                    img(path.to_owned())
+                    img(image)
                         .size_full()
                         .max_w(wpx(w as f32))
                         .max_h(wpx(h as f32))
@@ -228,16 +249,7 @@ impl AppWindow {
                     }),
                 )
             });
-        self.pane_card(
-            card,
-            "icons/image.svg".into(),
-            title,
-            detail,
-            None,
-            body.into_any_element(),
-            camera,
-            cx,
-        )
+        body.into_any_element()
     }
 
     /// Tracks region drags through mouse-up, even when the pointer leaves the pane.

@@ -44,6 +44,14 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
             actions.retain(|a| !matches!(a.command.as_str(), "canvas.sim_zoom" | "canvas.close"));
         }
     }
+    if matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }) {
+        actions.retain(|action| !docked || action.command != "canvas.close");
+        if !docked && let Some(path) = pane.path() {
+            let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
+            actions.insert(at, BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(),
+                command: "preview.open".into(), args: json!({"path":path}) });
+        }
+    }
     actions
 }
 
@@ -284,7 +292,7 @@ impl AppWindow {
                 .child(svg().path(icon).size(px(14. * s)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                     .when(enabled, |d| d.group_hover(group, |d| d.text_color(c("foreground")))))
                 .when(!hint.is_empty(), |d| d.child(div().text_size(px(11.)).text_color(c("muted-foreground")).child(hint)))
-                .tooltip(strip_tooltip(label.to_string(), Some(&command)))
+                .tooltip(strip_tooltip(label.to_string(), Some(if command == "canvas.pdf_copy_selection" { "terminal.copy" } else { &command })))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     if !enabled { return; }

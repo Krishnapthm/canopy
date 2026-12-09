@@ -37,6 +37,10 @@ chrono = { version = "0.4", features = ["serde"] }
 glob = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "tiff", "bmp", "jpeg", "gif", "webp"] }
 png = "0.17"
+# DOCX preview reads Word XML from ZIP without extracting files. roxmltree is already locked.
+zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+roxmltree = "0.21"
+
 ttf-parser = "0.25"
 smallvec = "1"
 serde = { version = "1", features = ["derive"] }

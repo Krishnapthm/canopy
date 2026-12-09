@@ -5,7 +5,6 @@ The files panel is a side panel with your space's file tree and file previews. U
 ![The files panel beside the canvas](images/files-panel-1.png)
 
 
-On macOS, right-click a local image or PDF in the file tree and choose **Open in Preview**. The preview tab also has an **Open in Preview** button.
 ## Open the panel
 
 1. Click **Files** in the [top strip](Spaces#the-top-strip). It restores the file tab you last hid if the tab is still open. Otherwise it opens the file tree.
@@ -27,7 +26,10 @@ The tree shows the active space's folder. Click a space card on Home to make tha
 
 1. Click a folder to expand or collapse it.
 2. Type a file name in **Filter, or ? to search in files**. To find text inside files, type `?` followed by at least two characters, such as `?TODO`.
-3. Click a file or search result to open it. On macOS, right-click a local file in the canvas tree and choose **Open in Canopy browser** to render it. See [supported browser formats](Browser-Pane#open-a-local-file).
+3. Click a file or search result to open its preview. The dock shares the canvas
+   viewers for PDF, Word (.docx), HTML, Markdown, JSONL, SVG, raster images and
+   text. Drag to select text. On macOS, use **Open in Preview** to read the
+   original PDF or image in Apple Preview.
 
 Use **Collapse all** beside the canvas filter to close every expanded folder and keep the root entries visible. Right-click a local row to copy its absolute or relative path, rename it, move it to the system trash, show it in the system file browser, or open a terminal in its folder. Moving to the trash asks for confirmation. Folder rows also let you create a file or subfolder.
 
@@ -37,7 +39,7 @@ Content search starts 300 ms after you stop typing. In a Git working tree it sea
 
 - On the canvas, file tabs appear in the top strip above the panel.
 - Click a tab to select it. Hover for its full path. Click its X to close it.
-- Markdown and transcript previews accept text files up to 2 MiB.
+- Markdown and transcript previews accept text files up to 2 MiB. Word previews show the body text from up to 2 MiB of document XML.
 - Other text previews accept files up to 1 MiB and show the first 400,000 UTF-16 code units.
 - The tree loads at most 500 entries per folder and 5,000 entries in total.
 - For files on the canvas, see [File and Note Panes](File-and-Note-Panes).
@@ -61,7 +63,7 @@ The same controls appear in a canvas file pane's helper bar. JSONL source is
 read-only. On macOS, HTML opens in a local browser pane in the same tab or
 canvas position. That preview does not run the page's scripts or load anything
 from the network. Click **Source** in its header or helper bar to return to the file.
-On Linux and Windows, HTML opens in **Source**.
+On Linux and Windows, HTML uses the text renderer for document content.
 A Files tab and a canvas pane of the same file keep their own mode and unsaved
 edits, so switching or closing one never changes the other.
 

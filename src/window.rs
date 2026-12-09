@@ -1810,6 +1810,7 @@ impl AppWindow {
     /// Key path for `terminal.copy`. Copies and clears when there is a selection.
     /// Returns whether it copied. False means the key should reach the program.
     fn copy_key(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        if self.copy_pdf_selection(window, cx) { return true; }
         let Some(t) = self.focused_terminal(window, cx) else { return true };
         t.view.update(cx, |v, cx| {
             if !v.copy(cx) {
@@ -3285,8 +3286,10 @@ impl AppWindow {
             | "canvas.browser_cookies" | "canvas.browser_links" | "canvas.browser_clear" | "canvas.browser_inspect" | "canvas.browser_open_file" | "canvas.browser_allow_folder"
             | "canvas.browser_tab_new" | "canvas.browser_tab_select" | "canvas.browser_tab_close" => self.browser_command(name, a, person, window, cx),
             name if name.starts_with("canvas.sim_") => self.sim_command(name, a, person, window, cx),
-            "canvas.pane_quote" => self.quote_image(window, cx),
-            "canvas.pdf_find" | "canvas.pdf_highlight" | "canvas.pdf_prev" | "canvas.pdf_next" | "canvas.pdf_zoom_out" | "canvas.pdf_zoom_reset" | "canvas.pdf_zoom_in" | "canvas.pdf_clear" => self.pdf_command(name, window, cx),
+            "canvas.pane_quote" => {
+                if !self.quote_pdf_selection(window, cx) { self.quote_image(window, cx); }
+            }
+            "canvas.pdf_copy_selection" | "canvas.pdf_find" | "canvas.pdf_highlight" | "canvas.pdf_prev" | "canvas.pdf_next" | "canvas.pdf_zoom_out" | "canvas.pdf_zoom_reset" | "canvas.pdf_zoom_in" | "canvas.pdf_clear" => self.pdf_command(name, window, cx),
             "app.menu" => {
                 let Some(target) = crate::app_menu::popup(&self.canvas_state.doc.view, a["group"].as_str()) else {
                     return self.fail("Unknown main menu group");
@@ -3576,7 +3579,11 @@ impl AppWindow {
                 if let Some(id) = Self::owned(a, "pane") && let Some(space) = self.canvas_state.doc.panes.iter().find(|p| p.id == id && p.boxed()).map(|p| p.space.clone()) {
                     self.go_room(space, window, cx);
                     self.canvas_state.selected = vec![id.clone()];
-                    self.reveal_pane(&id, window, cx);
+                    if self.canvas_state.doc.docked(&id) {
+                        self.select_panel_tab(Some(crate::canvas::PanelTab::Pane(id)), window, cx);
+                    } else {
+                        self.reveal_pane(&id, window, cx);
+                    }
                     cx.notify();
                     return;
                 }
@@ -5564,8 +5571,9 @@ impl Render for AppWindow {
                 }
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| this.canvas_modifiers(e.modifiers, window, cx)))
-            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, window, cx| {
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.hide_key_hints(window, cx);
+                if this.pdf_selection_key(&ev.keystroke, window, cx) { cx.stop_propagation(); }
             }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
                 if e.keystroke.key == "space" {
@@ -5656,7 +5664,8 @@ impl Render for AppWindow {
             }))
             .child(tree)
             .children(overlays)
-            .children(self.quote_chip_element())
+            .children(self.quote_chip_element(cx))
+            .children(self.pdf_selection_bar(window, cx))
             .children(tracker)
             .children(win_tracker)
             .children(self.image_region_tracker(cx))
