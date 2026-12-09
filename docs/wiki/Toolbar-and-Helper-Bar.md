@@ -22,7 +22,7 @@ From left to right, or top to bottom on a side edge:
 | Mod pane kinds, such as **Note** | Opens that kind of pane. Each installed [mod pane kind](Layouts-and-Mods#mod-panes) gets a button. |
 | **Connect (select a pane first)** | Starts a wire from the selected pane. Select a pane before you click it. |
 
-**Browser** and **Simulator** sit in the bar at the top right of the window, beside **Tile view** and **Files**. They open the pane docked as a tab in the [files panel](Files-Panel). Choose **Move to canvas** from the browser’s **⋯** menu or from the simulator’s helper bar to place it on the canvas. On the canvas, **Open in panel** docks it again, and **Pin to screen** pins it to the top right corner while you pan and zoom (**Unpin** undoes it). **Browser** shows on macOS only, and **Simulator** only on a Mac where Xcode's `xcrun simctl` is installed.
+**Browser** and **Simulator** sit in the bar at the top right of the window, beside **Tile view** (lit while tile view is on) and **Files**. They open the pane docked as a tab in the [files panel](Files-Panel). Choose **Move to canvas** from the browser’s **⋯** menu or from the simulator’s helper bar to place it on the canvas. On the canvas, **Open in panel** docks it again, and **Pin to screen** pins it to the top right corner while you pan and zoom (**Unpin** undoes it). **Browser** shows on macOS only, and **Simulator** only on a Mac where Xcode's `xcrun simctl` is installed.
 
 To wire from the toolbar: select a pane, click **Connect**, use the arrow keys to choose the other pane, and press `Enter` (or `Esc` to cancel). Dragging a pane's **+** handle does the same with the mouse. See [Wiring](Wiring).
 

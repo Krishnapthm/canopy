@@ -5500,6 +5500,8 @@ impl Render for AppWindow {
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.sync_viewport(window);
+        // A window resize re-tiles (the Files panel does not: it resizes the canvas, not the window).
+        if self.canvas_state.tile_window_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);
         self.sync_panes(cx);
         // Keys on the canvas itself are commands (Space pans), not typing, so the pointer stays.

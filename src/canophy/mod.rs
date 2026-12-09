@@ -16,6 +16,7 @@
 //! - Law 9. Closing a browser pane's last tab closes the pane.
 //! - Law 10. A plain wheel scrolls content the person has entered, and pans the canvas elsewhere (`input::wheel_owner`).
 //! - Law 11. A press moves a pane that enters on a double-click until it is entered (`input::press_owner`).
+//! - Law 12. Tile view locks the canvas: no pan, zoom, move or resize by hand (`Intent::by_hand`), and no camera glide to a pane.
 //!
 //! # Step order
 //!

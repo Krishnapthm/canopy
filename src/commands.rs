@@ -34,7 +34,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.zoom_reset", &[], "Reset canvas zoom."),
     cmd("canvas.arrange", &[opt("layout"), opt("picker"), opt("space")], "Arrange selected cells or the current space: tidy, row, column or wires. Omit layout to repeat the last; picker opens the layout menu."),
     cmd("canvas.undo", &[], "Restore geometry before the last canvas move, resize or arrange."),
-    cmd("canvas.tile", &[], "Tile view: fit every expanded terminal and agent of the current space into the visible canvas, tmux-style, with the selected one largest; collapsed ones line up below. Other panes stay where they are. Repeat to put everything back."),
+    cmd("canvas.tile", &[], "Tile view: fit every expanded terminal and agent of the current space into the visible canvas, tmux-style, with the selected one largest; collapsed ones line up below. Other panes stay where they are. The canvas is locked while it is on: no pan, zoom, drag or resize. Repeat to put everything back."),
     cmd("canvas.fit", &[], "Fit the selection, else everything in the current space or Home; repeat to restore the previous camera."),
     cmd("canvas.mode", &[], "Enter canvas mode: its keys take priority and unbound keys are swallowed until Enter or Escape."),
     cmd("canvas.leave", &[], "Cancel a keyboard connection, or leave canvas mode with selection unchanged."),
@@ -146,7 +146,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("terminal.pin", &[req("terminal"), req("pinned")], "Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pins are kept with the terminal, so every Canopy client shows them, and end with it."),
     cmd("terminal.kill", &[req("terminal")], "End a terminal. The core also ends the helpers it started, unless they were started with --outlive-parent."),
     // What you see.
-    cmd("space.select", &[opt("index"), opt("id")], "Show a space (by position or id)."),
+    cmd("space.select", &[opt("index"), opt("id")], "Show a space (by position or id). On the canvas this enters the space, like opening its card on Home."),
     cmd("space.next", &[], "Show the next space."),
     cmd("space.prev", &[], "Show the previous space."),
     cmd("tab.select", &[opt("index"), opt("id")], "Show a tab (by position in the space, or id)."),

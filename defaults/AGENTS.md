@@ -573,6 +573,7 @@ The main ones:
   splits stay there; `spaces()` gives each space's `machine`, null here),
   `space.close {id?, confirmed?}`, `space.rename {id?, name}` ("": Canopy's name again),
   `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`.
+  On the canvas, `space.select`, `space.next` and `space.prev` enter the space (like opening its card on Home), not just mark it active.
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
 - Local files with absolute paths: `file.rename {from, to}`, `file.copy {from, to | into}`,
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
@@ -1101,6 +1102,7 @@ including a small herdr-core skill you can install with the user's permission.
 Canvas settings: `canvas_color` is null for theme default or a hex color.
 Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.expand`, `panel.close`.
 Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
+Tile view (`canvas.tile`) locks the canvas: panes cannot be panned, zoomed, moved or resized by hand until it is toggled off, and `canvas.zoom_*`/`canvas.fit*` toast instead.
 
 Canvas mouse (Figma style): click selects, drag moves the selection, a drag on empty canvas draws a
 selection box (Shift adds), double-click enters a cell (expands it, focuses its terminal; on an
