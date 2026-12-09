@@ -681,7 +681,7 @@ impl AppWindow {
             .flex().items_center().h_full()
             .when(docked, |d| d.flex_none())
             // Room for the active tab's outward curves, which the clip would otherwise cut off.
-            .when(!docked, |d| d.role(gpui::Role::TabList).min_w_0().flex_shrink_1().overflow_hidden().px(wpx(ui::RADIUS)));
+            .when(!docked, |d| d.role(gpui::Role::TabList).min_w_0().flex_shrink_1().overflow_x_scroll().px(wpx(ui::RADIUS)));
         for (i, tab) in tabs.iter().enumerate() {
             let selected = i == *active;
             let title = if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab".to_owned() };
@@ -1481,7 +1481,19 @@ impl AppWindow {
             }
             "canvas.browser_clear" => {
                 if a["confirmed"].as_bool() != Some(true) {
-                    return self.confirm("Clear browsing data?", "Cookies, storage and cache for every browser pane are deleted. Sites will ask you to sign in again.", "Clear", name, json!({"pane": id, "confirmed": true}), window, cx);
+                    const DETAIL: &str = "Cookies, storage and cache for every browser pane are deleted. Sites will ask you to sign in again.";
+                    #[cfg(target_os = "macos")]
+                    if self.canvas_state.browsers.panes.get(&id).and_then(|ui| ui.popped) == Some(window.window_handle()) {
+                        // Overlays draw in the main window: a pop-out asks with its own native sheet.
+                        let answer = window.prompt(gpui::PromptLevel::Warning, "Clear browsing data?", Some(DETAIL),
+                            &[gpui::PromptButton::cancel("Cancel"), gpui::PromptButton::new("Clear")], cx);
+                        cx.spawn_in(window, async move |this, cx| {
+                            if !matches!(answer.await, Ok(1)) { return; }
+                            let _ = this.update_in(cx, |this, window, cx| this.run_key("canvas.browser_clear", json!({"pane": id, "confirmed": true}), window, cx));
+                        }).detach();
+                        return;
+                    }
+                    return self.confirm("Clear browsing data?", DETAIL, "Clear", name, json!({"pane": id, "confirmed": true}), window, cx);
                 }
                 if let Err(e) = self.clear_browsing_data(window, cx) { self.fail(e); }
             }
@@ -2916,7 +2928,15 @@ impl AppWindow {
     /// Gives a new view an initial size even before its first layout.
     fn host_frame(&self, pane: &canvas::Pane) -> ([f32; 2], f64) {
         self.measured_host_frame(pane).map_or_else(|| {
-            (canophy::layout(self.canvas_state.doc.camera, pane).body_world.map(|v| v.max(1.)), 1.)
+            let body = canophy::layout(self.canvas_state.doc.camera, pane).body_world.map(|v| v.max(1.));
+            // A fixed viewport lays out at its own size, fitted to the body, as `viewport_rect` will place it.
+            match fixed_viewport(pane) {
+                Some([w, h]) => {
+                    let zoom = page_zoom(pane, body, body[0]);
+                    ([(f64::from(w) * zoom) as f32, (f64::from(h) * zoom) as f32], zoom)
+                }
+                None => (body, 1.),
+            }
         }, |(frame, _)| frame)
     }
 
@@ -3041,6 +3061,10 @@ mod host_tests {
             *viewport = Some([288., 350.]);
             let pane = this.canvas_state.doc.panes[0].clone();
             assert_eq!(this.host_frame(&pane), ([576., 700.], 2.));
+            // Before its first layout a new view still takes the preset's size, not the body's.
+            this.bounds.borrow_mut().remove("panel-body:b1");
+            let ([w, h], zoom) = this.host_frame(&pane);
+            assert!((w / zoom as f32 - 288.).abs() < 0.01 && (h / zoom as f32 - 350.).abs() < 0.01);
         });
     }
 }
