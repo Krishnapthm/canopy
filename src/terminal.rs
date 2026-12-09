@@ -316,10 +316,11 @@ impl Grid {
         if (cols, rows) == (self.vt.cols, self.vt.rows) && dev == self.vt_cell {
             return;
         }
+        let size_changed = (cols, rows) != (self.vt.cols, self.vt.rows);
         self.vt.resize(cols, rows, dev.0, dev.1);
         self.vt_cell = dev;
         if let Some(chan) = self.channel {
-            self.core.resize(chan, cols, rows);
+            if size_changed { self.core.resize_latest(chan, cols, rows); }
             // Mode 2048 programs wait for this report, not SIGWINCH.
             let replies = self.vt.take_replies();
             self.core.automatic_input(chan, &replies);
@@ -585,7 +586,7 @@ impl TerminalView {
 
     /// A canvas terminal: draws at `scale` in a pane whose body is `body` world px. With
     /// `reflow` the grid refits to that body (at scale 1, so never to the zoom); without it the
-    /// grid stays and is drawn to fit, so a pinch or a corner drag reflows once, when it settles.
+    /// grid stays and is drawn to fit while the camera moves.
     /// `corner` is the frame's inner bottom radius in world px (see `corner`).
     pub fn set_scale(&mut self, scale: f32, body: Size<Pixels>, reflow: bool, corner: f32, cx: &mut Context<Self>) {
         let rest = if reflow || self.rest.is_none() { Some(body) } else { self.rest };
@@ -2048,13 +2049,9 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, c
     let cell = g.cell;
     let metrics = cell_metrics(window);
     let (pad_x, pad_y) = pad();
-    // The grid rarely fills the pane exactly: split what's left on both sides, so padding is even.
-    let spare_x = (f32::from(bounds.size.width) - 2.0 * pad_x - f32::from(cell.width) * g.vt.cols as f32).max(0.0);
-    let spare = (f32::from(bounds.size.height) - 2.0 * pad_y - f32::from(cell.height) * g.vt.rows as f32).max(0.0);
     let scale = window.scale_factor();
     let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-    let origin = bounds.origin + point(px(pad_x + (spare_x / 2.0).floor()), px(pad_y + (spare / 2.0).floor()));
-    let origin = point(snap(origin.x), snap(origin.y));
+    let origin = bounds.origin + point(px(pad_x), px(pad_y));
     g.origin = origin;
     let frame = g.vt.frame();
     let placements = g.vt.placements();
@@ -2362,19 +2359,15 @@ impl Render for TerminalView {
         let corner = px(self.corner * zoom);
         // On the canvas the grid fills the rest body at scale 1, whatever the zoom.
         let kept = self.rest.map(|rest| grid_at(rest, font_zoom, window));
-        // Drawn at the pane's scale, smaller only where the grid would overflow the body: glyph
-        // rounding at this scale, or a pane shrunk since the grid was fitted.
-        let scale = match (self.body, kept) {
+        let scale = zoom * font_zoom;
+        let cell = match (self.body, kept) {
             (Some(body), Some((cols, rows))) => {
-                let drawn = zoom * font_zoom;
-                let grid = size_of_grid_at(cols, rows, drawn, window);
-                drawn * (body.width * zoom / grid.width).min(body.height * zoom / grid.height).min(1.)
+                let _scaled = Scaled::new(scale);
+                let (pad_x, pad_y) = pad();
+                size(px(((f32::from(body.width) * zoom - 2. * pad_x) / f32::from(cols)).max(0.1)),
+                     px(((f32::from(body.height) * zoom - 2. * pad_y) / f32::from(rows)).max(0.1)))
             }
-            _ => zoom * font_zoom,
-        };
-        let cell = {
-            let _scaled = Scaled::new(scale);
-            cell_size(window)
+            _ => { let _scaled = Scaled::new(scale); cell_size(window) }
         };
         let hover = self.grid.borrow().hover;
         let found = hover.filter(|_| link_mods(&window.modifiers())).and_then(|pos| self.link_at(pos));
@@ -2812,6 +2805,47 @@ mod tests {
             assert_ne!(terminal.title, "outdated replay");
             assert!(tx.is_closed(), "the wrong-sized replay must not be consumed");
         });
+    }
+
+    #[gpui::test]
+    fn canvas_terminal_grid_tracks_world_size_and_has_fixed_insets(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+        struct Root { terminal: Entity<super::TerminalView>, width: f32, zoom: f32 }
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(self.width * self.zoom)).h(px(300. * self.zoom)).child(self.terminal.clone())
+            }
+        }
+        let (root, cx) = cx.add_window_view(|_, cx| Root {
+            terminal: cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 5), cx)),
+            width: 400., zoom: 1.,
+        });
+        let set = |cx: &mut VisualTestContext, width: f32, zoom: f32| {
+            root.update(cx, |root, cx| {
+                root.width = width; root.zoom = zoom;
+                root.terminal.update(cx, |terminal, cx| terminal.set_scale(zoom, size(px(width), px(300.)), true, 0., cx));
+                cx.notify();
+            });
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        };
+        let geometry = |cx: &mut VisualTestContext| root.read_with(cx, |root, cx| {
+            let terminal = root.terminal.read(cx);
+            let grid = terminal.grid.borrow();
+            (terminal.dimensions(), grid.cell, grid.origin)
+        });
+        set(cx, 400., 1.);
+        let (grid, cell, origin) = geometry(cx);
+        let (pad_x, pad_y) = super::pad();
+        assert!((400. - f32::from(origin.x) - f32::from(cell.width) * f32::from(grid.0) - pad_x).abs() < 0.01);
+        assert!((300. - f32::from(origin.y) - f32::from(cell.height) * f32::from(grid.1) - pad_y).abs() < 0.01);
+        set(cx, 405., 1.);
+        let (_, _, wider_origin) = geometry(cx);
+        assert_eq!(origin, wider_origin, "inset stays fixed as the pane changes size");
+        set(cx, 400., 0.73);
+        let (zoom_grid, zoom_cell, _) = geometry(cx);
+        assert_eq!(zoom_grid, grid, "zoom preserves columns and rows");
+        assert!((f32::from(zoom_cell.width) - f32::from(cell.width) * 0.73).abs() < 0.01, "zoom preserves the picture's cell width");
+        assert!((f32::from(zoom_cell.height) - f32::from(cell.height) * 0.73).abs() < 0.01, "zoom preserves the picture's cell height");
     }
 
     #[gpui::test]
