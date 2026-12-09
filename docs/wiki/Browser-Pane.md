@@ -66,7 +66,7 @@ pop-out window. As in Chrome, tabs sit a little below the top of their strip wit
 small gaps between them, and the active tab shares its color with the row below
 it, so it flows into the address row. Tabs are up to 180 px wide
 and shrink evenly, to 96 px, as more open. When more tabs are open than fit, scroll the
-strip sideways (a plain mouse wheel works too). On the canvas, an unentered pane pans the canvas instead, so enter the pane first. Each shows a
+strip sideways (a plain mouse wheel works too) and a new or selected tab scrolls into view. On the canvas, a pane you have not entered passes a vertical wheel to the canvas, so enter the pane first; horizontal scrolling always works. Each shows a
 globe and its title: Canopy never loads a page's own icon, because that would be a
 request outside the page.
 
@@ -131,7 +131,7 @@ The menu is as tall as its rows, up to the window. In a short window it scrolls 
 | **Viewport** | Choose **Responsive**, **1280 × 800**, **1024 × 768**, **Mobile 375 × 812**, or **Tablet 768 × 1024**. A check marks the saved choice. Responsive pages reflow as the pane resizes. Each fixed size sets the page's CSS viewport and scales it to fit, centered in the pane. A page that loads for the first time on a fixed size starts at that size, with no reflow once it is laid out. |
 | **Links** | **Open links in built-in browser**: checked, links clicked in terminals open in a browser tab; unchecked, in your system browser. The same as the **Open links** setting. |
 | **Keep cookies** | Choose **Until quit** or **Forever**. A check marks the current choice. |
-| **Clear browsing data** | After a confirmation, deletes the cookies, storage and cache of every browser pane. In a pop-out, the confirmation is a sheet on that window. |
+| **Clear browsing data** | After a confirmation, deletes the cookies, storage and cache of every browser pane. In a pop-out, the confirmation is a sheet on that window, on every platform. |
 
 ### Expand
 

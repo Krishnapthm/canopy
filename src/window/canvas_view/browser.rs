@@ -277,6 +277,12 @@ struct Page {
 /// An address field and the subscription that opens what is typed in it.
 type UrlInput = (Entity<gpui_base::input::InputState>, Subscription);
 
+/// Whether a wheel event scrolls the tab strip: vertical-only input, and on the canvas only when
+/// the pane under the pointer is entered (`owner` is None in a pop-out, where nothing pans).
+fn tab_wheel_scrolls(no_x: bool, no_y: bool, owner: Option<Option<canophy::Owner>>) -> bool {
+    no_x && !no_y && owner.is_none_or(|owner| owner == Some(canophy::Owner::Content))
+}
+
 /// Where a browser header is drawn: on its pane, or in the pop-out window.
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::window) enum Host { Pane, Window }
@@ -293,6 +299,9 @@ struct PaneUi {
     /// The pop-out's open menu (GPUI draws it: the menu mod draws only in the main window).
     // shortcut: the page hides while this menu is open (a native view covers GPUI), mask it like the canvas does if that bothers.
     pop_menu: Option<(Point<Pixels>, Vec<Value>)>,
+    /// The header's tab strip scroll, and the (active, count) it last scrolled into view for.
+    tab_scroll: ScrollHandle,
+    tab_seen: std::cell::Cell<(usize, usize)>,
 }
 
 /// A page's native view: the GPUI entity, and the same view for scripts run without a GPUI
@@ -677,11 +686,20 @@ impl AppWindow {
         // Docked, the tabs sit on the Files strip and the active one flows into the panel body;
         // in a pane or pop-out header they sit on the header.
         let (strip_color, fill) = self.browser_tab_colors(docked);
+        let scroll = self.canvas_state.browsers.panes.get(id).map(|ui| {
+            // A new or newly selected tab scrolls into view; the person's own scrolling is left alone.
+            if ui.tab_seen.replace((*active, tabs.len())) != (*active, tabs.len()) { ui.tab_scroll.scroll_to_item(*active); }
+            ui.tab_scroll.clone()
+        }).unwrap_or_default();
         let mut strip = div().id(SharedString::from(format!("{id}-tabs")))
             .flex().items_center().h_full()
             .when(docked, |d| d.flex_none())
             // Room for the active tab's outward curves, which the clip would otherwise cut off.
-            .when(!docked, |d| d.role(gpui::Role::TabList).min_w_0().flex_shrink_1().overflow_x_scroll().px(wpx(ui::RADIUS)));
+            // The strip scrolls on horizontal input by itself; a vertical wheel scrolls it only
+            // where the canvas does not claim it (see `tab_wheel`).
+            .when(!docked, |d| d.role(gpui::Role::TabList).min_w_0().flex_shrink_1().overflow_x_scroll().restrict_scroll_to_axis()
+                .track_scroll(&scroll).px(wpx(ui::RADIUS))
+                .on_scroll_wheel(cx.listener(move |this, e: &ScrollWheelEvent, window, cx| this.tab_wheel(&scroll, host, e, window, cx))));
         for (i, tab) in tabs.iter().enumerate() {
             let selected = i == *active;
             let title = if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab".to_owned() };
@@ -720,6 +738,19 @@ impl AppWindow {
                     .child(svg().path("icons/x.svg").size(wpx(12.)).text_color(c("muted-foreground")))));
         }
         Some(strip.into_any_element())
+    }
+
+    /// A vertical wheel over the tab strip scrolls it sideways, unless the canvas pans with it:
+    /// a canvas pane that is not entered passes the wheel through (horizontal input still scrolls).
+    fn tab_wheel(&mut self, scroll: &ScrollHandle, host: Host, e: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = e.delta.pixel_delta(window.line_height());
+        let owner = (host == Host::Pane).then(|| self.wheel_pane_owner(e.position));
+        if !tab_wheel_scrolls(delta.x.is_zero(), delta.y.is_zero(), owner) { return; }
+        let mut offset = scroll.offset();
+        offset.x += delta.y;
+        scroll.set_offset(offset);
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(super) fn browser_tab_add(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1482,7 +1513,6 @@ impl AppWindow {
             "canvas.browser_clear" => {
                 if a["confirmed"].as_bool() != Some(true) {
                     const DETAIL: &str = "Cookies, storage and cache for every browser pane are deleted. Sites will ask you to sign in again.";
-                    #[cfg(target_os = "macos")]
                     if self.canvas_state.browsers.panes.get(&id).and_then(|ui| ui.popped) == Some(window.window_handle()) {
                         // Overlays draw in the main window: a pop-out asks with its own native sheet.
                         let answer = window.prompt(gpui::PromptLevel::Warning, "Clear browsing data?", Some(DETAIL),
@@ -2812,6 +2842,18 @@ mod tests {
         for url in ["fonts.googleapis.com", "react-grab.com/api", "react-grab.com/open-file"] { assert!(!script.contains(url), "{url} left in the page script"); }
         assert_eq!(script.matches("react-grab.com").count(), 1);
         assert!(script.starts_with("window.__REACT_GRAB_DISABLED__ = true;"));
+    }
+
+    #[test]
+    fn tab_strip_wheel_passes_through_an_unentered_canvas_pane() {
+        use super::tab_wheel_scrolls as scrolls;
+        use crate::canophy::Owner;
+        assert!(scrolls(true, false, None), "a pop-out scrolls on a vertical wheel");
+        assert!(scrolls(true, false, Some(Some(Owner::Content))), "an entered pane scrolls");
+        assert!(!scrolls(true, false, Some(Some(Owner::Canvas))), "an unentered pane pans the canvas");
+        assert!(!scrolls(true, false, Some(None)));
+        assert!(!scrolls(false, false, None), "horizontal input scrolls natively");
+        assert!(!scrolls(true, true, None));
     }
 
     #[test]

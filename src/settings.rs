@@ -993,12 +993,14 @@ pub fn terminal_font() -> String {
 pub const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/GeistMono-Variable.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Italic-Variable.ttf"),
-    include_bytes!("../assets/fonts/Geist.ttf"),
+    GEIST_FONT,
     include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Italic-Variable.ttf"),
     SYMBOLS_FONT_FILE,
 ];
 
+/// The UI font, also read directly (annotation labels are drawn from its outlines).
+pub const GEIST_FONT: &[u8] = include_bytes!("../assets/fonts/Geist.ttf");
 /// The symbols font itself: terminals read icons' glyphs from it directly.
 pub const SYMBOLS_FONT_FILE: &[u8] = include_bytes!("../assets/fonts/SymbolsNerdFont-Regular.ttf");
 

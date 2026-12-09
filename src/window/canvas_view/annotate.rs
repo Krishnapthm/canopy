@@ -299,7 +299,7 @@ impl ttf_parser::OutlineBuilder for GlyphPath {
 fn burn_label(pix: &mut tiny_skia::PixmapMut<'_>, transform: tiny_skia::Transform, at: Pos, text: &str, color: Color) {
     use std::sync::OnceLock;
     static FACE: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
-    let Some(face) = FACE.get_or_init(|| ttf_parser::Face::parse(crate::settings::BUNDLED_FONTS[2], 0).ok()).as_ref() else { return };
+    let Some(face) = FACE.get_or_init(|| ttf_parser::Face::parse(crate::settings::GEIST_FONT, 0).ok()).as_ref() else { return };
     let k = LABEL_SIZE / f32::from(face.units_per_em());
     let (ascent, descent) = (f32::from(face.ascender()) * k, f32::from(face.descender()) * k);
     // The label's box is 1.618 lines tall (GPUI's default) with its text centered in it.
