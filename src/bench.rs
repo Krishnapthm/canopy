@@ -56,6 +56,29 @@ impl Drop for Timed {
     }
 }
 
+/// This process's memory as `(now, peak)` bytes, for `canopy status`. macOS
+/// reports the physical footprint (the number Activity Monitor shows, which
+/// counts GPU surfaces that RSS misses); Linux reports resident memory
+/// (VmRSS, VmHWM). None where neither is available.
+pub fn memory() -> Option<(u64, u64)> {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: proc_pid_rusage fills the zeroed v4 struct it is given for our own pid.
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        let buffer = (&mut info as *mut libc::rusage_info_v4).cast::<libc::rusage_info_t>();
+        if unsafe { libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, buffer) } != 0 { return None }
+        Some((info.ri_phys_footprint, info.ri_lifetime_max_phys_footprint))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        let bytes = |key: &str| status.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()).map(|kb| kb * 1024);
+        Some((bytes("VmRSS:")?, bytes("VmHWM:")?))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    None
+}
+
 pub fn count(c: &AtomicU64) {
     c.fetch_add(1, Relaxed);
 }
@@ -88,4 +111,18 @@ pub fn start() {
             );
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn memory_reads_this_process() {
+        let (now, peak) = super::memory().expect("memory is readable here");
+        let block = vec![1u8; 64 << 20];
+        let (after, _) = super::memory().unwrap();
+        assert!(now > 1 << 20 && peak >= now, "now {now}, peak {peak}");
+        assert!(after >= now + (32 << 20), "64 MB written shows up: {now} -> {after}");
+        drop(block);
+    }
 }

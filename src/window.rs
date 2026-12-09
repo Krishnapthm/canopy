@@ -4371,6 +4371,8 @@ impl AppWindow {
                     None => self.copies.get(&o.slot).map(|c| c.inst.name.clone()),
                 }).collect::<Vec<_>>(),
                 "errors": errors,
+                // MB, from the OS: the footprint on macOS, resident memory on Linux.
+                "memory": crate::bench::memory().map(|(now, peak)| json!({ "mb": now >> 20, "peak_mb": peak >> 20 })),
             });
         }
         json!({ "error": "expected { do }, { ls }, { commands } or { status }" })
@@ -5394,6 +5396,7 @@ impl Render for AppWindow {
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.sync_viewport(window);
+        self.sync_pdf_visibility(window, cx);
         self.sync_panes(cx);
         // Keys on the canvas itself are commands (Space pans), not typing, so the pointer stays.
         cx.set_cursor_hide_mode(if self.focus.is_focused(window) { gpui::CursorHideMode::Never } else { gpui::CursorHideMode::OnTyping });

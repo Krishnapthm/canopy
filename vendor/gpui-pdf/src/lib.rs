@@ -370,6 +370,10 @@ struct Slot {
     loading: bool,
 }
 
+fn evict_pages(pages: &mut [Slot]) -> Vec<Arc<RenderImage>> {
+    pages.iter_mut().filter_map(|slot| slot.image.take()).collect()
+}
+
 /// Colors for the [`PdfView`] chrome. Map your theme onto this; [`PdfStyle::default`]
 /// is a neutral dark palette.
 #[derive(Clone, Copy)]
@@ -583,6 +587,8 @@ pub struct PdfView {
     /// an older `image_gen` re-render; in-flight renders from an older generation are
     /// discarded so a stale-scale bitmap never lands.
     generation: u64,
+    // canopy patch: a hidden pane must not retain rendered pages.
+    hidden: bool,
     /// Painted bitmaps awaiting a `drop_image` (which needs a `Window`); drained at
     /// the top of `ensure_window`. Used when a fresh bitmap replaces an old one.
     pending_drops: Vec<Arc<RenderImage>>,
@@ -757,6 +763,7 @@ impl PdfView {
             rendered_display: 1.0,
             last_quality,
             generation: 0,
+            hidden: false,
             pending_drops: Vec::new(),
             page_input: None,
             focus: cx.focus_handle(),
@@ -1423,6 +1430,20 @@ impl PdfView {
             });
         })
         .detach();
+    }
+
+    /// Drop page bitmaps while the host pane is hidden, keeping viewer state.
+    pub fn set_hidden(&mut self, hidden: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hidden == hidden { return; }
+        self.hidden = hidden;
+        if hidden {
+            self.generation = self.generation.wrapping_add(1);
+            for arc in self.pending_drops.drain(..).chain(evict_pages(&mut self.pages)) {
+                cx.drop_image(arc, Some(window));
+            }
+        } else {
+            cx.notify();
+        }
     }
 
     /// Free every rasterized page — CPU pixel buffer (by dropping the `Arc`s) *and*
@@ -2950,6 +2971,18 @@ fn platform_keys(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn evicting_pages_drops_images_but_preserves_slots() {
+        let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]));
+        let weak = std::sync::Arc::downgrade(&image);
+        let mut pages = vec![super::Slot { image: Some(image), ..Default::default() }, super::Slot::default()];
+        let removed = super::evict_pages(&mut pages);
+        assert_eq!(pages.len(), 2);
+        assert!(pages.iter().all(|slot| slot.image.is_none()));
+        drop(removed);
+        assert!(weak.upgrade().is_none());
+    }
+
     #[test]
     fn is_pdf_sees_through_url_queries() {
         assert!(super::is_pdf("report.pdf"));

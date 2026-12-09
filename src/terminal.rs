@@ -353,6 +353,10 @@ fn track_mouse_button(buttons: &mut Vec<MouseButton>, action: GhosttyMouseAction
 impl TerminalView {
     /// Waits for pane layout before replay, bounded so an unpainted view still attaches.
     pub fn attach(core: Arc<Core>, address: String, size_hint: (u16, u16), cx: &mut Context<Self>) -> Self {
+        cx.on_release(|this: &mut Self, cx| {
+            let images = std::mem::take(&mut this.grid.borrow_mut().images);
+            cx.defer(move |cx| for image in images.into_values() { cx.drop_image(image, None); });
+        }).detach();
         let attach_deadline = cx.background_executor().now() + Duration::from_millis(100);
         let mut view = TerminalView {
             address: address.clone(),
@@ -2079,7 +2083,12 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, c
             images.push((below, Bounds::new(pos, size(px(width), px(height))), img.clone()));
         }
     }
-    g.images.retain(|k, _| keep.contains(k));
+    g.images.retain(|k, image| {
+        if keep.contains(k) { true } else {
+            cx.drop_image(image.clone(), Some(window));
+            false
+        }
+    });
     let link_spans = g.link_spans.clone();
     let marked = g.marked.clone();
     drop(g);
@@ -2679,6 +2688,19 @@ impl Focusable for TerminalView {
 mod tests {
     use super::{ScrollTarget, pages_to_lines, scroll_target};
     use serde_json::{Value, json};
+
+    #[gpui::test]
+    fn closing_terminal_releases_cached_images(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext;
+        let view = cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 5), cx));
+        let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]));
+        let weak = std::sync::Arc::downgrade(&image);
+        view.update(cx, |view, _| { view.grid.borrow_mut().images.insert((1, 0, [0; 4]), image); });
+        drop(view);
+        cx.update(|_| {});
+        cx.run_until_parked();
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn output_turns_preserve_bytes_budget_and_close_order() {

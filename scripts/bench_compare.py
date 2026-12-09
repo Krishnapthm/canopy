@@ -6,14 +6,12 @@ baseline comparison.
 
     scripts/bench_compare.py ghostty|herdr --root <bench artifact folder>
 
-Canopy 1.x runs in a throwaway session (`herdr --session hb1`), stopped and
-deleted after. Run `scripts/bench.py` first: it writes the fake agent.
+Run `scripts/bench.py` first: it writes the fake agent. The Herdr comparison
+is disabled until its configuration and session isolation are verified.
 """
 
 import argparse
-import json
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -38,16 +36,9 @@ def measure(name, pids, secs=10):
 
 
 def ghostty(*cmd):
-    subprocess.run(["open", "-na", GHOSTTY, "--args", "--font-size=15", "--window-width=140", "--window-height=40",
-                    "--confirm-close-surface=false", "--quit-after-last-window-closed=true", "-e", *cmd])
-    time.sleep(3)
-    out = subprocess.run(["pgrep", "-n", "-f", "Ghostty.app/Contents/MacOS/ghostty"], capture_output=True, text=True).stdout
-    return int(out)
-
-
-def kill(pid):
-    subprocess.run(["kill", str(pid)])
-    time.sleep(1)
+    return subprocess.Popen([os.path.join(GHOSTTY, "Contents/MacOS/ghostty"),
+                             "--font-size=15", "--window-width=140", "--window-height=40",
+                             "--confirm-close-surface=false", "--quit-after-last-window-closed=true", "-e", *cmd])
 
 
 def main():
@@ -60,51 +51,16 @@ def main():
     if not os.path.exists(AGENT):
         sys.exit("run scripts/bench.py once first (it writes the fake agent)")
     py = sys.executable
-    if args.target == "ghostty":
-        g = ghostty("/bin/zsh")
-        measure("idle-shell", [g])
-        kill(g)
-        g = ghostty(py, AGENT)
-        measure("agent", [g])
-        kill(g)
-        g = ghostty(py, TUI)
-        measure("tui", [g])
-        kill(g)
-        return
-    env = dict(os.environ, HERDR_SESSION="hb1", PATH=os.path.expanduser("~/.local/bin") + ":/opt/homebrew/bin:" + os.environ["PATH"])
-    h = lambda *a: json.loads(subprocess.run(["herdr", *a], env=env, capture_output=True, text=True).stdout or "{}")
-    g = ghostty(os.path.expanduser("~/.local/bin/herdr"), "--session", "hb1")
-    client = int(subprocess.run(["pgrep", "-fx", "herdr --session hb1"], capture_output=True, text=True).stdout)
-    server = int(subprocess.run(["pgrep", "-P", str(client), "-f", "herdr server"], capture_output=True, text=True).stdout)
-    procs = [g, client, server]
-    focused = lambda: [p["pane_id"] for p in h("pane", "list")["result"]["panes"] if p["focused"]][0]
-    try:
-        measure("idle-shell", procs)
-        h("pane", "run", focused(), shlex.join([py, AGENT]))
-        measure("agent", procs)
-        h("tab", "create", "--focus")
-        h("pane", "run", focused(), shlex.join([py, TUI]))
-        measure("tui", procs)
-        h("tab", "create", "--focus")
-        p1 = focused()
-        h("pane", "run", p1, shlex.join([py, AGENT]))
-        p2 = h("pane", "split", p1, "--direction", "right")["result"]["pane"]["pane_id"]
-        h("pane", "run", p2, shlex.join([py, TUI]))
-        p3 = h("pane", "split", p2, "--direction", "down")["result"]["pane"]["pane_id"]
-        h("pane", "run", p3, shlex.join([py, AGENT]))
-        h("pane", "split", p3, "--direction", "down")
-        measure("four-panes", procs)
-        h("tab", "create", "--focus")
-        measure("idle-busy-bg", procs)
-        for _ in range(7):
-            h("tab", "create", "--focus")
-            h("pane", "run", focused(), shlex.join([py, AGENT]))
-        measure("ten-agents", procs)
-    finally:
-        kill(g)
-        for cmd in (["session", "stop", "hb1"], ["session", "delete", "hb1"]):
-            subprocess.run(["herdr", *cmd], env=env, capture_output=True)
-        subprocess.run(["pkill", "-f", AGENT])
+    if args.target == "herdr":
+        sys.exit("bench: Herdr comparison disabled until isolation is verified")
+    for name, command in (("idle-shell", ["/bin/zsh"]), ("agent", [py, AGENT]), ("tui", [py, TUI])):
+        process = ghostty(*command)
+        try:
+            measure(name, [process.pid])
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.wait()
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ Read AGENTS.local.md too when present.
 - Never leave an app or core you started running after a step, except the dev
   window.
 - No telemetry, update checks, feedback uploads or app-owned network requests.
+- Every feature PR reports before and after memory and benchmark numbers.
 - No push, repo creation, publishing or release without the maintainer's instruction.
 - No em dashes. Commit as type(scope): description, lowercase, imperative,
   without agent attribution.
