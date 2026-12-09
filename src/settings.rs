@@ -633,7 +633,7 @@ impl Default for Settings {
             dark: true,
             colors: BTreeMap::new(),
             pane_scrollbars: true,
-            terminal_padding: [10.0, 6.0],
+            terminal_padding: [5.0, 3.0],
             terminal_opacity: 1.0,
             clipboard_write: true,
             minimum_contrast: 1.0,
@@ -1201,7 +1201,7 @@ mod tests {
         let main: Node = serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
         assert!(main.look.theme.is_none() && main.look.colors.is_none() && main.look.font.is_none() && main.look.font_size.is_none() && main.look.ui_font.is_none());
         assert_eq!(Settings::compose(&Person::default(), &main.look, true).font_size, 14.0);
-        assert_eq!(main.look.terminal_padding, Some([14.0, 12.0]));
+        assert_eq!(main.look.terminal_padding, Some([7.0, 6.0]));
         let mut terminals: Node = serde_json::from_str(r#"{"id":"root","type":"column","theme":"graphite","font_size":15,"children":[]}"#).unwrap();
         assert_eq!(Settings::compose(&person, &terminals.look, true).font_size, 15.0);
         let main_settings = Settings::compose(&person, &main.look, true);

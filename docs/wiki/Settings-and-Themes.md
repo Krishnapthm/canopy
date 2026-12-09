@@ -63,6 +63,8 @@ Open **Settings** > **Look** and scroll to **Browser**. The same settings are av
 
 See [Cookies and site data](Browser-Pane#cookies-and-site-data) for data controls and [Links from terminals](Browser-Pane#links-from-terminals) for where new tabs open.
 
+Terminal padding defaults to 5 pixels horizontally and 3 vertically. The shipped main layout sets it to 7 and 6 pixels. Set `terminal_padding` in a layout to change these values.
+
 ## Themes
 
 1. Select **Look** in **Settings**.
