@@ -178,7 +178,7 @@ The bar sits at the bottom of the still:
 | **Select** | Hover to see the element under the pointer. Click it to open a shared comment card, drag across text to select a text region, or drag elsewhere to comment on an area. |
 | **Pen** | Draws freehand on the still. |
 | **Box** | Draws a rectangle. |
-| **Text** | Click, type a label, then press `Enter`. |
+| **Text** | Click, type a label, then press `Enter`. The label is drawn into the still Canopy attaches, in the same color. |
 
 Choose a page element or region to open the shared comment card. Type a note and press `Enter` to add it. The card's buttons delete the comment or send it by itself. Use the comment header to choose a running agent and send all saved comments. Canopy lists agents wired to the pane first, then other running agents; when exactly one agent is available, it uses that agent automatically. Comments survive closing the still and reopening **Annotate**.
 
