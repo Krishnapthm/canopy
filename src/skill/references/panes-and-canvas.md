@@ -4,7 +4,7 @@
 
 Everything on the canvas is a pane. Kinds: terminal and agent panes (ids are core
 addresses like `t7`), sub-agent cells (`sub:<parent>:<id>`), and panes opened with
-`canopy pane new`: `file` (text, images, PDFs), `browser`, `sim`, and mod panes
+`canopy pane new`: `file` (text, DOCX, images, PDFs), `browser`, `sim`, and mod panes
 such as `mod:note` (ids `p<N>`, never reused).
 
 ```sh
@@ -15,7 +15,10 @@ canopy pane shot p1 [file.png]   # needs the pane on screen (browsers excepted)
 canopy pane close p1       # a note holding text refuses: only the person closes it
 ```
 
-- `read` on a PDF gives its page text; on an image, its path and pixel size.
+- `read` on a PDF gives its page text. On an image it gives the path and pixel
+  size, and on a DOCX it gives the body text.
+- The canvas and Files panel refresh open previews when the file changes, including
+  after an atomic save.
 - A note's text is what `read` returns; mods save it with `canvas.pane_set`.
 - Panes opened from a Canopy terminal are placed beside and wired to it by default; pass
   `--no-wire` to leave the new pane unwired.

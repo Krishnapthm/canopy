@@ -12,7 +12,8 @@ mod keyboard;
 mod helper_bar;
 mod comments_ui;
 mod file_view;
-use file_view::{FileHost, FileMode, Previewable, previewable};
+use file_view::{FileHost, FileMode};
+use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod pane_commands;
@@ -73,6 +74,8 @@ pub(super) struct State {
     sub_watches: HashMap<String, Task<()>>,
     /// Rendered Markdown and JSONL files by path.
     previews: HashMap<String, Preview>,
+    file_watches: HashMap<String, Task<()>>,
+    file_images: HashMap<String, Arc<gpui::RenderImage>>,
     /// Each Markdown view's headings, by its host slot, for the outline: (view, rendered
     /// revision, headings). Rebuilt only when the text changes, not on every scroll frame.
     outlines: RefCell<HashMap<String, (EntityId, usize, Rc<[gpui_base::OutlineHeading]>)>>,
@@ -214,7 +217,12 @@ struct Motion {
 /// selection stay with the view. One watcher reloads them all, so a change reads and toasts once.
 struct Preview {
     views: HashMap<FileHost, Entity<gpui_base::TextViewState>>,
-    _watch: Task<()>,
+}
+
+enum FileReload {
+    Pdf(pdf::ParsedPdf),
+    Image(Arc<gpui::RenderImage>),
+    Text(String),
 }
 
 /// Zoom anchor and, on inputs without an end event, its pending quiet-period timer.
@@ -308,6 +316,8 @@ impl State {
             subs: HashMap::new(),
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
+            file_watches: HashMap::new(),
+            file_images: HashMap::new(),
             outlines: RefCell::default(),
             comment_sets: HashMap::new(),
             comment_ui: HashMap::new(),
@@ -1583,6 +1593,12 @@ impl AppWindow {
             return;
         }
         if !self.finish_open_text_comment(window, cx) { return; }
+        if let Some(path) = tab.as_ref().and_then(canvas::PanelTab::file)
+            && file_kind(Path::new(path)).uses_pane_in_dock()
+        {
+            self.open_preview(json!({"path":path}), true, window, cx);
+            return;
+        }
         let state = &mut self.canvas_state;
         if tab.is_none() {
             state.files = true;
@@ -1650,25 +1666,6 @@ impl AppWindow {
                         .chain(state.file_path().map(String::as_str))
                         .filter(|path| affected(path)).map(str::to_owned).collect::<HashSet<_>>();
                     mods::send_command("files", &json!({"name":"branch_changed","args":{"root":root,"paths":paths}}).to_string());
-                    for path in &paths {
-                        state.previews.remove(path);
-                        state.image_sizes.remove(path);
-                        state.image_errors.remove(path);
-                        if matches!(previewable(Path::new(path)), Some(Previewable::Svg))
-                            || canvas::file_kind(Path::new(path)) == "image"
-                        {
-                            super::invalidate_image(&gpui::Resource::Path(Path::new(path).into()), window, cx);
-                        }
-                    }
-                    for pane in &state.doc.panes {
-                        if pane.path().is_some_and(|path| paths.contains(path))
-                            && let Some(pdf) = state.pdfs.remove(&pane.id)
-                        {
-                            state.pdf_drops.push(pdf);
-                        }
-                    }
-                    this.release_pdf_drops(window, cx);
-                    this.load_previews(None, window, cx);
                     cx.notify();
                 }
                 if let Err(error) = &result { this.command_error("Switch branch", error, window, cx); }
@@ -2140,7 +2137,7 @@ impl AppWindow {
     ) -> Result<Value, String> {
         let path = Path::new(path);
         if !path.is_absolute() { return Err("canvas.pane_new: plan path must be absolute".into()); }
-        if previewable(path) != Some(Previewable::Markdown) { return Err("canvas.pane_new: plan path must be Markdown".into()); }
+        if file_kind(path) != FileKind::Markdown { return Err("canvas.pane_new: plan path must be Markdown".into()); }
         let path = path.canonicalize().map_err(|e| format!("cannot open plan: {e}"))?;
         let content = canvas::read_preview(&path).map_err(|e| format!("cannot read plan: {e}"))?;
         let path = path.to_string_lossy().into_owned();
@@ -2182,7 +2179,7 @@ impl AppWindow {
                 .map(|space| space.id.clone()).or_else(|| self.canvas_state.active_dock_space().map(str::to_owned));
             (self.view_center(window), space)
         });
-        let (pane, path, _) = self.add_file_pane(Path::new(&path), point, space, canvas::FileRole::Plan, window, cx)?;
+        let (pane, path, _) = self.add_file_pane(Path::new(&path), point, space, canvas::FileRole::Plan, false, window, cx)?;
         self.open_preview(json!({"path":path,"role":"plan","opener":opener,"pane_id":pane}), false, window, cx);
         let wired = wire.as_ref().is_some_and(|address| self.canvas_state.doc.connect(&pane, &address.0));
         self.canvas_changed(cx);
@@ -2216,7 +2213,7 @@ impl AppWindow {
             _ => return self.fail("plan pane_id must be a pane id"),
         };
         if role == canvas::FileRole::Plan
-            && args["path"].as_str().is_some_and(|path| previewable(Path::new(path)) != Some(Previewable::Markdown))
+            && args["path"].as_str().is_some_and(|path| file_kind(Path::new(path)) != FileKind::Markdown)
         {
             return self.fail("plan previews require a Markdown file");
         }
@@ -2251,11 +2248,35 @@ impl AppWindow {
             if !path.is_absolute() {
                 return self.fail("preview path must be absolute");
             }
-            let path = path
-                .canonicalize()
-                .unwrap_or_else(|_| path.to_owned())
-                .to_string_lossy()
-                .into_owned();
+            let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+            let kind = file_kind(&canonical);
+            if kind.uses_pane_in_dock() {
+                let space = self.canvas_state.active_dock_space().map(str::to_owned);
+                match self.add_file_pane(path, point, space.clone(), role, true, window, cx) {
+                    Ok((id, canonical, _)) => {
+                        let state = &mut self.canvas_state;
+                        if !state.remove_active_panel_file_owner(&canonical) {
+                            state.doc.panel.file_spaces.remove(&canonical);
+                            state.doc.panel.tabs.retain(|tab| tab.file() != Some(&canonical));
+                        }
+                        state.show_dock_tab(canvas::PanelTab::Pane(id), space.map(SpaceId));
+                        self.canvas_changed(cx);
+                        self.focus.focus(window, cx);
+                        self.sync(window, cx);
+                        cx.notify();
+                    }
+                    Err(error) => self.file_preview_error(path, error, window, cx),
+                }
+                return;
+            }
+            // A transcript tab can be opened before its writer creates the file.
+            if (kind != FileKind::Jsonl || path.exists())
+                && let Err(error) = self.validate_preview(path, kind)
+            {
+                self.file_preview_error(path, error, window, cx);
+                return;
+            }
+            let path = canonical.to_string_lossy().into_owned();
             if role == canvas::FileRole::Plan && pane_id.as_ref().is_some_and(|id| !self.canvas_state.doc.panes.iter().any(|pane| {
                 pane.id == *id && matches!(&pane.kind, canvas::Kind::File { path: pane_path, role: canvas::FileRole::Plan } if pane_path == &path)
             })) {
@@ -2300,7 +2321,7 @@ impl AppWindow {
                 crate::comments::Target::File(Path::new(&path).to_owned())
             };
             if let Err(error) = self.load_comment_set(target, window, cx) { self.fail(error); }
-            if previewable(Path::new(&path)) == Some(Previewable::Html)
+            if file_view::is_browser_file(&path)
                 && self.canvas_state.file_mode(&FileHost::Panel, &path) == FileMode::Preview
             {
                 match self.set_file_mode(&path, FileMode::Preview, None, window, cx) {
@@ -2318,7 +2339,7 @@ impl AppWindow {
             return;
         }
         let room = self.canvas_state.doc.room.clone();
-        match self.add_file_pane(std::path::Path::new(path), point, room, role, window, cx) {
+        match self.add_file_pane(std::path::Path::new(path), point, room, role, false, window, cx) {
             Ok((id, ..)) => {
                 if role == canvas::FileRole::Plan {
                     self.canvas_state.doc.undock(&id, point);
@@ -2332,7 +2353,7 @@ impl AppWindow {
                 if let Err(error) = self.load_comment_set(target, window, cx) { self.fail(error); }
                 if person { self.show_full_size(&id, window, cx) } else { self.toast_out_of_view(&id, window, cx) }
             },
-            Err(e) => self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":e}}), window, cx),
+            Err(error) => self.file_preview_error(Path::new(path), error, window, cx),
         }
     }
 
@@ -2397,6 +2418,16 @@ impl AppWindow {
                 | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } => {}
             }
         }
+        if let Some(id) = state.active_panel_pane()
+            && let Some(view) = state.pdfs.get(id)
+        {
+            let body = self.bounds.borrow().get(&format!("panel-body:{id}"))
+                .map_or([400., 500.], |bounds| [bounds.size.width.into(), bounds.size.height.into()]);
+            view.update(cx, |view, cx| {
+                view.set_fit_size(body, cx);
+                view.set_display_scale(1., Some(1.), cx);
+            });
+        }
         #[cfg(target_os = "macos")]
         if rested { self.sync_resting_browser_stills(cx); }
     }
@@ -2418,36 +2449,50 @@ impl AppWindow {
         self.canvas_state.doc.camera.to_world([f32::from(size.width) / 2., f32::from(size.height) / 2.])
     }
 
+    fn validate_preview(&self, path: &Path, kind: FileKind) -> Result<(), String> {
+        let result = match kind {
+            FileKind::Pdf if pdf::has_pdf_header(path) => Ok(()),
+            FileKind::Image if path.is_file() => Ok(()),
+            FileKind::Pdf | FileKind::Image => Err("invalid or unreadable file".into()),
+            FileKind::Svg | FileKind::Word | FileKind::Html | FileKind::Markdown | FileKind::Jsonl | FileKind::Text =>
+                canvas::read_preview(path).map(|_| ()).map_err(|error| error.to_string()),
+        };
+        result.map_err(|error| format!("Can't preview {}: {error}", path.display()))
+    }
+
+    pub(super) fn file_preview_error(&mut self, path: &Path, error: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.toast(Toast {
+            title: "Could not preview file".into(), body: Some(error.clone()), level: Level::Error,
+            action: Some(("file.reveal".into(), json!({
+                "path": if path.exists() { path } else { path.parent().unwrap_or(path) },
+            }))),
+        }, window, cx);
+        self.fail(error);
+    }
+
     /// Opens or moves a file-backed pane, returning its id, canonical path and kind.
-    pub(super) fn add_file_pane(&mut self, path: &std::path::Path, point: canophy::Point, space: Option<String>, role: canvas::FileRole, window: &mut Window, cx: &mut Context<Self>) -> Result<(String, String, String), String> {
-        let kind = canvas::file_kind(path);
+    pub(super) fn add_file_pane(&mut self, path: &std::path::Path, point: canophy::Point, space: Option<String>, role: canvas::FileRole, docked: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(String, String, String), String> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        match kind {
-            "file" if canvas::read_preview(path).is_err() => return Err(format!("Can't preview {name}")),
-            "pdf" if !pdf::has_pdf_header(path) => return Err(format!("Can't open {name}: not a PDF")),
-            _ => {}
-        }
-        if kind == "image" && !path.is_file() {
-            return Err(format!("Can't open {name}: not a readable image"));
-        }
-        let canonical = path.canonicalize().map_err(|e| match kind {
-            "image" => format!("Can't open {name}: not a readable image"),
-            _ => format!("Can't open {}: {e}", path.display()),
-        })?.to_string_lossy().into_owned();
+        let canonical = path.canonicalize().map_err(|e| format!("Can't open {name}: {e}"))?
+            .to_string_lossy().into_owned();
+        let kind = file_kind(Path::new(&canonical));
+        self.validate_preview(Path::new(&canonical), kind)?;
         let (kind, natural) = match kind {
-            "image" => {
+            FileKind::Image => {
                 let (w, h) = self.open_image(path, &canonical).map_err(|_| format!("Can't open {name}: not a readable image"))?;
                 let natural = canophy::Natural { content: canophy::WorldSize::new(w as f32, h as f32), chrome: canophy::WorldSize::default() };
                 (canvas::Kind::Image { path: canonical.clone() }, Some(natural))
             }
-            "pdf" => (canvas::Kind::Pdf { path: canonical.clone(), highlights: vec![] }, None),
-            _ => (canvas::Kind::File { path: canonical.clone(), role }, None),
+            FileKind::Pdf => (canvas::Kind::Pdf { path: canonical.clone(), highlights: vec![] }, None),
+            FileKind::Svg | FileKind::Word | FileKind::Html | FileKind::Markdown | FileKind::Jsonl | FileKind::Text =>
+                (canvas::Kind::File { path: canonical.clone(), role }, None),
         };
         let path = canonical;
         let doc = &mut self.canvas_state.doc;
         // An HTML file showing its Preview is a browser pane on the canvas; reopening keeps it.
-        let reuse = doc.panes.iter().find(|p| p.path() == Some(path.as_str()) || (!doc.docked(&p.id)
-            && matches!(&p.kind, canvas::Kind::Browser { source: Some(source), .. } if *source == path))).map(|p| p.id.clone());
+        let reuse = doc.panes.iter().find(|p| doc.docked(&p.id) == docked && (!docked || p.space == space)
+            && (p.path() == Some(path.as_str()) ||
+                matches!(&p.kind, canvas::Kind::Browser { source: Some(source), .. } if *source == path))).map(|p| p.id.clone());
         let (id, kind_name, parsed) = if let Some(pane) = reuse.and_then(|id| doc.panes.iter_mut().find(|p| p.id == id)) {
             // A reopened file pane moves to where it was opened.
             let (id, rect) = (pane.id.clone(), canophy::WorldRect { x: point[0], y: point[1], ..pane.rect });
@@ -2477,7 +2522,8 @@ impl AppWindow {
             doc.panes.push(pane);
             (id, kind_name, parsed)
         };
-        if kind_name == "file" && previewable(Path::new(&path)) == Some(Previewable::Html)
+        if docked { self.canvas_state.doc.dock(&id); }
+        if kind_name == "file" && file_view::is_browser_file(&path)
             && self.canvas_state.file_mode(&FileHost::Card { pane: id.clone() }, &path) == FileMode::Preview
         {
             if let Err(error) = self.set_file_mode(&path, FileMode::Preview, Some(&id), window, cx) {
@@ -2507,6 +2553,7 @@ impl AppWindow {
     }
 
     fn load_previews(&mut self, parsed: Option<(&str, pdf::ParsedPdf)>, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_file_watches(window, cx);
         self.sync_browsers(cx);
         self.sync_pdf_views(parsed, window, cx);
         self.sync_image_sizes(window, cx);
@@ -2526,7 +2573,11 @@ impl AppWindow {
             canvas::PanelTab::File { path, .. } => Some((FileHost::Panel, path.clone())),
             canvas::PanelTab::Pane(_) => None,
         }).chain(self.canvas_state.file_path().map(|path| (FileHost::Panel, path.clone()))));
-        shown.retain(|(_, path)| matches!(previewable(Path::new(path)), Some(Previewable::Markdown | Previewable::Jsonl)));
+        shown.retain(|(_, path)| match file_kind(Path::new(path)) {
+            FileKind::Markdown | FileKind::Jsonl | FileKind::Word => true,
+            FileKind::Html => !file_view::is_browser_file(path),
+            FileKind::Pdf | FileKind::Image | FileKind::Svg | FileKind::Text => false,
+        });
         self.canvas_state.previews.retain(|path, preview| {
             preview.views.retain(|host, _| shown.iter().any(|(h, p)| h == host && p == path));
             !preview.views.is_empty()
@@ -2535,8 +2586,15 @@ impl AppWindow {
         for (host, path) in shown {
             if self.canvas_state.previews.get(&path).is_some_and(|p| p.views.contains_key(&host)) { continue; }
             let is_plan = plan_paths.contains(&path);
-            let text = preview_source(&path);
-            let view = cx.new(|cx| gpui_base::TextViewState::markdown(&text, cx));
+            let text = preview_source(&path).unwrap_or_else(|_| {
+                if file_kind(Path::new(&path)) == FileKind::Jsonl { "Waiting for transcript".into() }
+                else { String::new() }
+            });
+            let view = cx.new(|cx| if file_kind(Path::new(&path)) == FileKind::Html {
+                gpui_base::TextViewState::html(&text, cx)
+            } else {
+                gpui_base::TextViewState::markdown(&text, cx)
+            });
             let target = if is_plan {
                 crate::comments::Target::Plan(Path::new(&path).to_owned())
             } else {
@@ -2555,46 +2613,74 @@ impl AppWindow {
                     this.refresh_text_comment_highlights(&target, &view, cx);
                 }
             }).detach();
-            if let Some(preview) = self.canvas_state.previews.get_mut(&path) {
-                preview.views.insert(host, view);
+            self.canvas_state.previews.entry(path).or_insert_with(|| Preview { views: HashMap::new() })
+                .views.insert(host, view);
+        }
+    }
+
+    /// One native subscription per open path, including inactive dock tabs.
+    fn sync_file_watches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let paths: HashSet<_> = state.doc.panes.iter().filter_map(|pane| match &pane.kind {
+            canvas::Kind::Browser { source, .. } => source.as_deref(),
+            canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } => pane.path(),
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } => None,
+        }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
+            .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
+        state.file_watches.retain(|path, _| paths.contains(path));
+        state.file_images.retain(|path, image| {
+            if paths.contains(path) { return true; }
+            cx.drop_image(image.clone(), Some(window));
+            false
+        });
+        for path in paths {
+            if self.canvas_state.file_watches.contains_key(&path) { continue; }
+            // Transcript display names also use the sibling metadata file.
+            let metadata = (file_kind(Path::new(&path)) == FileKind::Jsonl)
+                .then(|| Path::new(&path).with_extension("meta.json"));
+            let watch = crate::files::watch_file(Path::new(&path), metadata);
+            let Ok(watch) = watch else {
+                // The home watcher already reports backend initialization failures.
                 continue;
-            }
-            let cache_path = path.clone();
-            let folder = std::path::Path::new(&path)
-                .parent()
-                .and_then(|p| p.ancestors().find(|p| p.is_dir()))
-                .unwrap_or(std::path::Path::new("/"))
-                .to_string_lossy()
-                .into_owned();
-            let task = cx.spawn(async move |this, cx| {
-                loop {
-                    let watch = folder.clone();
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move { crate::files::next_change(watch).await })
-                        .await;
-                    let Ok(changed) = result else { break };
-                    if !changed
-                        .iter()
-                        .any(|p| p == &path || p == &path.replace(".jsonl", ".meta.json") || std::path::Path::new(&path).starts_with(p))
-                    {
-                        continue;
-                    }
+            };
+            let key = path.clone();
+            let svg = cx.svg_renderer();
+            let task = cx.spawn_in(window, async move |this, cx| {
+                while watch.changed().await.is_ok() {
+                    // Coalesce the truncate/write/rename burst, with no clock while idle.
+                    cx.background_executor().timer(Duration::from_millis(35)).await;
+                    watch.coalesce();
                     let read = path.clone();
-                    let load_comments = is_plan || this.update_in(cx, |this, _, _| {
-                        this.canvas_state.comment_sets.contains_key(&crate::comments::Target::File(Path::new(&path).to_owned()))
-                    }).unwrap_or(false);
-                    let (text, comments) = cx.background_executor().spawn(async move {
-                        let text = preview_source(&read);
-                        let target = if is_plan {
-                            crate::comments::Target::Plan(Path::new(&read).to_owned())
-                        } else {
-                            crate::comments::Target::File(Path::new(&read).to_owned())
-                        };
-                        (text, load_comments.then(|| crate::comments::Store::app_home().load(target, None)))
+                    let kind = file_kind(Path::new(&path));
+                    let Some(target) = this.update_in(cx, |this, _, _| {
+                        let state = &this.canvas_state;
+                        let plan = state.doc.panel.tabs.iter().any(|tab| matches!(tab,
+                            canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == &path))
+                            || state.doc.panes.iter().any(|pane| matches!(&pane.kind,
+                            canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == &path));
+                        let file = Path::new(&path).to_owned();
+                        if plan { Some(crate::comments::Target::Plan(file)) }
+                        else {
+                            let target = crate::comments::Target::File(file);
+                            state.comment_sets.contains_key(&target).then_some(target)
+                        }
+                    }).ok() else { break };
+                    let comment_target = target.clone();
+                    let svg = svg.clone();
+                    let loaded = cx.background_executor().spawn(async move {
+                        let updated = match kind {
+                            FileKind::Pdf => pdf::parse_pdf(&read).ok().map(FileReload::Pdf),
+                            FileKind::Image | FileKind::Svg => image_pane::decode_preview(Path::new(&read), kind, svg).ok().map(FileReload::Image),
+                            FileKind::Word | FileKind::Html | FileKind::Markdown | FileKind::Jsonl | FileKind::Text =>
+                                preview_source(&read).ok().map(FileReload::Text),
+                        }?;
+                        let comments = comment_target.map(|target| crate::comments::Store::app_home().load(target, None));
+                        Some((updated, comments))
                     }).await;
+                    let Some((updated, comments)) = loaded else { continue };
                     if this
                         .update_in(cx, |this, window, cx| {
+                            let is_plan = matches!(target, Some(crate::comments::Target::Plan(_)));
                             let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
                             if is_plan {
                                 let (plan_changed, revision) = match comments.expect("plan comments are always read") {
@@ -2650,9 +2736,7 @@ impl AppWindow {
                                     }
                                 }
                             }
-                            for view in this.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
-                                view.update(cx, |view, cx| view.set_text(&text, cx));
-                            }
+                            this.apply_file_reload(&path, updated, window, cx);
                             cx.notify();
                         })
                         .is_err()
@@ -2661,8 +2745,45 @@ impl AppWindow {
                     }
                 }
             });
-            self.canvas_state.previews.insert(cache_path, Preview { views: HashMap::from([(host, view)]), _watch: task });
+            self.canvas_state.file_watches.insert(key, task);
         }
+    }
+
+    fn apply_file_reload(&mut self, path: &str, updated: FileReload, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        match updated {
+            FileReload::Pdf((bytes, doc)) => {
+                for pane in state.doc.panes.iter().filter(|pane| pane.path() == Some(path)) {
+                    if let Some(view) = state.pdfs.get(&pane.id) {
+                        view.update(cx, |view, cx| view.replace_parsed(bytes.clone(), doc.clone(), cx));
+                    }
+                }
+            }
+            FileReload::Image(image) => {
+                if file_kind(Path::new(path)) == FileKind::Image {
+                    let dimensions = image.size(0);
+                    state.image_sizes.insert(path.to_owned(), (dimensions.width.into(), dimensions.height.into()));
+                    state.image_errors.remove(path);
+                }
+                if let Some(old) = state.file_images.insert(path.to_owned(), image) {
+                    cx.drop_image(old, Some(window));
+                }
+                super::invalidate_image(&gpui::Resource::Path(Path::new(path).into()), window, cx);
+            }
+            FileReload::Text(text) => {
+                for view in state.previews.get(path).into_iter().flat_map(|p| p.views.values()) {
+                    view.update(cx, |view, cx| view.set_text(&text, cx));
+                }
+                if file_view::is_browser_file(path) {
+                    self.reload_html_previews(path);
+                }
+            }
+        }
+        mods::send_command("files", &json!({"name":"preview_changed","args":{"path":path}}).to_string());
+    }
+
+    fn file_image(&self, path: &str) -> gpui::ImageSource {
+        self.canvas_state.file_images.get(path).cloned().map_or_else(|| Path::new(path).into(), Into::into)
     }
 
     pub(super) fn close_pop_outs(&mut self, cx: &mut Context<Self>) {
@@ -3620,6 +3741,11 @@ impl AppWindow {
             return self.create_canvas(create, person, window, cx);
         }
         let Some(addr) = args["terminal"].as_str() else { return self.fail("quote.send needs terminal or argv"); };
+        self.deliver_quote(args, addr, false, window, cx);
+        self.answer(Ok(json!({})));
+    }
+
+    fn deliver_quote(&mut self, args: &Value, addr: &str, submit: bool, window: &mut Window, cx: &mut Context<Self>) {
         let cwd = self.live.get(addr).and_then(|record| {
             record.pointer("/foreground/cwd").and_then(Value::as_str).or_else(|| record["cwd"].as_str())
         });
@@ -3629,13 +3755,22 @@ impl AppWindow {
             images: Vec::new(),
             comment_ids: Vec::new(),
             subject: "quote",
-            submit: false,
+            submit,
         };
-        self.paste_comment_message(delivery, addr.to_owned(), Rc::new(()), |_, _, _| true,
-            |this, _, _, _, _, result, window, cx| {
-                if let Err(error) = result { this.command_error("Paste quote", &error, window, cx); }
+        let pane = args["pane"].as_str().map(str::to_owned);
+        let source = pane.clone();
+        self.paste_comment_message(delivery, addr.to_owned(), Rc::new(()),
+            move |this, agent, _| !submit || source.as_ref().is_some_and(|pane| {
+                crate::wire::neighbors(&this.canvas_state.doc.wires, pane).iter().any(|peer| peer == agent)
+            }),
+            move |this, _, _, _, _, result, window, cx| {
+                if let Err(error) = result {
+                    this.toast(Toast {
+                        title: "Could not deliver quote".into(), body: Some(error), level: Level::Error,
+                        action: pane.as_ref().map(|pane| ("pane.focus".into(), json!({"pane":pane}))),
+                    }, window, cx);
+                }
             }, window, cx);
-        self.answer(Ok(json!({})));
     }
 
     fn open_agent_for_quote(&mut self, addr: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -3814,11 +3949,12 @@ impl AppWindow {
     }
 
     /// The quote icon, absolutely placed in the window.
-    pub(super) fn quote_chip_element(&self) -> Option<AnyElement> {
-        let bounds = Self::quote_chip_bounds(&self.canvas_state.quote_chip.as_ref()?.0)?;
-        Some(div().id("quote-chip").absolute().left(bounds.origin.x).top(bounds.origin.y).size(bounds.size.width)
-            .flex().items_center().justify_center().rounded(px(ui::RADIUS_SM)).border_1().border_color(c("border")).bg(c("surface"))
-            .shadow_sm().cursor_pointer().hover(|d| d.bg(c("hover")))
+    pub(super) fn quote_chip_element(&self, cx: &App) -> Option<AnyElement> {
+        let (quote, view) = self.canvas_state.quote_chip.as_ref()?;
+        if view.as_ref().is_some_and(|v| v.read(cx).selected_source_range().is_none()) { return None; }
+        let bounds = Self::quote_chip_bounds(quote)?;
+        Some(helper_bar::bar_shell(1.).id("quote-chip").absolute().left(bounds.origin.x).top(bounds.origin.y).size(bounds.size.width)
+            .items_center().justify_center().cursor_pointer().hover(|d| d.bg(c("hover")))
             // The press itself opens the menu (quote_press); nothing under the icon takes it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(svg().path("icons/quote.svg").size(px(14.)).text_color(c("foreground")))
@@ -3837,7 +3973,9 @@ impl AppWindow {
     pub(super) fn quote_press(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((quote, view)) = self.canvas_state.quote_chip.take() {
             cx.notify();
-            if Self::quote_chip_bounds(&quote).is_some_and(|b| b.contains(&position)) {
+            if view.as_ref().is_none_or(|v| v.read(cx).selected_source_range().is_some())
+                && Self::quote_chip_bounds(&quote).is_some_and(|b| b.contains(&position))
+            {
                 self.quote_menu(&quote, window, cx);
                 let marked = view.as_ref().is_some_and(|view| {
                     let range = view.read(cx).selected_source_range().and_then(|r| view.read(cx).rendered_text().range_for_source(r));
@@ -5369,7 +5507,7 @@ impl AppWindow {
                             this.open_menu(MenuTab::Primary, json!({"items": items}), None, window, cx);
                         })))
                     // An agent transcript is read, not edited.
-                    .when(state.file_path().is_some_and(|f| previewable(Path::new(f)) != Some(Previewable::Jsonl)), |d| {
+                    .when(state.file_path().is_some_and(|f| !matches!(file_kind(Path::new(f)), FileKind::Jsonl | FileKind::Word)), |d| {
                         let editors = self.panel_editors();
                         let choice = state.doc.panel.editor.as_deref()
                             .filter(|key| *key == "here" || editors.iter().any(|e| e.key == *key))
@@ -5828,19 +5966,13 @@ pub(super) fn root_space(s: &model::Space) -> bool {
     s.name == "Canvas" && s.folder == home() && s.machine.is_none()
 }
 
-fn preview_source(path: &str) -> String {
-    match canvas::read_preview(std::path::Path::new(path)) {
-        Ok(text) if std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("jsonl")) => {
-            numbered_code(&crate::subs::transcript_markdown(&text, path).unwrap_or(text))
-        }
-        Ok(text) if previewable(Path::new(path)) == Some(Previewable::Markdown) => text,
-        Ok(text) => numbered_code(&text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if std::path::Path::new(path).extension().is_some_and(|e| e == "jsonl") { "Waiting for transcript".into() }
-            else { "File deleted".into() }
-        },
-        Err(_) => "Can't preview file".into(),
-    }
+fn preview_source(path: &str) -> std::io::Result<String> {
+    let text = canvas::read_preview(Path::new(path))?;
+    Ok(match file_kind(Path::new(path)) {
+        FileKind::Jsonl => numbered_code(&crate::subs::transcript_markdown(&text, path).unwrap_or(text)),
+        FileKind::Word => numbered_code(&text),
+        FileKind::Markdown | FileKind::Html | FileKind::Text | FileKind::Svg | FileKind::Image | FileKind::Pdf => text,
+    })
 }
 
 fn numbered_code(text: &str) -> String {
@@ -5910,9 +6042,9 @@ mod preview_tests {
     fn transcripts_wait_for_the_file_and_keep_agent_markup_literal() {
         let path = std::env::temp_dir().join(format!("canopy-transcript-preview-{}.jsonl", std::process::id()));
         let path = path.to_str().unwrap();
-        assert_eq!(super::preview_source(path), "Waiting for transcript");
+        assert_eq!(super::preview_source(path).unwrap_err().kind(), std::io::ErrorKind::NotFound);
         std::fs::write(path, serde_json::json!({"type":"assistant","message":{"content":"![image](https://example.com)\n<script>run()</script>"}}).to_string()).unwrap();
-        let text = super::preview_source(path);
+        let text = super::preview_source(path).unwrap();
         assert!(text.contains("![image](https://example.com)"));
         assert!(text.lines().all(|line| line.starts_with("    ")));
         std::fs::remove_file(path).unwrap();
@@ -5958,7 +6090,7 @@ fn with_message(quote: &Value, body: String) -> String {
 }
 
 fn preview_external_path(path: &Path) -> bool {
-    path.is_absolute() && matches!(canvas::file_kind(path), "pdf" | "image")
+    path.is_absolute() && matches!(file_kind(path), FileKind::Pdf | FileKind::Image)
 }
 
 /// The quote body for image and PDF panes (`kind` set), after the `@path` header.
@@ -6462,6 +6594,21 @@ mod input_tests {
             this.run(copy[1].as_str().unwrap(), copy[2].clone(), window, cx);
         });
         cx.update(|_, cx| assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(path.to_string_lossy().into_owned())));
+        cx.simulate_mouse_move(start, None, none);
+        cx.simulate_mouse_move(end, None, none);
+        view.read_with(cx, |this, cx| {
+            assert!(this.canvas_state.text_comment_editor.is_none());
+            assert!(this.canvas_state.previews[path.to_str().unwrap()].views[&super::FileHost::Panel]
+                .read(cx).selected_source_range().is_none());
+        });
+        // A mouse-up can be lost when the pointer leaves the window.
+        cx.simulate_mouse_down(start, MouseButton::Left, none);
+        cx.simulate_mouse_move(end, None, none);
+        view.read_with(cx, |this, cx| {
+            assert!(this.canvas_state.previews[path.to_str().unwrap()].views[&super::FileHost::Panel]
+                .read(cx).selected_source_range().is_none());
+        });
+        cx.simulate_mouse_up(outside, MouseButton::Left, none);
         cx.simulate_mouse_down(start, MouseButton::Left, none);
         cx.simulate_mouse_move(end, MouseButton::Left, none);
         cx.simulate_mouse_up(end, MouseButton::Left, none);
