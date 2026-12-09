@@ -75,6 +75,8 @@ pub(super) struct State {
     /// Rendered Markdown and JSONL files by path.
     previews: HashMap<String, Preview>,
     file_watches: HashMap<String, Task<()>>,
+    /// Open paths whose watch failed. They are toasted once and not retried until closed.
+    file_watch_failed: HashSet<String>,
     file_images: HashMap<String, Arc<gpui::RenderImage>>,
     /// Each Markdown view's headings, by its host slot, for the outline: (view, rendered
     /// revision, headings). Rebuilt only when the text changes, not on every scroll frame.
@@ -322,6 +324,7 @@ impl State {
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
             file_watches: HashMap::new(),
+            file_watch_failed: HashSet::new(),
             file_images: HashMap::new(),
             outlines: RefCell::default(),
             comment_sets: HashMap::new(),
@@ -2660,24 +2663,35 @@ impl AppWindow {
         }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
             .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
         state.file_watches.retain(|path, _| paths.contains(path));
+        state.file_watch_failed.retain(|path| paths.contains(path));
         state.file_images.retain(|path, image| {
             if paths.contains(path) { return true; }
             cx.drop_image(image.clone(), Some(window));
             false
         });
         for path in paths {
-            if self.canvas_state.file_watches.contains_key(&path) { continue; }
+            if self.canvas_state.file_watches.contains_key(&path) || self.canvas_state.file_watch_failed.contains(&path) { continue; }
             // Transcript display names also use the sibling metadata file.
             let metadata = (file_kind(Path::new(&path)) == FileKind::Jsonl)
                 .then(|| Path::new(&path).with_extension("meta.json"));
             let watch = crate::files::watch_file(Path::new(&path), metadata);
-            let Ok(watch) = watch else {
-                // The home watcher already reports backend initialization failures.
-                continue;
+            let watch = match watch {
+                Ok(watch) => watch,
+                Err(error) => {
+                    // Without a watch the preview would silently stop following the file.
+                    self.canvas_state.file_watch_failed.insert(path.clone());
+                    self.toast(Toast {
+                        title: "Can't follow changes to this file".into(), body: Some(error), level: Level::Error,
+                        action: Some(("file.reveal".into(), json!({"path": path}))),
+                    }, window, cx);
+                    continue;
+                }
             };
             let key = path.clone();
             let svg = cx.svg_renderer();
             let task = cx.spawn_in(window, async move |this, cx| {
+                // One read at a time: events during a read fill the one-slot channel,
+                // so a busy writer costs one follow-up read, not one per write.
                 while watch.changed().await.is_ok() {
                     // Coalesce the truncate/write/rename burst, with no clock while idle.
                     cx.background_executor().timer(Duration::from_millis(35)).await;

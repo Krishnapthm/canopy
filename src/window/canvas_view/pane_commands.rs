@@ -895,6 +895,24 @@ export default class extends View { render() { return div(); } }
                 if quote == "Hello canvas"));
         });
         assert!(cx.debug_bounds("pdf-selection-bar").is_none());
+        // A file that cannot be watched is recorded and toasted once, not retried on every sync.
+        app.update_in(cx, |this, window, cx| {
+            let path = "/canopy-no-such-dir/gone.txt".to_owned();
+            this.canvas_state.doc.panes.push(canvas::Pane { id: "unwatched".into(),
+                kind: canvas::Kind::File { path: path.clone(), role: canvas::FileRole::default() },
+                rect: [0., 0., 300., 200.].into(), z: 0, space: None, color: None, pinned: None });
+            let toasts = |this: &crate::window::AppWindow| this.overlays.iter()
+                .filter(|overlay| overlay.kind == crate::window::OverlayKind::Toast).count();
+            let before = toasts(this);
+            this.sync_file_watches(window, cx);
+            this.sync_file_watches(window, cx);
+            assert_eq!(toasts(this), before + 1, "one toast, however often the watches sync");
+            assert!(this.canvas_state.file_watch_failed.contains(&path));
+            assert!(!this.canvas_state.file_watches.contains_key(&path));
+            this.canvas_state.doc.panes.retain(|pane| pane.id != "unwatched");
+            this.sync_file_watches(window, cx);
+            assert!(!this.canvas_state.file_watch_failed.contains(&path), "closing forgets the failure");
+        });
     }
 
     fn sample_pdf() -> Vec<u8> {

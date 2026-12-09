@@ -67,9 +67,14 @@ fn changes(base: &Path, event: notify::Result<notify::Event>) -> (Changed, bool)
     (changed, rescan)
 }
 
-/// Open previews share the app watcher. Watch the parent so an atomic rename
-/// can replace the file's inode, and dispatch only to the requested paths.
+/// The app-home watcher, kept alive here. Files under it reach open previews through
+/// its callback too.
 static WATCHER: OnceLock<(PathBuf, Mutex<notify::RecommendedWatcher>)> = OnceLock::new();
+/// Open previews outside the app home use their own watcher: on macOS a watch or unwatch
+/// restarts the whole FSEvents stream, which would drop app-home events (settings, keys,
+/// layouts) in the gap. Created on first use. Each parent is watched, not the file, so an
+/// atomic rename can replace the file's inode.
+static OPEN_WATCHER: OnceLock<Result<Mutex<notify::RecommendedWatcher>, String>> = OnceLock::new();
 static OPEN_FILES: Mutex<Vec<OpenFile>> = Mutex::new(Vec::new());
 
 struct OpenFile {
@@ -84,8 +89,13 @@ pub struct FileWatch {
 }
 
 pub fn watch_file(path: &Path, sibling: Option<PathBuf>) -> Result<FileWatch, String> {
-    let (home, watcher) = WATCHER.get().ok_or("File notifications are unavailable")?;
+    let (home, _) = WATCHER.get().ok_or("File notifications are unavailable")?;
     let parent = path.parent().ok_or("File has no parent directory")?;
+    let watcher = OPEN_WATCHER.get_or_init(|| {
+        notify::recommended_watcher(|event: notify::Result<notify::Event>| {
+            notify_open_files(&OPEN_FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner), &event);
+        }).map(Mutex::new).map_err(|error| error.to_string())
+    }).as_ref().map_err(Clone::clone)?;
     let mut watcher = watcher.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (sender, receiver) = async_channel::bounded(1);
     let first = {
@@ -124,7 +134,8 @@ impl FileWatch {
 
 impl Drop for FileWatch {
     fn drop(&mut self) {
-        let Some((home, watcher)) = WATCHER.get() else { return };
+        let Some((home, _)) = WATCHER.get() else { return };
+        let Some(Ok(watcher)) = OPEN_WATCHER.get() else { return };
         let mut watcher = watcher.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         self.receiver.close();
         let last = {
@@ -751,6 +762,18 @@ mod tests {
         std::fs::write(&path, "saved again").unwrap();
         assert_eq!(reload(EventKind::Any, &[&path]), (true, "saved again".into()));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_burst_of_writes_wakes_the_reader_once() {
+        let (sender, receiver) = async_channel::bounded(1);
+        let path = PathBuf::from("/x/log.jsonl");
+        let open = [OpenFile { path: path.clone(), sibling: None, sender }];
+        for _ in 0..50 {
+            notify_open_files(&open, &Ok(notify::Event::new(notify::EventKind::Any).add_path(path.clone())));
+        }
+        assert!(receiver.try_recv().is_ok());
+        assert!(receiver.try_recv().is_err());
     }
 
     #[test]
