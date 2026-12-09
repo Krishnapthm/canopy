@@ -175,8 +175,6 @@ pub(super) struct State {
     last_browser: Option<String>,
     annotations: HashMap<String, annotate::Annotate>,
     annotation_starts: HashMap<String, Rc<()>>,
-    #[cfg(target_os = "macos")]
-    annotation_targets: HashSet<String>,
     /// The browser pane expanded into a tab of the top strip, filling the canvas area (not saved).
     pub(super) browser_tab: Option<String>,
     /// An image region drag: pane id, start and current window points.
@@ -376,8 +374,6 @@ impl State {
             last_browser: None,
             annotations: HashMap::new(),
             annotation_starts: HashMap::new(),
-            #[cfg(target_os = "macos")]
-            annotation_targets: HashSet::new(),
             browser_tab: None,
             region: None,
             image_sizes: HashMap::new(),
@@ -5978,43 +5974,9 @@ fn viewer_quote(quote: &Value, header: &str) -> Option<String> {
     }
 }
 
-fn markdown_quote(path: &str, source: &str, text: &str) -> Value {
-    let mut quote = json!({"path":path,"text":text});
-    // shortcut: repeated rendered lines may match the wrong source lines, use source selection offsets when TextView exposes them.
-    let lines: Vec<_> = source.lines().collect();
-    let selected: Vec<_> = text.trim().lines().collect();
-    if let (Some(first), Some(last)) = (selected.first(), selected.last()) {
-        if let Some(start) = lines.iter().position(|l| l.trim().contains(first.trim())) {
-            if let Some(end) = lines[start..].iter().position(|l| l.trim().contains(last.trim())) {
-                quote["start"] = json!(start + 1);
-                quote["end"] = json!(start + end + 1);
-            }
-        }
-    }
-    quote
-}
-
-fn code_quote(path: &str, text: &str) -> Value {
-    let mut start = None;
-    let mut count = 0;
-    let text = text.lines().enumerate().map(|(index, line)| {
-        count = index + 1;
-        let trimmed = line.trim_start();
-        if let Some((number, code)) = trimmed.split_once("  ") {
-            if let Ok(number) = number.parse::<usize>() {
-                if number > index { start.get_or_insert(number - index); }
-                return code;
-            }
-        }
-        line
-    }).collect::<Vec<_>>().join("\n");
-    let end = start.map(|start| start + count.saturating_sub(1));
-    json!({"path":path,"text":text,"start":start,"end":end})
-}
-
 #[cfg(test)]
 mod quote_tests {
-    use super::{code_quote, markdown_quote, format_quote};
+    use super::format_quote;
     use serde_json::json;
     #[test]
     fn formats_viewer_quotes_with_their_source_location() {
@@ -6030,16 +5992,9 @@ mod quote_tests {
     #[test]
     fn quote_sources_and_format() {
         assert_eq!(format_quote(&json!({"path":"/a.md","text":"a","pane":"p1"}), None), "@/a.md\n> a");
-        let q = code_quote("/work/a.rs", "    12  fn main() {}\n    13    x");
-        assert_eq!(q["text"], "fn main() {}\n  x");
-        assert_eq!(format_quote(&q, Some("/work")), "@a.rs:12-13\n```rs\nfn main() {}\n  x\n```");
-        let partial = code_quote("/work/a.rs", "main() {}\n    13    x");
-        assert_eq!(partial["start"], 12);
-        assert_eq!(partial["end"], 13);
-        let q = markdown_quote("/work/a.md", "# Title\nhello\nworld", "hello\nworld");
-        assert_eq!(format_quote(&q, None), "@/work/a.md:2-3\n> hello\n> world");
-        let q = markdown_quote("/a.md", "hello", "missing");
-        assert_eq!(format_quote(&q, None), "@/a.md\n> missing");
+        let code = json!({"path":"/work/a.rs","text":"fn main() {}\n  x","start":12,"end":13});
+        assert_eq!(format_quote(&code, Some("/work")), "@a.rs:12-13\n```rs\nfn main() {}\n  x\n```");
+        assert_eq!(format_quote(&json!({"path":"/work/a.md","text":"hello\nworld","start":2,"end":3}), None), "@/work/a.md:2-3\n> hello\n> world");
         assert_eq!(format_quote(&json!({"path":"/a.md","start":12,"end":12,"text":"a\n"}), None), "@/a.md:12\n> a");
         assert_eq!(format_quote(&json!({"path":"/a.md","text":"a","message":"  why?\n"}), None), "@/a.md\n> a\n\nwhy?");
         assert_eq!(format_quote(&json!({"path":"/a.md","text":"a","message":" "}), None), "@/a.md\n> a");
