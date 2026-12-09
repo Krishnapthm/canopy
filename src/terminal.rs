@@ -760,12 +760,6 @@ impl TerminalView {
         self.standalone || self.shown_in.get() == FRAME.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn paste_quote(&self, text: &str) -> bool {
-        let Some(bytes) = self.quote_bytes(text) else { return false };
-        self.send(&bytes);
-        true
-    }
-
     fn quote_bytes(&self, text: &str) -> Option<Vec<u8>> {
         let grid = self.grid.borrow();
         (grid.channel.is_some() && grid.vt.mode(crate::vt::BRACKETED_PASTE)).then(|| grid.vt.paste_bytes(text))
