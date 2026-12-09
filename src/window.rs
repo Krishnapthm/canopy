@@ -416,7 +416,9 @@ struct Watched {
 pub struct AppWindow {
     #[cfg(test)]
     pub(crate) renders: usize,
-    /// Counts this view's own `notify`s (not a terminal's output): panes replay their last frame while it holds.
+    /// Counts this view's own `notify`s (not a terminal's output): terminal panes replay their last
+    /// frame while it holds. shortcut: a spinner animation notifies this view every frame, so panes
+    /// beside a working agent still repaint; give the animation its own view to fix that.
     pane_rev: u64,
     canvas_state: canvas_view::State,
     core: Arc<Core>,

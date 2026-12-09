@@ -33,6 +33,8 @@ pub(in crate::window) struct Replay {
 #[derive(Default)]
 struct Saved {
     rev: Option<u64>,
+    /// `Window::frames_drawn` when the ranges were recorded: they replay in the next frame only.
+    frame: u64,
     bounds: Bounds<Pixels>,
     mask: Option<ContentMask<Pixels>>,
     rem: Pixels,
@@ -80,7 +82,7 @@ impl Element for ScaledPane {
         let child = &mut self.child;
         window.with_element_state::<Saved, _>(id, |saved, window| {
             let mut saved = saved.unwrap_or_default();
-            saved.replayed = saved.rev == Some(replay.rev) && saved.bounds == bounds && saved.mask.as_ref() == Some(&mask) && saved.rem == rem
+            saved.replayed = saved.rev == Some(replay.rev) && saved.frame + 1 == window.frames_drawn() && saved.bounds == bounds && saved.mask.as_ref() == Some(&mask) && saved.rem == rem
                 && !window.is_refreshing() && !replay.watch.is_some_and(|view| window.view_is_dirty(view));
             let start = window.prepaint_index();
             if saved.replayed {
@@ -89,7 +91,7 @@ impl Element for ScaledPane {
                 window.with_rem_size(Some(rem), |window| { child.prepaint(window, cx); });
             }
             saved.prepaint = start..window.prepaint_index();
-            (saved.rev, saved.bounds, saved.mask, saved.rem) = (Some(replay.rev), bounds, Some(mask), rem);
+            (saved.rev, saved.frame, saved.bounds, saved.mask, saved.rem) = (Some(replay.rev), window.frames_drawn(), bounds, Some(mask), rem);
             ((), saved)
         });
     }

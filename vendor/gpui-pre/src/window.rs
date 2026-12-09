@@ -1247,6 +1247,8 @@ pub struct Window {
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
     pub(crate) refreshing: bool,
+    /// HERDR: frames finished so far. See `frames_drawn`.
+    frames_drawn: u64,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
@@ -2144,6 +2146,7 @@ impl Window {
             long_press_timer: None,
             long_press_capture: None,
             refreshing: false,
+            frames_drawn: 0,
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
@@ -3463,6 +3466,7 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        self.frames_drawn += 1;
         self.rendered_frame_size = Some((self.viewport_size, self.scale_factor));
         self.next_frame.clear();
         let current_focus_path = self.rendered_frame.focus_path();
@@ -4324,6 +4328,13 @@ impl Window {
     /// element that replays its last frame must draw again. See `ScaledPane`.
     pub fn view_is_dirty(&self, view: EntityId) -> bool {
         self.dirty_views.contains(&view)
+    }
+
+    /// HERDR: frames finished so far. A saved prepaint or paint range indexes the frame it
+    /// was recorded in, so it can be replayed only in the very next frame: an outer replay
+    /// that skips the element leaves its range pointing at an older frame.
+    pub fn frames_drawn(&self) -> u64 {
+        self.frames_drawn
     }
 
     /// HERDR: whether this frame is a full refresh (`refresh()`), where nothing replays.
