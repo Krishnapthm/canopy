@@ -29,9 +29,4 @@ The Ghostty comparison is `scripts/bench_compare.py ghostty --root <artifact-dir
 
 Run `scripts/bench.py --bin <isolated-build> --set panes --seconds 20` with the window visible. It opens ten shells on the canvas, measures them idle, then replaces the tenth with a free spinner (one character redrawn in place, no agent state) and measures again. Compare the `ten-shells-one-spinner` row before and after a change to how panes draw. A pane replays its last frame while nothing it shows changed, so only the pane with the spinner should paint: `bench::PANE_PAINTS` counts the panes whose children were painted, and the `panes_repaint_only_when_changed` test asserts it (an idle canvas paints 0 panes, one terminal's output paints 1, a selection change or a camera move paints all 5).
 
-| Date | Build | App CPU, ten idle shells | App CPU, ten shells and one spinner |
-|---|---|---|---|
-| 2026-12-09 | Before (debug, `origin/integration/lean-round`) | Not measured | Not measured |
-| 2026-12-09 | After (debug, this change) | Not measured | Not measured |
-
-Both builds drew no frames in the run (`draws/s window 0.0` throughout), so the CPU the script printed (0.5 to 0.9%) is an unrendered window and says nothing about painting. The window never reported visibility on this Mac session, so the numbers must be taken again in a session where the window draws. The issue's profile, which these rows should reproduce, was 95% CPU for ten terminals with one spinner, 31% of it in `ScaledPane::paint`.
+CPU for this scenario is not measured yet: the runs so far drew no frames. Take it with the command above in a session where the window draws, on the base commit and on the change; the issue's profile was 95% CPU for ten terminals with one spinner, 31% of it in `ScaledPane::paint`.

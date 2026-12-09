@@ -4615,6 +4615,8 @@ impl AppWindow {
             ));
         }
         // Every pane kind joins one z-sorted list, so overlapping panes stack the same whatever they are.
+        // A rename's input is its own view: typing notifies it, not this window, so no pane replays meanwhile.
+        let renaming = state.rename.is_some();
         let mut pills: Vec<((bool, u64), AnyElement)> = Vec::new();
         let mut drawn_sims = vec![];
         let mut drawn_pages = vec![];
@@ -4861,7 +4863,7 @@ impl AppWindow {
                 }),
             );
             if !expanded {
-                let replay = Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: None };
+                let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: None });
                 pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, pill).replay(replay).into_any_element())));
                 continue;
             }
@@ -4926,7 +4928,7 @@ impl AppWindow {
                         .into_any_element(),
                     None => div().size_full().rounded_b(px(layout.inner_radius(ui::RADIUS) * layout.scale)).bg(crate::terminal::hsla(crate::vt::theme().bg)).into_any_element(),
                 });
-            let replay = Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: live.filter(|_| !compact).map(|t| t.view.entity_id()) };
+            let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: live.filter(|_| !compact).map(|t| t.view.entity_id()) });
             pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, div()
                 .id(SharedString::from(format!("canvas-cell-{}", card.id)))
                 .absolute()
@@ -7052,6 +7054,32 @@ mod tile_tests {
             this.canvas_state.settle_for_test();
             cx.notify();
         })), 5, "zoom and pan paint every visible pane");
+    }
+
+    #[test]
+    fn rename_repaint_check() { in_own_process("window::canvas_view::tile_tests::rename_typing_repaints_its_pane"); }
+
+    /// A rename's input is a view of its own: typing must still reach the screen.
+    #[gpui::test]
+    fn rename_typing_repaints_its_pane(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::rename_typing_repaints_its_pane") { return; }
+        let (view, cx) = open_window(cx, "rename", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[200,120]},"rect":[0,0,200,120],"z":0}
+            ])).unwrap();
+            this.live.insert("t1".into(), json!({}));
+            this.sync(window, cx);
+            this.canvas_state.settle_for_test();
+            let space = this.model.spaces[0].id.clone();
+            this.rename_canvas(super::Rename::Space(space), window, cx);
+        });
+        cx.run_until_parked();
+        let input = view.read_with(cx, |this, _| this.canvas_state.rename.as_ref().unwrap().1.clone());
+        let before = crate::bench::PANE_PAINTS.load(std::sync::atomic::Ordering::Relaxed);
+        input.update_in(cx, |input, window, cx| input.set_value("typed", window, cx));
+        cx.run_until_parked();
+        assert!(crate::bench::PANE_PAINTS.load(std::sync::atomic::Ordering::Relaxed) > before, "typing in a rename paints the pane");
     }
 
     #[test]

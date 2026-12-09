@@ -51,8 +51,8 @@ impl ScaledPane {
     }
 
     /// Replays the pane's last frame while nothing it shows changed (see [`Replay`]).
-    pub(in crate::window) fn replay(mut self, replay: Replay) -> Self {
-        self.replay = Some(replay);
+    pub(in crate::window) fn replay(mut self, replay: Option<Replay>) -> Self {
+        self.replay = replay;
         self
     }
 }

@@ -417,8 +417,8 @@ pub struct AppWindow {
     #[cfg(test)]
     pub(crate) renders: usize,
     /// Counts this view's own `notify`s (not a terminal's output): terminal panes replay their last
-    /// frame while it holds. shortcut: a spinner animation notifies this view every frame, so panes
-    /// beside a working agent still repaint; give the animation its own view to fix that.
+    /// frame while it holds. shortcut: every notify of this view repaints every pane (hover on chrome,
+    /// toasts, a working agent's spinner animation notify it too); give those their own views to fix that.
     pane_rev: u64,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
@@ -5583,16 +5583,20 @@ fn is_shipped_preview(path: &std::path::Path) -> bool {
 
 fn invalidate_asset(path: &std::path::Path, window: &mut Window, cx: &mut gpui::App) {
     let key = gpui_shell::AppAssets::cache_key(&path.to_string_lossy());
-    invalidate_image(&gpui::Resource::Embedded(key.clone()), window, cx);
+    // Dropping a cached image redraws too: a replayed pane must not keep showing it.
+    if invalidate_image(&gpui::Resource::Embedded(key.clone()), window, cx) { window.refresh(); }
     // Redraws the window, so only for the files that can be in the SVG atlas.
     if path.extension().is_some_and(|e| e == "svg") { window.invalidate_svg(&key); }
 }
 
-fn invalidate_image(resource: &gpui::Resource, window: &mut Window, cx: &mut gpui::App) {
-    if let Some(Ok(old)) = cx.cached_asset::<gpui::ImgResourceLoader>(resource) {
+/// Whether a decoded image was cached (and so dropped).
+fn invalidate_image(resource: &gpui::Resource, window: &mut Window, cx: &mut gpui::App) -> bool {
+    let dropped = if let Some(Ok(old)) = cx.cached_asset::<gpui::ImgResourceLoader>(resource) {
         cx.drop_image(old, Some(window));
-    }
+        true
+    } else { false };
     cx.remove_asset::<gpui::ImgResourceLoader>(resource);
+    dropped
 }
 
 /// The changed paths, plus the files inside changed mod folders (a folder
