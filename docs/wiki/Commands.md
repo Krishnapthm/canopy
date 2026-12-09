@@ -984,7 +984,7 @@ End a terminal. The core also ends the helpers it started, unless they were star
 
 ## `space.select`
 
-Show a space (by position or id).
+Show a space (by position or id). On the canvas this enters the space, like opening its card on Home.
 
 | Argument | Required |
 |---|---|

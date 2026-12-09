@@ -146,7 +146,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("terminal.pin", &[req("terminal"), req("pinned")], "Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pins are kept with the terminal, so every Canopy client shows them, and end with it."),
     cmd("terminal.kill", &[req("terminal")], "End a terminal. The core also ends the helpers it started, unless they were started with --outlive-parent."),
     // What you see.
-    cmd("space.select", &[opt("index"), opt("id")], "Show a space (by position or id)."),
+    cmd("space.select", &[opt("index"), opt("id")], "Show a space (by position or id). On the canvas this enters the space, like opening its card on Home."),
     cmd("space.next", &[], "Show the next space."),
     cmd("space.prev", &[], "Show the previous space."),
     cmd("tab.select", &[opt("index"), opt("id")], "Show a tab (by position in the space, or id)."),

@@ -32,6 +32,7 @@ Once you have a few spaces, the keyboard is fastest:
 - `Cmd+1` through `Cmd+9` (`Ctrl+1` through `Ctrl+9` on Linux and Windows) go to spaces in tab order.
 - `Ctrl+Tab` returns to the previous space. Press it again to switch back, like flipping between two apps.
 - `Ctrl+Shift+Tab` goes further back through spaces you visited.
+- The `space.select`, `space.next` and `space.prev` commands (for keys, scripts and agents) also go into the space, the same as double-clicking its card on Home.
 - `Cmd+K` opens **Go to**, where you can type part of a space's name. See [Go To and Palette](Go-To-and-Palette).
 
 Each space and Home keep their own pan and zoom, so you come back to the view you left.
