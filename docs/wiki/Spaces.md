@@ -45,7 +45,7 @@ The bar across the top of the window, from left to right:
 - **Space tabs**, one per space, with a folder icon and the name. A dot marks a space with an agent working or waiting for you. The active tab, and any tab you hover, shows a **Close space** button.
 - **+** opens **New space**.
 - **Browser** and **Simulator**, when available, open a pane in the [Files panel](Files-Panel).
-- **Tile view** turns on [tile view](Canvas#tile-view).
+- **Tile view** turns [tile view](Canvas#tile-view) on and off. It is lit while tile view is on.
 - **Files** opens or closes the [Files panel](Files-Panel).
 
 On Linux, the strip also holds [Main Menu and any window controls Canopy draws](Linux-Desktop).

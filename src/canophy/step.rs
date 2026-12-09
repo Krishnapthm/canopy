@@ -68,6 +68,20 @@ pub enum Intent {
     ViewportChanged { reveal: Option<String> },
 }
 
+impl Intent {
+    /// Law 12: whether the person is moving the view or a pane by hand. Tile view locks these;
+    /// everything else (the tiling itself, eases, opened panes, undo) still goes through.
+    pub fn by_hand(&self) -> bool {
+        match self {
+            Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Move { .. } | Intent::Resize { .. } => true,
+            Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_) | Intent::Go(_)
+            | Intent::Place(_) | Intent::Restore(_) | Intent::PutBack { .. } | Intent::TerminalView { .. }
+            | Intent::TerminalSize { .. } | Intent::Adopt { .. } | Intent::Undock { .. }
+            | Intent::SyncSubs(_) | Intent::Pin { .. } | Intent::ViewportChanged { .. } => false,
+        }
+    }
+}
+
 /// What a step changed, so the window knows what to redraw and save.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Effects {

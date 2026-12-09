@@ -194,6 +194,10 @@ pub(super) struct State {
 /// from before, by pane id or space id.
 pub(super) struct Tile {
     camera: canophy::Camera,
+    /// The canvas size the tiles fill, fixed when tile view starts: the Files panel opening or
+    /// closing resizes the canvas but never re-tiles. shortcut: a window resize keeps the tile
+    /// sizes too, until tile view is toggled off and on.
+    size: canophy::Point,
     before: Vec<(String, canophy::Rect, Option<canophy::Point>)>,
     /// Keys of the members in layout order, fixed when tile view starts. A selection of two or
     /// more tiles only those (the others stay put, under them); otherwise `all` is set and cells
@@ -394,6 +398,10 @@ impl State {
         self.shown = None;
     }
 
+    /// Law 12: tile view locks the canvas. The one answer every input path reads (`step` drops
+    /// what the person does by hand; hover cursors and presses ask it too).
+    pub(super) fn locked(&self) -> bool { self.tile.is_some() }
+
     /// Turns tile view off, putting back the camera and geometry from before it. A cell expanded or
     /// collapsed while tiled keeps that and only goes back to its spot; their keys are
     /// returned so the caller can make room for their new size. Call before leaving a place.
@@ -422,6 +430,7 @@ impl State {
     /// Runs one change through canophy (see `canophy::step`). The copy drawn mid-animation keeps
     /// its pinned panes under the same camera.
     pub(super) fn step(&mut self, intent: canophy::Intent) -> canophy::Effects {
+        if self.locked() && intent.by_hand() { return canophy::Effects::default(); }
         if matches!(&intent, canophy::Intent::Pan(_) | canophy::Intent::ZoomAt { .. }) {
             self.entry_camera.remove(&self.doc.room);
         }
@@ -432,13 +441,11 @@ impl State {
     }
 
     /// Whether a cell or preview press, moved by `d` screen px since the press, is a drag. Smaller
-    /// movement is a click and moves nothing. The first drag in tile view ends tile view without
-    /// putting anything back: cells keep their tiled rects as the free layout and the camera stays.
+    /// movement is a click and moves nothing.
     pub(super) fn drag_live(&mut self, d: [f32; 2]) -> bool {
         if !self.drag_live {
             if d[0].hypot(d[1]) < canvas::DRAG_THRESHOLD { return false; }
             self.drag_live = true;
-            self.tile = None;
         }
         true
     }
@@ -454,6 +461,11 @@ impl State {
         } else {
             None
         }
+    }
+
+    /// A pane or space is pressed to be moved, whether or not it can move.
+    fn move_pointer_held(&self) -> bool {
+        matches!(self.preview_drag, Some((_, None, _))) || self.space_drag.is_some() || matches!(self.drag, Some((Some(_), _)))
     }
 
     fn resizing_pane(&self) -> bool {
@@ -620,6 +632,8 @@ impl AppWindow {
     fn queue_canvas_move(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let state = &mut self.canvas_state;
         let Some(&mut previous) = state.move_pointer() else { return false };
+        // Law 12: a locked canvas moves nothing; the press stays held.
+        if state.locked() { return true; }
         let delta = [f32::from(position.x - previous.x), f32::from(position.y - previous.y)];
         if state.space_drag.is_none() && !state.drag_live(delta) { return true; }
         if state.queued_move.unwrap_or(previous) == position { return true; }
@@ -771,8 +785,12 @@ impl AppWindow {
             canophy::Placement::Popped
         } else if state.doc.docked(id) {
             canophy::Placement::Docked
+        } else if state.entered() == Some(id) {
+            canophy::Placement::Canvas { entered: true }
+        } else if state.locked() {
+            canophy::Placement::Tiled
         } else {
-            canophy::Placement::Canvas { entered: state.entered() == Some(id) }
+            canophy::Placement::Canvas { entered: false }
         }
     }
 
@@ -1128,7 +1146,7 @@ impl AppWindow {
         }
         if !toggle && state.tile.is_none() { return; }
         if state.drag.is_some() || state.cell_resize.is_some() || state.preview_drag.is_some() || state.space_drag.is_some() { return; }
-        let visible = self.canvas_state.viewport.size;
+        let visible = self.canvas_state.tile.as_ref().map_or(self.canvas_state.viewport.size, |t| t.size);
         let doc = &self.canvas_state.doc;
         let camera = self.canvas_state.motion.camera.target().unwrap_or(doc.camera);
         let area = self.canvas_state.tile.as_ref().map_or(camera, |t| t.camera);
@@ -1185,7 +1203,7 @@ impl AppWindow {
             // Members draw above the cells that stay put.
             let top = doc.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
             for c in &mut doc.panes { if let Some(r) = rank(&c.id) { c.z = top + r as u64; } }
-            state.tile = Some(Tile { camera, before, order, all });
+            state.tile = Some(Tile { camera, size: visible, before, order, all });
         } else if let Some(t) = &mut state.tile { t.order = order; }
         if state.shown.is_none() { state.shown = Some(state.doc.clone()); }
         let mut places = vec![];
@@ -2369,6 +2387,7 @@ impl AppWindow {
         let camera = state.doc.camera;
         // Panes are laid out at the raster zoom while the camera moves (law 8, as in render).
         let drawn = canophy::drawn(motion, camera);
+        let locked = state.locked();
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         for card in doc.panes.iter().filter(|p| doc.shown(p)) {
             let layout = canophy::layout(if card.pinned.is_none() { drawn } else { camera }, card);
@@ -2380,8 +2399,9 @@ impl AppWindow {
                     let reflow = (rested || resizing) && !terminal_compact(state, card);
                     let [w, h] = layout.body_world;
                     t.view.update(cx, |v, cx| {
-                        // Unentered cells let the wheel through, so the canvas pans over them.
-                        v.wheel_needs_focus = true;
+                        // Unentered cells let the wheel through, so the canvas pans over them, except
+                        // in tile view (law 12), where the canvas never pans and a tile scrolls itself.
+                        v.wheel_needs_focus = !locked;
                         v.set_scale(layout.scale, size(px(w), px(h)), reflow, layout.inner_radius(ui::RADIUS), cx);
                     });
                 }
@@ -2407,7 +2427,8 @@ impl AppWindow {
         let view = canophy::Viewport { size: [f32::from(size.width), f32::from(size.height)], open: self.open_canvas_in(window.viewport_size()) };
         if view != self.canvas_state.viewport {
             self.canvas_state.viewport = view;
-            let reveal = self.canvas_state.selected.last().cloned();
+            // A locked canvas never moves its camera to follow the Files panel.
+            let reveal = self.canvas_state.selected.last().filter(|_| !self.canvas_state.locked()).cloned();
             self.canvas_state.step(canophy::Intent::ViewportChanged { reveal });
         }
     }
@@ -2845,6 +2866,10 @@ impl AppWindow {
     /// One wheel or trackpad event on the canvas: Cmd (Ctrl) zooms at the pointer, else it pans.
     fn canvas_wheel(&mut self, e: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(window, cx);
+        if self.canvas_state.locked() {
+            self.canvas_state.wheel_zoom = None;
+            return cx.stop_propagation();
+        }
         let zoom = wheel_zooms(e.modifiers);
         let delta = e.delta.pixel_delta(px(20.));
         if zoom && delta.y != px(0.) {
@@ -2884,6 +2909,7 @@ impl AppWindow {
     fn canvas_pinch(&mut self, e: &PinchEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(window, cx);
         self.canvas_state.wheel_zoom = None;
+        if self.canvas_state.locked() { return cx.stop_propagation(); }
         let anchor = self.wire_local(e.position);
         if e.delta != 0. {
             self.zoom_gesture(e.delta, anchor, window, cx);
@@ -3859,6 +3885,10 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Law 12: tile view locks the camera.
+        if self.canvas_state.locked() && (name.starts_with("canvas.zoom") || name.starts_with("canvas.fit")) {
+            return self.layout_notice("Tile view is on", "Turn it off to zoom or fit the canvas.", window, cx);
+        }
         // An entered cell takes the zoom keys (and the View menu) for its own text.
         if matches!(name, "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset") {
             let entered = self.canvas_state.entered().filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k && c.terminal().is_some()));
@@ -4085,7 +4115,7 @@ impl AppWindow {
                             canophy::Owner::Content => {}
                         }
                     })))
-                .children(Self::resize_zones(card, &layout, cx));
+                .children(Self::resize_zones(card, &layout, self.canvas_state.locked(), cx));
         ScaledPane::new(layout.scale, card_element).into_any_element()
     }
 
@@ -4098,25 +4128,27 @@ impl AppWindow {
 
     /// Eight resize hitboxes shared by expanded terminals and boxed panes: overlay chrome, so
     /// the same screen size at every zoom, and none on a pane too small to grab (`GRIP_MIN`).
-    fn resize_zones(card: &canvas::Pane, layout: &canophy::Layout, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
+    /// While `locked` (tile view) they show the not-allowed cursor and grab nothing.
+    fn resize_zones(card: &canvas::Pane, layout: &canophy::Layout, locked: bool, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
         let boxed = card.boxed();
         let browser = card.url().is_some();
         let [_, _, width, height] = card.pinned.unwrap_or(card.rect.array());
         let inside = [layout.screen[2] - 2. * canophy::layout::BORDER, layout.screen[3] - 2. * canophy::layout::BORDER];
         grip_rects(inside).into_iter().map(|(zone, [x, y, w, h])| {
             let id = card.id.clone();
-            let cursor = match zone {
+            let cursor = if locked { CursorStyle::OperationNotAllowed } else { match zone {
                 (0, _) => CursorStyle::ResizeUpDown,
                 (_, 0) => CursorStyle::ResizeLeftRight,
                 (a, b) if a == b => CursorStyle::ResizeUpLeftDownRight,
                 _ => CursorStyle::ResizeUpRightDownLeft,
-            };
+            } };
             div().id(SharedString::from(format!("canvas-resize-{id}-{}-{}", zone.0, zone.1)))
                 .absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).cursor(cursor).block_mouse_except_scroll()
                 .when(boxed && zone == (1, 1), |d| d.rounded_br(wpx(ui::RADIUS))
                 .border_r_2().border_b_2().border_color(c("muted-foreground"))
                 .hover(|d| d.border_color(c("foreground"))))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    if locked { return cx.stop_propagation(); }
                     this.begin_layout();
                     this.raise_pane(&id, cx);
                     if browser { this.select_browser_pane(&id); }
@@ -4224,6 +4256,8 @@ impl AppWindow {
         let maps = self.bounds.clone();
         let bg = self.person.canvas_color.as_deref().unwrap_or("canvas");
         let panning = matches!(state.drag, Some((None, _)));
+        // A locked canvas shows the not-allowed cursor while a pane is held to be moved.
+        let (locked, pane_pressed) = (state.locked(), state.move_pointer_held());
         let view = cx.entity();
         let edges = self.wire_edges();
         let mut area = div()
@@ -4234,7 +4268,7 @@ impl AppWindow {
             .overflow_hidden()
             .bg(c(bg))
             .map(|d| match (&state.drag, state.space_down || state.hand) {
-                (None | Some((Some(_), _)), true) => d.cursor(CursorStyle::OpenHand),
+                (None | Some((Some(_), _)), true) => d.cursor(if state.locked() { CursorStyle::OperationNotAllowed } else { CursorStyle::OpenHand }),
                 _ => d,
             })
             // Middle drag, or left drag with Space held, starts a camera pan.
@@ -4380,7 +4414,9 @@ impl AppWindow {
                                 wheel.update(cx, |this, cx| this.canvas_wheel(e, window, cx));
                             }
                         });
-                        if panning {
+                        if locked && (panning || pane_pressed) {
+                            window.set_window_cursor_style(CursorStyle::OperationNotAllowed);
+                        } else if panning {
                             window.set_window_cursor_style(CursorStyle::ClosedHand);
                         }
                     },
@@ -4958,7 +4994,7 @@ impl AppWindow {
                                         this.run("canvas.resume", json!({"pane":id}), window, cx);
                                     })))))
                     }))
-                .children(Self::resize_zones(&card, &layout, cx)))
+                .children(Self::resize_zones(&card, &layout, self.canvas_state.locked(), cx)))
                 .into_any_element())));
         }
         pills.sort_by_key(|(z, _)| *z);
@@ -5121,7 +5157,9 @@ impl AppWindow {
                             .unwrap_or_else(|| event.position());
                         this.open_usage_popup(at, window, cx);
                     }))))
-            .child(panel_button("canvas-tile", "icons/layout-grid.svg", c("muted-foreground"), c("hover"))
+            // Lit while tile view is on: it reads the same state as the shortcut.
+            .child(panel_button("canvas-tile", "icons/layout-grid.svg", c(if state.locked() { "foreground" } else { "muted-foreground" }), c("hover"))
+            .when(state.locked(), |d| d.bg(c("selected")))
             .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
             .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
             .child(tabs);
@@ -6979,6 +7017,116 @@ mod tile_tests {
             assert_eq!(this.canvas_state.doc.panes[0].rect, rect);
             assert_eq!(this.canvas_state.doc.camera, camera);
             assert!(this.canvas_state.motion.camera.target().is_none());
+        });
+    }
+
+    const LOCK: &str = "window::canvas_view::tile_tests::tile_view_locks";
+
+    #[test]
+    fn tile_view_locks_the_canvas() { in_own_process(LOCK); }
+
+    #[gpui::test]
+    fn tile_view_locks(cx: &mut TestAppContext) {
+        use crate::canophy::{Camera, Intent};
+        use gpui::{PinchEvent, ScrollDelta, ScrollWheelEvent, TouchPhase};
+        if !running_alone(LOCK) { return; }
+        let (view, cx) = open_window(cx, "tile-lock", "", json!({"id":"root","type":"canvas"}));
+        let free = Camera::new(-40., -30., 0.5);
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({})); }
+            this.person.zoom_on_enter = true;
+            this.person.tile_focus_grows = false;
+            this.canvas_state.step(Intent::Camera(free));
+            this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+            assert!(!this.canvas_state.locked());
+            this.run_key("canvas.tile", json!({}), window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let state = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| {
+            (this.canvas_state.locked(), this.canvas_state.doc.camera, this.canvas_state.doc.panes.iter().map(|p| p.rect).collect::<Vec<_>>())
+        });
+        let (locked, tiled_camera, tiled) = state(cx);
+        assert!(locked, "the shortcut turns the lock (and the lit button) on");
+        let needs_focus = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, cx| this.terms[&super::cell_slot("t1")].view.read(cx).wheel_needs_focus);
+        assert!(!needs_focus(cx), "an unfocused tile scrolls its own history");
+        view.update(cx, |this, cx| {
+            let s = &mut this.canvas_state;
+            s.step(Intent::Pan([30., 30.]));
+            s.step(Intent::ZoomAt { zoom: 2., anchor: [10., 10.], range: [0.1, 4.] });
+            s.step(Intent::Move { ids: vec!["t1".into()], world: [50., 50.], screen: [50., 50.] });
+            s.step(Intent::Resize { id: "t1".into(), zone: (1, 1), world: [50., 50.], screen: [50., 50.] });
+            cx.notify();
+        });
+        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()), "pan, zoom, move and resize do nothing while tiled");
+
+        // Wheel, Cmd/Ctrl+wheel and pinch over a tile never move the view; a plain wheel goes to the tile.
+        let (position, owner) = view.read_with(cx, |this, _| {
+            let [x, y, w, h] = crate::canophy::layout(this.canvas_state.doc.camera, &this.canvas_state.doc.panes[0]).screen;
+            let at = this.bounds.borrow()["canopy-canvas"].origin + point(px(x + w / 2.), px(y + h / 2.));
+            (at, this.wheel_pane_owner(at))
+        });
+        assert_eq!(owner, Some(crate::canophy::Owner::Content), "a plain wheel over a terminal tile scrolls the terminal");
+        let none = Modifiers::default();
+        let zoom = Modifiers { platform: cfg!(target_os = "macos"), control: !cfg!(target_os = "macos"), ..none };
+        for modifiers in [none, zoom] {
+            cx.simulate_event(ScrollWheelEvent { position, delta: ScrollDelta::Pixels(point(px(0.), px(40.))), modifiers, touch_phase: TouchPhase::Moved });
+        }
+        cx.simulate_event(PinchEvent { position, delta: 0.2, modifiers: none, phase: TouchPhase::Moved });
+        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()));
+
+        // A press and drag on a tile moves nothing and keeps tile view on.
+        cx.simulate_event(MouseDownEvent { position, modifiers: none, button: MouseButton::Left, click_count: 1, first_mouse: false });
+        cx.simulate_mouse_move(position + point(px(80.), px(60.)), MouseButton::Left, none);
+        cx.simulate_mouse_up(position + point(px(80.), px(60.)), MouseButton::Left, none);
+        cx.run_until_parked();
+        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()));
+
+        // The Files panel resizes the canvas but never re-tiles.
+        let before = view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"].size.width);
+        view.update_in(cx, |this, window, cx| { this.canvas_state.files = true; this.sync(window, cx); cx.notify(); });
+        cx.run_until_parked();
+        view.update_in(cx, |_, _, cx| cx.notify());
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"].size.width) < before, "the panel narrowed the canvas");
+        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()), "opening the panel keeps every tile as it was");
+        view.update_in(cx, |this, window, cx| { this.canvas_state.files = false; this.sync(window, cx); cx.notify(); });
+        cx.run_until_parked();
+        assert_eq!(state(cx), (true, tiled_camera, tiled));
+
+        // The button path turns it off: panes and view return, and nothing stays "tiled".
+        view.update_in(cx, |this, window, cx| { this.tile_canvas(true, window, cx); this.canvas_state.settle_for_test(); });
+        cx.run_until_parked();
+        let (locked, camera, rects) = state(cx);
+        assert!(!locked && view.read_with(cx, |this, _| this.canvas_state.tile.is_none()));
+        assert_eq!(camera, free, "the view comes back");
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert!(needs_focus(cx), "outside tile view the wheel pans over an unentered terminal again");
+        assert_eq!(rects, vec![[0., 0., 600., 400.].into(), [700., 0., 600., 400.].into()], "panes go back where they were");
+        view.update(cx, |this, _| { this.canvas_state.step(Intent::Pan([5., 5.])); });
+        assert_ne!(state(cx).1, free, "the canvas pans again");
+
+        // Double-click now enters and centres at 100% as usual.
+        view.update(cx, |this, _| this.canvas_state.step(Intent::Camera(free)));
+        let position = view.read_with(cx, |this, _| {
+            let [x, y, w, h] = crate::canophy::layout(this.canvas_state.doc.camera, &this.canvas_state.doc.panes[0]).screen;
+            this.bounds.borrow()["canopy-canvas"].origin + point(px(x + w / 2.), px(y + h / 2.))
+        });
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent { position, modifiers: none, button: MouseButton::Left, click_count, first_mouse: false });
+            cx.simulate_mouse_up(position, MouseButton::Left, none);
+        }
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| {
+            assert_eq!(this.canvas_state.entered(), Some("t1"));
+            let target = this.canvas_state.motion.camera.target().expect("entering eases the camera");
+            assert_eq!(target.zoom(), 1., "entering centres the pane at 100% again");
         });
     }
 

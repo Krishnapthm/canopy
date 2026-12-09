@@ -3,6 +3,8 @@ use super::traits::{Enter, Traits};
 /// Where a pane is shown. Derived each time from window state, never stored.
 pub enum Placement {
     Canvas { entered: bool },
+    /// On the canvas, not entered, while tile view locks it (law 12).
+    Tiled,
     Docked,
     Popped,
 }
@@ -17,7 +19,7 @@ pub enum Owner {
 /// Law 7: a pinch zooms content with its own zoom when the person is working in it.
 pub fn pinch_owner(t: &Traits, at: Placement) -> Owner {
     match at {
-        Placement::Canvas { entered: false } => Owner::Canvas,
+        Placement::Canvas { entered: false } | Placement::Tiled => Owner::Canvas,
         Placement::Canvas { entered: true } | Placement::Docked | Placement::Popped => {
             if t.zooms { Owner::Content } else { Owner::Canvas }
         }
@@ -25,11 +27,12 @@ pub fn pinch_owner(t: &Traits, at: Placement) -> Owner {
 }
 
 /// Law 10: a plain wheel scrolls content when the person is working in it. Over any other pane
-/// it pans the canvas. Cmd/Ctrl+wheel zooms the canvas before this is asked.
+/// it pans the canvas. Cmd/Ctrl+wheel zooms the canvas before this is asked. Law 12: in tile
+/// view the canvas never pans, so a tile that scrolls gets the wheel without being entered.
 pub fn wheel_owner(t: &Traits, at: Placement) -> Owner {
     match at {
         Placement::Canvas { entered: false } => Owner::Canvas,
-        Placement::Canvas { entered: true } | Placement::Docked | Placement::Popped => {
+        Placement::Canvas { entered: true } | Placement::Tiled | Placement::Docked | Placement::Popped => {
             if t.scrolls { Owner::Content } else { Owner::Canvas }
         }
     }
@@ -39,7 +42,7 @@ pub fn wheel_owner(t: &Traits, at: Placement) -> Owner {
 /// Content that enters on a click, or is never entered, takes the press itself.
 pub fn press_owner(t: &Traits, at: Placement) -> Owner {
     match at {
-        Placement::Canvas { entered: false } => match t.enter {
+        Placement::Canvas { entered: false } | Placement::Tiled => match t.enter {
             Enter::DoubleClick => Owner::Canvas,
             Enter::Click | Enter::Never => Owner::Content,
         },
@@ -73,6 +76,16 @@ mod tests {
         }
         let image = traits(&Kind::Image { path: String::new() });
         assert_eq!(wheel_owner(&image, Placement::Canvas { entered: true }), Owner::Canvas);
+    }
+
+    #[test]
+    fn tile_view_scrolls_tiles_without_entering_them() {
+        let terminal = traits(&Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open, agent: None });
+        assert_eq!(wheel_owner(&terminal, Placement::Tiled), Owner::Content);
+        let image = traits(&Kind::Image { path: String::new() });
+        assert_eq!(wheel_owner(&image, Placement::Tiled), Owner::Canvas);
+        assert_eq!(pinch_owner(&terminal, Placement::Tiled), Owner::Canvas);
+        assert_eq!(press_owner(&terminal, Placement::Tiled), Owner::Canvas);
     }
 
     #[test]

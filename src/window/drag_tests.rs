@@ -80,10 +80,9 @@ fn canvas_drag_threshold(cx: &mut gpui::TestAppContext) {
         this.tile_canvas(true, window, cx);
         this.canvas_state.settle_for_test();
         let tiled: Vec<_> = this.canvas_state.doc.panes.iter().map(|c| c.rect).collect();
-        // Jitter stays a click: tile view stays on.
+        // Jitter stays a click; past 3 px it is a drag. Dragging never ends tile view (it is locked).
         assert!(!this.canvas_state.drag_live([2., 2.]) && this.canvas_state.tile.is_some());
-        // Past 3 px it is a drag: tile view ends and the tiled rects stay as the free layout.
-        assert!(this.canvas_state.drag_live([3., 1.]) && this.canvas_state.tile.is_none());
+        assert!(this.canvas_state.drag_live([3., 1.]) && this.canvas_state.tile.is_some());
         assert!(this.canvas_state.drag_live([0., 0.]), "it stays a drag until release");
         let free: Vec<_> = this.canvas_state.doc.panes.iter().map(|c| c.rect).collect();
         assert_eq!(free, tiled);

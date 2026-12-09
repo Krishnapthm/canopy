@@ -198,10 +198,9 @@ impl AppWindow {
                 let Some(key) = selected else { return self.fail("select a cell first"); };
                 self.end_canvas_drag(cx);
                 self.begin_layout();
+                // Tile view locks the canvas, so `nudge` moves nothing there.
                 if self.canvas_state.nudge(&key, d, self.person.canvas_gap) {
-                    // Tile view puts the tile back instead of pushing neighbours.
-                    if self.canvas_state.tile.is_some() { self.tile_canvas(false, window, cx); }
-                    else { self.solve_layout(Some(&key), None, cx); }
+                    self.solve_layout(Some(&key), None, cx);
                     self.canvas_state.end_drag();
                     self.canvas_changed(cx);
                 } else { self.canvas_state.end_drag(); }

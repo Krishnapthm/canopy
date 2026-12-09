@@ -72,15 +72,17 @@ Changed your mind? Click **Undo layout** in the canvas or space menu, or press `
 
 Tile view temporarily fits your panes into an even grid that fills the screen at 100% zoom, so every terminal is readable at once. It is the view for "show me all four agents while they work".
 
-Press `Cmd+Shift+G` (`Ctrl+Shift+G` on Linux and Windows), or click **Tile view** in the canvas menu or the grid button in the top strip.
+Press `Cmd+Shift+G` (`Ctrl+Shift+G` on Linux and Windows), or click **Tile view** in the canvas menu or the grid button in the top strip. The button stays lit while tile view is on, and the shortcut and the button turn the same switch.
 
-Double-click a tiled pane to enter it without changing the view.
+While tiled, the canvas is locked so the grid cannot drift. You cannot pan, zoom, drag or resize a pane, and the pointer shows a not-allowed cursor when you try to grab one. Scrolling over a terminal tile scrolls that terminal's history. Tiles fill the whole canvas, and opening or closing the Files panel does not change their size.
+
+Double-click a tiled pane to enter it without changing the view. After you turn tile view off, double-click enters and centers a pane as usual.
 
 - With two or more panes selected, only those are tiled. Otherwise every expanded terminal and agent pane in the space is, including ones you open while tile view is on. Only terminals and agents tile, so files, notes, browsers, images, PDFs and simulators stay where they are, under the tiles.
 - Collapsed terminals line up along the bottom.
 - Panes get equal space. Turn on `tile_focus_grows` to let the selected pane take more room.
 
-Press the shortcut again, or leave the space, to put every pane back where it was. If you drag a pane while tiled, tile view ends and the panes keep their tiled positions.
+Press the shortcut again, click the lit button, or leave the space to put every pane, and the view, back where it was.
 
 ## Focus fit
 
