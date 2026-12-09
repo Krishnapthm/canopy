@@ -95,8 +95,17 @@ without re-rendering the other unchanged terminals. Terminal views stay attached
 and ingest output into their grids; output requests a
 redraw only when the view was drawn in the latest window frame. After typing, the first changed
 output requests a frame immediately and further chunks wait for that terminal's next render.
-Other output shares a 33 ms clock. The 400 ms poll and 500 ms core sync still run while idle,
-but an unchanged tick must not request a redraw.
+Other output shares a 33 ms clock.
+
+An idle window has no timer ticking. Work that used to run on a 400 ms poll and a 500 ms core
+sync now runs when something asks for it. The core loop sleeps on the core's event stream (events are taken at most twice a second; a
+burst is one pass). Housekeeping (`AppWindow::housekeep`: layout documents, where
+terminals go, hidden-tab sizes) runs 150 ms after a redraw request, a `publish`, or the window
+coming forward, and again only while a document read keeps failing or hidden tabs are settling.
+Toasts have a 400 ms clock only while one has a deadline. The window's activation and appearance
+come from GPUI observers. Without a file watcher the disk is scanned once a second; with one, it
+is scanned when the window comes forward. A timer may exist only while work is pending, and an
+unchanged pass must not request a redraw (`idle_canvas_does_not_render`).
 
 Who asked matters for laws 2 and 5. Commands carry `person`: true for clicks, keys and mods, false
 for the control socket (agents and scripts). Paths that open panes take it and call

@@ -526,7 +526,14 @@ pub struct AppWindow {
     system_dark: bool,
     /// The OS tells us when files change (`files.rs`); else the disk is polled.
     file_events: Option<crate::files::FileEvents>,
-    polls: u64,
+    /// Asks the housekeeping task for a pass (`wake`); one pending ask is enough.
+    wake: async_channel::Sender<()>,
+    /// Closes toasts when their time is up; runs only while a toast has a deadline.
+    toast_clock: Option<Task<()>>,
+    /// The window just came to front: repos are looked at again once (`track_folders`).
+    folders_stale: bool,
+    /// Wakes housekeeping on every redraw request (anything that changed what shows).
+    _wake_on_notify: Option<Subscription>,
     focus: FocusHandle,
     _tasks: Vec<Task<()>>,
     /// Gives the keyboard back when what had it leaves the screen (`restore_focus`).
@@ -552,6 +559,7 @@ struct PlanEditWait {
 impl AppWindow {
     pub fn new(core: Arc<Core>, requests: async_channel::Receiver<Request>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let runtime = ShellRuntime::new(cx).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
+        let (wake_tx, wake_rx) = async_channel::bounded(1);
         let file_events = crate::files::watch(&mods::app_dir(), #[cfg(test)] cx.background_executor().clone());
         if let (Some(runtime), Some(events)) = (&runtime, &file_events) {
             runtime.set_source_revision_provider(events.revision_provider());
@@ -636,7 +644,10 @@ impl AppWindow {
             window_active: true,
             system_dark: is_dark(window.appearance()),
             file_events,
-            polls: 0,
+            wake: wake_tx,
+            toast_clock: None,
+            folders_stale: false,
+            _wake_on_notify: None,
             focus: cx.focus_handle(),
             _tasks: Vec::new(),
             _focus_lost: None,
@@ -644,6 +655,7 @@ impl AppWindow {
             _place: None,
             place_write: None,
         };
+        w._wake_on_notify = Some(cx.observe_self(|this, _| this.wake()));
         let owner = cx.weak_entity();
         let owner_window = window.window_handle();
         w._canvas_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
@@ -668,7 +680,9 @@ impl AppWindow {
             if !window.is_window_active() {
                 this.close_menus(window, cx);
             }
+            this.window_state_changed(window, cx);
         }).detach();
+        cx.observe_window_appearance(window, |this, window, cx| this.window_state_changed(window, cx)).detach();
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         window.observe_button_layout_changed(|window, _| window.refresh()).detach();
         let closing = cx.weak_entity();
@@ -694,6 +708,8 @@ impl AppWindow {
         w.watched.programs = mtime(&crate::programs::path());
         w.reload_config(window, cx);
         mods::warm_known_agents();
+        #[cfg(not(test))]
+        crate::sim::warm();
         // Test windows run this startup too; they must never write the person's harness folders.
         #[cfg(not(test))]
         if let Err(error) = crate::skill::install_for_installed() {
@@ -728,14 +744,42 @@ impl AppWindow {
             w.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": note }), window, cx);
         }
 
+        // Housekeeping runs when something asked for it (`wake`), never on a clock:
+        // an idle window has no timer ticking. The timers below exist only while
+        // work is pending.
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            loop {
-                if this.update_in(cx, |this, window, cx| this.poll(window, cx)).is_err() {
-                    break;
+            while wake_rx.recv().await.is_ok() {
+                // A burst of changes is one pass.
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+                while wake_rx.try_recv().is_ok() {}
+                loop {
+                    let Ok(again) = this.update_in(cx, |this, window, cx| this.housekeep(window, cx)) else { return };
+                    // At most two passes a second, so a failing read retries at a steady pace.
+                    cx.background_executor().timer(Duration::from_millis(350)).await;
+                    if !again && wake_rx.is_empty() { break; }
+                    while wake_rx.try_recv().is_ok() {}
                 }
-                cx.background_executor().timer(Duration::from_millis(400)).await;
             }
         }));
+        if w.file_events.is_none() {
+            // No file watcher: the disk is looked at now and then instead.
+            w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if this.update_in(cx, |this, window, cx| this.scan_disk(window, cx)).is_err() { break; }
+                }
+            }));
+        }
+        // The mods runtime's totals feed the benchmark log (`HERDR_APP_BENCH`) only.
+        if std::env::var_os("HERDR_APP_BENCH").is_some() {
+            w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+                loop {
+                    let ok = this.update(cx, |this, _| if let Some(r) = &this.runtime { crate::bench::note_mods(&r.read_metrics()) }).is_ok();
+                    if !ok { break; }
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                }
+            }));
+        }
         if let Some(events) = w.file_events.clone() {
             w._tasks.push(cx.spawn_in(window, async move |this, cx| {
                 while let Ok(mut changed) = events.changes.recv().await {
@@ -759,13 +803,13 @@ impl AppWindow {
         }));
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
             // The terminals come from the core's events (a snapshot, then each
-            // change), not from listing them all every tick; machines, which
-            // send no events, are asked now and then.
+            // change). The loop sleeps until the core says something; only a
+            // missing subscription (the core is down) is retried on a timer.
             let mut subscription = None;
             let mut subscribed_generation = u64::MAX;
             let mut event_lines = crate::hc::EventLines::default();
             let mut known_machines = Value::Null;
-            let (mut tick, mut relist) = (0u64, false);
+            let mut relist = false;
             loop {
                 let Ok((core, generation)) = this.update(cx, |this, _| {
                     (this.core.clone(), this.core_generation)
@@ -786,7 +830,7 @@ impl AppWindow {
                         event_lines = crate::hc::EventLines::new(&snapshot);
                         (channel, events)
                     });
-                    (tick, relist) = (0, true);
+                    relist = true;
                     if this.update_in(cx, |this, window, cx| {
                         if generation != this.core_generation { return; }
                         this.documents.entry(String::new()).or_default().connection(true, None, None);
@@ -794,8 +838,15 @@ impl AppWindow {
                         this.sync(window, cx);
                     }).is_err() { break; }
                 }
-                let ask_machines = tick.is_multiple_of(5);
-                tick += 1;
+                // Sleep until news.
+                let mut first = None;
+                if !relist {
+                    match subscription.as_ref().map(|(_, events)| events.clone()) {
+                        Some(events) => first = Some(events.recv().await),
+                        // shortcut: machines send no events and are not asked here while hc::REMOTE_ENABLED is off; asking them again needs a timer raced against the events.
+                        None => cx.background_executor().timer(Duration::from_secs(1)).await,
+                    }
+                }
                 let relisting = std::mem::take(&mut relist);
                 let (sub, machines, refresh, listed, lines, machine_names) = cx.background_executor().spawn(async move {
                     // The local stream forwards remote doc events too.
@@ -808,8 +859,8 @@ impl AppWindow {
                     }
                     let mut closed = false;
                     if let Some((channel, events)) = &sub {
-                        while let Ok(event) = events.try_recv() {
-                            if let crate::hc::Stream::Data(bytes) = event {
+                        for event in first.into_iter().chain(std::iter::from_fn(|| events.try_recv().ok().map(Ok))) {
+                            if let Ok(crate::hc::Stream::Data(bytes)) = event {
                                 let pushed = event_lines.push(&bytes);
                                 refresh |= pushed.docs;
                                 terminals |= pushed.terminals;
@@ -819,7 +870,7 @@ impl AppWindow {
                     }
                     // A stream that ended is subscribed to again, with a fresh snapshot.
                     if closed { sub = None; }
-                    let machines = if crate::hc::REMOTE_ENABLED && (ask_machines || terminals) { core.call("machine.list", json!({})).ok() } else { None };
+                    let machines = if crate::hc::REMOTE_ENABLED && terminals { core.call("machine.list", json!({})).ok() } else { None };
                     let machines_changed = machines.as_ref().is_some_and(|m| m != &known_machines);
                     if let Some(m) = &machines { known_machines = m.clone(); }
                     let listed = (terminals || machines_changed).then(|| event_lines.local_live(&core.hello, &known_machines));
@@ -847,10 +898,13 @@ impl AppWindow {
                         None => this.tend_terminals(false, window, cx),
                     }
                     if changed { this.sync(window, cx); }
-                    this.fit_hidden_tabs(window, cx);
+                    // The hidden tabs settle over two passes.
+                    if this.fit_hidden_tabs(window, cx) { this.wake(); }
                     this.flush_documents(refresh, window, cx);
                 }).is_err() { break; }
-                cx.background_executor().timer(Duration::from_millis(500)).await;
+                // News that comes meanwhile waits here: a busy agent's title changes many times
+                // a second, and the window takes them at most twice a second.
+                cx.background_executor().timer(Duration::from_millis(400)).await;
             }
         }));
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -871,6 +925,7 @@ impl AppWindow {
                 }
             }
         }));
+        w.window_state_changed(window, cx);
         w.sync(window, cx);
         w.restore_focus(window, cx);
         // The first time the app opens: the frame's welcome (it sets
@@ -1857,6 +1912,7 @@ impl AppWindow {
 
     /// Tells mods what changed (they re-render only if something did).
     fn publish(&mut self, cx: &mut Context<Self>) {
+        self.wake();
         let m = &self.model;
         let doc = &self.canvas_state.doc;
         let home = home();
@@ -2257,7 +2313,9 @@ impl AppWindow {
             self.watch_subs(cx);
             cx.notify();
         }
-        if let Some(error)=self.canvas_state.error.take() { self.layout_notice("Canvas", &error, window, cx); }
+        if let Some(error) = self.canvas_state.error.take() {
+            self.toast(Toast { title: "Canvas".into(), body: Some(error), level: Level::Error, action: None }, window, cx);
+        }
         let visible: HashSet<String> = self.visible_addresses().into_iter().collect();
         let mut alerts = Vec::new();
         let mut glows = Vec::new();
@@ -2475,6 +2533,7 @@ impl AppWindow {
         let home = mods::home().to_string_lossy().into_owned();
         let mut todo: HashMap<(Option<String>, String), Vec<String>> = HashMap::new();
         let mut moved = false;
+        let stale = std::mem::take(&mut self.folders_stale);
         for (addr, rec) in &self.live {
             // Core's live folder of what runs there (any machine), else the shell's (local).
             let cwd = rec
@@ -2488,11 +2547,11 @@ impl AppWindow {
             let Some(cwd) = cwd else { continue };
             let busy = busy(rec);
             let last = self.folders_checked.get_mut(addr);
-            if recheck(last.as_deref(), &cwd, busy, self.window_active) {
+            if recheck(last.as_deref(), &cwd, busy, stale) {
                 moved |= self.cwds.get(addr) != Some(&cwd);
                 self.cwds.insert(addr.clone(), cwd.clone());
                 let repo = last.as_ref().is_none_or(|l| l.cwd != cwd || l.repo); // until git says otherwise
-                self.folders_checked.insert(addr.clone(), FolderCheck { at: Instant::now(), cwd: cwd.clone(), busy, repo });
+                self.folders_checked.insert(addr.clone(), FolderCheck { cwd: cwd.clone(), busy, repo });
                 // Another machine's terminal (`vps/t7`): git runs there.
                 todo.entry((addr.split_once('/').map(|(m, _)| m.to_owned()), cwd)).or_insert_with(Vec::new).push(addr.clone());
             } else if let Some(last) = last {
@@ -4124,6 +4183,7 @@ impl AppWindow {
         }
         let first_term = layout.as_ref().and_then(|l| l.visible_blocks().into_iter().find(|n| matches!(n.content(), Some(Content::Terminal { .. }))).map(|n| n.id.clone()));
         let has_layout = layout.is_some();
+        let timed = kind == OverlayKind::Toast;
         self.overlays.push(Overlay {
             id,
             kind,
@@ -4159,6 +4219,7 @@ impl AppWindow {
         } else {
             self.publish_shown_copies();
         }
+        if timed { self.arm_toast_clock(window, cx); }
         cx.notify();
     }
 
@@ -4427,26 +4488,39 @@ impl AppWindow {
 
     // ---- mods on disk ----------------------------------------------------
 
-    fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Asks for a housekeeping pass soon. Cheap and idempotent: one ask is already pending.
+    fn wake(&self) {
+        let _ = self.wake.try_send(());
+    }
+
+    /// What used to run on a 400 ms poll and a 500 ms sync tick, now run when a redraw was
+    /// requested, a layout changed or the window came forward: the layout documents, where
+    /// terminals go, the hidden tabs' sizes. True when it should run again soon (a document
+    /// read failed; hidden tabs are still settling).
+    fn housekeep(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.flush_documents(false, window, cx);
-        if let Some(r) = &self.runtime {
-            crate::bench::note_mods(&r.read_metrics());
-        }
-        // With file events the disk is only checked now and then, in case one
-        // was missed.
-        self.polls += 1;
-        if self.polls.is_multiple_of(25) {
-        }
-        if self.file_events.is_none() || self.polls.is_multiple_of(25) {
-            self.reload_config(window, cx);
-            self.check_layout_file(window, cx);
-            self.sync_folders(window, cx);
-        }
-        self.expire_toasts(window.mouse_position(), window, cx);
+        self.tend_terminals(false, window, cx);
+        let settling = self.fit_hidden_tabs(window, cx);
+        let retry = self.documents.values().any(|s| s.connected && !s.available && !s.blocked && s.pending.is_none());
+        settling || retry
+    }
+
+    /// Looks for edits the watcher missed or, without a watcher, for any edit.
+    fn scan_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload_config(window, cx);
+        self.check_layout_file(window, cx);
+        self.sync_folders(window, cx);
+    }
+
+    /// The window came forward or went back, or the system's look changed.
+    fn window_state_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active = window.is_window_active();
         if active != self.window_active {
             self.window_active = active;
             if active {
+                // Whatever changed while another app had the focus: files, repos.
+                self.folders_stale = true;
+                if self.file_events.is_some() { self.scan_disk(window, cx); }
                 self.sync(window, cx);
             } else {
                 self.hide_key_hints(window, cx);
@@ -4461,12 +4535,31 @@ impl AppWindow {
             if mods::publish_window(self.window_json(window)) {
                 self.refresh_snapshot_mods(cx);
             }
+            self.wake();
         }
         let dark = is_dark(window.appearance());
         if dark != self.system_dark {
             self.system_dark = dark;
             self.apply_look(window, cx);
         }
+    }
+
+    /// Runs the clock that closes toasts, if it is not running. A toast under the pointer
+    /// is being read: its full time starts again, so it needs a look every so often.
+    fn arm_toast_clock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.toast_clock.is_some() { return; }
+        self.toast_clock = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(400)).await;
+                let more = this.update_in(cx, |this, window, cx| {
+                    this.expire_toasts(window.mouse_position(), window, cx);
+                    let more = this.overlays.iter().any(|o| o.expires.is_some());
+                    if !more { this.toast_clock = None; }
+                    more
+                });
+                if !more.unwrap_or(false) { break; }
+            }
+        }));
     }
 
     /// Files people or agents edited: apply what they change.
@@ -5073,16 +5166,11 @@ fn overlay_layout(mut n: Node, overlay: &str) -> Node {
 
 /// What a terminal's folder last said about its repo, and what ran there then.
 struct FolderCheck {
-    at: Instant,
     cwd: String,
     busy: bool,
     /// A repo, or git couldn't say (a machine unreachable): worth a look again.
     repo: bool,
 }
-
-/// Changes made outside Canopy (a commit in another app): looked for this often,
-/// in repos, while the window is in front.
-const FOLDER_FALLBACK: Duration = Duration::from_secs(60);
 
 /// An agent working, or a program other than the shell in front (an agent
 /// between turns isn't, even started from a shell).
@@ -5093,10 +5181,11 @@ fn busy(rec: &Value) -> bool {
 
 /// Whether to ask a terminal's folder for its repo and branch again: only when
 /// the answer could have changed. It moved, a command or an agent's turn just
-/// ended there (a checkout, a commit), or a repo's fallback is due.
-fn recheck(last: Option<&FolderCheck>, cwd: &str, busy: bool, active: bool) -> bool {
+/// ended there (a checkout, a commit), or the window just came forward after
+/// time away (`stale`: a commit in another app), for a repo.
+fn recheck(last: Option<&FolderCheck>, cwd: &str, busy: bool, stale: bool) -> bool {
     let Some(last) = last else { return true };
-    last.cwd != cwd || (last.busy && !busy) || (active && last.repo && last.at.elapsed() > FOLDER_FALLBACK)
+    last.cwd != cwd || (last.busy && !busy) || (stale && last.repo)
 }
 
 /// Set once the app starts quitting, the OS ending the session included: the
@@ -7411,18 +7500,15 @@ export default class SystemToast extends View {
 
     #[test]
     fn a_folder_is_asked_again_only_when_its_answer_could_have_changed() {
-        use super::{FOLDER_FALLBACK, FolderCheck, recheck};
-        use std::time::{Duration, Instant};
-        let checked = |busy, repo, ago: Duration| FolderCheck { at: Instant::now() - ago, cwd: "/src".into(), busy, repo };
-        let (now, later) = (Duration::ZERO, FOLDER_FALLBACK + Duration::from_secs(1));
+        use super::{FolderCheck, recheck};
+        let checked = |busy, repo| FolderCheck { cwd: "/src".into(), busy, repo };
         assert!(recheck(None, "/src", false, false), "never asked");
-        assert!(!recheck(Some(&checked(false, true, now)), "/src", false, true), "nothing happened");
-        assert!(recheck(Some(&checked(false, true, now)), "/elsewhere", false, false), "it moved");
-        assert!(recheck(Some(&checked(true, true, now)), "/src", false, false), "a command or turn ended");
-        assert!(!recheck(Some(&checked(false, true, now)), "/src", true, true), "one started");
-        assert!(recheck(Some(&checked(false, true, later)), "/src", false, true), "a repo, a minute on, in front");
-        assert!(!recheck(Some(&checked(false, true, later)), "/src", false, false), "not while the window is behind");
-        assert!(!recheck(Some(&checked(false, false, later)), "/src", false, true), "not a repo: never on a timer");
+        assert!(!recheck(Some(&checked(false, true)), "/src", false, false), "nothing happened");
+        assert!(recheck(Some(&checked(false, true)), "/elsewhere", false, false), "it moved");
+        assert!(recheck(Some(&checked(true, true)), "/src", false, false), "a command or turn ended");
+        assert!(!recheck(Some(&checked(false, true)), "/src", true, false), "one started");
+        assert!(recheck(Some(&checked(false, true)), "/src", false, true), "a repo, the window just came forward");
+        assert!(!recheck(Some(&checked(false, false)), "/src", false, true), "not a repo: the window alone does not ask again");
     }
 
     #[test]
