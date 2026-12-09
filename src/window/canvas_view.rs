@@ -2951,11 +2951,11 @@ impl AppWindow {
         self.glide_to(id, 1., window, cx);
     }
 
-    /// The person enters a pane at 100%, remembering this place's prior camera until they leave.
+    /// Outside tile view, enter at 100% and remember the prior camera until leaving.
     pub(super) fn enter_zoom(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.canvas_state.popped.contains_key(id) { return; }
         let from = self.canvas_state.doc.camera;
-        let enabled = person && self.person.zoom_on_enter;
+        let enabled = person && self.person.zoom_on_enter && self.canvas_state.tile.is_none();
         let effects = self.canvas_state.step(canophy::Intent::EnterZoom { id: id.to_owned(), enabled });
         if !effects.camera { return; }
         let to = self.canvas_state.doc.camera;
@@ -6929,8 +6929,50 @@ mod settings_tests {
 #[cfg(test)]
 mod tile_tests {
     use super::{TestAppContext, json};
+    use gpui::{point, px, Modifiers, MouseButton, MouseDownEvent};
     use super::super::tests::{in_own_process, open_window, running_alone};
     const TEST: &str = "window::canvas_view::tile_tests::tile_toggles";
+    const ENTER: &str = "window::canvas_view::tile_tests::enter_tiled_pane";
+
+    #[test]
+    fn double_click_keeps_the_tiled_view() { in_own_process(ENTER); }
+
+    #[gpui::test]
+    fn enter_tiled_pane(cx: &mut TestAppContext) {
+        if !running_alone(ENTER) { return; }
+        let (view, cx) = open_window(cx, "tile-enter", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({})); }
+            this.person.zoom_on_enter = true;
+            this.person.tile_focus_grows = false;
+            this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+            this.tile_canvas(true, window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (position, rect, camera) = view.read_with(cx, |this, _| {
+            let pane = &this.canvas_state.doc.panes[0];
+            let camera = this.canvas_state.doc.camera;
+            let [x, y, w, h] = crate::canophy::layout(camera, pane).screen;
+            (this.bounds.borrow()["canopy-canvas"].origin + point(px(x + w / 2.), px(y + h / 2.)), pane.rect, camera)
+        });
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent { position, modifiers: Modifiers::default(), button: MouseButton::Left, click_count, first_mouse: false });
+            cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::default());
+        }
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| {
+            assert_eq!(this.canvas_state.entered(), Some("t1"));
+            assert_eq!(this.canvas_state.doc.panes[0].rect, rect);
+            assert_eq!(this.canvas_state.doc.camera, camera);
+            assert!(this.canvas_state.motion.camera.target().is_none());
+        });
+    }
 
     #[test]
     fn tile_view_fills_the_view_and_puts_everything_back() { in_own_process(TEST); }
