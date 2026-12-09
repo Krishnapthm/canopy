@@ -65,12 +65,12 @@ entered (double-click), pressing anywhere selects the pane and dragging moves it
 never sees the press. A browser page enters on a click, and an image or mod pane's body always
 takes the press. `Traits.enter` declares which, and `press_owner` decides.
 
-**12. Tile view locks the canvas.** While tile view is on, the person cannot pan, zoom, move or
-resize by hand: `State::step` drops every `Intent` for which `Intent::by_hand` is true, and
-`glide_to` (open, focus, reveal) leaves the camera alone. The Files panel opening never re-tiles;
-a window resize does. Pointers over a grab show the not-allowed cursor. A tile that scrolls gets
-the plain wheel without being entered (`Placement::Tiled`); any other pane gets nothing. The one question
-"is it locked" is `State::locked`, which reads `tile`; the grid button reads it too.
+**12. Tile view locks the canvas camera and free placement.** `State::step` drops hand
+intents for pan, zoom, move and pane edge resize. `glide_to` leaves the camera alone.
+The split tree supplies pane rects and divider hit strips. A divider moves size
+between its two immediate children, and zoom gives one pane the entire split
+area until toggled off. Wheel scroll still reaches a terminal. Leaving tile view
+restores the previous camera and the saved pane positions.
 
 ## The pieces
 

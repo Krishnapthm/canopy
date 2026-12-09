@@ -32,6 +32,14 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 - Clean up what you started (servers, helpers you no longer need); leave alone
   what you did not start (devices already booted, the person's panes).
 
+## Arrange splits on the canvas
+
+When the user asks to arrange their panes in tile view, `canvas.tile` toggles the view.
+The `pane.split`, `pane.close`, `pane.zoom`, `pane.go`, and `pane.swap` actions use canvas
+pane IDs when the canvas layout is shown. Resize a selected tiled pane with
+`canopy do pane.resize --direction right --px 40`. Use `canopy do pane.equalize` to
+reset split sizes. Toggling tile view off restores earlier canvas positions.
+
 ## Show and check things in Canopy
 
 Run `canopy wire` to find browser and simulator pane IDs, including panes the

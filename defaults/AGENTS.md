@@ -690,7 +690,22 @@ successful reload.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
 - `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
-- `tile.focus_grows`: false (default) keeps every tile the same size; true lets the selected tile take more room.
+- `tile.focus_grows`: off by default. Give the selected pane more room when entering the grid.
+- `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
+- `tile.close_dock`: hide the Files panel on entry (default true).
+- `tile.restore_dock`: reopen the Files panel tab hidden on entry (default true).
+- `tile.hide_toolbar`: hide the floating toolbar (default true).
+- `tile.above_status`: stop splits above the status strip (default true).
+- `canvas.corner_radius` and `tile.corner_radius`: corners in px (defaults 8 and 0, range 0..32).
+- `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
+- `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and `"ring"`).
+- `tile.dim_inactive`: opacity of unselected tiled panes (default 1.0, range 0.3..1).
+- `tile.min_pane`: minimum split size when resizing in px (default 80, range 1..1024).
+- `tile.split_ratio`: share given to the new pane (default 0.5, range 0.05..0.95).
+- `tile.new_pane_cwd`: start a split terminal in the source's directory (`"follow"`, default) or `"home"`.
+- `tile.resize_step`: keyboard resize distance in px (default 40, range 1..1024).
+- `tile.focus_follows_mouse`: focus a tiled pane when the pointer enters it (default false).
+- `status.background` and `status.tile_background`: `"fade"` or `"opaque"` (defaults `"fade"` and `"opaque"`).
 - `canvas.zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
 - `canvas.push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
 - `app.run_in_background` is on by default on macOS. it shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
@@ -1109,7 +1124,9 @@ including a small herdr-core skill you can install with the user's permission.
 Canvas settings: `canvas_color` is null for theme default or a hex color.
 Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.expand`, `panel.close`.
 Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
-Tile view (`canvas.tile`) locks the canvas: panes cannot be panned, zoomed, moved or resized by hand until it is toggled off, and `canvas.zoom_*`/`canvas.fit*` toast instead.
+Tile view (`canvas.tile`) locks the canvas camera and pane positions. Drag a split divider to resize
+its two sides, or use `pane.resize` and `pane.equalize`. Use `pane.split`, `pane.close`, `pane.zoom`,
+`pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown.
 
 Canvas mouse (Figma style): click selects, drag moves the selection, a drag on empty canvas draws a
 selection box (Shift adds), double-click enters a cell (expands it, focuses its terminal; on an

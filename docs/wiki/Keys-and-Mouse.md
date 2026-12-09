@@ -16,6 +16,8 @@ Create a sticky note with `Option+Cmd+N` on macOS or `Ctrl+Alt+N` on Linux and W
 - Pinch or use `Cmd`+scroll (`Ctrl`+scroll on Linux and Windows) to zoom the canvas around the pointer.
 - Drag a pane edge or corner to resize. Moving a pane until it touches a canvas edge pans the canvas that way. While resizing, hold the pointer near a canvas edge to pan. See [Canvas](Canvas#select-and-move-panes).
 
+In [tile view](Canvas#tile-view), click a terminal to focus it and drag a divider to resize the splits on either side.
+
 ## Show keys
 
 Hold `Cmd` (`Ctrl` on Linux and Windows) alone for 0.4 seconds to show shortcut hints, including with a terminal entered. Release it or press a key to hide the hints.
@@ -64,6 +66,13 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 | New space | `Cmd+N` | `Ctrl+Shift+N` |
 | New terminal / terminal like the selection | `Cmd+T` / `Cmd+Shift+T` | `Ctrl+Shift+T` / `Ctrl+Alt+T` |
 | Focus fit / tile view | `Cmd+Shift+F` / `Cmd+Shift+G` | `Ctrl+Shift+F` (canvas focus) / `Ctrl+Shift+G` |
+| Split right / down | `Cmd+D` / `Cmd+Shift+D` | `Ctrl+Shift+O` / `Ctrl+Shift+E` |
+| Close the selected pane | `Cmd+Shift+W` | `Ctrl+Shift+X` |
+| Zoom a split / show every split again | `Cmd+Shift+Enter` | `Ctrl+Shift+Z` |
+| Focus the next pane in a direction | `Cmd+Option` + arrows | `Alt` + arrows or `Alt+H/J/K/L` |
+| Swap with the next pane in a direction | `Cmd+Option+Shift` + arrows | `Alt+Shift+H/J/K/L` |
+| Grow the selected split toward a divider | `Cmd+Ctrl` + arrows | `Ctrl+Alt+Shift` + arrows |
+| Equalize the splits | `Cmd+Option+=` | `Ctrl+Alt+=` |
 | Expand or collapse | `Cmd+Enter` | `Ctrl+Shift+Enter` |
 | Open Web Inspector for the selected browser pane (macOS only) | `Cmd+Option+I` or `Ctrl+Shift+I` | `Ctrl+Shift+I` |
 | Arrange / undo layout | `Cmd+Shift+A` / `Cmd+Z` | `Ctrl+Alt+Shift+A` / `Ctrl+Shift+U` |
