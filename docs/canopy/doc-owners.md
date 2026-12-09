@@ -54,9 +54,10 @@ Guides tell the story and link to feature pages for each control.
 
 | Page | Owns |
 |---|---|
-| Settings-and-Themes | The Settings window, `settings.json`, themes, settings errors, quitting and the background Dock tile. |
+| Settings-and-Themes | The Settings window, themes, settings errors, quitting and the background Dock tile. |
+| Config-Reference | `config.toml`: every setting with its section, default and meaning (generated from `settings::SPECS` by `config::reference`), the `[keys]` syntax, and the move from settings.json and keys.json. |
 | Linux-Desktop | Main Menu, window controls, and launcher identity on Linux. |
-| Keys-and-Mouse | Every default key and gesture, changing keys, `keys.json`. |
+| Keys-and-Mouse | Every default key and gesture, and changing keys in Settings or `[keys]`. |
 | Layouts-and-Mods | Built-in layouts, changing a layout, writing mods, mod panes, `openMenu` and the menu tabs. |
 
 ## Reference and help

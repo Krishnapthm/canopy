@@ -674,64 +674,71 @@ canopy commands    # every command and its arguments
 
 ## The person
 
-Run `canopy config` for every setting's default and explanation. Edit settings.json
-and save to apply live (except `core`, read at startup). Invalid settings, keys or
-programs keep their last good values and raise an error toast; JSON errors include
-file:line:column. An unknown settings key is a warning toast (with a close spelling
-when there is one); the rest of the file still applies. The corresponding `.error` file remains until a successful reload.
+Run `canopy config` for every setting's default and explanation. Settings live in
+`config.toml` in the app home, grouped in sections (`[tile] gap = 4` is `tile.gap`).
+Save to apply live (except `app.core`, read at startup). A fresh home gets a commented
+template listing every setting with its default; uncomment a line to change it. A
+home from before config.toml has its settings.json and keys.json moved in once
+(kept as `*.json.migrated`). Invalid settings, keys or programs keep their last good
+values and raise an error toast; TOML and JSON errors include file:line:column. An
+unknown config.toml key is a warning toast (with a close spelling when there is one);
+the rest of the file still applies. The corresponding `.error` file remains until a
+successful reload.
 
-- `confirm_close_terminal`: true asks before closing a plain terminal cell; "Don't ask again" writes false. Running agents always ask.
+- `terminal.confirm_close`: true asks before closing a plain terminal cell; "Don't ask again" writes false. Running agents always ask.
 
-- `canvas_color`: null follows the theme; a hex color overrides the canvas background.
-- `canvas_gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
-- `tile_gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
-- `tile_focus_grows`: false (default) keeps every tile the same size; true lets the selected tile take more room.
-- `zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
-- `canvas_push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
-- `run_in_background` is on by default on macOS. it shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
-- `browser_keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
-- `browser_open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
-- `open_plans_in_canopy`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
-- `space_fill`: space background opacity (default 0.04, 0..1).
-- `terminal_size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
+- `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
+- `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
+- `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
+- `tile.focus_grows`: false (default) keeps every tile the same size; true lets the selected tile take more room.
+- `canvas.zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
+- `canvas.push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
+- `app.run_in_background` is on by default on macOS. it shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
+- `browser.keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
+- `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
+- `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
+- `canvas.space_fill`: space background opacity (default 0.04, 0..1).
+- `terminal.size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
   These four are hand-edited only, never in Settings.
-: `settings.json`
+: `config.toml`
 
 What's about the user, never a look:
 
-```json
-{ "zoom": 1, "sounds": { "enabled": true } }
+```toml
+[app]
+zoom = 1
+sounds = { enabled = true }
 ```
 
-- `zoom` scales the whole app: terminals, mods, the layout's px sizes
+- `app.zoom` scales the whole app: terminals, mods, the layout's px sizes
   (0.5 to 3; the zoom keys change it). Write sizes as designed at zoom 1.
-- `sounds`: `{ "enabled": true, "done": "<file>", "blocked": "<file>" }`.
+- `app.sounds`: `{ enabled = true, done = "<file>", blocked = "<file>" }`.
   When an agent needs the person, or finishes while they aren't looking at
   it, Canopy plays a sound and (unless they're looking) posts a toast that
   goes there when clicked. `done` / `blocked` replace the bundled MP3s
   (path absolute or relative to `~/.config/canopy`). Changes apply live,
   including the Play buttons in Settings > Alerts.
-- On macOS, Settings > Alerts toggles `desktop_notifications` (default `true`).
+- On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.
-- `core`: the herdr-core binary to use, when it isn't where Canopy looks
+- `app.core`: the herdr-core binary to use, when it isn't where Canopy looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
   cargo). Read at start.
-- `terminal_line_height` (default 1, 0.8..2) and `terminal_scroll_speed`
+- `terminal.line_height` (default 1, 0.8..2) and `terminal.scroll_speed`
   (default 1, 0.1..5): terminal row height and wheel/trackpad speed, used
   where the layout leaves them unset.
-- `font`, `font_size`, `ui_font`: used where the layout doesn't set its
-  own. Canopy (main) leaves these unset. Bigger panels: `zoom`.
-- `font_ligatures`: programming ligatures are off by default; set `true` to
+- `terminal.font`, `terminal.font_size`, `app.ui_font`: used where the layout doesn't set its
+  own. Canopy (main) leaves these unset. Bigger panels: `app.zoom`.
+- `terminal.font_ligatures`: programming ligatures are off by default; set `true` to
   enable them in terminal fonts such as JetBrains Mono and Fira Code. The cursor
   and background changes (including selections) break ligatures so individual cells stay clear.
-- `theme`: a theme name or `{light, dark}`; used where the layout sets none.
+- `theme.name`: a theme name or `{ light = "...", dark = "..." }`; used where the layout sets none.
   The theme picker overrides any layout and stays on that layout.
-- `colors`: theme color overrides (`{"accent":"#ff8800"}`), with the same
+- `theme.colors`: theme color overrides (`[theme.colors] accent = "#ff8800"`), with the same
   precedence as fonts.
-- `appearance`: `"light"` or `"dark"` always; absent, the system's. A layout
+- `theme.appearance`: `"light"` or `"dark"` always; absent, the system's. A layout
   with a light and a dark theme shows the matching one.
-- `option_as_alt`: macOS only, `"auto"` (default), `"on"`, `"off"`, `"left"`, or `"right"`.
+- `app.option_as_alt`: macOS only, `"auto"` (default), `"on"`, `"off"`, `"left"`, or `"right"`.
   Available in Settings → Keyboard.
   `"auto"` sends Option as Alt on US, US International, ABC and ABC-India;
   other layouts keep native Option text and dead keys. `"on"` enables terminal
@@ -739,20 +746,20 @@ What's about the user, never a look:
   Option input on every layout. `"left"` / `"right"` makes only that Option
   key act as Alt; the other types characters. Changes apply immediately, including layout
   switches. Linux and Windows are unchanged.
-- `minimum_contrast`: terminal text contrast ratio, `1` (default) leaves
+- `terminal.minimum_contrast`: terminal text contrast ratio, `1` (default) leaves
   program colors unchanged. Set it to `1.6` to enable the previous readability
   adjustment, or another number from `1` to `21`. Text below that ratio is
   replaced with near-white or near-black, whichever contrasts more with its
   background; this is a threshold, not a guaranteed resulting ratio.
   Box/block, Powerline and sprite glyph colors are never adjusted.
   Changes apply immediately, including text already on screen.
-- `clipboard_write`: `false` blocks terminal programs from writing the local
+- `terminal.clipboard_write`: `false` blocks terminal programs from writing the local
   clipboard (default `true`, including remote terminals attached in this window).
   OSC 52 accepts base64 UTF-8 text up to 1 MiB: `c` writes the system clipboard,
   `p` writes Linux primary selection. `s` is ignored; cut buffers `0`–`7`
   are treated as the system clipboard.
   Clipboard reads (`?`) are never allowed.
-- `pane_scrollbars`: `false` hides the scroll position thumb at a terminal
+- `terminal.scrollbars`: `false` hides the scroll position thumb at a terminal
   pane's right edge (default `true`). It shows only when the pane has
   scrollback - never on the alternate screen (editors, pagers) - and
   drags to move through it.
