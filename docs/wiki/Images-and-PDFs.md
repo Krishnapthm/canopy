@@ -30,6 +30,8 @@ PDF panes let you read, search, highlight and quote a document. a new pane uses 
 
 zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. when the canvas eases to a new zoom, the first page bitmap is drawn for the zoom where the canvas will come to rest.
 
+When a PDF pane moves out of view, Canopy releases its rendered page images to save memory. They render again when the pane returns; its reading position stays in place.
+
 ### Find text
 
 1. Click **Find** in the helper bar, or press `/` with the pane selected.

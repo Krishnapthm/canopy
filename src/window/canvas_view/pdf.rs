@@ -142,6 +142,18 @@ fn view_marks(comments: &[crate::comments::Comment], legacy: &[canvas::PdfMark])
 }
 
 impl AppWindow {
+    /// Evicts page images when their pane leaves the drawn canvas, keeping its viewer state.
+    pub(in crate::window) fn sync_pdf_visibility(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.canvas_state;
+        let doc = state.shown.as_ref().unwrap_or(&state.doc);
+        let viewport = self.canvas_bounds().map(|b| [f32::from(b.size.width), f32::from(b.size.height)]).unwrap_or([1200., 800.]);
+        for (id, view) in &state.pdfs {
+            let visible = state.browser_tab.is_none() && doc.panes.iter().any(|p|
+                p.id == *id && doc.shown(p) && canophy::visible(state.doc.camera, p.rect, viewport));
+            view.update(cx, |view, cx| view.set_hidden(!visible, window, cx));
+        }
+    }
+
     /// Keeps one viewer per saved PDF pane.
     pub(super) fn sync_pdf_views(
         &mut self,
