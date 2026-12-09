@@ -32,15 +32,7 @@ The built-in program table is overlaid entry-by-entry by app-home `programs.json
 
 ## Network inventory
 
-Application-owned network call sites found by searching `http`, `https://`, `releases.herdr.dev`, `curl` and fetch APIs are listed below. URL parsing, SVG namespace strings, documentation links and test fixtures are not requests (`src/links.rs:11`, `src/update_notes.rs:268`, `src/mods/render_tests.rs:839`). External `hc`, shell commands and arbitrary mods can additionally perform their own networking (`src/mods.rs:926`, `src/core_bin.rs:214`); this is a source inventory, not a traffic audit.
-
-- Telemetry POST: `https://telemetry.herdr.dev/v1/report` (`src/telemetry.rs:28`), executed through curl (`src/telemetry.rs:676`).
-- Feedback POST, JSON or multipart images: `https://telemetry.herdr.dev/v1/feedback` (`src/feedback.rs:9`, `src/feedback.rs:136`, `src/feedback.rs:147`).
-- Release origin defaults to `https://releases.herdr.dev`, overridable with `HERDR_RELEASES_URL` (`src/update.rs:73`). Core version GET `/core/latest.json` (`src/update.rs:222`); app manifest GET `/app/latest.json` (`src/update.rs:270`); optional changelog GET `/app/<version>/changelog.md` (`src/update.rs:279`); archive GET from manifest URL (`src/update.rs:312`); text GET helper (`src/update.rs:367`).
-- Release-note media GET for parsed HTTPS image URLs, including `https://media.herdr.dev/...` (`src/update_notes.rs:50`, `src/update_notes.rs:163`, `src/update_notes.rs:195`).
-- Core installer downloads and executes `/core/install.ps1` on Windows or `/core/install.sh` on Unix (`src/core_bin.rs:173`); macOS bundle completion also fetches `/core/install.sh` (`src/core_bin.rs:229`, `src/core_bin.rs:262`). Core update invokes external `hc update` (`src/core_bin.rs:214`). Setup displays app/core installer commands too (`src/setup.rs:20`).
-- URI-backed GPUI images can GET their URI through the configured HTTP client (`vendor/gpui-pre/src/elements/img.rs:661`). This generic path matters when removing remote content, beyond explicit curl calls.
-- Repository tooling, outside the app: media validation HEAD and presigned R2 PUT (`scripts/notes-media.ts:36`, `scripts/notes-media.ts:49`), R2 existence check at the configured Cloudflare endpoint (`scripts/notes-media.ts:61`, `scripts/notes-media.ts:70`); CI apt update/install against configured mirrors (`scripts/ci-apt:12`, `scripts/ci-apt:17`).
+herdr-app's own network code (telemetry, feedback, the updater, release-note media and the core installer) was removed in phase 1 (see Phase 1 changes below). Canopy makes no app-owned network requests. External `hc`, shell commands and mods can still reach the network on their own, and GPUI's URI-backed images can fetch the URI they are given (`vendor/gpui-pre/src/elements/img.rs`).
 
 ## Isolation
 
@@ -51,12 +43,6 @@ Application-owned network call sites found by searching `http`, `https://`, `rel
 **Core state:** core uses `$XDG_STATE_HOME/herdr-core/<session>` and `$XDG_CONFIG_HOME/herdr-core/config.toml` (`paths.rs:22`); Unix defaults, including macOS, are `~/.local/state` and `~/.config` (`platform/unix.rs:116`). Socket defaults use runtime/state paths, but explicit `HC_SOCKET` overrides these (`paths.rs:26`). Thus dev state is `<scratch>/state/herdr-core/canopy-dev`, separate even from a same-named session elsewhere (`scripts/dev:20`). Linux sandbox uses the same session/app-home/state separation (`scripts/sandbox:23`), plus a private Weston/Xwayland display (`scripts/sandbox:42`); dev reuses its environment approach, not its build or display startup.
 
 **Lifecycle:** run `scripts/dev` only when ready to open the scratch window; close that window before `scripts/dev-stop`, since app reconnection could restart its core (`src/window.rs:811`). Running `scripts/dev` again while the reserved core still answers on its socket reuses it and only starts the app. Otherwise the reservation rejects duplicate launch, records the hc executable, and refuses an existing socket before starting (`scripts/dev:38`). Stop requires that reservation and addresses only the fixed scratch socket (`scripts/dev-stop:7`); core stop uses an existing connection without autostart (`cli.rs:805`). State and home remain for later runs; there is no process-name kill or default-session fallback (`scripts/dev-stop:13`). Failed startup retains the reservation for explicit cleanup (`scripts/dev:46`).
-
-## Plan corrections and verification limits
-
-Plan 7.5.3's renderer gate fails: independent per-card font/zoom is not currently available; stop before implementing window-mode scaling. The plan's tab mapping and source-level parent assumption hold, but parked terminals show that tabs are not required for core lifetime (`src/window.rs:3114`). Plan 8.3's clipboard fallback is unnecessary for internal input (`src/hc.rs:512`). App/core isolation is supported by source; real-window isolation acceptance and installed core compatibility remain unverified. The three-file task limit prevents adding these findings to plan section 13. Network features have not been removed: app startup still starts telemetry and updates (`src/main.rs:149`); a debug binary is outside the updater's installed-root detection (`src/update.rs:34`), but this task does not establish zero outbound traffic.
-
-Checks: `bash -n` passed for both scripts. Assert-based checks exercised bad arguments, relative TMPDIR rejection and stop without a reservation, without invoking hc or the app. Executable bits and explicit isolation variables were checked. Ponytail review covered the scripts and connected startup/stop paths; no remaining findings for the source-only scope. No shortcut debt was found in the repository scan (build output, dependencies and the unrelated old web tree excluded). Live startup, actual socket creation and shutdown remain untested.
 
 ## Phase 1 changes
 
