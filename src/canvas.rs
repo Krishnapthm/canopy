@@ -9,6 +9,8 @@ use std::{io, path::Path};
 pub struct SaveSchedule {
     pub dirty: bool,
     pub pending: bool,
+    /// The last write failed: later failures stay quiet until one succeeds.
+    pub failed: bool,
 }
 impl SaveSchedule {
     pub fn changed(&mut self) -> bool {
