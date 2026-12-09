@@ -3168,7 +3168,8 @@ const BASE: &str = r#"  /** A row. */
     selection(): { text: string; start: number; end: number; startByte: number; endByte: number } | null;
     value(): string;
     /** Programmatic replacement works even in readonly mode. */
-    set_value(value: string): void;
+    /** Replace the text. Pass true to keep the viewport and any unchanged selection. */
+    set_value(value: string, preserveView?: boolean): void;
     on(event: "change" | "submit" | "focus" | "blur" | "paste_other", handler: (event: InputEvent, cx: Context) => void): boolean;
     release(): boolean;
   }

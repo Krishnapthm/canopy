@@ -265,9 +265,7 @@ impl PageText {
                 && run.text != " "
                 && p.text != " "
             {
-                let line_h = run.rect.h.max(p.rect.h).max(0.001);
-                let new_line = (run.rect.center_y() - p.rect.center_y()).abs() > line_h * 0.6;
-                let gap = run.rect.x - p.rect.right() > line_h * 0.6;
+                let (new_line, gap) = Self::runs_separated(p, run);
                 if newlines {
                     if new_line {
                         out.push('\n');
@@ -385,6 +383,33 @@ impl PageText {
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|(i, _)| i)
+    }
+
+    /// Word boundaries use the same gaps and line changes as copied text.
+    pub(crate) fn word_at(&self, point: NormPoint) -> Option<(NormPoint, NormPoint)> {
+        let index = self.nearest_run(point)?;
+        let hit = &self.runs[index];
+        if dist2(point, hit.rect) != 0. || hit.text.trim().is_empty() {
+            return None;
+        }
+        let joined = |a: usize, b: usize| {
+            let [a, b] = [&self.runs[a], &self.runs[b]];
+            !a.text.ends_with(char::is_whitespace) && !b.text.starts_with(char::is_whitespace)
+                && Self::runs_separated(a, b) == (false, false)
+        };
+        let first = (0..index).rev().take_while(|&i| joined(i, i + 1)).last().unwrap_or(index);
+        let last = (index + 1..self.runs.len()).take_while(|&i| joined(i - 1, i)).last().unwrap_or(index);
+        let center = |i: usize| {
+            let rect = self.runs[i].rect;
+            NormPoint { x: rect.x + rect.w / 2., y: rect.center_y() }
+        };
+        Some((center(first), center(last)))
+    }
+
+    fn runs_separated(a: &Run, b: &Run) -> (bool, bool) {
+        let height = a.rect.h.max(b.rect.h).max(0.001);
+        ((b.rect.center_y() - a.rect.center_y()).abs() > height * 0.6,
+            b.rect.x - a.rect.right() > height * 0.6)
     }
 
     /// The text of runs `lo..=hi` joined into one line (gaps and line breaks become
