@@ -64,6 +64,15 @@ while True:
     time.sleep(0.1)
 """
 
+# A free spinner: one character redrawn in place, no agent state.
+SPINNER = r"""
+import sys, time, itertools
+for c in itertools.cycle("|/-\\"):
+    sys.stdout.write(f"\r{c}")
+    sys.stdout.flush()
+    time.sleep(0.08)
+"""
+
 # Agents that only report: idle, or working without a word of output (the
 # spinners are all that moves), or working with a title that animates
 # (in front, or after a prefix).
@@ -335,9 +344,10 @@ def main():
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--zoom", type=float, default=1.0)
-    ap.add_argument("--set", choices=["all", "spinners", "titles"], default="all",
+    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
-                    "titles: eight agents whose titles spin after a prefix")
+                    "titles: eight agents whose titles spin after a prefix; "
+                    "panes: ten shells on the canvas, one of them a plain spinner")
     ap.add_argument("--only", help="measure only this scenario, e.g. spinners+stream")
     a = ap.parse_args()
     if a.seconds <= 0:
@@ -402,6 +412,14 @@ def main():
             rows.append(measure("spinners+stream", app.pid, a.seconds, a.sample))
             do(bin, "tab.new", {"name": "title", "argv": reports("title")})
             rows.append(measure("spinners+title", app.pid, a.seconds, a.sample))
+            return
+        if a.set == "panes":
+            do(bin, "space.new", {"name": "bench", "folder": ROOT})
+            for _ in range(9):
+                do(bin, "tab.new", {})
+            rows.append(measure("ten-idle-shells", app.pid, a.seconds, a.sample))
+            do(bin, "tab.new", {"name": "spin", "argv": [sys.executable, "-u", "-c", SPINNER]})
+            rows.append(measure("ten-shells-one-spinner", app.pid, a.seconds, a.sample))
             return
         if a.set == "titles":
             do(bin, "space.new", {"name": "bench", "folder": ROOT, "argv": reports("prefixed")})

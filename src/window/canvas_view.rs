@@ -28,7 +28,7 @@ mod image_pane;
 mod pdf;
 mod sim;
 mod scaled;
-pub(in crate::window) use scaled::{Picture, ScaledPane, wpx};
+pub(in crate::window) use scaled::{Picture, Replay, ScaledPane, wpx};
 #[cfg(target_os = "macos")]
 mod sim_screen;
 
@@ -4615,6 +4615,8 @@ impl AppWindow {
             ));
         }
         // Every pane kind joins one z-sorted list, so overlapping panes stack the same whatever they are.
+        // A rename's input is its own view: typing notifies it, not this window, so no pane replays meanwhile.
+        let renaming = state.rename.is_some();
         let mut pills: Vec<((bool, u64), AnyElement)> = Vec::new();
         let mut drawn_sims = vec![];
         let mut drawn_pages = vec![];
@@ -4861,7 +4863,8 @@ impl AppWindow {
                 }),
             );
             if !expanded {
-                pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, pill).into_any_element())));
+                let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: None });
+                pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, pill).replay(replay).into_any_element())));
                 continue;
             }
             // The terminal is drawn at the pane's scale; `sync_panes` gave it its grid.
@@ -4925,6 +4928,7 @@ impl AppWindow {
                         .into_any_element(),
                     None => div().size_full().rounded_b(px(layout.inner_radius(ui::RADIUS) * layout.scale)).bg(crate::terminal::hsla(crate::vt::theme().bg)).into_any_element(),
                 });
+            let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: live.filter(|_| !compact).map(|t| t.view.entity_id()) });
             pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, div()
                 .id(SharedString::from(format!("canvas-cell-{}", card.id)))
                 .absolute()
@@ -4959,7 +4963,7 @@ impl AppWindow {
                                     })))))
                     }))
                 .children(Self::resize_zones(&card, &layout, cx)))
-                .into_any_element())));
+                .replay(replay).into_any_element())));
         }
         pills.sort_by_key(|(z, _)| *z);
         for (_, pill) in pills { area = area.child(pill); }
@@ -7010,6 +7014,72 @@ mod tile_tests {
         let delta = crate::bench::TERMINAL.load(std::sync::atomic::Ordering::Relaxed) - before;
         eprintln!("busy output: terminal renders {delta}, window renders {}", view.read_with(cx, |this, _| this.renders) - windows_before);
         assert_eq!(delta, 1);
+    }
+
+    #[test]
+    fn pane_replay_check() { in_own_process("window::canvas_view::tile_tests::panes_repaint_only_when_changed"); }
+
+    /// Five terminals: an idle frame and a neighbour's output paint no other pane; its own
+    /// output, a selection change and a camera move do.
+    #[gpui::test]
+    fn panes_repaint_only_when_changed(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::panes_repaint_only_when_changed") { return; }
+        let (view, cx) = open_window(cx, "replay", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = (0..5).map(|i| serde_json::from_value(json!({
+                "id":format!("t{}", i + 1), "kind":"terminal", "props":{"size":[200,120]},
+                "rect":[i * 100,0,200,120], "z":i
+            })).unwrap()).collect();
+            for i in 1..=5 { this.live.insert(format!("t{i}"), json!({})); }
+            this.sync(window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let terminals = view.read_with(cx, |this, _| (1..=5).map(|i| this.terms[&super::cell_slot(&format!("t{i}"))].view.clone()).collect::<Vec<_>>());
+        let painted = || crate::bench::PANE_PAINTS.load(std::sync::atomic::Ordering::Relaxed);
+        // Panes painted while `act` runs and the window settles (a test window may draw inside `act`).
+        let panes_painted = |cx: &mut gpui::VisualTestContext, act: &dyn Fn(&mut gpui::VisualTestContext)| {
+            let before = painted();
+            act(cx);
+            cx.executor().advance_clock(std::time::Duration::from_millis(50));
+            cx.run_until_parked();
+            painted() - before
+        };
+        assert_eq!(panes_painted(cx, &|_| {}), 0, "an idle canvas paints no pane");
+        assert_eq!(panes_painted(cx, &|cx| terminals[0].update(cx, |terminal, cx| terminal.ingest_test(b"busy output", cx))), 1, "a terminal's output paints only its pane");
+        assert_eq!(panes_painted(cx, &|cx| view.update(cx, |this, cx| { this.canvas_state.selected = vec!["t2".into()]; cx.notify(); })), 5, "a selection change paints every pane (the ring moved)");
+        assert_eq!(panes_painted(cx, &|cx| view.update(cx, |this, cx| {
+            this.canvas_state.doc.camera = crate::canophy::Camera::new(30., 10., 0.8);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        })), 5, "zoom and pan paint every visible pane");
+    }
+
+    #[test]
+    fn rename_repaint_check() { in_own_process("window::canvas_view::tile_tests::rename_typing_repaints_its_pane"); }
+
+    /// A rename's input is a view of its own: typing must still reach the screen.
+    #[gpui::test]
+    fn rename_typing_repaints_its_pane(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::rename_typing_repaints_its_pane") { return; }
+        let (view, cx) = open_window(cx, "rename", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[200,120]},"rect":[0,0,200,120],"z":0}
+            ])).unwrap();
+            this.live.insert("t1".into(), json!({}));
+            this.sync(window, cx);
+            this.canvas_state.settle_for_test();
+            let space = this.model.spaces[0].id.clone();
+            this.rename_canvas(super::Rename::Space(space), window, cx);
+        });
+        cx.run_until_parked();
+        let input = view.read_with(cx, |this, _| this.canvas_state.rename.as_ref().unwrap().1.clone());
+        let before = crate::bench::PANE_PAINTS.load(std::sync::atomic::Ordering::Relaxed);
+        input.update_in(cx, |input, window, cx| input.set_value("typed", window, cx));
+        cx.run_until_parked();
+        assert!(crate::bench::PANE_PAINTS.load(std::sync::atomic::Ordering::Relaxed) > before, "typing in a rename paints the pane");
     }
 
     #[test]

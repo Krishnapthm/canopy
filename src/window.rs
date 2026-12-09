@@ -280,7 +280,7 @@ fn install_layouts() {
         ],
     );
     for (name, text) in LAYOUT_PREVIEWS {
-        let _ = std::fs::write(file(&format!("layouts/{name}")), text);
+        let _ = mods::write_if_changed(&file(&format!("layouts/{name}")), text);
     }
 }
 
@@ -416,6 +416,10 @@ struct Watched {
 pub struct AppWindow {
     #[cfg(test)]
     pub(crate) renders: usize,
+    /// Counts this view's own `notify`s (not a terminal's output): terminal panes replay their last
+    /// frame while it holds. shortcut: every notify of this view repaints every pane (hover on chrome,
+    /// toasts, a working agent's spinner animation notify it too); give those their own views to fix that.
+    pane_rev: u64,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
@@ -561,6 +565,7 @@ impl AppWindow {
         let mut w = AppWindow {
             #[cfg(test)]
             renders: 0,
+            pane_rev: 0,
             canvas_state: canvas_view::State::load(),
             core,
             runtime,
@@ -664,6 +669,7 @@ impl AppWindow {
                 this.place_write = Some(t);
             }
         }));
+        cx.observe(&cx.entity(), |this, _, _| this.pane_rev += 1).detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.close_menus(window, cx);
@@ -4472,6 +4478,7 @@ impl AppWindow {
     /// Files people or agents edited: apply what they change.
     fn files_changed(&mut self, changed: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         for path in changed_asset_paths(&mods::app_dir(), &changed) {
+            if is_shipped_preview(&path) { continue; }
             invalidate_asset(&path, window, cx);
         }
         let top = |p: &std::path::PathBuf| p.components().next().and_then(|c| c.as_os_str().to_str().map(str::to_owned)).unwrap_or_default();
@@ -5566,17 +5573,30 @@ impl Render for AppWindow {
     }
 }
 
-fn invalidate_asset(path: &std::path::Path, window: &mut Window, cx: &mut gpui::App) {
-    let key = gpui_shell::AppAssets::cache_key(&path.to_string_lossy());
-    invalidate_image(&gpui::Resource::Embedded(key.clone()), window, cx);
-    window.invalidate_svg(&key);
+/// True for a layout preview whose bytes are the shipped ones, like the startup
+/// install writes. `invalidate_svg` dirties the window, so an idle canvas would
+/// draw once more for nothing. shortcut: an edit reverted to the shipped bytes
+/// before its event is handled leaves a stale cached preview, until restart.
+fn is_shipped_preview(path: &std::path::Path) -> bool {
+    LAYOUT_PREVIEWS.iter().any(|(name, text)| path == std::path::Path::new("layouts").join(name) && std::fs::read(mods::app_dir().join(path)).is_ok_and(|b| b == text.as_bytes()))
 }
 
-fn invalidate_image(resource: &gpui::Resource, window: &mut Window, cx: &mut gpui::App) {
-    if let Some(Ok(old)) = cx.cached_asset::<gpui::ImgResourceLoader>(resource) {
+fn invalidate_asset(path: &std::path::Path, window: &mut Window, cx: &mut gpui::App) {
+    let key = gpui_shell::AppAssets::cache_key(&path.to_string_lossy());
+    // Dropping a cached image redraws too: a replayed pane must not keep showing it.
+    if invalidate_image(&gpui::Resource::Embedded(key.clone()), window, cx) { window.refresh(); }
+    // Redraws the window, so only for the files that can be in the SVG atlas.
+    if path.extension().is_some_and(|e| e == "svg") { window.invalidate_svg(&key); }
+}
+
+/// Whether a decoded image was cached (and so dropped).
+fn invalidate_image(resource: &gpui::Resource, window: &mut Window, cx: &mut gpui::App) -> bool {
+    let dropped = if let Some(Ok(old)) = cx.cached_asset::<gpui::ImgResourceLoader>(resource) {
         cx.drop_image(old, Some(window));
-    }
+        true
+    } else { false };
     cx.remove_asset::<gpui::ImgResourceLoader>(resource);
+    dropped
 }
 
 /// The changed paths, plus the files inside changed mod folders (a folder

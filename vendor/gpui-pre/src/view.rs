@@ -296,6 +296,8 @@ struct ViewElementState {
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
+    /// HERDR: `Window::frames_drawn` when the ranges were recorded.
+    frame: u64,
     accessed_entities: FxHashSet<EntityId>,
 }
 
@@ -485,6 +487,7 @@ fn prepaint_view(
                     && element_state.cache_key.bounds == bounds
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
+                    && element_state.frame + 1 == window.frames_drawn()
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                 {
@@ -494,6 +497,7 @@ fn prepaint_view(
                         .extend_accessed(&element_state.accessed_entities);
                     let prepaint_end = window.prepaint_index();
                     element_state.prepaint_range = prepaint_start..prepaint_end;
+                    element_state.frame = window.frames_drawn();
 
                     return (None, element_state);
                 }
@@ -516,6 +520,7 @@ fn prepaint_view(
                         accessed_entities,
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
+                        frame: window.frames_drawn(),
                         cache_key: ViewElementCacheKey {
                             bounds,
                             content_mask,
