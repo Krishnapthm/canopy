@@ -445,13 +445,13 @@ mod tests {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod owner_tests {
+    use super::{Path, canvas, json};
     use super::super::input_tests::panes;
     use crate::window::tests::{in_own_process, running_alone};
     use gpui::TestAppContext;
 
-    const OWNERS: &str = "window::canvas_view::dock::tests::closing_linked_file_keeps_the_other_owner";
+    const OWNERS: &str = "window::canvas_view::dock::owner_tests::closing_linked_file_keeps_the_other_owner";
 
     #[test]
     fn closing_a_docked_file_preserves_its_other_owner() { in_own_process(OWNERS); }
