@@ -525,12 +525,22 @@ impl AppWindow {
             }
             keep
         });
-        for key in keys {
-            browsers.pages.entry(key.clone()).or_insert_with(|| Page {
-                // shortcut: decodes snapshots on the main thread, move to a background task if many tabs make loading slow.
-                shot: image::open(shot_file(&key)).ok().map(|i| render_image(i.to_rgba8())),
-                ..Default::default()
-            });
+        // The saved snapshot of a tab new to this run is decoded off the UI thread; the tab
+        // shows no still until it lands.
+        let fresh: Vec<String> = keys.into_iter().filter(|key| !browsers.pages.contains_key(key)).collect();
+        for key in fresh {
+            browsers.pages.insert(key.clone(), Page::default());
+            if !shot_file(&key).exists() { continue; }
+            cx.spawn(async move |this, cx| {
+                let file = key.clone();
+                let shot = cx.background_executor().spawn(async move { image::open(shot_file(&file)).ok().map(|i| render_image(i.to_rgba8())) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(page) = this.canvas_state.browsers.pages.get_mut(&key) && page.shot.is_none() && shot.is_some() {
+                        page.shot = shot;
+                        cx.notify();
+                    }
+                });
+            }).detach();
         }
     }
 

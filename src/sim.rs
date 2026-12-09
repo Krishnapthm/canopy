@@ -115,6 +115,16 @@ pub fn available() -> bool {
     })
 }
 
+/// Asks xcrun about Xcode on a background thread, so the first menu or render that needs
+/// `available` or `xcode_version` reads the answer instead of waiting for the processes.
+pub fn warm() {
+    if cfg!(target_os = "macos") {
+        let _ = std::thread::Builder::new().name("canopy-xcode-probe".into()).spawn(|| {
+            if available() { xcode_version(); }
+        });
+    }
+}
+
 /// Available simulators: booted first, then most recently used, then by name.
 pub fn devices() -> Result<Vec<Device>, String> {
     parse(&String::from_utf8_lossy(&simctl(&["list", "-j", "devices", "available"])?))
