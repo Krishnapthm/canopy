@@ -101,7 +101,7 @@ An idle window has no timer ticking. Work that used to run on a 400 ms poll and 
 sync now runs when something asks for it. The core loop sleeps on the core's event stream (events are taken at most twice a second; a
 burst is one pass). Housekeeping (`AppWindow::housekeep`: layout documents, where
 terminals go, hidden-tab sizes) runs 150 ms after a redraw request, a `publish`, or the window
-coming forward, and again only while a document read keeps failing or hidden tabs are settling.
+coming forward, and again only while a document read keeps failing or hidden tabs are settling. The window's bounds observer asks too, since a resize notifies nothing else. It runs on every redraw request, debounced to at most two passes a second, so while an agent's status keeps redrawing the window it keeps running at that pace: this is fewer passes than the old fixed ticks, not zero work.
 Toasts have a 400 ms clock only while one has a deadline. The window's activation and appearance
 come from GPUI observers. Without a file watcher the disk is scanned once a second; with one, it
 is scanned when the window comes forward. A timer may exist only while work is pending, and an

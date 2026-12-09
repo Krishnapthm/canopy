@@ -672,6 +672,8 @@ impl AppWindow {
         w._place = Some(cx.observe_window_bounds(window, |this, window, cx| {
             // A menu is anchored to window pixels, so a resize would leave it in the wrong place.
             this.close_menus(window, cx);
+            // A resize notifies nothing else: hidden tabs are refit by housekeeping.
+            this.wake();
             if let Some(t) = crate::place::changed(window, cx) {
                 this.place_write = Some(t);
             }
@@ -762,7 +764,7 @@ impl AppWindow {
             }
         }));
         if w.file_events.is_none() {
-            // No file watcher: the disk is looked at now and then instead.
+            // shortcut: the no-OS-watcher fallback scans the disk once a second for ever; only used when the watcher failed to start, replace if that is ever common.
             w._tasks.push(cx.spawn_in(window, async move |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(1)).await;

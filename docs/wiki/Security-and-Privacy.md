@@ -19,7 +19,7 @@ Browser panes keep cookies and site data on disk in a WebKit store tied to this 
 
 Canopy exposes a local control socket in the app home so agents can inspect and drive the window.
 Treat access to that socket as access to the window and its commands.
-The socket reads one request line of at most 8 MiB, and a client has 5 seconds to finish sending it. A longer or stalled request gets an error reply and the connection closes.
+The socket reads one request line of at most 8 MiB, and a client has 5 seconds in total to finish sending it, however slowly it sends (a byte at a time does not extend the time). A longer, stalled or slow request gets an error reply and the connection closes.
 
 ## Installing and signing
 
