@@ -719,3 +719,80 @@ fn rect_between_normalizes_all_drag_directions() {
         assert_eq!(rect_between(start, end), [10., 20., 30., 40.]);
     }
 }
+
+#[test]
+fn nested_split_dividers_resize_only_their_adjacent_children() {
+    use crate::layout::Axis;
+    use super::{Arrangement, Direction, Split};
+
+    let area = [0., 0., 600., 360.];
+    let mut tree = Split::from_order(&["Left".into()], Arrangement::Columns).unwrap();
+    assert!(tree.split("Left", "R1".into(), Direction::Right, 0.5));
+    assert!(tree.split("R1", "R2".into(), Direction::Down, 0.5));
+    assert!(tree.split("R2", "R3".into(), Direction::Down, 0.5));
+    tree.equalize();
+    let dividers = tree.dividers(area, 0.);
+    let side = &dividers[0];
+    let inner = &dividers[1];
+    assert_eq!((side.axis, side.rect), (Axis::Row, [300., 0., 0., 360.]));
+    assert_eq!((inner.axis, inner.rect), (Axis::Column, [300., 120., 300., 0.]));
+    assert_eq!(inner.path, [1]);
+    let before = tree.rects(area, 0.);
+    assert!(tree.resize(&inner.path, inner.index, 200., area, 0., 80.));
+    let after = tree.rects(area, 0.);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[3].0, before[3].0);
+    assert!(after[3].1.iter().zip(before[3].1).all(|(a, b)| (a - b).abs() < 0.001));
+    assert!((after[1].1[3] - 160.).abs() < 0.001);
+    assert!((after[2].1[3] - 80.).abs() < 0.001);
+    assert!(tree.resize(&side.path, side.index, 30., area, 0., 80.));
+    for ((_, actual), (_, earlier)) in tree.rects(area, 0.).iter().zip(after).skip(1) {
+        assert!((actual[0] - 330.).abs() < 0.001);
+        assert!((actual[2] - 270.).abs() < 0.001);
+        assert_eq!([actual[1], actual[3]], [earlier[1], earlier[3]]);
+    }
+}
+
+#[test]
+fn split_navigation_resize_and_close_follow_the_tree() {
+    use super::{Arrangement, Direction, Split};
+
+    let ids = ["a", "b", "c"].map(str::to_owned);
+    let area = [0., 0., 400., 300.];
+    let mut tree = Split::from_order(&ids, Arrangement::Grid).unwrap();
+    assert_eq!(tree.neighbor("a", Direction::Right, area, 4.).as_deref(), Some("b"));
+    assert_eq!(tree.neighbor("a", Direction::Down, area, 4.).as_deref(), Some("c"));
+    assert!(tree.neighbor("b", Direction::Up, area, 4.).is_none());
+
+    // The second column has no lower divider of its own. Grow the whole top row.
+    assert!(tree.resize_pane("b", Direction::Down, 32., area, 4., 80.));
+    let rects = tree.rects(area, 4.);
+    assert!((rects[0].1[3] - 180.).abs() < 0.001);
+    assert_eq!(rects[0].1[3], rects[1].1[3]);
+    assert!(tree.swap("a", "c"));
+    assert_eq!(tree.rects(area, 4.)[0].0, "c");
+    assert!(tree.remove("b"));
+    tree.equalize();
+    assert_eq!(tree.rects(area, 4.)[0], ("c".into(), [0., 0., 400., 148.]));
+    assert!(tree.remove("a"));
+    assert_eq!(tree, Split::Leaf("c".into()));
+    assert!(!tree.remove("c"));
+}
+
+#[test]
+fn split_grid_starts_with_the_previous_grid_geometry() {
+    use super::{Arrangement, Split};
+
+    let area = [10., 20., 913., 711.];
+    let ids = (0..7).map(|id| id.to_string()).collect::<Vec<_>>();
+    for active in [None, Some(0), Some(6)] {
+        let gap = 7.;
+        let mut tree = Split::from_order(&ids, Arrangement::Grid).unwrap();
+        if let Some(active) = active { tree.grow_grid_focus(&ids[active]); }
+        let (old, _) = super::tile(area, ids.len(), active, &[], gap);
+        let (open, _) = super::tile_pills(area, true, &[], gap);
+        for ((_, rect), expected) in tree.rects(open, gap).iter().zip(old) {
+            assert!(rect.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.001), "{rect:?} != {expected:?}");
+        }
+    }
+}
