@@ -1,8 +1,6 @@
 # Toolbar and Helper Bar
 
-Canopy has two kinds of button bars. The **toolbar** at the bottom of the canvas creates panes and switches tools. The **helper bar** appears on panes with actions outside their header. Between them, nearly everything has a button, and every button shows its keyboard shortcut when you hover it.
-
-The sticky note's helper bar holds its move grip and color swatch.
+Canopy has two kinds of button bars. The **toolbar** at the bottom of the canvas creates panes and switches tools. The **pane header** holds each pane's own actions. Between them, nearly everything has a button, and every button shows its keyboard shortcut when you hover it.
 
 ## Toolbar
 
@@ -26,11 +24,11 @@ From left to right, or top to bottom on a side edge:
 
 To wire from the toolbar: select a pane, click **Connect**, use the arrow keys to choose the other pane, and press `Enter` (or `Esc` to cancel). Dragging a pane's **+** handle does the same with the mouse. See [Wiring](Wiring).
 
-## Helper bar
+## Pane header buttons
 
-![A helper bar above a terminal pane](images/toolbar-and-helper-bar-2.png)
+Every pane draws its actions as small buttons in its own header, so there is one place to look: expanded terminals, boxed panes such as files, images, PDFs, simulators and notes, and collapsed terminals (whose pill is its own header, showing the buttons on hover or selection). Hover a button for its name and shortcut. Mod panes declare their actions in their `mod.json`, and the shared header draws them. The browser keeps its [own header](Browser-Pane#the-header).
 
-Hover or select a pane to see its helper bar. Canopy tries above the pane first, then below if there is no room above. Set `pane.helper.position = "bottom"` in config.toml to prefer below. Canopy tries the sides when neither horizontal edge fits. Right-click the pane for its actions if no side has enough room. The bar hides while you drag, resize, draw a selection box or select an image region.
+A pane too small to show them all still has them in its right-click menu. Only the annotation bar still floats over the canvas.
 
 Where available, these actions work the same across panes:
 

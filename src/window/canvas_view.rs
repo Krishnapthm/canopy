@@ -4515,6 +4515,7 @@ impl AppWindow {
                             .child(div().min_w_0().truncate().child(title))
                             .child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail))
                             .children(Self::changes_summary(card))
+                            .child(self.header_buttons(&card.id, cx))
                             .child(self.pane_color_swatch(&card.id, cx)),
                     })))
                 .child(div().flex_1().min_h_0().overflow_hidden().child(body)
@@ -5294,6 +5295,10 @@ impl AppWindow {
             if expanded && layout.header > 0. {
                 pill = self.terminal_header_controls(pill, &addr, cx);
             } else {
+                // A collapsed pill is its own header: its buttons show while it is hovered or selected.
+                if state.bar_hover.as_ref() == Some(&card.id) || state.selected.contains(&card.id) {
+                    pill = pill.child(self.header_buttons(&card.id, cx));
+                }
                 pill = pill.child(self.pane_color_swatch(&card.id, cx));
             }
             let menu_addr = addr.clone();
