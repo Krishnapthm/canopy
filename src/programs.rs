@@ -607,6 +607,16 @@ fn base(s: &str) -> &str {
     }
 }
 
+fn shell_name<'a>(table: &Table, command: &'a str) -> Option<&'a str> {
+    let name = base(command);
+    table.shells.iter().any(|shell| shell.eq_ignore_ascii_case(name)).then_some(name)
+}
+
+/// Whether an executable is a shell in the program table, including user entries.
+pub(crate) fn is_shell(command: &str) -> bool {
+    TABLE.with(|table| shell_name(&table.borrow(), command).is_some())
+}
+
 /// PowerShell's single quotes, which include the curly ones.
 const PS_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
 
@@ -671,7 +681,7 @@ fn resolve(t: &Table, app: Option<&str>, argv: &[String]) -> Value {
     }
     // The app starts commands in the person's shell: `zsh -ic '"$@"; exec "$0" -i' zsh <cmd>...`.
     if argv.len() > 4
-        && t.shells.iter().any(|s| s == base(&argv[0]))
+        && shell_name(t, &argv[0]).is_some()
         && argv[1].starts_with('-')
         && argv[1].ends_with('c')
         && (argv[2].contains("\"$@\"") || argv[2] == "command $argv[2..]; exec $argv[1] -i")
@@ -680,16 +690,17 @@ fn resolve(t: &Table, app: Option<&str>, argv: &[String]) -> Value {
     }
     // On Windows: `pwsh -NoExit -Command "& 'codex' ..."`.
     if argv.len() == 4
-        && t.shells.iter().any(|s| s == base(&argv[0]))
+        && shell_name(t, &argv[0]).is_some()
         && argv[1] == "-NoExit"
         && argv[2] == "-Command"
         && let Some(words) = powershell_words(&argv[3])
     {
         return resolve(t, None, &words);
     }
-    let Some(first) = argv.first().map(|a| base(a)) else {
+    let Some(command) = argv.first() else {
         return shown("shell", t.programs.get("shell").unwrap_or(&Entry::default()), None, true, false);
     };
+    let first = base(command);
     // `node .../vite.js dev`, `npx vite`, `uv run pytest`: the program they run, when it's known.
     if t.interpreters.iter().any(|i| i == first) {
         // `env PATH=... claude`: an assignment is not the program.
@@ -705,8 +716,8 @@ fn resolve(t: &Table, app: Option<&str>, argv: &[String]) -> Value {
     if let Some((key, e)) = find(t, first) {
         return shown(key, e, None, false, false);
     }
-    if t.shells.iter().any(|s| s == first) {
-        return shown("shell", t.programs.get("shell").unwrap_or(&Entry::default()), Some(first), true, false);
+    if let Some(shell) = shell_name(t, command) {
+        return shown("shell", t.programs.get("shell").unwrap_or(&Entry::default()), Some(&shell.to_ascii_lowercase()), true, false);
     }
     let mut e = t.programs.get("program").cloned().unwrap_or_default();
     e.tile = Some(hash_color(first).into());
@@ -791,12 +802,16 @@ mod tests {
         assert!(note.contains("canopy spawn <program>") && note.contains("never your user's approval") && !note.contains("tell|ask"));
         let hooks = &table.programs["claude"].session_plugin.as_ref().unwrap()["hooks"];
         assert!(hooks["UserPromptSubmit"].to_string().contains("hook wire"));
+        assert_eq!(hooks["PreToolUse"][0]["matcher"], "Bash");
+        assert!(hooks["PreToolUse"].to_string().contains("hook work"));
         assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
         assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
         assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
         let codex_flags = table.programs["codex"].flags.join(" ");
         assert!(codex_flags.contains("hooks.Stop=") && codex_flags.contains("hook plan codex"));
         assert!(codex_flags.contains("developer_instructions={note_json}"));
+        assert!(codex_flags.contains("hooks.SessionStart=") && codex_flags.contains("hooks.UserPromptSubmit="));
+        assert!(codex_flags.contains("hooks.PreToolUse=") && codex_flags.contains("hook work"));
     }
 
     #[test]
@@ -960,6 +975,19 @@ mod tests {
         let commands = ["cmd.exe".into(), "herdr_missing_agent_440".into()];
         let result = crate::mods::run_blocking("powershell.exe", &installed_powershell(&commands), None, std::time::Duration::from_secs(30));
         assert_eq!(installed_result(&commands, result).unwrap(), ["cmd.exe"]);
+    }
+
+    #[test]
+    fn shell_names_use_the_executable_basename() {
+        for (executable, name) in [
+            ("zsh", "zsh"), ("-zsh", "zsh"), ("/bin/bash", "bash"),
+            ("pwsh.exe", "pwsh"), ("cmd.exe", "cmd"), (r"C:\Windows\CMD.EXE", "cmd"), ("nu", "nu"),
+        ] {
+            let record = of(None, &[executable.into()]);
+            assert_eq!(record["shell"], true, "{executable}");
+            assert_eq!(record["name"], name, "{executable}");
+            assert!(is_shell(executable), "{executable}");
+        }
     }
 
     #[test]

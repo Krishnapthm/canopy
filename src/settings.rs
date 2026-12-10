@@ -2,9 +2,9 @@
 //! Live settings and the resolved layout look, including persisted app zoom.
 //!
 //! A theme is a palette plus optional color overrides: a built-in preset
-//! (Canopy Dark/Light, graphite, paper, ink, moss) or `themes/<name>.json`. Chrome colors are
-//! derived from the palette (dark or light by its background), so every
-//! theme is consistent and overrides only need what they change.
+//! (Canopy Vivid Dark/Light, Canopy Dark/Light, graphite, paper, ink, moss) or
+//! `themes/<name>.json`. Chrome colors follow the palette and its background.
+//! A theme can override individual colors.
 
 use crate::vt::Rgb;
 use gpui::{Hsla, Pixels, Rgba, px};
@@ -53,11 +53,11 @@ const MOSS: Palette = Palette {
     ],
 };
 
-pub const PRESETS: &[&str] = &["canopy-dark", "canopy-light", "graphite", "paper", "ink", "moss"];
+pub const PRESETS: &[&str] = &[DEFAULT_DARK, DEFAULT_LIGHT, "canopy-dark", "canopy-light", "graphite", "paper", "ink", "moss"];
 
 /// The theme a layout without one shows, by appearance.
-pub const DEFAULT_DARK: &str = "canopy-dark";
-pub const DEFAULT_LIGHT: &str = "canopy-light";
+pub const DEFAULT_DARK: &str = "canopy-vivid-dark";
+pub const DEFAULT_LIGHT: &str = "canopy-vivid-light";
 
 fn preset(name: &str) -> Option<&'static Palette> {
     match name {
@@ -74,7 +74,7 @@ const THEMES: &[(&str, &str)] = &[
 #[cfg(test)]
 pub const SHIPPED_THEMES: &[&str] = &["atom-one-dark"];
 
-/// `themes/<name>.json`: a palette, plus `colors` overrides like settings.json's.
+/// `themes/<name>.json`: a palette, plus `colors` overrides like config.toml's [theme.colors].
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ThemeFile {
@@ -132,6 +132,8 @@ fn install_theme(path: &std::path::Path, name: &str, text: &str) {
 /// A theme by name: a preset, or `themes/<name>.json`.
 fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let builtin = match name {
+        DEFAULT_DARK => Some(include_str!("../defaults/themes/canopy-vivid-dark.json")),
+        DEFAULT_LIGHT => Some(include_str!("../defaults/themes/canopy-vivid-light.json")),
         "canopy-dark" => Some(include_str!("../defaults/themes/canopy-dark.json")),
         "canopy-light" => Some(include_str!("../defaults/themes/canopy-light.json")),
         // herdr-dark and herdr-light are their names from before the rename, kept for saved settings.
@@ -348,6 +350,21 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     for (k, v) in overrides {
         t.insert(k.clone(), v.clone());
     }
+    // Keep each legacy diff tint tied to its ANSI color, including overrides.
+    for (key, ansi) in [("diff-added", "ansi2"), ("diff-removed", "ansi1")] {
+        if !t.contains_key(key) {
+            let Rgb(r, g, b) = rgb(&t[ansi]);
+            t.insert(key.into(), format!("#{r:02x}{g:02x}{b:02x}18"));
+        }
+    }
+    let plan = if parse_hex(&t["foreground"]).map_or(!light, |color| color.l > 0.5) {
+        [0x2b5079, 0x274765, 0x4e9cf7]
+    } else {
+        [0xbad9ff, 0xd8e9ff, 0x2369b2]
+    };
+    for (key, color) in ["plan-selection", "plan-comment", "plan-underline"].into_iter().zip(plan) {
+        t.entry(key.into()).or_insert_with(|| hex(color));
+    }
     // The Files panel and its tabs. Unset, it is the lighter of canvas and surface so a document
     // never sits on a darker grey than the panes around it.
     if !t.contains_key("page") {
@@ -380,76 +397,195 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     t
 }
 
-// One table drives defaults, the CLI reference and the guide's completeness check.
+// One table drives defaults, config.toml's sections, its commented template, the CLI
+// reference and docs/wiki/Config-Reference.md. Each entry names its config.toml section
+// ("" for the top level) and, when the name there isn't the key minus the section prefix,
+// that name (`as "confirm_close"`).
 macro_rules! person_settings {
-    ($( $(#[$attr:meta])* $key:ident: $ty:ty = $default:expr => $help:literal; )*) => {
-        /// Preferences in settings.json, used where a layout leaves its look unset.
+    ($( $(#[$attr:meta])* $key:ident: $ty:ty = $default:expr, $section:literal $(as $name:literal)? => $help:literal; )*) => {
+        /// Preferences from config.toml, used where a layout leaves its look unset.
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
         #[serde(default)]
         pub struct Person { $( #[doc = $help] $(#[$attr])* pub $key: $ty, )* }
         impl Default for Person {
             fn default() -> Self { Self { $( $key: $default, )* } }
         }
-        const SETTING_KEYS: &[&str] = &[$(stringify!($key)),*];
-        /// Every setting's default and explanation, without reading the person's files.
-        pub fn config() -> String {
-            let person = Person::default();
-            let mut out = String::new();
-            $( out.push_str(&format!("{} = {}  {}\n", stringify!($key), serde_json::to_string(&person.$key).unwrap(), $help)); )*
-            out
-        }
+        /// Where each setting lives in config.toml, in table order.
+        pub const SPECS: &[Spec] = &[$( Spec { key: stringify!($key), section: $section, name: person_settings!(@name $($name)?), help: $help } ),*];
+    };
+    (@name $name:literal) => { Some($name) };
+    (@name) => { None };
+}
+
+/// One setting's place in config.toml: `[section] name = value`.
+#[derive(Debug)]
+pub struct Spec {
+    /// The `Person` field.
+    pub key: &'static str,
+    /// The dotted table it sits in, "" for the top level.
+    pub section: &'static str,
+    name: Option<&'static str>,
+    pub help: &'static str,
+}
+
+impl Spec {
+    /// Its name inside the section: given, else the key without the section's prefix.
+    pub fn name(&self) -> String {
+        if let Some(name) = self.name { return name.into(); }
+        let prefix = format!("{}_", self.section.replace('.', "_"));
+        self.key.strip_prefix(&prefix).filter(|_| !self.section.is_empty()).unwrap_or(self.key).into()
     }
+    /// `section.name`, as people read it in messages.
+    pub fn dotted(&self) -> String {
+        if self.section.is_empty() { self.name() } else { format!("{}.{}", self.section, self.name()) }
+    }
+}
+
+/// Every setting's default and explanation, without reading the person's files.
+pub fn config() -> String {
+    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    SPECS.iter().map(|spec| format!("{} = {}  {}\n", spec.dotted(),
+        defaults.get(spec.key).filter(|v| !v.is_null()).map_or("unset".into(), |v| v.to_string()), spec.help)).collect()
 }
 
 person_settings! {
     #[serde(skip_serializing_if = "is_true")]
-    confirm_close_terminal: bool = true => "Ask before closing a plain terminal cell.";
-    canvas_color: Option<String> = None => "Canvas background; null follows the theme.";
-    canvas_gap: f32 = 24. => "Cell and space gap in world pixels (0..1024).";
-    tile_gap: f32 = 0. => "Gap between cells in tile view in world pixels (0..1024).";
-    tile_focus_grows: bool = false => "In tile view the selected tile takes more room; off keeps every tile the same size.";
+    confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
+    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Expanded terminal pane header edge: top, bottom or hidden.";
+    pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: hover (or selected), always or never.";
+    pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::SplitRight, HeaderButton::SplitDown, HeaderButton::Zoom, HeaderButton::Close], "pane.header" => "Header buttons in order: split_right, split_down, zoom, close.";
+    pane_header_show_grip: bool = true, "pane.header" => "Show the grip for moving a pane or swapping tiled panes.";
+    pane_header_show_status: bool = true, "pane.header" => "Show agent activity in the header.";
+    pane_header_height: f32 = crate::canvas::HEADER, "pane.header" => "Header height at 100% canvas zoom (20..48 px).";
+    pane_helper_position: HelperPosition = HelperPosition::Top, "pane.helper" => "Preferred helper bar edge: top or bottom.";
+    pane_title_format: String = "{name}".into(), "pane.title" => "Header name template; tokens: {name}, {program}, {title}, {cwd}, {branch}, {agent}, {status}.";
+    pane_title_detail: String = "{cwd} · {branch}".into(), "pane.title" => "Header detail template; accepts the same tokens as format.";
+    terminal_copy_on_select: bool = true, "terminal" => "Copy the selection when you finish dragging over text.";
+    terminal_select_modifier: SelectModifier = SelectModifier::Shift, "terminal" => "Select in a mouse-reporting program with shift, alt or none (no modifier required).";
+    terminal_cursor_color: String = "cursor".into(), "terminal" => "Caret color as a theme token or #rrggbb[aa]. \"cursor\" follows the theme.";
+    terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
+    canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
+    canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
+    canvas_focus_border_color: String = "ring".into(), "canvas" => "Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa].";
+    canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
+    canvas_corner_radius: f32 = 8., "canvas" => "Pane corner radius on the free canvas in px (0..32).";
+    tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
+    tile_close_dock: bool = true, "tile" => "Hide the Files panel when entering tile view.";
+    tile_restore_dock: bool = true, "tile" => "Reopen the Files panel tab hidden on entry when leaving tile view.";
+    tile_hide_toolbar: bool = true, "tile" => "Hide the floating canvas toolbar in tile view.";
+    tile_above_status: bool = true, "tile" => "Stop tiled panes above the bottom status strip.";
+    tile_corner_radius: f32 = 0., "tile" => "Pane corner radius in tile view in px (0..32).";
+    tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
+    tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
+    tile_focus_border_color: String = "ring".into(), "tile" => "Selected pane border color as a theme token or #rrggbb[aa].";
+    tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
+    tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
+    tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
+    tile_min_pane: f32 = 80., "tile" => "Minimum split size when resizing in px (1..1024).";
+    tile_split_ratio: f32 = 0.5, "tile" => "Share given to a new split pane (0.05..0.95).";
+    tile_new_pane_cwd: SplitCwd = SplitCwd::Follow, "tile" => "Directory for a split terminal: follow the source pane or start at home.";
+    tile_resize_step: f32 = 40., "tile" => "Distance moved by a pane resize shortcut in px (1..1024).";
+    tile_focus_follows_mouse: bool = false, "tile" => "Select and focus a tiled pane when the pointer enters it.";
+    status_background: StatusBackground = StatusBackground::Fade, "status" as "background" => "Status strip background on the free canvas: fade or opaque.";
+    status_tile_background: StatusBackground = StatusBackground::Opaque, "status" as "tile_background" => "Status strip background in tile view: fade or opaque.";
+    tile_gap: f32 = 0., "tile" => "Gap between cells in tile view in world pixels (0..1024).";
+    tile_focus_grows: bool = false, "tile" => "Give the selected pane more room when entering tile view with the grid arrangement.";
     #[serde(skip_serializing_if = "is_true")]
-    zoom_on_enter: bool = true => "Zoom the canvas to a pane when you enter it, then restore the previous view when you leave.";
-    canvas_push: CanvasPush = CanvasPush::Live => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
+    zoom_on_enter: bool = true, "canvas" => "Zoom the canvas to a pane when you enter it, then restore the previous view when you leave.";
+    canvas_push: CanvasPush = CanvasPush::Live, "canvas" => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
     #[serde(skip_serializing_if = "KeepCookies::is_until_quit")]
-    browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
+    browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
-    browser_open_links: OpenLinks = OpenLinks::BuiltIn => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
-    open_plans_in_canopy: bool = true => "Open supported agents' plan reviews in Canopy.";
-    space_fill: f32 = 0.04 => "Space card tint on Home (0..1).";
-    terminal_size: [u16; 2] = [100, 30] => "New expanded terminal columns and rows (20..500, 5..200).";
-    zoom: f32 = 1.0 => "Whole app scale (0.5..3).";
+    browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
+    open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
+    space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
+    terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
+    zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_true")]
-    run_in_background: bool = true => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
-    desktop_notifications: bool = true => "Show macOS notifications for agent alerts when Canopy is in the background.";
-    sounds: Sounds = Sounds::default() => "Attention sounds: enabled, done and blocked file overrides.";
+    run_in_background: bool = true, "app" => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
+    desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
+    sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]
-    core: Option<String> = None => "Core binary override, read at startup.";
+    core: Option<String> = None, "app" => "Core binary override, read at startup.";
     #[serde(skip_serializing_if = "Option::is_none")]
-    font: Option<String> = None => "Terminal font where the layout leaves it unset.";
+    font: Option<String> = None, "terminal" => "Terminal font where the layout leaves it unset.";
     #[serde(skip_serializing_if = "Option::is_none")]
-    font_size: Option<f32> = None => "Terminal font size where the layout leaves it unset.";
-    font_ligatures: bool = false => "Enable programming ligatures.";
-    terminal_line_height: f32 = 1.0 => "Terminal row height multiplier (0.8..2).";
-    terminal_scroll_speed: f32 = 1.0 => "Terminal scroll multiplier (0.1..5).";
+    font_size: Option<f32> = None, "terminal" => "Terminal font size where the layout leaves it unset.";
+    font_ligatures: bool = false, "terminal" => "Enable programming ligatures.";
+    terminal_line_height: f32 = 1.0, "terminal" => "Terminal row height multiplier (0.8..2).";
+    terminal_scroll_speed: f32 = 1.0, "terminal" => "Terminal scroll multiplier (0.1..5).";
     #[serde(skip_serializing_if = "Option::is_none")]
-    ui_font: Option<String> = None => "Panel font where the layout leaves it unset.";
+    ui_font: Option<String> = None, "app" => "Panel font where the layout leaves it unset.";
     #[serde(skip_serializing_if = "is_true")]
-    clipboard_write: bool = true => "Allow terminal programs to copy text locally.";
+    clipboard_write: bool = true, "terminal" => "Allow terminal programs to copy text locally.";
     #[serde(skip_serializing_if = "is_true")]
-    pane_scrollbars: bool = true => "Show terminal scrollback thumbs.";
-    minimum_contrast: f32 = 1.0 => "Terminal text contrast threshold (1..21).";
+    pane_scrollbars: bool = true, "terminal" as "scrollbars" => "Show terminal scrollback thumbs.";
+    minimum_contrast: f32 = 1.0, "terminal" => "Terminal text contrast threshold (1..21).";
     #[serde(skip_serializing_if = "OptionAsAlt::is_auto")]
-    option_as_alt: OptionAsAlt = OptionAsAlt::Auto => "macOS Option behavior: auto, off, on, left, right.";
+    option_as_alt: OptionAsAlt = OptionAsAlt::Auto, "app" => "macOS Option behavior: auto, off, on, left, right.";
     #[serde(skip_serializing_if = "Appearance::is_system")]
-    appearance: Appearance = Appearance::System => "Follow system appearance, or force light or dark.";
+    appearance: Appearance = Appearance::System, "theme" => "Follow system appearance, or force light or dark.";
     #[serde(skip_serializing_if = "Option::is_none")]
-    theme: Option<crate::layout::ThemeChoice> = None => "Theme name or light/dark names; null follows the layout.";
+    theme: Option<crate::layout::ThemeChoice> = None, "theme" as "name" => "Theme name or light/dark names; unset follows the layout.";
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    colors: BTreeMap<String, String> = BTreeMap::new() => "Theme color overrides by name.";
+    colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderPosition {
+    Top,
+    Bottom,
+    Hidden,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderButtons {
+    Hover,
+    Always,
+    Never,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeaderButton {
+    SplitRight,
+    SplitDown,
+    Zoom,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelperPosition {
+    Top,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectModifier {
+    Shift,
+    Alt,
+    None,
 }
 
 /// When neighbours move while a canvas cell is manipulated.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitCwd {
+    Follow,
+    Home,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusBackground {
+    Fade,
+    Opaque,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CanvasPush {
@@ -530,6 +666,13 @@ fn is_true(b: &bool) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub pane_header_position: HeaderPosition,
+    pub pane_header_height: f32,
+    pub pane_helper_position: HelperPosition,
+    pub terminal_copy_on_select: bool,
+    pub terminal_select_modifier: SelectModifier,
+    pub terminal_cursor_color: String,
+    pub terminal_trim_trailing_spaces: bool,
     /// Cell and space gap in world pixels.
     pub canvas_gap: f32,
     /// Whether neighbours move during a drag or on release.
@@ -596,6 +739,13 @@ impl Default for Settings {
     fn default() -> Self {
         let person = Person::default();
         Settings {
+            pane_header_position: person.pane_header_position,
+            pane_header_height: person.pane_header_height,
+            pane_helper_position: person.pane_helper_position,
+            terminal_copy_on_select: person.terminal_copy_on_select,
+            terminal_select_modifier: person.terminal_select_modifier,
+            terminal_cursor_color: person.terminal_cursor_color.clone(),
+            terminal_trim_trailing_spaces: person.terminal_trim_trailing_spaces,
             canvas_gap: person.canvas_gap,
             canvas_push: person.canvas_push,
             browser_keep_cookies: person.browser_keep_cookies,
@@ -616,7 +766,7 @@ impl Default for Settings {
             dark: true,
             colors: BTreeMap::new(),
             pane_scrollbars: true,
-            terminal_padding: [10.0, 6.0],
+            terminal_padding: [5.0, 3.0],
             terminal_opacity: 1.0,
             clipboard_write: true,
             minimum_contrast: 1.0,
@@ -642,6 +792,13 @@ impl Settings {
             None => (DEFAULT_LIGHT.to_owned(), DEFAULT_DARK.to_owned()),
         };
         Settings {
+            pane_header_position: person.pane_header_position,
+            pane_header_height: person.pane_header_height,
+            pane_helper_position: person.pane_helper_position,
+            terminal_copy_on_select: person.terminal_copy_on_select,
+            terminal_select_modifier: person.terminal_select_modifier,
+            terminal_cursor_color: person.terminal_cursor_color.clone(),
+            terminal_trim_trailing_spaces: person.terminal_trim_trailing_spaces,
             canvas_gap: person.canvas_gap,
             canvas_push: person.canvas_push,
             browser_keep_cookies: person.browser_keep_cookies,
@@ -733,7 +890,7 @@ impl Settings {
 }
 
 pub fn path() -> std::path::PathBuf {
-    crate::mods::app_dir().join("settings.json")
+    crate::config::path()
 }
 
 thread_local! {
@@ -763,49 +920,91 @@ pub fn color_or_literal(v: &str) -> Hsla {
     parse_hex(v).unwrap_or_else(|| color(v))
 }
 
-/// Reads settings.json (writing the defaults if it's missing), or says why it can't be used.
+/// Reads config.toml (creating or migrating it first), or says why it can't be used.
 pub fn load_person() -> Result<Person, String> {
-    let p = path();
-    if !p.exists() {
-        let _ = crate::persist::write_atomic(&p, serde_json::to_string_pretty(&Person::default()).unwrap() + "\n");
-    }
-    let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    crate::config::ensure();
+    let text = std::fs::read_to_string(path()).map_err(|e| e.to_string())?;
     parse_person(&text)
 }
 
 fn parse_person(text: &str) -> Result<Person, String> {
-    let person: Person = serde_json::from_str(text).map_err(|e| json_error("settings.json", e))?;
+    person_from(crate::config::settings(&crate::config::parse(text)?))
+}
+
+/// `Person` from its flat JSON (config.toml's sections already flattened), checked.
+fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Person, String> {
+    let person: Person = serde_json::from_value(flat.into()).map_err(|e| format!("config.toml: {e}"))?;
+    let valid_color = |value: &str| {
+        if value.starts_with('#') { parse_hex(value).is_some() }
+        else { !value.is_empty() && value.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) }
+    };
     for (valid, problem) in [
-        ((ZOOM_MIN..=ZOOM_MAX).contains(&person.zoom), "zoom must be in 0.5..3"),
-        ((0.0..=1024.0).contains(&person.canvas_gap), "canvas_gap must be in 0..1024"),
-        ((0.0..=1024.0).contains(&person.tile_gap), "tile_gap must be in 0..1024"),
-        ((0.0..=1.0).contains(&person.space_fill), "space_fill must be in 0..1"),
-        ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal_size must be [columns 20..500, rows 5..200]"),
+        ((ZOOM_MIN..=ZOOM_MAX).contains(&person.zoom), "app.zoom must be in 0.5..3"),
+        ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
+        ((20.0..=48.0).contains(&person.pane_header_height), "pane.header.height must be in 20..48"),
+        ((0.0..=32.0).contains(&person.canvas_corner_radius), "canvas.corner_radius must be in 0..32"),
+        ((0.0..=32.0).contains(&person.tile_corner_radius), "tile.corner_radius must be in 0..32"),
+        ((0.0..=32.0).contains(&person.tile_divider_width), "tile.divider_width must be in 0..32"),
+        ((0.3..=1.0).contains(&person.tile_dim_inactive), "tile.dim_inactive must be in 0.3..1"),
+        ((1.0..=1024.0).contains(&person.tile_min_pane), "tile.min_pane must be in 1..1024"),
+        ((0.05..=0.95).contains(&person.tile_split_ratio), "tile.split_ratio must be in 0.05..0.95"),
+        ((1.0..=1024.0).contains(&person.tile_resize_step), "tile.resize_step must be in 1..1024"),
+        (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
+        (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
+        (valid_color(&person.tile_drop_color), "tile.drop_color must be a theme token or #rrggbb[aa]"),
+        (valid_color(&person.canvas_focus_border_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
+        (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
+        ((0.0..=1024.0).contains(&person.tile_gap), "tile.gap must be in 0..1024"),
+        ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
+        ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
     ] {
-        if !valid { return Err(format!("settings.json: {problem}")); }
+        if !valid { return Err(format!("config.toml: {problem}")); }
+    }
+    for (key, template) in [("format", &person.pane_title_format), ("detail", &person.pane_title_detail)] {
+        format_pane_title(template, [""; 7]).map_err(|error| format!("config.toml: pane.title.{key}: {error}"))?;
     }
     Ok(person)
 }
 
-/// Settings removed from the app, still allowed in old files without a warning.
-const RETIRED_KEYS: &[&str] = &["wire_limit", "wire_budget", "canvas_constrain", "canvas_resize_terminals"];
+/// Expand a header template once. Text from a terminal is never interpreted as a template.
+pub fn format_pane_title(mut template: &str, values: [&str; 7]) -> Result<String, String> {
+    const TOKENS: [&str; 7] = ["name", "program", "title", "cwd", "branch", "agent", "status"];
+    let mut text = String::new();
+    while let Some((literal, token)) = template.split_once('{') {
+        let (token, rest) = token.split_once('}').ok_or("unclosed token")?;
+        let index = TOKENS.iter().position(|known| *known == token)
+            .ok_or_else(|| format!("unknown token {{{token}}}"))?;
+        let value = values[index];
+        let literal = if token == "branch" && value.is_empty() {
+            literal.strip_suffix(" · ").unwrap_or(literal)
+        } else {
+            literal
+        };
+        text.push_str(literal);
+        text.push_str(value);
+        template = rest;
+    }
+    text.push_str(template);
+    Ok(text)
+}
 
-/// The keys of settings.json that no setting reads, each with a close spelling when there is
-/// exactly one. A warning only: the rest of the file still applies.
+/// The entries of config.toml that no setting reads, each with a close spelling when there
+/// is exactly one. A warning only: the rest of the file still applies.
 pub fn unknown_keys(text: &str) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    let found: Vec<String> = value.as_object()?.keys().filter(|key| !SETTING_KEYS.contains(&key.as_str()) && !RETIRED_KEYS.contains(&key.as_str())).map(|key| {
-        let mut close: Vec<_> = SETTING_KEYS.iter().map(|known| (distance(key, known), known)).filter(|(d, _)| *d <= 2).collect();
+    let root = crate::config::parse(text).ok()?;
+    let known: Vec<String> = SPECS.iter().map(Spec::dotted).collect();
+    let found: Vec<String> = crate::config::unknown(&root).into_iter().map(|key| {
+        let mut close: Vec<_> = known.iter().map(|k| (distance(&key, k), k)).filter(|(d, _)| *d <= 2).collect();
         close.sort();
         match close.as_slice() {
-            [(d, known), rest @ ..] if rest.first().is_none_or(|(next, _)| next > d) => format!("unknown key `{key}`, did you mean `{known}`?"),
+            [(d, k), rest @ ..] if rest.first().is_none_or(|(next, _)| next > d) => format!("unknown key `{key}`, did you mean `{k}`?"),
             _ => format!("unknown key `{key}`"),
         }
     }).collect();
-    (!found.is_empty()).then(|| format!("settings.json: {}", found.join("; ")))
+    (!found.is_empty()).then(|| format!("config.toml: {}", found.join("; ")))
 }
 
-/// JSON diagnostics shared by the three hand-edited config files.
+/// JSON diagnostics shared by the hand-edited JSON files (programs.json, layouts).
 pub fn json_error(file: &str, error: serde_json::Error) -> String {
     format!("{file}:{}:{}: {error}", error.line(), error.column())
 }
@@ -824,21 +1023,19 @@ fn distance(a: &str, b: &str) -> usize {
     *row.last().unwrap()
 }
 
-/// Disables terminal-close prompts while preserving other hand-edited settings.
+/// Disables terminal-close prompts, leaving the rest of the file (and its comments) alone.
 pub fn skip_terminal_confirmation(path: &std::path::Path) -> Result<(), String> {
-    // A fresh install has no settings.json yet.
-    let text = match std::fs::read_to_string(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}".into(),
-        r => r.map_err(|e| e.to_string())?,
-    };
-    let mut value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let object = value.as_object_mut().ok_or("settings.json must contain an object")?;
-    object.insert("confirm_close_terminal".into(), serde_json::json!(false));
-    crate::persist::write_atomic(path, serde_json::to_string_pretty(&value).unwrap() + "\n").map_err(|e| e.to_string())
+    let text = crate::config::read_or_template(path)?;
+    let next = crate::config::with_setting(&text, "confirm_close_terminal", &serde_json::json!(false))?;
+    crate::persist::write_atomic(path, next).map_err(|e| e.to_string())
 }
 
-pub fn write_person(person: &Person) -> std::io::Result<()> {
-    crate::persist::write_atomic(&path(), serde_json::to_string_pretty(person).unwrap_or_default() + "\n")
+/// Writes every setting of `person` into config.toml, keeping its comments.
+pub fn write_person(person: &Person) -> Result<(), String> {
+    let text = crate::config::read_or_template(&path())?;
+    let flat = serde_json::to_value(person).map_err(|e| e.to_string())?;
+    let next = crate::config::with_settings(&text, flat.as_object().ok_or("settings are not an object")?)?;
+    crate::persist::write_atomic(&path(), next).map_err(|e| e.to_string())
 }
 
 /// Installs new settings; returns whether anything changed.
@@ -976,19 +1173,21 @@ pub fn terminal_font() -> String {
 pub const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/GeistMono-Variable.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Italic-Variable.ttf"),
-    include_bytes!("../assets/fonts/Geist.ttf"),
+    GEIST_FONT,
     include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Italic-Variable.ttf"),
     SYMBOLS_FONT_FILE,
 ];
 
+/// The UI font, also read directly (annotation labels are drawn from its outlines).
+pub const GEIST_FONT: &[u8] = include_bytes!("../assets/fonts/Geist.ttf");
 /// The symbols font itself: terminals read icons' glyphs from it directly.
 pub const SYMBOLS_FONT_FILE: &[u8] = include_bytes!("../assets/fonts/SymbolsNerdFont-Regular.ttf");
 
 /// Nerd Font icons for terminals, under any font (MIT, nerd-fonts).
 pub const SYMBOLS_FONT: &str = "Symbols Nerd Font";
 
-/// Terminals' font unless a layout or settings.json picks another.
+/// Terminals' font unless a layout or config.toml picks another.
 pub const DEFAULT_FONT: &str = "JetBrains Mono";
 
 #[cfg(test)]
@@ -1016,6 +1215,20 @@ mod tests {
     }
 
     #[test]
+    fn vivid_is_the_default_and_saved_theme_pairs_still_apply() {
+        let look = crate::layout::Look::default();
+        let person = Person::default();
+        assert_eq!(Settings::compose(&person, &look, true).theme, "canopy-vivid-dark");
+        assert_eq!(Settings::compose(&person, &look, false).theme, "canopy-vivid-light");
+
+        let person: Person = serde_json::from_value(serde_json::json!({
+            "theme": { "dark": "canopy-dark", "light": "canopy-light" }
+        })).unwrap();
+        assert_eq!(Settings::compose(&person, &look, true).theme, "canopy-dark");
+        assert_eq!(Settings::compose(&person, &look, false).theme, "canopy-light");
+    }
+
+    #[test]
     fn builtin_contrast() {
         fn rgb(value: &str, bg: [f64; 3]) -> [f64; 3] {
             let hex = value.trim_start_matches('#');
@@ -1030,7 +1243,7 @@ mod tests {
             let (q, r) = palette(new).unwrap();
             assert_eq!(resolve(&p, &o), resolve(&q, &r));
         }
-        for name in ["canopy-dark", "canopy-light", "graphite", "paper"] {
+        for name in [DEFAULT_DARK, DEFAULT_LIGHT, "canopy-dark", "canopy-light", "graphite", "paper"] {
             let (p, o) = palette(name).unwrap();
             let t = resolve(&p, &o);
             if name.starts_with("herdr") {
@@ -1045,10 +1258,23 @@ mod tests {
             }
             if [DEFAULT_DARK, DEFAULT_LIGHT].contains(&name) {
                 pairs.extend(crate::canvas::Hue::ALL.map(|hue| (hue.tint_token(), "canvas", 3.0)));
+                for bg in ["plan-selection", "plan-comment"] {
+                    for fg in ["foreground", "muted", "accent"] {
+                        pairs.push((fg.into(), bg, 4.5));
+                    }
+                }
+                pairs.push(("plan-underline".into(), "plan-comment", 3.0));
+                for (bg, marker) in [("diff-added", "ansi2"), ("diff-removed", "ansi1")] {
+                    pairs.push(("foreground".into(), bg, 4.5));
+                    pairs.push((marker.into(), bg, 4.5));
+                }
+                for token in ["keyword", "string", "comment", "function", "type", "number", "constant"] {
+                    pairs.push((format!("syntax-{token}"), "page", 4.5));
+                }
             }
             for i in 0..16 { pairs.push((format!("ansi{i}"), "background", if [4,5,12,13].contains(&i) { 3.0 } else { 4.5 })); }
             for (fg, bg, min) in pairs {
-                let background = rgb(&t[bg], [0.0;3]);
+                let background = rgb(&t[bg], rgb(&t["background"], [0.0; 3]));
                 let a = luminance(rgb(&t[&fg], background));
                 let b = luminance(background);
                 let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
@@ -1157,7 +1383,7 @@ mod tests {
         let main: Node = serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
         assert!(main.look.theme.is_none() && main.look.colors.is_none() && main.look.font.is_none() && main.look.font_size.is_none() && main.look.ui_font.is_none());
         assert_eq!(Settings::compose(&Person::default(), &main.look, true).font_size, 14.0);
-        assert_eq!(main.look.terminal_padding, Some([14.0, 12.0]));
+        assert_eq!(main.look.terminal_padding, Some([7.0, 6.0]));
         let mut terminals: Node = serde_json::from_str(r#"{"id":"root","type":"column","theme":"graphite","font_size":15,"children":[]}"#).unwrap();
         assert_eq!(Settings::compose(&person, &terminals.look, true).font_size, 15.0);
         let main_settings = Settings::compose(&person, &main.look, true);
@@ -1170,78 +1396,75 @@ mod tests {
 
     #[test]
     fn browser_preferences_validate_and_omit_defaults() {
-        let defaults = parse_person("{}").unwrap();
+        let defaults = parse_person("").unwrap();
         assert_eq!(defaults.browser_keep_cookies, KeepCookies::UntilQuit);
         assert_eq!(defaults.browser_open_links, OpenLinks::BuiltIn);
         let serialized = serde_json::to_value(defaults).unwrap();
         assert!(serialized.get("browser_keep_cookies").is_none());
         assert!(serialized.get("browser_open_links").is_none());
 
-        let file = r#"{"browser_keep_cookies":"forever","browser_open_links":"default"}"#;
+        let file = "[browser]\nkeep_cookies = \"forever\"\nopen_links = \"default\"\n";
         assert_eq!(unknown_keys(file), None);
         let person = parse_person(file).unwrap();
         assert_eq!(person.browser_keep_cookies, KeepCookies::Forever);
         assert_eq!(person.browser_open_links, OpenLinks::Default);
-        assert!(parse_person(r#"{"browser_keep_cookies":"session"}"#).is_err());
-        assert!(parse_person(r#"{"browser_open_links":"external"}"#).is_err());
+        assert!(parse_person("[browser]\nkeep_cookies = \"session\"\n").is_err());
+        assert!(parse_person("[browser]\nopen_links = \"external\"\n").is_err());
     }
 
     #[test]
     fn canvas_settings_validate_and_reference_every_default() {
-        let defaults = parse_person("{}").unwrap();
+        let defaults = parse_person("").unwrap();
         assert_eq!(defaults.canvas_gap, 24.);
         assert_eq!(defaults.canvas_push, CanvasPush::Live);
-        // A removed setting in an old file still loads, without a warning.
-        let old = r#"{"canvas_push":"off","canvas_resize_terminals":false}"#;
-        assert_eq!(parse_person(old).map(|p| p.canvas_push), Ok(CanvasPush::Off));
-        assert_eq!(unknown_keys(old), None);
         assert_eq!(defaults.space_fill, 0.04);
         assert_eq!(defaults.terminal_size, [100, 30]);
-        for invalid in [r#"{"canvas_gap":-1}"#, r#"{"canvas_gap":1025}"#,
-            r#"{"canvas_push":"later"}"#, r#"{"space_fill":1.1}"#, r#"{"space_fill":-0.1}"#,
-            r#"{"terminal_size":[0,30]}"#, r#"{"terminal_size":[100,201]}"#] {
-            assert!(parse_person(invalid).unwrap_err().starts_with("settings.json:"), "{invalid}");
+        for invalid in ["[canvas]\ngap = -1", "[canvas]\ngap = 1025", "[canvas]\npush = \"later\"", "[canvas]\nspace_fill = 1.1",
+            "[canvas]\nspace_fill = -0.1", "[terminal]\nsize = [0, 30]", "[terminal]\nsize = [100, 201]", "[canvas\n"] {
+            assert!(parse_person(invalid).unwrap_err().starts_with("config.toml"), "{invalid}");
         }
-        assert_eq!(parse_person(r#"{"canvas_push":"drop"}"#).unwrap().canvas_push, CanvasPush::Drop);
-        assert_eq!(parse_person(r#"{"canvas_gab":24,"zoom":2}"#).unwrap().zoom, 2., "an unknown key never drops the rest");
-        assert_eq!(unknown_keys(r#"{"canvas_gab":24}"#).unwrap(),
-            "settings.json: unknown key `canvas_gab`, did you mean `canvas_gap`?");
-        assert_eq!(unknown_keys(r#"{"unrelated":24}"#).unwrap(), "settings.json: unknown key `unrelated`");
-        assert_eq!(unknown_keys(r#"{"fome":24}"#).unwrap(), "settings.json: unknown key `fome`");
-        assert_eq!(unknown_keys(r#"{"zoom":1}"#), None);
-        // Removed settings in an old file neither warn nor drop the rest.
-        assert_eq!(unknown_keys(r#"{"wire_limit":500,"wire_budget":0}"#), None);
-        assert_eq!(parse_person(r#"{"wire_limit":500,"wire_budget":0,"zoom":2}"#).unwrap().zoom, 2.);
+        assert_eq!(parse_person("[canvas]\npush = \"drop\"").unwrap().canvas_push, CanvasPush::Drop);
+        assert_eq!(parse_person("[canvas]\ngab = 24\n[app]\nzoom = 2").unwrap().zoom, 2., "an unknown key never drops the rest");
+        assert_eq!(unknown_keys("[canvas]\ngab = 24").unwrap(), "config.toml: unknown key `canvas.gab`, did you mean `canvas.gap`?");
+        assert_eq!(unknown_keys("unrelated = 24").unwrap(), "config.toml: unknown key `unrelated`");
+        assert_eq!(unknown_keys("[app]\nzoom = 1"), None);
         assert_eq!(distance("", "font"), 4);
         assert_eq!(distance("fönt", "font"), 1);
         let reference = config();
-        assert_eq!(reference.lines().count(), SETTING_KEYS.len());
-        for key in SETTING_KEYS { assert_eq!(reference.lines().filter(|l| l.starts_with(&format!("{key} = "))).count(), 1); }
-        for line in reference.lines() {
-            let (key, rest) = line.split_once(" = ").unwrap();
-            let (default, help) = rest.split_once("  ").unwrap();
-            assert!(!help.is_empty());
-            parse_person(&format!("{{\"{key}\":{default}}}")).unwrap();
+        assert_eq!(reference.lines().count(), SPECS.len());
+        let names: std::collections::HashSet<_> = SPECS.iter().map(Spec::dotted).collect();
+        assert_eq!(names.len(), SPECS.len(), "every setting has its own name in config.toml");
+        // Every default, written into its section, reads back as the default.
+        let all = serde_json::to_value(Person::default()).unwrap();
+        let text = crate::config::with_settings("", &serde_json::Map::new()).unwrap();
+        assert_eq!(parse_person(&text).unwrap(), Person::default());
+        for spec in SPECS {
+            assert!(!spec.help.is_empty());
+            if let Some(value) = all.get(spec.key).filter(|v| !v.is_null()) {
+                let mut doc = toml_edit::DocumentMut::new();
+                let mut table = toml_edit::Table::new();
+                table.insert(&spec.name(), toml_edit::Item::Value(serde::Serialize::serialize(value, toml_edit::ser::ValueSerializer::new()).unwrap()));
+                if spec.section.is_empty() { doc.insert(&spec.name(), table.remove(&spec.name()).unwrap()); } else { doc.insert(spec.section, toml_edit::Item::Table(table)); }
+                assert_eq!(parse_person(&doc.to_string()).unwrap(), Person::default(), "{}", spec.dotted());
+            }
         }
     }
 
     #[test]
     fn background_mode_defaults_on_and_preserves_opt_out() {
-        assert!(parse_person(r#"{"zoom":1.5}"#).unwrap().run_in_background);
-        let disabled = parse_person(r#"{"run_in_background":false}"#).unwrap();
+        assert!(parse_person("[app]\nzoom = 1.5").unwrap().run_in_background);
+        let disabled = parse_person("[app]\nrun_in_background = false").unwrap();
         assert!(!disabled.run_in_background);
         assert_eq!(serde_json::to_value(disabled).unwrap()["run_in_background"], false);
-        assert!(parse_person(r#"{"run_in_background":"false"}"#).is_err());
+        assert!(parse_person("[app]\nrun_in_background = \"false\"").is_err());
     }
 
-    /// The guide agents read (written to the home folder) explains every
-    /// settings.json key.
+    /// The guide agents read (written to the home folder) explains every config.toml setting.
     #[test]
     fn the_guide_explains_every_setting() {
-        let keys = SETTING_KEYS;
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();
-        let missing: Vec<_> = keys.iter().filter(|k| !section.contains(&format!("`{k}`"))).collect();
+        let missing: Vec<_> = SPECS.iter().map(Spec::dotted).filter(|k| !section.contains(&format!("`{k}`"))).collect();
         assert!(missing.is_empty(), "defaults/AGENTS.md (## The person) doesn't explain: {missing:?}");
     }
 }
@@ -1250,21 +1473,34 @@ mod tests {
 mod close_tests {
     use super::*;
     #[test]
-    fn disabling_close_prompts_preserves_unknown_settings_and_rejects_bad_files() {
-        let path = std::env::temp_dir().join(format!("canopy-close-settings-{}.json", std::process::id()));
-        std::fs::write(&path, r#"{"future_setting":42,"confirm_close_terminal":true}"#).unwrap();
+    fn disabling_close_prompts_keeps_the_rest_and_rejects_bad_files() {
+        let path = std::env::temp_dir().join(format!("canopy-close-settings-{}.toml", std::process::id()));
+        std::fs::write(&path, "# mine\n[future]\nsetting = 42\n[terminal]\nconfirm_close = true\n").unwrap();
         skip_terminal_confirmation(&path).unwrap();
-        let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(value["future_setting"], 42);
-        assert_eq!(value["confirm_close_terminal"], false);
-        for invalid in ["[1,2]", "broken"] {
-            std::fs::write(&path, invalid).unwrap();
-            assert!(skip_terminal_confirmation(&path).is_err());
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
-        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\n[future]\nsetting = 42\n"), "{text}");
+        assert!(!parse_person(&text).unwrap().confirm_close_terminal);
+        std::fs::write(&path, "broken = ").unwrap();
+        assert!(skip_terminal_confirmation(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "broken = ");
         std::fs::remove_file(&path).unwrap();
         skip_terminal_confirmation(&path).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\n  \"confirm_close_terminal\": false\n}\n");
+        let fresh = std::fs::read_to_string(&path).unwrap();
+        assert!(fresh.contains("# Ask before closing") && !parse_person(&fresh).unwrap().confirm_close_terminal, "a missing file starts from the template");
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod pane_title_tests {
+    use super::*;
+
+    #[test]
+    fn title_templates_validate_and_expand_without_reinterpreting_values() {
+        let config = parse_person("[pane.title]\nformat = \"{x}\"").unwrap_err();
+        assert_eq!(config, "config.toml: pane.title.format: unknown token {x}");
+        let values = ["{agent}", "zsh", "", "~/projects/canopy", "", "", ""];
+        assert_eq!(format_pane_title("{name} {cwd} · {branch}", values).unwrap(), "{agent} ~/projects/canopy");
+        assert_eq!(format_pane_title("{title} · {branch}", ["zsh", "zsh", "Build", "", "feat/x", "", ""]).unwrap(), "Build · feat/x");
     }
 }

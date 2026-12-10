@@ -1,29 +1,12 @@
 use super::*;
 use helper_bar::BarAction;
 
-/// What a file can show besides its source. Decided once from the extension.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Previewable {
-    Markdown,
-    Jsonl,
-    Html,
-    Svg,
-}
-
-pub(super) fn previewable(path: &Path) -> Option<Previewable> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "md" | "markdown" | "mdx" => Some(Previewable::Markdown),
-        "jsonl" => Some(Previewable::Jsonl),
-        "html" | "htm" => Some(Previewable::Html),
-        "svg" => Some(Previewable::Svg),
-        _ => None,
-    }
-}
-
-/// Whether the file's rendered view is available on this platform.
+/// Whether the file has a separate Source/Preview toggle.
 pub(super) fn can_preview(path: &Path) -> bool {
-    previewable(path).is_some_and(|kind| kind != Previewable::Html || browser::LOCAL_FILES_SUPPORTED)
+    match file_kind(path) {
+        FileKind::Markdown | FileKind::Jsonl | FileKind::Html | FileKind::Svg => true,
+        FileKind::Text | FileKind::Word | FileKind::Image | FileKind::Pdf => false,
+    }
 }
 
 /// How an open file is shown.
@@ -37,7 +20,7 @@ pub(super) enum FileMode {
 impl FileMode {
     /// Files with a preview on this platform open as Preview, everything else as Source.
     pub(super) fn default_for(path: &Path) -> Self {
-        if can_preview(path) {
+        if can_preview(path) || file_kind(path) == FileKind::Word {
             Self::Preview
         } else {
             Self::Source
@@ -62,9 +45,13 @@ impl FileHost {
     }
 }
 
-/// HTML has its live preview only after the file host has become a browser pane.
+pub(super) fn is_browser_file(path: &str) -> bool {
+    browser::LOCAL_FILES_SUPPORTED && file_kind(Path::new(path)) == FileKind::Html
+}
+
+/// On macOS the HTML preview has its own browser pane.
 pub(super) fn file_host_mode(path: &str, mode: FileMode) -> FileMode {
-    if previewable(Path::new(path)) == Some(Previewable::Html) {
+    if is_browser_file(path) {
         FileMode::Source
     } else {
         mode
@@ -83,7 +70,7 @@ pub(super) fn viewer_slot(path: &str, host: FileHost) -> (String, Instance) {
         slot,
         Instance {
             name: "files".into(),
-            props: json!({"canvas":"viewer","editing":previewable(path) != Some(Previewable::Jsonl),
+            props: json!({"canvas":"viewer","editing":file_kind(path) != FileKind::Jsonl,
             "root":path.parent(),"file":path.file_name().map(|name| name.to_string_lossy()),"pane":pane}),
         },
     )
@@ -155,8 +142,11 @@ impl AppWindow {
         if !Path::new(path).is_absolute() {
             return Err("File path must be absolute".into());
         }
-        let kind = previewable(Path::new(path));
-        if mode == FileMode::Preview && !can_preview(Path::new(path)) {
+        let word = file_kind(Path::new(path)) == FileKind::Word;
+        if mode == FileMode::Source && word {
+            return Err("Word previews are read-only".into());
+        }
+        if mode == FileMode::Preview && !word && !can_preview(Path::new(path)) {
             return Err(format!("No preview available for {path}"));
         }
         let file_tab = self.canvas_state.doc.panel.tabs.iter().find(|tab| tab.file().is_some_and(|file| file == path))
@@ -192,7 +182,7 @@ impl AppWindow {
             return Err("Save or discard your changes before opening Preview".into());
         }
 
-        if kind == Some(Previewable::Html) {
+        if is_browser_file(path) {
             match mode {
                 FileMode::Preview => {
                     let url = browser::browser_target_url(path)?;
@@ -278,8 +268,8 @@ impl AppWindow {
             .min_h_0()
             .h_full()
             .overflow_hidden();
-        let kind = previewable(Path::new(path));
-        if kind.is_none() || self.canvas_state.shown_mode(&host, path) == FileMode::Source {
+        let kind = file_kind(Path::new(path));
+        if self.canvas_state.shown_mode(&host, path) == FileMode::Source {
             return body
                 .child(self.render_slot(&host.slot(path), cx))
                 .into_any_element();
@@ -289,12 +279,12 @@ impl AppWindow {
         } else {
             (wpx(canophy::traits::FILE_PAD_X).into(), wpx(12.).into())
         };
-        if kind == Some(Previewable::Svg) {
+        if kind == FileKind::Svg {
             return body
                 .px(x)
                 .py(y)
                 .child(
-                    img(std::path::PathBuf::from(path))
+                    img(self.file_image(path))
                         .size_full()
                         .object_fit(ObjectFit::Contain),
                 )
@@ -372,21 +362,20 @@ impl AppWindow {
         let theme = gpui_base::Theme::global(cx);
         let style = gpui_base::TextViewStyle::from_theme(&theme)
             .with_code_block(gpui::StyleRefinement::default().rounded(theme.tokens.radius.md));
-        let preview = preview.style(if is_plan { style.with_selection(plan_highlight_colors().0) } else { style });
+        let preview = preview.style(if is_plan { style.with_selection(c("plan-selection")) } else { style });
         let selection_target = target.clone();
-        let preview = div().size_full().child(preview).on_mouse_up(
-            MouseButton::Left,
-            cx.listener(move |this, e: &MouseUpEvent, window, cx| {
+        let preview = div().size_full().child(preview).when(kind != FileKind::Word, |body| {
+            body.on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| {
                 this.quote_selection(selection_target.clone(), &quote_view, e.position, window, cx);
-            }),
-        );
+            }))
+        });
         let key = format!("file-comments:{target:?}");
         let bounds = self.bounds.clone();
         let marker_key = key.clone();
         let marker = canvas(move |b, _, _| { bounds.borrow_mut().insert(marker_key, b); }, |_, _, _, _| {})
             .absolute().top_0().left_0().size_full();
         // A plan is short and reviewed top to bottom, so it gets no outline.
-        let outline = (kind == Some(Previewable::Markdown) && !is_plan)
+        let outline = (kind == FileKind::Markdown && !is_plan)
             .then(|| self.file_outline(&path, &host, y, cx)).flatten();
         body.relative().flex().child(div().flex_none().children(outline))
             .child(div().relative().flex_1().min_w_0().h_full().child(preview).child(marker)
@@ -478,17 +467,24 @@ pub(super) enum ImageRef {
     External,
 }
 
+/// Resolve local paths and file URLs with an empty host or localhost.
 pub(super) fn image_ref(url: &str, folder: &Path) -> ImageRef {
     let url = url.trim();
     let without_query = |text: &str| percent_decoded(text.split(['?', '#']).next().unwrap_or_default());
     if let Some(rest) = url.strip_prefix("file://") {
-        let path = without_query(rest.strip_prefix("localhost").unwrap_or(rest));
+        let Some((host, _)) = rest.split_once('/') else {
+            return ImageRef::External;
+        };
+        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+            return ImageRef::External;
+        }
+        let path = without_query(&rest[host.len()..]);
         // `file:///C:/x.png` names a Windows drive path.
         let path = match path.as_bytes() {
             [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &path[1..],
             _ => path.as_str(),
         };
-        return if path.starts_with('/') || cfg!(windows) { image_file(path.into()) } else { ImageRef::External };
+        return image_file(path.into());
     }
     // A scheme is letters before a colon; one letter is a Windows drive.
     let scheme = url.split_once(':').is_some_and(|(scheme, _)| {
@@ -560,30 +556,30 @@ fn active_heading(starts: &[usize], top: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileMode, ImageRef, Path, Previewable, active_heading, browser, image_ref, previewable};
+    use super::{FileMode, ImageRef, Path, FileKind, active_heading, file_kind, image_ref};
 
     #[test]
     fn extensions_and_default_modes() {
         for (ext, expected) in [
-            ("md", Previewable::Markdown),
-            ("markdown", Previewable::Markdown),
-            ("mdx", Previewable::Markdown),
-            ("jsonl", Previewable::Jsonl),
-            ("svg", Previewable::Svg),
+            ("md", FileKind::Markdown),
+            ("markdown", FileKind::Markdown),
+            ("mdx", FileKind::Markdown),
+            ("jsonl", FileKind::Jsonl),
+            ("svg", FileKind::Svg),
         ] {
             for ext in [ext.to_owned(), ext.to_ascii_uppercase()] {
                 let path = Path::new("doc").with_extension(ext);
-                assert_eq!(previewable(&path), Some(expected));
+                assert_eq!(file_kind(&path), expected);
                 assert_eq!(FileMode::default_for(&path), FileMode::Preview);
             }
         }
         for ext in ["html", "HTML", "htm", "HTM"] {
             let path = Path::new("doc").with_extension(ext);
-            assert_eq!(previewable(&path), Some(Previewable::Html));
-            assert_eq!(FileMode::default_for(&path), if browser::LOCAL_FILES_SUPPORTED { FileMode::Preview } else { FileMode::Source });
+            assert_eq!(file_kind(&path), FileKind::Html);
+            assert_eq!(FileMode::default_for(&path), FileMode::Preview);
         }
         for path in [Path::new("doc"), Path::new("doc.txt")] {
-            assert_eq!(previewable(path), None);
+            assert_eq!(file_kind(path), FileKind::Text);
             assert_eq!(FileMode::default_for(path), FileMode::Source);
         }
     }
@@ -608,12 +604,15 @@ mod tests {
         assert_eq!(image_ref("/abs/a.png", folder), local("/abs/a.png"));
         assert_eq!(image_ref("file:///abs/a%20b.png", folder), local("/abs/a b.png"));
         assert_eq!(image_ref("file://localhost/abs/a.png", folder), local("/abs/a.png"));
+        assert_eq!(image_ref("file://LOCALHOST/abs/a.png", folder), local("/abs/a.png"));
+        #[cfg(windows)]
+        assert_eq!(image_ref("file:///C:/abs/a.png", folder), local("C:/abs/a.png"));
         assert_eq!(image_ref("file:///abs/a.png#frag", folder), local("/abs/a.png"));
         assert_eq!(image_ref("%2F%2Fshare/a.png", Path::new("")), ImageRef::External, "a network share");
         assert_eq!(image_ref("/dev/zero", folder), ImageRef::External, "only image files load");
         assert_eq!(image_ref("notes.md", folder), ImageRef::External);
         assert_eq!(image_ref("A.PNG", folder), local("/docs/guide/A.PNG"));
-        for external in ["https://x.dev/a.png", "HTTP://x.dev/a.png", "//cdn/a.png", "data:image/png;base64,AA", "file://host/a.png", ""] {
+        for external in ["https://x.dev/a.png", "HTTP://x.dev/a.png", "//cdn/a.png", "data:image/png;base64,AA", "file://host/a.png", "file://localhost%2Fabs/a.png", ""] {
             assert_eq!(image_ref(external, folder), ImageRef::External, "{external}");
         }
     }

@@ -16,8 +16,7 @@ Paths below are relative to the app home.
 
 | Path | Contents |
 |---|---|
-| `settings.json` | Your preferences. See [Settings and Themes](Settings-and-Themes). |
-| `keys.json` | Your shortcuts. See [Keys and Mouse](Keys-and-Mouse). |
+| `config.toml` | Your preferences and shortcut overrides. See [Settings and Themes](Settings-and-Themes) and [Keys and Mouse](Keys-and-Mouse). |
 | `layouts/<name>.json` | Window layouts. See [Layouts and Mods](Layouts-and-Mods). |
 | `layouts/.state/` | Saved layout adjustments. |
 | `mods/<name>/` | Mod code. See [Layouts and Mods](Layouts-and-Mods). |

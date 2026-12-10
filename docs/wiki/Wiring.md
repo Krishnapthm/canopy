@@ -51,18 +51,19 @@ An agent asks Canopy who it is wired to with `canopy wire`, which takes no argum
 You are Claude Code (t4).
 Wired to:
   Codex (t5): working
-  plan.md (p2): file /home/me/myapp/docs/plan.md - canopy pane read|shot|close p2
+  browser (p2): wired browser - reuse with canopy pane read|open|shot p2
+  simulator (p3): wired simulator - reuse with canopy pane read|open|shot p3
 ```
 
-For each agent peer, it shows the name, the terminal address and the current state. For a file or note pane, it shows what the pane is and the `canopy pane` commands the agent can use on it.
+For each agent peer, it shows the name, the terminal address and the current state. For a browser, simulator, file or note pane, it shows the kind, pane ID and commands the agent can use.
 
-Claude Code also hears about wires without asking: when a session starts, and on later prompts after you add or remove a wire, Canopy adds a line like this to its context:
+Claude Code and Codex also hear about wires without asking: when a session starts, and on later prompts after you add or remove a wire, Canopy adds a line like this to its context:
 
 ```text
-Wired: +Codex. `canopy wire` lists your peers and panes; the canopy skill explains them.
+Wired: +simulator p3. `canopy wire` lists your peers and panes; the canopy skill explains them.
 ```
 
-It says nothing when the wires have not changed. Other agents run `canopy wire` when they need to.
+It says nothing when the wires have not changed. In Codex, trust the Canopy hooks in `/hooks` to receive these updates. Other agents run `canopy wire` when they need to.
 
 ## Talk to peers
 

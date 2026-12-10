@@ -5,6 +5,7 @@
 mod bench;
 mod app_menu;
 mod commands;
+mod config;
 mod comments;
 mod control;
 mod core_bin;
@@ -40,6 +41,7 @@ mod mods;
 mod mod_files;
 mod process_cwd;
 mod subs;
+mod work_hook;
 mod programs;
 mod quick_command;
 mod remote_shell;
@@ -69,10 +71,10 @@ Usage:
   canopy commands               every command, its arguments, what it does
   canopy status                 what the window shows, and any errors
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
-  canopy hook sub-start|sub-stop|session-end|wire|idle|plan claude  report a session hook (JSON on stdin, best effort)
+  canopy hook sub-start|sub-stop|session-end|wire|work|idle|plan claude  report a session hook (JSON on stdin, best effort)
   canopy wire                   who you are, and the peers and panes wired to you
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
-  canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  on the canvas; --place panel|canvas|pinned moves it
+  canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  reuse wired panes; --fresh or --place panel|canvas|pinned opens a separate pane
   canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
@@ -123,6 +125,7 @@ fn main() {
         match args.get(2).map(String::as_str) {
             Some("wire") => wire::hook(args.get(3).map(String::as_str)),
             Some("status") => usage::hook_status(),
+            Some("work") => work_hook::run(),
             Some("idle") => wire::hook_idle(),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
             Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
@@ -186,8 +189,10 @@ fn main() {
         )
         .init();
 
-    // A first start sizes the app to the screen and the system's text size.
-    let fresh = !settings::path().exists();
+    // A first start sizes the app to the screen and the system's text size. A home from
+    // before config.toml (settings.json) is not a first start: `ensure` moves it in.
+    let fresh = !settings::path().exists() && !mods::app_dir().join("settings.json").exists();
+    config::ensure();
     // The core people installed; without one, show manual setup instructions.
     let person = settings::load_person();
     let configured = person.as_ref().ok().and_then(|p| p.core.clone());

@@ -29,11 +29,14 @@ Start the dev server, open it in a browser pane wired to you, and check
 the pricing page renders after your change.
 ```
 
-The agent starts the server in its own terminal, then opens a browser pane:
+The agent starts the server in a separate terminal wired to it, then opens the page in your wired browser pane or opens a pane if needed.
 
 ```sh
+hc run --bg --cwd "$PWD" -- npm run dev
 canopy pane new browser localhost:3000
 ```
+
+For Docker Compose, the agent uses `hc run --bg --cwd "$PWD" -- docker compose up`. The new terminal keeps Compose attached, so you can see the logs and stop it there.
 
 Now both of you can see the page. The agent can check its work without asking you to look:
 
@@ -58,7 +61,7 @@ to you and walk through sign-up. Tell me anything that looks wrong.
 The agent builds and installs with Xcode's own tools (`xcodebuild`, `xcrun simctl install` and `launch`), then:
 
 ```sh
-canopy pane new sim booted          # the booted simulator, wired to the agent
+canopy pane new sim booted          # reuse the wired simulator or open one
 canopy pane open p3 http://127.0.0.1:8000/   # a web page in its Safari, no typing
 canopy pane tap p3 200 640          # tap at device points (x, y)
 canopy pane type p3 "test@example.com"

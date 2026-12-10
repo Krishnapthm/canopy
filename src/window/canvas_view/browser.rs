@@ -211,15 +211,18 @@ fn fixed_viewport(pane: &canvas::Pane) -> Option<[f32; 2]> {
 }
 
 #[cfg(any(target_os = "macos", test))]
-/// A fixed viewport scales to fit its body (screen px); a responsive page zooms so its CSS
-/// width stays `width`, the body's world width, and it never reflows as the canvas zooms.
-/// The header scales with the pane too, so its CSS height is the world body's height.
-/// The zoom is applied with the frame in one step.
-fn page_zoom(pane: &canvas::Pane, body: [f32; 2], width: f32) -> f64 {
+/// Magnification of the AppKit container: fit a preset inside the body, or scale the
+/// natural body of a responsive page.
+fn viewport_scale(pane: &canvas::Pane, body: [f32; 2], width: f32) -> f64 {
     match fixed_viewport(pane) {
         Some([w, h]) => (f64::from(body[0]) / f64::from(w)).min(f64::from(body[1]) / f64::from(h)),
         None => f64::from(body[0]) / f64::from(width.max(1.)),
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn browser_viewport(pane: &canvas::Pane, layout: &canophy::Layout) -> [f32; 2] {
+    fixed_viewport(pane).unwrap_or(layout.body_world).map(|px| px.max(1.))
 }
 
 const ENTER_URL: &str = "type a URL in the address field first";
@@ -277,6 +280,12 @@ struct Page {
 /// An address field and the subscription that opens what is typed in it.
 type UrlInput = (Entity<gpui_base::input::InputState>, Subscription);
 
+/// Whether a wheel event scrolls the tab strip: vertical-only input, and on the canvas only when
+/// the pane under the pointer is entered (`owner` is None in a pop-out, where nothing pans).
+fn tab_wheel_scrolls(no_x: bool, no_y: bool, owner: Option<Option<canophy::Owner>>) -> bool {
+    no_x && !no_y && owner.is_none_or(|owner| owner == Some(canophy::Owner::Content))
+}
+
 /// Where a browser header is drawn: on its pane, or in the pop-out window.
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::window) enum Host { Pane, Window }
@@ -293,6 +302,9 @@ struct PaneUi {
     /// The pop-out's open menu (GPUI draws it: the menu mod draws only in the main window).
     // shortcut: the page hides while this menu is open (a native view covers GPUI), mask it like the canvas does if that bothers.
     pop_menu: Option<(Point<Pixels>, Vec<Value>)>,
+    /// The header's tab strip scroll, and the (active, count) it last scrolled into view for.
+    tab_scroll: ScrollHandle,
+    tab_seen: std::cell::Cell<(usize, usize)>,
 }
 
 /// A page's native view: the GPUI entity, and the same view for scripts run without a GPUI
@@ -525,12 +537,22 @@ impl AppWindow {
             }
             keep
         });
-        for key in keys {
-            browsers.pages.entry(key.clone()).or_insert_with(|| Page {
-                // shortcut: decodes snapshots on the main thread, move to a background task if many tabs make loading slow.
-                shot: image::open(shot_file(&key)).ok().map(|i| render_image(i.to_rgba8())),
-                ..Default::default()
-            });
+        // The saved snapshot of a tab new to this run is decoded off the UI thread; the tab
+        // shows no still until it lands.
+        let fresh: Vec<String> = keys.into_iter().filter(|key| !browsers.pages.contains_key(key)).collect();
+        for key in fresh {
+            browsers.pages.insert(key.clone(), Page::default());
+            if !shot_file(&key).exists() { continue; }
+            cx.spawn(async move |this, cx| {
+                let file = key.clone();
+                let shot = cx.background_executor().spawn(async move { image::open(shot_file(&file)).ok().map(|i| render_image(i.to_rgba8())) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(page) = this.canvas_state.browsers.pages.get_mut(&key) && page.shot.is_none() && shot.is_some() {
+                        page.shot = shot;
+                        cx.notify();
+                    }
+                });
+            }).detach();
         }
     }
 
@@ -596,23 +618,20 @@ impl AppWindow {
         }
         #[cfg(target_os = "macos")]
         if let Some(page) = page && let (Some(Native { view, .. }), Some(at)) = (&page.native, page.live) {
-            let next = layout;
             let preset = fixed_viewport(pane).is_some();
-            if at != next {
-                let (this, key) = (cx.entity(), self.page_key(&id).unwrap());
-                let zoom_changed = at.scale != next.scale || (preset && at.body_size() != next.body_size());
-                let zoom = zoom_changed.then(|| page_zoom(pane, next.body_size(), next.body_world[0]));
-                if let Some(zoom) = zoom.filter(|z| *z > 0.) {
-                    view.update(cx, |v, _| v.set_zoom(zoom));
-                }
+            let key = self.page_key(&id).unwrap();
+            let viewport = browser_viewport(pane, &layout);
+            if at != layout {
+                let this = cx.entity();
+                let key = key.clone();
                 cx.defer(move |cx| this.update(cx, |this, _| {
                     let Some(page) = this.canvas_state.browsers.pages.get_mut(&key) else { return };
                     if page.live == Some(at) && page.native.is_some() {
-                        page.live = Some(next);
+                        page.live = Some(layout);
                     }
                 }));
             }
-            let frame = self.measured_webview(self.page_key(&id).unwrap(), view);
+            let frame = self.measured_webview(key, view, Some(viewport));
             let body = if preset {
                 let [_, _, width, height] = viewport_rect(pane, &layout);
                 div().size_full().bg(c("canvas")).flex().items_center().justify_center()
@@ -677,11 +696,20 @@ impl AppWindow {
         // Docked, the tabs sit on the Files strip and the active one flows into the panel body;
         // in a pane or pop-out header they sit on the header.
         let (strip_color, fill) = self.browser_tab_colors(docked);
+        let scroll = self.canvas_state.browsers.panes.get(id).map(|ui| {
+            // A new or newly selected tab scrolls into view; the person's own scrolling is left alone.
+            if ui.tab_seen.replace((*active, tabs.len())) != (*active, tabs.len()) { ui.tab_scroll.scroll_to_item(*active); }
+            ui.tab_scroll.clone()
+        }).unwrap_or_default();
         let mut strip = div().id(SharedString::from(format!("{id}-tabs")))
             .flex().items_center().h_full()
             .when(docked, |d| d.flex_none())
             // Room for the active tab's outward curves, which the clip would otherwise cut off.
-            .when(!docked, |d| d.role(gpui::Role::TabList).min_w_0().flex_shrink_1().overflow_hidden().px(wpx(ui::RADIUS)));
+            // The strip scrolls on horizontal input by itself; a vertical wheel scrolls it only
+            // where the canvas does not claim it (see `tab_wheel`).
+            .when(!docked, |d| d.role(gpui::Role::TabList).min_w_0().flex_shrink_1().overflow_x_scroll().restrict_scroll_to_axis()
+                .track_scroll(&scroll).px(wpx(ui::RADIUS))
+                .on_scroll_wheel(cx.listener(move |this, e: &ScrollWheelEvent, window, cx| this.tab_wheel(&scroll, host, e, window, cx))));
         for (i, tab) in tabs.iter().enumerate() {
             let selected = i == *active;
             let title = if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab".to_owned() };
@@ -720,6 +748,19 @@ impl AppWindow {
                     .child(svg().path("icons/x.svg").size(wpx(12.)).text_color(c("muted-foreground")))));
         }
         Some(strip.into_any_element())
+    }
+
+    /// A vertical wheel over the tab strip scrolls it sideways, unless the canvas pans with it:
+    /// a canvas pane that is not entered passes the wheel through (horizontal input still scrolls).
+    fn tab_wheel(&mut self, scroll: &ScrollHandle, host: Host, e: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = e.delta.pixel_delta(window.line_height());
+        let owner = (host == Host::Pane).then(|| self.wheel_pane_owner(e.position));
+        if !tab_wheel_scrolls(delta.x.is_zero(), delta.y.is_zero(), owner) { return; }
+        let mut offset = scroll.offset();
+        offset.x += delta.y;
+        scroll.set_offset(offset);
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub(super) fn browser_tab_add(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -933,11 +974,15 @@ impl AppWindow {
     /// Opens a menu of `[label, command, args]` rows at the pointer: the menu mod's popup in the
     /// main window, or in the pop-out the menu `pop_menu` draws.
     pub(super) fn show_browser_menu(&mut self, id: &str, host: Host, items: Vec<Value>, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_browser_menu_at(id, host, items, window.mouse_position(), window, cx);
+    }
+
+    pub(super) fn show_browser_menu_at(&mut self, id: &str, host: Host, items: Vec<Value>, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if host == Host::Window {
-            self.canvas_state.browsers.panes.entry(id.to_owned()).or_default().pop_menu = Some((window.mouse_position(), items));
+            self.canvas_state.browsers.panes.entry(id.to_owned()).or_default().pop_menu = Some((at, items));
             return cx.notify();
         }
-        self.open_menu(MenuTab::Primary, json!({"items": items}), Some(window.mouse_position()), window, cx);
+        self.open_menu(MenuTab::Primary, json!({"items": items}), Some(at), window, cx);
     }
 
     #[cfg(target_os = "macos")]
@@ -960,9 +1005,21 @@ impl AppWindow {
                     .text_color(c("muted-foreground")).child(label).into_any_element();
             };
             let (args, pane) = (item[2].clone(), id.to_owned());
-            div().id(SharedString::from(format!("pop-menu-{i}"))).role(gpui::Role::Button).aria_label(label.clone())
+            let preview = serde_json::from_value::<crate::menu::ChoicePreview>(item[3]["preview"].clone()).ok();
+            let content = match preview {
+                Some(crate::menu::ChoicePreview::Swatch(color)) => div().size(px(16.)).rounded_full()
+                    .bg(gpui::rgba(u32::from_be_bytes(color))).into_any_element(),
+                Some(crate::menu::ChoicePreview::Stroke(width)) => div().w(px(30.)).h(px(width))
+                    .rounded_full().bg(c("foreground")).into_any_element(),
+                None => label.clone().into_any_element(),
+            };
+            div().id(SharedString::from(format!("pop-menu-{i}"))).role(gpui::Role::Button).aria_label(label)
                 .h(px(32.)).px(px(8.)).flex().items_center().rounded(px(ui::RADIUS_SM)).cursor_pointer().hover(|d| d.bg(c("hover")))
-                .child(label)
+                .when(preview.is_some(), |d| d.justify_between())
+                .child(content)
+                .when(preview.is_some() && item[3]["checked"] == true, |d| {
+                    d.child(svg().path("icons/check.svg").size(px(14.)).text_color(c("accent")))
+                })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(ui) = this.canvas_state.browsers.panes.get_mut(&pane) { ui.pop_menu = None; }
@@ -1001,7 +1058,7 @@ impl AppWindow {
 
     fn expanded_webview(&self, id: &str, page: &Page) -> Option<Div> {
         #[cfg(target_os = "macos")]
-        { Some(self.measured_webview(self.page_key(id)?, &page.native.as_ref()?.view)) }
+        { Some(self.measured_webview(self.page_key(id)?, &page.native.as_ref()?.view, None)) }
         #[cfg(not(target_os = "macos"))]
         { let _ = (id, page); None }
     }
@@ -1187,7 +1244,7 @@ impl AppWindow {
         self.canvas_state.selected = vec![id.to_owned()];
     }
 
-    fn select_tab(&mut self, id: &str, tab: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn select_tab(&mut self, id: &str, tab: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no browser pane {id}"))?;
         let canvas::Kind::Browser { tabs, active, .. } = &pane.kind else { return Err(format!("no browser pane {id}")); };
         let next = tabs.iter().position(|t| t.id == tab).ok_or_else(|| format!("no tab {tab} in browser pane {id}"))?;
@@ -1470,7 +1527,18 @@ impl AppWindow {
             }
             "canvas.browser_clear" => {
                 if a["confirmed"].as_bool() != Some(true) {
-                    return self.confirm("Clear browsing data?", "Cookies, storage and cache for every browser pane are deleted. Sites will ask you to sign in again.", "Clear", name, json!({"pane": id, "confirmed": true}), window, cx);
+                    const DETAIL: &str = "Cookies, storage and cache for every browser pane are deleted. Sites will ask you to sign in again.";
+                    if self.canvas_state.browsers.panes.get(&id).and_then(|ui| ui.popped) == Some(window.window_handle()) {
+                        // Overlays draw in the main window: a pop-out asks with its own native sheet.
+                        let answer = window.prompt(gpui::PromptLevel::Warning, "Clear browsing data?", Some(DETAIL),
+                            &[gpui::PromptButton::cancel("Cancel"), gpui::PromptButton::new("Clear")], cx);
+                        cx.spawn_in(window, async move |this, cx| {
+                            if !matches!(answer.await, Ok(1)) { return; }
+                            let _ = this.update_in(cx, |this, window, cx| this.run_key("canvas.browser_clear", json!({"pane": id, "confirmed": true}), window, cx));
+                        }).detach();
+                        return;
+                    }
+                    return self.confirm("Clear browsing data?", DETAIL, "Clear", name, json!({"pane": id, "confirmed": true}), window, cx);
                 }
                 if let Err(e) = self.clear_browsing_data(window, cx) { self.fail(e); }
             }
@@ -1512,21 +1580,32 @@ impl AppWindow {
         {
             *viewport = size;
         }
-        // A live page rescales in place; a resting one lays out again and retakes its snapshot.
+        // A live page picks up the new viewport on the next frame.
         #[cfg(target_os = "macos")]
-        if state.browser_tab.is_none() {
-            let live = key.as_ref().and_then(|key| state.browsers.pages.get(key)).filter(|p| p.live.is_some())
-                .and_then(|page| page.native.as_ref()).map(|native| native.raw.clone());
-            match live {
-                Some(raw) => {
-                    let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap();
-                    let _ = raw.raw().zoom(self.host_frame(pane).1);
-                }
-                None => self.resize_resting_browser(id, cx),
-            }
+        if state.browser_tab.is_none() && !key.as_ref().and_then(|key| state.browsers.pages.get(key)).is_some_and(|page| page.live.is_some()) {
+            self.resize_resting_browser(id, cx);
         }
         self.canvas_changed(cx);
         cx.notify();
+    }
+
+    /// Refresh only the local file tab, keeping its current browser viewport.
+    pub(super) fn reload_html_previews(&mut self, path: &str) {
+        #[cfg(target_os = "macos")]
+        {
+            let Ok(url) = browser_target_url(path) else { return };
+            for pane in &self.canvas_state.doc.panes {
+                let canvas::Kind::Browser { source: Some(source), tabs, .. } = &pane.kind else { continue };
+                if source != path { continue; }
+                for tab in tabs.iter().filter(|tab| tab.url == url) {
+                    if let Some(raw) = self.raw_page(&format!("{}/{}", pane.id, tab.id)) {
+                        let _ = raw.raw().reload();
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = path;
     }
 
     /// Runs script in a page that has a view; else loads `url` (a reload with no view is a load).
@@ -1807,11 +1886,8 @@ fn destroy(native: Native) {
 /// it is drawn; a resting page still lays out (read) and snapshots (shot) this way.
 #[cfg(target_os = "macos")]
 fn fit_view(view: &gpui_wry::WebView, ([width, height], zoom): ([f32; 2], f64)) {
-    let _ = view.raw().set_bounds(wry::Rect {
-        position: wry::dpi::LogicalPosition::new(0., 0.).into(),
-        size: wry::dpi::LogicalSize::new(f64::from(width), f64::from(height)).into(),
-    });
-    let _ = view.raw().zoom(zoom);
+    let viewport = [(f64::from(width) / zoom) as f32, (f64::from(height) / zoom) as f32];
+    super::browser_mask::place(view.raw(), [0., 0., width, height], viewport);
 }
 
 /// Where the pop-out's ⋯ menu sits, as window `[x, y, w, h]`: at the click, kept 4 px inside.
@@ -1820,7 +1896,7 @@ fn pop_menu_rect(at: Point<Pixels>, items: &[Value], view: Size<Pixels>) -> [f32
     // Rows as `pop_menu` draws them: 32 px commands, 25 px headings, 5 px padding and a 1 px
     // border on each side.
     let rows: f32 = items.iter().map(|item| if item[1].is_string() { 32. } else { 25. }).sum();
-    let (width, height) = (220., rows + 12.);
+    let (width, height) = (crate::menu::preview_width(items).unwrap_or(220.), rows + 12.);
     let x = f32::from(at.x).min(f32::from(view.width) - width - 4.).max(4.);
     let y = f32::from(at.y).min(f32::from(view.height) - height - 4.).max(4.);
     [x, y, width, height]
@@ -1868,10 +1944,20 @@ impl Render for BrowserWindow {
 /// Snapshots a page into `done` on the main thread: RGBA at the screen's backing scale, None
 /// when WebKit fails.
 #[cfg(target_os = "macos")]
-fn snapshot(view: &wry::WebView, done: impl FnOnce(Option<image::RgbaImage>) + 'static) {
+fn snapshot(view: &wry::WebView, width: Option<f64>, done: impl FnOnce(Option<image::RgbaImage>) + 'static) {
     use objc2_app_kit::{NSBitmapImageRep, NSImage};
-    use objc2_foundation::NSError;
+    use objc2_foundation::{NSError, NSNumber};
+    use objc2_web_kit::WKSnapshotConfiguration;
     use wry::WebViewExtMacOS as _;
+    let configuration = width.map(|width| {
+        // SAFETY: the WebKit receiver and the snapshot use the same main thread.
+        unsafe {
+            let mtm = objc2::MainThreadMarker::new().expect("WebKit snapshots run on the main thread");
+            let configuration = WKSnapshotConfiguration::new(mtm);
+            configuration.setSnapshotWidth(Some(&NSNumber::new_f64(width)));
+            configuration
+        }
+    });
     let done = std::cell::Cell::new(Some(done));
     let block = block2::RcBlock::new(move |image: *mut NSImage, _: *mut NSError| {
         let Some(done) = done.take() else { return };
@@ -1887,7 +1973,7 @@ fn snapshot(view: &wry::WebView, done: impl FnOnce(Option<image::RgbaImage>) + '
         done(tiff.and_then(|data| image::load_from_memory_with_format(&data.to_vec(), image::ImageFormat::Tiff).ok()).map(|i| i.to_rgba8()));
     });
     // SAFETY: called on the main thread with a live WKWebView; WebKit copies the block.
-    unsafe { view.webview().takeSnapshotWithConfiguration_completionHandler(None, &block) };
+    unsafe { view.webview().takeSnapshotWithConfiguration_completionHandler(configuration.as_deref(), &block) };
 }
 
 #[cfg(target_os = "macos")]
@@ -2045,7 +2131,7 @@ impl AppWindow {
         page.live = Some(layout);
         (page.told, page.watch) = (false, false);
         page.native.as_ref().unwrap().view.update(cx, |v, _| {
-            show_view(v, frame, 1.);
+            show_view(v, frame, [frame.size.width.into(), frame.size.height.into()]);
         });
         self.canvas_state.browser_tab = Some(id.to_owned());
         self.select_browser_pane(id);
@@ -2260,13 +2346,13 @@ impl AppWindow {
         };
         if !doc.docked(id) && !doc.shows(saved.space.as_ref()) { return Err(format!("pane {id} is in another space: go there first")); }
         let frame = self.body_rect(saved).ok_or("the canvas is not shown")?;
-        let zoom = page_zoom(&pane, layout.body_size(), layout.body_world[0]);
+        let viewport = browser_viewport(&pane, &layout);
         self.ensure_view(id, window, cx)?;
         let key = self.page_key(id).unwrap();
         let page = self.canvas_state.browsers.pages.get_mut(&key).unwrap();
         page.live = Some(layout);
         (page.told, page.watch) = (false, false);
-        page.native.as_ref().unwrap().view.update(cx, |v, _| show_view(v, frame, zoom));
+        page.native.as_ref().unwrap().view.update(cx, |v, _| show_view(v, frame, viewport));
         self.select_browser_pane(id);
         self.canvas_changed(cx);
         cx.notify();
@@ -2318,7 +2404,7 @@ impl AppWindow {
             let owned = key.to_owned();
             view.update(cx, |v, _| {
                 if live.is_some() { let _ = v.focus_parent(); } else { fit_view(v, frame); }
-                snapshot(v.raw(), move |shot| { let _ = tx.try_send((owned, view_id, Event::Rested(request, shot))); });
+                snapshot(v.raw(), Some(f64::from(frame.0[0])), move |shot| { let _ = tx.try_send((owned, view_id, Event::Rested(request, shot))); });
             });
         } else if live.is_some() {
             view.update(cx, |v, _| {
@@ -2410,7 +2496,7 @@ impl AppWindow {
         let (tx, rx) = async_channel::bounded(1);
         view.update(cx, |v, _| {
             let _ = v.focus_parent();
-            snapshot(v.raw(), move |shot| { let _ = tx.try_send(shot); });
+            snapshot(v.raw(), None, move |shot| { let _ = tx.try_send(shot); });
         });
         self.note_browser_url(&key, cx);
         cx.spawn(async move |this, cx| {
@@ -2475,7 +2561,7 @@ impl AppWindow {
                 });
             }
             Ask::Shot(path, tx) => {
-                snapshot(raw.raw(), move |shot| {
+                snapshot(raw.raw(), None, move |shot| {
                     let reply = match shot {
                         None => json!({"error": "WebKit could not take the snapshot"}),
                         Some(rgba) => {
@@ -2696,7 +2782,7 @@ mod tests {
     // Explicit: a glob would bring gpui's own `test` attribute in.
     #[cfg(target_os = "macos")]
     use super::browser_target_url;
-    use super::{GRAB_REQUESTS, PRESETS, REACT_GRAB, menu_items, open_in, page_script, page_zoom, parse_viewport, permits_navigation, resolve_source, web_url};
+    use super::{GRAB_REQUESTS, PRESETS, REACT_GRAB, browser_viewport, menu_items, open_in, page_script, viewport_scale, parse_viewport, permits_navigation, resolve_source, web_url};
     use crate::canvas::{Kind, Pane};
     use crate::settings::{KeepCookies, OpenLinks};
     use serde_json::json;
@@ -2792,6 +2878,18 @@ mod tests {
     }
 
     #[test]
+    fn tab_strip_wheel_passes_through_an_unentered_canvas_pane() {
+        use super::tab_wheel_scrolls as scrolls;
+        use crate::canophy::Owner;
+        assert!(scrolls(true, false, None), "a pop-out scrolls on a vertical wheel");
+        assert!(scrolls(true, false, Some(Some(Owner::Content))), "an entered pane scrolls");
+        assert!(!scrolls(true, false, Some(Some(Owner::Canvas))), "an unentered pane pans the canvas");
+        assert!(!scrolls(true, false, Some(None)));
+        assert!(!scrolls(false, false, None), "horizontal input scrolls natively");
+        assert!(!scrolls(true, true, None));
+    }
+
+    #[test]
     fn viewports_parse_and_zoom_the_page() {
         for (name, _, viewport) in PRESETS {
             assert_eq!(parse_viewport(Some(name)), Ok(viewport));
@@ -2805,13 +2903,18 @@ mod tests {
             },
             rect: [0., 0., 640., 838.].into(), z: 1, space: None, color: None, pinned: None,
         };
-        assert_eq!(page_zoom(&pane, [319., 800.], 638.), 0.5, "a responsive page keeps its CSS width");
+        for zoom in [0.25, 0.5, 1., 2.] {
+            let layout = crate::canophy::layout(crate::canophy::Camera::new(0., 0., zoom), &pane);
+            assert_eq!(browser_viewport(&pane, &layout), [638., 770.]);
+        }
         let Kind::Browser { viewport, .. } = &mut pane.kind else { unreachable!() };
         *viewport = Some([1280., 800.]);
-        assert_eq!(page_zoom(&pane, [640., 800.], 638.), 0.5);
+        assert_eq!(viewport_scale(&pane, [640., 800.], 638.), 0.5);
+        let layout = crate::canophy::layout(crate::canophy::Camera::new(0., 0., 0.5), &pane);
+        assert_eq!(browser_viewport(&pane, &layout), [1280., 800.]);
         let Kind::Browser { viewport, .. } = &mut pane.kind else { unreachable!() };
         *viewport = Some([0., 0.]);
-        assert_eq!(page_zoom(&pane, [640., 800.], 640.), 1.);
+        assert_eq!(viewport_scale(&pane, [640., 800.], 640.), 1.);
     }
 
     #[test]
@@ -2859,18 +2962,14 @@ mod tests {
 pub(super) fn viewport_rect(pane: &canvas::Pane, layout: &canophy::Layout) -> canophy::Rect {
     let [x, y, w, h] = layout.body;
     let Some([css_w, css_h]) = fixed_viewport(pane) else { return [x, y, w, h] };
-    let zoom = page_zoom(pane, [w, h], layout.body_world[0]);
+    let zoom = viewport_scale(pane, [w, h], layout.body_world[0]);
     let (page_w, page_h) = ((f64::from(css_w) * zoom) as f32, (f64::from(css_h) * zoom) as f32);
     [x + (w - page_w) / 2., y + (h - page_h) / 2., page_w, page_h]
 }
 
 #[cfg(target_os = "macos")]
-fn show_view(view: &mut gpui_wry::WebView, frame: Bounds<Pixels>, zoom: f64) {
-    if zoom > 0. { let _ = view.raw().zoom(zoom); }
-    let _ = view.raw().set_bounds(wry::Rect {
-        position: wry::dpi::LogicalPosition::new(f64::from(frame.origin.x), f64::from(frame.origin.y)).into(),
-        size: wry::dpi::LogicalSize::new(f64::from(frame.size.width), f64::from(frame.size.height)).into(),
-    });
+fn show_view(view: &mut gpui_wry::WebView, frame: Bounds<Pixels>, viewport: [f32; 2]) {
+    super::browser_mask::place(view.raw(), super::browser_mask::rect(frame), viewport);
     view.show();
     let _ = view.raw().focus();
 }
@@ -2878,15 +2977,25 @@ fn show_view(view: &mut gpui_wry::WebView, frame: Bounds<Pixels>, zoom: f64) {
 #[cfg(target_os = "macos")]
 impl AppWindow {
     /// Measure the same content slot GPUI passes to Wry, including a fixed viewport.
-    fn measured_webview(&self, key: String, view: &Entity<gpui_wry::WebView>) -> Div {
-        div().relative().size_full().child(self.browser_measure(format!("web-frame:{key}"))).child(view.clone())
+    fn measured_webview(&self, key: String, view: &Entity<gpui_wry::WebView>, viewport: Option<[f32; 2]>) -> Div {
+        let maps = self.bounds.clone();
+        let view = view.clone();
+        div().relative().size_full().child(canvas(move |bounds, window, cx| {
+            let drawn = window.drawn_bounds(bounds);
+            maps.borrow_mut().insert(format!("web-frame:{key}"), drawn);
+            let view = view.read(cx);
+            if view.visible() {
+                let viewport = viewport.unwrap_or([bounds.size.width.into(), bounds.size.height.into()]);
+                super::browser_mask::place(view.raw(), super::browser_mask::rect(drawn), viewport);
+            }
+        }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
     }
 
     fn browser_measure(&self, key: String) -> gpui::Canvas<()> {
         let bounds = self.bounds.clone();
         // Pinned to the corner: after other content, an absolute box without insets sits below
         // it, which measured a page's body as an empty strip under it and masked the page white.
-        canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {})
+        canvas(move |b, window, _| { bounds.borrow_mut().insert(key, window.drawn_bounds(b)); }, |_, _, _, _| {})
             .absolute().top_0().left_0().size_full()
     }
 
@@ -2905,7 +3014,15 @@ impl AppWindow {
     /// Gives a new view an initial size even before its first layout.
     fn host_frame(&self, pane: &canvas::Pane) -> ([f32; 2], f64) {
         self.measured_host_frame(pane).map_or_else(|| {
-            (canophy::layout(self.canvas_state.doc.camera, pane).body_world.map(|v| v.max(1.)), 1.)
+            let body = canophy::layout(self.canvas_state.doc.camera, pane).body_world.map(|v| v.max(1.));
+            // A fixed viewport lays out at its own size, fitted to the body, as `viewport_rect` will place it.
+            match fixed_viewport(pane) {
+                Some([w, h]) => {
+                    let zoom = viewport_scale(pane, body, body[0]);
+                    ([(f64::from(w) * zoom) as f32, (f64::from(h) * zoom) as f32], zoom)
+                }
+                None => (body, 1.),
+            }
         }, |(frame, _)| frame)
     }
 
@@ -3012,11 +3129,10 @@ mod host_tests {
             this.bounds.borrow_mut().remove("canopy-canvas");
             assert!(this.measured_host_frame(&pane).is_none());
             this.bounds.borrow_mut().insert("canopy-canvas".into(), Bounds::new(point(px(0.), px(0.)), size(px(1200.), px(800.))));
-            // On the canvas: the camera scales the frame and the page zooms with it, so its
-            // CSS width stays the body's width at zoom 1 (962 = 964 less the border).
+            // On the canvas WebKit keeps the natural 962px width inside a 481px frame.
             this.canvas_state.doc.camera.zoom_at(0.5, [0., 0.]);
             let ([w, _], zoom) = this.host_frame(&pane);
-            assert_eq!((w, zoom), (480., f64::from(480_f32 / 962.)));
+            assert_eq!((w, zoom), (481., 0.5));
             assert_eq!(this.measured_host_frame(&pane).unwrap().1, 0.5);
             // Docked: the measured panel body, not the pane's world size.
             this.canvas_state.doc.dock("b1");
@@ -3030,6 +3146,10 @@ mod host_tests {
             *viewport = Some([288., 350.]);
             let pane = this.canvas_state.doc.panes[0].clone();
             assert_eq!(this.host_frame(&pane), ([576., 700.], 2.));
+            // Before its first layout a new view still takes the preset's size, not the body's.
+            this.bounds.borrow_mut().remove("panel-body:b1");
+            let ([w, h], zoom) = this.host_frame(&pane);
+            assert!((w / zoom as f32 - 288.).abs() < 0.01 && (h / zoom as f32 - 350.).abs() < 0.01);
         });
     }
 }

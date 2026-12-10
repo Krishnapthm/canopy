@@ -83,6 +83,8 @@ pub(super) struct Pending {
     pub target: Option<Target>,
     /// An address to open once the device is booted.
     pub url: Option<sim::Url>,
+    /// Why live failed: told to the person only if the device is still booted.
+    pub notice: Option<String>,
     pub waiting: Vec<Waiter>,
 }
 
@@ -330,10 +332,12 @@ impl AppWindow {
             Ok(Found::Gone(devices)) => { view.device = None; view.devices = devices; set_screen(view, Screen::Gone, cx); Err("This simulator no longer exists".to_owned()) }
             Ok(Found::Off(device, devices)) => { view.device = Some(device); view.devices = devices; set_screen(view, Screen::Off, cx); Ok(None) }
             Ok(Found::Shot(device, devices, image, png)) => {
+                let notice = pending.notice.as_ref().map(|reason| format!("Live simulator: {reason}. Showing screenshots."));
                 view.device = Some(device);
                 view.devices = devices;
                 view.png = Some(png.clone());
                 set_screen(view, Screen::Shot(image), cx);
+                if let Some(title) = notice { self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":title}}), window, cx); }
                 Ok(Some(png))
             }
             Err(error) => {
@@ -386,9 +390,11 @@ impl AppWindow {
             view._events = Some(cx.subscribe_in(&screen, window, move |this, _, event, window, cx| this.sim_event(&id, event, window, cx)));
         }
         screen.update(cx, |s, cx| {
+            // A device booted again after live failed (shut down in Xcode, then Boot) streams again.
+            let revived = !s.device.booted && device.booted;
             s.device = device;
             s.set_shot(shot, cx);
-            s.sync(cx);
+            if revived { s.retry(cx) } else { s.sync(cx) }
         });
     }
 
@@ -400,7 +406,10 @@ impl AppWindow {
                 "title":title, "body":path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 "action":{"name":"canvas.sim_reveal","args":{"path":path}}}}), window, cx),
             SimEvent::Changed => cx.notify(),
-            SimEvent::Fallback => self.refresh_sim(pane, false, window, cx),
+            SimEvent::Fallback(reason) => {
+                self.new_sim_view(pane).pending.notice = Some(reason.clone());
+                self.refresh_sim(pane, false, window, cx);
+            }
             SimEvent::FocusCanvas => {
                 self.focus.focus(window, cx);
                 window.activate_window();
@@ -424,6 +433,10 @@ impl AppWindow {
     /// Points a sim pane at a simulator (None: back to the list) and shows it, booting it if needed.
     /// `booted` resolves in the refresh, off the UI thread.
     pub(super) fn point_sim(&mut self, id: &str, target: Option<Target>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        self.point_sim_at(id, target, None, window, cx)
+    }
+
+    pub(super) fn point_sim_at(&mut self, id: &str, target: Option<Target>, url: Option<sim::Url>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if let Some(Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) {
             return Err("The simulator is shutting down".into());
         }
@@ -439,7 +452,7 @@ impl AppWindow {
             *saved = udid;
             self.canvas_changed(cx);
         }
-        self.new_sim_view(id).request(pending, None);
+        self.new_sim_view(id).request(pending, url);
         self.refresh_sim(id, true, window, cx);
         Ok(())
     }
@@ -1103,6 +1116,7 @@ mod reply_tests {
             target: Some(Target::Udid("first-device".into())),
             url: Some(first_url),
             waiting: vec![Waiter::Opened { tx: first, reply: json!({}) }, Waiter::Read(read)],
+            ..Pending::default()
         };
 
         pending.replace(pending.target.clone(), Some(second_url));

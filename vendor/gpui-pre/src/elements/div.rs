@@ -2525,9 +2525,8 @@ impl Interactivity {
 
                 #[cfg(any(test, all(debug_assertions, feature = "test-support")))]
                 if let Some(debug_selector) = &self.debug_selector {
-                    window
-                        .next_frame
-                        .record_debug_bounds(debug_selector.clone(), bounds);
+                    let drawn = window.drawn_bounds(bounds);
+                    window.next_frame.record_debug_bounds(debug_selector.clone(), drawn);
                 }
 
                 self.paint_hover_group_handler(window, cx);

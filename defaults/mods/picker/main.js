@@ -9,7 +9,6 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, spaces, terminals, run, theme, settings, props, closeOverlay, openOverlay, shared, setShared, ui } from "canopy";
 
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
 // Space colors, kept by space id in shared "space.colors": a theme
 // color name ("ansi6") or a picked #rrggbb. A space seen without one gets
@@ -30,9 +29,8 @@ function spaceColors() {
   return kept;
 }
 function spaceColor(t, p) {
-  if (p.name === "~") return t.dim;
-  const c = spaceColors()[p.id] ?? PROJECT_COLORS[0];
-  return c.startsWith("#") ? c : (MARK[c] ?? t[c]);
+  const color = p.name === "~" ? "dim" : spaceColors()[p.id] ?? PROJECT_COLORS[0];
+  return color.startsWith("#") ? [color, "#ffffff"] : [t[color], t.background];
 }
 
 // Characters of q in order inside s (case-insensitive); lower is better, -1 is no match.
@@ -188,6 +186,7 @@ export default class Picker extends View {
 
     const row = (r) => {
       if (r.kind === "head") {
+        const [color, foreground] = spaceColor(t, r.w);
         return h_flex()
           .px(10)
           .pt(10)
@@ -197,7 +196,7 @@ export default class Picker extends View {
           .text_size(11)
           .font_semibold()
           .text_color(t.dim)
-          .child(h_flex().size(18).rounded(ui.size.radiusSm).bg(spaceColor(t, r.w)).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...r.w.name][0]?.toUpperCase() ?? "?"))
+          .child(h_flex().size(18).rounded(ui.size.radiusSm).bg(color).items_center().justify_center().text_size(10.5).font_bold().text_color(foreground).child([...r.w.name][0]?.toUpperCase() ?? "?"))
           .child(r.w.name);
       }
       if (r.kind === "earlier") {

@@ -7124,7 +7124,7 @@ globalThis.__gpui = (() => {
           // HERDR: null or text with 1-based inclusive source lines.
           selection: () => JSON.parse(__editor_selection(handle)),
           set_line_marks: (marks) => __editor_set_line_marks(handle, JSON.stringify(marks)),
-          set_value: (value) => __editor_set_value(handle, String(value)),
+          set_value: (value, preserveView = false) => __editor_set_value(handle, String(value), Boolean(preserveView)),
           on: (event, handler) => __editor_on(handle, String(event), handler),
           release: () => __editor_release(handle),
         };
@@ -7325,6 +7325,7 @@ impl ShellRuntime {
                 "default_open",
                 "overlay_closable",
                 "with_item_to_measure_index",
+                "sticky_section",
             ]
             .into_iter()
             .enumerate()
@@ -8333,6 +8334,7 @@ impl ShellRuntime {
             | "track_focus"
             | "track_scroll"
             | "with_item_to_measure_index"
+            | "sticky_section"
             | "content_focus_handle"
             | "key_context"
             | "aria_level"
@@ -8389,6 +8391,7 @@ impl ShellRuntime {
                     "track_focus" => "track_focus",
                     "track_scroll" => "track_scroll",
                     "with_item_to_measure_index" => "with_item_to_measure_index",
+                    "sticky_section" => "sticky_section",
                     "content_focus_handle" => "content_focus_handle",
                     "key_context" => "key_context",
                     "aria_level" => "aria_level",

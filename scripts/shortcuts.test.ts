@@ -83,6 +83,8 @@ function editor(raw: string | null, writeError?: string, concurrent?: string) {
     View: class {}, window: () => ({ platform: "macos" }), props: () => ({ overlay: "settings-test" }),
     shared: (key: string) => store.get(key), setShared: (key: string, value: unknown) => store.set(key, value),
     appHome: () => "/isolated", keys: () => [], commands: () => [], notify: (note: any) => toasts.push(note),
+    // The TOML round trip is the host's (Rust tests); here the file holds the keys as JSON.
+    configKeys: (raw: string) => JSON.parse(raw || "{}"), withKeys: (_raw: string, keys: unknown) => JSON.stringify(keys),
     readTextFile: async () => disk,
     writeTextFile: async (file: string, text: string, expected: string | null) => {
       writes.push({ file, text, expected });
@@ -110,7 +112,7 @@ test("recording cancels on Esc, clears on Backspace and saves a combination imme
     expect(e.view.recording).toBeNull();
     expect(e.writes).toHaveLength(key === "escape" ? 0 : 1);
     if (key !== "escape") {
-      expect(e.writes[0].file).toBe("/isolated/keys.json");
+      expect(e.writes[0].file).toBe("/isolated/config.toml");
       expect(JSON.parse(e.disk()!).global).toEqual(key === "backspace" ? { f12: "editor.find" } : { f12: "editor.find", "cmd-k": "app.help" });
     }
   }

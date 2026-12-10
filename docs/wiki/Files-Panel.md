@@ -5,7 +5,6 @@ The files panel is a side panel with your space's file tree and file previews. U
 ![The files panel beside the canvas](images/files-panel-1.png)
 
 
-On macOS, right-click a local image or PDF in the file tree and choose **Open in Preview**. The preview tab also has an **Open in Preview** button.
 ## Open the panel
 
 1. Click **Files** in the [top strip](Spaces#the-top-strip). It restores the file tab you last hid if the tab is still open. Otherwise it opens the file tree.
@@ -27,7 +26,10 @@ The tree shows the active space's folder. Click a space card on Home to make tha
 
 1. Click a folder to expand or collapse it.
 2. Type a file name in **Filter, or ? to search in files**. To find text inside files, type `?` followed by at least two characters, such as `?TODO`.
-3. Click a file or search result to open it. On macOS, right-click a local file in the canvas tree and choose **Open in Canopy browser** to render it. See [supported browser formats](Browser-Pane#open-a-local-file).
+3. Click a file or search result to open its preview. The dock shares the canvas
+   viewers for PDF, Word (.docx), HTML, Markdown, JSONL, SVG, raster images and
+   text. Drag to select text. On macOS, use **Open in Preview** to read the
+   original PDF or image in Apple Preview.
 
 Use **Collapse all** beside the canvas filter to close every expanded folder and keep the root entries visible. Right-click a local row to copy its absolute or relative path, rename it, move it to the system trash, show it in the system file browser, or open a terminal in its folder. Moving to the trash asks for confirmation. Folder rows also let you create a file or subfolder.
 
@@ -36,8 +38,9 @@ Choose **Copy** or **Cut** on a row, then **Paste** on a folder or any file insi
 Content search starts 300 ms after you stop typing. In a Git working tree it searches tracked files using Git. Elsewhere it uses recursive grep. It matches literal text, skips binary files, and shows up to five matching lines per file and 200 lines total.
 
 - On the canvas, file tabs appear in the top strip above the panel.
+- If two spaces have opened the same file, closing a linked pane in one space leaves the file tab in the other space.
 - Click a tab to select it. Hover for its full path. Click its X to close it.
-- Markdown and transcript previews accept text files up to 2 MiB.
+- Markdown and transcript previews accept text files up to 2 MiB. Word previews show the body text from up to 2 MiB of document XML.
 - Other text previews accept files up to 1 MiB and show the first 400,000 UTF-16 code units.
 - The tree loads at most 500 entries per folder and 5,000 entries in total.
 - For files on the canvas, see [File and Note Panes](File-and-Note-Panes).
@@ -61,7 +64,7 @@ The same controls appear in a canvas file pane's helper bar. JSONL source is
 read-only. On macOS, HTML opens in a local browser pane in the same tab or
 canvas position. That preview does not run the page's scripts or load anything
 from the network. Click **Source** in its header or helper bar to return to the file.
-On Linux and Windows, HTML opens in **Source**.
+On Linux and Windows, HTML uses the text renderer for document content.
 A Files tab and a canvas pane of the same file keep their own mode and unsaved
 edits, so switching or closing one never changes the other.
 
@@ -75,8 +78,10 @@ A Markdown preview renders the file the way a chat reply looks, so a README or a
 design doc reads as a page instead of raw text. Canvas file panes render it the same way.
 
 - **Images.** A relative path such as `![flow](./img/flow.png)` loads from the
-  Markdown file's folder. Absolute paths and `file:` URLs load too. Each image
-  shows at its natural size, shrinks to fit the column and has rounded corners.
+  Markdown file's folder. Absolute paths and local `file://` URLs load too. Use
+  `file:///path/to/image.png` or `file://localhost/path/to/image.png`. URLs with
+  other hosts show a placeholder. Each image shows at its natural size, shrinks
+  to fit the column and has rounded corners.
   Canopy does not fetch remote images (`https:`) or decode embedded `data:` images,
   because it makes no network requests of its own. A small outlined label with
   the image's alt text and URL takes their place. The same label stands in for a
@@ -114,22 +119,19 @@ Use **Source** to make a quick edit or quote an exact line without leaving the p
 - Hover a line number and click **+** to open the quote menu for that line. Drag from **+** to another line to quote the whole range. This also works in read-only source views.
 - The bar beside a line number shows a Git change. Green marks additions, blue marks edits, and a short red bar shows where lines were deleted. The bars refresh when you open or save the file.
 
-The editor colors code and Markdown by syntax, using the theme's code colors (see [Themes](Settings-and-Themes#themes)), wraps long lines and highlights the line with the cursor. It accepts text files up to 1 MiB. If another program changes the file before you save, Canopy shows one error, keeps your draft and pauses auto save. Use **Save** to retry by hand. Copy your edits before reopening so you can use them with the version from disk. An unsaved dot appears on the tab, and leaving a dirty tab asks whether to discard your changes.
+The editor colors code and Markdown by syntax, using the theme's code colors (see [Themes](Settings-and-Themes#themes)), wraps long lines and highlights the line with the cursor. It accepts text files up to 1 MiB. If another program changes the file before you save, Canopy shows one error, keeps your draft and pauses auto save. Use **Save** to retry by hand. Copy your edits before reopening so you can use them with the version from disk.
+
+An unsaved dot appears on the tab. If you select another file or tab, return to the tree, or hide the panel, choose **Keep editing** to stay in the same editor with your draft, or **Discard** to lose the edits and continue. Enter and Escape keep your draft.
 
 ## Changes
 
 Changes is a quick review screen for what your agents did: every uncommitted file in the repository, with its diff. Click **Changes** (the compare icon) in the top strip. It opens as a tab in the Files panel and shows the uncommitted changes in the active space's Git repository. Click it again later to return to the same tab.
-Click a file to see its diff, with added and removed lines.
+The header shows the changed-file count and line totals beside the pane controls. Click a file to expand its diff directly below the filename, and click it again to collapse it. You can expand several files and scroll through them together. A filename stays at the top of the list while you scroll through its diff. Green rows mark additions and red rows mark removals in the default [themes](Settings-and-Themes#themes).
 
 Changes is a pane, so it can also sit on the canvas next to the agent whose work you are reviewing: hover its tab's header and click **Move to canvas**. On the canvas, **Open in panel** puts it back. If you turned Changes off on the welcome screen's panel page, its button stays hidden.
 
 - The list shows at most 1,000 changed files.
 - A diff shows at most 1,500 lines, with each line limited to 4,000 characters.
-
-> **Warning:** **Commit** stages and commits all changes in the repository.
-
-1. Type a message in **Commit message**.
-2. Click **Commit**.
 
 ## Sub-agent transcripts
 

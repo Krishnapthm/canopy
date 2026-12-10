@@ -23,6 +23,8 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy --version` | Prints the Canopy version. |
 | `canopy --help` | Prints CLI help. |
 
+`status` includes `memory` with `mb` and `peak_mb`, whole MiB for the app process. On macOS these are physical footprint and its lifetime peak; on Linux they are resident memory and its high-water mark. The field is `null` when unavailable. It excludes the core and terminal processes.
+
 ## Examples
 
 Open the app before using `ls`, `status`, `shot` or `do`.

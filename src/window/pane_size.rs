@@ -165,18 +165,19 @@ impl AppWindow {
 
     /// Terminals in hidden tabs keep the size they last had on screen, so a tab shown
     /// after the window changed size draws its old screens, then jumps once the programs
-    /// redraw. Once the window settles (the same at two ticks), they are sized as their
-    /// panes would be, so the programs redraw out of sight.
-    pub(super) fn fit_hidden_tabs(&mut self, window: &Window, cx: &App) {
-        let Some((_, area)) = self.context_area() else { return };
+    /// redraw. Once the window settles (the same at two passes), they are sized as their
+    /// panes would be, so the programs redraw out of sight. True while it is still settling:
+    /// the caller runs it again soon.
+    pub(super) fn fit_hidden_tabs(&mut self, window: &Window, cx: &App) -> bool {
+        let Some((_, area)) = self.context_area() else { return false };
         let cell = crate::terminal::cell_size(window);
         let now = (area, cell);
         match self.hidden_fit {
-            HiddenFit::Done(g) if g == now => return,
+            HiddenFit::Done(g) if g == now => return false,
             HiddenFit::Seen(g) if g == now => self.hidden_fit = HiddenFit::Done(now),
             _ => {
                 self.hidden_fit = HiddenFit::Seen(now);
-                return;
+                return true;
             }
         }
         let scale = window.scale_factor();
@@ -191,5 +192,6 @@ impl AppWindow {
                 }
             }
         }
+        false
     }
 }

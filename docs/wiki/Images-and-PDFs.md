@@ -2,13 +2,15 @@
 
 Image and PDF panes bring reference material onto the canvas: a screenshot from a bug report, a design mock, an API spec, a paper. Their main job is to let you point agents at a precise part of them, a region of an image or a passage of a PDF, instead of describing it.
 
-Open either with **Open file** on the toolbar, `Cmd+O` (`Ctrl+O` on Linux and Windows), or by dragging the file onto the canvas.
+Open either with **Open file** on the toolbar, `Cmd+O` (`Ctrl+O` on Linux and Windows), or by dragging the file onto the canvas. Click the file in the [Files panel](Files-Panel) or choose **Open as tab** to use the same viewer in the dock.
 
 On macOS, choose **Open in Preview** in the helper bar to open the original file in Apple Preview.
 
 ## Images
 
-image panes show PNG, JPEG, GIF and WebP files. a new pane keeps the image's proportions and shrinks large images to fit the visible canvas at 100% canvas zoom. small images keep their original pixel size at 100%, with extra space when the pane reaches its minimum size. reopening an existing pane keeps its size.
+Image panes show PNG, JPEG, GIF, WebP, BMP and TIFF files. A new pane keeps the image's proportions and shrinks large images to fit the visible canvas at 100% canvas zoom. Small images keep their original pixel size at 100%, with extra space when the pane reaches its minimum size. Reopening an existing pane keeps its size.
+
+Canvas zoom scales the fitted image and the pane together, so the image keeps the same position and proportions within the pane.
 
 ### Quote part of an image
 
@@ -26,9 +28,11 @@ The image helper bar also has **Connect** and **Close**.
 
 ![A PDF pane with highlighted text](images/images-and-pdfs-1.png)
 
-PDF panes let you read, search, highlight and quote a document. a new pane uses the first page's proportions to fit the visible canvas at 100% canvas zoom. the PDF starts in fit-width mode, which adjusts the page when you resize the pane. reopening an existing pane keeps its size.
+PDF panes let you read, search, highlight and quote a document. A new pane uses the first page's proportions to fit the visible canvas at 100% canvas zoom. The PDF starts in fit-width mode, which adjusts the page when you resize the pane. Reopening an existing pane keeps its size.
 
-zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. when the canvas eases to a new zoom, the first page bitmap is drawn for the zoom where the canvas will come to rest.
+Zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. During a gesture or ease, Canopy scales the page images it already has. Once the camera settles, it renders the visible pages at the new resolution and keeps the same page layout.
+
+When a PDF pane moves out of view, Canopy releases its rendered page images to save memory. They render again when the pane returns; its reading position stays in place.
 
 ### Find text
 
@@ -36,12 +40,21 @@ zooming the canvas scales the page with the pane, like a picture, so you see the
 2. Click the PDF so it has the keyboard.
 3. Type what you are looking for.
 
-### Comment on a passage
+### Select a passage
 
-1. Click **Highlight text** in the helper bar, or press `m`.
-2. Drag across the text you want.
-3. Type your note in the comment card and press `Enter` to add it. `Shift+Enter` starts a new line.
-4. Choose the recipient in the PDF header, then click **Send comment** on the card or **Send all (n)** in the header.
+Enter the canvas pane with a double-click, or go to the PDF tab in the Files
+panel. Double-click a word or drag across a passage. A small bar appears beside
+the selection after you release the mouse.
+
+| Action | What it does |
+|---|---|
+| **Highlight** (`m`) | Save the highlighted passage. Add a note in its comment card if you want to explain what to look at. |
+| **Quote to agent** (`q`) | Send the text to the first running agent wired to this PDF, with the file and page number. |
+| **Copy** (`Cmd+C`, `Ctrl+C` on Linux and Windows) | Copy the text to the clipboard. |
+
+Click elsewhere in the PDF or press Escape to clear the selection. To send
+several comments together, add a note to each highlighted passage with Enter,
+choose the recipient in the PDF header, then click **Send all (n)**.
 
 The selected passage stays highlighted on the pane, so you can mark a spec as you read it and send several comments together. A comment includes the PDF name, page number and selected text. Canopy stores comments with the PDF target, not inside the PDF. See [Comments](Comments) for recipient choices and the message format.
 
@@ -63,7 +76,7 @@ With a PDF pane selected in canvas mode:
 | Key | Action |
 |---|---|
 | `/` | Turn **Find** on or off. |
-| `m` | Turn **Highlight text** on or off. |
+| `m` | Highlight a selection, or turn **Highlight text** mode on or off. |
 | `[` / `]` | Previous / next page. |
 | `Shift+M` | Clear all PDF comments and highlights. |
 

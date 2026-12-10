@@ -1716,6 +1716,9 @@ const ELEMENT_METHODS: &str = r#"    /**
      * The name is base's own builder, kept verbatim.
      */
     with_item_to_measure_index<Self extends Element>(this: Self, index: number): Self;
+
+    /** Keep the first row of a vertical virtual-list section visible until its exclusive end. */
+    sticky_section<Self extends Element>(this: Self, start: number, end: number): Self;
     /**
      * The handle a `Select` or `Combobox` moves the keyboard to when it opens,
      * and away from when Escape closes it.
@@ -3165,7 +3168,8 @@ const BASE: &str = r#"  /** A row. */
     selection(): { text: string; start: number; end: number; startByte: number; endByte: number } | null;
     value(): string;
     /** Programmatic replacement works even in readonly mode. */
-    set_value(value: string): void;
+    /** Replace the text. Pass true to keep the viewport and any unchanged selection. */
+    set_value(value: string, preserveView?: boolean): void;
     on(event: "change" | "submit" | "focus" | "blur" | "paste_other", handler: (event: InputEvent, cx: Context) => void): boolean;
     release(): boolean;
   }
@@ -4037,6 +4041,7 @@ mod tests {
         "track_focus",
         "track_scroll",
         "with_item_to_measure_index",
+        "sticky_section",
         "content_focus_handle",
         "tab_index",
         "tab_stop",

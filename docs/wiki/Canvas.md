@@ -37,14 +37,14 @@ In canvas mode, a click on a pane selects it. Selection is how you tell Canopy w
 - Drag a pane until it touches the edge of the canvas and the canvas pans that way to make room. Push further to pan faster, and move back to stop.
 - Arrow keys nudge the selected pane by one gap. `h`, `j`, `k` and `l` (or `Tab` and `Shift+Tab`) move the selection to the nearest pane in that direction.
 
-Drag any edge or corner to resize an expanded terminal or a pane such as a PDF, browser or simulator. While you resize, hold the pointer near the edge of the canvas to pan and reach more room. The canvas pans faster as you approach the edge, and stops when you move back toward the middle or release.
+Drag any edge or corner to resize an expanded terminal or a pane such as a PDF, browser or simulator. Terminal text reflows as you drag. While you resize, hold the pointer near the edge of the canvas to pan and reach more room. The canvas pans faster as you approach the edge, and stops when you move back toward the middle or release.
 
-When you drag a pane into others, the neighbors step aside and slide back once you have passed, so panes never end up stacked by accident. The `canvas_push` setting changes this (see [Settings](#settings-that-change-the-canvas)).
+When you drag a pane into others, the neighbors step aside and slide back once you have passed, so panes never end up stacked by accident. The `canvas.push` setting changes this (see [Settings](#settings-that-change-the-canvas)).
 A drag follows the pointer even across other panes. The canvas uses the latest pointer position for each frame and applies any remaining movement when you release. Dragging a selected group moves it together while neighbors slide aside.
 
 A few more things you can do with selected panes:
 
-- Press `=` to give the selected terminals the standard size from the `terminal_size` setting. With none selected, it resizes the focused terminal.
+- Press `=` to give the selected terminals the standard size from the `terminal.size` setting. With none selected, it resizes the focused terminal.
 - Right-click a terminal pane for **Bring to front** or **Send to back** when panes overlap.
 
 [Terminals](Terminals) covers expanding, collapsing and resizing terminals. [Panes](Panes) covers closing them.
@@ -70,15 +70,17 @@ Changed your mind? Click **Undo layout** in the canvas or space menu, or press `
 
 ![Tile view with four panes in a grid](images/canvas-2.png)
 
-Tile view temporarily fits your panes into an even grid that fills the screen at 100% zoom, so every terminal is readable at once. It is the view for "show me all four agents while they work".
+Tile view gives each agent or terminal its own split, so you can watch a coding agent and a build log side by side at 100% zoom.
 
-Press `Cmd+Shift+G` (`Ctrl+Shift+G` on Linux and Windows), or click **Tile view** in the canvas menu or the grid button in the top strip.
+Press `Cmd+Shift+G` (`Ctrl+Shift+G` on Linux and Windows) or click the grid button in the top strip. Select two or more panes first to limit tile view to that selection. Otherwise, all expanded terminals and agents in the space join, and new terminals split the selected pane to the right. Collapsed panes line up below the splits. Files, notes, browsers, images, PDFs and simulators keep their canvas positions.
 
-- With two or more panes selected, only those are tiled. Otherwise every expanded terminal and agent pane in the space is, including ones you open while tile view is on. Only terminals and agents tile, so files, notes, browsers, images, PDFs and simulators stay where they are, under the tiles.
-- Collapsed terminals line up along the bottom.
-- Panes get equal space. Turn on `tile_focus_grows` to let the selected pane take more room.
+Click a terminal to focus it. Press `Cmd+D` (`Ctrl+Shift+O`) to add a terminal to its right, or `Cmd+Shift+D` (`Ctrl+Shift+E`) to add one below. The new terminal starts in the source pane's working directory by default.
 
-Press the shortcut again, or leave the space, to put every pane back where it was. If you drag a pane while tiled, tile view ends and the panes keep their tiled positions.
+Drag the dotted grip in a [terminal header](Panes#use-a-terminal-pane-header) over another tiled pane and a blue shape shows where the pane will land. Drop on the middle of a pane to swap their positions, or on the left, right, top or bottom edge to put the dragged pane beside it, taking `tile.split_ratio` of that pane. The shape is the real result, and it slides smoothly from one target to the next. Drag a divider to resize the two sides that share it. For example, with a log on the left and three terminals stacked on the right, dragging a divider on the right resizes just the two terminals it touches. Drag the vertical divider to resize the log and the entire column. To grow the focused pane with the keyboard, press `Cmd+Ctrl` with an arrow key (`Ctrl+Alt+Shift` with an arrow key on Linux and Windows). Press `Cmd+Option+=` (`Ctrl+Alt+=`) to equalize the splits.
+
+Press `Cmd+Shift+Enter` (`Ctrl+Shift+Z`) to give one pane the whole split area. Press it again to bring the other panes back. See [Keys and Mouse](Keys-and-Mouse#keys-anywhere) for focus, swap and close shortcuts. The canvas stays fixed while tiled, and a wheel or two-finger scroll over a terminal scrolls its history.
+
+Press the tile shortcut again, click the lit grid button, or leave the space to restore the previous view and pane positions. Newly created panes keep their split positions on the canvas. The Files panel reopens to its previous tab by default if tile view hid it.
 
 ## Focus fit
 
@@ -107,8 +109,8 @@ Synced panes show an accent border and a **SYNC** badge. Clicking into one to ty
 
 Zoom out to see every agent at once, zoom in to read one. Either way, a pane looks the same as it did at 100%, only smaller or larger, so you never lose your place in it.
 
-- **Everything in a pane scales together.** Its header, title, tabs, terminal text, web page, PDF page, file preview, image and device screen grow and shrink as one picture. Nothing reflows or rewraps.
-- **Zoom never changes a terminal's columns and rows.** A program running at 120 × 40 keeps that layout at 25% and at 200%, so a full-screen tool such as `htop` or an agent's TUI does not redraw. Resizing the pane is what changes the grid: when you let go of an edge or corner, the terminal refits its columns and rows once.
+- **Each pane keeps its layout.** Its header and content grow and shrink together. For example, the same words stay on each line of a Markdown file, and a PDF stays on the same part of the page. Resize the pane to change its layout.
+- **PDF pages sharpen after you stop.** Canopy scales the current page images during the gesture and refreshes their resolution once the camera settles.
 - **Controls drawn over panes stay readable.** The helper bar, resize handles, selection outline, wires and the selection box keep their screen size. Below about 48 pixels on screen a pane hides its resize handles; zoom in to use them.
 - **Mod panes.** The pane's box and header scale; what the mod draws inside keeps its screen size.
 - **Pinned panes** keep their screen size while you pan and zoom.
@@ -125,16 +127,35 @@ When the canvas gets narrower, for example when you open or widen the [files pan
 
 ## Settings that change the canvas
 
-Edit these in `settings.json` (see [Settings and Themes](Settings-and-Themes)).
+Edit these in `config.toml` (see [Config Reference](Config-Reference)).
 
 | Setting | Default | What it does |
 |---|---|---|
-| `canvas_gap` | `24` | Space between panes and between space cards, in canvas pixels. |
-| `canvas_push` | `"live"` | `"live"` moves neighbors while you drag, `"drop"` waits until you let go, `"off"` lets panes overlap. Space cards on Home are always kept apart. |
-| `space_fill` | `0.04` | How strongly space cards on Home are tinted with their color, from 0 to 1. |
-| `tile_gap` | `0` | Space between panes in tile view, in canvas pixels. |
-| `tile_focus_grows` | `false` | Lets the selected pane take more room in tile view. |
-| `zoom_on_enter` | `true` | Zooms to 100% when you enter a pane, then restores the previous view when you leave unless you panned or zoomed while inside. |
+| `canvas.gap` | `24` | Space between panes and between space cards, in canvas pixels. |
+| `canvas.push` | `"live"` | `"live"` moves neighbors while you drag, `"drop"` waits until you let go, `"off"` lets panes overlap. Space cards on Home are always kept apart. |
+| `canvas.space_fill` | `0.04` | How strongly space cards on Home are tinted with their color, from 0 to 1. |
+| `tile.gap` | `0` | Space between panes in tile view, in canvas pixels. |
+| `tile.focus_grows` | `false` | Give the selected pane more room when entering the grid arrangement. |
+| `tile.arrangement` | `"grid"` | Start with a grid, side-by-side `"columns"`, or stacked `"rows"`. |
+| `tile.close_dock` | `true` | Hide the Files panel on entry. |
+| `tile.restore_dock` | `true` | Reopen the Files panel tab tile view hid on entry. |
+| `tile.hide_toolbar` | `true` | Hide the floating toolbar and let splits fill its space. |
+| `tile.above_status` | `true` | Stop splits above the status strip. |
+| `canvas.corner_radius` / `tile.corner_radius` | `8` / `0` | Pane and pill corner radius in each view, in px. |
+| `tile.divider_width` / `tile.divider_color` | `1` / `"border"` | Divider width in px and color at zero gap. A positive gap serves as the divider. |
+| `tile.focus_border_color` | `"ring"` | Border color of the selected split pane. |
+| `canvas.focus_border_color` | `"ring"` | Border color of the selected or entered pane on the free canvas. |
+| `canvas.animate_layout` | `true` | Glides panes to their new places. `false` makes them jump. |
+| `tile.animate_drop` | `true` | Slides the drag preview from one target to the next. `false` makes it jump. |
+| `tile.drop_color` | `"#3b82f6"` | Color of the preview shown while dragging a pane over another. |
+| `tile.dim_inactive` | `1.0` | Opacity of unselected split panes, from 0.3 to 1. |
+| `tile.min_pane` | `80` | Minimum size when resizing a split, in px. |
+| `tile.split_ratio` | `0.5` | Share of the source pane given to the new split. |
+| `tile.new_pane_cwd` | `"follow"` | Start a split terminal in the source's working directory, or set `"home"`. |
+| `tile.resize_step` | `40` | Size change per resize shortcut, in px. |
+| `tile.focus_follows_mouse` | `false` | Focus a tiled pane when the pointer enters it. |
+| `status.background` / `status.tile_background` | `"fade"` / `"opaque"` | Status strip background in each view. |
+| `canvas.zoom_on_enter` | `true` | Zooms to 100% when you enter a pane, then restores the previous view when you leave unless you panned or zoomed while inside. |
 
 ## The status strip
 
@@ -146,7 +167,7 @@ The dot beside the branch uses the [space's color](Spaces#rename-recolor-or-dele
 
 Arrange moves panes for good and remembers the layout you chose. Tile view and focus fit are temporary views: they remember the previous positions or view only until you leave them or close the window.
 
-Every pane has a position and size in canvas pixels, the size it has at 100% zoom. Canopy draws each pane at that size times the zoom, which is why a pane and everything in it scale together, and why zooming never changes a terminal's grid while resizing does.
+Every pane has a position and size in canvas pixels, the size it has at 100% zoom. Canopy uses that size to lay out the contents and scales the result to the current zoom. Resizing a pane changes its layout size.
 
 ## See also
 

@@ -33,6 +33,16 @@ Codex gets the full launch note through `developer_instructions`: how to message
 
 These flags apply only to that session. Nothing is written to the agent's configuration.
 
+Canopy also registers wire and shell hooks for Codex when it launches.
+Open `/hooks` in Codex to review and trust the Canopy hooks. Start a new
+session to see the initial wired pane list, or submit another prompt after
+adding a wire. Claude Code loads these hooks with the Canopy plugin.
+
+The shell hook recognizes common app-server and Docker Compose launches and
+asks the agent to retry them with `hc run --bg`. This puts the service in a
+wired terminal with its logs and stop controls. For project-specific launch
+scripts, the canopy skill gives agents the same workflow.
+
 ## Agents Canopy does not start
 
 An agent you start outside Canopy, or one without skill support, can still learn Canopy: tell it to run `canopy --skill`, which prints the skill and its reference files.

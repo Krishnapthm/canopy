@@ -1,6 +1,6 @@
 // Modified for Canopy.
 // The keybind list (Canopy's prefix+?), grouped, filterable by typing.
-// Reads keys.json through keys(); edit keys.json to change any of them.
+// Reads effective shortcuts through keys(). Override them under [keys] in config.toml.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";

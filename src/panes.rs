@@ -10,7 +10,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: canopy pane new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
+const USAGE: &str = "usage: canopy pane new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
 
 /// The app command and its arguments for `canopy pane <args>`; `caller` is
 /// `$HC_TERMINAL_ID`, which identifies the terminal to wire to by default.
@@ -26,6 +26,8 @@ fn request(args: &[String], caller: Option<&str>) -> Result<(&'static str, Value
     let place = flag("--place")?;
     if place.is_some_and(|p| !matches!(p, "panel" | "canvas" | "pinned")) { return Err("--place is panel, canvas or pinned".into()); }
     let url = flag("--url")?;
+    let fresh = words.first() == Some(&"new") && words.contains(&"--fresh");
+    if fresh { words.retain(|word| *word != "--fresh"); }
     let no_wire = words.first() == Some(&"new") && words.contains(&"--no-wire");
     if words.first() == Some(&"new") { words.retain(|word| *word != "--no-wire" && *word != "--wire"); }
     let (name, mut a) = plain_request(&words)?;
@@ -40,6 +42,8 @@ fn request(args: &[String], caller: Option<&str>) -> Result<(&'static str, Value
     }
     // An agent opening a page or simulator wants to see it beside its work, not in a panel tab.
     let shown = matches!(a["kind"].as_str(), Some("browser" | "sim"));
+    if fresh && !shown { return Err("--fresh is for browser and sim panes".into()); }
+    if shown && a["wire"].is_string() && !fresh && place.is_none() { a["reuse"] = json!(true); }
     if let Some(place) = place.or(shown.then_some("canvas")) { a["place"] = json!(place); }
     Ok((name, a))
 }
@@ -103,7 +107,7 @@ struct Listed { udid: String, name: String, runtime: String, state: String }
 
 /// What a successful command prints.
 fn answer(name: &str, args: &Value, reply: &Value) -> String {
-    let wired = |w: bool| if w { ", wired to you" } else { "" };
+    let wired = |w: bool| if reply["reused"] == true { ", reusing your wired pane" } else if w { ", wired to you" } else { "" };
     if let Ok(s) = SimOpened::deserialize(reply) {
         let opened = s.url.as_ref().map(|u| format!(", opening {u}")).unwrap_or_default();
         let shot = s.screenshot.map(|p| format!(". Screenshot: {p}")).unwrap_or_default();
@@ -123,12 +127,12 @@ fn answer(name: &str, args: &Value, reply: &Value) -> String {
             if reply["kind"] == "plan" {
                 let pane = reply["pane"].as_str().unwrap_or_default();
                 let path = reply["path"].as_str().unwrap_or_default();
-                let wired = if reply["wired"] == true { ", wired to you" } else { "" };
+                let wired = wired(reply["wired"] == true);
                 return format!("{pane}: {path} (plan){wired}. Read it with canopy pane read {pane}");
             }
             let pane = reply["pane"].as_str().unwrap_or_default();
             let path = reply["path"].as_str().or(reply["url"].as_str()).or(reply["kind"].as_str()).unwrap_or_default();
-            let wired = if reply["wired"] == true { ", wired to you" } else { "" };
+            let wired = wired(reply["wired"] == true);
             format!("{pane}: {path}{wired}. Read it with canopy pane read {pane}")
         }
         "canvas.pane_read" => reply["text"].as_str().unwrap_or_default().to_owned(),
@@ -173,13 +177,13 @@ mod tests {
         assert_eq!(req(&["new", "file", "README.md", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path,"wire":"t1"})));
         assert_eq!(req(&["new", "file", "README.md", "--no-wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path})));
         assert_eq!(req(&["new", "file", "README.md", "--wire"], None).unwrap(), ("canvas.pane_new", json!({"kind":"file","path":path})));
-        assert_eq!(req(&["new", "browser", "localhost:3000", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"browser","url":"localhost:3000","wire":"t1","place":"canvas"})));
+        assert_eq!(req(&["new", "browser", "localhost:3000", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"browser","url":"localhost:3000","wire":"t1","place":"canvas","reuse":true})));
         assert_eq!(answer("canvas.pane_new", &Value::Null, &json!({"pane":"p3","kind":"browser","url":"http://localhost:3000","wired":false})), "p3: http://localhost:3000. Read it with canopy pane read p3");
         assert_eq!(req(&["read", "p1"], None).unwrap(), ("canvas.pane_read", json!({"pane":"p1"})));
         assert_eq!(req(&["shot", "p1"], None).unwrap(), ("canvas.pane_shot", json!({"pane":"p1"})));
         assert_eq!(req(&["shot", "p1", "a.PNG"], None).unwrap(), ("canvas.pane_shot", json!({"pane":"p1","path":std::path::absolute("a.PNG").unwrap()})));
         assert_eq!(req(&["shot", "p1", "a.jpg"], None).unwrap_err(), "the shot path must end in .png");
-        assert_eq!(req(&["new", "sim"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"sim","wire":"t1","place":"canvas"})));
+        assert_eq!(req(&["new", "sim"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"sim","wire":"t1","place":"canvas","reuse":true})));
         assert_eq!(req(&["new", "sim", "booted", "--url", "http://127.0.0.1:8765/", "--place", "panel"], None).unwrap(), ("canvas.pane_new", json!({"kind":"sim","udid":"booted","url":"http://127.0.0.1:8765/","place":"panel"})));
         assert!(req(&["new", "browser", "localhost:3000", "--url", "x"], None).unwrap_err().starts_with("--url is for sim panes"));
         assert_eq!(req(&["new", "sim", "booted", "--url"], None).unwrap_err(), "--url needs a value");
@@ -189,9 +193,10 @@ mod tests {
         assert_eq!(req(&["new", "sim", "--place", "pinned", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"sim","wire":"t1","place":"pinned"})));
         assert!(req(&["new", "sim", "--place", "dock"], None).is_err() && req(&["close", "p1", "--place", "panel"], None).is_err());
         assert_eq!(req(&["type", "p1", "--place"], None).unwrap(), ("canvas.sim_input", json!({"pane":"p1","action":"type","text":"--place"})));
-        assert_eq!(req(&["new", "sim", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"sim","wire":"t1","place":"canvas"})));
-        assert_eq!(req(&["new", "sim", "booted", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"sim","udid":"booted","wire":"t1","place":"canvas"})));
+        assert_eq!(req(&["new", "sim", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"sim","wire":"t1","place":"canvas","reuse":true})));
+        assert_eq!(req(&["new", "sim", "booted", "--wire"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"sim","udid":"booted","wire":"t1","place":"canvas","reuse":true})));
         assert!(req(&["new", "sim", "a", "b"], None).is_err());
+        assert_eq!(req(&["new", "sim", "--fresh"], Some("t1")).unwrap().1, json!({"kind":"sim","wire":"t1","place":"canvas"}));
         assert_eq!(req(&["open", "p1", "target"], None).unwrap(), ("canvas.pane_open", json!({"pane":"p1","target":"target"})));
         assert_eq!(req(&["close", "p1"], None).unwrap(), ("canvas.close", json!({"pane":"p1"})));
         assert_eq!(req(&["unknown"], None).unwrap_err(), USAGE);

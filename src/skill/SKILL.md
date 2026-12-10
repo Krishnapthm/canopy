@@ -32,36 +32,54 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 - Clean up what you started (servers, helpers you no longer need); leave alone
   what you did not start (devices already booted, the person's panes).
 
+## Arrange splits on the canvas
+
+When the user asks to arrange their panes in tile view, `canvas.tile` toggles the view.
+The `pane.split`, `pane.close`, `pane.zoom`, `pane.go`, and `pane.swap` actions use canvas
+pane IDs when the canvas layout is shown. Resize a selected tiled pane with
+`canopy do pane.resize --direction right --px 40`. Use `canopy do pane.equalize` to
+reset split sizes. Toggling tile view off restores earlier canvas positions.
+
 ## Show and check things in Canopy
 
-Inside Canopy, use `canopy pane new browser <url>` to show a page, then
-`canopy pane read <pane>` or `canopy pane shot <pane>` to check it. Use
-`canopy pane new sim <udid>` for iOS and `canopy pane new file <path>` for a
-local file. These are the default tools instead of opening an external Chrome
-window or a Chrome DevTools MCP page. Use DevTools MCP when the person asks for
-it or when a pane lacks the needed capability, such as performance traces or
-heap inspection. A pane opened from your Canopy terminal is wired to you by
-default; pass `--no-wire` to opt out.
+Run `canopy wire` to find browser and simulator pane IDs, including panes the
+person wired by hand. Use those IDs with `canopy pane read`, `open`, `shot` and
+the simulator input commands. For an iOS build, get the device UDID from
+`canopy pane read <pane>` and target that UDID with Xcode's tools.
+
+If you need to open a page or pick a device, `canopy pane new browser <url>` and
+`canopy pane new sim <udid>` reuse a suitable wired pane when available. If
+Canopy lists multiple matches, choose by ID with `canopy pane open` or ask when
+the person's choice is unclear. Use `--fresh` to open a separate wired pane
+when requested. Use an external Chrome window or a Chrome DevTools MCP page
+when the person asks or the pane lacks the capability you need. The same rule
+applies to external simulator tools.
+
+Use `canopy pane new file <path>` for a local file. Panes opened from your
+Canopy terminal are wired to you by default. Pass `--no-wire` to opt out.
 
 ## Show the person a site, in the browser and on the iOS simulator
 
 ```sh
 curl -sI http://127.0.0.1:8000/ | head -1           # 1. is a server already answering?
-python3 -m http.server 8000 -b 127.0.0.1 &          # 2. if not, and it is a static folder
-canopy pane new browser http://127.0.0.1:8000/                     # 3. browser, beside you
-canopy pane new sim booted --url http://127.0.0.1:8000/            # 4. simulator, same page
-canopy pane read p4                     # 5. the sim pane id step 4 printed: see the page
+hc run --bg --cwd "$PWD" -- python3 -m http.server 8000 -b 127.0.0.1
+canopy pane new browser http://127.0.0.1:8000/      # share the page in a wired browser
+canopy pane new sim booted --url http://127.0.0.1:8000/  # same page on the simulator
+canopy pane read p4                               # use the simulator pane ID printed above
 ```
 
-- Both panes land on the canvas beside you. The browser command waits until the
+- New panes land beside you. Reused panes stay where the person put them. The browser command waits until the
   page has loaded and prints its title. The simulator command waits until the
   device is ready and Safari has the address; read the pane for a fresh
   screenshot of the page.
-- Use the project's own dev server when it has one (`npm run dev` and so on),
-  and its real port. The simulator cannot read the Mac's files, so a local
+- Use the project's own dev server and port when it has one. Run it as
+  `hc run --bg --cwd "$PWD" -- npm run dev` or
+  `hc run --bg --cwd "$PWD" -- docker compose up`. Keep the process in the
+  foreground inside its pane so the person can see its logs and stop it.
+  `hc run` prints the wired terminal address. Use `hc read <address>` for its logs. The simulator cannot read the Mac's files, so a local
   folder needs a loopback server; the browser can open an absolute file path
   directly.
-- `booted` means the booted simulator. If none is booted, or several are and the
+- `booted` uses the device in a wired simulator pane when one is picked. Otherwise it means the booted simulator. If none is booted, or several are and the
   person did not say which, run `canopy pane devices` and follow
   [references/simulator.md](references/simulator.md).
 - Stop the server you started when the person is done with it, and say so.
@@ -128,6 +146,8 @@ A peer's message arrives as `<hc from="t4 name">...</hc>`. Point at files with
 
 ## Open files, notes, images and PDFs
 
+Canvas zoom preserves pane layout. A zoom changes how large the user sees the pane. A resize changes the space its content has to lay out.
+
 ```sh
 canopy pane new file ./README.md            # a file beside you, wired to you
 canopy pane new file ./diagram.png          # images and PDFs too
@@ -136,7 +156,9 @@ canopy pane read p1                         # its text in a <pane-content> envel
 canopy pane close p1
 ```
 
+An open file preview updates when you save or atomically replace the file.
 A quote the person sends arrives in your prompt as `@path:start-end` with the lines.
+PDF quotes from a wired preview use `@path page N` followed by the selected text.
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
 More: [references/panes-and-canvas.md](references/panes-and-canvas.md).
 
@@ -151,6 +173,7 @@ that keep a mod fast.
 The Files footer can switch the checkout to an existing local branch after editor drafts are saved.
 Remote machines and mobile access are paused. Local Simulator panes remain available.
 
+Preferences and shortcut overrides live in the app home’s `config.toml`.
 For settings, keys, layouts, agent flags or instruction files, read
 [references/customize.md](references/customize.md).
 

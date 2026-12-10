@@ -65,7 +65,8 @@ Browser tabs look like the Files panel tabs, in the panel, on the canvas and in 
 pop-out window. As in Chrome, tabs sit a little below the top of their strip with
 small gaps between them, and the active tab shares its color with the row below
 it, so it flows into the address row. Tabs are up to 180 px wide
-and shrink evenly, to 96 px, as more open. Each shows a
+and shrink evenly, to 96 px, as more open. When more tabs are open than fit, scroll the
+strip sideways (a plain mouse wheel works too) and a new or selected tab scrolls into view. On the canvas, a pane you have not entered passes a vertical wheel to the canvas, so enter the pane first; horizontal scrolling always works. Each shows a
 globe and its title: Canopy never loads a page's own icon, because that would be a
 request outside the page.
 
@@ -91,9 +92,9 @@ A browser pane is either resting or live:
 - **Pinch the page** to magnify it while you're working in it on the canvas, in the Files panel or in a pop-out. An unentered browser pane passes the pinch to the [canvas](Canvas).
 - **Click outside the pane** to rest the page and take a fresh snapshot.
 
-A page lays out at the size its pane is drawn. Canopy waits for that size before taking the first snapshot. A resting page scales like a picture while you zoom the canvas. When the camera settles more than 5% above the snapshot's scale, Canopy takes a sharper snapshot. Choosing another **Viewport** also refits a resting page and retakes its snapshot.
+A canvas browser in **Responsive** mode uses the pane's width and height at 100% canvas zoom as its CSS viewport. With a fixed **Viewport** preset, it uses the preset's size. On macOS, canvas zoom scales the frame around the viewport, so line breaks and responsive breakpoints stay put while you zoom. Resizing the pane can change a responsive layout.
 
-A live page keeps its CSS width while you zoom the canvas. Canopy hands WebKit the new size and page zoom together, so text keeps the same line breaks.
+A resting page scales its snapshot during zoom and refreshes it after a zoom-in of more than 5%. Choosing another **Viewport** refits the page and refreshes its snapshot. The Linux CEF prototype still resizes its page with the canvas.
 
 ## The header
 
@@ -127,10 +128,10 @@ The menu is as tall as its rows, up to the window. In a short window it scrolls 
 | **Home** | Goes to the pane’s first address or the one last set with `canopy pane open`. |
 | **Move to canvas**, **Open in panel** | Moves the pane between the Files panel and the canvas. |
 | **Pin to screen**, **Unpin** | Holds a canvas pane at the top right of the window or returns it to the canvas. |
-| **Viewport** | Choose **Responsive**, **1280 × 800**, **1024 × 768**, **Mobile 375 × 812**, or **Tablet 768 × 1024**. A check marks the saved choice. Responsive pages reflow as the pane resizes. Each fixed size sets the page's CSS viewport and scales it to fit, centered in the pane. |
+| **Viewport** | Choose **Responsive**, **1280 × 800**, **1024 × 768**, **Mobile 375 × 812**, or **Tablet 768 × 1024**. A check marks the saved choice. Responsive pages reflow as the pane resizes. Each fixed size sets the page's CSS viewport and scales it to fit, centered in the pane. A page that loads for the first time on a fixed size starts at that size, with no reflow once it is laid out. |
 | **Links** | **Open links in built-in browser**: checked, links clicked in terminals open in a browser tab; unchecked, in your system browser. The same as the **Open links** setting. |
 | **Keep cookies** | Choose **Until quit** or **Forever**. A check marks the current choice. |
-| **Clear browsing data** | After a confirmation, deletes the cookies, storage and cache of every browser pane. |
+| **Clear browsing data** | After a confirmation, deletes the cookies, storage and cache of every browser pane. In a pop-out, the confirmation is a sheet on that window, on every platform. |
 
 ### Expand
 
@@ -177,11 +178,11 @@ The bar sits at the bottom of the still:
 | **Select** | Hover to see the element under the pointer. Click it to open a shared comment card, drag across text to select a text region, or drag elsewhere to comment on an area. |
 | **Pen** | Draws freehand on the still. |
 | **Box** | Draws a rectangle. |
-| **Text** | Click, type a label, then press `Enter`. |
+| **Text** | Click, type a label, then press `Enter`. The label is drawn into the still Canopy attaches, in the same color. |
 
 Choose a page element or region to open the shared comment card. Type a note and press `Enter` to add it. The card's buttons delete the comment or send it by itself. Use the comment header to choose a running agent and send all saved comments. Canopy lists agents wired to the pane first, then other running agents; when exactly one agent is available, it uses that agent automatically. Comments survive closing the still and reopening **Annotate**.
 
-The page remains available while you work. Hold `Space` to temporarily interact with it, then release to capture an updated still. **Pen**, **Box** and **Text** add marks to the still; `Cmd+Z` and `Shift+Cmd+Z` undo and redo those marks. Press `Esc` or click the close control to leave annotation mode. The comments remain with the pane until sent or deleted.
+The page remains available while you work. Hold `Space` to temporarily interact with it, then release to capture an updated still. The horizontal annotation bar floats below the browser on the canvas when there is room. Click the **Pen**, **Box** or **Text** icon to select it. Click the selected icon again or right-click it to open its options. The menu shows color swatches and, for Pen and Box, samples of each stroke width. `Cmd+Z` and `Shift+Cmd+Z` undo and redo those marks. Press `Esc` or click the close control to leave annotation mode. The comments remain with the pane until sent or deleted.
 
 When you send a comment, Canopy attaches the annotated still and formats its URL and element or region anchor with your note. See [Comments](Comments) for the message shape and delivery behavior.
 

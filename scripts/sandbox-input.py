@@ -8,8 +8,6 @@
 #   type <text>             type it (keys of the X keymap; shift as needed)
 #   key <keysym> [mods...]  one key, e.g. `key Return`, `key l Control_L`
 import json
-import os
-from pathlib import Path
 import sys
 import time
 
@@ -37,25 +35,9 @@ pos = win.translate_coords(root, 0, 0)
 ox, oy = -pos.x, -pos.y
 
 
-cursor = "arrow"
-pointer_file = os.environ.get("HERDR_NOTES_POINTER_FILE")
-pointer = (0, 0)
-
-
-def publish_pointer():
-    if pointer_file:
-        file = Path(pointer_file)
-        temp = file.with_suffix(".new")
-        temp.write_text(json.dumps({"x": pointer[0], "y": pointer[1], "cursor": cursor}))
-        temp.replace(file)
-
-
 def to(x, y):
-    global pointer
     xtest.fake_input(d, X.MotionNotify, x=int(ox + x), y=int(oy + y))
     d.sync()
-    pointer = (int(x), int(y))
-    publish_pointer()
 
 
 def glide(x0, y0, x1, y1, steps=24):
@@ -101,15 +83,11 @@ if sys.argv[1] == "sequence":
             time.sleep(0.1)
             button(1, False)
         elif cmd in ("hold", "release"):
-            cursor = "pointer" if cmd == "hold" and "Control_L" in args else "arrow"
-            publish_pointer()
             for sym in args:
                 code = d.keysym_to_keycode(XK.string_to_keysym(sym))
                 xtest.fake_input(d, X.KeyPress if cmd == "hold" else X.KeyRelease, code)
             d.sync()
         elif cmd in ("press", "lift"):
-            cursor = "grab" if cmd == "press" else "arrow"
-            publish_pointer()
             button(1, cmd == "press")
         else:
             sys.exit(f"unknown sequence command {cmd}")

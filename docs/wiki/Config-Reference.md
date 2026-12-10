@@ -1,0 +1,165 @@
+# Config Reference
+
+Everything you can change in Canopy lives in one file, `config.toml`, in the app home (`~/.config/canopy/config.toml` on macOS and Linux). Edit it in any editor, or ask an agent to, and Canopy applies the change as soon as you save. The Settings window writes the same file, so the two never disagree.
+
+A fresh install writes the file with every setting listed below, commented out at its default. Uncomment a line to change it
+
+```toml
+[tile]
+gap = 4
+corner_radius = 0
+
+[terminal]
+font_size = 14
+```
+
+A mistake never loses your other settings. A broken file keeps the last good values and shows an error toast with the line and column. An unknown key shows a warning toast that suggests the closest real key, and the rest of the file still applies.
+
+An install from before config.toml had `settings.json` and `keys.json`. Canopy moves them into config.toml once, on the first start, and keeps the old files as `settings.json.migrated` and `keys.json.migrated`.
+
+This page is generated from the app's settings table, so it always matches the version you run. `canopy config` prints the same list in a terminal.
+
+## [terminal]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `confirm_close` | unset | Ask before closing a plain terminal cell. |
+| `copy_on_select` | `true` | Copy the selection when you finish dragging over text. |
+| `select_modifier` | `"shift"` | Select in a mouse-reporting program with shift, alt or none (no modifier required). |
+| `cursor_color` | `"cursor"` | Caret color as a theme token or #rrggbb[aa]. "cursor" follows the theme. |
+| `trim_trailing_spaces` | `true` | Trim trailing spaces from copied terminal text. |
+| `size` | `[100, 30]` | New expanded terminal columns and rows (20..500, 5..200). |
+| `font` | unset | Terminal font where the layout leaves it unset. |
+| `font_size` | unset | Terminal font size where the layout leaves it unset. |
+| `font_ligatures` | `false` | Enable programming ligatures. |
+| `line_height` | `1.0` | Terminal row height multiplier (0.8..2). |
+| `scroll_speed` | `1.0` | Terminal scroll multiplier (0.1..5). |
+| `clipboard_write` | unset | Allow terminal programs to copy text locally. |
+| `scrollbars` | unset | Show terminal scrollback thumbs. |
+| `minimum_contrast` | `1.0` | Terminal text contrast threshold (1..21). |
+
+## [pane.header]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `position` | `"top"` | Expanded terminal pane header edge: top, bottom or hidden. |
+| `buttons` | `"hover"` | Header controls: hover (or selected), always or never. |
+| `button_list` | `["split_right", "split_down", "zoom", "close"]` | Header buttons in order: split_right, split_down, zoom, close. |
+| `show_grip` | `true` | Show the grip for moving a pane or swapping tiled panes. |
+| `show_status` | `true` | Show agent activity in the header. |
+| `height` | `36.0` | Header height at 100% canvas zoom (20..48 px). |
+
+## [pane.helper]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `position` | `"top"` | Preferred helper bar edge: top or bottom. |
+
+## [pane.title]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `format` | `"{name}"` | Header name template; tokens: {name}, {program}, {title}, {cwd}, {branch}, {agent}, {status}. |
+| `detail` | `"{cwd} · {branch}"` | Header detail template; accepts the same tokens as format. |
+
+## [canvas]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `color` | unset | Canvas background; unset follows the theme. |
+| `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
+| `focus_border_color` | `"ring"` | Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa]. |
+| `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
+| `corner_radius` | `8.0` | Pane corner radius on the free canvas in px (0..32). |
+| `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
+| `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
+| `space_fill` | `0.04` | Space card tint on Home (0..1). |
+
+## [tile]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
+| `close_dock` | `true` | Hide the Files panel when entering tile view. |
+| `restore_dock` | `true` | Reopen the Files panel tab hidden on entry when leaving tile view. |
+| `hide_toolbar` | `true` | Hide the floating canvas toolbar in tile view. |
+| `above_status` | `true` | Stop tiled panes above the bottom status strip. |
+| `corner_radius` | `0.0` | Pane corner radius in tile view in px (0..32). |
+| `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
+| `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
+| `focus_border_color` | `"ring"` | Selected pane border color as a theme token or #rrggbb[aa]. |
+| `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
+| `drop_color` | `"#3b82f6"` | Preview color while dragging a pane over another, as a theme token or #rrggbb[aa]. |
+| `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |
+| `min_pane` | `80.0` | Minimum split size when resizing in px (1..1024). |
+| `split_ratio` | `0.5` | Share given to a new split pane (0.05..0.95). |
+| `new_pane_cwd` | `"follow"` | Directory for a split terminal: follow the source pane or start at home. |
+| `resize_step` | `40.0` | Distance moved by a pane resize shortcut in px (1..1024). |
+| `focus_follows_mouse` | `false` | Select and focus a tiled pane when the pointer enters it. |
+| `gap` | `0.0` | Gap between cells in tile view in world pixels (0..1024). |
+| `focus_grows` | `false` | Give the selected pane more room when entering tile view with the grid arrangement. |
+
+## [status]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `background` | `"fade"` | Status strip background on the free canvas: fade or opaque. |
+| `tile_background` | `"opaque"` | Status strip background in tile view: fade or opaque. |
+
+## [browser]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `keep_cookies` | unset | Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever. |
+| `open_links` | unset | Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser). |
+
+## [agents]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `open_plans` | `true` | Open supported agents' plan reviews in Canopy. |
+
+## [app]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `zoom` | `1.0` | Whole app scale (0.5..3). |
+| `run_in_background` | unset | On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run. |
+| `desktop_notifications` | `true` | Show macOS notifications for agent alerts when Canopy is in the background. |
+| `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
+| `core` | unset | Core binary override, read at startup. |
+| `ui_font` | unset | Panel font where the layout leaves it unset. |
+| `option_as_alt` | unset | macOS Option behavior: auto, off, on, left, right. |
+
+## [theme]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `appearance` | unset | Follow system appearance, or force light or dark. |
+| `name` | unset | Theme name or light/dark names; unset follows the layout. |
+| `colors` | unset | Theme color overrides by name. |
+
+## Keys
+
+Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys you name and keeps every other shipped binding, so an update can still add new shortcuts for you. The default keys are listed on the [Keys and Mouse](Keys-and-Mouse) page, and Settings > Shortcuts edits this part of the file for you.
+
+```toml
+[keys.global]
+"cmd-d" = "pane.split:right"        # bind a key to a command
+"cmd-shift-d" = ""                  # unbind a shipped key
+"cmd-alt-r" = { command = "layout.resize", args = { id = "sidebar", px = 240 } }
+
+[keys.terminal]
+"ctrl-left" = "send:\u001bb"        # type text into the terminal
+"cmd-k" = "terminal"                # let the program have the key
+```
+
+| Section | Where its keys apply |
+| --- | --- |
+| `global` | the whole window |
+| `terminal` | a focused terminal |
+| `canvas-mode` | the canvas when no pane is entered, single keys only (no sequences) |
+| `"layout:<name>"` | while that layout is shown, for example `"layout:main"` |
+| `"mod:<name>"` | while that mod has focus |
+
+An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.

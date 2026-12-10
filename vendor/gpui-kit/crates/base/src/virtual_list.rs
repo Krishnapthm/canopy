@@ -208,6 +208,7 @@ where
         render_items: Box::new(render_range),
         sizing_behavior: ListSizingBehavior::default(),
         item_to_measure_index: 0,
+        sticky_sections: Vec::new(),
     }
 }
 
@@ -224,6 +225,7 @@ pub struct VirtualList {
     >,
     sizing_behavior: ListSizingBehavior,
     item_to_measure_index: usize,
+    sticky_sections: Vec<Range<usize>>,
 }
 
 impl Styled for VirtualList {
@@ -248,6 +250,14 @@ impl VirtualList {
     /// Set the item index used to infer the list's cross-axis size.
     pub fn with_item_to_measure_index(mut self, index: usize) -> Self {
         self.item_to_measure_index = index;
+        self
+    }
+
+    /// Pin the first row of each section while scrolling through that section.
+    pub fn with_sticky_sections(mut self, mut sections: Vec<Range<usize>>) -> Self {
+        sections.retain(|range| range.start < range.end && range.end <= self.items_count);
+        sections.sort_unstable_by_key(|range| range.start);
+        self.sticky_sections = sections;
         self
     }
 
@@ -409,6 +419,23 @@ fn visible_range(origins: &[Pixels], sizes: &[Pixels], viewport: Range<Pixels>) 
         (past_end + 2).min(count)
     };
     first..last.max(first)
+}
+
+/// Position the scrolled-off heading at the top, then push it out with the
+/// end of the section so it cannot cover the next file.
+fn sticky_row(
+    sections: &[Range<usize>],
+    origins: &[Pixels],
+    sizes: &[Pixels],
+    top: Pixels,
+    axis: Axis,
+) -> Option<(usize, Pixels)> {
+    if !axis.is_vertical() { return None; }
+    let index = sections.partition_point(|section| origins[section.start] < top).checked_sub(1)?;
+    let section = &sections[index];
+    let last = section.end - 1;
+    let bottom = origins[last] + sizes[last] - top;
+    (bottom > px(0.)).then(|| (section.start, (bottom - sizes[section.start]).min(px(0.))))
 }
 
 impl IntoElement for VirtualList {
@@ -699,11 +726,15 @@ impl Element for VirtualList {
                     };
                     let visible_range = visible_range(item_origins, item_sizes, viewport);
 
+                    let sticky = sticky_row(&self.sticky_sections, item_origins, item_sizes, -scroll_offset.y, self.axis);
                     let items = (self.render_items)(visible_range.clone(), window, cx);
 
                     let content_mask = ContentMask { bounds };
                     window.with_content_mask(Some(content_mask), |window| {
                         for (mut item, ix) in items.into_iter().zip(visible_range.clone()) {
+                            if sticky.is_some_and(|(index, _)| index == ix) {
+                                continue;
+                            }
                             let item_origin = match self.axis {
                                 Axis::Horizontal => {
                                     content_bounds.origin
@@ -728,6 +759,16 @@ impl Element for VirtualList {
 
                             item.layout_as_root(available_space, window, cx);
                             item.prepaint_at(item_origin, window, cx);
+                            layout.items.push(item);
+                        }
+                        if let Some((index, y)) = sticky
+                            && let Some(mut item) = (self.render_items)(index..index + 1, window, cx).pop()
+                        {
+                            item.layout_as_root(
+                                size(AvailableSpace::Definite(content_bounds.size.width), AvailableSpace::Definite(item_sizes[index])),
+                                window, cx,
+                            );
+                            item.prepaint_at(content_bounds.origin + point(scroll_offset.x, y), window, cx);
                             layout.items.push(item);
                         }
                     });
@@ -874,6 +915,19 @@ mod tests {
         assert_eq!(visible_range(&origins, &sizes, px(0.)..px(60.)), 0..0);
         let (origins, sizes) = layout(&[20.; 10]);
         assert!(visible_range(&origins, &sizes, px(300.)..px(360.)).is_empty());
+    }
+
+    #[test]
+    fn sticky_row_stays_until_the_next_section_pushes_it_out() {
+        let (origins, sizes) = layout(&[30., 20., 20., 30., 20., 30.]);
+        let sections = [0..3, 3..5];
+        let pinned = |top| sticky_row(&sections, &origins, &sizes, px(top), Axis::Vertical);
+        assert_eq!(pinned(0.), None);
+        assert_eq!(pinned(35.), Some((0, px(0.))));
+        assert_eq!(pinned(65.), Some((0, px(-25.))));
+        assert_eq!(pinned(70.), None);
+        assert_eq!(pinned(80.), Some((3, px(0.))));
+        assert_eq!(pinned(120.), None);
     }
 
     #[gpui::test]

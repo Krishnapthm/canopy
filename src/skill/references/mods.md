@@ -155,7 +155,7 @@ What it shows:
   world pixels at 100% zoom; `"header": false` hides the standard header.
 - Each `actions` entry is a helper bar button `{icon, label, command, args}` that
   runs a command with the pane selected. The app draws the bar; never draw your own.
-- `"<mod>.<command>"` (from a button, a key in `keys.json`, or `canopy do` with
+- `"<mod>.<command>"` (from a button, a key under `[keys]` in config.toml, or `canopy do` with
   that name) arrives in `nextCommand()` as `"toggle"`. Every
   shown copy of the mod receives it.
 - `props().pane` is this pane's id. `run("canvas.pane_set", {pane, props})` saves

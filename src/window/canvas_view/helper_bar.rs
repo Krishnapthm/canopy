@@ -9,8 +9,8 @@ pub(super) struct BarAction {
     pub args: Value,
 }
 
-/// The helper bar buttons for a pane, left to right. Sub-agent cells have none. Sim
-/// panes also pin to the screen (or unpin), and dock in the Files panel, before Connect.
+/// The helper bar buttons for a pane, left to right. Expanded terminals split, zoom and
+/// close from their header. Sim panes also pin and dock in the Files panel before Connect.
 /// Docked, the bar is the panel header's: it offers Move to canvas, and leaves out Expand and
 /// Close (the tab closes the pane).
 pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, docked: bool, mode: Option<FileMode>) -> Vec<BarAction> {
@@ -44,21 +44,30 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
             actions.retain(|a| !matches!(a.command.as_str(), "canvas.sim_zoom" | "canvas.close"));
         }
     }
+    if matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }) {
+        actions.retain(|action| !docked || action.command != "canvas.close");
+        if !docked && let Some(path) = pane.path() {
+            let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
+            actions.insert(at, BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(),
+                command: "preview.open".into(), args: json!({"path":path}) });
+        }
+    }
     actions
 }
 
 fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAction> {
     match &pane.kind {
-        canvas::Kind::Terminal { view, .. } => vec![
-            BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
-            if *view == canvas::TermView::Open {
-                BarAction { icon: "icons/minimize-2.svg".into(), label: "Collapse".into(), command: "canvas.collapse".into(), args: json!({}) }
-            } else {
-                BarAction { icon: "icons/maximize-2.svg".into(), label: "Expand".into(), command: "canvas.expand".into(), args: json!({}) }
-            },
-            BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
-            BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
-        ],
+        canvas::Kind::Terminal { view, .. } => {
+            let mut actions = vec![
+                BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
+                BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
+            ];
+            if *view == canvas::TermView::Collapsed {
+                actions.insert(1, BarAction { icon: "icons/maximize-2.svg".into(), label: "Expand".into(), command: "canvas.expand".into(), args: json!({}) });
+                actions.push(BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) });
+            }
+            actions
+        }
         canvas::Kind::File { path, .. } => vec![
             BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
@@ -173,7 +182,7 @@ impl AppWindow {
         let wiring = state.wire.drag.as_ref().filter(|_| state.wire.sticky).map(|d| d.0.as_str());
         let edges = crate::wire::all(doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
         let mut targets: Vec<_> = doc.panes.iter().filter(|pane| {
-            doc.shown(pane) && (wiring == Some(pane.id.as_str())
+            doc.shown(pane) && (self.canvas_annotation_bar(pane) || wiring == Some(pane.id.as_str())
                 || state.bar_hover.as_ref() == Some(&pane.id)
                 || state.selected.contains(&pane.id))
         }).collect();
@@ -186,6 +195,13 @@ impl AppWindow {
         targets.into_iter().filter_map(|pane| {
             let id = &pane.id;
             let host = self.pane_screen_bounds(pane)?;
+            #[cfg(target_os = "macos")]
+            if self.canvas_annotation_bar(pane) {
+                return Some(chrome::Control {
+                    pane: id.clone(), host, placement: chrome::Placement::Below,
+                    element: self.annotation_controls(id, false, f32::from(host.size.width), cx).into_any_element(),
+                });
+            }
             // The bar follows the pane's scale only between 75% and 100%, so it stays usable.
             let scale = canophy::layout(doc.camera, pane).scale.clamp(0.75, 1.0);
             let actions = self.helper_actions(pane, cx);
@@ -197,7 +213,7 @@ impl AppWindow {
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
-            Some(chrome::Control { pane: id.clone(), host, port: None, element: bar.into_any_element() })
+            Some(chrome::Control { pane: id.clone(), host, placement: chrome::Placement::Helper, element: bar.into_any_element() })
         }).collect()
     }
 
@@ -290,7 +306,7 @@ impl AppWindow {
                 .child(svg().path(icon).size(px(14. * s)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                     .when(enabled, |d| d.group_hover(group, |d| d.text_color(c("foreground")))))
                 .when(!hint.is_empty(), |d| d.child(div().text_size(px(11.)).text_color(c("muted-foreground")).child(hint)))
-                .tooltip(strip_tooltip(label.to_string(), Some(&command)))
+                .tooltip(strip_tooltip(label.to_string(), Some(if command == "canvas.pdf_copy_selection" { "terminal.copy" } else { &command })))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     if !enabled { return; }
@@ -317,7 +333,7 @@ mod helper_bar_tests {
         let commands = |pane: &canvas::Pane| pane_actions(pane, None, false, None).into_iter().map(|a| a.command).collect::<Vec<_>>();
         assert_eq!(commands(&pane), ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]);
         pane.set_term_view(canvas::TermView::Open);
-        assert_eq!(commands(&pane)[1], "canvas.collapse");
+        assert_eq!(commands(&pane), ["canvas.enter", "canvas.connect"]);
         pane.kind = canvas::Kind::File { path: "/tmp/a.md".into(), role: canvas::FileRole::Doc };
         assert_eq!(commands(&pane), ["file.mode", "preview.open", "canvas.connect", "canvas.close"]);
         assert_eq!(pane_actions(&pane, None, false, None)[0].args, json!({"path":"/tmp/a.md","mode":"source","pane":pane.id}));

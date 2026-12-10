@@ -21,6 +21,16 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(result["window"], 1)
         self.assertEqual(result["render_to_paint_ms"], 0.02)
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS rusage")
+    def test_rusage_reports_this_process_footprint(self):
+        before = bench.rusage(os.getpid())
+        block = bytearray(64 << 20)
+        for i in range(0, len(block), 4096):
+            block[i] = 1
+        after = bench.rusage(os.getpid())
+        self.assertGreaterEqual(after["footprint"] - before["footprint"], 32 << 20)
+        self.assertGreaterEqual(after["peak_footprint"], after["footprint"])
+
     @unittest.skipUnless(sys.platform == "win32", "native Windows process accounting")
     def test_native_cpu_and_memory_account_for_real_work(self):
         before, rss = bench.windows_process(os.getpid())

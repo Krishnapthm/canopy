@@ -2,7 +2,7 @@
 //! Finding herdr-core (`hc`) on this machine. The app doesn't carry one: it
 //! uses the core people installed, or installs the core's own release.
 //!
-//! Where it looks, in order: `core` in settings.json; this process's PATH;
+//! Where it looks, in order: `app.core` in config.toml; this process's PATH;
 //! the person's login shell's PATH (an app opened from the Dock or a
 //! launcher doesn't get it); then the usual install places. A candidate
 //! counts only if `--version` says `hc …`: some window managers ship an

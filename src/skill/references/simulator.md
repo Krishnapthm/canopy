@@ -13,7 +13,9 @@ canopy pane devices
 # 8CEAEA44-B608-4B44-8356-C4F4E83E813F	iPhone 17 Pro (iOS 26.5)	shutdown
 ```
 
-1. The person named a device: use its UDID.
+1. The person named a device: use its UDID. Otherwise run `canopy wire` and
+   check the wired simulator pane first. Use its device UDID from `canopy pane
+   read <pane>` for `xcrun simctl install` and `launch`.
 2. Exactly one is booted: use `booted`.
 3. Several are booted and nothing says which: list their names and ask once.
 4. None is booted: the request to show something already allows starting one.
@@ -41,9 +43,12 @@ supersedes yours, Canopy reports cancellation.
 
 - `--url` and `open` take `http://`, `https://` or an app link. A file path or
   `file:` URL is refused: the device cannot read the Mac's disk. Serve the folder
-  on loopback (`python3 -m http.server 8000 -b 127.0.0.1`) and open its address.
+  on loopback (`hc run --bg --cwd "$PWD" -- python3 -m http.server 8000 -b 127.0.0.1`) and open its address.
   `127.0.0.1` on the simulator is the Mac.
-- `canopy pane new sim` with no device shows a picker for the person.
+- `canopy pane new sim` reuses a wired simulator pane when possible.
+  `booted` uses the device assigned to the wired pane first. A specific UDID
+  reuses a pane showing that device or an empty wired picker. Use `--fresh`
+  when you need a separate wired pane.
 - Panes you open land on the canvas; `--place panel` docks one in the Files panel.
 
 ## Read and drive it
@@ -68,6 +73,8 @@ job. Install and launch apps with Xcode's tools (`xcodebuild`,
 - `canopy do canvas.sim_shutdown '{"pane":"p4"}'` turns the device off (only when
   asked) and shows the picker; add `"close":true` to remove the pane too. The
   reply waits for Xcode and says `shutdown` or why it failed.
+If the person shuts the device down in Xcode, the pane shows it as shut down with
+a Boot button; `canopy pane read` then reports `state: shutdown`.
 
 The person can annotate the screen; it arrives as `@<png path>` with numbered
 comments whose points are relative to the screen's top left.

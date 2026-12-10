@@ -149,7 +149,7 @@ impl Padding {
 }
 
 /// Layout look cascades down the tree: the nearest node setting a field wins.
-/// Unset root fields fall back to settings.json.
+/// Unset root fields fall back to config.toml.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     /// A preset or a file in themes/, or one for light and one for dark.

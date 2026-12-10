@@ -85,6 +85,7 @@ impl AppWindow {
     pub(super) fn drawn_rect(&self, card: &canvas::Pane) -> canophy::Rect {
         if card.terminal().is_none() { return card.rect.array(); }
         let state = &self.canvas_state;
+        if state.tile.as_ref().is_some_and(|tile| tile.contains(&card.id)) { return card.rect.array(); }
         let size = match card.size() {
             Some(_) => [card.rect.w.max(canvas::PILL_WIDTH), card.rect.h.max(canvas::HEADER)],
             None => state.pill_sizes.borrow().get(&card.id).map(|v| v.3).unwrap_or([canvas::PILL_WIDTH, canvas::HEADER]),
@@ -131,9 +132,9 @@ impl AppWindow {
         let camera = self.canvas_state.doc.camera;
         let p = camera.to_world(self.wire_local(position));
         let s = camera.len_to_world(slop);
-        doc.panes.iter().filter(|c| doc.shown(c)).filter(|c| {
+        doc.panes.iter().filter(|c| doc.shown(c) && !self.canvas_state.tile.as_ref().is_some_and(|tile| tile.hides(&c.id))).filter(|c| {
             self.wire_cell_rect(c).is_some_and(|r| p[0] >= r[0] - s && p[0] <= r[0] + r[2] + s && p[1] >= r[1] - s && p[1] <= r[1] + r[3] + s)
-        }).max_by_key(|c| super::paint_order(c)).map(|c| c.id.clone())
+        }).max_by_key(|c| super::canvas_paint_order(&self.canvas_state, c)).map(|c| c.id.clone())
     }
 
     fn wire_edge_at(&self, position: Point<Pixels>) -> Option<Edge> {
@@ -352,7 +353,7 @@ impl AppWindow {
                     cx.stop_propagation();
                     cx.notify();
                 })).into_any_element();
-            chrome::Control { pane: id.clone(), host, port: Some(side + offset - point(half, half)), element }
+            chrome::Control { pane: id.clone(), host, placement: chrome::Placement::Port(side + offset - point(half, half)), element }
         }).collect()
     }
 

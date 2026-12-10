@@ -3,15 +3,15 @@
 //!
 //! A pane is a picture of its world rect: the header and the body scale together by `scale`,
 //! which is the camera zoom on the canvas and 1 for a pinned pane (it keeps its screen size).
-//! Only the 1 px frame is screen-fixed, like the rest of the overlay chrome.
+//! The pane border is one pixel at 100%. Overlay chrome uses screen pixels.
 use super::camera::Camera;
 use super::motion::Motion;
 use super::traits::traits;
 use super::units::{Point, Rect};
-use crate::canvas::Pane;
-use std::time::Instant;
+use crate::canvas::{Kind, Pane, TermView};
+use crate::settings::{self, HeaderPosition};
 
-/// The pane frame, in screen px at every zoom.
+/// The pane frame at 100% zoom.
 pub const BORDER: f32 = 1.;
 
 /// One pane as drawn: everything in screen px relative to the canvas's top-left.
@@ -21,7 +21,7 @@ pub struct Layout {
     pub screen: Rect,
     /// The header strip's height (0 for a pane without one).
     pub header: f32,
-    /// Inside the frame, under the header: where the content draws.
+    /// Inside the frame, beside the header: where the content draws.
     pub body: Rect,
     /// Screen px per world px for everything inside the pane.
     pub scale: f32,
@@ -39,6 +39,12 @@ impl Layout {
     }
     /// The body's size on screen.
     pub fn body_size(&self) -> Point { [self.body[2], self.body[3]] }
+    /// The radius (world px) of the body's corners inside a frame rounded by `outer` world px:
+    /// the frame's border is `BORDER` screen px at every zoom, so the body's curve sits that
+    /// much inside it. Content that fills its body rounds to this so it never covers the frame.
+    pub fn inner_radius(&self, outer: f32) -> f32 {
+        (outer - BORDER / self.scale.max(f32::EPSILON)).max(0.)
+    }
 }
 
 /// Where `pane` draws under `camera`. A pinned pane's world rect is derived from its screen
@@ -48,20 +54,43 @@ pub fn layout(camera: Camera, pane: &Pane) -> Layout {
     let [x, y, ..] = screen(camera, pane, pane.rect.array());
     // The pane's own size, in the units its scale draws: world px, or screen px when pinned.
     let (scale, [w, h]) = match pane.pinned { Some([_, _, w, h]) => (1., [w, h]), None => (camera.zoom(), [pane.rect.w, pane.rect.h]) };
-    let header = traits(&pane.kind).header.unwrap_or(0.).min(h);
+    let (height, bottom) = match pane.kind {
+        Kind::Terminal { view: TermView::Open, .. } => terminal_header(),
+        _ => (traits(&pane.kind).header.unwrap_or(0.), false),
+    };
+    let header = height.min(h);
     let body_world = [(w - 2. * BORDER).max(0.), (h - header - 2. * BORDER).max(0.)];
     let [sw, sh, header] = [w * scale, h * scale, header * scale];
-    let body = [x + BORDER, y + header + BORDER, (sw - 2. * BORDER).max(0.), (sh - header - 2. * BORDER).max(0.)];
+    let inset = BORDER * scale;
+    let body = [x + inset, y + if bottom { inset } else { header + inset }, body_world[0] * scale, body_world[1] * scale];
     Layout { screen: [x, y, sw, sh], header, body, scale, body_world }
 }
 
-/// The scale a pane will rest at (law 8). Rasterized content can use the
-/// destination of an ease for its first bitmap. A moving gesture keeps the current bitmaps.
-pub fn rest_scale(motion: &Motion, camera: Camera, pane: &Pane, now: Instant) -> Option<f32> {
-    match motion {
-        Motion::Easing { to, .. } => Some(layout(*to, pane).scale),
-        Motion::Rested => Some(layout(camera, pane).scale),
-        Motion::Gesture { .. } => motion.settled(now).then(|| layout(camera, pane).scale),
+/// Expanded terminal header height in world pixels and whether it follows the body.
+pub fn terminal_header() -> (f32, bool) {
+    let settings = settings::get();
+    match settings.pane_header_position {
+        HeaderPosition::Top => (settings.pane_header_height, false),
+        HeaderPosition::Bottom => (settings.pane_header_height, true),
+        HeaderPosition::Hidden => (0., false),
+    }
+}
+
+/// The camera used for a pane's layout and its picture. The terminal renderer already
+/// preserves its grid and draws sharper glyphs at the held raster scale. Boxed panes
+/// lay out at 100%, even at rest.
+pub fn pane_camera(motion: &Motion, live: Camera, pane: &Pane) -> Camera {
+    use super::traits::Content;
+    if pane.pinned.is_some() { return live; }
+    let held = super::motion::drawn(motion, live);
+    match traits(&pane.kind).content {
+        Content::Grid => held,
+        // shortcut: CEF uses the drawn viewport, switch once it supports scaling its output at fixed size.
+        Content::Page if cfg!(all(target_os = "linux", feature = "cef-prototype")) => live,
+        Content::Page | Content::Document | Content::Device | Content::Picture | Content::Text | Content::Mod => {
+            let [x, y] = held.origin();
+            Camera::new(x, y, 1.)
+        }
     }
 }
 

@@ -523,8 +523,17 @@ pub fn install(ctx: &Ctx<'_>, module: &Object<'_>, runtime: Weak<ShellRuntime>) 
     globals.set(
         "__editor_set_value",
         Func::from(
-            move |ctx: Ctx<'_>, handle: EntityHandle, value: String| -> JsResult<()> {
-                write_value(&ctx, &live_editor(&ctx, &write_editor, handle)?, value)
+            move |ctx: Ctx<'_>, handle: EntityHandle, value: String, preserve_view: bool| -> JsResult<()> {
+                let editor = live_editor(&ctx, &write_editor, handle)?;
+                scope::with_current(|window, cx| editor.update(cx, |state, cx| {
+                    let scroll = state.scroll_offset();
+                    let range = state.selected_range();
+                    let keep_range = preserve_view && state.value().to_string().get(range.clone()) == value.get(range.clone())
+                        && value.is_char_boundary(range.end);
+                    state.set_value(value, window, cx);
+                    if keep_range { state.set_selected_range(range, cx); }
+                    if preserve_view { state.set_scroll_offset(scroll, cx); }
+                })).ok_or_else(|| needs_call(&ctx, "set_value()"))
             },
         ),
     )?;

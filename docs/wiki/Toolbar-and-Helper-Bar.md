@@ -22,7 +22,7 @@ From left to right, or top to bottom on a side edge:
 | Mod pane kinds, such as **Note** | Opens that kind of pane. Each installed [mod pane kind](Layouts-and-Mods#mod-panes) gets a button. |
 | **Connect (select a pane first)** | Starts a wire from the selected pane. Select a pane before you click it. |
 
-**Browser** and **Simulator** sit in the bar at the top right of the window, beside **Tile view** and **Files**. They open the pane docked as a tab in the [files panel](Files-Panel). Choose **Move to canvas** from the browser’s **⋯** menu or from the simulator’s helper bar to place it on the canvas. On the canvas, **Open in panel** docks it again, and **Pin to screen** pins it to the top right corner while you pan and zoom (**Unpin** undoes it). **Browser** shows on macOS only, and **Simulator** only on a Mac where Xcode's `xcrun simctl` is installed.
+**Browser** and **Simulator** sit in the bar at the top right of the window, beside **Tile view** (lit while tile view is on) and **Files**. They open the pane docked as a tab in the [files panel](Files-Panel). Choose **Move to canvas** from the browser’s **⋯** menu or from the simulator’s helper bar to place it on the canvas. On the canvas, **Open in panel** docks it again, and **Pin to screen** pins it to the top right corner while you pan and zoom (**Unpin** undoes it). **Browser** shows on macOS only, and **Simulator** only on a Mac where Xcode's `xcrun simctl` is installed.
 
 To wire from the toolbar: select a pane, click **Connect**, use the arrow keys to choose the other pane, and press `Enter` (or `Esc` to cancel). Dragging a pane's **+** handle does the same with the mouse. See [Wiring](Wiring).
 
@@ -30,9 +30,9 @@ To wire from the toolbar: select a pane, click **Connect**, use the arrow keys t
 
 ![A helper bar above a terminal pane](images/toolbar-and-helper-bar-2.png)
 
-Hover or select a pane to see its helper bar near its top-left corner. If another pane or the canvas edge is in the way, Canopy tries the other sides. Right-click the pane for its actions if no side has enough room. The bar hides while you drag, resize, draw a selection box or select an image region.
+Hover or select a pane to see its helper bar. Canopy tries above the pane first, then below if there is no room above. Set `pane.helper.position = "bottom"` in config.toml to prefer below. Canopy tries the sides when neither horizontal edge fits. Right-click the pane for its actions if no side has enough room. The bar hides while you drag, resize, draw a selection box or select an image region.
 
-Most helper bars end with these two buttons:
+Where available, these actions work the same across panes:
 
 - **Connect** starts a wire. A line follows the pointer. Click another pane to connect, or press `Esc` or click empty canvas to cancel. **Connect** stays highlighted while the pane has any wire, including the automatic one to a parent agent. In the right-click menu, **Connect** starts the keyboard [wiring](Wiring#draw-a-wire) flow.
 - **Close** closes the pane, with the same rules as anywhere else ([Panes](Panes#close-panes)).
@@ -41,7 +41,7 @@ Panes for [Quick Commands](Quick-Commands) show **Back to commands** and **Stop*
 
 The other buttons depend on the kind. Each kind's page lists them:
 
-- [Terminals](Terminals): enter, expand or collapse.
+- [Terminals](Terminals): **Enter** and **Connect**. Collapsed panes also have **Expand** and **Close**. On expanded panes, split, zoom and close live in the [pane header](Panes#use-a-terminal-pane-header).
 - [File and Note Panes](File-and-Note-Panes): open as a tab.
 - [Images and PDFs](Images-and-PDFs): quote, find, highlight, pages.
 - [Simulator Devices](Simulator-Devices): zoom, pop out, choose simulator and open Device Hub. The device actions appear in a bottom bar inside the pane, hidden while annotating.
@@ -51,5 +51,5 @@ Browser actions are in the [browser header](Browser-Pane#the-header). Sub-agent 
 
 ## Shortcut hints
 
-- Hover any toolbar or helper bar button to see its name and its shortcut, when it has one.
+- Hover any toolbar, helper bar or terminal header button to see its name and its shortcut, when it has one.
 - Hold `Cmd` (`Ctrl` on Linux and Windows) for a moment to show every shortcut next to its button at once. See [Keys and Mouse](Keys-and-Mouse#show-keys).

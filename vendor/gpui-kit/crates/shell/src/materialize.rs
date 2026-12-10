@@ -457,6 +457,7 @@ struct Behavior {
     /// Which item a `VirtualList` measures to infer its cross-axis size.
     /// `None` keeps base's own default, which is the first.
     item_to_measure_index: Option<usize>,
+    sticky_sections: Vec<std::ops::Range<usize>>,
     /// The dock commands a chrome element carries — what base is asked to do
     /// when it is clicked or dragged.
     ///
@@ -3558,6 +3559,13 @@ fn apply_behavior(behavior: &mut Behavior, name: &str, args: &[Bridged]) {
                 }
                 _ => None,
             };
+        }
+        "sticky_section" => {
+            if let [Bridged::Number(start), Bridged::Number(end)] = args
+                && start.fract() == 0.0 && end.fract() == 0.0 && *start >= 0.0 && start < end
+            {
+                behavior.sticky_sections.push(*start as usize..*end as usize);
+            }
         }
         "with_item_to_measure_index" => {
             behavior.item_to_measure_index = args

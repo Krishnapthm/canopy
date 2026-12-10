@@ -16,11 +16,12 @@ Both can be wired to agents, which lets those agents find and read them.
   canopy pane new file ./README.md --wire
   ```
 
-If the file already has a pane, Canopy moves that pane to you instead of opening a second copy. Moving a file pane to another space removes its wires, because wires only join panes in the same space.
+If the file already has a canvas pane, Canopy moves that pane to you. A copy open in the Files panel keeps its own reading position. Moving a file pane to another space removes its wires, because wires only join panes in the same space.
 
 ### What you can do with it
 
-- **Read it.** Double-click the pane to enter it, then scroll through the file's text right on the canvas. Until you enter it, scrolling over it pans the canvas.
+- **Read it.** Double-click the pane to enter it, then scroll or drag across text. Hovering leaves the text alone. Until you enter the pane, scrolling over it pans the canvas and pinch or Cmd+scroll (Ctrl+scroll on Linux and Windows) zooms the canvas.
+- **Zoom the canvas.** A file or note keeps the line breaks it has at 100% zoom. Resize the pane to change the width of the text.
 - **Read Markdown.** A Markdown file opens rendered, with local images, a **Copy** button on code blocks and a heading outline in the left gutter. See [Read Markdown](Files-Panel#read-markdown).
 - **Quote from it.** Select lines and click the quote icon to send them to an agent with the path and line numbers. See [Point Agents at Things](Point-Agents-at-Things#lines-in-a-file).
 - **Edit it.** Enter the pane and type in **Source**. For files that open in **Preview**, choose **Source** in the helper bar first. **Open as tab** opens a separate editor in the [Files panel](Files-Panel).
@@ -30,6 +31,17 @@ Switch spaces freely while editing. Canopy keeps the draft and any pending
 Auto save in the pane's editor while it is hidden.
 To close a pane with unsaved changes, save or undo the edits first. The same
 rule applies when closing its space or when an agent runs `canopy pane close`.
+
+### Follow edits on disk
+
+Keep a preview open while an agent edits the file. The preview updates on a file
+notification, including when the writer saves to a temporary file and replaces
+the original. If the file briefly disappears or cannot be read, the viewer keeps
+its last good content. The canvas keeps its zoom and the preview keeps its scroll
+position as far as the new content allows. The preview keeps selections it can
+still resolve. Source editors keep your unsaved drafts.
+
+The canvas and [Files panel](Files-Panel#file-tree) use the same preview formats.
 
 ## Plan previews
 

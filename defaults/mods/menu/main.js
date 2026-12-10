@@ -3,7 +3,7 @@
 // src/menu.rs), which makes it a popup with props { tab, target }; the host sizes, flips and scrolls it.
 // ↑/↓ move, Enter runs, → opens a submenu, ← or Esc closes. An item is
 // [label, command, args, meta?]: meta is an agent's program, or { checked: true } for the current
-// choice, drawn as a check on the right; a command "worktree" opens the worktree
+// choice, drawn as a check on the right. A preview replaces the visible label; a command "worktree" opens the worktree
 // dialog instead, and "sub:<tab>" is a submenu of that tab with args as its
 // target, shown beside the row on hover (shadcn ContextMenuSub). A null
 // command is a section label or a note: shown, never chosen.
@@ -217,7 +217,7 @@ export default class Menu extends View {
 
   // One menu box: the rows of `list`, `at` highlighted. Rows sit INSET from the edge with rounded hovers.
   box(t, list, at, row, part) {
-    return v_flex().id(`canopy-menu-cover:${props()?.overlay}:${part}`).w(WIDTH).p(INSET).bg(t.popover).border_1().border_color(t.border).rounded(ui.size.radius).shadow_lg().text_size(ui.size.text)
+    return v_flex().id(`canopy-menu-cover:${props()?.overlay}:${part}`).w(props()?.previewWidth ?? WIDTH).p(INSET).bg(t.popover).border_1().border_color(t.border).rounded(ui.size.radius).shadow_lg().text_size(ui.size.text)
       // Clicks inside the box never reach the root, which closes the menu.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .children(list.map((it, i) => !it[1]
@@ -237,8 +237,15 @@ export default class Menu extends View {
             // Only agents carry an icon: the program's own.
             .when(it[1] === "canvas.create" && it[3]?.icon, el => el.child(it[3].tint ? svg(it[3].icon).size(14).flex_none().text_color(t.foreground) : image(it[3].icon).w(14).h(14).flex_none()))
             .when(it[1] === "canvas.pane_color" && !!it[2].color, el => el.child(div().size(12).flex_none().rounded(6).bg(it[2].color.startsWith("#") ? it[2].color : t[`tint-${it[2].color}`])))
-            .child(div().flex_1().child(it[0]))
-            .when(!it[1].startsWith("sub:"), el => {
+            .when(!it[3]?.preview, el => el.child(div().flex_1().child(it[0])))
+            .when(it[3]?.preview, el => {
+              const { kind, value } = it[3].preview;
+              const sample = kind === "swatch"
+                ? div().size(16).rounded_full().bg("#" + value.slice(0, 3).map(n => n.toString(16).padStart(2, "0")).join(""))
+                : div().w(30).h(value).rounded_full().bg(t.foreground);
+              return el.role("button").accessibility_label(it[0]).child(sample);
+            })
+            .when(!it[3]?.preview && !it[1].startsWith("sub:"), el => {
               const hint = props()?.tab === "canvas-agents" && it[1] === "canvas.create" ? (i < 9 ? String(i + 1) : "") : shortcut(it[1], it[2]);
               // An empty hint would still take a gap and push the check off the edge.
               return hint ? el.child(div().text_size(11).text_color(t.dim).child(hint)) : el;
