@@ -155,6 +155,7 @@ impl AppWindow {
                     ),
             );
         }
+        controls = controls.child(self.header_buttons(id, cx));
         for (index, button) in self.person.pane_header_button_list.iter().enumerate() {
             let (icon, label, command, binding, args) = match button {
                 HeaderButton::SplitRight => (

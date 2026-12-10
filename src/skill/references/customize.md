@@ -27,8 +27,8 @@ Make only the change asked for. Touch nothing else.
   then edit the copy.
 - `app.settings {section: "shortcuts"}` opens searchable keys for the person.
 - `app.quit` exits Canopy while the core keeps terminals and agents running. On macOS,
-  `app.run_in_background` adds a menu bar icon and keeps a Dock tile after Quit while terminals
-  run; its menu has **Open Canopy** and **Quit Completely** (stops the core, asks first).
+  `app.run_in_background` (off by default) adds a menu bar icon and keeps a Dock tile after Quit
+  while terminals run; its menu has **Open Canopy** and **Quit Completely** (stops the core, asks first).
 - If a layout edit locks the user out, `ctrl-alt-shift-escape` restores the
   default layout and sets the previous layout aside.
 

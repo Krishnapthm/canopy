@@ -257,8 +257,10 @@ fn main() {
             .detach();
             #[cfg(target_os = "macos")]
             {
-                let person = person.clone().unwrap_or_default();
-                macos::init(cx, person.run_in_background, macos::QuickMenu::of(&person));
+                // A missing or unreadable config counts as background off and default quick commands.
+                let defaults = settings::Person::default();
+                let quick = macos::QuickMenu::of(person.as_ref().unwrap_or(&defaults));
+                macos::init(cx, person.as_ref().is_ok_and(|p| p.run_in_background), quick);
             }
             if fresh {
                 let width = cx.primary_display().map(|d| f32::from(d.bounds().size.width));

@@ -501,8 +501,8 @@ person_settings! {
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
     terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
-    #[serde(skip_serializing_if = "is_true")]
-    run_in_background: bool = true, "app" => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
+    #[serde(skip_serializing_if = "is_false")]
+    run_in_background: bool = false, "app" => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
     quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
     quick_commands_submenu_after: u8 = 2, "quick_commands" => "With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20).";
     quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off.";
@@ -694,6 +694,10 @@ impl OptionAsAlt {
     fn is_auto(&self) -> bool {
         *self == Self::Auto
     }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_true(b: &bool) -> bool {
@@ -1490,13 +1494,17 @@ mod tests {
     }
 
     #[test]
-    fn background_mode_defaults_on_and_preserves_opt_out() {
-        assert!(parse_person("[app]\nzoom = 1.5").unwrap().run_in_background);
-        let disabled = parse_person("[app]\nrun_in_background = false").unwrap();
-        assert!(!disabled.run_in_background);
-        assert_eq!(serde_json::to_value(disabled).unwrap()["run_in_background"], false);
-        assert!(parse_person("[app]\nrun_in_background = \"false\"").is_err());
-        // Quick commands: defaults, and a bad menu_bar value is an error, not a silent fallback.
+    fn background_mode_defaults_off_and_preserves_opt_in() {
+        assert!(!parse_person("[app]\nzoom = 1.5").unwrap().run_in_background);
+        let enabled = parse_person("[app]\nrun_in_background = true").unwrap();
+        assert!(enabled.run_in_background);
+        assert_eq!(serde_json::to_value(enabled).unwrap()["run_in_background"], true);
+        assert!(parse_person("[app]\nrun_in_background = \"true\"").is_err());
+    }
+
+    /// Quick commands: defaults, and a bad value is an error, not a silent fallback.
+    #[test]
+    fn quick_commands_parse_and_reject_bad_values() {
         let defaults = Person::default();
         assert_eq!((defaults.quick_commands_menu_bar, defaults.quick_commands_submenu_after), (QuickMenu::Auto, 2));
         let tuned = parse_person("[quick_commands]\nmenu_bar = \"submenu\"\npulse = false").unwrap();
