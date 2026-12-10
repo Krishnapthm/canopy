@@ -1477,7 +1477,7 @@ mod tests {
         let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.), dock: false, scroll: false };
         assert_eq!(parse(r#"{"pane":{"label":"Test","icon":"test.svg"}}"#).shape, Some(defaults));
         let note = parse(include_str!("../defaults/mods/note/mod.json"));
-        assert_eq!(note.shape, Some(PaneShape { header: false, ..defaults }));
+        assert_eq!(note.shape, Some(defaults), "the note declares its header like the default");
         let changes = parse(include_str!("../defaults/mods/changes/mod.json"));
         assert_eq!(changes.shape, Some(PaneShape { size: WorldSize::new(520., 640.), min: WorldSize::new(320., 240.), dock: true, scroll: true, ..defaults }));
 

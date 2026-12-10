@@ -371,17 +371,8 @@ mod tests {
             assert_eq!(open[3], f32::from(cover.top() - viewport.top()));
             assert_eq!(open[2], f32::from(viewport.size.width));
 
-            let placed = this.canvas_state.chrome.borrow();
-            assert_eq!(placed.len(), 2);
-            for (index, control) in placed.iter().enumerate() {
-                assert!(fits(control.bounds, viewport, &[]));
-                assert!(
-                    placed[index + 1..]
-                        .iter()
-                        .all(|other| !control.bounds.intersects(&other.bounds))
-                );
-                assert!(this.canvas_chrome_at(control.bounds.center()));
-            }
+            // Selected panes keep their actions in their headers: nothing floats beside them.
+            assert!(this.canvas_state.chrome.borrow().is_empty());
         }));
     }
 

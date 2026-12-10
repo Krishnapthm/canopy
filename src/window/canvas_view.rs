@@ -6730,17 +6730,18 @@ mod input_tests {
         std::fs::write(&next, "next tab").unwrap();
         let path = path.to_str().unwrap();
         let next = next.to_str().unwrap();
-        let (slot, editor) = view.update_in(cx, |this, window, cx| {
+        let slot = view.update_in(cx, |this, window, cx| {
             for path in [next, path] {
                 this.open_preview(json!({"path":path}), true, window, cx);
             }
             this.set_file_mode(path, FileMode::Source, None, window, cx).unwrap();
             let slot = FileHost::Panel.slot(path);
-            let editor = this.copies[&slot].id;
             this.panel_editor(&json!({"path":path,"dirty":true}), window, cx);
-            (slot, editor)
+            slot
         });
         for hide in [false, true] {
+            // Each round reopens the editor, so compare against the one this round starts with.
+            let editor = view.read_with(cx, |this, _| this.copies[&slot].id);
             let prompt = |cx: &mut VisualTestContext| view.update_in(cx, |this, window, cx| {
                 if hide {
                     this.canvas_command("panel.close", window, cx);
