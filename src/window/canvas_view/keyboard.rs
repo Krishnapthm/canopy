@@ -54,7 +54,7 @@ impl AppWindow {
     }
 
     /// What the keyboard can select in the current place: its cells and previews, and on Home the space cards.
-    fn keyboard_cells(&self) -> Vec<(String, canophy::Rect)> {
+    pub(super) fn keyboard_cells(&self) -> Vec<(String, canophy::Rect)> {
         let state = &self.canvas_state;
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         let camera = state.doc.camera;

@@ -71,6 +71,13 @@
     "shift-insert": "terminal.paste"
   },
   "layout:main": {
+    "ctrl-alt-shift-left": "pane.resize:left",
+    "ctrl-alt-shift-right": "pane.resize:right",
+    "ctrl-alt-shift-up": "pane.resize:up",
+    "ctrl-alt-shift-down": "pane.resize:down",
+    "ctrl-alt-=": "pane.equalize",
+    "alt-up": "pane.go:up",
+    "alt-down": "pane.go:down",
     "ctrl-alt-n": "canvas.note_new",
     "ctrl-shift-a": "canvas.select_all",
     "ctrl-shift-t": "canvas.browser_tab_new",

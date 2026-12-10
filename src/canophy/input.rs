@@ -42,11 +42,11 @@ pub fn wheel_owner(t: &Traits, at: Placement) -> Owner {
 /// Content that enters on a click, or is never entered, takes the press itself.
 pub fn press_owner(t: &Traits, at: Placement) -> Owner {
     match at {
-        Placement::Canvas { entered: false } | Placement::Tiled => match t.enter {
+        Placement::Canvas { entered: false } => match t.enter {
             Enter::DoubleClick => Owner::Canvas,
             Enter::Click | Enter::Never => Owner::Content,
         },
-        Placement::Canvas { entered: true } | Placement::Docked | Placement::Popped => Owner::Content,
+        Placement::Canvas { entered: true } | Placement::Tiled | Placement::Docked | Placement::Popped => Owner::Content,
     }
 }
 
@@ -85,7 +85,7 @@ mod tests {
         let image = traits(&Kind::Image { path: String::new() });
         assert_eq!(wheel_owner(&image, Placement::Tiled), Owner::Canvas);
         assert_eq!(pinch_owner(&terminal, Placement::Tiled), Owner::Canvas);
-        assert_eq!(press_owner(&terminal, Placement::Tiled), Owner::Canvas);
+        assert_eq!(press_owner(&terminal, Placement::Tiled), Owner::Content);
     }
 
     #[test]

@@ -150,10 +150,34 @@ three are no, it belongs in a mod. Otherwise ask the maintainer first.
 ## Shipped defaults
 
 defaults/ is built into the app. Shipped layouts and mods are replaced on
-start; edited ones move to personal copies. keys.json (keys.macos.json on Mac)
-is installed when missing and upgraded only if it matches an earlier shipped
-original byte for byte. Keep those originals in src/keys/shipped/ when
-changing default keys.
+start; edited ones move to personal copies. Default keys ship in
+defaults/keys.json (keys.macos.json on Mac) and are always current; the
+user's `[keys.*]` tables in config.toml only override them. Keep the earlier
+shipped originals in src/keys/shipped/: migration uses them to tell an
+untouched old keys.json from a personal one.
+
+## Config and variants (must)
+
+config.toml is the one place a user changes Canopy, and it should let them
+change more than herdr does. These rules apply to every change, no exceptions.
+
+- **Ask before you build.** Before implementing a feature or touching a
+  module, ask the maintainer which variants and options they want. Propose
+  concrete ones (what the knob is, its values, the default you recommend and
+  why). Do not write code or delegate until they answer. Planning and reading
+  code are fine meanwhile.
+- **Everything you touch is configurable.** Every behavior, look or limit a
+  change touches gets a config.toml setting with a sensible default: a
+  `person_settings!` entry in src/settings.rs with its section and help text,
+  validated where it is parsed. Prefer typed enums over free strings.
+- **Documented in the same change.** docs/wiki/Config-Reference.md is
+  generated from that table; regenerate it with
+  `CANOPY_WRITE_DOCS=1 cargo test reference_page`, and explain each new key in
+  defaults/AGENTS.md (## The person) and on the feature's own wiki page.
+- **Never finish without the config answer.** Do not end a task, hand off,
+  open a PR or report done before you have asked about the config.toml
+  surface and got an answer. Without an answer, stop with `needs input`.
+  Never assume, skip or defer it.
 
 ## Build and checks
 

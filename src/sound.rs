@@ -1,7 +1,7 @@
 // Modified for Canopy.
 //! Attention sounds, as Canopy plays them: one when an agent needs you, one
 //! when it finished while you weren't looking. Bundled sounds (Canopy's), or a
-//! file from settings.json; played with whichever MP3-capable player exists
+//! file from config.toml ([app.sounds]); played with whichever MP3-capable player exists
 //! (Windows plays them itself).
 
 use std::path::{Path, PathBuf};
@@ -55,7 +55,7 @@ fn resolve(path: &str) -> PathBuf {
     if p.is_absolute() { p } else { crate::mods::app_dir().join(p) }
 }
 
-/// The file settings.json names for `done` / `blocked`, if any.
+/// The file config.toml names for `done` / `blocked`, if any.
 fn custom(sound: &str) -> Option<PathBuf> {
     let s = crate::settings::get();
     let path = if sound == "done" { &s.sounds.done } else { &s.sounds.blocked };

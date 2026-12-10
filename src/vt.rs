@@ -67,11 +67,14 @@ pub fn theme() -> Theme {
     let t = crate::settings::theme();
     let background = rgb(t.get("background").map(String::as_str).unwrap_or("#ff00ff"));
     let get = |k: &str| crate::settings::rgb_on(t.get(k).map(String::as_str).unwrap_or("#ff00ff"), background);
+    // A literal color or a theme token; "cursor" is the theme's own.
+    let setting = crate::settings::get().terminal_cursor_color.clone();
+    let cursor = if setting.starts_with('#') { crate::settings::rgb_on(&setting, background) } else { get(&setting) };
     let mut palette16 = [Rgb::default(); 16];
     for (i, c) in palette16.iter_mut().enumerate() {
         *c = get(&format!("ansi{i}"));
     }
-    Theme { fg: get("terminal_foreground"), bg: get("background"), cursor: get("cursor"), selection_bg: get("selection"), palette16, minimum_contrast: crate::settings::get().minimum_contrast }
+    Theme { fg: get("terminal_foreground"), bg: get("background"), cursor: cursor, selection_bg: get("selection"), palette16, minimum_contrast: crate::settings::get().minimum_contrast }
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -756,7 +759,7 @@ impl Vt {
         }
     }
 
-    /// Switches colors live (settings.json changed).
+    /// Switches colors live (config.toml changed).
     pub fn set_theme(&mut self, theme: Theme) {
         if self.theme != theme {
             let old_scheme = self.shared.color_scheme;
@@ -1043,13 +1046,13 @@ impl Vt {
     }
 
     /// The selected text, if anything is selected.
-    pub fn selection_text(&self) -> Option<String> {
+    pub fn selection_text(&self, trim: bool) -> Option<String> {
         unsafe {
             let opts = GhosttyTerminalSelectionFormatOptions {
                 size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(),
                 emit: GHOSTTY_FORMATTER_FORMAT_PLAIN,
                 unwrap: true,
-                trim: true,
+                trim,
                 ..Default::default()
             };
             let mut ptr: *mut u8 = std::ptr::null_mut();
@@ -2004,7 +2007,7 @@ mod tests {
         vt.select(Select::Press, 0, 0, 1.0, 5.0, 10.0, 40.0);
         vt.select(Select::Drag, 5, 0, 60.0, 5.0, 10.0, 40.0);
         vt.select(Select::Release, 5, 0, 60.0, 5.0, 10.0, 40.0);
-        let clipboard_selection = vt.selection_text();
+        let clipboard_selection = vt.selection_text(true);
         assert!(clipboard_selection.is_some());
         vt.start_search("needle");
         finish_search(&mut vt);
@@ -2017,7 +2020,7 @@ mod tests {
         assert!(vt.search_navigate(false));
         assert_eq!(vt.search_progress().selected, Some(0));
         assert!(vt.search_spans.iter().any(|span| span.selected));
-        assert_eq!(vt.selection_text(), clipboard_selection, "search doesn't replace the user's copy selection");
+        assert_eq!(vt.selection_text(true), clipboard_selection, "search doesn't replace the user's copy selection");
         assert!(vt.search_navigate(false));
         assert_eq!(vt.search_progress().selected, Some(1));
         assert!(vt.search_navigate(false));
@@ -2252,12 +2255,12 @@ mod tests {
         for (x, expected) in [(12.0, None), (14.0, Some("hello")), (13.0, Some("hello world"))] {
             vt.select(Select::Press, 1, 0, x, 5.0, 10.0, 60.0);
             vt.select(Select::Release, 1, 0, x, 5.0, 10.0, 60.0);
-            assert_eq!(vt.selection_text().as_deref(), expected);
+            assert_eq!(vt.selection_text(true).as_deref(), expected);
         }
         // A nearby cell outside the pixel tolerance starts a new gesture.
         vt.select(Select::Press, 2, 0, 27.0, 5.0, 10.0, 60.0);
         vt.select(Select::Release, 2, 0, 27.0, 5.0, 10.0, 60.0);
-        assert_eq!(vt.selection_text(), None);
+        assert_eq!(vt.selection_text(true), None);
     }
 
     #[test]
@@ -2297,7 +2300,7 @@ mod tests {
         vt.select(Select::Press, 0, 0, 1.0, 5.0, cw, 40.0);
         vt.select(Select::Drag, 39, 0, x, 5.0, cw, 40.0);
         vt.select(Select::Release, 39, 0, x, 5.0, cw, 40.0);
-        assert_eq!(vt.selection_text().as_deref(), Some(&line[..40]));
+        assert_eq!(vt.selection_text(true).as_deref(), Some(&line[..40]));
     }
 
     #[test]
@@ -2313,7 +2316,7 @@ mod tests {
         vt.select(Select::Press, 0, 0, 1.0, 5.0, cw, 40.0);
         vt.select(Select::Drag, 39, 0, x, 5.0, cw, 40.0);
         vt.select(Select::Release, 39, 0, x, 5.0, cw, 40.0);
-        assert_eq!(vt.selection_text().as_deref(), Some(&line[..39]));
+        assert_eq!(vt.selection_text(true).as_deref(), Some(&line[..39]));
     }
 
     #[test]
@@ -2388,9 +2391,9 @@ mod tests {
         for scroll in [0, -100, 1] {
             vt.scroll_viewport(scroll);
             vt.select_all();
-            assert_eq!(vt.selection_text().as_deref(), Some("old 日本語\nwrapped abcdefghijklmnop\nlast"));
+            assert_eq!(vt.selection_text(true).as_deref(), Some("old 日本語\nwrapped abcdefghijklmnop\nlast"));
             vt.clear_selection();
-            assert_eq!(vt.selection_text(), None);
+            assert_eq!(vt.selection_text(true), None);
         }
     }
 
@@ -2398,15 +2401,15 @@ mod tests {
     fn select_all_uses_only_the_active_screen() {
         let mut vt = Vt::new(20, 3);
         vt.select_all();
-        assert_eq!(vt.selection_text(), None);
+        assert_eq!(vt.selection_text(true), None);
         vt.write(b"primary history\r\nprimary screen\x1b[?1049h\x1b[Halt only");
         vt.select_all();
-        assert_eq!(vt.selection_text().as_deref(), Some("alt only"));
+        assert_eq!(vt.selection_text(true).as_deref(), Some("alt only"));
         vt.write(b"\x1b[?1049l");
         vt.select_all();
-        assert_eq!(vt.selection_text().as_deref(), Some("primary history\nprimary screen"));
+        assert_eq!(vt.selection_text(true).as_deref(), Some("primary history\nprimary screen"));
         vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
-        assert_eq!(vt.selection_text(), None, "a plain click clears select-all too");
+        assert_eq!(vt.selection_text(true), None, "a plain click clears select-all too");
     }
 
     #[cfg(target_os = "linux")]
@@ -2434,7 +2437,7 @@ mod tests {
             vt.select_all();
         }
         eprintln!("64 MiB budget, {} rows; 1000 selections: {:?}; RSS before {before}, after {}", vt.scrollbar().total, started.elapsed(), memory());
-        let text = vt.selection_text().unwrap();
+        let text = vt.selection_text(true).unwrap();
         assert!(text.starts_with(&"x".repeat(79)));
         assert!(text.trim_end().ends_with(&"x".repeat(79)));
         eprintln!("copy on request: {} bytes", text.len());
@@ -2447,9 +2450,9 @@ mod tests {
         vt.select(Select::Press, 0, 0, 2.0, 5.0, 10.0, 60.0);
         vt.select(Select::Drag, 4, 0, 46.0, 5.0, 10.0, 60.0);
         vt.select(Select::Release, 4, 0, 46.0, 5.0, 10.0, 60.0);
-        assert_eq!(vt.selection_text().as_deref(), Some("hello"));
+        assert_eq!(vt.selection_text(true).as_deref(), Some("hello"));
         vt.clear_selection();
-        assert_eq!(vt.selection_text(), None);
+        assert_eq!(vt.selection_text(true), None);
     }
 
     #[test]

@@ -16,7 +16,7 @@
 //! - Law 9. Closing a browser pane's last tab closes the pane.
 //! - Law 10. A plain wheel scrolls content the person has entered, and pans the canvas elsewhere (`input::wheel_owner`).
 //! - Law 11. A press moves a pane that enters on a double-click until it is entered (`input::press_owner`).
-//! - Law 12. Tile view locks the canvas: no pan, zoom, move or resize by hand (`Intent::by_hand`), and no camera glide to a pane.
+//! - Law 12. Tile view locks the canvas camera and free placement (`Intent::by_hand`). Split dividers still resize adjacent panes.
 //!
 //! # Step order
 //!
@@ -55,6 +55,7 @@ pub mod layout;
 pub mod motion;
 pub mod open;
 pub mod rules;
+pub mod split;
 pub mod step;
 pub mod traits;
 pub mod units;
@@ -65,7 +66,10 @@ pub use camera::{Camera, focus_fit, reveal, visible, widen, zoom_range};
 pub use input::{Placement, Owner, pinch_owner, press_owner, wheel_owner};
 pub use layout::{Layout, layout, rest_scale};
 pub use open::{Natural, open_size};
-pub use rules::{arrange, cascade, child_position, free_spot, solve, tile};
+pub use rules::{arrange, cascade, child_position, free_spot, solve, tile_pills};
+#[cfg(test)]
+pub use rules::tile;
+pub use split::{Arrangement, Direction, Divider, Split, drop_zone};
 pub use motion::{Motion, drawn, picture};
 pub use step::{Effects, Intent, Viewport, derive_pinned, step};
 pub use traits::{Enter, traits};

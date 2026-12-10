@@ -9,6 +9,8 @@ use std::path::Path;
 
 mod wire_view;
 mod keyboard;
+mod tile;
+mod terminal_header;
 mod helper_bar;
 mod comments_ui;
 mod file_view;
@@ -70,6 +72,7 @@ pub(super) struct State {
     #[cfg(test)]
     layout_solves: usize,
     pub(super) selected: Vec<String>,
+    terminal_hovered: Option<String>,
     pub subs: HashMap<String, Vec<crate::subs::Sub>>,
     sub_watches: HashMap<String, Task<()>>,
     /// Rendered Markdown and JSONL files by path.
@@ -210,7 +213,32 @@ pub(super) struct Tile {
     /// opened later join at the end. Closed ones drop out.
     order: Vec<String>,
     all: bool,
+    tree: Option<canophy::Split>,
+    zoomed: Option<String>,
+    area: canophy::Rect,
+    screen: canophy::Rect,
+    dock: Option<dock::Content>,
+    divider_drag: Option<TileDrag>,
+    swap_drag: Option<String>,
+    /// While a header grip is dragged over another tile: where it would land.
+    drop: Option<DropPreview>,
 }
+
+/// A grip drag's landing spot: `zone` of `target` (None swaps), drawn at `rect` (canvas px),
+/// sliding in from `from`, where the last preview was.
+struct DropPreview {
+    target: String,
+    zone: Option<canophy::Direction>,
+    rect: canophy::Rect,
+    from: canophy::Rect,
+}
+
+struct TileDrag {
+    divider: canophy::Divider,
+    start: f32,
+    tree: canophy::Split,
+}
+
 #[derive(Default)]
 struct Motion {
     /// The camera's ease or zoom gesture (see `canophy::Motion`); the rest is pan momentum.
@@ -320,6 +348,7 @@ impl State {
             #[cfg(test)]
             layout_solves: 0,
             selected: vec![],
+            terminal_hovered: None,
             subs: HashMap::new(),
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
@@ -412,11 +441,6 @@ impl State {
         self.shown = None;
     }
 
-    /// Whether the window was resized since tile view last tiled.
-    pub(in crate::window) fn tile_window_changed(&self, window: &Window) -> bool {
-        self.tile.as_ref().is_some_and(|t| t.window != window_size(window))
-    }
-
     /// Law 12: tile view locks the canvas. The one answer every input path reads (`step` drops
     /// what the person does by hand; hover cursors and presses ask it too).
     pub(super) fn locked(&self) -> bool { self.tile.is_some() }
@@ -424,14 +448,31 @@ impl State {
     /// Turns tile view off, putting back the camera and geometry from before it. A cell expanded or
     /// collapsed while tiled keeps that and only goes back to its spot; their keys are
     /// returned so the caller can make room for their new size. Call before leaving a place.
-    pub(super) fn untile(&mut self) -> Vec<String> {
+    pub(super) fn untile(&mut self, restore_dock: bool, gap: f32) -> Vec<String> {
         let Some(tile) = self.tile.take() else { return vec![] };
+        if restore_dock && self.dock_content().is_none() && tile.dock.is_some() && self.closed == tile.dock {
+            match self.closed.take().unwrap() {
+                dock::Content::Tree => self.files = true,
+                dock::Content::Tab { tab, return_to_tree } => {
+                    self.files = return_to_tree;
+                    let exists = self.panel_tabs().any(|saved| saved == &tab);
+                    self.file = exists.then_some(tab);
+                }
+            }
+        }
         self.step(canophy::Intent::Camera(tile.camera));
         self.motion = Motion::default();
         let back = |key: &str| tile.before.iter().find(|(k, ..)| k == key);
         let (mut flipped, mut places, mut sizes) = (vec![], vec![], vec![]);
+        let unzoomed = tile.tree.as_ref().filter(|_| tile.zoomed.is_some()).map(|tree| tree.rects(tile.area, gap)).unwrap_or_default();
         for c in &self.doc.panes {
-            let Some((_, r, size)) = back(&c.id) else { continue };
+            let Some((_, r, size)) = back(&c.id) else {
+                if let Some((_, r)) = unzoomed.iter().find(|(id, _)| id == &c.id) {
+                    places.push((c.id.clone(), (*r).into()));
+                    sizes.push((c.id.clone(), [r[2], r[3]]));
+                }
+                continue;
+            };
             if c.size().is_some() == size.is_some() {
                 places.push((c.id.clone(), (*r).into()));
                 if c.size().is_some() && let Some(size) = size { sizes.push((c.id.clone(), *size)); }
@@ -500,6 +541,7 @@ impl State {
         self.drag_live = false;
         self.queued_move = None;
         self.edge_drag = None;
+        if let Some(tile) = &mut self.tile { tile.swap_drag = None; tile.drop = None; }
         let mut changed = false;
         let resized = self.cell_resize.take();
         if let Some(rest) = self.rest.take() {
@@ -625,6 +667,7 @@ impl AppWindow {
     }
 
     fn begin_layout(&mut self) {
+        if self.canvas_state.locked() { return; }
         self.canvas_state.drag_live = false;
         self.canvas_state.queued_move = None;
         self.canvas_state.edge_drag = None;
@@ -818,10 +861,10 @@ impl AppWindow {
         let state = &self.canvas_state;
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         let [x, y] = self.wire_local(position);
-        doc.panes.iter().filter(|p| doc.shown(p)).filter(|p| {
+        doc.panes.iter().filter(|p| doc.shown(p) && !state.tile.as_ref().is_some_and(|tile| tile.hides(&p.id))).filter(|p| {
             let [left, top, width, height] = canophy::layout(state.doc.camera, p).screen;
             x >= left && x < left + width && y >= top && y < top + height
-        }).max_by_key(|p| paint_order(p))
+        }).max_by_key(|p| canvas_paint_order(state, p))
     }
 
     fn content_owns_pinch(&self, position: Point<Pixels>) -> bool {
@@ -956,9 +999,10 @@ impl AppWindow {
     }
 
     fn retarget_layout(&mut self) -> bool {
+        let animate = self.person.canvas_animate_layout;
         let state = &mut self.canvas_state;
         let from = state.shown.as_ref().map(canvas::Rest::capture);
-        state.layout_motion = from.filter(|from| !from.matches(&state.doc))
+        state.layout_motion = from.filter(|from| animate && !from.matches(&state.doc))
             .map(|from| (from, std::time::Instant::now()));
         if state.layout_motion.is_none() { state.shown = None; }
         state.layout_motion.is_some()
@@ -1141,18 +1185,39 @@ impl AppWindow {
             self.animate_layout(window, cx);
         }
     }
+    pub(super) fn tile_geometry_changed(&self, window: &Window) -> bool {
+        self.canvas_state.tile.as_ref().is_some_and(|tile| {
+            tile.window != window_size(window) || tile.screen != self.tile_screen(tile.size, window)
+        })
+    }
+
+    /// Canvas-local screen area the splits share before reserving space for pills.
+    fn tile_screen(&self, size: canophy::Point, window: &Window) -> canophy::Rect {
+        let [x, y, width, height] = if self.person.tile_hide_toolbar {
+            [0., 0., size[0], size[1]]
+        } else {
+            let [x, y, w, h] = self.open_canvas(window);
+            let viewport = self.canvas_state.viewport.size;
+            [x, y, w + size[0] - viewport[0], h + size[1] - viewport[1]]
+        };
+        let bottom = if self.person.tile_above_status {
+            (size[1] - f32::from(super::bottom_overlay(&self.chrome))).min(y + height)
+        } else { y + height };
+        [x, y, width.max(1.), (bottom - y).max(1.)]
+    }
+
     /// `canvas.tile` (`toggle`): turns tile view on, fitting the selected cells (two or more) or else
-    /// the current place's expanded cells and previews into the visible canvas at zoom 1, or off,
+    /// the current place's expanded terminals and agents into the visible canvas at zoom 1, or off,
     /// putting everything back. With
-    /// `toggle` false it only re-tiles when tile view is on and the layout would change: the
-    /// active (last selected) tile, the members or the visible size moved, or a tile was nudged.
+    /// `toggle` false it reconciles the split tree with the panes still shown in that place.
     pub(super) fn tile_canvas(&mut self, toggle: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let state = &mut self.canvas_state;
-        if toggle && state.tile.is_some() {
+        if toggle && self.canvas_state.locked() {
             self.end_canvas_drag(cx);
             let state = &mut self.canvas_state;
             let (before, from) = (state.doc.clone(), state.doc.camera);
-            let flipped = state.untile();
+            let flipped = state.untile(self.person.tile_restore_dock, self.person.tile_gap);
+            // Clicking a tile entered it; outside tile view nothing is entered until a double-click.
+            state.mode = true;
             state.shown = Some(before);
             // Ease the camera back too.
             let to = state.doc.camera;
@@ -1161,23 +1226,49 @@ impl AppWindow {
             self.animate_camera(window, cx);
             for key in flipped { self.solve_layout(Some(&key), None, cx); }
             self.animate_layout(window, cx);
+            self.load_previews(None, window, cx);
+            self.sync(window, cx);
             return cx.notify();
         }
-        if !toggle && state.tile.is_none() { return; }
+        let started = !self.canvas_state.locked();
+        if !toggle && started { return; }
+        if started {
+            self.end_canvas_drag(cx);
+            self.collapse_browser(window, cx);
+        }
+        let dock = if started && self.person.tile_close_dock { self.canvas_state.dock_content() } else { None };
+        let expanded = self.canvas_state.panel_expanded;
+        if dock.is_some() {
+            self.canvas_command("panel.close", window, cx);
+            if self.canvas_state.dock_content().is_some() { return; }
+        }
+        let state = &mut self.canvas_state;
         let win = window_size(window);
         if let Some(t) = &mut state.tile {
             t.size = [t.size[0] + win[0] - t.window[0], t.size[1] + win[1] - t.window[1]];
             t.window = win;
         }
+        let state = &self.canvas_state;
         if state.drag.is_some() || state.cell_resize.is_some() || state.preview_drag.is_some() || state.space_drag.is_some() { return; }
-        let visible = self.canvas_state.tile.as_ref().map_or(self.canvas_state.viewport.size, |t| t.size);
+        let full = self.chrome.walk().into_iter().find(|node| matches!(node.kind, Kind::Canvas))
+            .and_then(|node| self.bounds.borrow().get(&node.id).map(|b| [f32::from(b.size.width), f32::from(b.size.height)]));
+        let visible = state.tile.as_ref().map_or_else(|| {
+            if dock.is_some() {
+                if let Some(full) = full {
+                    return [full[0], if expanded { (full[1] - BAR).max(1.) } else { state.viewport.size[1] }];
+                }
+                let width = self.bounds.borrow().get("canvas-panel").map(|b| f32::from(b.size.width));
+                if let Some(width) = width { return [state.viewport.size[0] + width + super::HANDLE, state.viewport.size[1]]; }
+            }
+            state.viewport.size
+        }, |t| t.size);
         let doc = &self.canvas_state.doc;
         let camera = self.canvas_state.motion.camera.target().unwrap_or(doc.camera);
         let area = self.canvas_state.tile.as_ref().map_or(camera, |t| t.camera);
-        let area = area.origin();
+        let origin = area.origin();
         // Only terminals, agents and sub-agent cells join tile view: expanded ones tile; pills (and
         // space cards on Home) line up. Every other pane stays where it is, under the tiles.
-        let shown = |c: &canvas::Pane| doc.shown(c) && c.pinned.is_none() && !c.boxed()
+        let shown = |c: &canvas::Pane| doc.shown(c) && c.pinned.is_none() && !c.boxed() && !state.popped.contains_key(&c.id)
             && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()));
         let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| shown(&doc.panes[*i])).collect();
         let (tiled, pilled): (Vec<usize>, Vec<usize>) = cards.into_iter().partition(|i| doc.panes[*i].size().is_some());
@@ -1190,7 +1281,6 @@ impl AppWindow {
             .chain(spaces.iter().map(|i| (doc.spaces[*i].space.clone(), doc.spaces[*i].rect, count + i))).collect();
         // Who is tiled and in what order is fixed when tile view starts (a selection of two or more,
         // else everything, in reading order); later layouts keep it, so a click or a jitter never swaps tiles.
-        let started = self.canvas_state.tile.is_none();
         let (mut order, all) = match &self.canvas_state.tile {
             Some(t) => (t.order.clone(), t.all),
             None => {
@@ -1210,30 +1300,67 @@ impl AppWindow {
         tiles.sort_by_key(|x| rank(&x.0));
         lined_up.retain(|x| rank(&x.0).is_some());
         lined_up.sort_by_key(|x| rank(&x.0));
-        let rects: Vec<_> = tiles.iter().map(|x| x.1).collect();
         let pills: Vec<_> = lined_up.iter().map(|x| if x.2 < count { self.pill_rect(&doc.panes[x.2], cx) } else { x.1 }).collect();
-        // Every tile the same size unless `tile_focus_grows` lets the selected one take more.
-        let active = self.person.tile_focus_grows.then(|| self.canvas_state.selected.iter().rev().find_map(|k| tiles.iter().position(|t| &t.0 == k))).flatten();
-        // The canvas starts under the bar, so tiles fill its whole area.
-        let (placed, lined) = canophy::tile([area[0], area[1], visible[0], visible[1]], tiles.len(), active, &pills, self.person.tile_gap);
+        let ids: Vec<_> = tiles.iter().map(|x| x.0.clone()).collect();
+        let selected = state.selected.last().cloned();
+        let screen = self.tile_screen(visible, window);
+        let [x, y, w, h] = screen;
+        let (area, lined) = canophy::tile_pills([origin[0] + x, origin[1] + y, w, h], !ids.is_empty(), &pills, self.person.tile_gap);
         let state = &mut self.canvas_state;
-        let unchanged = rects == placed && lined_up.iter().zip(&lined).all(|(a, b)| a.1[0] == b[0] && a.1[1] == b[1]);
-        if !toggle && unchanged { return; }
         if started {
             let doc = &mut state.doc;
             let before = doc.panes.iter().map(|c| (c.id.clone(), c.rect.array(), c.size()))
                 .chain(doc.spaces.iter().map(|s| (s.space.clone(), s.rect, None)))
                 .filter(|(k, ..)| order.contains(k)).collect();
-            // Members draw above the cells that stay put.
+            // Members draw above the panes that stay put.
             let top = doc.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
             for c in &mut doc.panes { if let Some(r) = rank(&c.id) { c.z = top + r as u64; } }
-            state.tile = Some(Tile { camera, size: visible, window: win, before, order, all });
-        } else if let Some(t) = &mut state.tile { t.order = order; }
-        if state.shown.is_none() { state.shown = Some(state.doc.clone()); }
+            let arrangement = self.person.tile_arrangement;
+            let mut tree = canophy::Split::from_order(&ids, arrangement);
+            if arrangement == canophy::Arrangement::Grid && self.person.tile_focus_grows
+                && let (Some(tree), Some(id)) = (&mut tree, &selected)
+            { tree.grow_grid_focus(id); }
+            if state.selected.is_empty() && let Some(tree) = &tree {
+                state.selected.push(tree.first_leaf().to_owned());
+            }
+            state.tile = Some(Tile { camera, size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, dock, divider_drag: None, swap_drag: None, drop: None });
+        } else if let Some(t) = &mut state.tile {
+            t.order = order;
+            if t.area != area { t.divider_drag = None; }
+            t.area = area;
+            t.screen = screen;
+            let mut lost_leaf = false;
+            if let Some(tree) = &t.tree {
+                let removed: Vec<_> = tree.rects(area, self.person.tile_gap).into_iter().map(|(id, _)| id)
+                    .filter(|id| !ids.contains(id)).collect();
+                lost_leaf = !removed.is_empty();
+                if lost_leaf { t.divider_drag = None; }
+                for id in removed {
+                    if !t.tree.as_mut().is_some_and(|tree| tree.remove(&id)) { t.tree = None; }
+                    if t.zoomed.as_ref() == Some(&id) { t.zoomed = None; }
+                }
+            }
+            for id in &ids {
+                if !t.contains(id) {
+                    let target = selected.as_deref().filter(|id| t.contains(id));
+                    t.insert(target, id.clone(), canophy::Direction::Right, self.person.tile_split_ratio);
+                }
+            }
+            if lost_leaf && state.selected.is_empty() && let Some(tree) = &t.tree {
+                state.selected.push(tree.first_leaf().to_owned());
+            }
+        }
+        let tile = state.tile.as_ref().unwrap();
+        let placed = tile.rects(self.person.tile_gap);
+        let unchanged = tiles.iter().all(|(id, r, _)| placed.iter().any(|(key, rect)| key == id && rect == r))
+            && lined_up.iter().zip(&lined).all(|(a, b)| a.1[..2] == b[..2]);
+        if !started && unchanged { return; }
+        if started && state.shown.is_none() { state.shown = Some(state.doc.clone()); }
+        if !started { state.layout_motion = None; state.shown = None; }
         let mut places = vec![];
-        for ((id, _, i), r) in tiles.iter().zip(placed) {
-            places.push((id.clone(), r.into()));
-            if state.doc.panes[*i].size().is_some() { state.step(canophy::Intent::TerminalSize { id: id.clone(), size: [r[2], r[3]] }); }
+        for (id, r) in placed {
+            state.step(canophy::Intent::TerminalSize { id: id.clone(), size: [r[2], r[3]] });
+            places.push((id, r.into()));
         }
         for ((id, _, i), r) in lined_up.iter().zip(lined) {
             if *i < count {
@@ -1243,12 +1370,12 @@ impl AppWindow {
             }
         }
         state.step(canophy::Intent::Place(places));
-        let to = canophy::Camera::new(area[0], area[1], 1.);
+        let to = canophy::Camera::new(origin[0], origin[1], 1.);
         if camera != to {
             state.motion.camera = canophy::Motion::ease(state.doc.camera, to, state.viewport.center(), std::time::Instant::now());
             self.animate_camera(window, cx);
         }
-        self.animate_layout(window, cx);
+        if started { self.animate_layout(window, cx); } else if self.canvas_state.tile.as_ref().is_some_and(|t| t.divider_drag.is_none()) { self.canvas_changed(cx); }
         cx.notify();
     }
 
@@ -1693,6 +1820,8 @@ impl AppWindow {
                         path.starts_with(&root) || path.starts_with(&checkout)
                             || path.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| p.starts_with(&checkout))
                     };
+                    this.folders_checked.retain(|id, check| id.contains('/') || !affected(&check.cwd));
+                    this.track_folders(cx);
                     let state = &mut this.canvas_state;
                     let paths = state.doc.panes.iter().filter_map(|pane| pane.path())
                         .chain(state.file_path().map(String::as_str))
@@ -1888,7 +2017,7 @@ impl AppWindow {
         let first = !self.canvas_state.doc.cameras.contains_key(&room.clone().unwrap_or_default());
         self.end_canvas_drag(cx);
         // Leaving a tiled place puts its geometry back at once (no ease into the next place).
-        self.canvas_state.untile();
+        self.canvas_state.untile(self.person.tile_restore_dock, self.person.tile_gap);
         self.canvas_state.motion = Motion::default();
         self.canvas_state.wheel_zoom = None;
         self.canvas_state.wheel_pan_at = None;
@@ -2431,13 +2560,13 @@ impl AppWindow {
                     let Some(t) = self.terms.get(&cell_slot(&card.id)) else { continue };
                     // Resize follows the pane even while edge scrolling moves the camera.
                     let resizing = state.cell_resize.as_ref().is_some_and(|(id, _)| id == &card.id);
-                    let reflow = (rested || resizing) && !terminal_compact(state, card);
+                    let reflow = rested || resizing;
                     let [w, h] = layout.body_world;
                     t.view.update(cx, |v, cx| {
                         // Unentered cells let the wheel through, so the canvas pans over them, except
                         // in tile view (law 12), where the canvas never pans and a tile scrolls itself.
                         v.wheel_needs_focus = !locked;
-                        v.set_scale(layout.scale, size(px(w), px(h)), reflow, layout.inner_radius(ui::RADIUS), cx);
+                        v.set_scale(layout.scale, size(px(w), px(h)), reflow, layout.inner_radius(self.canvas_corner_radius()), cx);
                     });
                 }
                 canvas::Kind::Pdf { .. } => {
@@ -2920,7 +3049,24 @@ impl AppWindow {
     pub(super) fn default_pane_size(&self, window: &Window) -> canophy::Point {
         let body = crate::terminal::size_of_grid(self.person.terminal_size[0], self.person.terminal_size[1], window);
         // The 2 px is the frame around the body.
-        [f32::from(body.width) + 2., f32::from(body.height) + canvas::HEADER + 2.]
+        [f32::from(body.width) + 2., f32::from(body.height) + canophy::layout::terminal_header().0 + 2.]
+    }
+
+    /// The grid a new terminal pane gets: its tile when it splits one in tile view, else the
+    /// default pane. The shell starts at this size, so nothing it prints is rewrapped.
+    fn new_pane_grid(&self, split: Option<(&str, canophy::Direction)>, window: &Window) -> (u16, u16) {
+        let [w, h] = self.default_pane_size(window);
+        let mut pane = [w, h];
+        if let (Some((source, direction)), Some(tile)) = (split, self.canvas_state.tile.as_ref())
+            && let Some(mut tree) = tile.tree.clone()
+            && tree.split(source, "\0new".into(), direction, self.person.tile_split_ratio)
+            && let Some((_, rect)) = tree.rects(tile.area, self.person.tile_gap).into_iter().find(|(id, _)| id == "\0new")
+        {
+            pane = [rect[2], rect[3]];
+        }
+        // The inverse of `default_pane_size`: minus the header and the 2 px frame.
+        let body = gpui::size(px((pane[0] - 2.).max(1.)), px((pane[1] - canophy::layout::terminal_header().0 - 2.).max(1.)));
+        crate::terminal::grid_size(body, crate::terminal::cell_size(window))
     }
 
     /// Grows a terminal cell into a live terminal in place (neighbours give way), or shrinks it back to a pill.
@@ -3244,6 +3390,17 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.create_canvas_at(args, None, person, window, cx);
+    }
+
+    fn create_canvas_at(
+        &mut self,
+        args: Value,
+        split: Option<(&str, canophy::Direction)>,
+        person: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // No point (the menu bar): the world point at the middle of the view.
         let point = match args.get("point") {
             None => {
@@ -3291,15 +3448,15 @@ impl AppWindow {
         // No space: the one under the point, so scripted creates land where they are placed.
         let space = Self::owned(&args, "space").or_else(|| self.canvas_state.doc.room.clone())
             .filter(|id| self.model.space(id).is_some());
-        let folder = space
-            .as_deref()
-            .and_then(|id| self.model.space(id))
-            .map(|s| s.folder.clone())
-            .unwrap_or_else(home);
-        let machine = space
-            .as_deref()
-            .and_then(|id| self.model.space(id))
-            .and_then(|s| s.machine.as_deref());
+        let machine = space.as_deref().and_then(|id| self.model.space(id)).and_then(|s| s.machine.as_deref());
+        let space_folder = || space.as_deref().and_then(|id| self.model.space(id)).map(|s| s.folder.clone()).unwrap_or_else(home);
+        let folder = match (split, self.person.tile_new_pane_cwd) {
+            (None, _) => space_folder(),
+            (Some(_), settings::SplitCwd::Home) => if machine.is_some() { String::new() } else { home() },
+            (Some((source, _)), settings::SplitCwd::Follow) => self.live.get(source).and_then(|rec| {
+                rec.pointer("/foreground/cwd").and_then(Value::as_str).or_else(|| rec["cwd"].as_str()).map(str::to_owned)
+            }).or_else(|| self.cwds.get(source).cloned()).unwrap_or_else(space_folder),
+        };
         if let Err(error) = self.require_document(machine) {
             return self.fail(error);
         }
@@ -3311,10 +3468,11 @@ impl AppWindow {
                 .find(|s| root_space(s))
                 .map(|s| s.id.clone())
         });
+        self.spawn_size = Some(self.new_pane_grid(split, window));
         let result = if let Some(space) = space {
             self.new_tab(Some(space), "", Some(folder), argv, None, window)
         } else {
-            self.new_space("Canvas", Some(home()), None, argv, None, None, window)
+            self.new_space("Canvas", Some(folder), None, argv, None, None, window)
         };
         match result {
             Ok(value) => {
@@ -3328,15 +3486,25 @@ impl AppWindow {
                     }
                     // Terminals first: a new cell opens as a full terminal pane (collapse it by hand).
                     let size = self.default_pane_size(window);
-                    let cascade = args["cascade"] == true;
-                    if let Err(error) = self.place_canvas_card(addr, point, size, !cascade, cx) {
+                    let push = args["cascade"] != true && !self.canvas_state.locked();
+                    if let Err(error) = self.place_canvas_card(addr, point, size, push, cx) {
                         self.fail(error);
                     } else if let Some(rect) = self.canvas_state.doc.panes.iter().find(|c| c.id == addr).map(|c| c.rect) {
                         let state = &mut self.canvas_state;
                         state.step(canophy::Intent::Place(vec![(addr.to_owned(), canophy::WorldRect { w: size[0], h: size[1], ..rect })]));
-                        if !cascade { self.solve_layout(Some(addr), None, cx); }
+                        if split.is_some() || state.locked() { state.pending_points.remove(addr); }
+                        if let Some(tile) = &mut state.tile && let Some((source, direction)) = split {
+                            tile.order.push(addr.to_owned());
+                            tile.insert(Some(source), addr.to_owned(), direction, self.person.tile_split_ratio);
+                        }
+                        if push { self.solve_layout(Some(addr), None, cx); }
+                        self.tile_canvas(false, window, cx);
                         self.canvas_changed(cx);
-                        if person { self.show_full_size(addr, window, cx); } else { self.toast_out_of_view(addr, window, cx); }
+                        if person {
+                            self.show_full_size(addr, window, cx);
+                            if split.is_some() { self.focus_canvas_pane(addr.to_owned(), window, cx); }
+                        } else { self.toast_out_of_view(addr, window, cx); }
+                        if split.is_some() { self.answer(Ok(json!({"pane":addr,"terminal":addr}))); }
                     }
                 }
             }
@@ -3477,7 +3645,7 @@ impl AppWindow {
             return Err("no running terminal".into());
         }
         self.canvas_state.step(canophy::Intent::Adopt { id: terminal.into(), point, size });
-        if push && self.canvas_state.rest.is_none() { self.solve_layout(Some(terminal),None,cx); }
+        if push && !self.canvas_state.locked() && self.canvas_state.rest.is_none() { self.solve_layout(Some(terminal),None,cx); }
         self.canvas_changed(cx);
         Ok(())
     }
@@ -3639,6 +3807,7 @@ impl AppWindow {
         let default_size = self.default_pane_size(window);
         for (addr, point) in ready {
             self.canvas_state.pending_points.remove(&addr);
+            if self.canvas_state.tile.as_ref().is_some_and(|t| t.contains(&addr)) { continue; }
             if let Err(error) = self.place_canvas_card(&addr, point, default_size, true, cx) {
                 self.canvas_state.error = Some(error);
             }
@@ -3697,7 +3866,7 @@ impl AppWindow {
             }
         }
         if state.doc.room.as_ref().is_some_and(|id| !state.doc.spaces.iter().any(|s| &s.space == id)) {
-            state.untile();
+            state.untile(self.person.tile_restore_dock, self.person.tile_gap);
             state.step(canophy::Intent::Go(None));
             changed = true;
         }
@@ -4141,6 +4310,7 @@ impl AppWindow {
             self.animate_camera(window, cx);
         } else { self.canvas_changed(cx); }
         self.sync(window, cx);
+        if name.starts_with("view.") { self.tile_canvas(false, window, cx); }
         cx.notify();
     }
     fn preview_card(
@@ -4173,7 +4343,13 @@ impl AppWindow {
         } else {
             Focus::Idle
         };
-        Ring::of(focus, state.doc.effective_color(id).map(|hue| c(&hue.tint_token())), synced)
+        let mut ring = Ring::of(focus, state.doc.effective_color(id).map(|hue| c(&hue.tint_token())), synced);
+        if matches!(focus, Focus::Selected | Focus::Entered) && !synced {
+            let tiled = state.tile.as_ref().is_some_and(|t| t.contains(id));
+            let color = if tiled { &self.person.tile_focus_border_color } else { &self.person.canvas_focus_border_color };
+            ring.color = settings::color_or_literal(color);
+        }
+        ring
     }
 
     /// A button (18 world px) that shows the pane's current color and opens its choices.
@@ -4229,7 +4405,7 @@ impl AppWindow {
         let rest = card.id.clone();
         let card_element = div().id(SharedString::from(format!("preview-{}", card.id))).debug_selector(|| "pane-card".into()).absolute().left(px(px0)).top(px(py0))
                 .w(px(pw)).h(px(ph))
-                .flex().flex_col().text_size(rems(1.)).bg(c("surface")).map(|d| self.pane_ring(&card.id, false).paint(d)).rounded(wpx(ui::RADIUS)).overflow_hidden()
+                .flex().flex_col().text_size(rems(1.)).bg(c("surface")).map(|d| self.pane_ring(&card.id, false).paint(d)).rounded(wpx(self.canvas_corner_radius())).overflow_hidden()
                 .occlude()
                 // Capture phase: raise and select before the body handles input and can take focus.
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -4307,7 +4483,7 @@ impl AppWindow {
                             canophy::Owner::Content => {}
                         }
                     })))
-                .children(Self::resize_zones(card, &layout, self.canvas_state.locked(), cx));
+                .children(self.resize_zones(card, &layout, cx));
         ScaledPane::new(layout.scale, card_element).into_any_element()
     }
 
@@ -4320,27 +4496,27 @@ impl AppWindow {
 
     /// Eight resize hitboxes shared by expanded terminals and boxed panes: overlay chrome, so
     /// the same screen size at every zoom, and none on a pane too small to grab (`GRIP_MIN`).
-    /// While `locked` (tile view) they show the not-allowed cursor and grab nothing.
-    fn resize_zones(card: &canvas::Pane, layout: &canophy::Layout, locked: bool, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
+    /// Tile view uses split dividers in place of pane grips.
+    fn resize_zones(&self, card: &canvas::Pane, layout: &canophy::Layout, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
+        if self.canvas_state.locked() { return vec![]; }
         let boxed = card.boxed();
         let browser = card.url().is_some();
         let [_, _, width, height] = card.pinned.unwrap_or(card.rect.array());
         let inside = [layout.screen[2] - 2. * canophy::layout::BORDER, layout.screen[3] - 2. * canophy::layout::BORDER];
         grip_rects(inside).into_iter().map(|(zone, [x, y, w, h])| {
             let id = card.id.clone();
-            let cursor = if locked { CursorStyle::OperationNotAllowed } else { match zone {
+            let cursor = match zone {
                 (0, _) => CursorStyle::ResizeUpDown,
                 (_, 0) => CursorStyle::ResizeLeftRight,
                 (a, b) if a == b => CursorStyle::ResizeUpLeftDownRight,
                 _ => CursorStyle::ResizeUpRightDownLeft,
-            } };
+            };
             div().id(SharedString::from(format!("canvas-resize-{id}-{}-{}", zone.0, zone.1)))
                 .absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).cursor(cursor).block_mouse_except_scroll()
-                .when(boxed && zone == (1, 1), |d| d.rounded_br(wpx(ui::RADIUS))
+                .when(boxed && zone == (1, 1), |d| d.rounded_br(wpx(self.canvas_corner_radius()))
                 .border_r_2().border_b_2().border_color(c("muted-foreground"))
                 .hover(|d| d.border_color(c("foreground"))))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    if locked { return cx.stop_propagation(); }
                     this.begin_layout();
                     this.raise_pane(&id, cx);
                     if browser { this.select_browser_pane(&id); }
@@ -4467,7 +4643,7 @@ impl AppWindow {
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = false; }
                 if (e.button == MouseButton::Left && this.canvas_state.wire.sticky)
-                    || this.canvas_input_covered(e.position) { return; }
+                    || this.canvas_input_covered(e.position) || this.canvas_state.locked() { return; }
                 // A press ends any camera motion; a gesture's end also shows mods the panes.
                 this.rest_camera(cx);
                 let state = &mut this.canvas_state;
@@ -4509,7 +4685,9 @@ impl AppWindow {
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                             if phase != DispatchPhase::Capture || e.button != MouseButton::Left { return; }
                             up.update(cx, |this, cx| {
-                                if this.wire_release(e.position, window, cx) {
+                                if this.end_tile_swap(e.position, window, cx) || this.end_tile_drag(cx) {
+                                    cx.stop_propagation();
+                                } else if this.wire_release(e.position, window, cx) {
                                     cx.stop_propagation();
                                 } else if this.canvas_state.marquee.is_some() {
                                     this.update_marquee(e.position, b, window.scale_factor(), true);
@@ -4538,6 +4716,10 @@ impl AppWindow {
                         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                             if phase != DispatchPhase::Capture { return; }
                             move_view.update(cx, |this, cx| {
+                                if this.tile_drag_move(e, window, cx) {
+                                    cx.stop_propagation();
+                                    return;
+                                }
                                 if this.canvas_state.marquee.is_some() {
                                     if e.pressed_button == Some(MouseButton::Left) {
                                         if this.update_marquee(e.position, b, window.scale_factor(), false) {
@@ -4720,8 +4902,7 @@ impl AppWindow {
                     cx.notify();
                 }),
             )
-            // Tile view follows any click, wherever it lands (terminals keep their mouse-up):
-            // once the event is done, a new selection becomes the large tile and drags snap back.
+            // A press may have opened a pill. Reconcile after the event so its drag has ended.
             .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, window, cx| {
                 if this.canvas_state.tile.is_some() && this.canvas_state.marquee.is_none() {
                     cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx));
@@ -4846,7 +5027,7 @@ impl AppWindow {
         // Every pane kind joins one z-sorted list, so overlapping panes stack the same whatever they are.
         // A rename's input is its own view: typing notifies it, not this window, so no pane replays meanwhile.
         let renaming = state.rename.is_some();
-        let mut pills: Vec<((bool, u64), AnyElement)> = Vec::new();
+        let mut pills: Vec<((bool, bool, u64), AnyElement)> = Vec::new();
         let mut drawn_sims = vec![];
         let mut drawn_pages = vec![];
         // An expanded browser fills the canvas area: no other pane is drawn.
@@ -4888,7 +5069,7 @@ impl AppWindow {
             };
             marquee_cells.insert(card.id.clone(), canophy::layout(camera, card).screen);
             let element = framed(card, element);
-            pills.push((paint_order(card), element));
+            pills.push((canvas_paint_order(state, card), element));
         }
         // A docked simulator is drawn while its tab is the panel's active one.
         drawn_sims.extend(state.active_panel_pane().filter(|id| state.doc.panes.iter().any(|p| p.id == *id && p.sim().is_some())).map(str::to_owned));
@@ -4901,7 +5082,9 @@ impl AppWindow {
             .panes
             .iter()
             .filter(|card| {
-                card.terminal().is_some() && shown_doc.shown(card) && canvas::view_allows(
+                card.terminal().is_some() && shown_doc.shown(card)
+                    && !state.tile.as_ref().is_some_and(|tile| tile.hides(&card.id))
+                    && canvas::view_allows(
                     &state.doc.view,
                     self.live
                         .get(&card.id)
@@ -4936,7 +5119,7 @@ impl AppWindow {
             let (icon, tint) = program_icon(&json!({"program":sub.program}));
             let mut pill = Self::pane_header().id(SharedString::from(format!("canvas-sub-{parent}-{}", sub.id)))
                 .absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
-                .rounded(wpx(ui::RADIUS)).map(|d| self.pane_ring(&key, false).paint(d)).bg(c("surface"))
+                .rounded(wpx(self.canvas_corner_radius())).map(|d| self.pane_ring(&key, false).paint(d)).bg(c("surface"))
                 .when(sub.done, |d| d.opacity(0.5)).occlude()
                 .child(div().flex_none().mt(wpx(1.)).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
             let text = div().flex_1().min_w_0().child(div().text_ellipsis().when(sub.done, |d| d.text_color(c("muted-foreground")))
@@ -4958,7 +5141,7 @@ impl AppWindow {
                 this.open_menu(MenuTab::CanvasColors, json!({"pane":color_menu}), Some(e.position), window, cx);
                 cx.stop_propagation();
             }));
-            pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, pill).into_any_element())));
+            pills.push((canvas_paint_order(state, &card), framed(&card, ScaledPane::new(layout.scale, pill).into_any_element())));
         }
         let mut shown = shown;
         shown.sort_by_key(|c| c.z);
@@ -4970,26 +5153,41 @@ impl AppWindow {
             let paused = self.paused_agent(&card).map(|saved| json!({"program":crate::programs::saved_program(&saved.program)}));
             let name = paused.as_ref().and_then(|r| r["program"]["name"].as_str())
                 .map(str::to_owned).unwrap_or_else(|| self.pill_name(&addr));
-            // A pill, or an expanded cell (a pill over a terminal), is a picture of its world rect.
+            // Pills and expanded terminal panes scale with their world rect.
             let layout = canophy::layout(cam(&card), &card);
             marquee_cells.insert(card.id.clone(), canophy::layout(camera, &card).screen);
             let [x, y, sw, sh] = layout.screen;
             let expanded = card.size().is_some();
             let is_synced = synced.contains(&addr);
             let frame = self.pane_ring(&addr, is_synced);
-            let mut pill = Self::pane_header()
-                .id(SharedString::from(format!("canvas-{addr}")))
-                .debug_selector(|| "cell-pill".into())
-                .when(!expanded, |d| frame.paint(d.absolute().left(px(x)).top(px(y)).rounded(wpx(ui::RADIUS))).bg(c("surface")).occlude())
-                .w(px(sw))
-                .map(|d| if expanded { d.h(wpx(canvas::HEADER)) } else { d.h(px(sh)) });
+            let (_, bottom) = canophy::layout::terminal_header();
+            let mut pill = if expanded {
+                div().w_full().h(px(layout.header)).flex_none().flex().items_center().overflow_hidden()
+                    .px(wpx(10.)).gap(wpx(8.)).text_size(wpx(12.)).bg(c("background"))
+            } else {
+                frame.paint(Self::pane_header().absolute().left(px(x)).top(px(y)).rounded(wpx(self.canvas_corner_radius())))
+                    .bg(c("surface")).occlude().w(px(sw)).h(px(sh))
+            }.id(SharedString::from(format!("canvas-{addr}")))
+                .debug_selector(move || if expanded { "terminal-header".into() } else { "cell-pill".into() });
             let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
-            // Glyphs sit on the first line, so a two-line name keeps its icon top-left.
-            pill = pill.child(div().flex_none().mt(wpx(1.)).debug_selector(|| "cell-icon".into()).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
+            // A collapsed pane can show two lines under its top-aligned icon.
+            // An expanded header is the name, the path and the controls; the icon is for pills.
+            if !expanded {
+                pill = pill.child(div().flex_none().mt(wpx(1.))
+                    .debug_selector(|| "cell-icon".into()).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
+            }
+            let (name, detail, status) = if expanded && layout.header > 0. {
+                self.terminal_header_text(&addr, &name, paused.as_ref().map(|p| &p["program"]).unwrap_or(&rec["program"]), cx)
+            } else {
+                (name, String::new(), rec["status"].as_str().unwrap_or_default())
+            };
             // On an expanded cell, double-clicking the name edits its tab's name in place (a pill enters instead).
             let tab_id = self.model.pane_of(&addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.id.clone()).filter(|_| expanded);
             let editing = tab_id.as_ref().and_then(|id| state.rename.as_ref().filter(|(t, _, _)| *t == Rename::Tab(id.clone())));
-            let name_box = div().flex_1().min_w_0().line_clamp(if expanded { 1 } else { 2 }).text_ellipsis()
+            let name_box = div().min_w_0().line_clamp(if expanded { 1 } else { 2 }).text_ellipsis()
+                .when(!expanded, |d| d.flex_1())
+                .when(expanded, |d| d.max_w(wpx(260.)).font_weight(FontWeight::MEDIUM).text_color(c("foreground")))
+                .when(editing.is_some(), |d| d.flex_1())
                 .when_some(editing, |d, (_, input, _)| d.child(gpui_base::Input::new(input)))
                 .when(editing.is_none(), |d| d.child(name.clone()))
                 .id(SharedString::from(format!("canvas-name-{addr}")));
@@ -5004,14 +5202,16 @@ impl AppWindow {
                     }
                 })).into_any_element(),
                 None => name_box.into_any_element(),
-            }).children(pill_badge);
-            if agent && rec["status"] == "working" {
+            }).when(expanded && editing.is_none(), |d| d.child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail)))
+                .children(pill_badge);
+            let status_visible = !expanded || self.person.pane_header_show_status;
+            if status_visible && (expanded || agent) && status == "working" {
                 pill = pill.child(
                     svg()
                         .path("mods/workspace-chrome/spinner.svg")
                         .size(wpx(12.))
-                        .mt(wpx(3.))
-                        .text_color(c("muted-foreground"))
+                        .flex_none().when(!expanded, |s| s.mt(wpx(3.)))
+                        .text_color(c(if expanded { "working" } else { "muted-foreground" }))
                         .with_animation(
                             "working",
                             Animation::new(Duration::from_millis(900)).repeat(),
@@ -5020,7 +5220,13 @@ impl AppWindow {
                             },
                         ),
                 );
-            } else if agent && rec["status"] == "blocked" {
+            } else if status_visible && expanded && status == "blocked" {
+                pill = pill.child(div().flex_none().px(wpx(6.)).h(wpx(18.)).flex().items_center().rounded(wpx(5.))
+                    .bg(c("blocked").opacity(38. / 255.)).text_size(wpx(10.5)).font_weight(FontWeight::SEMIBOLD)
+                    .text_color(c("blocked")).child("Needs you"));
+            } else if status_visible && expanded && status == "done" {
+                pill = pill.child(div().flex_none().size(wpx(7.)).rounded_full().bg(c("done")));
+            } else if !expanded && agent && status == "blocked" {
                 pill = pill.child(
                     svg()
                         .path("frame/settings/bell.svg")
@@ -5038,7 +5244,11 @@ impl AppWindow {
                         .text_color(c("muted-foreground")),
                 );
             }
-            pill = pill.child(self.pane_color_swatch(&card.id, cx));
+            if expanded && layout.header > 0. {
+                pill = self.terminal_header_controls(pill, &addr, cx);
+            } else {
+                pill = pill.child(self.pane_color_swatch(&card.id, cx));
+            }
             let menu_addr = addr.clone();
             pill = pill.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| matches!(t, Rename::Tab(_))) {
@@ -5069,7 +5279,9 @@ impl AppWindow {
                         if this.canvas_state.selected.contains(&drag_addr) { this.canvas_state.selected.retain(|id|id!=&drag_addr); }
                         else { this.canvas_state.selected.push(drag_addr.clone()); }
                     } else if !this.canvas_state.selected.contains(&drag_addr) { this.canvas_state.selected = vec![drag_addr.clone()]; }
-                    this.canvas_state.drag = Some((Some(drag_addr.clone()), e.position));
+                    if !this.canvas_state.locked() {
+                        this.canvas_state.drag = Some((Some(drag_addr.clone()), e.position));
+                    }
                     cx.stop_propagation();
                     if !this.canvas_state.mode { this.leave_zoom(window, cx); }
                     this.canvas_state.mode = true;
@@ -5093,13 +5305,12 @@ impl AppWindow {
             );
             if !expanded {
                 let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: None });
-                pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, pill).replay(replay).into_any_element())));
+                pills.push((canvas_paint_order(state, &card), framed(&card, ScaledPane::new(layout.scale, pill).replay(replay).into_any_element())));
                 continue;
             }
             // The terminal is drawn at the pane's scale; `sync_panes` gave it its grid.
             let slot = cell_slot(&card.id);
             let live = self.terms.get(&slot);
-            let compact = terminal_compact(state, &card);
             let (select_addr, mode_addr) = (card.id.clone(), card.id.clone());
             let cell_traits = canophy::traits(&card.kind);
             let body = div()
@@ -5109,10 +5320,12 @@ impl AppWindow {
                 .w_full()
                 .overflow_hidden()
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    // Law 11: only the entered cell's terminal takes clicks. Elsewhere a click selects
-                    // the cell (and leaves the entered one), a drag moves it, a double-click enters it.
-                    let entered = this.canvas_state.entered() == Some(mode_addr.as_str());
-                    let owner = canophy::press_owner(&cell_traits, canophy::Placement::Canvas { entered });
+                    let placement = if this.canvas_state.locked() {
+                        canophy::Placement::Tiled
+                    } else {
+                        canophy::Placement::Canvas { entered: this.canvas_state.entered() == Some(mode_addr.as_str()) }
+                    };
+                    let owner = canophy::press_owner(&cell_traits, placement);
                     if e.button == MouseButton::Left && owner == canophy::Owner::Canvas {
                         this.raise_pane(&mode_addr, cx);
                         if !this.canvas_state.mode { this.leave_zoom(window, cx); }
@@ -5126,15 +5339,24 @@ impl AppWindow {
                                 if this.canvas_state.selected.contains(&mode_addr) { this.canvas_state.selected.retain(|k| k != &mode_addr); }
                                 else { this.canvas_state.selected.push(mode_addr.clone()); }
                             } else if !this.canvas_state.selected.contains(&mode_addr) { this.canvas_state.selected = vec![mode_addr.clone()]; }
-                            this.begin_layout();
-                            this.canvas_state.pan_moved = false;
-                            this.canvas_state.drag = Some((Some(mode_addr.clone()), e.position));
+                            if !this.canvas_state.locked() {
+                                this.begin_layout();
+                                this.canvas_state.pan_moved = false;
+                                this.canvas_state.drag = Some((Some(mode_addr.clone()), e.position));
+                            }
                         }
                         cx.stop_propagation();
                         cx.notify();
                     }
                 }))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    if this.canvas_state.locked() {
+                        if this.canvas_state.entered() != Some(&select_addr) {
+                            this.focus_canvas_pane(select_addr.clone(), window, cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The terminal took the focus; the cell is the one selected, and the canvas does not pan.
                     // A synced pane keeps the selection, or typing into it would end sync input.
                     if !this.canvas_state.synced.borrow().contains(&select_addr) { this.canvas_state.selected = vec![select_addr.clone()]; }
@@ -5148,17 +5370,12 @@ impl AppWindow {
                     cx.stop_propagation();
                     cx.notify();
                 }))
-                .child(match live.filter(|_| !compact) {
+                .child(match live {
                     Some(t) => shown_terminal(&t.view, cx),
-                    None if compact => div().size_full().flex().flex_col().items_center().justify_center().gap(wpx(8.)).p(wpx(8.))
-                        .bg(c("surface")).text_size(wpx(13.)).text_color(c("foreground"))
-                        .child(icon_element(&icon, tint, wpx(28.), c("foreground")))
-                        .child(div().max_w_full().truncate().child(name.clone()))
-                        .into_any_element(),
-                    None => div().size_full().rounded_b(px(layout.inner_radius(ui::RADIUS) * layout.scale)).bg(crate::terminal::hsla(crate::vt::theme().bg)).into_any_element(),
+                    None => div().size_full().rounded_b(px(layout.inner_radius(self.canvas_corner_radius()) * layout.scale)).bg(crate::terminal::hsla(crate::vt::theme().bg)).into_any_element(),
                 });
-            let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: live.filter(|_| !compact).map(|t| t.view.entity_id()) });
-            pills.push((paint_order(&card), framed(&card, ScaledPane::new(layout.scale, div()
+            let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: live.map(|t| t.view.entity_id()) });
+            pills.push((canvas_paint_order(state, &card), framed(&card, ScaledPane::new(layout.scale, div()
                 .id(SharedString::from(format!("canvas-cell-{}", card.id)))
                 .absolute()
                 .left(px(x))
@@ -5166,7 +5383,15 @@ impl AppWindow {
                 .w(px(sw))
                 .h(px(sh))
                 .text_size(rems(1.))
-                .rounded(wpx(ui::RADIUS))
+                .rounded(wpx(self.canvas_corner_radius()))
+                .when(state.tile.as_ref().is_some_and(|tile| tile.contains(&card.id)) && !state.selected.contains(&card.id),
+                    |d| d.opacity(self.person.tile_dim_inactive))
+                .when(self.person.pane_header_buttons == settings::HeaderButtons::Hover || self.person.tile_focus_follows_mouse, |d| {
+                    let id = card.id.clone();
+                    d.on_hover(cx.listener(move |this, hovered, window, cx| {
+                        this.terminal_hover(&id, *hovered, window, cx);
+                    }))
+                })
                 .map(|d| frame.paint(d))
                 .bg(c("surface"))
                 .overflow_hidden()
@@ -5174,14 +5399,15 @@ impl AppWindow {
                 .flex_col()
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(pill)
+                .children((layout.header > 0.).then_some(pill))
+                .when(bottom, |d| d.flex_col_reverse())
                 .child(div().relative().flex().flex_1().min_h_0().w_full()
                     .child(body.when(paused.is_some(), |d| d.opacity(0.3)))
                     .when(paused.is_some(), |d| {
                         let id = card.id.clone();
                         d.child(div().absolute().inset_0().flex().items_center().justify_center()
                             .child(div().flex().flex_col().items_center().gap(wpx(6.)).p(wpx(10.))
-                                .rounded(wpx(ui::RADIUS)).bg(c("surface")).occlude()
+                                .rounded(wpx(self.canvas_corner_radius())).bg(c("surface")).occlude()
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .child(icon_element(&icon, tint, wpx(22.), c("foreground")))
                                 .child(div().font_weight(FontWeight::SEMIBOLD).text_color(c("foreground")).child("Paused session"))
@@ -5191,11 +5417,13 @@ impl AppWindow {
                                         this.run("canvas.resume", json!({"pane":id}), window, cx);
                                     })))))
                     }))
-                .children(Self::resize_zones(&card, &layout, self.canvas_state.locked(), cx)))
+                .children(self.resize_zones(&card, &layout, cx)))
                 .replay(replay).into_any_element())));
         }
         pills.sort_by_key(|(z, _)| *z);
         for (_, pill) in pills { area = area.child(pill); }
+        area = area.children(self.tile_dividers(cx));
+        area = area.children(self.tile_drop_preview());
         if !shown_doc.panes.iter().any(|p| shown_doc.shown(p))
             && (state.doc.room.is_some() || self.model.spaces.iter().all(|s| root_space(s)))
         {
@@ -5763,13 +5991,6 @@ fn edge_push(rect: Bounds<Pixels>, bounds: Bounds<Pixels>, pointer: Point<Pixels
     ])
 }
 
-/// Whether an expanded terminal is a tile squeezed below readable size: it shows who it is
-/// instead of its text, and its program keeps its grid.
-fn terminal_compact(state: &State, card: &canvas::Pane) -> bool {
-    state.tile.is_some() && state.entered() != Some(card.id.as_str())
-        && (card.rect.w < canvas::TILE_COMPACT[0] || card.rect.h < canvas::TILE_COMPACT[1])
-}
-
 /// A pane's eight resize grips inside its frame (`size`, screen px), each with its zone and
 /// `[x, y, w, h]` from the frame's inner top-left. Overlay chrome: the same screen size at
 /// every zoom, and none when the pane is too small to grab (`GRIP_MIN`). The browser mask
@@ -5793,6 +6014,11 @@ pub(super) const GRIP_CORNER: f32 = 12.;
 pub(super) const GRIP_MIN: f32 = 48.;
 
 /// Panes paint by z, with pinned panes over every canvas pane.
+fn canvas_paint_order(state: &State, pane: &canvas::Pane) -> (bool, bool, u64) {
+    let (pinned, z) = paint_order(pane);
+    (pinned, state.tile.as_ref().is_some_and(|tile| tile.contains(&pane.id)), z)
+}
+
 pub(super) fn paint_order(p: &canvas::Pane) -> (bool, u64) { (p.pinned.is_some(), p.z) }
 
 /// Whether the wheel with these modifiers zooms the canvas (Cmd on macOS, Ctrl elsewhere).
@@ -5927,8 +6153,19 @@ fn action_key(keys: &[(String, String, String)], command: &str) -> Option<String
 
 /// Prefer the binding used while navigating the canvas.
 fn action_binding(keys: &[(String, String, String)], command: &str) -> Option<String> {
-    keys.iter().filter(|(_, _, action)| action == command)
-        .min_by_key(|(section, _, _)| match section.as_str() { "canvas-mode" => 0, "layout:main" => 1, "global" => 2, _ => 3 })
+    keys.iter().filter(|(_, _, action)| {
+        if action == command { return true; }
+        if !action.starts_with('{') { return false; }
+        let Ok(value) = serde_json::from_str::<serde_json::Map<String, Value>>(action) else { return false };
+        let Ok((name, args)) = (crate::keys::CommandBinding { value }).command() else { return false };
+        let Some(args) = args.as_object() else { return false };
+        if let Some((wanted, arg)) = command.split_once(':') {
+            name == wanted && args.len() == 1 && crate::commands::find(wanted)
+                .and_then(|cmd| cmd.args.first()).is_some_and(|first| args.get(first.name).and_then(Value::as_str) == Some(arg))
+        } else {
+            name == command && args.is_empty()
+        }
+    }).min_by_key(|(section, _, _)| match section.as_str() { "canvas-mode" => 0, "layout:main" => 1, "global" => 2, _ => 3 })
         .map(|(_, key, _)| key.clone())
 }
 
@@ -5996,7 +6233,7 @@ fn pill_label(given: Option<&str>, rec: &Value) -> String {
         return if shown.is_empty() { "agent" } else { shown }.to_owned();
     }
     if program["shell"] == true {
-        return "terminal".into();
+        return if shown.is_empty() { "terminal" } else { shown }.to_owned();
     }
     let mut argv: Vec<&str> = rec.pointer("/foreground/argv").and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
@@ -7052,7 +7289,7 @@ mod pill_label_tests {
         assert_eq!(pill_label(Some("review"), &claude("Fix pill labels")), "review");
         assert_eq!(pill_label(Some("claude"), &claude("")), "Claude Code");
         let shell = json!({"foreground":{"argv":["zsh"]},"program":{"key":"shell","name":"zsh","shell":true}});
-        assert_eq!(pill_label(Some(""), &shell), "terminal");
+        assert_eq!(pill_label(Some(""), &shell), "zsh");
         let uv = json!({"foreground":{"argv":["uv","run","main.py"]},"program":{"key":"uv","name":"uv","shell":false}});
         assert_eq!(pill_label(None, &uv), "uv");
         let wrapped = json!({"foreground":{"argv":["/bin/zsh","-lic","\"$@\"; exec \"$0\" -li","/bin/zsh","claude"]},"program":{"key":"zsh","name":"zsh","shell":false}});
@@ -7207,6 +7444,9 @@ mod tile_tests {
                 {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1}
             ])).unwrap();
             for t in ["t1", "t2"] { this.live.insert(t.into(), json!({})); }
+            let keys = if cfg!(target_os = "macos") { include_str!("../../defaults/keys.macos.json") } else { include_str!("../../defaults/keys.json") };
+            crate::keys::install(crate::keys::parse(keys).unwrap(), cx);
+            this.layout_name = "main".into();
             this.person.zoom_on_enter = true;
             this.person.tile_focus_grows = false;
             this.canvas_state.selected = vec!["t1".into(), "t2".into()];
@@ -7231,6 +7471,101 @@ mod tile_tests {
             assert_eq!(this.canvas_state.doc.panes[0].rect, rect);
             assert_eq!(this.canvas_state.doc.camera, camera);
             assert!(this.canvas_state.motion.camera.target().is_none());
+        });
+
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-alt-right" } else { "alt-right" });
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            assert_eq!(this.canvas_state.entered(), Some("t2"), "pane.go reaches the canvas from an entered terminal");
+            let area = this.canvas_state.tile.as_ref().unwrap().area;
+            let split = this.canvas_state.doc.panes[1].rect;
+            this.run_key("pane.zoom", json!({}), window, cx);
+            assert_eq!(this.canvas_state.doc.panes[1].rect.array(), area);
+            assert_eq!(this.canvas_state.doc.panes[0].rect, rect, "zoom leaves the other pane's geometry intact");
+            this.run_key("pane.zoom", json!({}), window, cx);
+            assert_eq!(this.canvas_state.doc.panes[1].rect, split);
+            this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx);
+        });
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-ctrl-left" } else { "ctrl-alt-shift-left" });
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| {
+            assert!(this.canvas_state.doc.panes[0].rect.w < rect.w, "pane.resize reaches the split from canvas mode");
+        });
+    }
+
+    const DROP: &str = "window::canvas_view::tile_tests::dragging_a_grip_previews_and_makes_the_split";
+    #[test]
+    fn grip_drag_drop_check() { in_own_process(DROP); }
+
+    /// Dragging a pane's grip over another tile previews the shape the drop makes, then makes it.
+    #[gpui::test]
+    fn dragging_a_grip_previews_and_makes_the_split(cx: &mut TestAppContext) {
+        if !running_alone(DROP) { return; }
+        let (view, cx) = open_window(cx, "tile-drop", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1},
+                {"id":"t3","kind":"terminal","props":{"size":[600,400]},"rect":[0,500,600,400],"z":2}
+            ])).unwrap();
+            for t in ["t1", "t2", "t3"] { this.live.insert(t.into(), json!({})); }
+            this.canvas_state.selected = vec!["t1".into(), "t2".into(), "t3".into()];
+            this.tile_canvas(true, window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        // A point `fx`, `fy` of the way across a tile, in window coordinates.
+        let spot = |cx: &gpui::VisualTestContext, id: &str, fx: f32, fy: f32| view.read_with(cx, |this, _| {
+            let [x, y, w, h] = this.canvas_state.marquee_cells.borrow()[id];
+            this.canvas_bounds().unwrap().origin + point(px(x + w * fx), px(y + h * fy))
+        });
+        let rect = |cx: &gpui::VisualTestContext, id: &str| view.read_with(cx, |this, _| {
+            this.canvas_state.tile.as_ref().unwrap().tree.as_ref().unwrap()
+                .rects(this.canvas_state.tile.as_ref().unwrap().area, this.person.tile_gap).into_iter().find(|(k, _)| k == id).unwrap().1
+        });
+        let t1 = rect(cx, "t1");
+
+        // A new pane's shell is born at the grid its pane will have, so nothing it prints
+        // (zsh pads its `%` mark to the width it starts at) is rewrapped by a later resize.
+        view.update_in(cx, |this, window, _| {
+            let default = this.person.terminal_size;
+            let split = this.new_pane_grid(Some(("t1", crate::canophy::Direction::Right)), window);
+            assert!(split.0 < default[0], "a split tile is narrower than the default pane: {split:?}");
+            // Outside a split the default pane's own grid comes back.
+            assert_eq!(this.new_pane_grid(None, window), (default[0], default[1]));
+        });
+
+        // Over the middle of t1: the preview is t1's own shape (a swap).
+        let middle = spot(cx, "t1", 0.5, 0.5);
+        view.update(cx, |this, _| {
+            this.canvas_state.tile.as_mut().unwrap().swap_drag = Some("t3".into());
+            assert!(this.update_drop(middle));
+            let drop = this.canvas_state.tile.as_ref().unwrap().drop.as_ref().unwrap();
+            assert_eq!((drop.target.as_str(), drop.zone), ("t1", None));
+        });
+
+        // Over t1's left edge: the preview is t3 standing left of t1.
+        let edge = spot(cx, "t1", 0.05, 0.5);
+        view.update(cx, |this, _| {
+            assert!(this.update_drop(edge));
+            let tile = this.canvas_state.tile.as_ref().unwrap();
+            let drop = tile.drop.as_ref().unwrap();
+            assert_eq!((drop.target.as_str(), drop.zone), ("t1", Some(crate::canophy::Direction::Left)));
+            assert!(drop.rect[2] < this.canvas_state.doc.camera.rect_to_screen(t1)[2], "the preview takes part of t1");
+            assert!(!this.update_drop(edge), "the same spot is not a change");
+        });
+
+        // Releasing there makes it: t3 sits left of t1, level with it, and the preview is gone.
+        view.update_in(cx, |this, window, cx| assert!(this.end_tile_swap(edge, window, cx)));
+        cx.run_until_parked();
+        let (t3, t1_after) = (rect(cx, "t3"), rect(cx, "t1"));
+        assert!(t3[0] < t1_after[0] && t3[1] == t1_after[1] && t3[3] == t1_after[3], "t3 {t3:?} t1 {t1_after:?}");
+        view.read_with(cx, |this, _| {
+            let tile = this.canvas_state.tile.as_ref().unwrap();
+            assert!(tile.drop.is_none() && tile.swap_drag.is_none());
         });
     }
 
@@ -7627,12 +7962,12 @@ mod tile_tests {
             assert!(cards.iter().take(3).all(|c| c.size() == Some([c.rect.w, c.rect.h])), "tiles stay expanded at their tile size");
             assert!(cards.iter().take(3).all(|c| c.rect.y + c.rect.h <= cards[3].rect.y), "the pill lines up below the tiles");
             assert_eq!(cards[4].rect, before[4].0, "only terminals and agents tile: a file pane stays put");
-            // Selecting another tile makes it the large one.
+            // Initial grid weights stay in place when focus moves.
             this.canvas_state.selected = vec!["t1".into()];
             this.tile_canvas(false, window, cx);
             this.canvas_state.settle_for_test();
             let cards = &this.canvas_state.doc.panes;
-            assert!(cards[0].rect.w * cards[0].rect.h > cards[1].rect.w * cards[1].rect.h);
+            assert!(cards[1].rect.w * cards[1].rect.h > cards[0].rect.w * cards[0].rect.h);
             assert!(cards[0].rect.x < cards[1].rect.x && cards[0].rect.y < cards[2].rect.y, "the active tile grows in its own slot");
             // Jittered rects (a click that nudged tiles) do not reorder them.
             let this_cards = &mut this.canvas_state.doc.panes;
@@ -7851,6 +8186,16 @@ mod pane_action_tests {
 
 #[cfg(test)]
 mod hint_tests {
+    #[test]
+    fn header_shortcuts_match_typed_split_direction() {
+        let rows = vec![
+            ("global".into(), "cmd-d".into(), r#"{"command":"pane.split","args":{"direction":"right"}}"#.into()),
+            ("global".into(), "cmd-shift-d".into(), r#"{"command":"pane.split","args":{"direction":"down"}}"#.into()),
+        ];
+        assert_eq!(super::action_binding(&rows, "pane.split:down").as_deref(), Some("cmd-shift-d"));
+        assert_eq!(super::action_binding(&rows, "pane.split:right").as_deref(), Some("cmd-d"));
+    }
+
     #[test]
     fn tooltip_keys_prefer_canvas_then_layout_then_global() {
         let mut rows: Vec<_> = [("mod:test", "q"), ("global", "cmd-x"), ("layout:main", "cmd-w"), ("canvas-mode", "x")]

@@ -469,7 +469,7 @@ pub struct AppWindow {
     /// missing): a broken one is never written over.
     layout_file_ok: bool,
     written_view: String,
-    /// settings.json: zoom and sounds.
+    /// config.toml: zoom and sounds.
     person: settings::Person,
     /// What the last command made or why it didn't (for callers that wait for it).
     reply: Option<Value>,
@@ -497,6 +497,9 @@ pub struct AppWindow {
     folders_checked: HashMap<String, FolderCheck>,
     /// When Canopy started each terminal: a listing already in flight can't know them yet.
     born: RefCell<HashMap<String, Instant>>,
+    /// The grid the next terminal is born at, set by a canvas pane that knows its size before the
+    /// shell starts (zsh pads its `%` mark to the width it starts at, so a later resize leaves it behind).
+    spawn_size: Option<(u16, u16)>,
     /// Connection epoch: ignore replies from an old connection.
     core_generation: u64,
     checking_closed: bool,
@@ -623,6 +626,7 @@ impl AppWindow {
             cwds: HashMap::new(),
             folders_checked: HashMap::new(),
             born: RefCell::new(HashMap::new()),
+            spawn_size: None,
             core_generation: 0,
             checking_closed: false,
             documents_watching: false,
@@ -979,21 +983,23 @@ impl AppWindow {
     }
 
     fn report(&mut self, what: &str, message: &str, window: &mut Window, cx: &mut Context<Self>) {
-        tracing::warn!("{what}.json not applied: {message}");
-        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":format!("{what}.json was not applied"), "body":message, "level":"error"}}), window, cx);
-        let _ = std::fs::write(file(&format!("{what}.error")), format!("{what}.json was not applied: {message}\n"));
+        // Settings and keys both live in config.toml.
+        let name = if matches!(what, "settings" | "keys") { crate::config::FILE.to_owned() } else { format!("{what}.json") };
+        tracing::warn!("{name} not applied: {message}");
+        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":format!("{name} was not applied"), "body":message, "level":"error", "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
+        let _ = std::fs::write(file(&format!("{what}.error")), format!("{name} was not applied: {message}\n"));
     }
 
     // ---- config files ------------------------------------------------------
 
-    /// Changes settings.json from inside the app (the zoom keys). If the file
+    /// Changes config.toml from inside the app (the zoom keys). If the file
     /// is broken mid-edit, the change applies for now without touching it.
     fn write_person(&mut self, change: impl FnOnce(&mut settings::Person), window: &mut Window, cx: &mut Context<Self>) {
         let broken = settings::load_person().is_err();
         change(&mut self.person);
         if !broken {
             if let Err(e) = settings::write_person(&self.person) {
-                tracing::warn!("cannot write settings.json: {e}");
+                tracing::warn!("cannot write config.toml: {e}");
             }
             self.watched.settings = mtime(&settings::path());
         }
@@ -1028,16 +1034,22 @@ impl AppWindow {
     }
 
     fn reload_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What starting did to the config (moved in from settings.json and keys.json), once.
+        if let Some((body, level)) = crate::config::take_note() {
+            self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"Settings now live in config.toml", "body":body, "level":level,
+                "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
+        }
         let s_time = mtime(&settings::path());
         if s_time.is_none() || s_time != self.watched.settings {
-            let (old_gap, old_tile_gap) = (self.person.canvas_gap, self.person.tile_gap);
+            let old_gap = self.person.canvas_gap;
             let loaded = settings::load_person();
             match loaded {
                 Ok(p) => {
                     self.person = p;
                     let _ = std::fs::remove_file(file("settings.error"));
                     if let Some(warning) = std::fs::read_to_string(settings::path()).ok().and_then(|t| settings::unknown_keys(&t)) {
-                        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"settings.json", "body":warning, "level":"warning"}}), window, cx);
+                        self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":crate::config::FILE, "body":warning, "level":"warning",
+                            "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
                     }
                 }
                 Err(e) => self.report("settings", &e, window, cx),
@@ -1051,7 +1063,8 @@ impl AppWindow {
                 for space in spaces { self.solve_layout(None, Some(&space), cx); }
                 self.canvas_changed(cx);
             }
-            if old_tile_gap != self.person.tile_gap { self.tile_canvas(false, window, cx); }
+            self.tile_canvas(false, window, cx);
+            cx.notify();
         }
         let k_time = mtime(&crate::keys::path());
         if k_time.is_none() || k_time != self.watched.keys {
@@ -1336,7 +1349,11 @@ impl AppWindow {
     fn visible(&self) -> (Vec<(String, String)>, Vec<(String, Instance)>) {
         let mut terms = Vec::new();
         if self.has_canvas() {
-            for card in self.canvas_state.doc.panes.iter().filter(|c| c.size().is_some() && self.live.contains_key(&c.id)) {
+            let born = self.born.borrow();
+            let selected = self.canvas_state.selected.last();
+            for card in self.canvas_state.doc.panes.iter().filter(|c| c.size().is_some()
+                && (self.live.contains_key(&c.id) || (selected == Some(&c.id) && born.contains_key(&c.id))))
+            {
                 terms.push((canvas_view::cell_slot(&card.id), card.id.clone()));
             }
         }
@@ -2254,7 +2271,10 @@ impl AppWindow {
             }
             TerminalEvent::OpenUrl(url) => this.open_link(&addr, url.clone(), window, cx),
             TerminalEvent::Peek(address) => this.peek_terminal(address, window, cx),
-            TerminalEvent::TitleChanged => this.publish(cx),
+            TerminalEvent::TitleChanged => {
+                this.publish(cx);
+                if this.has_canvas() { cx.notify(); }
+            }
             TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
             // A canvas cell gets its own menu; tab layouts keep the pane menu.
             TerminalEvent::ContextMenu(at) if this.has_canvas() && this.canvas_state.doc.panes.iter().any(|c| c.id == addr) => {
@@ -2687,6 +2707,7 @@ impl AppWindow {
     /// picks its own shell.
     fn spawn(&mut self, argv: Option<Vec<String>>, cwd: String, follow: bool, space: &str, ctx: &str, on: Option<&str>, size: Option<(u16, u16)>, window: &Window) -> Result<(String, String), String> {
         let argv = argv.unwrap_or_default();
+        let size = self.spawn_size.take().or(size);
         self.require_document(on)?;
         let labels = json!({ "herdr.space": crate::mirror::local(space, on), "herdr.tab": crate::mirror::local(ctx, on), "herdr.seen": "0" });
         let (addr, cwd) = run_following_folder(cwd, follow, on, |cwd| match self.core.run(argv.clone(), cwd.clone(), labels.clone(), on, size, crate::terminal::initial_display(window)) {
@@ -3161,8 +3182,10 @@ impl AppWindow {
         {
             return json!({"error":crate::hc::REMOTE_PAUSED});
         }
+        let canvas_pane = self.has_canvas() && matches!(name,
+            "pane.split" | "pane.close" | "pane.zoom" | "pane.go" | "pane.swap" | "pane.resize" | "pane.equalize");
         // pane.go from a mod block starts at the block, not at the terminal block focused before it.
-        if terminal_block(&self.chrome, self.focused_pane.as_deref()).is_some()
+        if !canvas_pane && terminal_block(&self.chrome, self.focused_pane.as_deref()).is_some()
             && needs_model_pane(name, &args)
             && !(name == "pane.go" && self.focused_block.is_some())
         {
@@ -3200,7 +3223,7 @@ impl AppWindow {
             if !args.is_object() { args = json!({}); }
             args["machine"] = json!(machine);
         }
-        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park") {
+        if !canvas_pane && matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "terminal.keep" | "terminal.park") {
             let node = ["id", "space", "pane"].into_iter().find_map(|k| Self::arg(&args, k));
             let target = node.and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id))).or_else(|| self.model.active_space());
             let machine = if name == "space.new" { Self::arg(&args, "machine") }
@@ -3213,7 +3236,11 @@ impl AppWindow {
             && let Err(error) = self.require_document(space.machine.as_deref())
         { return json!({"error":error}); }
         self.reply = None;
-        self.dispatch(name, &args, person, window, cx);
+        if canvas_pane {
+            self.canvas_pane_command(name, &args, person, window, cx);
+        } else {
+            self.dispatch(name, &args, person, window, cx);
+        }
         self.flush_documents(false, window, cx);
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
     }
@@ -3538,6 +3565,7 @@ impl AppWindow {
                 }
             }
             // ---- panes
+            "pane.resize" | "pane.equalize" => return self.fail(format!("{name} requires tile view")),
             "pane.split" => {
                 let axis = match Self::arg(a, "direction") {
                     Some("right") => Axis::Row,
@@ -4584,7 +4612,7 @@ impl AppWindow {
             invalidate_asset(&path, window, cx);
         }
         let top = |p: &std::path::PathBuf| p.components().next().and_then(|c| c.as_os_str().to_str().map(str::to_owned)).unwrap_or_default();
-        if changed.iter().any(|p| matches!(top(p).as_str(), "settings.json" | "keys.json" | "programs.json" | "themes")) {
+        if changed.iter().any(|p| matches!(top(p).as_str(), "config.toml" | "programs.json" | "themes")) {
             self.reload_config(window, cx);
         }
         // The theme showing may be the file that changed.
@@ -4720,6 +4748,12 @@ impl AppWindow {
         el = el.child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         let canvas_color = self.person.canvas_color.as_deref().filter(|_| n.overlay);
         el = apply_look(el, n, focused.contains(&n.id), canvas_color);
+        if n.overlay && n.id == "status" && self.has_canvas() {
+            let background = if self.canvas_state.locked() { self.person.status_tile_background } else { self.person.status_background };
+            if background == settings::StatusBackground::Opaque {
+                el = el.bg(c(canvas_color.unwrap_or("canvas")));
+            }
+        }
         if n.window_drag {
             el = self.window_drag(el, cx);
         }
@@ -5507,8 +5541,8 @@ impl Render for AppWindow {
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.sync_viewport(window);
-        // A window resize re-tiles (the Files panel does not: it resizes the canvas, not the window).
-        if self.canvas_state.tile_window_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
+        // Window size and toolbar or status coverage determine the area the split tree fills.
+        if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);
         self.sync_panes(cx);
         // Keys on the canvas itself are commands (Space pans), not typing, so the pointer stays.
@@ -6726,7 +6760,7 @@ export default class Probe extends View {
                 {"id":"t2","kind":"terminal","props":{"size":[200,100]},"rect":[224,0,200,100],"z":1}
             ])).unwrap();
             let settings = crate::settings::path();
-            std::fs::write(&settings, r#"{"canvas_gap":60,"space_fill":0.08,"canvas_push":"drop","terminal_size":[140,45]}"#).unwrap();
+            std::fs::write(&settings, "[canvas]\ngap = 60\nspace_fill = 0.08\npush = \"drop\"\n[terminal]\nsize = [140, 45]\n").unwrap();
             this.watched.settings = None;
             this.reload_config(window, cx);
             assert_eq!(this.person.canvas_gap, 60.);
@@ -6745,16 +6779,20 @@ export default class Probe extends View {
             let keys_before: Vec<_> = cx.key_bindings().borrow().bindings()
                 .filter(|b| b.action().name() == "gpui_shell::ShellAction")
                 .map(|b| b.keystrokes().to_vec()).collect();
-            for (name, path) in [("settings", settings.clone()), ("keys", crate::keys::path()), ("programs", programs)] {
-                std::fs::write(&path, "{\n  \"broken\": \n}").unwrap();
-                match name {
-                    "settings" => this.watched.settings = None,
-                    "keys" => this.watched.keys = Some(std::time::UNIX_EPOCH),
-                    _ => this.watched.programs = None,
+            // Settings and keys share config.toml: one broken file reports both.
+            for (names, path, broken, diagnostic) in [(&["settings", "keys"][..], settings.clone(), "[canvas\n", "config.toml:1:"),
+                (&["programs"][..], programs, "{\n  \"broken\": \n}", "programs.json:3:1:")] {
+                std::fs::write(&path, broken).unwrap();
+                if names[0] == "settings" {
+                    this.watched.settings = None;
+                    this.watched.keys = Some(std::time::UNIX_EPOCH);
+                } else {
+                    this.watched.programs = None;
                 }
                 this.reload_config(window, cx);
-                let diagnostic = format!("{name}.json:3:1:");
-                assert!(std::fs::read_to_string(super::file(&format!("{name}.error"))).unwrap().contains(&diagnostic));
+                for name in names {
+                    assert!(std::fs::read_to_string(super::file(&format!("{name}.error"))).unwrap().contains(diagnostic), "{name}");
+                }
                 let toast = this.overlays.last().unwrap();
                 let props = &this.copies[&format!("overlay:{}", toast.id)].inst.props;
                 assert_eq!(props["level"], "error");
@@ -6766,14 +6804,14 @@ export default class Probe extends View {
                 .map(|b| b.keystrokes().to_vec()).collect();
                 assert_eq!(keys_after, keys_before);
             }
-            std::fs::write(settings, r#"{"canvas_gab":24,"canvas_gap":40}"#).unwrap();
+            std::fs::write(settings, "[canvas]\ngab = 24\ngap = 40\n").unwrap();
             this.watched.settings = None;
             this.reload_config(window, cx);
             assert_eq!(this.person.canvas_gap, 40., "the known keys still apply");
             let toast = this.overlays.last().unwrap();
             let props = &this.copies[&format!("overlay:{}", toast.id)].inst.props;
             assert_eq!(props["level"], "warning");
-            assert!(props["body"].as_str().unwrap().contains("did you mean `canvas_gap`?"));
+            assert!(props["body"].as_str().unwrap().contains("did you mean `canvas.gap`?"));
         });
     }
 

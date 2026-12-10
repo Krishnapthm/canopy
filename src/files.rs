@@ -224,7 +224,7 @@ fn watched(rel: &Path) -> bool {
     match first {
         "mods" => mod_file_counts(parts),
         "layouts" | "themes" => true,
-        "settings.json" | "keys.json" | "programs.json" => parts.next().is_none(),
+        "config.toml" | "programs.json" => parts.next().is_none(),
         _ => false,
     }
 }
@@ -724,7 +724,7 @@ mod tests {
             *received.lock().unwrap() = rx.recv().await.ok();
         }).detach();
         cx.run_until_parked();
-        let paths = vec![PathBuf::from("settings.json")];
+        let paths = vec![PathBuf::from("config.toml")];
         let sent = paths.clone();
         std::thread::spawn(move || pending.send(sent).unwrap()).join().unwrap();
         cx.executor().advance_clock(std::time::Duration::from_millis(10));
@@ -778,7 +778,7 @@ mod tests {
 
     #[test]
     fn only_what_people_edit_counts() {
-        assert!(watched(Path::new("settings.json")));
+        assert!(watched(Path::new("config.toml")));
         assert!(watched(Path::new("mods/changes/main.js")));
         assert!(watched(Path::new("layouts/main.json")));
         assert!(!watched(Path::new("view.json")));

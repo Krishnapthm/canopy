@@ -30,7 +30,7 @@ pub fn write_atomic(path: &Path, body: impl AsRef<[u8]>) -> std::io::Result<()> 
     let tmp = std::path::PathBuf::from(name);
     let result = (|| {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        // The replacement keeps the file's permissions: settings.json may be
+        // The replacement keeps the file's permissions: config.toml may be
         // private (0600), and a fresh file would take the umask's (0644).
         match std::fs::metadata(path) {
             Ok(existing) => file.set_permissions(existing.permissions())?,

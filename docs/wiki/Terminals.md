@@ -17,13 +17,19 @@ appear near the last one you opened.
 
 ## Enter a terminal and type
 
-Clicking a terminal only selects it, so you can move it around without typing into it. To type:
+On the free canvas, clicking the terminal body selects the pane so you can move it. In tile view, click the text to focus the terminal. To type on the free canvas:
 
 1. Double-click the pane, or select it and press `Enter`.
 2. Type as usual. Every key goes to the program, including `Esc`, and the mouse wheel scrolls its output.
 3. When you are done, press `Cmd+Esc` (`Ctrl+Esc` on Linux and Windows) or click empty canvas to give the keyboard back to the canvas.
 
 While you are in a terminal, the wheel over *other* terminals still pans the canvas, and `Cmd`+scroll (`Ctrl`+scroll) still zooms.
+
+## Select and copy text
+
+On the free canvas, double-click a terminal to enter it, then drag over its text. In tile view, drag over the text directly. When you release the mouse, Canopy copies the selection to the clipboard and keeps it highlighted.
+
+If a program handles the mouse, such as a full-screen agent, hold `Shift` when you start your drag to select text in Canopy. Set `terminal.select_modifier` to `"alt"` to use Alt (Option on macOS) or `"none"` to select without a modifier even in mouse-reporting programs.
 
 ## Expand, collapse and resize
 
@@ -38,7 +44,7 @@ You can keep as many terminals expanded as you like.
 
 ## Rename a terminal
 
-A terminal is named after its program: agents show their program name (such as **Claude Code**), shells show `terminal`, and other commands show their name without flags. To give one a better name, such as `dev server`:
+A terminal is named after its program: agents show their program name (such as **Claude Code**), shells use their executable name (such as `zsh`, `pwsh` or `cmd`) in both canvas views, in pills and in Classic, and other commands show their name without flags. To give one a better name, such as `dev server`:
 
 - Double-click the name on an expanded pane, type, and press `Enter`. `Esc` cancels.
 - Or right-click and choose **Rename**, which also works on collapsed panes.
@@ -57,7 +63,7 @@ Right-click a terminal's name, header or text for its menu:
 | **Close terminal** | Closes it, asking first. See [Panes](Panes#close-panes). |
 | **Kill terminal** | Ends the terminal right away, without the usual prompt. If panes are wired to it, it asks first (see [Wiring](Wiring#close-a-wired-pane)), because helpers it started end with it. |
 
-The helper bar on a terminal has **Enter**, **Expand** or **Collapse**, **Connect** and **Close**.
+The helper bar has **Enter** and **Connect**. A collapsed pane also has **Expand** and **Close**. On expanded panes, use the [pane header](Panes#use-a-terminal-pane-header) to split, zoom or close it.
 
 ## Pop out a terminal
 
@@ -69,16 +75,20 @@ Enter a terminal, then press `Cmd+=`, `Cmd+-` or `Cmd+0` (`Ctrl+=`, `Ctrl+-` or 
 
 ## After a restart
 
-Because [herdr-core](herdr-core) runs your terminals, they are still there when you reopen Canopy. Reattached `zsh`, `bash`, `fish` and `sh` shells show a clean screen and redraw their prompt instead of replaying old output. Agents and other programs are left exactly as they were.
+Because [herdr-core](herdr-core) runs your terminals, they are still there when you reopen Canopy. Reattached plain shells such as `zsh`, `bash`, `fish` and `pwsh` show a clean screen and redraw their prompt instead of replaying old output. Agents and other programs are left exactly as they were.
 
 ## Settings
 
-Edit these in [settings.json](Settings-and-Themes):
+Edit these in [config.toml](Settings-and-Themes#edit-configtoml).
 
 | Setting | Default | What it does |
 |---|---|---|
-| `terminal_size` | `[100, 30]` | Columns and rows for new expanded terminals and for `=`. Columns 20 to 500, rows 5 to 200. |
-| `confirm_close_terminal` | `true` | Asks before closing a plain terminal. Agents always ask. |
+| `terminal.size` | `[100, 30]` | Columns and rows for new expanded terminals and for `=`. Columns 20 to 500, rows 5 to 200. |
+| `terminal.confirm_close` | `true` | Asks before closing a plain terminal. Agents always ask. |
+| `terminal.copy_on_select` | `true` | Copies the selection when you finish dragging. |
+| `terminal.cursor_color` | `"cursor"` | Caret color, a theme token or `#rrggbb[aa]`. The default follows the theme and is separate from the pane border colors. |
+| `terminal.select_modifier` | `"shift"` | Overrides a program's mouse reporting on a left drag. Also accepts `"alt"` or `"none"`. |
+| `terminal.trim_trailing_spaces` | `true` | Removes trailing spaces from each copied line. |
 
 ## Troubleshooting
 

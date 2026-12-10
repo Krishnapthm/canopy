@@ -74,6 +74,10 @@ A terminal you start with `hc` shows in the window only with the label
 `herdr.space=<id>` (and optionally `herdr.tab=<id>`). Leave background workers
 unlabeled.
 
+Expanded terminal and agent panes show their program, folder and branch in the
+header. The split, zoom and close buttons call the same `pane.*` commands.
+In tile view, drop the grip over another tiled pane to swap their positions.
+
 ## `canopy do`
 
 `canopy do <command>` takes `--key value` arguments (JSON for arrays and objects)
