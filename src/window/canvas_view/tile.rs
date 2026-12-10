@@ -19,7 +19,9 @@ impl Tile {
             self.tree = Some(Split::Leaf(id));
             return;
         };
-        let target = target.map(str::to_owned).unwrap_or_else(|| tree.first_leaf().to_owned());
+        let mut target = target.map(str::to_owned).unwrap_or_else(|| tree.first_leaf().to_owned());
+        // A target that left the tree (closed, hidden) must not strand the new pane.
+        if !tree.contains(&target) { target = tree.first_leaf().to_owned(); }
         tree.split(&target, id, dir, ratio);
     }
 

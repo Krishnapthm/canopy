@@ -27,7 +27,7 @@ pub fn parse(text: &str) -> Result<Value, String> {
     toml_edit::de::from_str::<Value>(text).map_err(|e| {
         let at = e.span().map(|span| {
             let before = &text[..span.start.min(text.len())];
-            format!(":{}:{}", before.lines().count().max(1), before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1)
+            format!(":{}:{}", before.matches('\n').count() + 1, before.len() - before.rfind('\n').map_or(0, |i| i + 1) + 1)
         });
         format!("{FILE}{}: {}", at.unwrap_or_default(), e.message().trim())
     })
