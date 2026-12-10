@@ -194,6 +194,18 @@ export default class QuickCommands extends View {
     cx.notify();
   }
 
+  // The saved commands as they are on disk now. Throws when the file is invalid, so a start
+  // never runs a cached command the file no longer has (the menu bar reads the file directly).
+  async fresh() {
+    const text = await readTextFile(this.path);
+    const { commands, error } = parseCommands(text);
+    if (error) throw new Error(error);
+    this.text = text;
+    this.commands = commands;
+    this.error = null;
+    return commands;
+  }
+
   // Save against the exact file snapshot and refresh the other copy on success.
   async save(commands, cx) {
     if (this.error) {
@@ -217,10 +229,21 @@ export default class QuickCommands extends View {
   }
 
   // Show an active job, reuse its idle shell, or start a headless terminal.
-  async start(cmd, space, cx) {
+  async start(saved, space, cx) {
     // shortcut: local spaces only, add --on <machine> once remote runs are enabled (src/hc.rs REMOTE_ENABLED).
     if (space.machine) {
-      notify({ level: "warning", title: cmd.name, body: "Quick commands run on this computer only" });
+      notify({ level: "warning", title: saved.name, body: "Quick commands run on this computer only" });
+      return;
+    }
+    let cmd;
+    try {
+      cmd = (await this.fresh()).find(c => c.id === saved.id);
+    } catch (e) {
+      notify({ level: "error", title: "Could not start " + saved.name, body: String(e?.message ?? e) });
+      return;
+    }
+    if (!cmd) {
+      notify({ level: "error", title: "Could not start " + saved.name, body: "It was removed from quick-commands.json" });
       return;
     }
     const key = cmd.id + "\0" + space.id;
@@ -234,6 +257,8 @@ export default class QuickCommands extends View {
       }
       const title = (t ? "Could not run " : "Could not start ") + cmd.name;
       try {
+        // hc send waits while the shell holds a half-typed line and submits only after it
+        // (checked with hc 0.1.23), so a rerun never joins the user's input.
         const result = t ? await hc(["send", t.address, cmd.run]).then(async r => {
           if (r.code === 0) await hc(["label", t.address, "canopy.command.started=" + Date.now()]);
           return r;
@@ -277,7 +302,7 @@ export default class QuickCommands extends View {
       if (name !== "run" && args.terminal) {
         t = commandTerminals(list).find(t => t.address === args.terminal);
       } else {
-        const r = resolve(args, this.commands, spaceList, list, canvasPanes());
+        const r = resolve(args, name === "run" ? await this.fresh() : this.commands, spaceList, list, canvasPanes());
         if (name === "run") {
           if (r.error) throw new Error(r.error);
           await this.start(r.command, spaceList.find(s => s.id === r.space), cx);

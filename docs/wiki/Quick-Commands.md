@@ -39,6 +39,8 @@ Click **Start** to run a command in your current [space](Spaces), the room for
 one project folder. Each saved command has one terminal per space. If it is
 already running in another space, its row shows that run, and **Stop** ends it.
 Click **Start** once it's done to type the command into the same shell again.
+If you left a half-typed line at that shell's prompt, the command waits until
+you press Enter or clear the line, then runs on its own line.
 
 ## See its output
 
@@ -134,6 +136,10 @@ for example `~/.config/canopy/quick-commands.json`.
 | `name` | One line, 1-40 characters, unique ignoring case. |
 | `run` | One line, 1-1000 characters. |
 
+Canopy reads the file again each time a command starts, so a change takes
+effect on the next **Start**, from the dropdown or the menu bar. While the file
+has an error, no command starts.
+
 ## For agents
 
 Start the person's quick commands only when asked. Run these from your own
@@ -169,7 +175,8 @@ for file, plan and browser panes opened from a quick command pane.
 ## Troubleshooting
 
 - **A command shows done right away.** It exited. Click **Open in a pane** to see what it printed.
-- **The file has an error.** Canopy shows an error toast and details in the dropdown. Fix `quick-commands.json` by hand to save from the dropdown again.
+- **The file has an error.** Canopy shows an error toast and details in the dropdown. Fix `quick-commands.json` by hand to start commands and save from the dropdown again.
+- **Start does nothing in a shell that is still open.** That shell holds a half-typed line. Open it in a pane, then press Enter or clear the line.
 - **Canopy refuses to run a command in a remote space.** The toast says "Quick commands run on this computer only". Switch to a space on this computer and run it there.
 - **The command fails to start.** Read the error toast for the reason.
 
