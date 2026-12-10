@@ -161,6 +161,11 @@ impl AppWindow {
         let target = crate::comments::Target::Image(path.to_owned());
         let maps = self.bounds.clone();
         let marker_maps = maps.clone();
+        let scale = if self.canvas_state.doc.docked(&id) || card.pinned.is_some() {
+            1.
+        } else {
+            self.canvas_state.doc.camera.zoom()
+        };
         let selection = self
             .canvas_state
             .region
@@ -175,10 +180,10 @@ impl AppWindow {
                 .intersect(&body);
                 div()
                     .absolute()
-                    .left(bounds.origin.x - body.origin.x)
-                    .top(bounds.origin.y - body.origin.y)
-                    .w(bounds.size.width)
-                    .h(bounds.size.height)
+                    .left((bounds.origin.x - body.origin.x) / scale)
+                    .top((bounds.origin.y - body.origin.y) / scale)
+                    .w(bounds.size.width / scale)
+                    .h(bounds.size.height / scale)
                     .border_1()
                     .border_color(c("foreground"))
                     .bg(c("hover"))
@@ -211,8 +216,8 @@ impl AppWindow {
             })
             .child(
                 canvas(
-                    move |b, _, _| {
-                        marker_maps.borrow_mut().insert(key, b);
+                    move |b, window, _| {
+                        marker_maps.borrow_mut().insert(key, window.drawn_bounds(b));
                     },
                     |_, _, _, _| {},
                 )
@@ -227,7 +232,7 @@ impl AppWindow {
                 let bounds = maps.borrow().get(&bounds_key(&id)).copied();
                 let point = self.canvas_state.comment_points.get(&target).copied();
                 let origin = bounds.map(|b| [f32::from(b.origin.x), f32::from(b.origin.y)]).unwrap_or([0., 0.]);
-                let at = point.map(|p| [p[0] - origin[0], p[1] - origin[1]]).unwrap_or([12., 40.]);
+                let at = point.map(|p| [(p[0] - origin[0]) / scale, (p[1] - origin[1]) / scale]).unwrap_or([12., 40.]);
                 let cards = self.comment_cards(&target, cx);
                 body.when_some(self.comment_header(&target, cx), |body, header| {
                     body.child(div().absolute().top(px(4.)).right(px(4.)).child(header))

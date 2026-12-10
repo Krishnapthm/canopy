@@ -3286,6 +3286,9 @@ impl AppWindow {
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
+            "panel.close" if !person && self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) => {
+                return self.fail("Save or discard the open Source draft first.");
+            }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
@@ -3341,10 +3344,13 @@ impl AppWindow {
             }
             "panel.select_tab" => {
                 if let (Some(id), Some(path)) = (a["space"].as_str(), a["path"].as_str()) {
-                    self.go_room(Some(id.to_owned()), window, cx);
-                    if let Some(tab) = self.canvas_state.doc.panel.tabs.iter().find(|tab| tab.file().map(String::as_str) == Some(path)).cloned() {
-                        self.select_panel_tab(Some(tab), window, cx);
+                    if self.canvas_state.active_dock_space() == Some(id)
+                        && self.canvas_state.file_path().map(String::as_str) == Some(path)
+                    { return; }
+                    if !person && self.canvas_state.file_path().is_some_and(|file| self.canvas_state.dirty.contains_key(file)) {
+                        return self.fail("Save or discard the open Source draft first.");
                     }
+                    self.change_panel(canvas_view::PanelChange::SelectInSpace { space: id.to_owned(), path: path.to_owned() }, window, cx);
                 }
             }
             "panel.close_tab" => {
@@ -3357,7 +3363,7 @@ impl AppWindow {
                         // The draft changed after the dialog opened, so the person has not seen this one.
                         if a["generation"].as_u64() != Some(*generation) { return; }
                         state.dirty.remove(path);
-                        state.doc.panel.file_spaces.remove(path);
+                        if saved.pane_id().is_none() { state.doc.panel.file_spaces.remove(path); }
                     }
                     self.close_panel_tab(&saved, window, cx);
                 }
@@ -4385,6 +4391,10 @@ impl AppWindow {
 
     fn handle(&mut self, req: Request, window: &mut Window, cx: &mut Context<Self>) {
         match req {
+            Request::Run { name, args } if name == "panel.discard_draft" => {
+                if let Some(id) = args["id"].as_str() { self.discard_panel_draft(id, window, cx); }
+            }
+
             Request::Run { name, args } => self.run(&name, args, window, cx),
             Request::OpenOverlay { id, spec } => self.open_overlay(id, spec, window, cx),
             Request::OpenMenu { spec } => self.open_menu_for_mod(spec, window, cx),

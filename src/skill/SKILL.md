@@ -146,6 +146,8 @@ A peer's message arrives as `<hc from="t4 name">...</hc>`. Point at files with
 
 ## Open files, notes, images and PDFs
 
+Canvas zoom preserves pane layout. A zoom changes how large the user sees the pane. A resize changes the space its content has to lay out.
+
 ```sh
 canopy pane new file ./README.md            # a file beside you, wired to you
 canopy pane new file ./diagram.png          # images and PDFs too

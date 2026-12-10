@@ -43,15 +43,12 @@ pane's minimum size takes priority when space runs out.
 **7. Content you're working in gets the pinch.** A pane that handles pinch gets it when
 entered on the canvas, docked or popped out. Otherwise, the pinch zooms the canvas.
 
-**8. A moving camera shows a picture of the panes.** While a pan, pinch, wheel zoom, ease or
-pan momentum moves the camera, panes stay laid out under one camera (the raster) and the GPU
-moves and scales that drawing onto the live camera, the way macOS moves finished window
-pictures in Stage Manager. Text keeps its shape, live output keeps streaming, and an idle
-terminal replays its cached drawing instead of painting its grid again. Once the picture would
-scale past 0.5x or 1.4x the panes are laid out again under the live camera, and when the camera
-rests (the gesture ends, or 160 ms after its last event) they are drawn crisp under it. Pinned,
-browser and simulator panes keep the live camera. A PDF rasterizes its page bitmap for the
-ease's destination and keeps its current bitmap during a gesture.
+**8. Canvas zoom preserves pane layout.** File, PDF, image, mod and simulator panes lay
+out at 100%. Their picture scales to the live camera throughout the gesture and at rest.
+The terminal renderer keeps its grid and uses the held raster camera for sharper glyphs.
+On macOS, an AppKit container scales the browser's fixed CSS viewport. The Linux CEF
+prototype still resizes its page. PDFs keep their bitmaps while the camera moves and
+refresh their raster scale after it settles.
 
 **9. Closing the last browser tab closes its pane.** This applies on the canvas, in the
 Files panel and in a pop-out.
@@ -85,8 +82,8 @@ restores the previous camera and the saved pane positions.
 | `pinch_owner`, `wheel_owner` | `input.rs` | Choose whether the canvas or pane content handles a pinch or a plain wheel, from the pane kind's traits (`zooms`, `scrolls`) and its current placement. |
 | `step(doc, Intent, &Viewport)` | `step.rs` | The only way to change pane geometry or the camera. Applies the intent, then the size law, the camera law and (debug builds) the invariants, in that order. |
 | `Layout` | `layout.rs` | `layout(camera, pane)` gives the pane's screen rect, header height, body rect, scale, and body size in world px. Render reads this and nothing else. |
-| `rest_scale` | `layout.rs` | Pick the raster scale from the current camera or the ease's destination. Return no scale while a zoom gesture is moving. |
-| `drawn`, `picture`, `Picture` | `motion.rs`, `src/window/canvas_view/scaled.rs` | Law 8. `Motion` holds the raster camera while the camera moves, and `drawn` returns it. Render lays panes out under `drawn` and wraps each in `Picture`, which scales and moves it onto the live camera (`picture`) through GPUI's `Window::with_picture` (a vendored patch). Laid-out bounds stay still during a pan, so GPUI's view cache reuses each idle terminal. |
+| `pane_camera` | `layout.rs` | Pick the layout camera for the pane kind. Boxed panes use 100% and terminals keep their raster camera. |
+| `drawn`, `picture`, `Picture` | `motion.rs`, `src/window/canvas_view/scaled.rs` | Law 8. `Motion` holds the raster camera while the camera moves, and `drawn` returns it. Render reads `pane_camera` and wraps each pane in `Picture`, which scales and moves it onto the live camera (`picture`) through GPUI's `Window::with_picture` (a vendored patch). Laid-out bounds stay still during a pan, so GPUI's view cache reuses each idle terminal. |
 | `ScaledPane`, `wpx` | `src/window/canvas_view/scaled.rs` | Draws one pane subtree at its layout scale by changing the rem size, so chrome written in `wpx(n)` is `n` px at 100%. |
 | `Motion` | `motion.rs` | Camera eases and momentum. Time is passed in; each frame is an `Intent::Camera`. Eases zoom geometrically, by the same ratio each frame. |
 | `check` | `check.rs` | The invariants (no bad rects, nothing below its min, zoom in range, the camera round trip, camera actions leaving panes where they are). |
@@ -95,8 +92,8 @@ A frame goes like this. Input becomes an `Intent`, `step` applies it, the window
 (`solve_layout`, which needs each pill's measured size), and render calls `layout` for each
 pane and wraps its subtree in `ScaledPane::new(layout.scale, ...)`. `sync_panes` then hands
 each live view what it needs from the layout: a terminal its scale and `body_world` (its
-grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size,
-display scale and raster scale.
+grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size
+and the settled raster scale.
 
 Canvas pane bodies are drawn only in the current place and when they intersect the viewport.
 `sync_panes` still computes layout for panes in the current place, including off-screen panes.

@@ -1024,7 +1024,7 @@ impl Element for Inline {
 
         // link cursor pointer
         let hovered_link =
-            Self::link_range_for_position(&text_layout, &self.links, window.mouse_position());
+            Self::link_range_for_position(&text_layout, &self.links, window.layout_point(window.mouse_position()));
         if hovered_link.is_some() {
             window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
         }
@@ -1118,8 +1118,8 @@ impl Element for Inline {
                     let Some(range) = selection_for_multi_click(
                         &text,
                         &text_layout,
-                        hitbox.bounds,
-                        event.position,
+                        text_layout.bounds(),
+                        window.layout_point(event.position),
                         kind,
                     ) else {
                         return;
@@ -1137,7 +1137,7 @@ impl Element for Inline {
                     if let Some(text_view_state) = &text_view_state {
                         text_view_state.update(cx, |state, cx| {
                             state.set_multi_click_selection(
-                                event.position,
+                                window.layout_point(event.position),
                                 kind,
                                 selected_text,
                                 cx,
@@ -1164,7 +1164,7 @@ impl Element for Inline {
                     }
 
                     let updated =
-                        Self::link_range_for_position(&text_layout, &links, event.position);
+                        Self::link_range_for_position(&text_layout, &links, window.layout_point(event.position));
                     if hovered_link != updated {
                         hovered_link = updated;
                         cx.notify(current_view);
@@ -1194,7 +1194,7 @@ impl Element for Inline {
                     }
 
                     if let Some(link) =
-                        Self::link_for_position(&text_layout, &links, event.position)
+                        Self::link_for_position(&text_layout, &links, window.layout_point(event.position))
                     {
                         TextSelection::end(window, cx);
                         cx.stop_propagation();
@@ -1231,7 +1231,7 @@ impl Element for Inline {
                 {
                     return;
                 }
-                let at = event.position - origin;
+                let at = window.layout_point(event.position) - origin;
                 if let Some((_, click)) = hits.iter().find(|(rows, _)| rows.iter().any(|(row, left, right)| {
                     let top = line_height * *row as f32;
                     at.y >= top && at.y < top + line_height && at.x >= *left && at.x < *right

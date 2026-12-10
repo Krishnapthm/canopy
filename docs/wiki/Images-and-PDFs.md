@@ -10,6 +10,8 @@ On macOS, choose **Open in Preview** in the helper bar to open the original file
 
 Image panes show PNG, JPEG, GIF, WebP, BMP and TIFF files. A new pane keeps the image's proportions and shrinks large images to fit the visible canvas at 100% canvas zoom. Small images keep their original pixel size at 100%, with extra space when the pane reaches its minimum size. Reopening an existing pane keeps its size.
 
+Canvas zoom scales the fitted image and the pane together, so the image keeps the same position and proportions within the pane.
+
 ### Quote part of an image
 
 1. Drag a box over the part you want, at least 4 by 4 pixels of the source image.
@@ -28,7 +30,7 @@ The image helper bar also has **Connect** and **Close**.
 
 PDF panes let you read, search, highlight and quote a document. A new pane uses the first page's proportions to fit the visible canvas at 100% canvas zoom. The PDF starts in fit-width mode, which adjusts the page when you resize the pane. Reopening an existing pane keeps its size.
 
-Zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. When the canvas eases to a new zoom, the first page bitmap is drawn for the zoom where the canvas will come to rest.
+Zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. During a gesture or ease, Canopy scales the page images it already has. Once the camera settles, it renders the visible pages at the new resolution and keeps the same page layout.
 
 When a PDF pane moves out of view, Canopy releases its rendered page images to save memory. They render again when the pane returns; its reading position stays in place.
 

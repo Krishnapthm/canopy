@@ -2502,7 +2502,7 @@ impl Render for PdfView {
                     #[cfg(feature = "markup")]
                     {
                         this.clear_text_selection(cx);
-                        if let Some((page, start)) = this.point_to_page(_ev.position) {
+                        if let Some((page, start)) = this.point_to_page(window.layout_point(_ev.position)) {
                             this.ensure_page_text(page, cx);
                             this.sel_drag = Some(TextSelection { page, start, end: start, word: _ev.click_count >= 2 && !this.area_mode });
                         }
@@ -2643,14 +2643,14 @@ impl Render for PdfView {
         // release resolve it to a quote and hand it to the host to store.
         #[cfg(feature = "markup")]
         let root = root
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _window, cx| {
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
                 let Some(mut selection) = this.sel_drag else { return };
                 if ev.pressed_button != Some(MouseButton::Left) {
                     this.sel_drag = None;
                     cx.notify();
                     return;
                 }
-                if let Some((page, end)) = this.point_to_page(ev.position)
+                if let Some((page, end)) = this.point_to_page(window.layout_point(ev.position))
                     && page == selection.page && !selection.word
                 {
                     selection.end = end;
@@ -2809,7 +2809,7 @@ impl Render for PdfView {
                                 if let Some(m) = this.scrollbar_metrics() {
                                     window.focus(&this.focus, cx);
                                     this.scrollbar_drag =
-                                        Some(f32::from(ev.position.y) - m.track_top - m.thumb_top);
+                                        Some(f32::from(window.layout_point(ev.position).y) - m.track_top - m.thumb_top);
                                 }
                                 cx.stop_propagation();
                             }),
@@ -2822,7 +2822,7 @@ impl Render for PdfView {
                             cx.new(|_| ScrollbarDrag)
                         })
                         .on_drag_move(cx.listener(
-                            |this, e: &gpui::DragMoveEvent<ScrollbarDrag>, _window, cx| {
+                            |this, e: &gpui::DragMoveEvent<ScrollbarDrag>, window, cx| {
                                 let Some(grab) = this.scrollbar_drag else {
                                     return;
                                 };
@@ -2832,7 +2832,7 @@ impl Render for PdfView {
                                 if m.thumb_max_travel <= 0.0 {
                                     return;
                                 }
-                                let pointer = f32::from(e.event.position.y);
+                                let pointer = f32::from(window.layout_point(e.event.position).y);
                                 let thumb_top =
                                     (pointer - m.track_top - grab).clamp(0.0, m.thumb_max_travel);
                                 let scroll_y = thumb_top / m.thumb_max_travel * m.max_scroll;

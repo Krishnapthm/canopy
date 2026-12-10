@@ -38,6 +38,7 @@ Choose **Copy** or **Cut** on a row, then **Paste** on a folder or any file insi
 Content search starts 300 ms after you stop typing. In a Git working tree it searches tracked files using Git. Elsewhere it uses recursive grep. It matches literal text, skips binary files, and shows up to five matching lines per file and 200 lines total.
 
 - On the canvas, file tabs appear in the top strip above the panel.
+- If two spaces have opened the same file, closing a linked pane in one space leaves the file tab in the other space.
 - Click a tab to select it. Hover for its full path. Click its X to close it.
 - Markdown and transcript previews accept text files up to 2 MiB. Word previews show the body text from up to 2 MiB of document XML.
 - Other text previews accept files up to 1 MiB and show the first 400,000 UTF-16 code units.
@@ -118,7 +119,9 @@ Use **Source** to make a quick edit or quote an exact line without leaving the p
 - Hover a line number and click **+** to open the quote menu for that line. Drag from **+** to another line to quote the whole range. This also works in read-only source views.
 - The bar beside a line number shows a Git change. Green marks additions, blue marks edits, and a short red bar shows where lines were deleted. The bars refresh when you open or save the file.
 
-The editor colors code and Markdown by syntax, using the theme's code colors (see [Themes](Settings-and-Themes#themes)), wraps long lines and highlights the line with the cursor. It accepts text files up to 1 MiB. If another program changes the file before you save, Canopy shows one error, keeps your draft and pauses auto save. Use **Save** to retry by hand. Copy your edits before reopening so you can use them with the version from disk. An unsaved dot appears on the tab, and leaving a dirty tab asks whether to discard your changes.
+The editor colors code and Markdown by syntax, using the theme's code colors (see [Themes](Settings-and-Themes#themes)), wraps long lines and highlights the line with the cursor. It accepts text files up to 1 MiB. If another program changes the file before you save, Canopy shows one error, keeps your draft and pauses auto save. Use **Save** to retry by hand. Copy your edits before reopening so you can use them with the version from disk.
+
+An unsaved dot appears on the tab. If you select another file or tab, return to the tree, or hide the panel, choose **Keep editing** to stay in the same editor with your draft, or **Discard** to lose the edits and continue. Enter and Escape keep your draft.
 
 ## Changes
 

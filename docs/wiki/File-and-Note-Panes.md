@@ -21,6 +21,7 @@ If the file already has a canvas pane, Canopy moves that pane to you. A copy ope
 ### What you can do with it
 
 - **Read it.** Double-click the pane to enter it, then scroll or drag across text. Hovering leaves the text alone. Until you enter the pane, scrolling over it pans the canvas and pinch or Cmd+scroll (Ctrl+scroll on Linux and Windows) zooms the canvas.
+- **Zoom the canvas.** A file or note keeps the line breaks it has at 100% zoom. Resize the pane to change the width of the text.
 - **Read Markdown.** A Markdown file opens rendered, with local images, a **Copy** button on code blocks and a heading outline in the left gutter. See [Read Markdown](Files-Panel#read-markdown).
 - **Quote from it.** Select lines and click the quote icon to send them to an agent with the path and line numbers. See [Point Agents at Things](Point-Agents-at-Things#lines-in-a-file).
 - **Edit it.** Enter the pane and type in **Source**. For files that open in **Preview**, choose **Source** in the helper bar first. **Open as tab** opens a separate editor in the [Files panel](Files-Panel).

@@ -411,22 +411,44 @@ fn column_open_size_uses_the_canvas_height_and_fixed_size_uses_the_default() {
 }
 
 #[test]
-fn rest_scale_uses_the_destination_or_waits_for_a_gesture() {
-    use super::{Motion, motion::GESTURE_REST, rest_scale};
+fn boxed_panes_keep_natural_layout_at_every_gesture_phase() {
+    use super::{Motion, layout, pane_camera, picture};
     use std::time::Instant;
 
-    let mut pane = Pane { id: "p1".into(), kind: Kind::Pdf { path: String::new(), highlights: vec![] },
-        rect: [0., 0., 560., 720.].into(), z: 1, space: None, color: None, pinned: None };
-    let now = Instant::now();
-    let camera = Camera::new(0., 0., 0.5);
-    let ease = Motion::ease(camera, Camera::new(0., 0., 1.25), [0., 0.], now);
-    let gesture = Motion::Gesture { since: now, raster: camera };
-    assert_eq!(rest_scale(&Motion::Rested, camera, &pane, now), Some(0.5));
-    assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.25));
-    assert_eq!(rest_scale(&gesture, camera, &pane, now), None);
-    assert_eq!(rest_scale(&gesture, camera, &pane, now + GESTURE_REST), Some(0.5));
-    pane.pinned = Some([0., 0., 560., 720.]);
-    assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.));
+    for (kind, props) in [
+        ("file", serde_json::json!({"path":"/notes.md"})),
+        ("mod:note", serde_json::json!({})),
+        ("pdf", serde_json::json!({"path":"/page.pdf"})),
+        ("image", serde_json::json!({"path":"/photo.png"})),
+        ("browser", serde_json::json!({"url":"about:blank","home":""})),
+        ("sim", serde_json::json!({"udid":""})),
+    ] {
+        if kind == "browser" && cfg!(all(target_os = "linux", feature = "cef-prototype")) { continue; }
+        let pane: Pane = serde_json::from_value(serde_json::json!({
+            "id":"p1","kind":kind,"props":props,"rect":[20.,40.,560.,720.],"z":1
+        })).unwrap();
+        let start = Camera::new(0., 0., 1.);
+        let natural = layout(start, &pane);
+        let mut live = start;
+        let now = Instant::now();
+        let mut motion = Motion::Rested.gesture(start, now);
+        for zoom in [1., 0.6, 1.75] {
+            live.zoom_at(zoom, [200., 100.]);
+            motion.hold(live);
+            for phase in [motion, Motion::Rested] {
+                let drawn = pane_camera(&phase, live, &pane);
+                let laid_out = layout(drawn, &pane);
+                assert_eq!(laid_out.body_size(), natural.body_size(), "{kind} at {zoom}");
+                assert_eq!(laid_out.header, natural.header, "{kind} at {zoom}");
+                let (scale, [dx, dy]) = picture(drawn, live);
+                let [x, y, w, h] = laid_out.body;
+                let expected = layout(live, &pane).body;
+                for (actual, expected) in [x * scale + dx, y * scale + dy, w * scale, h * scale].into_iter().zip(expected) {
+                    assert!((actual - expected).abs() < 0.001, "{kind} at {zoom}: {actual} vs {expected}");
+                }
+            }
+        }
+    }
 }
 
 /// Law 8: while the camera moves, panes stay laid out under the raster camera and the picture
@@ -434,7 +456,7 @@ fn rest_scale_uses_the_destination_or_waits_for_a_gesture() {
 /// they are laid out under the live camera once it rests.
 #[test]
 fn a_moving_camera_holds_the_raster_within_the_picture_band() {
-    use super::{Motion, drawn, picture};
+    use super::{Motion, motion::drawn, picture};
     use std::time::Instant;
 
     let now = Instant::now();

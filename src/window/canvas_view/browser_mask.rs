@@ -70,7 +70,7 @@ fn visible_in_host(frame: R, clip: Option<R>, above: &[R]) -> Vec<R> {
 }
 
 #[cfg(target_os = "macos")]
-fn rect(bounds: Bounds<Pixels>) -> R {
+pub(super) fn rect(bounds: Bounds<Pixels>) -> R {
     [
         bounds.origin.x.into(),
         bounds.origin.y.into(),
@@ -222,7 +222,7 @@ impl super::AppWindow {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) use native::{clear_mask, set_mask, wrap};
+pub(super) use native::{clear_mask, place, set_mask, wrap};
 #[cfg(target_os = "macos")]
 use native::local_rects;
 
@@ -296,12 +296,29 @@ mod native {
         // wry retains the original parent for returning focus to GPUI.
         parent.addSubview(&clip);
         clip.addSubview(&webview);
+        webview.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
         Ok(Retained::into_super(clip))
     }
 
     fn container(webview: &NSView) -> Option<Retained<CanopyBrowserClip>> {
         // SAFETY: only called on the main thread with a live web view.
         unsafe { webview.superview() }?.downcast().ok()
+    }
+
+    /// AppKit scales the parent coordinate system. WebKit's viewport stays at the child's size.
+    pub(in crate::window::canvas_view) fn place(view: &wry::WebView, [x, y, w, h]: R, [width, height]: [f32; 2]) {
+        if w <= 0. || h <= 0. || width <= 0. || height <= 0. { return; }
+        let webview = view.webview();
+        let Some(clip) = container(&webview) else { return };
+        // SAFETY: this runs on the main thread with an attached view.
+        let Some(parent) = (unsafe { clip.superview() }) else { return };
+        let y = if parent.isFlipped() { f64::from(y) } else { parent.bounds().size.height - f64::from(y + h) };
+        let frame = NSRect::new(NSPoint::new(x.into(), y), NSSize::new(w.into(), h.into()));
+        let viewport = NSSize::new(width.into(), height.into());
+        if clip.frame() != frame { clip.setFrame(frame); }
+        if clip.bounds().size != viewport { clip.setBoundsSize(viewport); }
+        let child = NSRect::new(NSPoint::new(0., 0.), viewport);
+        if webview.frame() != child { webview.setFrame(child); }
     }
 
     pub(super) fn local_rects([frame_x, frame_y, _, _]: R, visible: &[R]) -> Vec<R> {
@@ -341,7 +358,13 @@ mod native {
             return false;
         };
 
-        let rects = local_rects(frame, visible);
+        let size = native.bounds().size;
+        let local = |rects: &[R]| {
+            let sx = size.width as f32 / frame[2].max(1.);
+            let sy = size.height as f32 / frame[3].max(1.);
+            local_rects(frame, rects).into_iter().map(|[x, y, w, h]| [x * sx, y * sy, w * sx, h * sy]).collect::<Vec<_>>()
+        };
+        let rects = local(visible);
         let path = CGMutablePath::new();
         for &[x, y, w, h] in &rects {
             let rect = NSRect::new(
@@ -360,7 +383,7 @@ mod native {
         unsafe {
             layer.setMask(Some(&shape));
         }
-        *clip.ivars().borrow_mut() = Some(local_rects(frame, hits));
+        *clip.ivars().borrow_mut() = Some(local(hits));
         true
     }
 }

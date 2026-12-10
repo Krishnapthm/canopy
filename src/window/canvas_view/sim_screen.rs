@@ -286,20 +286,25 @@ impl SimScreen {
         Some(self.fit(self.drawing_room()?)?.scale)
     }
 
-    /// A window position as 0..1 of the screen, or None outside it.
-    fn to_screen(&self, at: Point<Pixels>) -> Option<[f64; 2]> {
-        let b = self.bounds.get()?;
-        let fit = self.fit(self.drawing_room()?)?;
-        fit.normalized([f32::from(at.x - b.origin.x), f32::from(at.y - b.origin.y)])
+    /// The device's screen in window pixels. The guest keeps its own point dimensions.
+    fn screen_bounds(&self) -> Option<Bounds<Pixels>> {
+        let bounds = self.bounds.get()?;
+        let room = self.drawing_room()?;
+        let [x, y, w, h] = self.fit(room)?.screen;
+        let sx = bounds.size.width / room[0].max(1.);
+        let sy = bounds.size.height / room[1].max(1.);
+        Some(Bounds::new(bounds.origin + point(sx * x, sy * y), size(sx * w, sy * h)))
     }
 
-    /// Like `to_screen`, clamped to the screen's edge, for a drag that leaves it.
+    /// A window position as 0..1 of the screen, or None outside it.
+    fn to_screen(&self, at: Point<Pixels>) -> Option<[f64; 2]> {
+        let bounds = self.screen_bounds()?;
+        bounds.contains(&at).then(|| normalized_screen(bounds, at))
+    }
+
+    /// Like `to_screen`, clamped to the screen's edge for a drag that leaves it.
     fn to_screen_clamped(&self, at: Point<Pixels>) -> Option<[f64; 2]> {
-        let b = self.bounds.get()?;
-        let fit = self.fit(self.drawing_room()?)?;
-        let [x, y, w, h] = fit.screen;
-        let p = [f32::from(at.x - b.origin.x), f32::from(at.y - b.origin.y)];
-        Some([((p[0] - x) / w).clamp(0., 1.) as f64, ((p[1] - y) / h).clamp(0., 1.) as f64])
+        Some(normalized_screen(self.screen_bounds()?, at))
     }
 
     fn points_of(&self, at: [f64; 2]) -> String {
@@ -344,8 +349,8 @@ impl SimScreen {
         if !self.input_ready() { return; }
         cx.stop_propagation();
         let ScrollDelta::Pixels(delta) = e.delta else { return };
-        let Some(fit) = self.drawing_room().and_then(|room| self.fit(room)) else { return };
-        let [_, _, w, h] = fit.screen;
+        let Some(bounds) = self.screen_bounds() else { return };
+        let (w, h) = (f32::from(bounds.size.width).max(1.), f32::from(bounds.size.height).max(1.));
         match (e.touch_phase, self.scrolling) {
             // Momentum after the fingers lift arrives as Moved with no start: not a touch.
             (TouchPhase::Started, _) => {
@@ -625,6 +630,12 @@ impl SimScreen {
     }
 }
 
+fn normalized_screen(bounds: Bounds<Pixels>, at: Point<Pixels>) -> [f64; 2] {
+    let offset = at - bounds.origin;
+    let fraction = |offset: Pixels, edge: Pixels| (f64::from(offset) / f64::from(edge).max(1.)).clamp(0., 1.);
+    [fraction(offset.x, bounds.size.width), fraction(offset.y, bounds.size.height)]
+}
+
 impl Render for SimScreen {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let measured = self.bounds.clone();
@@ -633,7 +644,8 @@ impl Render for SimScreen {
         let measure = canvas(
             move |b, window, cx| {
                 // The first layout and every resize draw once more at the measured size.
-                if measured.replace(Some(b)).is_none_or(|old| old.size != b.size) && needs_measure {
+                let drawn = window.drawn_bounds(b);
+                if measured.replace(Some(drawn)).is_none_or(|old| old.size != drawn.size) && needs_measure {
                     entity.update(cx, |_, cx| cx.notify());
                     window.refresh();
                 }
