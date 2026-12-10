@@ -623,9 +623,9 @@ export default class Settings extends View {
       .when(window()?.platform === "macos", (el) => el
         .child(this.heading(t, "App"))
         .child(this.row(t, "Run in Background", "Show Canopy in the menu bar and keep its Dock tile after Quit while terminals run.",
-          this.toggle(t, "st-run-in-background", this.person.run_in_background !== false, (_e, cx) => this.change((p) => {
-            if (p.run_in_background === false) delete p.run_in_background;
-            else p.run_in_background = false;
+          this.toggle(t, "st-run-in-background", this.person.run_in_background === true, (_e, cx) => this.change((p) => {
+            if (p.run_in_background === true) delete p.run_in_background;
+            else p.run_in_background = true;
           }, cx)))))
       .child(this.heading(t, "Size and fonts"))
       .child(

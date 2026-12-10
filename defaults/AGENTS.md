@@ -687,7 +687,7 @@ when there is one); the rest of the file still applies. The corresponding `.erro
 - `tile_focus_grows`: false (default) keeps every tile the same size; true lets the selected tile take more room.
 - `zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
 - `canvas_push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
-- `run_in_background` is on by default on macOS. it shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
+- `run_in_background` is off by default, so Quit ends the app and leaves only the core running. on macOS, turning it on shows Canopy in the menu bar while the app runs and keeps a Dock tile after Quit while terminals run. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
 - `browser_keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
 - `browser_open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
 - `open_plans_in_canopy`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.

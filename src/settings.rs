@@ -436,8 +436,8 @@ person_settings! {
     space_fill: f32 = 0.04 => "Space card tint on Home (0..1).";
     terminal_size: [u16; 2] = [100, 30] => "New expanded terminal columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0 => "Whole app scale (0.5..3).";
-    #[serde(skip_serializing_if = "is_true")]
-    run_in_background: bool = true => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
+    #[serde(skip_serializing_if = "is_false")]
+    run_in_background: bool = false => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run. Off by default: Quit ends the app.";
     desktop_notifications: bool = true => "Show macOS notifications for agent alerts when Canopy is in the background.";
     sounds: Sounds = Sounds::default() => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -536,6 +536,10 @@ impl OptionAsAlt {
     fn is_auto(&self) -> bool {
         *self == Self::Auto
     }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_true(b: &bool) -> bool {
@@ -1270,11 +1274,11 @@ mod tests {
     }
 
     #[test]
-    fn background_mode_defaults_on_and_preserves_opt_out() {
-        assert!(parse_person(r#"{"zoom":1.5}"#).unwrap().run_in_background);
-        let disabled = parse_person(r#"{"run_in_background":false}"#).unwrap();
-        assert!(!disabled.run_in_background);
-        assert_eq!(serde_json::to_value(disabled).unwrap()["run_in_background"], false);
+    fn background_mode_defaults_off_and_preserves_opt_in() {
+        assert!(!parse_person(r#"{"zoom":1.5}"#).unwrap().run_in_background);
+        let enabled = parse_person(r#"{"run_in_background":true}"#).unwrap();
+        assert!(enabled.run_in_background);
+        assert_eq!(serde_json::to_value(enabled).unwrap()["run_in_background"], true);
         assert!(parse_person(r#"{"run_in_background":"false"}"#).is_err());
     }
 
