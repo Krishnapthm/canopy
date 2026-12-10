@@ -32,6 +32,8 @@ To wire from the toolbar: select a pane, click **Connect**, use the arrow keys t
 
 Hover or select a pane to see its helper bar. Canopy tries above the pane first, then below if there is no room above. Set `pane.helper.position = "bottom"` in config.toml to prefer below. Canopy tries the sides when neither horizontal edge fits. Right-click the pane for its actions if no side has enough room. The bar hides while you drag, resize, draw a selection box or select an image region.
 
+File, image, PDF, mod and simulator panes also show their own actions (everything but **Connect** and **Close**) as small buttons in the pane header, so you can reach them without the bar. Hover a button for its name and shortcut.
+
 Where available, these actions work the same across panes:
 
 - **Connect** starts a wire. A line follows the pointer. Click another pane to connect, or press `Esc` or click empty canvas to cancel. **Connect** stays highlighted while the pane has any wire, including the automatic one to a parent agent. In the right-click menu, **Connect** starts the keyboard [wiring](Wiring#draw-a-wire) flow.

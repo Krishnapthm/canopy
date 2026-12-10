@@ -241,6 +241,31 @@ impl AppWindow {
         actions
     }
 
+    /// The pane's own actions as small header buttons, so a boxed pane's common actions sit in
+    /// its header as well as in the floating bar. Connect and Close stay bar-only (Connect needs
+    /// the pointer; Close has the pane menu).
+    pub(super) fn card_header_actions(&self, pane: &canvas::Pane, cx: &mut Context<Self>) -> Div {
+        let mut row = div().flex().flex_none().items_center();
+        let actions = self.helper_actions(pane, cx).into_iter()
+            .filter(|a| !matches!(a.command.as_str(), "canvas.connect" | "canvas.close"));
+        for (index, BarAction { icon, label, command, args }) in actions.enumerate() {
+            let id = pane.id.clone();
+            let group = SharedString::from(format!("card-header-{id}-{index}"));
+            row = row.child(div().id(group.clone()).group(group.clone()).role(gpui::Role::Button).aria_label(label.clone())
+                .size(wpx(20.)).flex_none().flex().items_center().justify_center().rounded(wpx(4.))
+                .cursor_pointer().hover(|d| d.bg(c("hover")))
+                .child(svg().path(icon).size(wpx(14.)).text_color(c("muted-foreground")).group_hover(group, |s| s.text_color(c("foreground"))))
+                .tooltip(strip_tooltip(label.to_string(), Some(&command)))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus.focus(window, cx);
+                    this.canvas_state.selected = vec![id.clone()];
+                    this.run_key(&command, args.clone(), window, cx);
+                })));
+        }
+        row
+    }
+
     /// Reuse helper actions when the pane is too crowded for a bar.
     pub(super) fn pane_helper_menu_items(&self, id: &str, cx: &App) -> Vec<Value> {
         self.canvas_state.doc.panes.iter().find(|p| p.id == id)

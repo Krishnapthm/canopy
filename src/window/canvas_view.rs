@@ -4515,6 +4515,7 @@ impl AppWindow {
                             .child(div().min_w_0().truncate().child(title))
                             .child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail))
                             .children(Self::changes_summary(card))
+                            .child(self.card_header_actions(card, cx))
                             .child(self.pane_color_swatch(&card.id, cx)),
                     })))
                 .child(div().flex_1().min_h_0().overflow_hidden().child(body)
