@@ -403,8 +403,9 @@ The tab block says how each pane of the shown tab is wrapped:
 
 The main canvas layout floats the `toolbar` mod at bottom-centre for tools and new panes, and `quick-commands` at the top right for saved commands.
 
-Quick command terminals carry `canopy.command=<id>`, `canopy.command.name=<name>`
-and `canopy.command.space=<space id>`. The mod handles
+Quick command terminals carry `canopy.command=<id>`, `canopy.command.name=<name>`,
+`canopy.command.space=<space id>` and `canopy.command.started=<ms>` (when Canopy last
+started it). Closing a command's pane keeps it running; only `stop` ends it. The mod handles
 `quick-commands.run|show|stop|open`. Use `{name|id, space?, terminal?}` to
 target a command with `run`, `show` or `stop`. With `run`, `terminal` picks
 that terminal's space. With `show` or `stop`, it can address the command terminal

@@ -5,55 +5,84 @@ Save the shell commands you run over and over, like `caffeinate`, `claude rc`,
 at the top right of the canvas. It starts in the folder of your current
 [space](Spaces), the room for one project folder.
 
-## Save a command
+## The dropdown
 
-Click the zap button, then **New command**. Enter a name like `compose up`
-and a command like `docker compose up`. Press `Enter` in the **Command** field
-to save it. It appears under **Saved**, where each command has **Pin** or
-**Unpin**, **Edit** and **Remove**. If a command has an open terminal,
-**Remove** is disabled and its tooltip says **Stop it first**. Press `Esc`
-to close the dropdown.
+Click the zap button to see every saved command in one list. Each row has a
+dot, the command's name, an **Open in a pane** button and one **Start** or
+**Stop** button. Only that button runs or stops a command. Long names fade out
+instead of wrapping.
 
-## Run a command
-
-Click a name under **Saved** to run it in the current space. Each saved
-command has one terminal per space. Run it again while it's running to show
-its output. Run it again once it's done to type the command into the same
-shell.
+The dot is green and pulses slowly while the command runs, grey when it has
+finished and its shell is still open, and hollow when it has never run. Hover a
+row to see how long a running command has been going, like `Running for 12 min`.
+The time counts from when Canopy started the command. It doesn't update while the
+dropdown stays open. A command you start by typing into its pane's shell has no
+start time yet.
 
 The zap button's badge counts running commands across all spaces. It pulses
 for about two seconds whenever the count changes, then stays steady.
 
+## Save and edit a command
+
+Click **New command**, enter a name like `compose up` and a command like
+`docker compose up`, and press `Enter` in the **Command** field. To change a
+command, click its name. The same editor opens, with **Remove** next to **Cancel**
+and **Save**. **Remove** is disabled while the command runs, and its tooltip says
+**Stop it first**. Press `Esc` to close the dropdown.
+
+## Run a command
+
+Click **Start** to run a command in your current [space](Spaces), the room for
+one project folder. Each saved command has one terminal per space. If it is
+already running in another space, its row shows that run, and **Stop** ends it.
+Click **Start** once it's done to type the command into the same shell again.
+
 ## See its output
 
-Under **Running**, the dropdown lists every command terminal still open
-across all spaces, including shells whose commands are done. Each row has
-**Show output** (eye) and **Stop** (square). A tag names the space if it
-differs from the current one, or says **closed space** if it has closed.
-
-Click **Show output** to give the command a pane on the canvas in its space.
+Click **Open in a pane** to give the command a pane on the canvas in its space.
 The pane shows the command's name and a zap icon. Its helper bar offers
-**Back to commands** to remove the pane and keep the terminal running,
-and **Stop** to end the command and its shell. Hidden command terminals are
-absent from **Go to**.
+**Back to commands** to remove the pane and keep the terminal running, and
+**Stop** to end the command and its shell. Closing the pane any other way, such
+as `Cmd+W`, does the same as **Back to commands**. Only **Stop** ends a command.
+A command that has never run has nothing to open yet. Hidden command terminals
+are absent from **Go to**.
 
-If a command finishes while it has no pane, Canopy shows
-a `<name> finished` toast with the space name. Click it to see the output.
-Canopy skips the toast for commands that finished while the app was closed.
-
-## Pin a command
-
-Click **Pin** next to a saved command to put its chip before the zap button
-in the floating pill. Click the chip to run the command or see its output
-if it's already running. The chip's dot uses the accent color when the
-command is running in the current space and is dim when it's done and the
-shell is still open. Click **Unpin** to remove the chip. Drag the pill like
-the [toolbar](Toolbar-and-Helper-Bar) to move it.
+If a command finishes while it has no pane, Canopy shows a `<name> finished`
+toast with the space name. Click it to see the output. Canopy skips the toast
+for commands that finished while the app was closed. Set
+`quick_commands.finish_toast` to `false` to turn it off.
 
 ## Stop a command
 
-Click **Stop** in the dropdown or the pane's helper bar to end the command
-and its shell. The terminal disappears from **Running**.
+Click **Stop** in the dropdown, the menu bar or the pane's helper bar to end the
+command and its shell.
+
+## In the macOS menu bar
+
+On macOS the Canopy icon in the menu bar lists your saved commands under the
+usage meters. The menu only starts and stops commands and shows their status.
+Each row has the dot, the name, a `running` or `done` tag in the same muted style
+as the **Refresh** tag, and one **Start** or **Stop** button at the right edge.
+Hover a row to see the run time. To edit, remove or open a command in a pane,
+use the dropdown in the app.
+
+With two saved commands or fewer, they sit in a **Quick commands** section of the
+menu. With more, they move into a **Quick commands** submenu that says how many are
+running. Change the limit, force one layout or hide the commands with the
+[settings below](#settings). The buttons ask the app to run or stop a command, so
+they work while the main (canvas) layout is shown, and do nothing while it is not.
+
+## Settings
+
+Set these in the `[quick_commands]` table of `config.toml`. The full list is in
+the [Config Reference](Config-Reference#quick_commands).
+
+| Key | Default | What it does |
+|---|---|---|
+| `menu_bar` | `"auto"` | `auto`, `section`, `submenu` or `off`. |
+| `submenu_after` | `2` | With `auto`, the most commands listed directly before they move into a submenu. |
+| `pulse` | `true` | Pulse the dot of a running command. |
+| `finish_toast` | `true` | Toast when a command finishes out of view. |
 
 ## How it works
 
@@ -69,7 +98,7 @@ readable. A command is running while a program other than the shell is in
 the foreground and done once the shell is back. Canopy shows no exit code.
 A command that fails also shows as done. Read its output to see what happened.
 
-Each command terminal carries three [labels](Labels) that the canvas,
+Each command terminal carries four [labels](Labels) that the canvas,
 wiring and **Go to** read:
 
 | Label | Value |
@@ -77,6 +106,7 @@ wiring and **Go to** read:
 | `canopy.command=<id>` | The saved command's ID. |
 | `canopy.command.name=<name>` | The command's display name. |
 | `canopy.command.space=<space id>` | The ID of the space it runs for. |
+| `canopy.command.started=<ms>` | When Canopy last started the command, in milliseconds since 1970. It drives the run time. |
 
 ### Edit the saved file
 
@@ -86,7 +116,7 @@ for example `~/.config/canopy/quick-commands.json`.
 ```json
 {
   "commands": [
-    { "id": "api", "name": "compose up", "run": "docker compose up", "pinned": true }
+    { "id": "api", "name": "compose up", "run": "docker compose up" }
   ]
 }
 ```
@@ -96,7 +126,6 @@ for example `~/.config/canopy/quick-commands.json`.
 | `id` | 1-32 lowercase letters, digits or dashes. The dropdown makes it from the name. |
 | `name` | One line, 1-40 characters, unique ignoring case. |
 | `run` | One line, 1-1000 characters. |
-| `pinned` | Optional boolean. |
 
 ## For agents
 
@@ -132,7 +161,7 @@ for file, plan and browser panes opened from a quick command pane.
 
 ## Troubleshooting
 
-- **A command shows done right away.** It exited. Click **Show output** to see what it printed.
+- **A command shows done right away.** It exited. Click **Open in a pane** to see what it printed.
 - **The file has an error.** Canopy shows an error toast and details in the dropdown. Fix `quick-commands.json` by hand to save from the dropdown again.
 - **Canopy refuses to run a command in a remote space.** The toast says "Quick commands run on this computer only". Switch to a space on this computer and run it there.
 - **The command fails to start.** Read the error toast for the reason.
