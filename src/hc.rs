@@ -285,6 +285,7 @@ pub struct Core {
     pub hello: Value,
     /// Frames for the writer thread: a core that stops reading never blocks the caller (the UI).
     writer: mpsc::Sender<Vec<u8>>,
+    pending_resize: Arc<Mutex<HashMap<u32, (u64, u16, u16)>>>,
     routes: Arc<Mutex<Routes>>,
     next_id: AtomicU64,
     child: Mutex<Child>,
@@ -305,6 +306,12 @@ fn encode(channel: u32, kind: u8, payload: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     out.extend_from_slice(payload);
     out
+}
+
+fn resize_frame(channel: u32, cols: u16, rows: u16) -> Vec<u8> {
+    let mut payload = cols.to_le_bytes().to_vec();
+    payload.extend(rows.to_le_bytes());
+    encode(channel, RESIZE, &payload)
 }
 
 fn read_frame(r: &mut impl Read) -> Option<(u32, u8, Vec<u8>)> {
@@ -381,8 +388,20 @@ impl Core {
         }
 
         let (writer, frames) = mpsc::channel::<Vec<u8>>();
+        let pending_resize = Arc::new(Mutex::new(HashMap::new()));
+        let pending_writer = pending_resize.clone();
         std::thread::Builder::new().name("hc-writer".into()).spawn(move || {
-            while let Ok(frame) = frames.recv() {
+            while let Ok(mut frame) = frames.recv() {
+                // An eight-byte resize is a private queue marker, never a wire frame.
+                if frame.len() == HEADER + 8 && frame[4] == RESIZE {
+                    let channel = u32::from_le_bytes(frame[..4].try_into().unwrap());
+                    let generation = u64::from_le_bytes(frame[HEADER..].try_into().unwrap());
+                    let mut pending = pending_writer.lock().unwrap();
+                    if !pending.get(&channel).is_some_and(|&(id, _, _)| id == generation) { continue }
+                    let (_, cols, rows) = pending.remove(&channel).unwrap();
+                    drop(pending);
+                    frame = resize_frame(channel, cols, rows);
+                }
                 if stdin.write_all(&frame).is_err() {
                     break;
                 }
@@ -394,6 +413,7 @@ impl Core {
         let core = Arc::new(Core {
             hello: hello.get("result").cloned().unwrap_or(Value::Null),
             writer,
+            pending_resize,
             routes: routes.clone(),
             next_id: AtomicU64::new(1),
             child: Mutex::new(child),
@@ -557,9 +577,23 @@ impl Core {
     }
 
     pub fn resize(&self, channel: u32, cols: u16, rows: u16) {
-        let mut p = cols.to_le_bytes().to_vec();
-        p.extend(rows.to_le_bytes());
-        self.send(channel, RESIZE, &p);
+        let mut pending = self.pending_resize.lock().unwrap();
+        pending.remove(&channel);
+        let _ = self.writer.send(resize_frame(channel, cols, rows));
+    }
+
+    /// Coalesce drag sizes while the writer is busy, keeping the latest per channel.
+    pub fn resize_latest(&self, channel: u32, cols: u16, rows: u16) {
+        let mut pending = self.pending_resize.lock().unwrap();
+        if let Some((_, old_cols, old_rows)) = pending.get_mut(&channel) {
+            (*old_cols, *old_rows) = (cols, rows);
+        } else {
+            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            pending.insert(channel, (id, cols, rows));
+            if self.writer.send(encode(channel, RESIZE, &id.to_le_bytes())).is_err() {
+                pending.remove(&channel);
+            }
+        }
     }
 
     /// This viewer's display facts changed (colors, cell size): the core
@@ -602,6 +636,7 @@ pub fn offline() -> Arc<Core> {
     Arc::new(Core {
         hello: Value::Null,
         writer,
+        pending_resize: Arc::default(),
         routes: Arc::new(Mutex::new(Routes { closed: true, ..Default::default() })),
         next_id: AtomicU64::new(1),
         child: Mutex::new(child),
@@ -737,6 +772,7 @@ mod tests {
         let core = Core {
             hello: Value::Null,
             writer,
+            pending_resize: Arc::default(),
             routes: Arc::new(Mutex::new(Routes { closed: true, ..Default::default() })),
             next_id: AtomicU64::new(1),
             child: Mutex::new(child),
@@ -749,12 +785,37 @@ mod tests {
     }
 
     #[test]
+    fn pending_resizes_keep_only_the_latest_size_per_channel() {
+        let (writer, frames) = mpsc::channel();
+        let (_lost_tx, lost) = async_channel::bounded(1);
+        let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let core = Core {
+            hello: Value::Null, writer, pending_resize: Arc::default(), routes: Arc::default(),
+            next_id: AtomicU64::new(1), child: Mutex::new(child), lost,
+        };
+        core.resize_latest(7, 80, 24);
+        core.resize_latest(7, 100, 30);
+        core.resize_latest(8, 90, 25);
+        let first = frames.try_recv().unwrap();
+        let other = frames.try_recv().unwrap();
+        assert_eq!((first.len(), other.len()), (HEADER + 8, HEADER + 8));
+        assert!(frames.try_recv().is_err());
+        assert_eq!(core.pending_resize.lock().unwrap().get(&7).map(|&(_, c, r)| (c, r)), Some((100, 30)));
+        core.resize(7, 80, 24);
+        core.resize_latest(7, 120, 40);
+        assert_eq!(frames.try_recv().unwrap(), resize_frame(7, 80, 24));
+        let next = frames.try_recv().unwrap();
+        assert_ne!(first, next, "an older queued marker cannot consume a later size");
+        assert_eq!(core.pending_resize.lock().unwrap().get(&7).map(|&(_, c, r)| (c, r)), Some((120, 40)));
+    }
+
+    #[test]
     fn run_sends_initial_size_and_display_together() {
         let (writer, frames) = mpsc::channel();
         let (_lost_tx, lost) = async_channel::bounded(1);
         let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         let core = Core {
-            hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())),
+            hello: Value::Null, writer, pending_resize: Arc::default(), routes: Arc::new(Mutex::new(Routes::default())),
             next_id: AtomicU64::new(1), child: Mutex::new(child), lost,
         };
         let routes = core.routes.clone();
@@ -789,7 +850,7 @@ mod tests {
         let (_lost_tx, lost) = async_channel::bounded(1);
         let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         let core = Core {
-            hello: Value::Null, writer, routes: Arc::new(Mutex::new(Routes::default())),
+            hello: Value::Null, writer, pending_resize: Arc::default(), routes: Arc::new(Mutex::new(Routes::default())),
             next_id: AtomicU64::new(1), child: Mutex::new(child), lost,
         };
         core.routes.lock().unwrap().automatic_input.insert(7);

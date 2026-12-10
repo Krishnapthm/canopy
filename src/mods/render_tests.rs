@@ -175,6 +175,17 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     for (name, value) in values {
         module = module.function(name, move |_| Ok(to_host(&value)));
     }
+    // Pure config.toml conversions: the real ones.
+    module = module.function("configSettings", |a| Ok(to_host(&Value::Object(crate::config::settings(&crate::config::parse(a.string(0)?).map_err(gpui_shell::HostError::new)?)))));
+    module = module.function("configKeys", |a| Ok(to_host(&crate::keys::effective(a.string(0)?).map_err(gpui_shell::HostError::new)?)));
+    module = module.function("withSettings", |a| {
+        let flat = from_host(a.value(1)?);
+        Ok(crate::config::with_settings(a.string(0)?, flat.as_object().unwrap()).map_err(gpui_shell::HostError::new)?.into())
+    });
+    module = module.function("withKeys", |a| {
+        let shipped: Value = serde_json::from_str(crate::keys::DEFAULTS).unwrap();
+        Ok(crate::config::with_keys(a.string(0)?, &from_host(a.value(1)?), &shipped).map_err(gpui_shell::HostError::new)?.into())
+    });
     let shared = calls.clone();
     module = module.function("shared", move |a| {
         Ok(shared.borrow().shared.get(a.string(0)?).map(to_host).unwrap_or(HostValue::Null))
@@ -214,11 +225,11 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
         module = module.async_function(name, move |a| {
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
             let reply = match name {
-                "readTextFile" if first == "/fixture/app/keys.json" => Some(json!(crate::keys::DEFAULTS)),
+                "readTextFile" if first == "/fixture/app/config.toml" => Some(Value::Null),
                 "readTextFile" if first == "/fixture/app/frame/settings/keys.json" => Some(json!(include_str!("../../defaults/keys.json"))),
                 "readTextFile" if first == "/fixture/app/frame/settings/keys.macos.json" => Some(json!(include_str!("../../defaults/keys.macos.json"))),
                 "readTextFile" if first == "/fixture/hello.rs" => Some(json!("fn main() {}")),
-                "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
+                "readTextFile" if first == "/fixture/.ssh/config" => Some(Value::Null),
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))

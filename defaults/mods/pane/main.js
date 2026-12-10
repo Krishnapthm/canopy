@@ -1,8 +1,8 @@
 // Modified for Canopy.
 // A pane's header, for layouts that frame their panes:
 //   { "tab": "active", "pane": { "header": { "content": { "mod": "pane" } } } }
-// Shows the program's icon (the app's program table), the tab's name, else the agent's
-// name or "terminal", the folder, and the agent's status; buttons split, zoom and close
+// Shows the program's icon (the app's program table), the tab's name, else the running program's
+// name, the folder, and the agent's status; buttons split, zoom and close
 // this pane. Props from the app: { pane, terminal }. Click: focus the pane.
 
 import { View, div, svg, image } from "gpui-kit";
@@ -61,9 +61,9 @@ export default class Pane extends View {
     const t = theme();
     const p = this.me();
     if (!p) return div();
-    // Same order as the canvas pill: the tab's name, an agent's program name, "terminal" for a shell, else the program.
+    // Same order as the canvas pill: the tab's name, then the running program.
     const generic = !p.name || [p.program?.key, p.program?.name, "shell", "terminal"].includes(p.name);
-    const name = (!generic && p.name) || (p.program?.agent && p.program.name) || (p.program?.shell && "terminal") || p.program?.name || "terminal";
+    const name = (!generic && p.name) || p.program?.name || "terminal";
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const pane = p.pane;

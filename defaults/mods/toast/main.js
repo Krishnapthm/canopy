@@ -12,7 +12,7 @@ const DOT = { error: "blocked", warning: "working", success: "done", info: "acce
 export const long = (p) => (p.title ?? "").length > 40 || (p.body ?? "").length > 45 || /\n/.test(p.body ?? "");
 
 // What Copy puts on the clipboard: the whole message.
-export const fullText = (p) => [p.title, p.body].filter(Boolean).join("\n");
+const fullText = (p) => [p.title, p.body].filter(Boolean).join("\n");
 
 export default class Toast extends View {
   render(cx) {
@@ -68,7 +68,7 @@ export default class Toast extends View {
               .child(this.copied ? "Copied" : "Copy")))),
       )
       .when(expandable, (el) => el.child(h_flex().flex_none().gap(2).items_center()
-        .when(open && Boolean(p.action?.name), (row) => row.child(button("toast-jump", "Go to", jump)))
+        .when(open && Boolean(p.action?.name), (row) => row.child(button("toast-jump", p.action.label ?? "Go to", jump)))
         .when(open, (row) => row.child(button("toast-copy", this.copied ? "Copied" : "Copy", (cx) => {
           cx.write_to_clipboard(fullText(p));
           this.copied = true;

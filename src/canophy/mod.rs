@@ -7,15 +7,16 @@
 //! - Law 1. Zoom scales pane content and its header together.
 //! - Law 2. Panes the person opens ease the camera to 100%. Panes agents open leave it in place.
 //! - Law 3. The Files panel shrinks the visible canvas.
-//! - Law 4. Terminal grids reflow on resize, once on release.
+//! - Law 4. Terminal grids reflow during resize.
 //! - A terminal's collapsed view keeps its last open size and never changes its grid.
 //! - Law 5. Entering with zoom-on-enter enabled eases to 100%; leaving restores the prior view unless it changed.
 //! - Law 6. New file-backed panes use `open_size` to fit their content to the visible canvas at 100%.
 //! - Law 7. Content with its own zoom gets the pinch when entered, docked or popped out (`input::pinch_owner`).
-//! - Law 8. Rasterized panes use `rest_scale` to draw for the scale at which they will rest.
+//! - Law 8. Panes use `pane_camera` to keep layout independent of camera zoom.
 //! - Law 9. Closing a browser pane's last tab closes the pane.
 //! - Law 10. A plain wheel scrolls content the person has entered, and pans the canvas elsewhere (`input::wheel_owner`).
 //! - Law 11. A press moves a pane that enters on a double-click until it is entered (`input::press_owner`).
+//! - Law 12. Tile view locks the canvas camera and free placement (`Intent::by_hand`). Split dividers still resize adjacent panes.
 //!
 //! # Step order
 //!
@@ -54,6 +55,7 @@ pub mod layout;
 pub mod motion;
 pub mod open;
 pub mod rules;
+pub mod split;
 pub mod step;
 pub mod traits;
 pub mod units;
@@ -62,10 +64,13 @@ mod tests;
 
 pub use camera::{Camera, focus_fit, reveal, visible, widen, zoom_range};
 pub use input::{Placement, Owner, pinch_owner, press_owner, wheel_owner};
-pub use layout::{Layout, layout, rest_scale};
+pub use layout::{Layout, layout, pane_camera};
 pub use open::{Natural, open_size};
-pub use rules::{arrange, cascade, child_position, free_spot, solve, tile};
-pub use motion::{Motion, drawn, picture};
+pub use rules::{arrange, cascade, child_position, free_spot, solve, tile_pills};
+#[cfg(test)]
+pub use rules::tile;
+pub use split::{Arrangement, Direction, Divider, Split, drop_zone};
+pub use motion::{Motion, picture};
 pub use step::{Effects, Intent, Viewport, derive_pinned, step};
 pub use traits::{Enter, traits};
 pub use units::{Point, Rect, WorldRect, WorldSize, intersects, union};

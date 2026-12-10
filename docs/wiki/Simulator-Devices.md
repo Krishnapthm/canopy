@@ -13,6 +13,8 @@ Simulator panes need macOS with Xcode and at least one simulator installed. For 
 
 The simulator opens docked in the files panel. Click **Move to canvas** on its helper bar to put it on the canvas, where it moves and scales with your other panes. On the canvas, **Open in panel** docks it again, and **Pin to screen** pins it to the top right corner at the same size while you pan and zoom (**Unpin** puts it back). Drag a pinned or canvas simulator's header to move it and any edge or corner to resize it.
 
+Canvas zoom scales the device and its bezel together. The simulator keeps its own screen size and orientation.
+
 The device scales with the canvas like a picture, including its bezel and the space around it.
 
 The **Simulator** button shows only when Xcode's `xcrun simctl` is installed.
@@ -111,6 +113,7 @@ The helper stops 5 seconds after the pane leaves the screen (so panning past it 
 - **The toolbar has no Simulator button.** Xcode's `simctl` is missing. Install Xcode and open it once.
 - **"No simulators."** No simulator exists. Add one in Xcode's Device Hub.
 - **The header says Screenshot, not Live.** The live view failed, and the toast says why. Click **Refresh** in the bottom bar to try again.
+- **The pane says "is shut down" after you shut the device down in Xcode.** Canopy notices the live view ended and looks the device up again. Click **Boot** to start it, and the live view resumes.
 - **"This simulator no longer exists."** The simulator was deleted in Xcode. Click **Choose another**.
 - **The device does not rotate.** Rotation is not supported.
 

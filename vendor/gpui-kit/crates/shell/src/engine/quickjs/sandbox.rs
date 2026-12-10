@@ -435,10 +435,14 @@ struct Budgets {
 
 impl Default for Budgets {
     fn default() -> Self {
+        // HERDR: host render tests describe mods while the whole test suite
+        // loads every core, so a wall-clock budget there measures contention,
+        // not the script. They get room; real builds keep the tight budgets.
+        let slack = if cfg!(feature = "render-test-support") { 20 } else { 1 };
         Self {
-            render: Duration::from_millis(50),
-            event: Duration::from_millis(500),
-            detached: Duration::from_secs(5),
+            render: Duration::from_millis(50) * slack,
+            event: Duration::from_millis(500) * slack,
+            detached: Duration::from_secs(5) * slack,
         }
     }
 }

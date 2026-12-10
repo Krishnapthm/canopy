@@ -29,6 +29,18 @@ export function readTextFile(path: string, options?: { on?: string | null }): Pr
  * Rejects on a stale snapshot; existing files are replaced atomically. */
 export function writeTextFile(path: string, text: string, expected: string | null): Promise<null>;
 
+/** config.toml text (`${appHome()}/config.toml`) as the settings it sets, by their flat
+ *  names (`tile_gap` for `[tile] gap`). Throws where the TOML is broken. */
+export function configSettings(text: string): Record<string, unknown>;
+/** `text` with every setting in `settings` (flat names) written in, keeping comments.
+ *  Settings left out, or at their default, are removed. Write the result with writeTextFile. */
+export function withSettings(text: string, settings: Record<string, unknown>): string;
+/** The shortcuts in effect: the shipped keys with config.toml's `[keys.*]` overrides, as
+ *  sections of key -> action. */
+export function configKeys(text: string): Record<string, Record<string, string | { command: string; args?: object }>>;
+/** `text` with `[keys]` rewritten to hold only how `sections` differ from the shipped keys. */
+export function withKeys(text: string, sections: Record<string, Record<string, string | { command: string; args?: object }>>): string;
+
 /** The agents people can start from a menu (entries with `run` in programs.json), most picked
  *  first, and whether each is installed: asked of the shell agents start in (on another machine,
  *  `on`, its login/interactive shell when supported), at most once a minute per machine.

@@ -15,12 +15,23 @@ Canopy keeps the selected text highlighted with an accent underline while the ca
 | Pane | Start a comment |
 |---|---|
 | Image | Drag over a region, or choose **Comment on image** in the helper bar for the full image. |
-| PDF | Turn on **Highlight text**, then select a passage. Existing PDF highlights become comments and remain visible. |
+| PDF | Select a passage and choose **Highlight** to save the mark. Add a note in its comment card. |
 | Browser | Click **Annotate**, then choose an element, text range or page region with **Select**. |
 | Simulator | Click **Annotate**, then choose a point or drag over an area with **Select**. |
 | Terminal | Selecting text copies it. Terminal text does not open a quote menu. |
 
 The anchor and note are stored as a comment. Browser and simulator comments can include the annotated still; image-region comments keep their pixel rectangle. [Images and PDFs](Images-and-PDFs), [Browser Pane](Browser-Pane#annotate) and [Simulator Devices](Simulator-Devices#annotate) describe those controls.
+
+## Send a PDF quote
+
+Connect the PDF to an agent, select a passage, and choose **Quote to agent**.
+Canopy sends the text to the first running agent on the PDF's wires. See
+[Select a passage](Images-and-PDFs#select-a-passage) for the controls.
+
+```text
+@docs/spec.pdf page 2
+> Retry once after reconnecting.
+```
 
 ## See also
 

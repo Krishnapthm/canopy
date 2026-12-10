@@ -16,6 +16,8 @@ Create a sticky note with `Option+Cmd+N` on macOS or `Ctrl+Alt+N` on Linux and W
 - Pinch or use `Cmd`+scroll (`Ctrl`+scroll on Linux and Windows) to zoom the canvas around the pointer.
 - Drag a pane edge or corner to resize. Moving a pane until it touches a canvas edge pans the canvas that way. While resizing, hold the pointer near a canvas edge to pan. See [Canvas](Canvas#select-and-move-panes).
 
+In [tile view](Canvas#tile-view), click a terminal to focus it. Drag across text to [select and copy it](Terminals#select-and-copy-text), or drag a divider to resize the splits on either side.
+
 ## Show keys
 
 Hold `Cmd` (`Ctrl` on Linux and Windows) alone for 0.4 seconds to show shortcut hints, including with a terminal entered. Release it or press a key to hide the hints.
@@ -64,6 +66,13 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 | New space | `Cmd+N` | `Ctrl+Shift+N` |
 | New terminal / terminal like the selection | `Cmd+T` / `Cmd+Shift+T` | `Ctrl+Shift+T` / `Ctrl+Alt+T` |
 | Focus fit / tile view | `Cmd+Shift+F` / `Cmd+Shift+G` | `Ctrl+Shift+F` (canvas focus) / `Ctrl+Shift+G` |
+| Split right / down | `Cmd+D` / `Cmd+Shift+D` | `Ctrl+Shift+O` / `Ctrl+Shift+E` |
+| Close the selected pane | `Cmd+Shift+W` | `Ctrl+Shift+X` |
+| Zoom a split / show every split again | `Cmd+Shift+Enter` | `Ctrl+Shift+Z` |
+| Focus the next pane in a direction | `Cmd+Option` + arrows | `Alt` + arrows or `Alt+H/J/K/L` |
+| Swap with the next pane in a direction | `Cmd+Option+Shift` + arrows | `Alt+Shift+H/J/K/L` |
+| Grow the selected split toward a divider | `Cmd+Ctrl` + arrows | `Ctrl+Alt+Shift` + arrows |
+| Equalize the splits | `Cmd+Option+=` | `Ctrl+Alt+=` |
 | Expand or collapse | `Cmd+Enter` | `Ctrl+Shift+Enter` |
 | Open Web Inspector for the selected browser pane (macOS only) | `Cmd+Option+I` or `Ctrl+Shift+I` | `Ctrl+Shift+I` |
 | Arrange / undo layout | `Cmd+Shift+A` / `Cmd+Z` | `Ctrl+Alt+Shift+A` / `Ctrl+Shift+U` |
@@ -83,9 +92,17 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 - **Reset to default** restores the row's shipped keys, or clears a row without defaults.
 - **Reset all shortcuts** asks for confirmation. It restores shipped keys and clears other built-in bindings, keeping custom mod actions and unrelated entries. Clear conflicting custom keys before resetting.
 
-## keys.json
+## Change shortcuts
 
-- Edit [app-home](Files-and-Folders) `keys.json`. Saved changes apply live. Sections are `global` (window), `terminal`, `layout:<name>` (shown layout), `mod:<name>` (focused mod) and `canvas-mode`.
-- Actions accept command strings, `{"command":"canvas.new","args":{"like":true}}`, `send:<text>` or `terminal` to pass the key to the terminal. The recorder preserves action arguments.
-- Canvas mode bindings accept modifiers but no key sequences. Unbound keys without `Ctrl`, `Alt` or `Cmd` are swallowed.
-- Press `Ctrl+Alt+Shift+Esc` to recover the default layout and keys. Canopy preserves the previous files as `*.reset-<time>` backups. This key cannot be reassigned.
+Open **Settings** > **Shortcuts** to record a shortcut or reset overrides. To edit by hand, open `config.toml` in your [app home](Files-and-Folders) and add rows under `[keys.<section>]`. An empty action (`""`) unbinds a key.
+
+```toml
+[keys.global]
+"ctrl-shift-t" = "tab.new"
+"alt-1" = ""
+```
+
+- Sections include `global` (window), `terminal`, `layout:<name>` (shown layout), `mod:<name>` (focused mod) and `canvas-mode`. Quote section names containing a colon, for example `[keys."layout:main"]`.
+- Actions accept command strings, typed commands such as `{ command = "canvas.new", args = { like = true } }`, `send:<text>` or `terminal` to pass the key to the terminal. The recorder preserves action arguments.
+- Canvas mode bindings accept modifiers and one keystroke. Unbound keys without `Ctrl`, `Alt` or `Cmd` are swallowed.
+- Press `Ctrl+Alt+Shift+Esc` to recover the default layout. Canopy saves the previous layout as a `*.reset-<time>` backup. This key cannot be reassigned.

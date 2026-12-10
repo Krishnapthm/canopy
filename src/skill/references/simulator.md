@@ -73,6 +73,8 @@ job. Install and launch apps with Xcode's tools (`xcodebuild`,
 - `canopy do canvas.sim_shutdown '{"pane":"p4"}'` turns the device off (only when
   asked) and shows the picker; add `"close":true` to remove the pane too. The
   reply waits for Xcode and says `shutdown` or why it failed.
+If the person shuts the device down in Xcode, the pane shows it as shut down with
+a Boot button; `canopy pane read` then reports `state: shutdown`.
 
 The person can annotate the screen; it arrives as `@<png path>` with numbered
 comments whose points are relative to the screen's top left.

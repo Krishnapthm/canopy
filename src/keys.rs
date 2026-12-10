@@ -1,13 +1,18 @@
 // Modified for Canopy.
-//! ~/.config/canopy/keys.json: string or object actions, reloaded live.
+//! Shortcuts: the shipped bindings (defaults/keys.json, keys.macos.json on macOS) with
+//! config.toml's `[keys.<section>]` overrides on top, reloaded live. `""` unbinds a
+//! shipped key.
 //!
-//! ```json
-//! {
-//!   "global":   { "ctrl-shift-t": "tab.new", "ctrl-1": "tab.select:1" },
-//!   "terminal": { "ctrl-left": "send:\u001bb", "ctrl-shift-t": "terminal" },
-//!   "layout:terminals": { "ctrl-]": "space.next" },
-//!   "mod:editor": { "ctrl-s": "editor.save" }
-//! }
+//! ```toml
+//! [keys.global]
+//! "ctrl-shift-t" = "tab.new"
+//! [keys.terminal]
+//! "ctrl-left" = "send:\u001bb"
+//! "ctrl-shift-t" = "terminal"
+//! [keys."layout:terminals"]
+//! "ctrl-]" = "space.next"
+//! [keys."mod:editor"]
+//! "ctrl-s" = "editor.save"
 //! ```
 //!
 //! An action is a command (`pane.split:right`: the value fills its first
@@ -34,8 +39,9 @@ pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
 pub const DEFAULTS: &str = include_str!("../defaults/keys.macos.json");
 
 // Exact originals from release tags, deduplicated across v0.1.4–v0.1.15, v0.1.0 and v0.1.7.
-// Keep these when defaults change: only untouched shipped files may migrate.
-#[cfg(any(not(target_os = "macos"), test))]
+// Keep these when defaults change: an untouched shipped keys.json has nothing to move into
+// config.toml (see `config::ensure`).
+#[cfg(not(target_os = "macos"))]
 const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.7-keys.json"),
     include_str!("keys/shipped/v0.1.15-dev9-keys.json"),
@@ -52,7 +58,7 @@ const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.5-keys.json"),
     include_str!("keys/shipped/v0.1.12-keys.json"),
 ];
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const SHIPPED_MACOS_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.7-keys.macos.json"),
     include_str!("keys/shipped/v0.1.15-dev10-keys.macos.json"),
@@ -110,10 +116,25 @@ fn defaults() -> Sections {
     serde_json::from_str(DEFAULTS).expect("defaults/keys.json is valid")
 }
 
+/// The shipped originals of this OS, which carry nothing personal.
+pub(crate) fn originals() -> &'static [&'static str] {
+    #[cfg(not(target_os = "macos"))]
+    return SHIPPED_KEYS;
+    #[cfg(target_os = "macos")]
+    return SHIPPED_MACOS_KEYS;
+}
+
+/// The bindings in effect: the shipped ones with config.toml's overrides, as keys.json's
+/// shape.
+pub(crate) fn effective(text: &str) -> Result<serde_json::Value, String> {
+    let shipped: serde_json::Value = serde_json::from_str(DEFAULTS).expect("defaults/keys.json is valid");
+    crate::config::keys(&crate::config::parse(text)?, &shipped)
+}
+
 /// Every binding as `(section, keys, action)`, for the keybind help.
 pub fn listing() -> Vec<(String, String, String)> {
     let text = std::fs::read_to_string(path()).unwrap_or_default();
-    let sections: Sections = serde_json::from_str(&text).unwrap_or_else(|_| defaults());
+    let sections: Sections = effective(&text).ok().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_else(defaults);
     let mut out = Vec::new();
     for (s, keys) in sections {
         for (k, a) in keys {
@@ -191,7 +212,7 @@ fn stroke_caps(stroke: &str, mac: bool) -> Vec<String> {
 }
 
 pub fn path() -> std::path::PathBuf {
-    crate::mods::app_dir().join("keys.json")
+    crate::config::path()
 }
 
 /// The GPUI key tab a section applies in. `global` is the window itself,
@@ -246,33 +267,15 @@ fn valid_action(action: &str) -> bool {
         || name.split_once('.').is_some_and(|(m, c)| !m.is_empty() && !c.is_empty())
 }
 
-/// Reads keys.json, installing or updating untouched defaults, or says what's wrong.
+/// Reads the bindings from config.toml (creating or migrating it first), or says what's wrong.
 pub fn load() -> Result<Vec<KeyBinding>, String> {
-    #[cfg(not(target_os = "macos"))]
-    let originals = SHIPPED_KEYS;
-    #[cfg(target_os = "macos")]
-    let originals = SHIPPED_MACOS_KEYS;
-    parse(&load_text(&path(), DEFAULTS, originals)?)
-}
-
-fn load_text(path: &std::path::Path, defaults: &str, originals: &[&str]) -> Result<String, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::write(path, defaults).map_err(|e| e.to_string())?;
-            return Ok(defaults.to_owned());
-        }
-        Err(e) => return Err(e.to_string()),
-    };
-    if text != defaults && originals.contains(&text.as_str()) {
-        std::fs::write(path, defaults).map_err(|e| e.to_string())?;
-        return Ok(defaults.to_owned());
-    }
-    Ok(text)
+    crate::config::ensure();
+    let text = std::fs::read_to_string(path()).map_err(|e| e.to_string())?;
+    parse(&effective(&text)?.to_string())
 }
 
 pub fn parse(text: &str) -> Result<Vec<KeyBinding>, String> {
-    let sections: Sections = serde_json::from_str(text).map_err(|e| crate::settings::json_error("keys.json", e))?;
+    let sections: Sections = serde_json::from_str(text).map_err(|e| crate::settings::json_error("config.toml [keys]", e))?;
     let mut out = Vec::new();
     let mut problems = Vec::new();
     for (section, keys) in &sections {
@@ -340,7 +343,7 @@ pub fn parse(text: &str) -> Result<Vec<KeyBinding>, String> {
 }
 
 /// The UI kit's own keys (text editing in inputs, lists): bound at its init,
-/// kept across every reload of keys.json.
+/// kept across every reload of config.toml.
 struct KitKeys(Vec<KeyBinding>);
 
 struct CanvasKeys(Vec<KeyBinding>);
@@ -406,33 +409,14 @@ mod tests {
     }
 
     #[test]
-    fn only_byte_identical_shipped_keys_are_upgraded() {
-        let dir = std::env::temp_dir().join(format!("herdr-keys-migration-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("keys.json");
-        for (defaults, originals) in [
-            (include_str!("../defaults/keys.json"), super::SHIPPED_KEYS),
-            (include_str!("../defaults/keys.macos.json"), super::SHIPPED_MACOS_KEYS),
-        ] {
-            for original in originals {
-                std::fs::write(&path, original).unwrap();
-                assert_eq!(super::load_text(&path, defaults, originals).unwrap(), defaults);
-                assert_eq!(std::fs::read_to_string(&path).unwrap(), defaults);
-
-                // Even a whitespace-only edit is personal, not an untouched original.
-                for edited in [format!("{original}\n"), original.replace("tab.new", "pane.zoom")] {
-                    std::fs::write(&path, &edited).unwrap();
-                    assert_eq!(super::load_text(&path, defaults, originals).unwrap(), edited);
-                    assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
-                }
-            }
-            std::fs::write(&path, defaults).unwrap();
-            assert_eq!(super::load_text(&path, defaults, originals).unwrap(), defaults);
-            std::fs::remove_file(&path).unwrap();
-            assert_eq!(super::load_text(&path, defaults, originals).unwrap(), defaults);
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), defaults);
-        }
-        std::fs::remove_dir_all(dir).unwrap();
+    fn config_overrides_merge_over_the_shipped_keys() {
+        let merged = super::effective("[keys.global]\n\"cmd-alt-z\" = \"pane.zoom\"\n").unwrap();
+        assert_eq!(merged["global"]["cmd-alt-z"], "pane.zoom");
+        let shipped: serde_json::Value = serde_json::from_str(super::DEFAULTS).unwrap();
+        let (key, _) = shipped["global"].as_object().unwrap().iter().next().unwrap();
+        let unbound = super::effective(&format!("[keys.global]\n\"{key}\" = \"\"\n")).unwrap();
+        assert!(unbound["global"].get(key).is_none());
+        assert!(super::parse(&super::effective("").unwrap().to_string()).is_ok(), "the shipped keys load as they are");
     }
 
     #[test]

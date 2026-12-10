@@ -5,6 +5,7 @@
 mod bench;
 mod app_menu;
 mod commands;
+mod config;
 mod comments;
 mod control;
 mod core_bin;
@@ -187,8 +188,10 @@ fn main() {
         )
         .init();
 
-    // A first start sizes the app to the screen and the system's text size.
-    let fresh = !settings::path().exists();
+    // A first start sizes the app to the screen and the system's text size. A home from
+    // before config.toml (settings.json) is not a first start: `ensure` moves it in.
+    let fresh = !settings::path().exists() && !mods::app_dir().join("settings.json").exists();
+    config::ensure();
     // The core people installed; without one, show manual setup instructions.
     let person = settings::load_person();
     let configured = person.as_ref().ok().and_then(|p| p.core.clone());

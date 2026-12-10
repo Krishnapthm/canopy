@@ -32,6 +32,7 @@ Once you have a few spaces, the keyboard is fastest:
 - `Cmd+1` through `Cmd+9` (`Ctrl+1` through `Ctrl+9` on Linux and Windows) go to spaces in tab order.
 - `Ctrl+Tab` returns to the previous space. Press it again to switch back, like flipping between two apps.
 - `Ctrl+Shift+Tab` goes further back through spaces you visited.
+- The `space.select`, `space.next` and `space.prev` commands (for keys, scripts and agents) also go into the space, the same as double-clicking its card on Home.
 - `Cmd+K` opens **Go to**, where you can type part of a space's name. See [Go To and Palette](Go-To-and-Palette).
 
 Each space and Home keep their own pan and zoom, so you come back to the view you left.
@@ -45,7 +46,7 @@ The bar across the top of the window, from left to right:
 - **Space tabs**, one per space, with a folder icon and the name. A dot marks a space with an agent working or waiting for you. The active tab, and any tab you hover, shows a **Close space** button.
 - **+** opens **New space**.
 - **Browser** and **Simulator**, when available, open a pane in the [Files panel](Files-Panel).
-- **Tile view** turns on [tile view](Canvas#tile-view).
+- **Tile view** turns [tile view](Canvas#tile-view) on and off. It is lit while tile view is on.
 - **Files** opens or closes the [Files panel](Files-Panel).
 
 On Linux, the strip also holds [Main Menu and any window controls Canopy draws](Linux-Desktop).

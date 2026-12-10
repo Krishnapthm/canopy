@@ -64,6 +64,15 @@ while True:
     time.sleep(0.1)
 """
 
+# A free spinner: one character redrawn in place, no agent state.
+SPINNER = r"""
+import sys, time, itertools
+for c in itertools.cycle("|/-\\"):
+    sys.stdout.write(f"\r{c}")
+    sys.stdout.flush()
+    time.sleep(0.08)
+"""
+
 # Agents that only report: idle, or working without a word of output (the
 # spinners are all that moves), or working with a title that animates
 # (in front, or after a prefix).
@@ -208,7 +217,8 @@ def cpu_seconds(pid):
 
 
 def rusage(pid):
-    """macOS: instructions, cycles, energy (nJ) and idle wakeups so far.
+    """macOS: instructions, cycles, energy (nJ), idle wakeups, and memory
+    footprint now and at its peak (bytes; what Activity Monitor shows).
 
     CPU % depends on which core ran us (Apple Silicon moves work between
     fast and slow cores); instructions and energy don't."""
@@ -224,7 +234,8 @@ def rusage(pid):
     tb = (ctypes.c_uint32 * 2)()
     ctypes.CDLL("/usr/lib/libSystem.dylib").mach_timebase_info(ctypes.byref(tb))
     ns = lambda t: t * tb[0] // tb[1]
-    return {"instructions": f(29), "cycles": f(30), "energy_nj": f(40), "wakeups": f(2) + f(3), "user_ns": ns(f(0)), "system_ns": ns(f(1))}
+    return {"instructions": f(29), "cycles": f(30), "energy_nj": f(40), "wakeups": f(2) + f(3), "user_ns": ns(f(0)), "system_ns": ns(f(1)),
+            "footprint": f(7), "peak_footprint": f(28)}
 
 
 def rss_mb(pid):
@@ -300,6 +311,11 @@ def measure(name, app, seconds, sample):
         app_ru = (ru_before[0], ru_after[0])
         row["app_user_ms"] = round((app_ru[1]["user_ns"] - app_ru[0]["user_ns"]) / took / 1e6, 1)
         row["app_system_ms"] = round((app_ru[1]["system_ns"] - app_ru[0]["system_ns"]) / took / 1e6, 1)
+        # Memory at the end of the run, in MB: the app, its core plus holders, and the app's peak.
+        mb = lambda b: round(b / 2**20)
+        row["app_footprint_mb"] = mb(ru_after[0]["footprint"])
+        row["app_peak_mb"] = mb(ru_after[0]["peak_footprint"])
+        row["core_footprint_mb"] = mb(sum(r["footprint"] for r in ru_after[1:]))
     row.update(frames_since(offset))
     row["app_mb"] = rss_mb(app)
     if sys.platform == "darwin":  # CPU per thread (ps -M), to see which thread costs
@@ -311,6 +327,7 @@ def measure(name, app, seconds, sample):
     if "minstr" in row:
         print(f"{name:16} {row['minstr']:7.1f} Minstr/s {row['mw']:6.1f} mW {row['wakeups']:6.1f} wakeups/s  (app+core+holder)  "
               f"app: user {row['app_user_ms']} ms/s, kernel {row['app_system_ms']} ms/s", flush=True)
+        print(f"{name:16} memory: app {row['app_footprint_mb']} MB (peak {row['app_peak_mb']}), core+holder {row['core_footprint_mb']} MB", flush=True)
     print(f"{name:16} window {row['window_end']} render-to-paint elapsed {row['render_to_paint_ms']} ms/draw", flush=True)
     print(f"{name:16} app {row['app_cpu']:5.1f}%  core {row['core_cpu']:5.1f}%  holder {row['holder_cpu']:5.1f}%  "
           f"draws/s window {row['window']:5.1f} terminal {row['terminal']:5.1f} grid {row['grid']:5.1f} rows {row['rows']:6.1f}  "
@@ -327,9 +344,10 @@ def main():
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--zoom", type=float, default=1.0)
-    ap.add_argument("--set", choices=["all", "spinners", "titles"], default="all",
+    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
-                    "titles: eight agents whose titles spin after a prefix")
+                    "titles: eight agents whose titles spin after a prefix; "
+                    "panes: ten shells on the canvas, one of them a plain spinner")
     ap.add_argument("--only", help="measure only this scenario, e.g. spinners+stream")
     a = ap.parse_args()
     if a.seconds <= 0:
@@ -346,8 +364,8 @@ def main():
     os.makedirs(f"{ROOT}/home")
     with open(f"{ROOT}/home/shared.json", "w") as f:
         json.dump({"frame.welcomed": True, "layout": "main"}, f)
-    with open(f"{ROOT}/home/settings.json", "w") as f:
-        json.dump({"zoom": a.zoom}, f)
+    with open(f"{ROOT}/home/config.toml", "w") as f:
+        f.write(f"[app]\nzoom = {a.zoom}\n")
     with open(f"{ROOT}/agent.py", "w") as f:
         f.write(AGENT)
     with open(f"{ROOT}/reports.py", "w") as f:
@@ -394,6 +412,14 @@ def main():
             rows.append(measure("spinners+stream", app.pid, a.seconds, a.sample))
             do(bin, "tab.new", {"name": "title", "argv": reports("title")})
             rows.append(measure("spinners+title", app.pid, a.seconds, a.sample))
+            return
+        if a.set == "panes":
+            do(bin, "space.new", {"name": "bench", "folder": ROOT})
+            for _ in range(9):
+                do(bin, "tab.new", {})
+            rows.append(measure("ten-idle-shells", app.pid, a.seconds, a.sample))
+            do(bin, "tab.new", {"name": "spin", "argv": [sys.executable, "-u", "-c", SPINNER]})
+            rows.append(measure("ten-shells-one-spinner", app.pid, a.seconds, a.sample))
             return
         if a.set == "titles":
             do(bin, "space.new", {"name": "bench", "folder": ROOT, "argv": reports("prefixed")})

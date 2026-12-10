@@ -137,7 +137,8 @@ impl AppWindow {
     }
 
     pub(super) fn render_floats(&self, n: &Node, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        n.floating.iter().filter(|f| !f.hidden).map(|f| self.render_float(n, f, cx)).collect()
+        n.floating.iter().filter(|f| !f.hidden && !(f.id == "toolbar" && self.tile_hides_toolbar()))
+            .map(|f| self.render_float(n, f, cx)).collect()
     }
 
     fn render_float(&self, owner: &Node, f: &Float, cx: &mut Context<Self>) -> AnyElement {

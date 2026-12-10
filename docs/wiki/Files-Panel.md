@@ -5,7 +5,6 @@ The files panel is a side panel with your space's file tree and file previews. U
 ![The files panel beside the canvas](images/files-panel-1.png)
 
 
-On macOS, right-click a local image or PDF in the file tree and choose **Open in Preview**. The preview tab also has an **Open in Preview** button.
 ## Open the panel
 
 1. Click **Files** in the [top strip](Spaces#the-top-strip). It restores the file tab you last hid if the tab is still open. Otherwise it opens the file tree.
@@ -27,7 +26,10 @@ The tree shows the active space's folder. Click a space card on Home to make tha
 
 1. Click a folder to expand or collapse it.
 2. Type a file name in **Filter, or ? to search in files**. To find text inside files, type `?` followed by at least two characters, such as `?TODO`.
-3. Click a file or search result to open it. On macOS, right-click a local file in the canvas tree and choose **Open in Canopy browser** to render it. See [supported browser formats](Browser-Pane#open-a-local-file).
+3. Click a file or search result to open its preview. The dock shares the canvas
+   viewers for PDF, Word (.docx), HTML, Markdown, JSONL, SVG, raster images and
+   text. Drag to select text. On macOS, use **Open in Preview** to read the
+   original PDF or image in Apple Preview.
 
 Use **Collapse all** beside the canvas filter to close every expanded folder and keep the root entries visible. Right-click a local row to copy its absolute or relative path, rename it, move it to the system trash, show it in the system file browser, or open a terminal in its folder. Moving to the trash asks for confirmation. Folder rows also let you create a file or subfolder.
 
@@ -36,8 +38,9 @@ Choose **Copy** or **Cut** on a row, then **Paste** on a folder or any file insi
 Content search starts 300 ms after you stop typing. In a Git working tree it searches tracked files using Git. Elsewhere it uses recursive grep. It matches literal text, skips binary files, and shows up to five matching lines per file and 200 lines total.
 
 - On the canvas, file tabs appear in the top strip above the panel.
+- If two spaces have opened the same file, closing a linked pane in one space leaves the file tab in the other space.
 - Click a tab to select it. Hover for its full path. Click its X to close it.
-- Markdown and transcript previews accept text files up to 2 MiB.
+- Markdown and transcript previews accept text files up to 2 MiB. Word previews show the body text from up to 2 MiB of document XML.
 - Other text previews accept files up to 1 MiB and show the first 400,000 UTF-16 code units.
 - The tree loads at most 500 entries per folder and 5,000 entries in total.
 - For files on the canvas, see [File and Note Panes](File-and-Note-Panes).
@@ -61,7 +64,7 @@ The same controls appear in a canvas file pane's helper bar. JSONL source is
 read-only. On macOS, HTML opens in a local browser pane in the same tab or
 canvas position. That preview does not run the page's scripts or load anything
 from the network. Click **Source** in its header or helper bar to return to the file.
-On Linux and Windows, HTML opens in **Source**.
+On Linux and Windows, HTML uses the text renderer for document content.
 A Files tab and a canvas pane of the same file keep their own mode and unsaved
 edits, so switching or closing one never changes the other.
 
@@ -116,7 +119,9 @@ Use **Source** to make a quick edit or quote an exact line without leaving the p
 - Hover a line number and click **+** to open the quote menu for that line. Drag from **+** to another line to quote the whole range. This also works in read-only source views.
 - The bar beside a line number shows a Git change. Green marks additions, blue marks edits, and a short red bar shows where lines were deleted. The bars refresh when you open or save the file.
 
-The editor colors code and Markdown by syntax, using the theme's code colors (see [Themes](Settings-and-Themes#themes)), wraps long lines and highlights the line with the cursor. It accepts text files up to 1 MiB. If another program changes the file before you save, Canopy shows one error, keeps your draft and pauses auto save. Use **Save** to retry by hand. Copy your edits before reopening so you can use them with the version from disk. An unsaved dot appears on the tab, and leaving a dirty tab asks whether to discard your changes.
+The editor colors code and Markdown by syntax, using the theme's code colors (see [Themes](Settings-and-Themes#themes)), wraps long lines and highlights the line with the cursor. It accepts text files up to 1 MiB. If another program changes the file before you save, Canopy shows one error, keeps your draft and pauses auto save. Use **Save** to retry by hand. Copy your edits before reopening so you can use them with the version from disk.
+
+An unsaved dot appears on the tab. If you select another file or tab, return to the tree, or hide the panel, choose **Keep editing** to stay in the same editor with your draft, or **Discard** to lose the edits and continue. Enter and Escape keep your draft.
 
 ## Changes
 

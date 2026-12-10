@@ -11,8 +11,7 @@ Make only the change asked for. Touch nothing else.
 
 | File | Decides | Applies |
 |---|---|---|
-| `settings.json` | the person: zoom, fonts, sounds, canvas and browser options | live |
-| `keys.json` (`keys.macos.json` on a Mac) | what every key does | live |
+| `config.toml` | preferences and shortcut overrides | live (except `app.core`) |
 | `layouts/<name>.json` | the window, its blocks and theme | live |
 | `programs.json` | agents and programs: run command, flags, note, skills folder | live |
 | `mods/<name>/` | mods ([mods.md](mods.md)) | on save |
@@ -28,24 +27,38 @@ Make only the change asked for. Touch nothing else.
   then edit the copy.
 - `app.settings {section: "shortcuts"}` opens searchable keys for the person.
 - `app.quit` exits Canopy while the core keeps terminals and agents running. On macOS,
-  `run_in_background` (off by default) adds a menu bar icon and keeps a Dock tile after Quit
+  `app.run_in_background` (off by default) adds a menu bar icon and keeps a Dock tile after Quit
   while terminals run; its menu has **Open Canopy** and **Quit Completely** (stops the core, asks first).
-- If a layout or keys edit locks the person out, `ctrl-alt-shift-escape` always
-  restores the default layout and sets the broken files aside.
+- If a layout edit locks the user out, `ctrl-alt-shift-escape` restores the
+  default layout and sets the previous layout aside.
 
-### Keys
+### Settings and keys in config.toml
 
-```json
-{
-  "global":   { "ctrl-shift-t": "tab.new", "alt-1": "space.select:1" },
-  "terminal": { "ctrl-shift-c": "terminal.copy" },
-  "mod:my-timer": { "space": "my-timer.toggle" },
-  "canvas-mode": { "x": "canvas.expand" }
-}
+Set values under their sections. Saved key bindings override the shipped defaults, and an empty action unbinds that key.
+
+```toml
+[pane.header]
+buttons = "always"
+
+[terminal]
+copy_on_select = true
+
+[keys.global]
+"ctrl-shift-t" = "tab.new"
+"alt-1" = ""
+
+[keys.terminal]
+"ctrl-shift-c" = "terminal.copy"
+
+[keys."mod:my-timer"]
+"space" = "my-timer.toggle"
+
+[keys.canvas-mode]
+"x" = "canvas.expand"
 ```
 
-An action is a command (`name`, or `name:value` for its first argument), an object
-`{"command": ..., "args": {...}}`, `send:<text>` (types into the terminal),
+An action is a command (`name`, or `name:value` for its first argument), a table
+`{ command = "canvas.new", args = { like = true } }`, `send:<text>` (types into the terminal),
 `<mod>.<command>` (delivered to that mod's `nextCommand()`), or `terminal`. Do not
 bind plain ctrl+letters programs rely on (ctrl+c, ctrl+d, ctrl+r, ...) unless asked.
 

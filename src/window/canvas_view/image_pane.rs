@@ -35,6 +35,25 @@ fn image_size(path: &Path) -> image::ImageResult<(u32, u32)> {
     image::ImageReader::open(path)?.with_guessed_format()?.into_dimensions()
 }
 
+/// Decodes a replacement before the live surface gives up its last good frame.
+pub(super) fn decode_preview(path: &Path, kind: FileKind, svg: gpui::SvgRenderer) -> anyhow::Result<Arc<gpui::RenderImage>> {
+    let bytes = std::fs::read(path)?;
+    let format = if kind == FileKind::Svg {
+        gpui::ImageFormat::Svg
+    } else {
+        match image::guess_format(&bytes)? {
+            image::ImageFormat::Png => gpui::ImageFormat::Png,
+            image::ImageFormat::Jpeg => gpui::ImageFormat::Jpeg,
+            image::ImageFormat::Gif => gpui::ImageFormat::Gif,
+            image::ImageFormat::WebP => gpui::ImageFormat::Webp,
+            image::ImageFormat::Bmp => gpui::ImageFormat::Bmp,
+            image::ImageFormat::Tiff => gpui::ImageFormat::Tiff,
+            _ => anyhow::bail!("Unsupported image encoding"),
+        }
+    };
+    gpui::Image::from_bytes(format, bytes).to_image_data(svg)
+}
+
 fn bounds_key(id: &str) -> String {
     format!("pane-image-{id}")
 }
@@ -127,19 +146,26 @@ impl AppWindow {
         camera: canophy::Camera,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let source = Path::new(path);
+        let title = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let detail = source.parent().unwrap_or(source).to_string_lossy().into_owned();
+        self.pane_card(card, "icons/image.svg".into(), title, detail, None, self.image_body(card, path, cx), camera, cx)
+    }
+
+    pub(super) fn image_body(&self, card: &canvas::Pane, path: &str, cx: &mut Context<Self>) -> AnyElement {
         let dimensions = self.canvas_state.image_sizes.get(path).copied();
+        let image = self.file_image(path);
         let path = Path::new(path);
-        let title = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
         let id = card.id.clone();
         let key = bounds_key(&id);
         let target = crate::comments::Target::Image(path.to_owned());
         let maps = self.bounds.clone();
         let marker_maps = maps.clone();
+        let scale = if self.canvas_state.doc.docked(&id) || card.pinned.is_some() {
+            1.
+        } else {
+            self.canvas_state.doc.camera.zoom()
+        };
         let selection = self
             .canvas_state
             .region
@@ -154,10 +180,10 @@ impl AppWindow {
                 .intersect(&body);
                 div()
                     .absolute()
-                    .left(bounds.origin.x - body.origin.x)
-                    .top(bounds.origin.y - body.origin.y)
-                    .w(bounds.size.width)
-                    .h(bounds.size.height)
+                    .left((bounds.origin.x - body.origin.x) / scale)
+                    .top((bounds.origin.y - body.origin.y) / scale)
+                    .w(bounds.size.width / scale)
+                    .h(bounds.size.height / scale)
                     .border_1()
                     .border_color(c("foreground"))
                     .bg(c("hover"))
@@ -172,7 +198,7 @@ impl AppWindow {
             .bg(c("surface"))
             .when_some(dimensions, |body, (w, h)| {
                 body.child(
-                    img(path.to_owned())
+                    img(image)
                         .size_full()
                         .max_w(wpx(w as f32))
                         .max_h(wpx(h as f32))
@@ -190,8 +216,8 @@ impl AppWindow {
             })
             .child(
                 canvas(
-                    move |b, _, _| {
-                        marker_maps.borrow_mut().insert(key, b);
+                    move |b, window, _| {
+                        marker_maps.borrow_mut().insert(key, window.drawn_bounds(b));
                     },
                     |_, _, _, _| {},
                 )
@@ -206,7 +232,7 @@ impl AppWindow {
                 let bounds = maps.borrow().get(&bounds_key(&id)).copied();
                 let point = self.canvas_state.comment_points.get(&target).copied();
                 let origin = bounds.map(|b| [f32::from(b.origin.x), f32::from(b.origin.y)]).unwrap_or([0., 0.]);
-                let at = point.map(|p| [p[0] - origin[0], p[1] - origin[1]]).unwrap_or([12., 40.]);
+                let at = point.map(|p| [(p[0] - origin[0]) / scale, (p[1] - origin[1]) / scale]).unwrap_or([12., 40.]);
                 let cards = self.comment_cards(&target, cx);
                 body.when_some(self.comment_header(&target, cx), |body, header| {
                     body.child(div().absolute().top(px(4.)).right(px(4.)).child(header))
@@ -228,16 +254,7 @@ impl AppWindow {
                     }),
                 )
             });
-        self.pane_card(
-            card,
-            "icons/image.svg".into(),
-            title,
-            detail,
-            None,
-            body.into_any_element(),
-            camera,
-            cx,
-        )
+        body.into_any_element()
     }
 
     /// Tracks region drags through mouse-up, even when the pointer leaves the pane.

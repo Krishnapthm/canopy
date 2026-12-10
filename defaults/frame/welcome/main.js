@@ -3,7 +3,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { spaces, run, theme, props, closeOverlay, setShared, appHome, readTextFile, writeTextFile, settings } from "canopy";
+import { spaces, run, theme, props, closeOverlay, setShared, appHome, readTextFile, writeTextFile, configSettings, withSettings, settings } from "canopy";
 
 const I = (name) => `frame/welcome/${name}.svg`;
 const W = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -23,7 +23,7 @@ export default class Welcome extends View {
     cx.timer.after(600, () => this.handle.focus());
     cx.spawn(async (cx) => {
       try {
-        this.appearance = JSON.parse((await readTextFile(`${appHome()}/settings.json`)) ?? "{}").appearance ?? null;
+        this.appearance = configSettings((await readTextFile(`${appHome()}/config.toml`)) ?? "").appearance ?? null;
       } catch {}
       cx.notify();
     });
@@ -42,19 +42,19 @@ export default class Welcome extends View {
   setAppearance(value, cx) {
     this.appearance = value;
     cx.spawn(async (cx) => {
-      const file = `${appHome()}/settings.json`;
+      const file = `${appHome()}/config.toml`;
       for (let i = 0; i < 3; i++) {
         const raw = await readTextFile(file);
         let p = {};
         try {
-          p = raw ? JSON.parse(raw) : {};
+          p = configSettings(raw ?? "");
         } catch {
           return;
         }
         if (value === null) delete p.appearance;
         else p.appearance = value;
         try {
-          await writeTextFile(file, JSON.stringify(p, null, 2) + "\n", raw);
+          await writeTextFile(file, withSettings(raw ?? "", p), raw);
           break;
         } catch {}
       }

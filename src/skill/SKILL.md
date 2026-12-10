@@ -32,6 +32,14 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 - Clean up what you started (servers, helpers you no longer need); leave alone
   what you did not start (devices already booted, the person's panes).
 
+## Arrange splits on the canvas
+
+When the user asks to arrange their panes in tile view, `canvas.tile` toggles the view.
+The `pane.split`, `pane.close`, `pane.zoom`, `pane.go`, and `pane.swap` actions use canvas
+pane IDs when the canvas layout is shown. Resize a selected tiled pane with
+`canopy do pane.resize --direction right --px 40`. Use `canopy do pane.equalize` to
+reset split sizes. Toggling tile view off restores earlier canvas positions.
+
 ## Show and check things in Canopy
 
 Run `canopy wire` to find browser and simulator pane IDs, including panes the
@@ -138,6 +146,8 @@ A peer's message arrives as `<hc from="t4 name">...</hc>`. Point at files with
 
 ## Open files, notes, images and PDFs
 
+Canvas zoom preserves pane layout. A zoom changes how large the user sees the pane. A resize changes the space its content has to lay out.
+
 ```sh
 canopy pane new file ./README.md            # a file beside you, wired to you
 canopy pane new file ./diagram.png          # images and PDFs too
@@ -146,7 +156,9 @@ canopy pane read p1                         # its text in a <pane-content> envel
 canopy pane close p1
 ```
 
+An open file preview updates when you save or atomically replace the file.
 A quote the person sends arrives in your prompt as `@path:start-end` with the lines.
+PDF quotes from a wired preview use `@path page N` followed by the selected text.
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
 More: [references/panes-and-canvas.md](references/panes-and-canvas.md).
 
@@ -161,6 +173,7 @@ that keep a mod fast.
 The Files footer can switch the checkout to an existing local branch after editor drafts are saved.
 Remote machines and mobile access are paused. Local Simulator panes remain available.
 
+Preferences and shortcut overrides live in the app home’s `config.toml`.
 For settings, keys, layouts, agent flags or instruction files, read
 [references/customize.md](references/customize.md).
 
