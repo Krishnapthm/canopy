@@ -745,7 +745,8 @@ export default class extends View { render() { return div(); } }
                 assert!(this.canvas_state.active_panel_pane().is_some());
             } else {
                 assert_eq!(this.canvas_state.file_path(), Some(&html));
-                assert_eq!(this.canvas_state.shown_mode(&FileHost::Panel, &html), FileMode::Source);
+                // Without a browser pane, HTML previews in the panel like any previewable file.
+                assert_eq!(this.canvas_state.shown_mode(&FileHost::Panel, &html), FileMode::Preview);
             }
             let _ = std::fs::remove_file(&html);
         });
