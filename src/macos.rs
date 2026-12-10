@@ -7,7 +7,7 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSButton, NSColor, NSFont, NSImage, NSMenu, NSMenuDelegate,
-    NSMenuItem, NSMenuItemBadge, NSProgressIndicator, NSProgressIndicatorStyle, NSTextField, NSView,
+    NSMenuItem, NSProgressIndicator, NSResponder, NSProgressIndicatorStyle, NSTextField, NSView,
     NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSData, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer, ns_string};
@@ -16,7 +16,7 @@ actions!(herdr, [Quit, Hide, HideOthers, ShowAll, Settings, Minimize, Zoom, Togg
 
 pub fn init(cx: &mut App, run_in_background: bool, quick: QuickMenu) {
     let status_item = create_status_item(cx, run_in_background);
-    cx.set_global(BackgroundMode { quick, enabled: run_in_background, status_item });
+    cx.set_global(BackgroundMode { quick, enabled: run_in_background, status_item, running: false });
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
@@ -36,11 +36,13 @@ pub(crate) struct QuickMenu {
     pub mode: crate::settings::QuickMenu,
     pub submenu_after: u8,
     pub pulse: bool,
+    /// Whether the status icon may show the running dot (`running_dot`).
+    pub dot: bool,
 }
 
 impl QuickMenu {
     pub(crate) fn of(person: &crate::settings::Person) -> Self {
-        Self { mode: person.quick_commands_menu_bar, submenu_after: person.quick_commands_submenu_after, pulse: person.quick_commands_pulse }
+        Self { mode: person.quick_commands_menu_bar, submenu_after: person.quick_commands_submenu_after, pulse: person.quick_commands_pulse, dot: person.quick_commands_running_dot.menu_bar() }
     }
 }
 
@@ -48,6 +50,8 @@ struct BackgroundMode {
     quick: QuickMenu,
     enabled: bool,
     status_item: Option<(Retained<NSStatusItem>, Retained<StatusTarget>)>,
+    /// Whether the status icon shows the running dot.
+    running: bool,
 }
 impl Global for BackgroundMode {}
 
@@ -55,11 +59,65 @@ pub(crate) fn background_enabled(cx: &App) -> bool {
     cx.try_global::<BackgroundMode>().is_some_and(|mode| mode.enabled)
 }
 
+/// Show a small dot on the status icon while any quick command runs. The window calls it each
+/// time the terminal list changes; the icon is swapped only when the answer changes.
+pub(crate) fn show_running(running: bool, cx: &mut App) {
+    let Some(mode) = cx.try_global::<BackgroundMode>() else { return };
+    let running = running && mode.quick.dot;
+    if mode.running == running { return; }
+    let Some(image) = status_image(running) else { return };
+    let mode = cx.global_mut::<BackgroundMode>();
+    mode.running = running;
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    if let Some(button) = mode.status_item.as_ref().and_then(|(item, _)| item.button(mtm)) {
+        button.setImage(Some(&image));
+    }
+}
+
+/// The Canopy menu bar icon, with the running dot at its lower right when `dot`. A template image,
+/// so macOS tints icon and dot alike for a light or dark menu bar.
+fn status_image(dot: bool) -> Option<Retained<NSImage>> {
+    let data = NSData::with_bytes(include_bytes!("../assets/icons/canopy-status.pdf"));
+    let icon = NSImage::initWithData(NSImage::alloc(), &data)?;
+    let size = NSSize::new(18.0, 18.0 * 832.0 / 892.0);
+    icon.setSize(size);
+    let image = if dot {
+        let draw = block2::RcBlock::new(move |rect: NSRect| {
+            icon.drawInRect(rect);
+            let circle = |d: f64| unsafe {
+                let at = NSRect::new(NSPoint::new(size.width - 3. - d / 2., 3. - d / 2.), NSSize::new(d, d));
+                let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithOvalInRect: at];
+                let _: () = msg_send![&*path, fill];
+            };
+            unsafe {
+                // Cut a ring around the dot so it reads apart from the glyph.
+                let context: Option<Retained<AnyObject>> = msg_send![class!(NSGraphicsContext), currentContext];
+                let op = |mode: usize| if let Some(c) = &context { let _: () = msg_send![&**c, setCompositingOperation: mode]; };
+                NSColor::blackColor().set();
+                op(0); // clear
+                circle(8.);
+                op(2); // source over
+                circle(5.);
+            }
+            objc2::runtime::Bool::YES
+        });
+        NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw)
+    } else {
+        icon
+    };
+    image.setTemplate(true);
+    image.setAccessibilityDescription(Some(if dot { ns_string!("Canopy, a quick command is running") } else { ns_string!("Canopy") }));
+    Some(image)
+}
+
 /// Update the status item and its quick commands when a valid config.toml change is applied.
 pub(crate) fn apply_person(person: &crate::settings::Person, cx: &mut App) {
     if cx.try_global::<BackgroundMode>().is_none() { return; }
     let mode = cx.global_mut::<BackgroundMode>();
     mode.quick = QuickMenu::of(person);
+    // `running_dot` may have changed: redraw the icon from the terminals the window last listed.
+    show_running(crate::quick_command::running_count(&crate::mods::live_terminals()) > 0, cx);
+    let mode = cx.global_mut::<BackgroundMode>();
     if mode.enabled == person.run_in_background { return; }
     mode.enabled = person.run_in_background;
     if let Some((item, _)) = &mode.status_item {
@@ -123,6 +181,130 @@ define_class!(
         }
     }
 );
+
+define_class!(
+    /// A plain-looking row drawn at the usage rows' width: Refresh and the "Quick commands" submenu.
+    /// Once any item has a submenu, AppKit gives every plain item an arrow column beside its badge
+    /// and widens the whole menu past the usage rows, so these draw their own title, tag, chevron
+    /// and highlight. Ivars: the title, the tag, and whether the tag is a pill (like
+    /// NSMenuItemBadge) or muted text.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = (String, Option<String>, bool)]
+    struct MenuRow;
+
+    impl MenuRow {
+        /// A click runs the item's action, as a plain item would; a submenu row only opens.
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _event: &NSObject) {
+            let Some(item) = self.enclosingMenuItem() else { return };
+            if item.submenu().is_some() { return; }
+            let Some(menu) = (unsafe { item.menu() }) else { return };
+            menu.cancelTracking();
+            if let (Some(action), Some(target)) = (item.action(), unsafe { item.target() }) {
+                let _: () = unsafe { msg_send![&*target, performSelector: action, withObject: &*item] };
+            }
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let lit = self.enclosingMenuItem().is_some_and(|item| item.isHighlighted());
+            let size = self.bounds().size;
+            if lit {
+                let fill = NSRect::new(NSPoint::new(5., 0.), NSSize::new(size.width - 10., size.height));
+                unsafe {
+                    NSColor::controlAccentColor().set();
+                    let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRoundedRect: fill, xRadius: 5f64, yRadius: 5f64];
+                    let _: () = msg_send![&*path, fill];
+                }
+            }
+            let (title, tag, pill) = self.ivars();
+            let ink = |muted: bool| if lit { NSColor::whiteColor() } else if muted { NSColor::secondaryLabelColor() } else { NSColor::labelColor() };
+            // The chevron at the right edge, where AppKit puts its own.
+            let mut right = size.width - 14.;
+            let submenu = self.enclosingMenuItem().is_some_and(|item| item.submenu().is_some());
+            if submenu && let Some(symbol) = NSImage::imageWithSystemSymbolName_accessibilityDescription(ns_string!("chevron.right"), None) {
+                unsafe {
+                    let colors: Retained<AnyObject> = msg_send![class!(NSArray), arrayWithObject: &*ink(false)];
+                    let config: Retained<AnyObject> = msg_send![class!(NSImageSymbolConfiguration), configurationWithPaletteColors: &*colors];
+                    let tinted: Option<Retained<NSImage>> = msg_send![&*symbol, imageWithSymbolConfiguration: &*config];
+                    let image = tinted.unwrap_or(symbol);
+                    let s = image.size();
+                    right -= s.width;
+                    image.drawInRect(NSRect::new(NSPoint::new(right, ((size.height - s.height) / 2.).round()), s));
+                }
+            }
+            let measure = |text: &str, font: &NSFont| unsafe {
+                let keys = [ns_string!("NSFont")];
+                let values: [&AnyObject; 1] = [font];
+                let attrs: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionaryWithObjects: values.as_ptr(), forKeys: keys.as_ptr(), count: 1usize];
+                let s: NSSize = msg_send![&*NSString::from_str(text), sizeWithAttributes: &*attrs];
+                s
+            };
+            let draw = |text: &str, font: Retained<NSFont>, color: Retained<NSColor>, right_edge: Option<f64>| unsafe {
+                let keys = [ns_string!("NSFont"), ns_string!("NSColor")];
+                let values: [&AnyObject; 2] = [&font, &color];
+                let attrs: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionaryWithObjects: values.as_ptr(), forKeys: keys.as_ptr(), count: 2usize];
+                let text = NSString::from_str(text);
+                let s: NSSize = msg_send![&*text, sizeWithAttributes: &*attrs];
+                let x = right_edge.map_or(14., |edge| edge - s.width);
+                let _: () = msg_send![&*text, drawAtPoint: NSPoint::new(x, ((size.height - s.height) / 2.).round()), withAttributes: &*attrs];
+                s.width
+            };
+            draw(title, NSFont::menuFontOfSize(0.), ink(false), None);
+            match (tag, pill) {
+                (Some(tag), true) => {
+                    // NSMenuItemBadge's look: a capsule of a faint fill around small semibold text.
+                    let font = NSFont::systemFontOfSize_weight(11., 0.3);
+                    let text = measure(tag, &font);
+                    let (width, height) = (text.width + 14., 17.);
+                    let capsule = NSRect::new(NSPoint::new(right + 4. - width, ((size.height - height) / 2.).round()), NSSize::new(width, height));
+                    unsafe {
+                        let fill = if lit { NSColor::whiteColor().colorWithAlphaComponent(0.25) } else { NSColor::quaternaryLabelColor() };
+                        fill.set();
+                        let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRoundedRect: capsule, xRadius: height / 2., yRadius: height / 2.];
+                        let _: () = msg_send![&*path, fill];
+                    }
+                    draw(tag, font, ink(false), Some(right + 4. - 7.));
+                }
+                (Some(tag), false) => { draw(tag, NSFont::menuFontOfSize(11.), ink(true), Some(right - 8.)); }
+                (None, _) => {}
+            }
+        }
+    }
+);
+
+/// A row as wide as the usage rows (see MenuRow). `tag` is a pill when `pill`, else muted text.
+/// Give the item a submenu, or an action and target, after.
+fn row_item(title: &str, tag: Option<String>, pill: bool, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    let frame = NSRect::new(NSPoint::new(0., 0.), NSSize::new(crate::usage::WIDTH as f64, 24.));
+    let view: Retained<MenuRow> = unsafe {
+        msg_send![super(MenuRow::alloc(mtm).set_ivars((title.to_owned(), tag, pill))), initWithFrame: frame]
+    };
+    let item = NSMenuItem::new(mtm);
+    // The title still serves type-select and VoiceOver.
+    item.setTitle(&NSString::from_str(title));
+    item.setView(Some(&view));
+    item
+}
+
+/// A muted note under an agent's name, wrapped to the usage rows' width instead of widening the menu.
+fn hint_item(text: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    const WIDTH: f64 = crate::usage::WIDTH as f64;
+    const INSET: f64 = 14.;
+    let field = NSTextField::wrappingLabelWithString(&NSString::from_str(text), mtm);
+    field.setFont(Some(&NSFont::menuFontOfSize(0.)));
+    field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    field.setPreferredMaxLayoutWidth(WIDTH - 2. * INSET);
+    let height = field.fittingSize().height.ceil();
+    let rect = |x, y, width, height| NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
+    let view = NSView::initWithFrame(NSView::alloc(mtm), rect(0., 0., WIDTH, height + 6.));
+    field.setFrame(rect(INSET, 3., WIDTH - 2. * INSET, height));
+    view.addSubview(&field);
+    let item = NSMenuItem::new(mtm);
+    item.setView(Some(&view));
+    item
+}
 
 /// One menu row for a limit, laid out like macOS's own usage menus: grey title on the left,
 /// `36% · Resets 3h` on the right, a bar below. The Usage mod draws the same layout in the app.
@@ -305,10 +487,7 @@ impl StatusTarget {
         for reading in &readings {
             menu.addItem(&header_item(&reading.name, mtm));
             if let Some(hint) = reading.hint() {
-                let item = NSMenuItem::new(mtm);
-                item.setTitle(&NSString::from_str(&hint));
-                item.setEnabled(false);
-                menu.addItem(&item);
+                menu.addItem(&hint_item(&hint, mtm));
             }
             for limit in reading.limits() {
                 menu.addItem(&limit_item(&limit, mtm));
@@ -317,17 +496,13 @@ impl StatusTarget {
         }
         self.add_quick_commands(menu);
         if !readings.is_empty() {
-            let refresh = unsafe {
-                menu.addItemWithTitle_action_keyEquivalent(ns_string!("Refresh"), Some(sel!(refreshUsage:)), ns_string!(""))
-            };
-            unsafe { refresh.setTarget(Some(self)) };
-            // The pill tag on the right, as macOS draws it from macOS 14.
-            if let Some(updated) = crate::usage::updated_text(&readings)
-                && objc2::available!(macos = 14.0)
-            {
-                let badge = NSMenuItemBadge::initWithString(NSMenuItemBadge::alloc(), &NSString::from_str(&updated));
-                refresh.setBadge(Some(&badge));
+            // Drawn like NSMenuItemBadge, so a submenu's arrow column can't widen the menu (see MenuRow).
+            let refresh = row_item("Refresh", crate::usage::updated_text(&readings), true, mtm);
+            unsafe {
+                refresh.setAction(Some(sel!(refreshUsage:)));
+                refresh.setTarget(Some(self));
             }
+            menu.addItem(&refresh);
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
         unsafe {
@@ -360,14 +535,10 @@ impl StatusTarget {
             Placement::Submenu => {
                 let submenu = NSMenu::new(mtm);
                 rows.iter().for_each(|row| submenu.addItem(row));
-                let item = NSMenuItem::new(mtm);
-                item.setTitle(ns_string!("Quick commands"));
-                item.setSubmenu(Some(&submenu));
                 let running = states.iter().filter(|s| matches!(s, crate::quick_command::State::Running { .. })).count();
-                if running > 0 && objc2::available!(macos = 14.0) {
-                    let badge = NSMenuItemBadge::initWithString(NSMenuItemBadge::alloc(), &NSString::from_str(&format!("{running} running")));
-                    item.setBadge(Some(&badge));
-                }
+                let tag = (running > 0).then(|| format!("{running} running"));
+                let item = row_item("Quick commands", tag, false, mtm);
+                item.setSubmenu(Some(&submenu));
                 menu.addItem(&item);
             }
         }
@@ -394,11 +565,7 @@ fn create_status_item(
     visible: bool,
 ) -> Option<(Retained<NSStatusItem>, Retained<StatusTarget>)> {
     let mtm = MainThreadMarker::new().expect("macOS status item runs on the main thread");
-    let data = NSData::with_bytes(include_bytes!("../assets/icons/canopy-status.pdf"));
-    let image = NSImage::initWithData(NSImage::alloc(), &data)?;
-    image.setSize(NSSize::new(18.0, 18.0 * 832.0 / 892.0));
-    image.setTemplate(true);
-    image.setAccessibilityDescription(Some(ns_string!("Canopy")));
+    let image = status_image(false)?;
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     let button = item.button(mtm)?;
     let target: Retained<StatusTarget> = unsafe {

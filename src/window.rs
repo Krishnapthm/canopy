@@ -2319,6 +2319,8 @@ impl AppWindow {
         let previous = std::mem::replace(&mut self.live, live);
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
+        #[cfg(target_os = "macos")]
+        crate::macos::show_running(crate::quick_command::running_count(list.as_array().map_or(&[][..], Vec::as_slice)) > 0, cx);
         let terminals_changed = mods::publish_terminals(list);
         self.tend_terminals(true, window, cx);
         self.sync_saved_agents(&previous, window, cx);
