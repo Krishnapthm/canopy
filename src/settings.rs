@@ -503,6 +503,10 @@ person_settings! {
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_true")]
     run_in_background: bool = true, "app" => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
+    quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
+    quick_commands_submenu_after: u8 = 2, "quick_commands" => "With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20).";
+    quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
+    quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes while its output is out of view.";
     desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -584,6 +588,18 @@ pub enum SplitCwd {
 pub enum StatusBackground {
     Fade,
     Opaque,
+}
+
+/// Where quick commands appear in the macOS menu bar menu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickMenu {
+    /// A section, or a submenu once there are more than `submenu_after` commands.
+    #[default]
+    Auto,
+    Section,
+    Submenu,
+    Off,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1457,6 +1473,12 @@ mod tests {
         assert!(!disabled.run_in_background);
         assert_eq!(serde_json::to_value(disabled).unwrap()["run_in_background"], false);
         assert!(parse_person("[app]\nrun_in_background = \"false\"").is_err());
+        // Quick commands: defaults, and a bad menu_bar value is an error, not a silent fallback.
+        let defaults = Person::default();
+        assert_eq!((defaults.quick_commands_menu_bar, defaults.quick_commands_submenu_after), (QuickMenu::Auto, 2));
+        let tuned = parse_person("[quick_commands]\nmenu_bar = \"submenu\"\npulse = false").unwrap();
+        assert_eq!((tuned.quick_commands_menu_bar, tuned.quick_commands_pulse), (QuickMenu::Submenu, false));
+        assert!(parse_person("[quick_commands]\nmenu_bar = \"popup\"").is_err());
     }
 
     /// The guide agents read (written to the home folder) explains every config.toml setting.

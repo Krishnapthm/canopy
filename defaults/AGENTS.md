@@ -766,6 +766,11 @@ sounds = { enabled = true }
   goes there when clicked. `done` / `blocked` replace the bundled MP3s
   (path absolute or relative to `~/.config/canopy`). Changes apply live,
   including the Play buttons in Settings > Alerts.
+- `quick_commands.menu_bar` (macOS, default `auto`) lists saved quick commands in the menu bar menu:
+  `auto` shows a section up to `quick_commands.submenu_after` commands (default `2`, 0..20) and a
+  "Quick commands" submenu above that; `section`, `submenu` or `off` force one. The menu only runs,
+  stops and shows status. `quick_commands.pulse` (default `true`) slowly pulses a running command's
+  dot, and `quick_commands.finish_toast` (default `true`) controls the "finished" toast.
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.
