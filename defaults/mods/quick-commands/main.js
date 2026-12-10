@@ -1,8 +1,9 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { appHome, readTextFile, writeTextFile, exec, hc, home, terminals, spaces, canvasPanes, placement, props, shared, setShared, nextCommand, notify, run, openOverlay, closeOverlay, theme, ui } from "canopy";
+import { appHome, readTextFile, writeTextFile, exec, hc, home, terminals, spaces, canvasPanes, placement, props, shared, setShared, nextCommand, notify, run, openOverlay, closeOverlay, theme, ui, settings } from "canopy";
 
 const REV = "quick-commands.rev";
+const NAME_FADE = 18;
 
 // Validate the saved file and normalize the editable fields.
 export function parseCommands(text) {
@@ -20,7 +21,7 @@ export function parseCommands(text) {
   for (const [i, item] of data.commands.entries()) {
     const field = "commands[" + i + "]";
     if (!item || typeof item !== "object" || Array.isArray(item)) return invalid(field + ": expected an object");
-    const { id, pinned = false } = item;
+    const { id } = item;
     const name = typeof item.name === "string" ? item.name.trim() : "";
     const run = typeof item.run === "string" ? item.run.trim() : "";
     if (typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(id))
@@ -29,13 +30,12 @@ export function parseCommands(text) {
       return invalid(field + ".name: must be one line, 1-40 characters");
     if (!run || run.length > 1000 || /[\r\n]/.test(run))
       return invalid(field + ".run: must be one line, 1-1000 characters");
-    if (typeof pinned !== "boolean") return invalid(field + ".pinned: must be a boolean");
     if (ids.has(id)) return invalid(field + ".id: duplicate " + JSON.stringify(id));
     const lowerName = name.toLowerCase();
     if (names.has(lowerName)) return invalid(field + ".name: duplicate " + JSON.stringify(name));
     ids.add(id);
     names.add(lowerName);
-    commands.push({ id, name, run, pinned });
+    commands.push({ id, name, run });
   }
   return { commands, error: null };
 }
@@ -79,6 +79,21 @@ export function terminalFor(list, id, space) {
 // Report whether a command has a job, an idle shell or no terminal.
 export function stateOf(t) {
   return !t ? "off" : running(t) ? "running" : "done";
+}
+
+// The terminal a command's row controls: a running one in any space, else the one in `space`.
+export function commandTerminal(list, id, space) {
+  const mine = commandTerminals(list).filter(t => t.labels["canopy.command"] === id);
+  return mine.find(running) ?? terminalFor(list, id, space);
+}
+
+// "Running for 12 min" from the start stamp Canopy put on the terminal; null when it has none.
+export function runningFor(t, now) {
+  const started = Number(t.labels?.["canopy.command.started"]);
+  if (!running(t) || !Number.isFinite(started) || started <= 0) return null;
+  const s = Math.max(0, Math.floor((now - started) / 1000));
+  const text = s < 60 ? s + " sec" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
+  return "Running for " + text;
 }
 
 // Detect completions whose output the user cannot already see.
@@ -219,11 +234,15 @@ export default class QuickCommands extends View {
       }
       const title = (t ? "Could not run " : "Could not start ") + cmd.name;
       try {
-        const result = t ? await hc(["send", t.address, cmd.run]) : await hc([
+        const result = t ? await hc(["send", t.address, cmd.run]).then(async r => {
+          if (r.code === 0) await hc(["label", t.address, "canopy.command.started=" + Date.now()]);
+          return r;
+        }) : await hc([
           "run", "--bg", "--json", "--no-parent", "--cwd", space.folder || home(),
           "--label", "canopy.command=" + cmd.id,
           "--label", "canopy.command.name=" + cmd.name,
           "--label", "canopy.command.space=" + space.id,
+          "--label", "canopy.command.started=" + Date.now(),
           "--", ...shellArgv(this.shell ?? "/bin/sh", cmd.run),
         ]);
         if (result.code !== 0) notify({ level: "error", title, body: result.stderr || "hc exited with code " + result.code });
@@ -278,12 +297,10 @@ export default class QuickCommands extends View {
     throw new Error("Unknown quick-commands command: " + name);
   }
 
-  // Size the popup for the current rows, within its scrollable height.
+  // Size the popup for the saved rows; the editor needs a little more room than a short list.
   open() {
-    const live = commandTerminals(terminals());
-    const rows = live.length + this.commands.length;
-    const height = Math.min(520, 96 + rows * 32 + (live.length ? 28 : 0) + (this.commands.length ? 28 : 0));
-    openOverlay({ mod: "quick-commands", kind: "popup", width: 340, height, props: { list: true } });
+    const height = Math.max(150 + 26 * this.commands.length, 250);
+    openOverlay({ mod: "quick-commands", kind: "popup", width: 340, height: Math.min(height, 520), props: { list: true } });
   }
 
   // Create fresh inputs for a new command or the saved values being edited.
@@ -314,7 +331,7 @@ export default class QuickCommands extends View {
     const id = old?.id ?? newId(name, this.commands.map(c => c.id));
     const list = old
       ? this.commands.map(c => c.id === id ? { ...c, name, run } : c)
-      : [...this.commands, { id, name, run, pinned: false }];
+      : [...this.commands, { id, name, run }];
     const { commands, error } = parseCommands(serialize(list));
     if (error) {
       notify({ level: "error", title: "Quick commands", body: error });
@@ -348,69 +365,76 @@ export default class QuickCommands extends View {
     }
   }
 
-  // Render the saved list and the live terminals inside the popup.
-  popup(list, live, spaceList, activeSpace) {
+  // A name that never wraps: it clips, and the last NAME_FADE px fade into the popup color.
+  // Mods can't give a div a gradient, so the fade is thin strips of that color (see files/main.js).
+  fadedName(text, t) {
+    const steps = NAME_FADE / 2;
+    return div().relative().flex_1().min_w(0).child(div().truncate().child(text))
+      .child(h_flex().absolute().top_0().bottom_0().right_0().w(NAME_FADE)
+        .children(Array.from({ length: steps }, (_, i) => div().w(2).h_full().flex_none().bg(t.popover).opacity((i + 1) / steps))));
+  }
+
+  // One command: its dot (pulsing while it runs), name, open-in-pane icon, and one Start or Stop button.
+  row(cmd, list, activeSpace, t, now) {
+    const term = commandTerminal(list, cmd.id, activeSpace?.id);
+    const state = stateOf(term);
+    const busy = state === "running";
+    const tip = runningFor(term, now) ?? (state === "done" ? "Finished, shell still open" : "Not run yet");
+    const dot = div().size(7).rounded(4).flex_none().bg(busy ? t.accent : state === "done" ? t.dim : t.border);
+    return ui.row("qc-" + cmd.id).flex_none()
+      .child(busy && settings().quick_commands_pulse !== false ? dot.loop("opacity", { from: 0.35, to: 1, period: 1600 }) : dot)
+      .child(h_flex().id("qc-name-" + cmd.id).flex_1().min_w(0).h_full().items_center().tooltip(tip)
+        .on_click((_e, cx) => this.edit(cmd, cx)).child(this.fadedName(cmd.name, t)))
+      .child(ui.iconButton("qc-pane-" + cmd.id, "icons/square-terminal.svg", 24).tooltip("Open in a pane")
+        .when(!term, b => b.opacity(0.45)).when(Boolean(term), b => b.on_click((_e, cx) => this.show(term, cx))))
+      .child(busy
+        ? ui.iconButton("qc-stop-" + cmd.id, "icons/square.svg", 24).tooltip("Stop").on_click(() => this.stop(term))
+        : ui.iconButton("qc-start-" + cmd.id, "icons/play.svg", 24).tooltip("Start").when(!activeSpace, b => b.opacity(0.45))
+          .when(Boolean(activeSpace), b => b.on_click((_e, cx) => cx.spawn(cx => this.start(cmd, activeSpace, cx)))));
+  }
+
+  // The editor that replaces the list: name and command, Remove (not while it runs), Cancel and Save.
+  editor(t, list) {
+    const cmd = this.commands.find(c => c.id === this.form.id);
+    const inUse = cmd && commandTerminals(list).some(term => term.labels["canopy.command"] === cmd.id);
+    const close = (_e, cx) => {
+      this.form = null;
+      this.handle.focus();
+      cx.notify();
+    };
+    return v_flex().w_full().min_h(0).id("quick-commands").bg(t.popover).p(5).gap(6).text_size(ui.size.text)
+      .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
+      .child(div().px(9).h(24).flex().items_center().text_size(15).font_semibold().child(cmd ? cmd.name : "New command"))
+      .child(v_flex().px(9).gap(4).flex_none()
+        .child(ui.label("Name")).child(ui.input(this.nameInput))
+        .child(ui.label("Command")).child(ui.input(this.runInput)))
+      .child(h_flex().px(9).gap(8).items_center().flex_none()
+        .when(Boolean(cmd), row => row.child(ui.button("qc-remove", "Remove", "ghost")
+          .tooltip(inUse ? "Stop it first" : "Remove").when(inUse, b => b.opacity(0.45))
+          .when(!inUse, b => b.on_click((_e, cx) => cx.spawn(async cx => {
+            if (await this.save(this.commands.filter(c => c.id !== cmd.id), cx)) close(null, cx);
+          })))))
+        .child(div().flex_1())
+        .child(ui.button("qc-cancel", "Cancel").on_click(close))
+        .child(ui.button("qc-save", "Save", "primary").on_click((_e, cx) => cx.spawn(cx => this.submit(cx)))));
+  }
+
+  // Render the command list inside the popup, in the Usage popup's layout.
+  popup(list, activeSpace) {
     const t = theme();
-    const header = (text) => div().px(9).pt(8).pb(4).text_size(11).text_color(t.dim).child(text);
+    if (this.form) return this.editor(t, list);
+    const now = Date.now();
     return v_flex().w_full().min_h(0).id("quick-commands").bg(t.popover).p(5).text_size(ui.size.text)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .child(v_flex().id("qc-list").flex_1().min_h(0).overflow_y_scroll()
         .when(Boolean(this.error), el => el.child(div().px(9).text_color(t.red).child(this.error))
           .child(div().px(9).text_color(t.dim).child("Fix it in quick-commands.json")))
-        .when(live.length > 0, el => el.child(header("Running"))
-          .children([...live].sort((a, b) => a.created_ms - b.created_ms).map(term => {
-            const space = term.labels["canopy.command.space"];
-            const show = (_e, cx) => this.show(term, cx);
-            return ui.row("qc-live-" + term.address).flex_none()
-              .child(h_flex().id("qc-output-" + term.address).flex_1().min_w(0).h_full().gap(8).items_center().on_click(show)
-                .child(div().size(6).rounded(3).flex_none().bg(running(term) ? t.accent : t.dim))
-                .child(div().flex_1().min_w(0).truncate().child(term.labels["canopy.command.name"] ?? "Command"))
-                .when(space !== activeSpace?.id, body => body.child(div().max_w(100).truncate().text_color(t.dim)
-                  .child(spaceList.find(s => s.id === space)?.name ?? "closed space"))))
-              .child(ui.iconButton("qc-show-" + term.address, "icons/eye.svg", 24).tooltip("Show output").on_click(show))
-              .child(ui.iconButton("qc-stop-" + term.address, "icons/square.svg", 24).tooltip("Stop").on_click(() => this.stop(term)));
-          })))
-        .child(header("Saved"))
+        .child(div().px(9).h(24).flex().items_center().text_size(15).font_semibold().child("Commands"))
         .when(this.commands.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child("No saved commands yet")))
-        .children(this.commands.map(cmd => {
-          const state = stateOf(terminalFor(list, cmd.id, activeSpace?.id));
-          const inUse = live.some(term => term.labels["canopy.command"] === cmd.id);
-          return ui.row("qc-saved-" + cmd.id).flex_none()
-            .child(h_flex().id("qc-run-" + cmd.id).flex_1().min_w(0).h_full().gap(8).items_center()
-              .on_click((_e, cx) => {
-                if (!activeSpace) {
-                  notify({ level: "error", title: "Quick commands", body: "No space to run it in" });
-                  return;
-                }
-                const overlay = props().overlay;
-                cx.spawn(async cx => {
-                  await this.start(cmd, activeSpace, cx);
-                  closeOverlay(overlay);
-                });
-              })
-              .child(div().flex_1().min_w(0).truncate().child(cmd.name))
-              .when(state !== "off", body => body.child(div().text_color(t.dim).child(state))))
-            .child(ui.iconButton("qc-pin-" + cmd.id, cmd.pinned ? "icons/pin-off.svg" : "icons/pin.svg", 24)
-              .tooltip(cmd.pinned ? "Unpin" : "Pin to the top bar").on_click((_e, cx) =>
-                cx.spawn(cx => this.save(this.commands.map(c => c.id === cmd.id ? { ...c, pinned: !c.pinned } : c), cx))))
-            .child(ui.iconButton("qc-edit-" + cmd.id, "icons/pencil.svg", 24).tooltip("Edit").on_click((_e, cx) => this.edit(cmd, cx)))
-            .child(ui.iconButton("qc-remove-" + cmd.id, "icons/trash-2.svg", 24)
-              .tooltip(inUse ? "Stop it first" : "Remove").when(inUse, button => button.opacity(0.45))
-              .when(!inUse, button => button.on_click((_e, cx) =>
-                cx.spawn(cx => this.save(this.commands.filter(c => c.id !== cmd.id), cx)))));
-        }))
-        .child(div().h(1).mx(4).my(5).flex_none().bg(t.border))
-        .child(this.form
-          ? v_flex().px(9).gap(4).flex_none()
-            .child(ui.label("Name")).child(ui.input(this.nameInput))
-            .child(ui.label("Command")).child(ui.input(this.runInput))
-            .child(ui.footer(ui.button("qc-cancel", "Cancel").on_click((_e, cx) => {
-              this.form = null;
-              this.handle.focus();
-              cx.notify();
-            }), ui.button("qc-save", "Save", "primary").on_click((_e, cx) => cx.spawn(cx => this.submit(cx)))))
-          : ui.row("qc-new").flex_none().on_click((_e, cx) => this.edit(null, cx))
-            .child(div().w(14).child("+")).child("New command")));
+        .children(this.commands.map(cmd => this.row(cmd, list, activeSpace, t, now)))
+        .child(div().h(1).mx(14).my(5).flex_none().bg(t.border))
+        .child(ui.row("qc-new").flex_none().on_click((_e, cx) => this.edit(null, cx))
+          .child(div().w(14).child("+")).child("New command")));
   }
 
   // Refresh saved commands on revision changes and keep the pill in sync with live jobs.
@@ -422,12 +446,12 @@ export default class QuickCommands extends View {
     }
     const list = terminals(), live = commandTerminals(list), spaceList = spaces();
     const activeSpace = spaceList.find(s => s.active);
-    if (props()?.list) return this.popup(list, live, spaceList, activeSpace);
+    if (props()?.list) return this.popup(list, activeSpace);
 
     const shown = new Set(live.filter(hasPane).map(t => t.address));
     const { next, done } = finishes(this.prev, list, shown);
     this.prev = next;
-    for (const t of done) {
+    for (const t of settings().quick_commands_finish_toast === false ? [] : done) {
       const spaceName = spaceList.find(s => s.id === t.labels["canopy.command.space"])?.name ?? "closed space";
       notify({ title: (t.labels["canopy.command.name"] ?? "Command") + " finished", body: spaceName,
         action: { name: "quick-commands.show", args: { terminal: t.address } } });
@@ -443,20 +467,6 @@ export default class QuickCommands extends View {
     const t = theme();
     const pulse = (el) => el.loop("opacity", { from: 0.35, to: 1, period: 500 });
     return h_flex().when(Boolean(placement()?.vertical), el => el.flex_col()).gap(4).items_center()
-      .children(this.commands.filter(cmd => cmd.pinned).map(cmd => {
-        const term = terminalFor(list, cmd.id, activeSpace?.id);
-        const state = stateOf(term);
-        const label = h_flex().gap(6).items_center()
-          .when(state !== "off", el => el.child(div().size(6).rounded(3).bg(state === "running" ? t.accent : t.dim)))
-          .child(div().max_w(140).truncate().child(cmd.name));
-        return ui.button("chip-" + cmd.id, label, "ghost").h(28).px(8)
-          .tooltip((state === "running" ? "Show " : "Run ") + cmd.name)
-          .when(!activeSpace, el => el.opacity(0.45))
-          .when(Boolean(activeSpace), el => el.on_click((_e, cx) => {
-            if (state === "running") this.show(term, cx);
-            else cx.spawn(cx => this.start(cmd, activeSpace, cx));
-          }));
-      }))
       .child(div().relative()
         .child(ui.iconButton("qc-open", "icons/zap.svg", 28).tooltip("Quick commands").on_click(() => this.open())
           .when(this.pulse && count === 0, pulse))

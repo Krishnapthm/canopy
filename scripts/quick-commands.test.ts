@@ -9,14 +9,14 @@ const source = (await readFile(new URL("../defaults/mods/quick-commands/main.js"
 const stubs = [
   "div", "h_flex", "v_flex", "InputState", "appHome", "readTextFile", "writeTextFile", "exec", "hc", "home",
   "terminals", "spaces", "canvasPanes", "placement", "props", "shared", "setShared", "nextCommand",
-  "notify", "run", "openOverlay", "closeOverlay", "theme", "ui",
+  "notify", "run", "openOverlay", "closeOverlay", "theme", "ui", "settings",
 ];
-const { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, finishes, resolve, shellArgv } =
-  new Function("View", ...stubs, source + "\nreturn { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, finishes, resolve, shellArgv };")(
+const { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, finishes, resolve, shellArgv, commandTerminal, runningFor } =
+  new Function("View", ...stubs, source + "\nreturn { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, finishes, resolve, shellArgv, commandTerminal, runningFor };")(
     class {}, ...stubs.map(() => () => {}),
   );
 
-const command = { id: "api", name: "Compose Up", run: "docker compose up", pinned: false };
+const command = { id: "api", name: "Compose Up", run: "docker compose up" };
 
 test("parseCommands accepts a missing file and reports invalid JSON or a missing array", () => {
   expect(parseCommands(null)).toEqual({ commands: [], error: null });
@@ -26,7 +26,7 @@ test("parseCommands accepts a missing file and reports invalid JSON or a missing
 
 test("parseCommands rejects invalid fields and case-insensitive duplicate names", () => {
   for (const [field, value] of [
-    ["id", "API"], ["run", "one\ntwo"], ["name", "  "], ["name", "a".repeat(41)], ["pinned", null],
+    ["id", "API"], ["run", "one\ntwo"], ["name", "  "], ["name", "a".repeat(41)],
   ] as const) {
     const result = parseCommands(serialize([{ ...command, [field]: value }]));
     expect(result.commands).toEqual([]);
@@ -38,10 +38,12 @@ test("parseCommands rejects invalid fields and case-insensitive duplicate names"
     .toBe('commands[1].name: duplicate "compose up"');
 });
 
-test("parseCommands trims text, defaults pinned, and round-trips serialized commands", () => {
+test("parseCommands trims text, ignores unknown keys, and round-trips serialized commands", () => {
   expect(parseCommands('{"commands":[{"id":"api","name":" Compose Up ","run":" docker compose up "}]}'))
     .toEqual({ commands: [command], error: null });
-  const commands = [{ ...command, pinned: true }];
+  expect(parseCommands('{"commands":[{"id":"api","name":"Compose Up","run":"docker compose up","pinned":true}]}').commands)
+    .toEqual([command]);
+  const commands = [command];
   const text = serialize(commands);
   expect(text).toBe(JSON.stringify({ commands }, null, 2) + "\n");
   expect(parseCommands(text)).toEqual({ commands, error: null });
@@ -116,4 +118,23 @@ test("shellArgv passes the command as an argument to an interactive login shell"
     .toEqual(["/bin/zsh", "-lic", 'eval "$1"; exec "$0" -li', "/bin/zsh", command.run]);
   expect(shellArgv("/opt/homebrew/bin/fish", command.run))
     .toEqual(["/opt/homebrew/bin/fish", "-lic", "eval $argv[1]; exec (status fish-path) -li", command.run]);
+});
+
+test("commandTerminal prefers a running terminal in any space over the active space's idle one", () => {
+  const idle = terminal("t1", 10);
+  const busyElsewhere = { ...terminal("t2", 20, "api", "sp2"), foreground: { pid: 11 } };
+  expect(commandTerminal([idle, busyElsewhere], "api", "sp1")).toBe(busyElsewhere);
+  expect(commandTerminal([idle], "api", "sp1")).toBe(idle);
+  expect(commandTerminal([idle], "api", "sp2")).toBeNull();
+});
+
+test("runningFor words the time since the start stamp, and only while running", () => {
+  const busy = (started: string | undefined) => ({ ...terminal("t1", 0), foreground: { pid: 11 },
+    labels: { "canopy.command": "api", ...(started ? { "canopy.command.started": started } : {}) } });
+  expect(runningFor(busy("1000"), 1000 + 12 * 1000)).toBe("Running for 12 sec");
+  expect(runningFor(busy("1000"), 1000 + 12 * 60000)).toBe("Running for 12 min");
+  expect(runningFor(busy("1000"), 1000 + 3 * 3600000 + 5 * 60000)).toBe("Running for 3 h 5 min");
+  expect(runningFor(busy(undefined), 5000)).toBeNull();
+  expect(runningFor(busy("junk"), 5000)).toBeNull();
+  expect(runningFor({ ...busy("1000"), foreground: { pid: 10 } }, 5000)).toBeNull();
 });
