@@ -40,10 +40,11 @@ impl Layout {
     /// The body's size on screen.
     pub fn body_size(&self) -> Point { [self.body[2], self.body[3]] }
     /// The radius (world px) of the body's corners inside a frame rounded by `outer` world px:
-    /// the frame's border is `BORDER` screen px at every zoom, so the body's curve sits that
-    /// much inside it. Content that fills its body rounds to this so it never covers the frame.
+    /// the frame's border is `BORDER` world px (scaled with the pane, like `body`), so the
+    /// body's curve sits that much inside it. Content that fills its body rounds to this so it
+    /// never covers the frame.
     pub fn inner_radius(&self, outer: f32) -> f32 {
-        (outer - BORDER / self.scale.max(f32::EPSILON)).max(0.)
+        (outer - BORDER).max(0.)
     }
 }
 
