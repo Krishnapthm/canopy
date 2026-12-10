@@ -24,6 +24,10 @@ describe("CLI examples", () => {
     expect(checkExample('canopy do pane.split "--wat" right', ref)).toEqual(["unknown flag for do: --wat"]);
     expect(checkExample('canopy do pane.split "--direction" "right"', ref)).toEqual([]);
     expect(checkExample("canopy do pane.split --direction", ref)).toEqual(["missing value for --direction"]);
+    // A shipped mod's action passes; an unknown mod's does not.
+    const withMods = { ...ref, mods: ["quick-commands"] };
+    expect(checkExample(`canopy do quick-commands.run '{"name":"api"}'`, withMods)).toEqual([]);
+    expect(checkExample("canopy do nope.run", withMods)).toEqual(["unknown app command: nope.run"]);
   });
 
   test("ignores flags inside quotes and comments, and other programs", () => {
