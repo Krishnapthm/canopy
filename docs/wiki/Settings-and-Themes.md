@@ -34,13 +34,13 @@ on macOS, you can turn on **Run in Background** in **Settings** > **Look** > **A
 
 with **Run in Background** on, to stop the core and every terminal and agent in it, open the background tile's menu, choose **Quit Completely**, and confirm. the Dock's regular **Quit** removes the tile and leaves the core running.
 
-while Canopy is open, **Run in Background** shows its menu bar icon. choose **Open Canopy** to bring the window forward or **Quit Canopy** to exit the app.
+while Canopy is open, its icon sits in the macOS menu bar. choose **Open Canopy** to bring the window forward or **Quit Canopy** to exit the app.
 
-With **Run in Background** on, open the Canopy menu bar icon to see how much of each plan limit your installed agents have used. Each agent gets a section headed by its name, with a row per limit, such as **5-hour limit** and **Weekly limit**: the percentage used, how long until it resets (`36% · Resets 3h`) and a bar. **Refresh** below the limits rereads every agent's limits; macOS closes a menu when you pick an item, so Canopy opens it again with the new readings. On macOS 14 and later its tag says when the newest reading was taken (`Updated just now`). The Canvas [Usage button](Canvas#check-agent-usage) shows the same layout on all platforms.
+Open the Canopy menu bar icon to see how much of each plan limit your installed agents have used. Each agent gets a section headed by its name, with a row per limit, such as **5-hour limit** and **Weekly limit**: the percentage used, how long until it resets (`36% · Resets 3h`) and a bar. **Refresh** below the limits rereads every agent's limits; macOS closes a menu when you pick an item, so Canopy opens it again with the new readings. On macOS 14 and later its tag says when the newest reading was taken (`Updated just now`). The Canvas [Usage button](Canvas#check-agent-usage) shows the same layout on all platforms.
 
 Claude reports its limits only to its status line, so Canopy sets the status line in `~/.claude/settings.json` (or `settings.json` in the first directory in `CLAUDE_CONFIG_DIR`) when it starts. That covers every Claude session, inside Canopy or not. Canopy's status line saves the limits locally, then runs your previous status-line command with the same input, so your status line looks as before. Project status-line settings still take precedence. Limits appear after your next Claude reply, and only for subscription plans: an API key has none.
 
-set `run_in_background` to `true` under `[app]` in `config.toml`, or turn on **Run in Background** in **Settings** > **Look** > **App**, to add the menu bar icon and keep the Dock tile after Quit. it is off by default.
+set `run_in_background` to `true` under `[app]` in `config.toml`, or turn on **Run in Background** in **Settings** > **Look** > **App**, to keep the Dock tile after Quit. it is off by default and does not affect the menu bar icon.
 
 ## Alerts
 

@@ -64,8 +64,8 @@ command and its shell.
 
 ## In the macOS menu bar
 
-On macOS, while `app.run_in_background` shows the Canopy icon in the menu bar,
-its menu lists your saved commands under the usage meters. The menu only starts
+On macOS, the menu of the Canopy menu bar icon
+lists your saved commands under the usage meters. The menu only starts
 and stops commands and shows their status. Each row has the dot, green and
 pulsing while the command runs, the name, a muted `running` or `done` tag, and
 one **Start** or **Stop** button at the right edge. Hover a row to see the run

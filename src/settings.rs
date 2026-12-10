@@ -502,7 +502,7 @@ person_settings! {
     terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_false")]
-    run_in_background: bool = false, "app" => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
+    run_in_background: bool = false, "app" => "On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open.";
     quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
     quick_commands_submenu_after: u8 = 2, "quick_commands" => "With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20).";
     quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off.";

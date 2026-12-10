@@ -124,7 +124,7 @@ This page is generated from the app's settings table, so it always matches the v
 | Key | Default | What it does |
 | --- | --- | --- |
 | `zoom` | `1.0` | Whole app scale (0.5..3). |
-| `run_in_background` | unset | On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run. |
+| `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
 | `desktop_notifications` | `true` | Show macOS notifications for agent alerts when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
 | `core` | unset | Core binary override, read at startup. |

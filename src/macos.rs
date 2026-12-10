@@ -15,7 +15,7 @@ use objc2_foundation::{NSData, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes,
 actions!(herdr, [Quit, Hide, HideOthers, ShowAll, Settings, Minimize, Zoom, ToggleFullScreen]);
 
 pub fn init(cx: &mut App, run_in_background: bool, quick: QuickMenu) {
-    let status_item = create_status_item(cx, run_in_background);
+    let status_item = create_status_item(cx);
     cx.set_global(BackgroundMode { quick, enabled: run_in_background, status_item, running: false });
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &Hide, cx| cx.hide());
@@ -48,6 +48,7 @@ impl QuickMenu {
 
 struct BackgroundMode {
     quick: QuickMenu,
+    /// `run_in_background`: keep a Dock tile after Quit while terminals run.
     enabled: bool,
     status_item: Option<(Retained<NSStatusItem>, Retained<StatusTarget>)>,
     /// Whether the status icon shows the running dot.
@@ -117,12 +118,7 @@ pub(crate) fn apply_person(person: &crate::settings::Person, cx: &mut App) {
     mode.quick = QuickMenu::of(person);
     // `running_dot` may have changed: redraw the icon from the terminals the window last listed.
     show_running(crate::quick_command::running_count(&crate::mods::live_terminals()) > 0, cx);
-    let mode = cx.global_mut::<BackgroundMode>();
-    if mode.enabled == person.run_in_background { return; }
-    mode.enabled = person.run_in_background;
-    if let Some((item, _)) = &mode.status_item {
-        item.setVisible(mode.enabled);
-    }
+    cx.global_mut::<BackgroundMode>().enabled = person.run_in_background;
 }
 
 define_class!(
@@ -201,7 +197,7 @@ define_class!(
             if item.submenu().is_some() { return; }
             let Some(menu) = (unsafe { item.menu() }) else { return };
             menu.cancelTracking();
-            if let (Some(action), Some(target)) = (item.action(), unsafe { item.target() }) {
+            if let (Some(action), Some(target)) = (item.action(), item.target()) {
                 let _: () = unsafe { msg_send![&*target, performSelector: action, withObject: &*item] };
             }
         }
@@ -560,10 +556,8 @@ impl StatusTarget {
     }
 }
 
-fn create_status_item(
-    cx: &App,
-    visible: bool,
-) -> Option<(Retained<NSStatusItem>, Retained<StatusTarget>)> {
+/// The Canopy menu bar icon. It shows for as long as the app runs, whatever `run_in_background` says.
+fn create_status_item(cx: &App) -> Option<(Retained<NSStatusItem>, Retained<StatusTarget>)> {
     let mtm = MainThreadMarker::new().expect("macOS status item runs on the main thread");
     let image = status_image(false)?;
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
@@ -576,7 +570,6 @@ fn create_status_item(
     let menu = NSMenu::new(mtm);
     menu.setDelegate(Some(ProtocolObject::from_ref(&*target)));
     item.setMenu(Some(&menu));
-    item.setVisible(visible);
     Some((item, target))
 }
 
