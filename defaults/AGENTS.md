@@ -401,7 +401,15 @@ The tab block says how each pane of the shown tab is wrapped:
 "floating": [ { "id": "board", "content": { "mod": "board" }, "edge": "left", "align": "center", "peek": 52 } ]
 ```
 
-The main canvas layout floats the `toolbar` mod at bottom-centre for tools and new panes.
+The main canvas layout floats the `toolbar` mod at bottom-centre for tools and new panes. Its `quick-commands` block draws nothing: it only hosts the mod's commands and "finished" toasts, and the zap button in the top bar opens the saved commands.
+
+Quick command terminals carry `canopy.command=<id>`, `canopy.command.name=<name>`,
+`canopy.command.space=<space id>` and `canopy.command.started=<ms>` (when Canopy last
+started it). Closing a command's pane keeps it running; only `stop` ends it. The mod handles
+`quick-commands.run|show|stop`. Use `{name|id, space?, terminal?}` to
+target a command with `run`, `show` or `stop`. With `run`, `terminal` picks
+that terminal's space. With `show` or `stop`, it can address the command terminal
+directly.
 
 A floating block sits over its node, `edge` (`top`, `right`, `bottom`,
 `left`) and `align` along it (`start`, `center`, `end`), 12 px in. It sizes
@@ -759,6 +767,13 @@ sounds = { enabled = true }
   goes there when clicked. `done` / `blocked` replace the bundled MP3s
   (path absolute or relative to `~/.config/canopy`). Changes apply live,
   including the Play buttons in Settings > Alerts.
+- `quick_commands.menu_bar` (macOS, default `auto`) lists saved quick commands in the menu bar menu:
+  `auto` shows a section up to `quick_commands.submenu_after` commands (default `2`, 0..20) and a
+  "Quick commands" submenu above that; `section`, `submenu` or `off` force one. The menu only runs,
+  stops and shows status. `quick_commands.pulse` (default `true`) slowly pulses a running command's
+  dot, and `quick_commands.finish_toast` (default `true`) controls the "finished" toast.
+  `quick_commands.running_dot` (default `both`) puts a small dot on the top bar's zap button and
+  the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`.
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.

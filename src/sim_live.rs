@@ -462,6 +462,7 @@ pub fn outer_size(screen_points: [f32; 2], chrome: Option<&Chrome>) -> [f32; 2] 
 
 impl Fit {
     /// A body pixel as 0..1 of the screen, or None outside it.
+    #[cfg(test)]
     pub fn normalized(&self, at: [f32; 2]) -> Option<[f64; 2]> {
         let [x, y, w, h] = self.screen;
         let (nx, ny) = ((at[0] - x) / w, (at[1] - y) / h);

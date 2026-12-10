@@ -1013,7 +1013,7 @@ impl AppWindow {
             mods::note_fonts(cx);
         }
         #[cfg(target_os = "macos")]
-        crate::macos::set_background_enabled(self.person.run_in_background, cx);
+        crate::macos::apply_person(&self.person, cx);
         let s = settings::Settings::compose(&self.person, &self.chrome.look, self.system_dark);
         let problems = s.problems();
         if !problems.is_empty() {
@@ -2319,6 +2319,8 @@ impl AppWindow {
         let previous = std::mem::replace(&mut self.live, live);
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
+        #[cfg(target_os = "macos")]
+        crate::macos::show_running(crate::quick_command::running_count(list.as_array().map_or(&[][..], Vec::as_slice)) > 0, cx);
         let terminals_changed = mods::publish_terminals(list);
         self.tend_terminals(true, window, cx);
         self.sync_saved_agents(&previous, window, cx);
@@ -2915,6 +2917,7 @@ impl AppWindow {
             .unwrap_or_else(|| self.model.fresh_id_on("tb", machine.as_deref()));
         let pane = self.model.fresh_id_on("p", machine.as_deref());
         let name = self.live.get(addr).and_then(|r| r["name"].as_str()).filter(|s| !s.is_empty()).map(str::to_owned)
+            .or_else(|| self.live.get(addr).and_then(|r| crate::quick_command::quick_command(&r["labels"])).map(str::to_owned))
             .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name)).unwrap_or_else(|| addr.to_owned());
         let (address, place) = (addr.to_owned(), place.to_owned());
         let reply = json!({"pending":true,"terminal":addr,"pane":pane,"tab":ctx});

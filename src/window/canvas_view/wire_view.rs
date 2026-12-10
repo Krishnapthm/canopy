@@ -285,8 +285,11 @@ impl AppWindow {
     }
 
     fn wire_connect(&mut self, a: &str, b: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let doc = &mut self.canvas_state.doc;
         if a == b { return Err("A pane cannot be wired to itself".into()); }
+        if self.is_quick_command(a) || self.is_quick_command(b) {
+            return Err("Quick command panes can't be wired".into());
+        }
+        let doc = &mut self.canvas_state.doc;
         if ![a, b].iter().all(|k| doc.panes.iter().any(|c| c.id == *k)) { return Err("No such pane".into()); }
         if [a, b].iter().all(|k| doc.panes.iter().any(|c| c.id == *k && c.boxed())) { return Err("Wire a pane to a terminal or agent".into()); }
         if !doc.same_space(a, b) { return Err("Same space only for now".into()); }
@@ -318,6 +321,9 @@ impl AppWindow {
         if self.bars_hidden() { return vec![]; }
         let Some(id) = state.wire.drag.as_ref().map(|d| &d.0).or(state.wire.hover.as_ref()) else { return vec![] };
         let Some(pane) = doc.panes.iter().find(|p| &p.id == id && doc.shown(p)) else { return vec![] };
+        if self.is_quick_command(id) {
+            return vec![];
+        }
         let Some(host) = self.pane_screen_bounds(pane) else { return vec![] };
         let half = px(HANDLE / 2.);
         let outward = half + px(1.);

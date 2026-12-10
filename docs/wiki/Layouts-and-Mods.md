@@ -28,6 +28,8 @@ Select a layout in the [command palette](Go-To-and-Palette):
 
 - **Layout: Canopy** (`main`): the canvas with a floating toolbar and a status strip.
 
+The main layout also holds an invisible `quick-commands` block that runs [Quick Commands](Quick-Commands); the zap button in the window's top bar opens them.
+
 Canopy ships this one layout. Duplicates you make, and layouts you or your agents write, appear beside it. Earlier versions also shipped **Classic** and **Terminals**: startup removes them unless you edited them, and if one was your layout, Canopy opens **Canopy** instead. An edited copy stays in `layouts/` but no longer loads, because the mods it used are gone.
 
 In the Canopy layout, the status strip fades into your configured canvas color. The floating toolbar and wire connection instructions sit above the strip, where you can still use them when the canvas is narrow.

@@ -43,6 +43,7 @@ mod process_cwd;
 mod subs;
 mod work_hook;
 mod programs;
+mod quick_command;
 mod remote_shell;
 mod settings;
 mod setup;
@@ -255,7 +256,12 @@ fn main() {
             })
             .detach();
             #[cfg(target_os = "macos")]
-            macos::init(cx, person.as_ref().is_ok_and(|p| p.run_in_background));
+            {
+                // A missing or unreadable config counts as background off and default quick commands.
+                let defaults = settings::Person::default();
+                let quick = macos::QuickMenu::of(person.as_ref().unwrap_or(&defaults));
+                macos::init(cx, person.as_ref().is_ok_and(|p| p.run_in_background), quick);
+            }
             if fresh {
                 let width = cx.primary_display().map(|d| f32::from(d.bounds().size.width));
                 let zoom = settings::first_zoom(width);

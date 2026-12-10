@@ -1347,7 +1347,8 @@ impl AppWindow {
         self.load_browser(id, url, false, window, cx)
     }
 
-    /// Opens a terminal's HTTP(S) link in the last browser here or a pane beside it, wiring the browser to its terminal when possible.
+    /// Opens a terminal's HTTP(S) link in the last browser here or a pane beside it.
+    /// Wires the browser to its terminal when possible, except for quick commands.
     pub(in crate::window) fn open_link(&mut self, terminal: &str, url: String, window: &mut Window, cx: &mut Context<Self>) {
         let url = match web_url(&url) {
             Ok(url) => url,
@@ -1369,7 +1370,11 @@ impl AppWindow {
             self.solve_layout(Some(&id), None, cx);
             id
         });
-        if self.canvas_state.doc.connect(&id, terminal) { self.canvas_changed(cx); }
+        if !self.is_quick_command(terminal)
+            && self.canvas_state.doc.connect(&id, terminal)
+        {
+            self.canvas_changed(cx);
+        }
         if self.canvas_state.browser_tab.as_deref().is_some_and(|expanded| expanded != id) {
             self.collapse_browser(window, cx);
         }

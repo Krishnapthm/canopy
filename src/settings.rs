@@ -503,6 +503,11 @@ person_settings! {
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_false")]
     run_in_background: bool = false, "app" => "On macOS, show Canopy in the menu bar, and keep a Canopy Dock tile after Quit while terminals run.";
+    quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
+    quick_commands_submenu_after: u8 = 2, "quick_commands" => "With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20).";
+    quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off.";
+    quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
+    quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes while its output is out of view.";
     desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -584,6 +589,40 @@ pub enum SplitCwd {
 pub enum StatusBackground {
     Fade,
     Opaque,
+}
+
+/// Where quick commands appear in the macOS menu bar menu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickMenu {
+    /// A section, or a submenu once there are more than `submenu_after` commands.
+    #[default]
+    Auto,
+    Section,
+    Submenu,
+    Off,
+}
+
+/// Where the "a quick command is running" dot shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunningDot {
+    #[default]
+    Both,
+    TopBar,
+    MenuBar,
+    Off,
+}
+
+impl RunningDot {
+    /// On the quick commands button in the window's top bar.
+    pub fn top_bar(self) -> bool {
+        match self { Self::Both | Self::TopBar => true, Self::MenuBar | Self::Off => false }
+    }
+    /// On the Canopy icon in the macOS menu bar.
+    pub fn menu_bar(self) -> bool {
+        match self { Self::Both | Self::MenuBar => true, Self::TopBar | Self::Off => false }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1461,6 +1500,20 @@ mod tests {
         assert!(enabled.run_in_background);
         assert_eq!(serde_json::to_value(enabled).unwrap()["run_in_background"], true);
         assert!(parse_person("[app]\nrun_in_background = \"true\"").is_err());
+    }
+
+    /// Quick commands: defaults, and a bad value is an error, not a silent fallback.
+    #[test]
+    fn quick_commands_parse_and_reject_bad_values() {
+        let defaults = Person::default();
+        assert_eq!((defaults.quick_commands_menu_bar, defaults.quick_commands_submenu_after), (QuickMenu::Auto, 2));
+        let tuned = parse_person("[quick_commands]\nmenu_bar = \"submenu\"\npulse = false").unwrap();
+        assert_eq!((tuned.quick_commands_menu_bar, tuned.quick_commands_pulse), (QuickMenu::Submenu, false));
+        assert!(parse_person("[quick_commands]\nmenu_bar = \"popup\"").is_err());
+        assert_eq!(defaults.quick_commands_running_dot, RunningDot::Both);
+        let dot = parse_person("[quick_commands]\nrunning_dot = \"top_bar\"").unwrap().quick_commands_running_dot;
+        assert!(dot.top_bar() && !dot.menu_bar());
+        assert!(parse_person("[quick_commands]\nrunning_dot = \"yes\"").is_err());
     }
 
     /// The guide agents read (written to the home folder) explains every config.toml setting.

@@ -35,6 +35,8 @@ Where available, these actions work the same across panes:
 - **Connect** starts a wire. A line follows the pointer. Click another pane to connect, or press `Esc` or click empty canvas to cancel. **Connect** stays highlighted while the pane has any wire, including the automatic one to a parent agent. In the right-click menu, **Connect** starts the keyboard [wiring](Wiring#draw-a-wire) flow.
 - **Close** closes the pane, with the same rules as anywhere else ([Panes](Panes#close-panes)).
 
+Panes for [Quick Commands](Quick-Commands) show **Back to commands** and **Stop** in place of **Connect** and **Close**.
+
 The other buttons depend on the kind. Each kind's page lists them:
 
 - [Terminals](Terminals): **Enter** and **Connect**. Collapsed panes also have **Expand** and **Close**. On expanded panes, split, zoom and close live in the [pane header](Panes#use-a-terminal-pane-header).
