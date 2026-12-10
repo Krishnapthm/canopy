@@ -2527,7 +2527,7 @@ impl Render for TerminalView {
                 cx.emit(TerminalEvent::ContextMenu(ev.position));
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                if ev.modifiers.shift || !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
+                if local_selection(crate::settings::get().terminal_select_modifier, ev.modifiers) || !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
                     this.paste(cx);
                 }
             }))

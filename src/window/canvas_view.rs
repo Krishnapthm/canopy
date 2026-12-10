@@ -1204,6 +1204,8 @@ impl AppWindow {
             let state = &mut self.canvas_state;
             let (before, from) = (state.doc.clone(), state.doc.camera);
             let flipped = state.untile(self.person.tile_restore_dock, self.person.tile_gap);
+            // Clicking a tile entered it; outside tile view nothing is entered until a double-click.
+            state.mode = true;
             state.shown = Some(before);
             // Ease the camera back too.
             let to = state.doc.camera;
