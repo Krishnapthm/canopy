@@ -813,3 +813,45 @@ fn split_grid_starts_with_the_previous_grid_geometry() {
         }
     }
 }
+
+#[test]
+fn moving_a_pane_next_to_another_lands_on_the_side_it_was_dropped() {
+    use super::{Arrangement, Direction, Split};
+
+    let area = [0., 0., 400., 200.];
+    let ids = ["a", "b", "c"].map(str::to_owned);
+    let rect_of = |tree: &Split, id: &str| tree.rects(area, 0.).into_iter().find(|(k, _)| k == id).unwrap().1;
+
+    // a | b | c: drop c on the left half of a, and it takes the left half of a's space.
+    let mut tree = Split::from_order(&ids, Arrangement::Columns).unwrap();
+    assert!(tree.move_pane("c", "a", Direction::Left, 0.5));
+    let order: Vec<_> = tree.rects(area, 0.).into_iter().map(|(k, _)| k).collect();
+    assert_eq!(order, ["c", "a", "b"]);
+    assert!((rect_of(&tree, "c")[2] - rect_of(&tree, "a")[2]).abs() < 0.001);
+
+    // Dropping on the top edge of b stacks c above it, in b's column.
+    let mut tree = Split::from_order(&ids, Arrangement::Columns).unwrap();
+    assert!(tree.move_pane("c", "b", Direction::Up, 0.5));
+    let (c, b) = (rect_of(&tree, "c"), rect_of(&tree, "b"));
+    assert_eq!((c[0], c[2], b[0], b[2]), (b[0], b[2], c[0], c[2]));
+    assert!(c[1] < b[1]);
+
+    // Nothing changes for a missing or identical target.
+    let before = tree.clone();
+    assert!(!tree.move_pane("c", "c", Direction::Left, 0.5));
+    assert!(!tree.move_pane("c", "zz", Direction::Left, 0.5));
+    assert_eq!(tree, before);
+}
+
+#[test]
+fn drop_zone_is_the_nearest_edge_band_or_the_middle() {
+    use super::{Direction::*, drop_zone};
+    let r = [100., 100., 200., 100.];
+    assert_eq!(drop_zone(r, [200., 150.]), None);
+    assert_eq!(drop_zone(r, [110., 150.]), Some(Left));
+    assert_eq!(drop_zone(r, [290., 150.]), Some(Right));
+    assert_eq!(drop_zone(r, [200., 105.]), Some(Up));
+    assert_eq!(drop_zone(r, [200., 195.]), Some(Down));
+    // A corner goes to the side it is proportionally closer to.
+    assert_eq!(drop_zone(r, [110., 120.]), Some(Left));
+}

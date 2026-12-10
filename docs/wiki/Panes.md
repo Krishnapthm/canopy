@@ -29,9 +29,9 @@ A pane you open on the canvas brings the camera to 100% with the pane in view. A
 
 ## Use a terminal pane header
 
-The header on an expanded terminal or agent pane shows its program, folder and Git branch, for example `zsh  ~/projects/canopy · feat/x`. An agent's spinner means it is working, **Needs you** means it is blocked, and a dot marks a finished turn you have not seen.
+The header on an expanded terminal or agent pane is a single line with no border: its name, folder and Git branch, then the controls. For example `zsh  ~/projects/canopy · feat/x`. An agent's spinner means it is working, **Needs you** means it is blocked, and a dot marks a finished turn you have not seen.
 
-Hover over the pane or select it to reveal **Split right**, **Split down**, **Zoom** and **Close**. Hover a button to see its shortcut. Click the header to select the pane, double-click the name to rename it, or double-click elsewhere in the header to enter the terminal. Drag the dotted grip to move the pane on the free canvas or drop it onto another pane to swap their positions in [tile view](Canvas#tile-view). **Zoom** fills the split area in tile view and toggles the expanded terminal on the free canvas.
+Hover over the pane or select it to reveal **Split right**, **Split down**, **Zoom** and **Close**. Hover a button to see its shortcut. Click the header to select the pane, double-click the name to rename it, or double-click elsewhere in the header to enter the terminal. Drag the dotted grip to move the pane on the free canvas or drop it onto another pane in [tile view](Canvas#tile-view) to swap them or to split beside it (a blue preview shows which). **Zoom** fills the split area in tile view and toggles the expanded terminal on the free canvas.
 
 In [config.toml](Settings-and-Themes#edit-configtoml), `pane.header.position` sets the header to `"top"` (default), `"bottom"` or `"hidden"`. `pane.header.height` sets its height at 100% zoom, from 20 to 48 px (36 by default). Use `pane.header.buttons` to show the controls on hover or selection (`"hover"`), `"always"` or `"never"`. `pane.header.button_list` sets their order and which to show. `pane.header.show_grip` and `pane.header.show_status` are on by default.
 

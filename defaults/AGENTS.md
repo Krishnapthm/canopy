@@ -720,6 +720,7 @@ successful reload.
 - `canvas.corner_radius` and `tile.corner_radius`: corners in px (defaults 8 and 0, range 0..32).
 - `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
 - `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and `"ring"`).
+- `tile.drop_color`: preview color while dragging a pane over another, a theme token or hex color (default `"#3b82f6"`).
 - `tile.dim_inactive`: opacity of unselected tiled panes (default 1.0, range 0.3..1).
 - `tile.min_pane`: minimum split size when resizing in px (default 80, range 1..1024).
 - `tile.split_ratio`: share given to the new pane (default 0.5, range 0.05..0.95).

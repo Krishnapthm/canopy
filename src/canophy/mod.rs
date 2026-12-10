@@ -69,7 +69,7 @@ pub use open::{Natural, open_size};
 pub use rules::{arrange, cascade, child_position, free_spot, solve, tile_pills};
 #[cfg(test)]
 pub use rules::tile;
-pub use split::{Arrangement, Direction, Divider, Split};
+pub use split::{Arrangement, Direction, Divider, Split, drop_zone};
 pub use motion::{Motion, drawn, picture};
 pub use step::{Effects, Intent, Viewport, derive_pinned, step};
 pub use traits::{Enter, traits};

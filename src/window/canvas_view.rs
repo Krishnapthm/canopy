@@ -220,6 +220,17 @@ pub(super) struct Tile {
     dock: Option<dock::Content>,
     divider_drag: Option<TileDrag>,
     swap_drag: Option<String>,
+    /// While a header grip is dragged over another tile: where it would land.
+    drop: Option<DropPreview>,
+}
+
+/// A grip drag's landing spot: `zone` of `target` (None swaps), drawn at `rect` (canvas px),
+/// sliding in from `from`, where the last preview was.
+struct DropPreview {
+    target: String,
+    zone: Option<canophy::Direction>,
+    rect: canophy::Rect,
+    from: canophy::Rect,
 }
 
 struct TileDrag {
@@ -530,7 +541,7 @@ impl State {
         self.drag_live = false;
         self.queued_move = None;
         self.edge_drag = None;
-        if let Some(tile) = &mut self.tile { tile.swap_drag = None; }
+        if let Some(tile) = &mut self.tile { tile.swap_drag = None; tile.drop = None; }
         let mut changed = false;
         let resized = self.cell_resize.take();
         if let Some(rest) = self.rest.take() {
@@ -1311,7 +1322,7 @@ impl AppWindow {
             if state.selected.is_empty() && let Some(tree) = &tree {
                 state.selected.push(tree.first_leaf().to_owned());
             }
-            state.tile = Some(Tile { camera, size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, dock, divider_drag: None, swap_drag: None });
+            state.tile = Some(Tile { camera, size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, dock, divider_drag: None, swap_drag: None, drop: None });
         } else if let Some(t) = &mut state.tile {
             t.order = order;
             if t.area != area { t.divider_drag = None; }
@@ -5132,7 +5143,6 @@ impl AppWindow {
             let mut pill = if expanded {
                 div().w_full().h(px(layout.header)).flex_none().flex().items_center().overflow_hidden()
                     .px(wpx(10.)).gap(wpx(8.)).text_size(wpx(12.)).bg(c("background"))
-                    .when(bottom, |d| d.border_t_1()).when(!bottom, |d| d.border_b_1()).border_color(c("border"))
             } else {
                 frame.paint(Self::pane_header().absolute().left(px(x)).top(px(y)).rounded(wpx(self.canvas_corner_radius())))
                     .bg(c("surface")).occlude().w(px(sw)).h(px(sh))
@@ -5140,8 +5150,11 @@ impl AppWindow {
                 .debug_selector(move || if expanded { "terminal-header".into() } else { "cell-pill".into() });
             let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
             // A collapsed pane can show two lines under its top-aligned icon.
-            pill = pill.child(div().flex_none().when(!expanded, |d| d.mt(wpx(1.)))
-                .debug_selector(|| "cell-icon".into()).child(icon_element(&icon, tint, wpx(if expanded { 14. } else { 16. }), c(if expanded { "muted-foreground" } else { "foreground" }))));
+            // An expanded header is the name, the path and the controls; the icon is for pills.
+            if !expanded {
+                pill = pill.child(div().flex_none().mt(wpx(1.))
+                    .debug_selector(|| "cell-icon".into()).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
+            }
             let (name, detail, status) = if expanded && layout.header > 0. {
                 self.terminal_header_text(&addr, &name, paused.as_ref().map(|p| &p["program"]).unwrap_or(&rec["program"]), cx)
             } else {
@@ -5389,6 +5402,7 @@ impl AppWindow {
         pills.sort_by_key(|(z, _)| *z);
         for (_, pill) in pills { area = area.child(pill); }
         area = area.children(self.tile_dividers(cx));
+        area = area.children(self.tile_drop_preview());
         if !shown_doc.panes.iter().any(|p| shown_doc.shown(p))
             && (state.doc.room.is_some() || self.model.spaces.iter().all(|s| root_space(s)))
         {
@@ -7455,6 +7469,72 @@ mod tile_tests {
         cx.run_until_parked();
         view.read_with(cx, |this, _| {
             assert!(this.canvas_state.doc.panes[0].rect.w < rect.w, "pane.resize reaches the split from canvas mode");
+        });
+    }
+
+    const DROP: &str = "window::canvas_view::tile_tests::dragging_a_grip_previews_and_makes_the_split";
+    #[test]
+    fn grip_drag_drop_check() { in_own_process(DROP); }
+
+    /// Dragging a pane's grip over another tile previews the shape the drop makes, then makes it.
+    #[gpui::test]
+    fn dragging_a_grip_previews_and_makes_the_split(cx: &mut TestAppContext) {
+        if !running_alone(DROP) { return; }
+        let (view, cx) = open_window(cx, "tile-drop", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1},
+                {"id":"t3","kind":"terminal","props":{"size":[600,400]},"rect":[0,500,600,400],"z":2}
+            ])).unwrap();
+            for t in ["t1", "t2", "t3"] { this.live.insert(t.into(), json!({})); }
+            this.canvas_state.selected = vec!["t1".into(), "t2".into(), "t3".into()];
+            this.tile_canvas(true, window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        // A point `fx`, `fy` of the way across a tile, in window coordinates.
+        let spot = |cx: &gpui::VisualTestContext, id: &str, fx: f32, fy: f32| view.read_with(cx, |this, _| {
+            let [x, y, w, h] = this.canvas_state.marquee_cells.borrow()[id];
+            this.canvas_bounds().unwrap().origin + point(px(x + w * fx), px(y + h * fy))
+        });
+        let rect = |cx: &gpui::VisualTestContext, id: &str| view.read_with(cx, |this, _| {
+            this.canvas_state.tile.as_ref().unwrap().tree.as_ref().unwrap()
+                .rects(this.canvas_state.tile.as_ref().unwrap().area, this.person.tile_gap).into_iter().find(|(k, _)| k == id).unwrap().1
+        });
+        let t1 = rect(cx, "t1");
+
+        // Over the middle of t1: the preview is t1's own shape (a swap).
+        let middle = spot(cx, "t1", 0.5, 0.5);
+        view.update(cx, |this, _| {
+            this.canvas_state.tile.as_mut().unwrap().swap_drag = Some("t3".into());
+            assert!(this.update_drop(middle));
+            let drop = this.canvas_state.tile.as_ref().unwrap().drop.as_ref().unwrap();
+            assert_eq!((drop.target.as_str(), drop.zone), ("t1", None));
+        });
+
+        // Over t1's left edge: the preview is t3 standing left of t1.
+        let edge = spot(cx, "t1", 0.05, 0.5);
+        view.update(cx, |this, _| {
+            assert!(this.update_drop(edge));
+            let tile = this.canvas_state.tile.as_ref().unwrap();
+            let drop = tile.drop.as_ref().unwrap();
+            assert_eq!((drop.target.as_str(), drop.zone), ("t1", Some(crate::canophy::Direction::Left)));
+            assert!(drop.rect[2] < this.canvas_state.doc.camera.rect_to_screen(t1)[2], "the preview takes part of t1");
+            assert!(!this.update_drop(edge), "the same spot is not a change");
+        });
+
+        // Releasing there makes it: t3 sits left of t1, level with it, and the preview is gone.
+        view.update_in(cx, |this, window, cx| assert!(this.end_tile_swap(edge, window, cx)));
+        cx.run_until_parked();
+        let (t3, t1_after) = (rect(cx, "t3"), rect(cx, "t1"));
+        assert!(t3[0] < t1_after[0] && t3[1] == t1_after[1] && t3[3] == t1_after[3], "t3 {t3:?} t1 {t1_after:?}");
+        view.read_with(cx, |this, _| {
+            let tile = this.canvas_state.tile.as_ref().unwrap();
+            assert!(tile.drop.is_none() && tile.swap_drag.is_none());
         });
     }
 

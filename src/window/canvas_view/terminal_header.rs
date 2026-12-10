@@ -137,10 +137,11 @@ impl AppWindow {
             controls = controls.child(
                 control()
                     .id("terminal-grip")
+                    .group("terminal-grip")
                     .cursor(CursorStyle::OpenHand)
                     .aria_label(label)
                     .tooltip(strip_tooltip(label.into(), None))
-                    .child(svg().path("icons/grip-vertical.svg").size(wpx(14.)))
+                    .child(svg().path("icons/grip-vertical.svg").size(wpx(14.)).text_color(c("muted-foreground")).group_hover("terminal-grip", |s| s.text_color(c("foreground"))))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, _| {
@@ -192,14 +193,16 @@ impl AppWindow {
                     json!({"pane":id}),
                 ),
             };
+            let group = SharedString::from(format!("terminal-header-button-{index}"));
             controls = controls.child(
                 control()
                     .id(("terminal-header-button", index))
+                    .group(group.clone())
                     .cursor_pointer()
                     .role(gpui::Role::Button)
                     .aria_label(label)
                     .tooltip(strip_tooltip(label.into(), Some(binding)))
-                    .child(svg().path(icon).size(wpx(14.)))
+                    .child(svg().path(icon).size(wpx(14.)).text_color(c("muted-foreground")).group_hover(group, |s| s.text_color(c("foreground"))))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.run(command, args.clone(), window, cx)

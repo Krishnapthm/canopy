@@ -1,5 +1,5 @@
 //! Weighted splits for tile view. Each node divides its own area along one axis.
-use super::Rect;
+use super::{Point, Rect};
 use crate::layout::Axis;
 use serde::{Deserialize, Serialize};
 
@@ -171,15 +171,16 @@ impl Split {
         }
     }
 
-    /// Gives a new pane a fraction of its source's split. An existing divider keeps its weight.
+    /// Gives a new pane `ratio` of the target's space, on the side `dir` names. An existing
+    /// divider keeps its weight.
     pub fn split(&mut self, target: &str, new_id: String, dir: Direction, ratio: f32) -> bool {
-        let axis = match dir {
-            Direction::Right | Direction::Down => dir.axis(),
-            Direction::Left | Direction::Up => return false,
-        };
+        let axis = dir.axis();
+        // Left and up put the new pane first.
+        let first = !dir.forward();
         match self {
             Self::Leaf(id) if id == target => {
-                *self = Self::Node { axis, kids: vec![(Self::Leaf(id.clone()), 1. - ratio), (Self::Leaf(new_id), ratio)] };
+                let (old, new) = ((Self::Leaf(id.clone()), 1. - ratio), (Self::Leaf(new_id), ratio));
+                *self = Self::Node { axis, kids: if first { vec![new, old] } else { vec![old, new] } };
                 true
             }
             Self::Leaf(_) => false,
@@ -188,13 +189,23 @@ impl Split {
                 if *parent == axis && matches!(kids[i].0, Self::Leaf(_)) {
                     let weight = kids[i].1;
                     kids[i].1 = weight * (1. - ratio);
-                    kids.insert(i + 1, (Self::Leaf(new_id), weight * ratio));
+                    kids.insert(i + usize::from(!first), (Self::Leaf(new_id), weight * ratio));
                     true
                 } else {
                     kids[i].0.split(target, new_id, dir, ratio)
                 }
             }
         }
+    }
+
+    /// Moves `id` next to `target` (`dir` side, taking `ratio` of it). False, with the tree
+    /// unchanged, when either is missing or they are the same pane.
+    pub fn move_pane(&mut self, id: &str, target: &str, dir: Direction, ratio: f32) -> bool {
+        if id == target || !self.contains(id) || !self.contains(target) { return false; }
+        let mut moved = self.clone();
+        if !moved.remove(id) || !moved.split(target, id.to_owned(), dir, ratio) { return false; }
+        *self = moved;
+        true
     }
 
     /// Returns false when the last leaf was removed and the caller should drop the tree.
@@ -287,4 +298,17 @@ pub fn neighbor_in(rects: &[(String, Rect)], id: &str, dir: Direction, overlap: 
         let across = center(*rect, j) - center(from, j);
         Some((key, along * along + across * across))
     }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(key, _)| key.clone())
+}
+
+/// The side of `rect` that `at` is nearest, or None in its middle (where a drop swaps).
+/// The middle is the central half, so each edge band is a quarter of the pane.
+pub fn drop_zone(rect: Rect, at: Point) -> Option<Direction> {
+    let (u, v) = ((at[0] - rect[0]) / rect[2] - 0.5, (at[1] - rect[1]) / rect[3] - 0.5);
+    if u.abs().max(v.abs()) < 0.25 { return None; }
+    Some(match (u.abs() > v.abs(), u < 0., v < 0.) {
+        (true, true, _) => Direction::Left,
+        (true, false, _) => Direction::Right,
+        (false, _, true) => Direction::Up,
+        (false, _, false) => Direction::Down,
+    })
 }

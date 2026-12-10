@@ -219,10 +219,21 @@ impl AppWindow {
     }
 
     pub(super) fn tile_drag_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if let Some(tile) = &mut self.canvas_state.tile && tile.swap_drag.is_some() {
-            if event.pressed_button != Some(MouseButton::Left) { tile.swap_drag = None; }
+        if self.canvas_state.tile.as_ref().is_some_and(|tile| tile.swap_drag.is_some()) {
+            let changed = if event.pressed_button == Some(MouseButton::Left) {
+                self.update_drop(event.position)
+            } else {
+                let tile = self.canvas_state.tile.as_mut().unwrap();
+                tile.swap_drag = None;
+                tile.drop.take().is_some()
+            };
+            if changed { cx.notify(); }
             return true;
         }
+        self.tile_divider_move(event, window, cx)
+    }
+
+    fn tile_divider_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if event.pressed_button != Some(MouseButton::Left) { return self.end_tile_drag(cx); }
         let zoom = self.canvas_state.doc.camera.zoom();
         let Some(tile) = &mut self.canvas_state.tile else { return false };
@@ -238,22 +249,90 @@ impl AppWindow {
         true
     }
 
-    /// Release a header grip over a visible tile to exchange the two panes.
-    pub(super) fn end_tile_swap(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(pane) = self.canvas_state.tile.as_mut().and_then(|tile| tile.swap_drag.take()) else { return false };
-        if self.canvas_input_covered(position) { return true; }
-        let target = self.canvas_bounds().filter(|bounds| bounds.contains(&position)).and_then(|bounds| {
-            let at = position - bounds.origin;
-            let tile = self.canvas_state.tile.as_ref()?;
-            let rects = self.canvas_state.marquee_cells.borrow();
-            let tree = tile.tree.as_ref()?;
-            if !tree.contains(&pane) { return None; }
-            rects.iter().find_map(|(id, &[x, y, w, h])| {
-                (id != &pane && tree.contains(id) && !tile.hides(id)
-                    && Bounds::new(point(px(x), px(y)), size(px(w), px(h))).contains(&at)).then(|| id.clone())
-            })
+    /// The tile under a grip drag at `position` and the side of it the drop would land on
+    /// (None, the middle, swaps the two).
+    fn drop_at(&self, position: Point<Pixels>) -> Option<(String, Option<Direction>)> {
+        let tile = self.canvas_state.tile.as_ref().filter(|tile| tile.zoomed.is_none())?;
+        let pane = tile.swap_drag.as_ref()?;
+        let tree = tile.tree.as_ref().filter(|tree| tree.contains(pane))?;
+        if self.canvas_input_covered(position) { return None; }
+        let bounds = self.canvas_bounds().filter(|bounds| bounds.contains(&position))?;
+        let at = position - bounds.origin;
+        self.canvas_state.marquee_cells.borrow().iter().find_map(|(id, &rect)| {
+            let area = Bounds::new(point(px(rect[0]), px(rect[1])), size(px(rect[2]), px(rect[3])));
+            (id != pane && tree.contains(id) && area.contains(&at))
+                .then(|| (id.clone(), canophy::drop_zone(rect, [f32::from(at.x), f32::from(at.y)])))
+        })
+    }
+
+    /// The tree after dropping `pane` on `target`, or None when that changes nothing.
+    fn dropped_tree(&self, pane: &str, target: &str, zone: Option<Direction>) -> Option<Split> {
+        let mut tree = self.canvas_state.tile.as_ref()?.tree.clone()?;
+        let done = match zone {
+            Some(direction) => tree.move_pane(pane, target, direction, self.person.tile_split_ratio),
+            None => tree.swap(pane, target),
+        };
+        done.then_some(tree)
+    }
+
+    /// Follows a grip drag: previews where the pane would land, from the tree the drop would
+    /// produce, so the blue shape is exactly what the release makes. True when it changed.
+    pub(super) fn update_drop(&mut self, position: Point<Pixels>) -> bool {
+        let hit = self.drop_at(position);
+        let Some(tile) = self.canvas_state.tile.as_ref() else { return false };
+        let Some(pane) = tile.swap_drag.clone() else { return false };
+        if let (Some(drop), Some((target, zone))) = (&tile.drop, &hit) && drop.target == *target && drop.zone == *zone {
+            return false;
+        }
+        let from = tile.drop.as_ref().map(|drop| drop.rect);
+        let next = hit.and_then(|(target, zone)| {
+            let tree = self.dropped_tree(&pane, &target, zone)?;
+            let rect = tree.rects(tile.area, self.person.tile_gap).into_iter().find(|(id, _)| *id == pane)?.1;
+            let rect = self.canvas_state.doc.camera.rect_to_screen(rect);
+            Some(DropPreview { target, zone, rect, from: from.unwrap_or(rect) })
         });
-        if let Some(target) = target { self.run("pane.swap", json!({"pane":pane,"target":target}), window, cx); }
+        let changed = next.is_some() || from.is_some();
+        if let Some(tile) = &mut self.canvas_state.tile { tile.drop = next; }
+        changed
+    }
+
+    /// The blue shape a grip drag would make, easing from the last one to the next.
+    pub(super) fn tile_drop_preview(&self) -> Option<AnyElement> {
+        let drop = self.canvas_state.tile.as_ref()?.drop.as_ref()?;
+        let color = settings::color_or_literal(&self.person.tile_drop_color);
+        let (from, to) = (drop.from, drop.rect);
+        let key = SharedString::from(format!("tile-drop-{}-{:?}", drop.target, drop.zone));
+        Some(div().absolute()
+            .rounded(wpx(self.canvas_corner_radius().max(6.)))
+            .border_2().border_color(color.opacity(0.9)).bg(color.opacity(0.2))
+            .with_animation(key, Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()), move |d, t| {
+                let [x, y, w, h] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
+                d.left(px(x)).top(px(y)).w(px(w)).h(px(h))
+            })
+            .into_any_element())
+    }
+
+    /// Release a header grip over a visible tile: the middle swaps the two panes, an edge
+    /// puts the dragged pane beside it on that side.
+    pub(super) fn end_tile_swap(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.canvas_state.tile.as_ref().and_then(|tile| tile.swap_drag.clone()) else { return false };
+        let hit = self.drop_at(position);
+        let tile = self.canvas_state.tile.as_mut().unwrap();
+        tile.swap_drag = None;
+        tile.drop = None;
+        match hit {
+            Some((target, None)) => self.run("pane.swap", json!({"pane":pane,"target":target}), window, cx),
+            Some((target, zone)) => {
+                if let Some(tree) = self.dropped_tree(&pane, &target, zone) {
+                    let tile = self.canvas_state.tile.as_mut().unwrap();
+                    tile.tree = Some(tree);
+                    tile.divider_drag = None;
+                    self.tile_canvas(false, window, cx);
+                }
+            }
+            None => {}
+        }
+        cx.notify();
         true
     }
 

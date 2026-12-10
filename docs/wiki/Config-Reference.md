@@ -85,6 +85,7 @@ This page is generated from the app's settings table, so it always matches the v
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
 | `focus_border_color` | `"ring"` | Selected pane border color as a theme token or #rrggbb[aa]. |
+| `drop_color` | `"#3b82f6"` | Preview color while dragging a pane over another, as a theme token or #rrggbb[aa]. |
 | `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |
 | `min_pane` | `80.0` | Minimum split size when resizing in px (1..1024). |
 | `split_ratio` | `0.5` | Share given to a new split pane (0.05..0.95). |

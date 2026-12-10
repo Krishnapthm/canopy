@@ -76,7 +76,7 @@ Press `Cmd+Shift+G` (`Ctrl+Shift+G` on Linux and Windows) or click the grid butt
 
 Click a terminal to focus it. Press `Cmd+D` (`Ctrl+Shift+O`) to add a terminal to its right, or `Cmd+Shift+D` (`Ctrl+Shift+E`) to add one below. The new terminal starts in the source pane's working directory by default.
 
-Drag the dotted grip in a [terminal header](Panes#use-a-terminal-pane-header) onto another tiled pane to swap their positions. Drag a divider to resize the two sides that share it. For example, with a log on the left and three terminals stacked on the right, dragging a divider on the right resizes just the two terminals it touches. Drag the vertical divider to resize the log and the entire column. To grow the focused pane with the keyboard, press `Cmd+Ctrl` with an arrow key (`Ctrl+Alt+Shift` with an arrow key on Linux and Windows). Press `Cmd+Option+=` (`Ctrl+Alt+=`) to equalize the splits.
+Drag the dotted grip in a [terminal header](Panes#use-a-terminal-pane-header) over another tiled pane and a blue shape shows where the pane will land. Drop on the middle of a pane to swap their positions, or on the left, right, top or bottom edge to put the dragged pane beside it, taking `tile.split_ratio` of that pane. The shape is the real result, and it slides smoothly from one target to the next. Drag a divider to resize the two sides that share it. For example, with a log on the left and three terminals stacked on the right, dragging a divider on the right resizes just the two terminals it touches. Drag the vertical divider to resize the log and the entire column. To grow the focused pane with the keyboard, press `Cmd+Ctrl` with an arrow key (`Ctrl+Alt+Shift` with an arrow key on Linux and Windows). Press `Cmd+Option+=` (`Ctrl+Alt+=`) to equalize the splits.
 
 Press `Cmd+Shift+Enter` (`Ctrl+Shift+Z`) to give one pane the whole split area. Press it again to bring the other panes back. See [Keys and Mouse](Keys-and-Mouse#keys-anywhere) for focus, swap and close shortcuts. The canvas stays fixed while tiled, and a wheel or two-finger scroll over a terminal scrolls its history.
 
@@ -145,6 +145,7 @@ Edit these in `config.toml` (see [Config Reference](Config-Reference)).
 | `canvas.corner_radius` / `tile.corner_radius` | `8` / `0` | Pane and pill corner radius in each view, in px. |
 | `tile.divider_width` / `tile.divider_color` | `1` / `"border"` | Divider width in px and color at zero gap. A positive gap serves as the divider. |
 | `tile.focus_border_color` | `"ring"` | Border color of the selected split pane. |
+| `tile.drop_color` | `"#3b82f6"` | Color of the preview shown while dragging a pane over another. |
 | `tile.dim_inactive` | `1.0` | Opacity of unselected split panes, from 0.3 to 1. |
 | `tile.min_pane` | `80` | Minimum size when resizing a split, in px. |
 | `tile.split_ratio` | `0.5` | Share of the source pane given to the new split. |
