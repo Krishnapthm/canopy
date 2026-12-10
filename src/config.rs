@@ -280,26 +280,42 @@ pub fn keys(root: &Value, defaults: &Value) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-/// `text` with `[keys]` rewritten to hold only how `bindings` differ from `defaults`.
+/// `text` with `[keys]` holding only how `bindings` differ from `defaults`. Edits the
+/// tables in place: unchanged bindings and their comments stay as written.
 pub fn with_keys(text: &str, bindings: &Value, defaults: &Value) -> Result<String, String> {
+    let current = parse(text)?;
     let mut doc = parse_doc(text)?;
     let empty = Map::new();
     let table = |v: &Value, name: &str| v.get(name).and_then(Value::as_object).cloned().unwrap_or_else(|| empty.clone());
     let mut names: Vec<String> = bindings.as_object().into_iter().chain(defaults.as_object()).flat_map(|o| o.keys().cloned()).collect();
     names.sort();
     names.dedup();
-    let mut keys = Table::new();
-    keys.set_implicit(true);
+    let keys = table_mut(&mut doc, "keys")?;
+    let gone: Vec<String> = keys.iter().map(|(k, _)| k.to_owned()).filter(|k| !names.contains(k)).collect();
+    for name in gone { keys.remove(&name); }
     for name in names {
         let (mine, shipped) = (table(bindings, &name), table(defaults, &name));
-        let mut section = Table::new();
+        let mut want = Map::new();
         for (key, action) in &mine {
-            if shipped.get(key) != Some(action) { section.insert(key, Item::Value(to_toml(action)?)); }
+            if shipped.get(key) != Some(action) { want.insert(key.clone(), action.clone()); }
         }
-        for key in shipped.keys().filter(|k| !mine.contains_key(*k)) { section.insert(key, toml_edit::value("")); }
-        if !section.is_empty() { keys.insert(&name, Item::Table(section)); }
+        for key in shipped.keys().filter(|k| !mine.contains_key(*k)) { want.insert(key.clone(), json!("")); }
+        let written = table(&current["keys"], &name);
+        let section = keys.entry(&name).or_insert_with(|| Item::Table(Table::new())).as_table_like_mut()
+            .ok_or_else(|| format!("{FILE}: `keys.{name}` must be a table"))?;
+        let stale: Vec<String> = section.iter().map(|(k, _)| k.to_owned()).filter(|k| !want.contains_key(k)).collect();
+        for key in stale { section.remove(&key); }
+        for (key, action) in want {
+            if written.get(&key) == Some(&action) { continue; }
+            let mut new = to_toml(&action)?;
+            match section.get_mut(&key).and_then(Item::as_value_mut) {
+                Some(old) => { *new.decor_mut() = old.decor().clone(); *old = new; }
+                None => { section.insert(&key, Item::Value(new)); }
+            }
+        }
+        if section.is_empty() { keys.remove(&name); }
     }
-    if keys.is_empty() { doc.remove("keys"); } else { doc.insert("keys", Item::Table(keys)); }
+    if keys.is_empty() { doc.remove("keys"); }
     Ok(doc.to_string())
 }
 
@@ -418,6 +434,13 @@ mod tests {
         assert_eq!(keys(&root(&written), &defaults).unwrap(), merged);
         assert!(written.starts_with("[app]\nzoom = 2\n") && !written.contains("cmd-t"), "{written}");
         assert!(!with_keys(&written, &defaults, &defaults).unwrap().contains("keys"), "back to the defaults leaves no [keys]");
+        // Changing one shortcut keeps the comments on the others and on the changed line.
+        let commented = "[keys.global]\n# mine\n\"cmd-d\" = \"\" # off\n\"cmd-e\" = \"pane.zoom\" # zoom\n";
+        let mut next = keys(&root(commented), &defaults).unwrap();
+        next["global"]["cmd-e"] = json!("tab.new");
+        let out = with_keys(commented, &next, &defaults).unwrap();
+        assert!(out.contains("# mine\n\"cmd-d\" = \"\" # off\n") && out.contains("\"cmd-e\" = \"tab.new\" # zoom"), "{out}");
+        assert_eq!(keys(&root(&out), &defaults).unwrap(), next);
         assert!(keys(&root("keys = 1\n"), &defaults).is_err());
     }
 
