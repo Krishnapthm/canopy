@@ -67,11 +67,14 @@ pub fn theme() -> Theme {
     let t = crate::settings::theme();
     let background = rgb(t.get("background").map(String::as_str).unwrap_or("#ff00ff"));
     let get = |k: &str| crate::settings::rgb_on(t.get(k).map(String::as_str).unwrap_or("#ff00ff"), background);
+    // A literal color or a theme token; "cursor" is the theme's own.
+    let setting = crate::settings::get().terminal_cursor_color.clone();
+    let cursor = if setting.starts_with('#') { crate::settings::rgb_on(&setting, background) } else { get(&setting) };
     let mut palette16 = [Rgb::default(); 16];
     for (i, c) in palette16.iter_mut().enumerate() {
         *c = get(&format!("ansi{i}"));
     }
-    Theme { fg: get("terminal_foreground"), bg: get("background"), cursor: get("cursor"), selection_bg: get("selection"), palette16, minimum_contrast: crate::settings::get().minimum_contrast }
+    Theme { fg: get("terminal_foreground"), bg: get("background"), cursor: cursor, selection_bg: get("selection"), palette16, minimum_contrast: crate::settings::get().minimum_contrast }
 }
 
 #[derive(Clone, Default, PartialEq)]

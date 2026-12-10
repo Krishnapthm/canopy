@@ -300,7 +300,8 @@ impl AppWindow {
     pub(super) fn tile_drop_preview(&self) -> Option<AnyElement> {
         let drop = self.canvas_state.tile.as_ref()?.drop.as_ref()?;
         let color = settings::color_or_literal(&self.person.tile_drop_color);
-        let (from, to) = (drop.from, drop.rect);
+        let to = drop.rect;
+        let from = if self.person.tile_animate_drop { drop.from } else { to };
         let key = SharedString::from(format!("tile-drop-{}-{:?}", drop.target, drop.zone));
         Some(div().absolute()
             .rounded(wpx(self.canvas_corner_radius().max(6.)))

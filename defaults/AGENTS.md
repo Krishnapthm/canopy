@@ -705,6 +705,7 @@ successful reload.
 - `pane.title.format`: header name template, default `"{name}"`.
 - `pane.title.detail`: header detail template, default `"{cwd} · {branch}"`; the separator is omitted without a branch. Both templates accept `{name}`, `{program}`, `{title}`, `{cwd}`, `{branch}`, `{agent}`, and `{status}`.
 - `terminal.copy_on_select`: copy text when a drag selection ends (default true).
+- `terminal.cursor_color`: caret color, a theme token or hex color (default `"cursor"`, the theme's own). Independent of the pane border colors.
 - `terminal.select_modifier`: `"shift"` (default), `"alt"`, or `"none"` to select through program mouse reporting without a modifier.
 - `terminal.trim_trailing_spaces`: trim trailing spaces on each copied line (default true).
 
@@ -717,6 +718,9 @@ successful reload.
 - `tile.restore_dock`: reopen the Files panel tab hidden on entry (default true).
 - `tile.hide_toolbar`: hide the floating toolbar (default true).
 - `tile.above_status`: stop splits above the status strip (default true).
+- `canvas.focus_border_color`: border of the selected or entered pane on the free canvas, a theme token or hex color (default `"ring"`). `tile.focus_border_color` is the tile view's.
+- `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
+- `tile.animate_drop`: slide the drag preview between targets (default true).
 - `canvas.corner_radius` and `tile.corner_radius`: corners in px (defaults 8 and 0, range 0..32).
 - `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
 - `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and `"ring"`).

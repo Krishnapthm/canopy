@@ -462,9 +462,12 @@ person_settings! {
     pane_title_detail: String = "{cwd} · {branch}".into(), "pane.title" => "Header detail template; accepts the same tokens as format.";
     terminal_copy_on_select: bool = true, "terminal" => "Copy the selection when you finish dragging over text.";
     terminal_select_modifier: SelectModifier = SelectModifier::Shift, "terminal" => "Select in a mouse-reporting program with shift, alt or none (no modifier required).";
+    terminal_cursor_color: String = "cursor".into(), "terminal" => "Caret color as a theme token or #rrggbb[aa]. \"cursor\" follows the theme.";
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
+    canvas_focus_border_color: String = "ring".into(), "canvas" => "Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa].";
+    canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
     canvas_corner_radius: f32 = 8., "canvas" => "Pane corner radius on the free canvas in px (0..32).";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
     tile_close_dock: bool = true, "tile" => "Hide the Files panel when entering tile view.";
@@ -475,6 +478,7 @@ person_settings! {
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
     tile_focus_border_color: String = "ring".into(), "tile" => "Selected pane border color as a theme token or #rrggbb[aa].";
+    tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
     tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
     tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
     tile_min_pane: f32 = 80., "tile" => "Minimum split size when resizing in px (1..1024).";
@@ -667,6 +671,7 @@ pub struct Settings {
     pub pane_helper_position: HelperPosition,
     pub terminal_copy_on_select: bool,
     pub terminal_select_modifier: SelectModifier,
+    pub terminal_cursor_color: String,
     pub terminal_trim_trailing_spaces: bool,
     /// Cell and space gap in world pixels.
     pub canvas_gap: f32,
@@ -739,6 +744,7 @@ impl Default for Settings {
             pane_helper_position: person.pane_helper_position,
             terminal_copy_on_select: person.terminal_copy_on_select,
             terminal_select_modifier: person.terminal_select_modifier,
+            terminal_cursor_color: person.terminal_cursor_color.clone(),
             terminal_trim_trailing_spaces: person.terminal_trim_trailing_spaces,
             canvas_gap: person.canvas_gap,
             canvas_push: person.canvas_push,
@@ -791,6 +797,7 @@ impl Settings {
             pane_helper_position: person.pane_helper_position,
             terminal_copy_on_select: person.terminal_copy_on_select,
             terminal_select_modifier: person.terminal_select_modifier,
+            terminal_cursor_color: person.terminal_cursor_color.clone(),
             terminal_trim_trailing_spaces: person.terminal_trim_trailing_spaces,
             canvas_gap: person.canvas_gap,
             canvas_push: person.canvas_push,
@@ -945,6 +952,8 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_drop_color), "tile.drop_color must be a theme token or #rrggbb[aa]"),
+        (valid_color(&person.canvas_focus_border_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
+        (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
         ((0.0..=1024.0).contains(&person.tile_gap), "tile.gap must be in 0..1024"),
         ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),

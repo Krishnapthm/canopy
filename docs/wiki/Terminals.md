@@ -86,6 +86,7 @@ Edit these in [config.toml](Settings-and-Themes#edit-configtoml).
 | `terminal.size` | `[100, 30]` | Columns and rows for new expanded terminals and for `=`. Columns 20 to 500, rows 5 to 200. |
 | `terminal.confirm_close` | `true` | Asks before closing a plain terminal. Agents always ask. |
 | `terminal.copy_on_select` | `true` | Copies the selection when you finish dragging. |
+| `terminal.cursor_color` | `"cursor"` | Caret color, a theme token or `#rrggbb[aa]`. The default follows the theme and is separate from the pane border colors. |
 | `terminal.select_modifier` | `"shift"` | Overrides a program's mouse reporting on a left drag. Also accepts `"alt"` or `"none"`. |
 | `terminal.trim_trailing_spaces` | `true` | Removes trailing spaces from each copied line. |
 

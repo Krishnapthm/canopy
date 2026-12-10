@@ -26,6 +26,7 @@ This page is generated from the app's settings table, so it always matches the v
 | `confirm_close` | unset | Ask before closing a plain terminal cell. |
 | `copy_on_select` | `true` | Copy the selection when you finish dragging over text. |
 | `select_modifier` | `"shift"` | Select in a mouse-reporting program with shift, alt or none (no modifier required). |
+| `cursor_color` | `"cursor"` | Caret color as a theme token or #rrggbb[aa]. "cursor" follows the theme. |
 | `trim_trailing_spaces` | `true` | Trim trailing spaces from copied terminal text. |
 | `size` | `[100, 30]` | New expanded terminal columns and rows (20..500, 5..200). |
 | `font` | unset | Terminal font where the layout leaves it unset. |
@@ -67,6 +68,8 @@ This page is generated from the app's settings table, so it always matches the v
 | --- | --- | --- |
 | `color` | unset | Canvas background; unset follows the theme. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
+| `focus_border_color` | `"ring"` | Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa]. |
+| `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
 | `corner_radius` | `8.0` | Pane corner radius on the free canvas in px (0..32). |
 | `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
 | `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
@@ -85,6 +88,7 @@ This page is generated from the app's settings table, so it always matches the v
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
 | `focus_border_color` | `"ring"` | Selected pane border color as a theme token or #rrggbb[aa]. |
+| `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
 | `drop_color` | `"#3b82f6"` | Preview color while dragging a pane over another, as a theme token or #rrggbb[aa]. |
 | `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |
 | `min_pane` | `80.0` | Minimum split size when resizing in px (1..1024). |

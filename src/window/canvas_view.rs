@@ -999,9 +999,10 @@ impl AppWindow {
     }
 
     fn retarget_layout(&mut self) -> bool {
+        let animate = self.person.canvas_animate_layout;
         let state = &mut self.canvas_state;
         let from = state.shown.as_ref().map(canvas::Rest::capture);
-        state.layout_motion = from.filter(|from| !from.matches(&state.doc))
+        state.layout_motion = from.filter(|from| animate && !from.matches(&state.doc))
             .map(|from| (from, std::time::Instant::now()));
         if state.layout_motion.is_none() { state.shown = None; }
         state.layout_motion.is_some()
@@ -3051,6 +3052,23 @@ impl AppWindow {
         [f32::from(body.width) + 2., f32::from(body.height) + canophy::layout::terminal_header().0 + 2.]
     }
 
+    /// The grid a new terminal pane gets: its tile when it splits one in tile view, else the
+    /// default pane. The shell starts at this size, so nothing it prints is rewrapped.
+    fn new_pane_grid(&self, split: Option<(&str, canophy::Direction)>, window: &Window) -> (u16, u16) {
+        let [w, h] = self.default_pane_size(window);
+        let mut pane = [w, h];
+        if let (Some((source, direction)), Some(tile)) = (split, self.canvas_state.tile.as_ref())
+            && let Some(mut tree) = tile.tree.clone()
+            && tree.split(source, "\0new".into(), direction, self.person.tile_split_ratio)
+            && let Some((_, rect)) = tree.rects(tile.area, self.person.tile_gap).into_iter().find(|(id, _)| id == "\0new")
+        {
+            pane = [rect[2], rect[3]];
+        }
+        // The inverse of `default_pane_size`: minus the header and the 2 px frame.
+        let body = gpui::size(px((pane[0] - 2.).max(1.)), px((pane[1] - canophy::layout::terminal_header().0 - 2.).max(1.)));
+        crate::terminal::grid_size(body, crate::terminal::cell_size(window))
+    }
+
     /// Grows a terminal cell into a live terminal in place (neighbours give way), or shrinks it back to a pill.
     pub(super) fn set_expanded(&mut self, addr: &str, expand: bool, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.canvas_state;
@@ -3450,6 +3468,7 @@ impl AppWindow {
                 .find(|s| root_space(s))
                 .map(|s| s.id.clone())
         });
+        self.spawn_size = Some(self.new_pane_grid(split, window));
         let result = if let Some(space) = space {
             self.new_tab(Some(space), "", Some(folder), argv, None, window)
         } else {
@@ -4325,8 +4344,10 @@ impl AppWindow {
             Focus::Idle
         };
         let mut ring = Ring::of(focus, state.doc.effective_color(id).map(|hue| c(&hue.tint_token())), synced);
-        if matches!(focus, Focus::Selected | Focus::Entered) && state.tile.as_ref().is_some_and(|t| t.contains(id)) {
-            ring.color = settings::color_or_literal(&self.person.tile_focus_border_color);
+        if matches!(focus, Focus::Selected | Focus::Entered) && !synced {
+            let tiled = state.tile.as_ref().is_some_and(|t| t.contains(id));
+            let color = if tiled { &self.person.tile_focus_border_color } else { &self.person.canvas_focus_border_color };
+            ring.color = settings::color_or_literal(color);
         }
         ring
     }
@@ -7506,6 +7527,16 @@ mod tile_tests {
                 .rects(this.canvas_state.tile.as_ref().unwrap().area, this.person.tile_gap).into_iter().find(|(k, _)| k == id).unwrap().1
         });
         let t1 = rect(cx, "t1");
+
+        // A new pane's shell is born at the grid its pane will have, so nothing it prints
+        // (zsh pads its `%` mark to the width it starts at) is rewrapped by a later resize.
+        view.update_in(cx, |this, window, _| {
+            let default = this.person.terminal_size;
+            let split = this.new_pane_grid(Some(("t1", crate::canophy::Direction::Right)), window);
+            assert!(split.0 < default[0], "a split tile is narrower than the default pane: {split:?}");
+            // Outside a split the default pane's own grid comes back.
+            assert_eq!(this.new_pane_grid(None, window), (default[0], default[1]));
+        });
 
         // Over the middle of t1: the preview is t1's own shape (a swap).
         let middle = spot(cx, "t1", 0.5, 0.5);

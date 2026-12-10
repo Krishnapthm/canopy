@@ -497,6 +497,9 @@ pub struct AppWindow {
     folders_checked: HashMap<String, FolderCheck>,
     /// When Canopy started each terminal: a listing already in flight can't know them yet.
     born: RefCell<HashMap<String, Instant>>,
+    /// The grid the next terminal is born at, set by a canvas pane that knows its size before the
+    /// shell starts (zsh pads its `%` mark to the width it starts at, so a later resize leaves it behind).
+    spawn_size: Option<(u16, u16)>,
     /// Connection epoch: ignore replies from an old connection.
     core_generation: u64,
     checking_closed: bool,
@@ -623,6 +626,7 @@ impl AppWindow {
             cwds: HashMap::new(),
             folders_checked: HashMap::new(),
             born: RefCell::new(HashMap::new()),
+            spawn_size: None,
             core_generation: 0,
             checking_closed: false,
             documents_watching: false,
@@ -2703,6 +2707,7 @@ impl AppWindow {
     /// picks its own shell.
     fn spawn(&mut self, argv: Option<Vec<String>>, cwd: String, follow: bool, space: &str, ctx: &str, on: Option<&str>, size: Option<(u16, u16)>, window: &Window) -> Result<(String, String), String> {
         let argv = argv.unwrap_or_default();
+        let size = self.spawn_size.take().or(size);
         self.require_document(on)?;
         let labels = json!({ "herdr.space": crate::mirror::local(space, on), "herdr.tab": crate::mirror::local(ctx, on), "herdr.seen": "0" });
         let (addr, cwd) = run_following_folder(cwd, follow, on, |cwd| match self.core.run(argv.clone(), cwd.clone(), labels.clone(), on, size, crate::terminal::initial_display(window)) {
