@@ -38,7 +38,8 @@ pub const DEFAULTS: &str = include_str!("../defaults/keys.json");
 #[cfg(target_os = "macos")]
 pub const DEFAULTS: &str = include_str!("../defaults/keys.macos.json");
 
-// Exact originals from release tags, deduplicated across v0.1.4–v0.1.15, v0.1.0 and v0.1.7.
+// Exact originals from release tags, deduplicated across v0.1.4–v0.1.15, v0.1.0, v0.1.7 and
+// Canopy v0.1.8.
 // Keep these when defaults change: an untouched shipped keys.json has nothing to move into
 // config.toml (see `config::ensure`).
 #[cfg(not(target_os = "macos"))]
@@ -57,6 +58,7 @@ const SHIPPED_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.4-keys.json"),
     include_str!("keys/shipped/v0.1.5-keys.json"),
     include_str!("keys/shipped/v0.1.12-keys.json"),
+    include_str!("keys/shipped/v0.1.8-keys.json"),
 ];
 #[cfg(target_os = "macos")]
 const SHIPPED_MACOS_KEYS: &[&str] = &[
@@ -75,6 +77,7 @@ const SHIPPED_MACOS_KEYS: &[&str] = &[
     include_str!("keys/shipped/v0.1.4-keys.macos.json"),
     include_str!("keys/shipped/v0.1.5-keys.macos.json"),
     include_str!("keys/shipped/v0.1.15-keys.macos.json"),
+    include_str!("keys/shipped/v0.1.8-keys.macos.json"),
 ];
 
 #[derive(serde::Deserialize)]
