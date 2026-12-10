@@ -2,33 +2,36 @@
 
 Save the shell commands you run over and over, like `caffeinate`, `claude rc`,
 `docker compose up` or `cd api && ls`. Run a saved command from the zap button
-at the top right of the canvas. It starts in the folder of your current
-[space](Spaces), the room for one project folder.
+in the window's top bar, beside the Usage and Tile view buttons. It starts in the
+folder of your current [space](Spaces), the room for one project folder.
 
 ## The dropdown
 
 Click the zap button to see every saved command in one list. Each row has a
-dot, the command's name, an **Open in a pane** button and one **Start** or
-**Stop** button. Only that button runs or stops a command. Long names fade out
-instead of wrapping.
+dot, the command's name and one **Start** or **Stop** button. Only that button
+runs or stops a command. Hover a row to add **Open in a pane** and **Remove**
+over the end of its name, the way a pane header shows its buttons. Long names
+fade out instead of wrapping.
 
-The dot is green and pulses slowly while the command runs, grey when it has
-finished and its shell is still open, and hollow when it has never run. Hover a
-row to see how long a running command has been going, like `Running for 12 min`.
+The dot is lit in your theme's accent color and pulses slowly while the command
+runs, grey when it has finished and its shell is still open, and faint when it
+has never run. Hover a name to see how long a running command has been going,
+like `Running for 12 min`.
 The time counts from when Canopy started the command. It doesn't update while the
 dropdown stays open. A command you start by typing into its pane's shell has no
 start time yet.
 
-The zap button's badge counts running commands across all spaces. It pulses
-for about two seconds whenever the count changes, then stays steady.
+While any command runs, in any space, a small dot sits on the zap button. The
+same dot marks the Canopy icon in the macOS menu bar. Choose where it shows with
+`quick_commands.running_dot`.
 
 ## Save and edit a command
 
 Click **New command**, enter a name like `compose up` and a command like
 `docker compose up`, and press `Enter` in the **Command** field. To change a
 command, click its name. The same editor opens, with **Remove** next to **Cancel**
-and **Save**. **Remove** is disabled while the command runs, and its tooltip says
-**Stop it first**. Press `Esc` to close the dropdown.
+and **Save**. **Remove**, here or on a hovered row, is disabled while the command
+runs, and its tooltip says **Stop it first**. Press `Esc` to close the dropdown.
 
 ## Run a command
 
@@ -59,16 +62,19 @@ command and its shell.
 
 ## In the macOS menu bar
 
-On macOS the Canopy icon in the menu bar lists your saved commands under the
-usage meters. The menu only starts and stops commands and shows their status.
-Each row has the dot, the name, a `running` or `done` tag in the same muted style
-as the **Refresh** tag, and one **Start** or **Stop** button at the right edge.
-Hover a row to see the run time. To edit, remove or open a command in a pane,
-use the dropdown in the app.
+On macOS, while `app.run_in_background` shows the Canopy icon in the menu bar,
+its menu lists your saved commands under the usage meters. The menu only starts
+and stops commands and shows their status. Each row has the dot, green and
+pulsing while the command runs, the name, a muted `running` or `done` tag, and
+one **Start** or **Stop** button at the right edge. Hover a row to see the run
+time. To edit, remove or open a command in a pane, use the dropdown in the app.
+While a command runs, the menu bar icon carries a small dot.
 
 With two saved commands or fewer, they sit in a **Quick commands** section of the
-menu. With more, they move into a **Quick commands** submenu that says how many are
-running. Change the limit, force one layout or hide the commands with the
+menu. With more, they move into a **Quick commands** submenu whose row says how
+many are running, like `2 running`. Every row is exactly as wide as the usage
+meters, so adding commands never widens the menu and the submenu opens to the
+right. Change the limit, force one layout or hide the commands with the
 [settings below](#settings). The buttons ask the app to run or stop a command, so
 they work while the main (canvas) layout is shown, and do nothing while it is not.
 
@@ -81,6 +87,7 @@ the [Config Reference](Config-Reference#quick_commands).
 |---|---|---|
 | `menu_bar` | `"auto"` | `auto`, `section`, `submenu` or `off`. |
 | `submenu_after` | `2` | With `auto`, the most commands listed directly before they move into a submenu. |
+| `running_dot` | `"both"` | Where the "a command is running" dot shows: `both` (the zap button and the menu bar icon), `top_bar`, `menu_bar` or `off`. |
 | `pulse` | `true` | Pulse the dot of a running command. |
 | `finish_toast` | `true` | Toast when a command finishes out of view. |
 

@@ -28,7 +28,7 @@ Select a layout in the [command palette](Go-To-and-Palette):
 
 - **Layout: Canopy** (`main`): the canvas with a floating toolbar and a status strip.
 
-The main layout also floats the `quick-commands` mod at the top right for [Quick Commands](Quick-Commands).
+The main layout also holds an invisible `quick-commands` block that runs [Quick Commands](Quick-Commands); the zap button in the window's top bar opens them.
 
 Canopy ships this one layout. Duplicates you make, and layouts you or your agents write, appear beside it. Earlier versions also shipped **Classic** and **Terminals**: startup removes them unless you edited them, and if one was your layout, Canopy opens **Canopy** instead. An edited copy stays in `layouts/` but no longer loads, because the mods it used are gone.
 
