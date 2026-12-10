@@ -1609,6 +1609,8 @@ impl AppWindow {
                 key
             }
         };
+        // A quick command's pane closes without ending the command (see close_panes).
+        if self.is_quick_command(&key) { return self.close_panes(vec![key], window, cx); }
         // A space card on Home: delete the space, with its usual confirmation.
         if self.canvas_state.doc.spaces.iter().any(|s| s.space == key) {
             return self.run_key("space.close", json!({"id":key}), window, cx);
@@ -1711,6 +1713,10 @@ impl AppWindow {
     }
 
     fn close_panes(&mut self, panes: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        // Closing a quick command's pane only takes the pane away; only its Stop button ends the command.
+        let (commands, panes): (Vec<_>, Vec<_>) = panes.into_iter().partition(|k| self.is_quick_command(k));
+        for key in &commands { self.dispatch("terminal.park", &json!({"terminal":key}), true, window, cx); }
+        if panes.is_empty() { return; }
         if self.ask_wired(&panes, false, window, cx) { return; }
         let agents = panes.iter().any(|k| self.live.get(k).is_some_and(canvas_agent));
         if !agents && !self.person.confirm_close_terminal {
@@ -8277,6 +8283,34 @@ mod pane_action_tests {
             let remaining: Vec<_> = this.live.iter().filter(|(key, _)| !this.closing_terminals.contains_key(*key)).map(|(_, rec)| rec.clone()).collect();
             this.terminals_listed(json!({"terminals":remaining}), window, cx);
             assert!(this.canvas_state.doc.panes.is_empty(), "all three selected cards must be gone");
+        });
+    }
+
+    const CLOSE_COMMAND: &str = "window::canvas_view::pane_action_tests::close_command_headless";
+
+    /// Runs the quick command close check in an isolated test window.
+    #[test]
+    fn closing_a_quick_command_pane_keeps_the_command() { in_own_process(CLOSE_COMMAND); }
+
+    /// Closing selected panes ends the plain terminal but only parks the quick command.
+    #[gpui::test]
+    fn close_command_headless(cx: &mut TestAppContext) {
+        if !running_alone(CLOSE_COMMAND) { return; }
+        let (view, cx) = open_window(cx, "close-command", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.person.confirm_close_terminal = false;
+            this.listed_once = true;
+            this.documents.entry("".into()).or_default().read_attempted = true;
+            for (i, key) in ["t1", "t2"].into_iter().enumerate() {
+                this.canvas_state.doc.place(key, [i as f32 * 300., 0.], [220., 36.]);
+                let labels = if key == "t2" { json!({"canopy.command":"api"}) } else { json!({}) };
+                this.live.insert(key.into(), json!({"address":key,"labels":labels}));
+                this.canvas_state.selected.push(key.into());
+            }
+            this.focus.focus(window, cx);
+            this.run_key("canvas.close", json!({}), window, cx);
+            assert!(this.closing_terminals.contains_key("t1"), "a plain terminal is ended");
+            assert!(!this.closing_terminals.contains_key("t2"), "a quick command is only parked");
         });
     }
 
