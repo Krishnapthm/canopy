@@ -59,3 +59,16 @@ Checked in the dev window against its scratch core, with `hc ls --json`:
 - Codex shows `working` while it starts and `idle` at its prompt.
 - After an agent exits, its terminal's `agent` field goes back to the shell (`zsh`) and
   `status` disappears, so the bottom strip drops it.
+
+## Send into a shell with a draft, 2026-12-10 (hc 0.1.23, scratch core)
+
+Checked on a scratch core (own `HC_SESSION` and `HC_SOCKET`) with a bare `zsh -f`
+terminal and an attached client typing through `hc attach`:
+
+- With `echo DRAFT` typed at the prompt and no Enter, `hc send t1 'echo SAVED'` blocks
+  and leaves the line as it is. It does not paste into the draft or submit it.
+- Once the client presses Enter, the draft runs as its own line, then the waiting send
+  lands and submits `echo SAVED` on the next prompt.
+
+So Quick commands' rerun (`hc send` into the idle shell) never joins a half-typed line;
+it waits for it.

@@ -83,3 +83,11 @@ test("picker opens a local space", () => {
   view.go({ kind: "space" });
   expect(commands).toEqual([["space.new"]]);
 });
+
+test("picker only finds quick commands with a pane", () => {
+  const terminals = [
+    { address: "t1", name: "quick command", state: "live", labels: { "canopy.command": "x" } },
+    { address: "t2", name: "quick command", state: "live", labels: { "canopy.command": "x", "herdr.space": "sp1" } },
+  ];
+  expect(Picker.finds("quick", [], terminals, []).map((r: { id: string }) => r.id)).toEqual(["t2"]);
+});

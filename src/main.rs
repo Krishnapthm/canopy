@@ -5,6 +5,7 @@
 mod bench;
 mod app_menu;
 mod commands;
+mod config;
 mod comments;
 mod control;
 mod core_bin;
@@ -42,6 +43,7 @@ mod process_cwd;
 mod subs;
 mod work_hook;
 mod programs;
+mod quick_command;
 mod remote_shell;
 mod settings;
 mod setup;
@@ -187,8 +189,10 @@ fn main() {
         )
         .init();
 
-    // A first start sizes the app to the screen and the system's text size.
-    let fresh = !settings::path().exists();
+    // A first start sizes the app to the screen and the system's text size. A home from
+    // before config.toml (settings.json) is not a first start: `ensure` moves it in.
+    let fresh = !settings::path().exists() && !mods::app_dir().join("settings.json").exists();
+    config::ensure();
     // The core people installed; without one, show manual setup instructions.
     let person = settings::load_person();
     let configured = person.as_ref().ok().and_then(|p| p.core.clone());
@@ -252,7 +256,12 @@ fn main() {
             })
             .detach();
             #[cfg(target_os = "macos")]
-            macos::init(cx, person.as_ref().map_or(true, |p| p.run_in_background));
+            {
+                // A missing or unreadable config counts as background off and default quick commands.
+                let defaults = settings::Person::default();
+                let quick = macos::QuickMenu::of(person.as_ref().unwrap_or(&defaults));
+                macos::init(cx, person.as_ref().is_ok_and(|p| p.run_in_background), quick);
+            }
             if fresh {
                 let width = cx.primary_display().map(|d| f32::from(d.bounds().size.width));
                 let zoom = settings::first_zoom(width);

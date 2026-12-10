@@ -16,12 +16,12 @@ Paths below are relative to the app home.
 
 | Path | Contents |
 |---|---|
-| `settings.json` | Your preferences. See [Settings and Themes](Settings-and-Themes). |
-| `keys.json` | Your shortcuts. See [Keys and Mouse](Keys-and-Mouse). |
+| `config.toml` | Your preferences and shortcut overrides. See [Settings and Themes](Settings-and-Themes) and [Keys and Mouse](Keys-and-Mouse). |
 | `layouts/<name>.json` | Window layouts. See [Layouts and Mods](Layouts-and-Mods). |
 | `layouts/.state/` | Saved layout adjustments. |
 | `mods/<name>/` | Mod code. See [Layouts and Mods](Layouts-and-Mods). |
 | `programs.json` | Program definitions that override the built-in table. See [Agents](Agents). |
+| `quick-commands.json` | Saved shell commands. See [Quick Commands](Quick-Commands). |
 | `canvas.json` | Saved canvas data. See [Panes](Panes). |
 | `comments/` | Saved comment sets and their image stills. See [Comments](Comments). |
 | `shared.json` | State shared between mods. |

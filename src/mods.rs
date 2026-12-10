@@ -359,7 +359,7 @@ fn untouched(dir: &Path, files: &Files) -> bool {
     files.iter().all(|(path, want)| std::fs::read(dir.join(path)).is_ok_and(|b| fingerprint(&b) == *want))
 }
 
-fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
+pub(crate) fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
     let content = content.as_ref();
     if std::fs::read(path).ok().as_deref() != Some(content) {
         std::fs::write(path, content)?;
@@ -758,6 +758,11 @@ pub(crate) fn publish_pane_comments(sets: &[crate::comments::CommentSet]) -> boo
 pub fn publish_terminals(v: Value) -> bool {
     publish("terminals", |s| (std::mem::replace(&mut s.terminals, v.clone()), v))
 }
+/// The live terminal records the window last published (what `terminals()` gives mods).
+/// Main thread only, like the snapshot itself.
+pub fn live_terminals() -> Vec<Value> {
+    SNAPSHOT.with(|s| s.borrow().terminals.as_array().cloned().unwrap_or_default())
+}
 pub fn terminal_address(word: &str, source: &str) -> Option<String> {
     SNAPSHOT.with(|s| {
         let s = s.borrow();
@@ -1150,6 +1155,21 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             let expected = a.get(2).and_then(|v| match v { HostValue::Str(s) => Some(s.clone()), _ => None });
             Ok(crate::mod_files::write_text(a.string(0)?.to_owned(), a.string(1)?.to_owned(), expected))
         })
+        // config.toml text <-> the JSON shapes mods edit; the file I/O stays readTextFile/writeTextFile.
+        .function("configSettings", |a| {
+            let root = crate::config::parse(a.string(0)?).map_err(HostError::new)?;
+            Ok(to_host(&Value::Object(crate::config::settings(&root))))
+        })
+        .function("withSettings", |a| {
+            let flat = from_host(a.value(1)?);
+            let flat = flat.as_object().ok_or_else(|| HostError::new("settings must be an object"))?;
+            Ok(crate::config::with_settings(a.string(0)?, flat).map_err(HostError::new)?.into())
+        })
+        .function("configKeys", |a| Ok(to_host(&crate::keys::effective(a.string(0)?).map_err(HostError::new)?)))
+        .function("withKeys", |a| {
+            let shipped: Value = serde_json::from_str(crate::keys::DEFAULTS).unwrap_or_default();
+            Ok(crate::config::with_keys(a.string(0)?, &from_host(a.value(1)?), &shipped).map_err(HostError::new)?.into())
+        })
         .async_function("hc", |a| {
             let args = strings(a.get(0));
             if !crate::hc::REMOTE_ENABLED && remote_hc(&args) { return Err(HostError::new(crate::hc::REMOTE_PAUSED)); }
@@ -1333,7 +1353,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         })
 }
 
-/// The runtime's base layer, themed from settings.json.
+/// The runtime's base layer, themed from config.toml.
 pub fn init(cx: &mut App) {
     gpui_shell::init(cx);
     apply_theme(cx);
@@ -1457,7 +1477,7 @@ mod tests {
         let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.), dock: false, scroll: false };
         assert_eq!(parse(r#"{"pane":{"label":"Test","icon":"test.svg"}}"#).shape, Some(defaults));
         let note = parse(include_str!("../defaults/mods/note/mod.json"));
-        assert_eq!(note.shape, Some(PaneShape { header: false, ..defaults }));
+        assert_eq!(note.shape, Some(defaults), "the note declares its header like the default");
         let changes = parse(include_str!("../defaults/mods/changes/mod.json"));
         assert_eq!(changes.shape, Some(PaneShape { size: WorldSize::new(520., 640.), min: WorldSize::new(320., 240.), dock: true, scroll: true, ..defaults }));
 

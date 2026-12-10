@@ -18,6 +18,7 @@
 - [Spaces](Spaces)
 - [Panes](Panes)
 - [Toolbar and Helper Bar](Toolbar-and-Helper-Bar)
+- [Quick Commands](Quick-Commands)
 - [Files Panel](Files-Panel)
 - [Go To and Palette](Go-To-and-Palette)
 - [Machines](Machines)
@@ -44,6 +45,7 @@
 **Make it yours**
 
 - [Settings and Themes](Settings-and-Themes)
+- [Config Reference](Config-Reference)
 - [Keys and Mouse](Keys-and-Mouse)
 - [Layouts and Mods](Layouts-and-Mods)
 

@@ -25,7 +25,7 @@ Start here when something is not working. Problems are grouped by what you see. 
 
 ## Settings and keys
 
-- **A toast reports an error in settings.json, keys.json or programs.json.** The toast names the file, line and column. Canopy keeps using the last good version until you fix and save the file. See [Settings and Themes](Settings-and-Themes#errors-in-settings-files).
+- **A toast reports an error in config.toml or programs.json.** For a syntax error, the toast names the file, line and column. Canopy keeps using the last good version until you fix and save the file. See [Settings and Themes](Settings-and-Themes#errors-in-settings-files).
 - **My shortcuts are in a bad state.** Press `Ctrl+Alt+Shift+Esc` to restore the default layout and keys. Canopy keeps your old files as `*.reset-<time>` backups.
 
 ## The canopy command

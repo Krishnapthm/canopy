@@ -977,6 +977,7 @@ pub(crate) struct DeferredDraw {
     parent_node: DispatchNodeId,
     element_id_stack: SmallVec<[ElementId; 32]>,
     text_style_stack: Vec<TextStyleRefinement>,
+    picture: Option<Picture>,
     content_mask: Option<ContentMask<Pixels>>,
     rem_size: Pixels,
     element: Option<AnyElement>,
@@ -990,7 +991,7 @@ pub(crate) struct Frame {
     pub(crate) window_active: bool,
     pub(crate) element_states: FxHashMap<(GlobalElementId, TypeId), ElementStateBox>,
     accessed_element_states: Vec<(GlobalElementId, TypeId)>,
-    pub(crate) mouse_listeners: Vec<Option<AnyMouseListener>>,
+    pub(crate) mouse_listeners: Vec<Option<(AnyMouseListener, Option<Picture>)>>,
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
     pub(crate) hitboxes: Vec<Hitbox>,
@@ -1014,7 +1015,8 @@ pub(crate) struct Frame {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PrepaintStateIndex {
+/// HERDR: public so `ScaledPane` can replay a subtree (see `reuse_prepaint`).
+pub struct PrepaintStateIndex {
     hitboxes_index: usize,
     tooltips_index: usize,
     deferred_draws_index: usize,
@@ -1024,7 +1026,8 @@ pub(crate) struct PrepaintStateIndex {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct PaintIndex {
+/// HERDR: public so `ScaledPane` can replay a subtree (see `reuse_paint`).
+pub struct PaintIndex {
     scene_index: usize,
     #[cfg(any(test, feature = "test-support"))]
     debug_bounds_index: usize,
@@ -1220,6 +1223,7 @@ pub struct Window {
     focus_lost_path: SmallVec<[FocusId; 8]>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
+    mouse_picture: Option<Picture>,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
     capslock: Capslock,
@@ -1245,6 +1249,8 @@ pub struct Window {
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
     pub(crate) refreshing: bool,
+    /// HERDR: frames finished so far. See `frames_drawn`.
+    frames_drawn: u64,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
@@ -2116,6 +2122,7 @@ impl Window {
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
             mouse_position,
+            mouse_picture: None,
             mouse_hit_test: HitTest::default(),
             modifiers,
             capslock,
@@ -2142,6 +2149,7 @@ impl Window {
             long_press_timer: None,
             long_press_capture: None,
             refreshing: false,
+            frames_drawn: 0,
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
@@ -3461,6 +3469,7 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        self.frames_drawn += 1;
         self.rendered_frame_size = Some((self.viewport_size, self.scale_factor));
         self.next_frame.clear();
         let current_focus_path = self.rendered_frame.focus_path();
@@ -3830,7 +3839,7 @@ impl Window {
             traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
 
             for deferred_draw_ix in traversal_order {
-                let (element, parent_node, current_view, rem_size, absolute_offset, prepaint_range) = {
+                let (element, parent_node, current_view, rem_size, absolute_offset, picture, prepaint_range) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                     self.element_id_stack
                         .clone_from(&deferred_draw.element_id_stack);
@@ -3842,11 +3851,13 @@ impl Window {
                         deferred_draw.current_view,
                         deferred_draw.rem_size,
                         deferred_draw.absolute_offset,
+                        deferred_draw.picture,
                         deferred_draw.prepaint_range.clone(),
                     )
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
 
+                let previous_picture = std::mem::replace(&mut self.next_frame.scene.picture, picture);
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
                     self.with_rendered_view(current_view, |window| {
@@ -3861,6 +3872,7 @@ impl Window {
                     self.reuse_prepaint(prepaint_range);
                 }
                 let prepaint_end = self.prepaint_index();
+                self.next_frame.scene.picture = previous_picture;
                 self.next_frame.deferred_draws[deferred_draw_ix].prepaint_range =
                     prepaint_start..prepaint_end;
             }
@@ -3890,6 +3902,7 @@ impl Window {
                 .dispatch_tree
                 .set_active_node(deferred_draw.parent_node);
 
+            let previous_picture = std::mem::replace(&mut self.next_frame.scene.picture, deferred_draw.picture);
             let paint_start = self.paint_index();
             let content_mask = deferred_draw.content_mask;
             if let Some(element) = deferred_draw.element.as_mut() {
@@ -3905,6 +3918,7 @@ impl Window {
             }
             let paint_end = self.paint_index();
             deferred_draw.paint_range = paint_start..paint_end;
+            self.next_frame.scene.picture = previous_picture;
         }
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
@@ -3917,7 +3931,7 @@ impl Window {
         sorted_indices
     }
 
-    pub(crate) fn prepaint_index(&self) -> PrepaintStateIndex {
+    pub fn prepaint_index(&self) -> PrepaintStateIndex {
         PrepaintStateIndex {
             hitboxes_index: self.next_frame.hitboxes.len(),
             tooltips_index: self.next_frame.tooltip_requests.len(),
@@ -3928,13 +3942,13 @@ impl Window {
         }
     }
 
-    pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+    pub fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
         for i in range.start.hitboxes_index..range.end.hitboxes_index {
             let mut hitbox = self.rendered_frame.hitboxes[i].clone();
             let rest = self.rendered_frame.hitbox_rest[i].clone();
             if let Some((bounds, mask)) = &rest {
-                hitbox.bounds = self.drawn(*bounds);
-                hitbox.content_mask = ContentMask { bounds: self.drawn(mask.bounds) };
+                hitbox.bounds = self.drawn_bounds(*bounds);
+                hitbox.content_mask = ContentMask { bounds: self.drawn_bounds(mask.bounds) };
             }
             self.next_frame.hitboxes.push(hitbox);
             self.next_frame.hitbox_rest.push(rest);
@@ -3964,6 +3978,7 @@ impl Window {
             self.next_frame.focus = self.focus;
         }
 
+        let picture = self.next_frame.scene.picture;
         self.next_frame.deferred_draws.extend(
             self.rendered_frame.deferred_draws
                 [range.start.deferred_draws_index..range.end.deferred_draws_index]
@@ -3973,6 +3988,7 @@ impl Window {
                     parent_node: reused_subtree.refresh_node_id(deferred_draw.parent_node),
                     element_id_stack: deferred_draw.element_id_stack.clone(),
                     text_style_stack: deferred_draw.text_style_stack.clone(),
+                    picture,
                     content_mask: deferred_draw.content_mask,
                     rem_size: deferred_draw.rem_size,
                     priority: deferred_draw.priority,
@@ -3984,7 +4000,7 @@ impl Window {
         );
     }
 
-    pub(crate) fn paint_index(&self) -> PaintIndex {
+    pub fn paint_index(&self) -> PaintIndex {
         PaintIndex {
             scene_index: self.next_frame.scene.len(),
             #[cfg(any(test, feature = "test-support"))]
@@ -3998,7 +4014,7 @@ impl Window {
         }
     }
 
-    pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+    pub fn reuse_paint(&mut self, range: Range<PaintIndex>) {
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
@@ -4019,11 +4035,12 @@ impl Window {
                 .iter_mut()
                 .map(|handler| handler.take()),
         );
+        let picture = self.next_frame.scene.picture;
         self.next_frame.mouse_listeners.extend(
             self.rendered_frame.mouse_listeners
                 [range.start.mouse_listeners_index..range.end.mouse_listeners_index]
                 .iter_mut()
-                .map(|listener| listener.take()),
+                .map(|listener| listener.take().map(|(listener, _)| (listener, picture))),
         );
         self.next_frame.accessed_element_states.extend(
             self.rendered_frame.accessed_element_states[range.start.accessed_element_states_index
@@ -4271,10 +4288,7 @@ impl Window {
     /// stays rigid and cheap, and a cached view keeps its bounds and replays. The identity
     /// still opens the scope, so a cached view recorded at rest replays under whatever picture
     /// is current later. Call it around both prepaint and paint.
-    ///
-    /// shortcut: deferred draws inside the scope and handlers that compare raw event positions
-    /// with layout bounds see laid-out space, not drawn space; fine while the picture is only
-    /// non-identity during a camera motion, revisit if a picture ever stays scaled at rest.
+    /// Convert a mouse position with `layout_point` before comparing it with layout bounds.
     pub fn with_picture<R>(
         &mut self,
         origin: Point<Pixels>,
@@ -4307,8 +4321,8 @@ impl Window {
         result
     }
 
-    /// Where laid-out `bounds` draw under the current picture (themselves outside one).
-    fn drawn(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    /// Where laid-out bounds draw in window coordinates.
+    pub fn drawn_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
         let Some(picture) = self.next_frame.scene.picture else { return bounds };
         let sf = self.scale_factor();
         let b = picture.bounds(bounds.scale(sf));
@@ -4316,6 +4330,34 @@ impl Window {
             origin: point(Pixels(b.origin.x.0 / sf), Pixels(b.origin.y.0 / sf)),
             size: size(Pixels(b.size.width.0 / sf), Pixels(b.size.height.0 / sf)),
         }
+    }
+
+    /// Maps a window pointer position into the current drawing or mouse listener's layout.
+    pub fn layout_point(&self, position: Point<Pixels>) -> Point<Pixels> {
+        let Some(picture) = self.mouse_picture.or(self.next_frame.scene.picture) else { return position };
+        let scale_factor = self.scale_factor();
+        point(
+            (position.x - px(picture.offset.x.0 / scale_factor)) / picture.scale,
+            (position.y - px(picture.offset.y.0 / scale_factor)) / picture.scale,
+        )
+    }
+
+    /// HERDR: whether `view` (or a view inside it) changed since the last frame, so an
+    /// element that replays its last frame must draw again. See `ScaledPane`.
+    pub fn view_is_dirty(&self, view: EntityId) -> bool {
+        self.dirty_views.contains(&view)
+    }
+
+    /// HERDR: frames finished so far. A saved prepaint or paint range indexes the frame it
+    /// was recorded in, so it can be replayed only in the very next frame: an outer replay
+    /// that skips the element leaves its range pointing at an older frame.
+    pub fn frames_drawn(&self) -> u64 {
+        self.frames_drawn
+    }
+
+    /// HERDR: whether this frame is a full refresh (`refresh()`), where nothing replays.
+    pub fn is_refreshing(&self) -> bool {
+        self.refreshing
     }
 
     /// Obtain the current content mask. This method should only be called during element drawing.
@@ -4526,6 +4568,7 @@ impl Window {
             parent_node,
             element_id_stack: self.element_id_stack.clone(),
             text_style_stack: self.text_style_stack.clone(),
+            picture: self.next_frame.scene.picture,
             content_mask,
             rem_size: self.rem_size(),
             priority,
@@ -5353,7 +5396,7 @@ impl Window {
 
         let content_mask = self.content_mask();
         let rest = self.next_frame.scene.picture.map(|_| (bounds, content_mask.clone()));
-        let (bounds, content_mask) = (self.drawn(bounds), ContentMask { bounds: self.drawn(content_mask.bounds) });
+        let (bounds, content_mask) = (self.drawn_bounds(bounds), ContentMask { bounds: self.drawn_bounds(content_mask.bounds) });
         let mut id = self.next_hitbox_id;
         self.next_hitbox_id = self.next_hitbox_id.next();
         let hitbox = Hitbox {
@@ -5494,13 +5537,13 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        self.next_frame.mouse_listeners.push(Some(Box::new(
+        self.next_frame.mouse_listeners.push(Some((Box::new(
             move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
                 if let Some(event) = event.downcast_ref() {
                     listener(event, phase, window, cx)
                 }
             },
-        )));
+        ), self.next_frame.scene.picture)));
     }
 
     /// Register a key event listener on this node for the next frame. The type of event
@@ -6007,7 +6050,8 @@ impl Window {
         // Capture phase, events bubble from back to front. Handlers for this phase are used for
         // special purposes, such as detecting events outside of a given Bounds.
         for listener in &mut mouse_listeners {
-            let listener = listener.as_mut().unwrap();
+            let (listener, picture) = listener.as_mut().unwrap();
+            self.mouse_picture = *picture;
             listener(event, DispatchPhase::Capture, self, cx);
             if !cx.propagate_event {
                 break;
@@ -6017,7 +6061,8 @@ impl Window {
         // Bubble phase, where most normal handlers do their work.
         if cx.propagate_event {
             for listener in mouse_listeners.iter_mut().rev() {
-                let listener = listener.as_mut().unwrap();
+                let (listener, picture) = listener.as_mut().unwrap();
+                self.mouse_picture = *picture;
                 listener(event, DispatchPhase::Bubble, self, cx);
                 if !cx.propagate_event {
                     break;
@@ -6025,6 +6070,7 @@ impl Window {
             }
         }
 
+        self.mouse_picture = None;
         self.rendered_frame.mouse_listeners = mouse_listeners;
 
         if cx.has_active_drag() {

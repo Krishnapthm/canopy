@@ -2493,7 +2493,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         // no longer belong to what is selected.
         if event.button == MouseButton::Left
             && event.click_count == 1
-            && self.reopen_edit_menu_at(event.position, cx)
+            && self.reopen_edit_menu_at(window.layout_point(event.position), cx)
         {
             return;
         }
@@ -2509,7 +2509,7 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         self.selecting = true;
         let (offset, line_end_affinity, columns_past_line_end) =
-            self.resolve_mouse_position(event.position);
+            self.resolve_mouse_position(window.layout_point(event.position));
 
         if M::on_click(self, event, offset, window, cx) {
             return;
@@ -2600,7 +2600,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         let within_bounds = self
             .last_bounds
             .as_ref()
-            .map(|bounds| bounds.contains(&event.position))
+            .map(|bounds| bounds.contains(&window.layout_point(event.position)))
             .unwrap_or(false);
 
         if !within_bounds {
@@ -2610,7 +2610,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         // Show diagnostic popover on mouse move
-        let (offset, _) = self.index_for_mouse_position(event.position);
+        let (offset, _) = self.index_for_mouse_position(window.layout_point(event.position));
         M::on_mouse_move(self, offset, event, window, cx);
 
         if self.is_code_editor() {
@@ -3705,9 +3705,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             return;
         }
 
-        self.auto_scroll.last_drag_position = Some(event.position);
+        self.auto_scroll.last_drag_position = Some(window.layout_point(event.position));
         let (offset, line_end_affinity, columns_past_line_end) =
-            self.resolve_mouse_position(event.position);
+            self.resolve_mouse_position(window.layout_point(event.position));
         if let Some(start) = self.column_select_start {
             let end = ColumnarPoint::new(offset, columns_past_line_end);
             self.build_columnar_selection(start, end, cx);
@@ -3716,7 +3716,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         if !self.is_single_line() {
-            let delta = AutoScroll::compute_delta(event.position.y, self.input_bounds);
+            let delta = AutoScroll::compute_delta(window.layout_point(event.position).y, self.input_bounds);
             // Input's ScrollHandle uses negative-y-is-down; negate the positive-towards-bottom delta.
             let scroll_delta = delta.map(|d| -d);
             self.auto_scroll.set(scroll_delta, cx, |delta, state, cx| {

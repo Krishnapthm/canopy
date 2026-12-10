@@ -21,6 +21,8 @@ These are product decisions. Code that breaks one is a bug, whatever the test su
 Only overlay chrome keeps its screen size: helper bars, annotation controls, resize grips, the selection outline, wires and the marquee.
 The canvas places a horizontal annotation bar below its pane when possible and
 uses the shared helper placement to keep it clear of panes and window edges.
+An expanded terminal header can move below the body or be hidden. Its configured
+height applies in world pixels, and layout takes it out of the terminal grid area.
 
 **2. A pane the person opens eases the camera to 100%.** Panes an agent creates never move
 the camera. When one lands out of view, a toast with a jump action says so.
@@ -28,7 +30,7 @@ the camera. When one lands out of view, a toast with a jump action says so.
 **3. The Files panel shrinks the canvas.** The canvas keeps its left edge and reveals the
 entered pane when the panel covers it.
 
-**4. Zoom and collapse never change a terminal's grid.** Resizing reflows it once, on release.
+**4. Zoom and collapse never change a terminal's grid.** Resizing reflows it during the drag.
 Collapsing hides the grid but keeps its last open size for expansion.
 
 **5. With Zoom on pane entry enabled, entering a pane eases the camera to 100%.** Leaving
@@ -41,15 +43,12 @@ pane's minimum size takes priority when space runs out.
 **7. Content you're working in gets the pinch.** A pane that handles pinch gets it when
 entered on the canvas, docked or popped out. Otherwise, the pinch zooms the canvas.
 
-**8. A moving camera shows a picture of the panes.** While a pan, pinch, wheel zoom, ease or
-pan momentum moves the camera, panes stay laid out under one camera (the raster) and the GPU
-moves and scales that drawing onto the live camera, the way macOS moves finished window
-pictures in Stage Manager. Text keeps its shape, live output keeps streaming, and an idle
-terminal replays its cached drawing instead of painting its grid again. Once the picture would
-scale past 0.5x or 1.4x the panes are laid out again under the live camera, and when the camera
-rests (the gesture ends, or 160 ms after its last event) they are drawn crisp under it. Pinned,
-browser and simulator panes keep the live camera. A PDF rasterizes its page bitmap for the
-ease's destination and keeps its current bitmap during a gesture.
+**8. Canvas zoom preserves pane layout.** File, PDF, image, mod and simulator panes lay
+out at 100%. Their picture scales to the live camera throughout the gesture and at rest.
+The terminal renderer keeps its grid and uses the held raster camera for sharper glyphs.
+On macOS, an AppKit container scales the browser's fixed CSS viewport. The Linux CEF
+prototype still resizes its page. PDFs keep their bitmaps while the camera moves and
+refresh their raster scale after it settles.
 
 **9. Closing the last browser tab closes its pane.** This applies on the canvas, in the
 Files panel and in a pop-out.
@@ -65,6 +64,14 @@ entered (double-click), pressing anywhere selects the pane and dragging moves it
 never sees the press. A browser page enters on a click, and an image or mod pane's body always
 takes the press. `Traits.enter` declares which, and `press_owner` decides.
 
+**12. Tile view locks the canvas camera and free placement.** `State::step` drops hand
+intents for pan, zoom, move and pane edge resize. `glide_to` leaves the camera alone.
+The split tree supplies pane rects and divider hit strips. A divider moves size
+between its two immediate children, and zoom gives one pane the entire split
+area until toggled off. Wheel scroll and presses reach terminal text. Drag a terminal
+header grip onto another tiled pane to swap their places. Leaving tile view
+restores the previous camera and the saved pane positions.
+
 ## The pieces
 
 | Piece | File | What it is |
@@ -75,8 +82,8 @@ takes the press. `Traits.enter` declares which, and `press_owner` decides.
 | `pinch_owner`, `wheel_owner` | `input.rs` | Choose whether the canvas or pane content handles a pinch or a plain wheel, from the pane kind's traits (`zooms`, `scrolls`) and its current placement. |
 | `step(doc, Intent, &Viewport)` | `step.rs` | The only way to change pane geometry or the camera. Applies the intent, then the size law, the camera law and (debug builds) the invariants, in that order. |
 | `Layout` | `layout.rs` | `layout(camera, pane)` gives the pane's screen rect, header height, body rect, scale, and body size in world px. Render reads this and nothing else. |
-| `rest_scale` | `layout.rs` | Pick the raster scale from the current camera or the ease's destination. Return no scale while a zoom gesture is moving. |
-| `drawn`, `picture`, `Picture` | `motion.rs`, `src/window/canvas_view/scaled.rs` | Law 8. `Motion` holds the raster camera while the camera moves, and `drawn` returns it. Render lays panes out under `drawn` and wraps each in `Picture`, which scales and moves it onto the live camera (`picture`) through GPUI's `Window::with_picture` (a vendored patch). Laid-out bounds stay still during a pan, so GPUI's view cache reuses each idle terminal. |
+| `pane_camera` | `layout.rs` | Pick the layout camera for the pane kind. Boxed panes use 100% and terminals keep their raster camera. |
+| `drawn`, `picture`, `Picture` | `motion.rs`, `src/window/canvas_view/scaled.rs` | Law 8. `Motion` holds the raster camera while the camera moves, and `drawn` returns it. Render reads `pane_camera` and wraps each pane in `Picture`, which scales and moves it onto the live camera (`picture`) through GPUI's `Window::with_picture` (a vendored patch). Laid-out bounds stay still during a pan, so GPUI's view cache reuses each idle terminal. |
 | `ScaledPane`, `wpx` | `src/window/canvas_view/scaled.rs` | Draws one pane subtree at its layout scale by changing the rem size, so chrome written in `wpx(n)` is `n` px at 100%. |
 | `Motion` | `motion.rs` | Camera eases and momentum. Time is passed in; each frame is an `Intent::Camera`. Eases zoom geometrically, by the same ratio each frame. |
 | `check` | `check.rs` | The invariants (no bad rects, nothing below its min, zoom in range, the camera round trip, camera actions leaving panes where they are). |
@@ -85,8 +92,27 @@ A frame goes like this. Input becomes an `Intent`, `step` applies it, the window
 (`solve_layout`, which needs each pill's measured size), and render calls `layout` for each
 pane and wraps its subtree in `ScaledPane::new(layout.scale, ...)`. `sync_panes` then hands
 each live view what it needs from the layout: a terminal its scale and `body_world` (its
-grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size,
-display scale and raster scale.
+grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size
+and the settled raster scale.
+
+Canvas pane bodies are drawn only in the current place and when they intersect the viewport.
+`sync_panes` still computes layout for panes in the current place, including off-screen panes.
+Terminal views use GPUI's view cache, so output in one visible terminal redraws that terminal
+without re-rendering the other unchanged terminals. Terminal views stay attached while hidden
+and ingest output into their grids; output requests a
+redraw only when the view was drawn in the latest window frame. After typing, the first changed
+output requests a frame immediately and further chunks wait for that terminal's next render.
+Other output shares a 33 ms clock.
+
+An idle window has no timer ticking. Work that used to run on a 400 ms poll and a 500 ms core
+sync now runs when something asks for it. The core loop sleeps on the core's event stream (events are taken at most twice a second; a
+burst is one pass). Housekeeping (`AppWindow::housekeep`: layout documents, where
+terminals go, hidden-tab sizes) runs 150 ms after a redraw request, a `publish`, or the window
+coming forward, and again only while a document read keeps failing or hidden tabs are settling. The window's bounds observer asks too, since a resize notifies nothing else. It runs on every redraw request, debounced to at most two passes a second, so while an agent's status keeps redrawing the window it keeps running at that pace: this is fewer passes than the old fixed ticks, not zero work.
+Toasts have a 400 ms clock only while one has a deadline. The window's activation and appearance
+come from GPUI observers. Without a file watcher the disk is scanned once a second; with one, it
+is scanned when the window comes forward. A timer may exist only while work is pending, and an
+unchanged pass must not request a redraw (`idle_canvas_does_not_render`).
 
 Who asked matters for laws 2 and 5. Commands carry `person`: true for clicks, keys and mods, false
 for the control socket (agents and scripts). Paths that open panes take it and call

@@ -8,14 +8,14 @@
     13
   ],
   "terminal_padding": [
-    14,
-    12
+    7,
+    6
   ],
   "children": [
     {
       "id": "canvas",
       "type": "canvas",
-      "floating": [ { "id": "toolbar", "content": { "mod": "toolbar" }, "edge": "bottom", "align": "center" } ]
+      "floating": [ { "id": "toolbar", "content": { "mod": "toolbar" }, "edge": "bottom", "align": "center" }, { "id": "quick-commands", "content": { "mod": "quick-commands" }, "edge": "top", "align": "end" } ]
     },
     {
       "id": "status",

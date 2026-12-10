@@ -82,9 +82,23 @@ impl AppWindow {
                 if self.hold_sim_reply(&id, super::sim::Waiter::Read) { return; }
                 self.pane_read(a, cx)
             }
+            // A PDF is read and its text extracted off the UI thread; the held reply carries it.
+            "canvas.pane_read" if self.held_reply.is_some() && self.pane_pdf(a).is_some() => {
+                let (id, path) = self.pane_pdf(a).unwrap();
+                let tx = self.held_reply.take().unwrap();
+                cx.background_executor().spawn(async move {
+                    let _ = tx.send(match pdf::read_pdf(&id, &path) { Ok(text) => json!({"text": text}), Err(error) => json!({"error": error}) });
+                }).detach();
+                return;
+            }
             "canvas.pane_read" => self.pane_read(a, cx),
             "canvas.pane_set" => self.pane_set(a, cx),
-            "canvas.pane_shot" => self.pane_shot(a, window),
+            "canvas.pane_shot" => match self.pane_shot(a, window, cx) {
+                Ok(Some(reply)) => Ok(reply),
+                // The reply comes from the background thread.
+                Ok(None) => return,
+                Err(e) => Err(e),
+            },
             _ if self.is_browser(a) => self.browser_open(a["pane"].as_str().unwrap(), a["target"].as_str().unwrap_or_default(), &a["tab"], window, cx),
             _ => self.pane_open(a, window, cx),
         };
@@ -223,8 +237,13 @@ impl AppWindow {
             (self.add_browser_pane(url, point, space, None, cx), None, kind.to_owned())
         } else if kind == "file" {
             let path = a["path"].as_str().filter(|p| std::path::Path::new(p).is_absolute()).ok_or("canvas.pane_new: path must be absolute")?;
-            let (id, path, kind) = self.add_file_pane(std::path::Path::new(path), point, space, canvas::FileRole::Doc, window, cx)?;
-            (id, Some(path), kind)
+            match self.add_file_pane(Path::new(path), point, space, canvas::FileRole::Doc, false, window, cx) {
+                Ok((id, path, kind)) => (id, Some(path), kind),
+                Err(error) => {
+                    self.file_preview_error(Path::new(path), error.clone(), window, cx);
+                    return Err(error);
+                }
+            }
         } else if kind == "sim" {
             (self.add_sim_pane(target, sim_url, point, space, window, cx), None, kind.to_owned())
         } else {
@@ -237,7 +256,7 @@ impl AppWindow {
             Home::Canvas if !arranged => self.solve_layout(Some(&id), None, cx),
             Home::Canvas => {}
         }
-        let wired = wire.is_some_and(|t| self.canvas_state.doc.connect(&id, &t.0));
+        let wired = wire.is_some_and(|t| !self.is_quick_command(&t.0) && self.canvas_state.doc.connect(&id, &t.0));
         if wired { self.canvas_changed(cx); }
         if person { self.show_full_size(&id, window, cx); } else { self.toast_out_of_view(&id, window, cx); }
         let mut reply = json!({"pane":id,"kind":kind,"wired":wired});
@@ -308,6 +327,15 @@ impl AppWindow {
         Ok(json!({}))
     }
 
+    /// The pane id and file of a PDF pane `a["pane"]` names.
+    fn pane_pdf(&self, a: &Value) -> Option<(String, String)> {
+        let id = a["pane"].as_str()?;
+        match &self.canvas_state.doc.panes.iter().find(|p| p.id == id)?.kind {
+            canvas::Kind::Pdf { path, .. } => Some((id.to_owned(), path.clone())),
+            _ => None,
+        }
+    }
+
     fn pane_read(&self, a: &Value, cx: &App) -> Result<Value, String> {
         let Some(id) = a["pane"].as_str() else { return Err("canvas.pane_read needs pane".into()); };
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
@@ -329,7 +357,10 @@ impl AppWindow {
         }
     }
 
-    fn pane_shot(&self, a: &Value, window: &mut Window) -> Result<Value, String> {
+    /// The window is drawn to an image here (the GPU needs the UI thread); cropping and encoding
+    /// the PNG run on a background thread and answer the held reply. Without one (a person's
+    /// own call) the whole shot is made before returning, which is `Some`.
+    fn pane_shot(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Option<Value>, String> {
         let Some(id) = a["pane"].as_str() else { return Err("canvas.pane_shot needs pane".into()); };
         let doc = &self.canvas_state.doc;
         let pane = doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
@@ -351,9 +382,16 @@ impl AppWindow {
         let physical = |origin: Pixels, local: f32, limit: u32| ((f32::from(origin) + local) * s).round().clamp(0., limit as f32) as u32;
         let (x0, x1) = (physical(bounds.origin.x, x0, image.width()), physical(bounds.origin.x, x1, image.width()));
         let (y0, y1) = (physical(bounds.origin.y, y0, image.height()), physical(bounds.origin.y, y1, image.height()));
-        let crop = image::imageops::crop_imm(&image, x0, y0, x1 - x0, y1 - y0).to_image();
-        crate::control::save_png(&crop, &path).map_err(|e| format!("cannot save the shot: {e:#}"))?;
-        Ok(json!({"path":path}))
+        let save = move || -> Result<Value, String> {
+            let crop = image::imageops::crop_imm(&image, x0, y0, x1 - x0, y1 - y0).to_image();
+            crate::control::save_png(&crop, &path).map_err(|e| format!("cannot save the shot: {e:#}"))?;
+            Ok(json!({"path":path}))
+        };
+        let Some(tx) = self.held_reply.take() else { return save().map(Some) };
+        cx.background_executor().spawn(async move {
+            let _ = tx.send(save().unwrap_or_else(|error| json!({"error": error})));
+        }).detach();
+        Ok(None)
     }
 
     /// Where canvas.pane_shot saves: `path` (absolute, .png), else <temp>/canopy/<pane>.png.
@@ -637,13 +675,13 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.pane_open(&json!({"pane":id,"target":"x"}), window, cx).unwrap_err(), format!("pane {id} (file) has no verb open"));
             this.model.add_space("other", "Fixture", path.parent().unwrap().to_str().unwrap(), crate::model::Tab::new("tb1", "", "fixture", "t99"));
             this.canvas_state.doc.room = Some("other".into());
-            assert_eq!(this.pane_shot(&json!({"pane":id}), window).unwrap_err(), format!("pane {id} is in another space: go there first"));
+            assert_eq!(this.pane_shot(&json!({"pane":id}), window, cx).unwrap_err(), format!("pane {id} is in another space: go there first"));
             let moved = this.pane_new(&json!({"kind":"file","path":path,"point":[10000,10000]}), false, window, cx).unwrap();
             assert_eq!(moved["pane"], id);
             assert_eq!(this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap().space.as_deref(), Some("other"));
             assert!(this.canvas_state.doc.wires.is_empty(), "a pane moved to another space leaves its wires");
             this.bounds.borrow_mut().insert("canopy-canvas".into(), Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.))));
-            assert_eq!(this.pane_shot(&json!({"pane":id}), window).unwrap_err(), format!("pane {id} is off screen: bring it into view first"));
+            assert_eq!(this.pane_shot(&json!({"pane":id}), window, cx).unwrap_err(), format!("pane {id} is off screen: bring it into view first"));
             let source = reply["path"].as_str().unwrap();
             let preview = json!({"path":source,"pane":id,"mode":"preview"});
             assert_eq!(this.run_as("file.mode", json!({"path":source,"pane":id,"mode":"source"}), false, window, cx)["ok"], true);
@@ -672,7 +710,7 @@ export default class extends View { render() { return div(); } }
             this.close_canvas_cell(&json!({"pane":id}), window, cx);
             assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == id));
             assert!(this.canvas_state.doc.wires.is_empty());
-            // macOS swaps the same pane between Preview and Source. Linux and Windows keep Source.
+            // macOS uses the browser viewer. Other platforms keep the rendered text in the file pane.
             let html = std::env::temp_dir().join(format!("canopy-mode-{}.html", std::process::id()));
             std::fs::write(&html, "<p>hi</p>").unwrap();
             let opened = this.pane_new(&json!({"kind":"file","path":html}), false, window, cx).unwrap();
@@ -694,8 +732,8 @@ export default class extends View { render() { return div(); } }
                 assert!(matches!(kind(this), Some(canvas::Kind::Browser { source: Some(s), .. }) if s == html));
             } else {
                 assert!(matches!(kind(this), Some(canvas::Kind::File { path, .. }) if path == html));
-                assert!(!has_mode_action(this));
-                assert!(this.run_as("file.mode", preview, false, window, cx)["error"].is_string());
+                assert!(has_mode_action(this));
+                assert_eq!(this.run_as("file.mode", preview, false, window, cx)["ok"], true);
                 assert!(matches!(kind(this), Some(canvas::Kind::File { path, .. }) if path == html));
             }
             assert_eq!(this.pane_new(&json!({"kind":"file","path":html}), false, window, cx).unwrap()["pane"], id.as_str());
@@ -707,7 +745,8 @@ export default class extends View { render() { return div(); } }
                 assert!(this.canvas_state.active_panel_pane().is_some());
             } else {
                 assert_eq!(this.canvas_state.file_path(), Some(&html));
-                assert_eq!(this.canvas_state.shown_mode(&FileHost::Panel, &html), FileMode::Source);
+                // Without a browser pane, HTML previews in the panel like any previewable file.
+                assert_eq!(this.canvas_state.shown_mode(&FileHost::Panel, &html), FileMode::Preview);
             }
             let _ = std::fs::remove_file(&html);
         });
@@ -749,7 +788,7 @@ export default class extends View { render() { return div(); } }
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
             let target = crate::comments::Target::Pdf(pdf.canonicalize().unwrap());
             let anchor = crate::comments::Anchor::PageQuote { page: 1, quote: "Hello canvas".into(), occurrence: 0 };
-            this.persist_migrated_comment(target.clone(), anchor, window, cx).unwrap();
+            this.persist_pdf_highlight(target.clone(), anchor, window, cx).unwrap();
             assert!(this.canvas_state.comment_sets[&target].comments.iter().any(|comment| comment.text.is_empty()));
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
             // Clear removes the saved marks of the selected pane and never touches the file.
@@ -762,6 +801,118 @@ export default class extends View { render() { return div(); } }
             assert!(this.canvas_state.pdfs.is_empty());
             assert_eq!(this.canvas_state.pdf_drops.len(), 1);
             this.release_pdf_drops(window, cx);
+        });
+    }
+
+    const FILE_PREVIEWS: &str = "window::canvas_view::pane_commands::tests::preview_surfaces_headless";
+
+    #[test]
+    fn file_kinds_open_on_both_surfaces_and_pdf_selection_needs_a_gesture() { in_own_process(FILE_PREVIEWS); }
+
+    #[gpui::test]
+    fn preview_surfaces_headless(cx: &mut TestAppContext) {
+        if !running_alone(FILE_PREVIEWS) { return; }
+        use gpui::{Modifiers, MouseButton, point};
+        use std::{io::Write, path::Path};
+        let (app, cx) = open_window(cx, "preview-surfaces", "", json!({"id":"root","type":"canvas"}));
+        let dir = crate::mods::app_dir();
+        for (name, bytes, kind) in [
+            ("notes.md", b"**Markdown**".as_slice(), "file"),
+            ("plain.txt", b"plain text".as_slice(), "file"),
+            ("report.jsonl", b"{}\n".as_slice(), "file"),
+            ("diagram.svg", b"<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'/>".as_slice(), "file"),
+            ("page.html", b"<p>Local HTML</p>".as_slice(), "file"),
+            ("report.docx", b"".as_slice(), "file"),
+            ("figure.png", b"".as_slice(), "image"),
+            ("reference.pdf", sample_pdf().as_slice(), "pdf"),
+        ] {
+            let path = dir.join(name);
+            match name {
+                "report.docx" => {
+                    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+                    zip.start_file("word/document.xml", zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated)).unwrap();
+                    write!(zip, "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:body><w:p><w:r><w:t>Word &amp; text</w:t></w:r></w:p></w:body></w:document>").unwrap();
+                    zip.finish().unwrap();
+                    assert_eq!(canvas::read_preview(&path).unwrap(), "Word & text\n");
+                }
+                "figure.png" => image::RgbaImage::new(3, 2).save(&path).unwrap(),
+                _ => std::fs::write(&path, bytes).unwrap(),
+            }
+            app.update_in(cx, |this, window, cx| {
+                let opened = this.run_as("canvas.pane_new", json!({"kind":"file","path":path}), false, window, cx);
+                let canvas_pane = opened["pane"].as_str().expect("a canvas file pane opened").to_owned();
+                let browser = name == "page.html" && cfg!(target_os = "macos");
+                assert_eq!(opened["kind"], if browser { "browser" } else { kind });
+                let opened = this.run_as("preview.open", json!({"path":path}), true, window, cx);
+                assert!(opened["error"].is_null(), "{opened}");
+                let tab = this.canvas_state.file.as_ref().unwrap();
+                if matches!(kind, "pdf" | "image") || browser {
+                    let id = tab.pane().expect("the dock mounts the same specialized viewer");
+                    assert_ne!(id, &canvas_pane);
+                    assert!(this.docked_panel(id, cx).is_some());
+                } else {
+                    assert_eq!(tab.file().map(|path| Path::new(path)), Some(path.canonicalize().unwrap().as_path()));
+                }
+                this.close_canvas_cell(&json!({"pane":canvas_pane}), window, cx);
+                if name != "reference.pdf" {
+                    let tab = this.canvas_state.file.clone().unwrap();
+                    this.close_panel_tab(&tab, window, cx);
+                }
+            });
+        }
+        cx.run_until_parked();
+        let page = cx.debug_bounds("pdf-page-0").expect("the dock displays the PDF page");
+        let from = point(page.origin.x + page.size.width * 0.053, page.origin.y + page.size.height * 0.55);
+        let to = point(page.origin.x + page.size.width * 0.42, from.y);
+        let mods = Modifiers::default();
+        cx.simulate_mouse_move(from, None, mods);
+        cx.simulate_mouse_move(to, None, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none());
+        cx.simulate_mouse_down(from, MouseButton::Left, mods);
+        cx.simulate_mouse_move(to, MouseButton::Left, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none(), "the gesture is still in progress");
+        cx.simulate_mouse_up(to, MouseButton::Left, mods);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("pdf-selection-bar").is_some(), "the selection has its actions");
+        app.update_in(cx, |this, window, cx| {
+            this.pdf_command("canvas.pdf_copy_selection", window, cx);
+            let copy = cx.read_from_clipboard().and_then(|item| item.text()).unwrap();
+            assert_eq!(copy, "Hello canvas");
+        });
+        cx.simulate_mouse_down(from, MouseButton::Left, mods);
+        cx.simulate_mouse_up(from, MouseButton::Left, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none(), "clearing hides the actions");
+        cx.simulate_mouse_move(to, None, mods);
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none(), "hover cannot restart the gesture");
+        cx.simulate_mouse_down(from, MouseButton::Left, mods);
+        cx.simulate_mouse_move(to, MouseButton::Left, mods);
+        cx.simulate_mouse_up(to, MouseButton::Left, mods);
+        app.update_in(cx, |this, window, cx| {
+            this.pdf_command("canvas.pdf_highlight", window, cx);
+            let target = crate::comments::Target::Pdf(dir.join("reference.pdf").canonicalize().unwrap());
+            let comments = &this.canvas_state.comment_sets[&target].comments;
+            assert!(matches!(&comments[0].anchor, crate::comments::Anchor::PageQuote { page: 1, quote, .. }
+                if quote == "Hello canvas"));
+        });
+        assert!(cx.debug_bounds("pdf-selection-bar").is_none());
+        // A file that cannot be watched is recorded and toasted once, not retried on every sync.
+        app.update_in(cx, |this, window, cx| {
+            let path = "/canopy-no-such-dir/gone.txt".to_owned();
+            this.canvas_state.doc.panes.push(canvas::Pane { id: "unwatched".into(),
+                kind: canvas::Kind::File { path: path.clone(), role: canvas::FileRole::default() },
+                rect: [0., 0., 300., 200.].into(), z: 0, space: None, color: None, pinned: None });
+            let toasts = |this: &crate::window::AppWindow| this.overlays.iter()
+                .filter(|overlay| overlay.kind == crate::window::OverlayKind::Toast).count();
+            let before = toasts(this);
+            this.sync_file_watches(window, cx);
+            this.sync_file_watches(window, cx);
+            assert_eq!(toasts(this), before + 1, "one toast, however often the watches sync");
+            assert!(this.canvas_state.file_watch_failed.contains(&path));
+            assert!(!this.canvas_state.file_watches.contains_key(&path));
+            this.canvas_state.doc.panes.retain(|pane| pane.id != "unwatched");
+            this.sync_file_watches(window, cx);
+            assert!(!this.canvas_state.file_watch_failed.contains(&path), "closing forgets the failure");
         });
     }
 

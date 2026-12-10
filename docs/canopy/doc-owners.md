@@ -36,6 +36,7 @@ Guides tell the story and link to feature pages for each control.
 | Spaces | Spaces, Home, the top strip, switching, worktree dialogs. | `defaults/mods/space-new`, `spaces`, `worktree` |
 | Panes | Pane kinds, opening, closing rules, stacking, pane IDs, what `canvas.json` keeps. | `src/panes.rs` |
 | Toolbar-and-Helper-Bar | Toolbar buttons and the shared helper bar. | `defaults/mods/toolbar`, `helper_bar.rs` |
+| Quick-Commands | Saved commands, the top-right pill and dropdown, headless command terminals, quick-commands.json. | `defaults/mods/quick-commands`, `src/quick_command.rs` |
 | Terminals | Terminal panes: expand, enter, rename, pop out, text zoom, restored shells. | `src/window/canvas_view*` |
 | Agents | Starting agents, agent states and notifications, the status bar's agent chips, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/workspace-status` |
 | Sub-Agents | Helper and in-process sub-agent panes, the spawn task sentence, clearing. | `src/wire.rs`, `src/subs.rs` |
@@ -54,9 +55,10 @@ Guides tell the story and link to feature pages for each control.
 
 | Page | Owns |
 |---|---|
-| Settings-and-Themes | The Settings window, `settings.json`, themes, settings errors, quitting and the background Dock tile. |
+| Settings-and-Themes | The Settings window, themes, settings errors, quitting and the background Dock tile. |
+| Config-Reference | `config.toml`: every setting with its section, default and meaning (generated from `settings::SPECS` by `config::reference`), the `[keys]` syntax, and the move from settings.json and keys.json. |
 | Linux-Desktop | Main Menu, window controls, and launcher identity on Linux. |
-| Keys-and-Mouse | Every default key and gesture, changing keys, `keys.json`. |
+| Keys-and-Mouse | Every default key and gesture, and changing keys in Settings or `[keys]`. |
 | Layouts-and-Mods | Built-in layouts, changing a layout, writing mods, mod panes, `openMenu` and the menu tabs. |
 
 ## Reference and help
@@ -82,3 +84,4 @@ Pages in `docs/canopy/` for people changing Canopy itself.
 | Page | Owns | Sources |
 |---|---|---|
 | canophy.md | The canvas laws, the canophy pieces, adding a pane kind or a law. | `src/canophy/`, `src/window/canvas_view/scaled.rs` |
+| benchmarks.md | Benchmark method, comparable scenes and results. | `scripts/bench.py`, `scripts/bench_compare.py` |

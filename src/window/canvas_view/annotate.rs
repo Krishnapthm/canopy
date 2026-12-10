@@ -1,6 +1,5 @@
 //! Browser and simulator annotations retain their still, marks and pinned comments when closed.
 use super::*;
-use std::fmt::Write as _;
 
 type Pos = [f32; 2];
 type Rect = [f32; 4];
@@ -13,16 +12,13 @@ const COLORS: [(&str, Color); 5] = [
     ("Blue", [59, 130, 246, 255]),
 ];
 const PIN: Color = [37, 99, 235, 255];
-/// Ends a delivery error once the text is in the agent's prompt: the annotation is then closed.
-#[cfg(target_os = "macos")]
-pub(super) const NOT_SUBMITTED: &str = "The annotation is in the agent's prompt, not submitted";
 const STYLES: [&str; 11] = ["display", "position", "width", "height", "margin", "padding", "font-size", "font-weight", "text-align", "color", "background-color"];
 /// The stroke widths the bar offers for the pen and box tools, as (label, width).
 const STROKES: [(&str, f32); 3] = [("Thin", 2.), ("Medium", 4.), ("Thick", 8.)];
 
 pub(super) enum Host {
-    Browser { url: String, viewport: Option<Pos> },
-    Sim { device: String, runtime: String },
+    Browser { url: String },
+    Sim,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,7 +35,7 @@ pub(super) enum Mark {
 pub(super) enum Anchor {
     Element(Value),
     Area(Rect),
-    Text { text: String, selector: String, rects: Vec<Rect> },
+    Text { rects: Vec<Rect> },
     Point(Pos),
 }
 
@@ -57,13 +53,12 @@ pub(super) enum Action {
 
 enum Mode { Annotating, Kept }
 
-enum Phase { Live, Refreshing, Still, Composing(Draft), Sending(Outgoing) }
+enum Phase { Live, Refreshing, Still, Composing(Draft) }
 
 #[derive(Debug, PartialEq, Eq)]
 enum SendState { Hidden, Disabled(&'static str), Ready(String) }
 
 pub(super) struct Annotate {
-    pub pane: String,
     pub host: Host,
     pub still: image::RgbaImage,
     pub image: Arc<RenderImage>,
@@ -85,8 +80,6 @@ pub(super) struct Annotate {
     /// The element under the pointer while Select is active: its page box and short name.
     hover: Option<(Rect, String)>,
     probe: Probe,
-    /// Prepared screenshot retained for a retry after delivery fails.
-    outgoing: Option<Outgoing>,
     #[cfg(target_os = "macos")]
     held: Option<Held>,
 }
@@ -137,12 +130,6 @@ struct Draft {
     _enter: Subscription,
 }
 
-#[derive(Clone)]
-pub(super) struct Outgoing {
-    pub text: String,
-    pub images: Vec<String>,
-}
-
 enum Item<'a> {
     Mark(&'a Mark),
     Comment(usize, &'a Comment),
@@ -173,21 +160,18 @@ impl Annotate {
     }
 
     fn push(&mut self, action: Action) {
-        self.outgoing = None;
         self.undone.clear();
         self.done.push(action);
     }
 
     fn undo(&mut self) {
         if let Some(action) = self.done.pop() {
-            self.outgoing = None;
             self.undone.push(action);
         }
     }
 
     fn redo(&mut self) {
         if let Some(action) = self.undone.pop() {
-            self.outgoing = None;
             self.done.push(action);
         }
     }
@@ -197,7 +181,6 @@ impl Annotate {
         match &self.phase {
             Phase::Live | Phase::Refreshing => SendState::Disabled("Waiting for the page"),
             Phase::Composing(_) => SendState::Disabled("Finish the comment"),
-            Phase::Sending(_) => SendState::Disabled("Sending"),
             Phase::Still => match recipient() {
                 Some(addr) => SendState::Ready(addr),
                 None => SendState::Disabled("Wire or pick an agent"),
@@ -269,7 +252,7 @@ fn tidy_text(value: &Value) -> Option<Anchor> {
     let text = page_string(&value["text"], 300);
     let selector = page_string(&value["selector"], 1024);
     let rects: Vec<Rect> = value["rects"].as_array()?.iter().take(512).filter_map(numbers).collect();
-    (!text.is_empty() && !selector.is_empty() && !rects.is_empty()).then_some(Anchor::Text { text, selector, rects })
+    (!text.is_empty() && !selector.is_empty() && !rects.is_empty()).then_some(Anchor::Text { rects })
 }
 
 /// Contain the page in the body, returning its screen scale and top-left point.
@@ -282,67 +265,59 @@ fn rectangle(a: Pos, b: Pos) -> Rect {
     [a[0].min(b[0]), a[1].min(b[1]), (a[0] - b[0]).abs(), (a[1] - b[1]).abs()]
 }
 
-fn message(a: &Annotate) -> String {
-    let [w, h] = a.page_size;
-    let mut out = match &a.host {
-        Host::Browser { url, viewport: Some([w, h]) } => format!("Annotated {url} (viewport {w:.0}x{h:.0})"),
-        Host::Browser { url, viewport: None } => format!("Annotated {url} (responsive viewport {w:.0}x{h:.0})"),
-        Host::Sim { device, runtime } => format!("Annotated {device} ({runtime}), {w:.0}x{h:.0} points"),
-    };
-    out.push_str("\nImage 1 is the annotated screenshot; numbered blue dots mark the comments.");
-    let mut comment_no = 0;
-    let mut comments = String::new();
-    let mut labels = Vec::new();
-    let mut counts = [0; 2];
-    for item in a.items() {
-        match item {
-            Item::Comment(_, comment) => {
-                comment_no += 1;
-                let _ = writeln!(comments, "{comment_no}. {}", comment.text);
-                match &comment.anchor {
-                    Anchor::Element(el) => {
-                        let field = |key, limit| page_string(&el[key], limit);
-                        let _ = writeln!(comments, "   Element: {} {} \"{}\"", field("selector", 1024), field("tag", 80), field("text", 120));
-                        let component = field("component", 200);
-                        if !component.is_empty() {
-                            let _ = write!(comments, "   Component: {component}");
-                            let file = field("file", 500);
-                            if !file.is_empty() {
-                                let _ = write!(comments, " ({file}");
-                                if let Some(line) = el["line"].as_u64() { let _ = write!(comments, ":{line}"); }
-                                comments.push(')');
-                            }
-                            comments.push('\n');
-                        }
-                        let styles: Vec<_> = STYLES.iter().filter_map(|&key| {
-                            let value = page_string(&el["styles"][key], 100);
-                            (!matches!(value.as_str(), "" | "auto" | "normal" | "0px" | "none" | "start"))
-                                .then(|| format!("{key}: {value}"))
-                        }).collect();
-                        if !styles.is_empty() { let _ = writeln!(comments, "   Styles: {}", styles.join("; ")); }
-                        let _ = writeln!(comments, "   HTML: {}", field("html", 300));
-                    }
-                    Anchor::Area([x, y, w, h]) => { let _ = writeln!(comments, "   Area: x {x:.0}, y {y:.0}, {w:.0} x {h:.0}"); }
-                    Anchor::Text { text, selector, .. } => { let _ = writeln!(comments, "   Text: \"{text}\" in {selector}"); }
-                    Anchor::Point([x, y]) => { let _ = writeln!(comments, "   Point: x {x:.0}, y {y:.0}"); }
-                }
-            }
-            Item::Mark(Mark::Text { at: [x, y], text, .. }) => labels.push(format!("\"{text}\" at {x:.0}, {y:.0}")),
-            Item::Mark(Mark::Pen { .. }) => counts[0] += 1,
-            Item::Mark(Mark::Box { .. }) => counts[1] += 1,
-        }
-    }
-    out.push_str("\n\n");
-    out.push_str(&comments);
-    if !labels.is_empty() { let _ = writeln!(out, "Notes on the screenshot: {}", labels.join("; ")); }
-    let marks: Vec<_> = counts.into_iter().zip(["pen", "box"])
-        .filter(|(count, _)| *count != 0).map(|(count, name)| format!("{count} {name}")).collect();
-    if !marks.is_empty() { let _ = write!(out, "Marks drawn: {}.", marks.join(", ")); }
-    out.trim_end().to_owned()
-}
-
 fn outline([x, y, w, h]: Rect) -> [Pos; 4] {
     [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+}
+
+/// Label size in page px: what the on-screen label is drawn at.
+const LABEL_SIZE: f32 = 14.;
+
+/// Maps a glyph's font units into page px, flipping y, as it feeds a tiny-skia path.
+struct GlyphPath { path: tiny_skia::PathBuilder, x: f32, baseline: f32, k: f32 }
+
+impl GlyphPath {
+    fn at(&self, px: f32, py: f32) -> (f32, f32) { (self.x + px * self.k, self.baseline - py * self.k) }
+}
+
+impl ttf_parser::OutlineBuilder for GlyphPath {
+    fn move_to(&mut self, x: f32, y: f32) { let (x, y) = self.at(x, y); self.path.move_to(x, y); }
+    fn line_to(&mut self, x: f32, y: f32) { let (x, y) = self.at(x, y); self.path.line_to(x, y); }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        let ((x1, y1), (x, y)) = (self.at(x1, y1), self.at(x, y));
+        self.path.quad_to(x1, y1, x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        let ((x1, y1), (x2, y2), (x, y)) = (self.at(x1, y1), self.at(x2, y2), self.at(x, y));
+        self.path.cubic_to(x1, y1, x2, y2, x, y);
+    }
+    fn close(&mut self) { self.path.close(); }
+}
+
+/// Fills a label's glyph outlines (Geist, the on-screen UI font) with `at` as the top-left of
+/// its line box. tiny-skia has no text, so the outlines come from ttf-parser; no shaping, so
+/// kerning and ligatures are skipped, which a short note does not need.
+fn burn_label(pix: &mut tiny_skia::PixmapMut<'_>, transform: tiny_skia::Transform, at: Pos, text: &str, color: Color) {
+    use std::sync::OnceLock;
+    static FACE: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
+    let Some(face) = FACE.get_or_init(|| ttf_parser::Face::parse(crate::settings::GEIST_FONT, 0).ok()).as_ref() else { return };
+    let k = LABEL_SIZE / f32::from(face.units_per_em());
+    let (ascent, descent) = (f32::from(face.ascender()) * k, f32::from(face.descender()) * k);
+    // The label's box is 1.618 lines tall (GPUI's default) with its text centered in it.
+    let line = LABEL_SIZE * 1.618;
+    let mut glyphs = GlyphPath { path: tiny_skia::PathBuilder::new(), x: 0., baseline: 0., k };
+    for (row, text) in text.lines().enumerate() {
+        glyphs.x = at[0];
+        glyphs.baseline = at[1] + row as f32 * line + (line - (ascent - descent)) / 2. + ascent;
+        for ch in text.chars() {
+            let Some(glyph) = face.glyph_index(ch) else { continue };
+            face.outline_glyph(glyph, &mut glyphs);
+            glyphs.x += face.glyph_hor_advance(glyph).map_or(LABEL_SIZE / 2., |advance| f32::from(advance) * k);
+        }
+    }
+    let [r, g, b, a] = color;
+    let mut paint = tiny_skia::Paint { anti_alias: true, ..tiny_skia::Paint::default() };
+    paint.set_color_rgba8(r, g, b, a);
+    if let Some(path) = glyphs.path.finish() { pix.fill_path(&path, &paint, tiny_skia::FillRule::Winding, transform, None); }
 }
 
 fn burn(mut image: image::RgbaImage, page_size: Pos, marks: &[Mark], pins: &[Pos]) -> anyhow::Result<image::RgbaImage> {
@@ -381,8 +356,10 @@ fn burn(mut image: image::RgbaImage, page_size: Pos, marks: &[Mark], pins: &[Pos
             }
             Mark::Pen { points, width, color } => (path(points, false), width, color),
             Mark::Box { rect, width, color } => (path(&outline(*rect), true), width, color),
-            // shortcut: tiny-skia has no text, add a font renderer to burn labels if needed.
-            Mark::Text { .. } => continue,
+            Mark::Text { at, text, color } => {
+                burn_label(&mut pix, transform, *at, text, *color);
+                continue;
+            }
         };
         if let Some(outline) = outline {
             let stroke = Stroke { width: *width, line_cap: tiny_skia::LineCap::Round, line_join: tiny_skia::LineJoin::Round, ..Stroke::default() };
@@ -638,7 +615,7 @@ impl AppWindow {
 
     /// Persists a legacy highlight before its old mark is removed. Exact anchor
     /// equality makes a retry safe if shutdown interrupts the migration.
-    pub(super) fn persist_migrated_comment(
+    pub(super) fn persist_pdf_highlight(
         &mut self,
         target: crate::comments::Target,
         anchor: crate::comments::Anchor,
@@ -657,7 +634,7 @@ impl AppWindow {
         set.comments.push(comment);
         crate::comments::Store::app_home()
             .save(&set)
-            .map_err(|error| format!("Cannot save migrated highlight: {error}"))?;
+            .map_err(|error| format!("Cannot save highlight: {error}"))?;
         self.canvas_state.comment_sets.insert(target.clone(), set);
         self.ensure_comment_input(target, id, "", window, cx);
         self.publish_comment_sets(cx);
@@ -1334,12 +1311,11 @@ impl AppWindow {
     fn annotate_toggle(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if let Some(a) = self.canvas_state.annotations.get(id) {
             if a.annotating() { return self.annotation_close(id, window, cx); }
-            if matches!(a.phase, Phase::Sending(_)) { return Err("The annotation is being sent".into()); }
             let popped = self.browser_popped(id);
             if !popped && !self.annotation_pane_visible(id) { return Err("Bring the pane into view to annotate it".into()); }
             let was_live = match a.host {
                 Host::Browser { .. } => !popped && self.hide_browser_for_annotation(id, cx),
-                Host::Sim { .. } => {
+                Host::Sim => {
                     if self.canvas_state.sims.get(id).is_some_and(|view| view.popped.is_some()) {
                         return Err("Bring the simulator back to annotate it".into());
                     }
@@ -1369,7 +1345,7 @@ impl AppWindow {
             self.load_comment_set(target, window, cx)?;
         }
         match pane.kind {
-            canvas::Kind::Browser { viewport, .. } => {
+            canvas::Kind::Browser { .. } => {
                 use wry::WebViewExtMacOS as _;
                 let was_live = self.raw_browser(id).is_some_and(|raw| !raw.raw().webview().isHidden());
                 let opened = self.raw_browser(id).is_none();
@@ -1396,7 +1372,7 @@ impl AppWindow {
                     match capture {
                         Ok(capture) => {
                             let current = this.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(canvas::Pane::url);
-                            let host = Host::Browser { url: current.unwrap_or(&url).to_owned(), viewport };
+                            let host = Host::Browser { url: current.unwrap_or(&url).to_owned() };
                             this.begin_annotation(id, host, capture, was_live, window, cx);
                         }
                         Err(error) => {
@@ -1421,7 +1397,7 @@ impl AppWindow {
         let screen = self.canvas_state.sims.get(id).and_then(|s| s.live.as_ref()).ok_or("The simulator is not booted")?.read(cx);
         let page = screen.points().ok_or("The simulator size is not known yet")?;
         let still = screen.annotation_still().ok_or("The simulator is not live: nothing to annotate")?;
-        let host = Host::Sim { device: screen.device.name.clone(), runtime: screen.device.runtime.clone() };
+        let host = Host::Sim;
         Ok((host, (still, page)))
     }
 
@@ -1481,11 +1457,11 @@ impl AppWindow {
             self.canvas_state.space_down = false;
         }
         let a = Annotate {
-            pane: pane.clone(), host, image: render_image(still.clone()), still, page_size,
+            host, image: render_image(still.clone()), still, page_size,
             done: vec![], undone: vec![], tool: Tool::Select, color: COLORS[0].1, width: STROKES[1].1,
             mode: Mode::Annotating, phase: Phase::Still, drag: None, measured: HashMap::new(),
             focus, session: Rc::new(()), was_live, hint: !annotation_hint_file().exists(),
-        target: None, hover: None, probe: Probe::Idle, outgoing: None, held: None,
+        target: None, hover: None, probe: Probe::Idle, held: None,
         };
         self.canvas_state.annotations.insert(pane, a);
         cx.notify();
@@ -1497,8 +1473,7 @@ impl AppWindow {
 
     /// Leaves the still and its history available when the pane returns to normal use.
     fn annotation_close(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let Some(a) = self.canvas_state.annotations.get(id).filter(|a| a.annotating()) else { return Ok(()) };
-        if matches!(a.phase, Phase::Sending(_)) { return Err("The annotation is being sent".into()); }
+        if !self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating()) { return Ok(()) }
         self.end_annotation(id, false, window, cx)
     }
 
@@ -1593,7 +1568,7 @@ impl AppWindow {
         a.held.take();
         a.phase = Phase::Refreshing;
         a.focus.focus(window, cx);
-        let sim = matches!(a.host, Host::Sim { .. });
+        let sim = matches!(a.host, Host::Sim);
         cx.notify();
         if sim {
             if let Some(screen) = self.canvas_state.sims.get(id).and_then(|v| v.live.as_ref()) {
@@ -1661,13 +1636,12 @@ impl AppWindow {
                 (a.still, a.page_size) = (still, size);
                 let mut moved = false;
                 if let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id)
-                    && let canvas::Kind::Browser { viewport, .. } = &pane.kind
+                    && let canvas::Kind::Browser { .. } = &pane.kind
                 {
                     let url = pane.url().unwrap_or_default().to_owned();
                     moved = matches!(&a.host, Host::Browser { url: old, .. } if *old != url);
-                    a.host = Host::Browser { url, viewport: *viewport };
+                    a.host = Host::Browser { url };
                 }
-                a.outgoing = None;
                 if moved {
                     self.annotation_error("The page changed while it was live: comments keep their places on the old page", window, cx);
                 }
@@ -1830,7 +1804,7 @@ impl AppWindow {
             })).into_any_element();
         }
         // The simulator still uses the same screen rectangle and bezel as the live phone.
-        let sim_frame = if matches!(a.host, Host::Sim { .. }) {
+        let sim_frame = if matches!(a.host, Host::Sim) {
             self.canvas_state.sims.get(id).and_then(|view| view.live.as_ref()).and_then(|screen| {
                 let screen = screen.read(cx);
                 let fit = screen.fit(super::sim::device_room([w, h], screen.zoom()))?;
@@ -1845,13 +1819,13 @@ impl AppWindow {
         let target = id.clone();
         let mut root = div().id(SharedString::from(format!("annotate-{id}"))).relative().size_full()
             .track_focus(&a.focus)
-            .child(canvas(move |b, _, _| {
+            .child(canvas(move |b, window, _| {
                 let b = if let Some([x, y, w, h]) = sim_screen {
                     Bounds::new(b.origin + point(px(x), px(y)), size(px(w), px(h)))
                 } else {
                     b
                 };
-                bounds.borrow_mut().insert(mark_key, b);
+                bounds.borrow_mut().insert(mark_key, window.drawn_bounds(b));
             }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 let mods = e.keystroke.modifiers;
@@ -2053,7 +2027,7 @@ impl AppWindow {
                 }
                 let reference = match (&a.host, &draft.kind) {
                     (Host::Browser { url, .. }, DraftKind::Comment { anchor: Anchor::Element(el) }) => Some(element_reference(el, url)),
-                    (Host::Sim { .. }, DraftKind::Label { .. } | DraftKind::Comment { .. })
+                    (Host::Sim, DraftKind::Label { .. } | DraftKind::Comment { .. })
                     | (Host::Browser { .. }, DraftKind::Label { .. } | DraftKind::Comment {
                         anchor: Anchor::Area(_) | Anchor::Text { .. } | Anchor::Point(_),
                     }) => None,
@@ -2346,7 +2320,6 @@ fn annotation_point(body: Option<Bounds<Pixels>>, page: Pos, at: Point<Pixels>, 
 impl AppWindow {
     fn annotation_action(&mut self, id: &str, action: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(a) = self.canvas_state.annotations.get_mut(id) else { return Ok(()) };
-        if matches!(a.phase, Phase::Sending(_)) && action != "send" { return Err("The annotation is being sent".into()); }
         match action {
             "close" => return self.annotation_close(id, window, cx),
             "send" => return self.send_pane_comments(id, window, cx),
@@ -2515,7 +2488,7 @@ impl AppWindow {
         if self.browser_popped(id) { return None; }
         if !a.annotating() || !self.annotation_pane_visible(id) { return None; }
         match &a.phase {
-            Phase::Live | Phase::Sending(_) => None,
+            Phase::Live => None,
             Phase::Refreshing | Phase::Still => Some(a.focus.clone()),
             Phase::Composing(draft) => Some(draft.input.read(cx).focus_handle(cx)),
         }
@@ -2530,15 +2503,6 @@ impl AppWindow {
     fn annotation_agents(&self, id: &str) -> Vec<(String, bool, Value)> {
         let home = self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| p.space.as_deref());
         self.ranked_agents(Some(id), home)
-    }
-
-    /// The agent picker beside Annotate: its label, or None when Send needs no choice (exactly one
-    /// agent wired, or none running).
-    pub(super) fn annotation_picker(&self, id: &str) -> Option<String> {
-        let a = self.canvas_state.annotations.get(id)?;
-        let agents = self.annotation_agents(id);
-        if agents.is_empty() || agents.iter().filter(|x| x.1).count() == 1 { return None; }
-        Some(a.target.as_ref().filter(|t| agents.iter().any(|x| &x.0 == *t)).map_or_else(|| "Choose agent".to_owned(), |t| self.pill_name(t)))
     }
 
     /// Send uses the target agent's color when available.
@@ -2559,17 +2523,6 @@ impl AppWindow {
         annotation_recipient(&agents, chosen).map(str::to_owned).map_err(str::to_owned)
     }
 
-    /// The menu the picker opens: wired agents first, then the others.
-    fn annotation_agent_menu(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let chosen = self.canvas_state.annotations.get(id).ok_or("Start annotating first")?.target.clone();
-        let rows: Vec<_> = self.annotation_agents(id).into_iter().map(|(addr, wired, _)| {
-            let label = format!("{}{}", self.pill_name(&addr), if wired { " (wired)" } else { "" });
-            crate::menu::choice(label, "canvas.annotate_action", json!({"pane": id, "action": format!("agent:{addr}")}), chosen.as_deref() == Some(&addr))
-        }).collect();
-        if rows.is_empty() { return Err("No agent is running to send this to".into()); }
-        self.show_browser_menu(id, self.browser_menu_host(id, window), rows, window, cx);
-        Ok(())
-    }
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -2578,11 +2531,6 @@ fn annotation_recipient<'a>(agents: &'a [(String, bool, Value)], chosen: Option<
     if let (Some((addr, ..)), None) = (wired.next(), wired.next()) { return Ok(addr); }
     agents.iter().find(|agent| chosen == Some(agent.0.as_str())).map(|agent| agent.0.as_str())
         .ok_or(if agents.is_empty() { "No agent is running to send this to" } else { "Choose an agent next to Annotate first" })
-}
-
-#[cfg(not(target_os = "macos"))]
-impl AppWindow {
-    pub(super) fn annotation_picker(&self, _: &str) -> Option<String> { None }
 }
 
 #[cfg(target_os = "macos")]
@@ -2595,7 +2543,7 @@ impl AppWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, Anchor, Annotate, COLORS, Comment, Host, Item, Mark, Mode, Phase, Probe, SendState, STROKES, Tool, annotation_recipient, burn, fit, message, tidy_element};
+    use super::{Action, Anchor, Annotate, COLORS, Comment, Host, Item, Mark, Mode, Phase, Probe, SendState, STROKES, Tool, annotation_recipient, burn, fit};
     use gpui::{RenderImage, TestAppContext};
     use serde_json::json;
 
@@ -2626,11 +2574,11 @@ mod tests {
         let still = image::RgbaImage::from_pixel(20, 20, image::Rgba([255; 4]));
         let image = Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(still.clone())]));
         Annotate {
-            pane: "p1".into(), host, still, image, page_size: [1280., 800.],
+            host, still, image, page_size: [1280., 800.],
             done: vec![], undone: vec![], tool: Tool::Select, color: COLORS[0].1, width: STROKES[1].1,
             mode: Mode::Annotating, phase: Phase::Still, drag: None, measured: HashMap::new(),
             focus: cx.update(|cx| cx.focus_handle()), session: Rc::new(()), was_live: false,
-            hint: false, target: None, hover: None, probe: Probe::Idle, outgoing: None,
+            hint: false, target: None, hover: None, probe: Probe::Idle,
             #[cfg(target_os = "macos")]
             held: None,
         }
@@ -2641,47 +2589,8 @@ mod tests {
     }
 
     #[gpui::test]
-    fn message_describes_element_area_and_text(cx: &mut TestAppContext) {
-        let mut a = example(Host::Browser { url: "http://localhost:3000/".into(), viewport: Some([1280., 800.]) }, cx);
-        a.push(Action::Comment(Comment {
-            anchor: tidy_element(&json!({
-                "selector": "#buy", "tag": "<button>", "text": "Buy now", "html": "<button>Buy now</button>",
-                "rect": [12, 20, 100, 32], "component": "Pricing > Buy", "file": "Pricing.tsx", "line": 42,
-                "styles": {"font-size":"14px","color":"rgb(10, 20, 30)","margin":"0px","padding":"auto","position":"normal","background-color":"none"}
-            })).unwrap(),
-            text: "Align the button".into(),
-        }));
-        a.push(comment("Check this area", Anchor::Area([12.2, 40.3, 300., 120.])));
-        a.push(comment("Use sentence case", Anchor::Text { text: "BUY NOW".into(), selector: "#buy".into(), rects: vec![[12., 20., 100., 32.]] }));
-        a.push(Action::Mark(Mark::Text { at: [11.2, 60.], text: "baseline".into(), color: COLORS[0].1 }));
-        let actual = message(&a);
-        assert_eq!(actual, concat!(
-            "Annotated http://localhost:3000/ (viewport 1280x800)\n",
-            "Image 1 is the annotated screenshot; numbered blue dots mark the comments.\n\n",
-            "1. Align the button\n   Element: #buy <button> \"Buy now\"\n",
-            "   Component: Pricing > Buy (Pricing.tsx:42)\n   Styles: font-size: 14px; color: rgb(10, 20, 30)\n",
-            "   HTML: <button>Buy now</button>\n",
-            "2. Check this area\n   Area: x 12, y 40, 300 x 120\n",
-            "3. Use sentence case\n   Text: \"BUY NOW\" in #buy\n",
-            "Notes on the screenshot: \"baseline\" at 11, 60",
-        ));
-    }
-
-    #[gpui::test]
-    fn message_describes_sim_point(cx: &mut TestAppContext) {
-        let mut a = example(Host::Sim { device: "iPhone 17".into(), runtime: "iOS 26.1".into() }, cx);
-        a.page_size = [402., 874.];
-        a.push(comment("Increase the tap target", Anchor::Point([120., 300.])));
-        assert_eq!(message(&a), concat!(
-            "Annotated iPhone 17 (iOS 26.1), 402x874 points\n",
-            "Image 1 is the annotated screenshot; numbered blue dots mark the comments.\n\n",
-            "1. Increase the tap target\n   Point: x 120, y 300",
-        ));
-    }
-
-    #[gpui::test]
     fn send_state_follows_items_phase_and_recipient(cx: &mut TestAppContext) {
-        let mut a = example(Host::Sim { device: "phone".into(), runtime: "iOS".into() }, cx);
+        let mut a = example(Host::Sim, cx);
         assert_eq!(a.send_state(|| panic!("no items")), SendState::Hidden);
         a.push(comment("Move this", Anchor::Point([-4., 900.])));
         assert_eq!(a.pin_position([-4., 900., 2., 2.]), [0., 800.]);
@@ -2691,8 +2600,6 @@ mod tests {
         a.mode = Mode::Annotating;
         a.phase = Phase::Refreshing;
         assert_eq!(a.send_state(|| panic!("refreshing")), SendState::Disabled("Waiting for the page"));
-        a.phase = Phase::Sending(super::Outgoing { text: String::new(), images: vec![] });
-        assert_eq!(a.send_state(|| panic!("sending")), SendState::Disabled("Sending"));
     }
 
     #[test]
@@ -2737,9 +2644,20 @@ mod tests {
         assert_eq!(out.get_pixel(10, 10).0, [255; 4]);
     }
 
+    #[test]
+    fn burn_draws_a_label_in_its_color_near_its_anchor() {
+        let still = image::RgbaImage::from_pixel(100, 40, image::Rgba([255; 4]));
+        let mark = Mark::Text { at: [10., 5.], text: "Hi".into(), color: COLORS[0].1 };
+        let out = burn(still, [100., 40.], &[mark], &[]).unwrap();
+        let inked: Vec<_> = out.enumerate_pixels().filter(|(_, _, p)| p.0 != [255; 4]).collect();
+        assert!(inked.len() > 20, "the label leaves ink");
+        assert!(inked.iter().all(|(x, y, _)| (10..40).contains(x) && (5..30).contains(y)), "the ink stays in the label's box");
+        assert!(inked.iter().any(|(_, _, p)| p.0 == COLORS[0].1), "the stroke core has the mark's color");
+    }
+
     #[gpui::test]
     fn undo_redo_keeps_marks_and_comments_in_order(cx: &mut TestAppContext) {
-        let mut a = example(Host::Browser { url: "http://localhost/".into(), viewport: None }, cx);
+        let mut a = example(Host::Browser { url: "http://localhost/".into() }, cx);
         a.push(Action::Mark(Mark::Pen { points: vec![[2., 2.]], width: 4., color: COLORS[0].1 }));
         a.push(comment("Here", Anchor::Point([4., 5.])));
         a.undo();
@@ -2754,8 +2672,5 @@ mod tests {
         assert!(a.undone.is_empty());
         a.undo();
         assert!(matches!(a.items().as_slice(), [Item::Mark(_), Item::Comment(1, _)]));
-        let body = message(&a);
-        assert!(body.starts_with("Annotated http://localhost/ (responsive viewport 1280x800)"));
-        assert!(body.ends_with("Marks drawn: 1 pen."));
     }
 }

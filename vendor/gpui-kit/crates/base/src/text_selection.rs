@@ -217,6 +217,7 @@ struct RenderedMarker;
 pub struct TextSelectionRegistration {
     hitbox: Hitbox,
     bounds: Bounds<Pixels>,
+    drawn_bounds: Bounds<Pixels>,
     scroll_offset: Point<Pixels>,
     scope: TextSelectionScopeId,
     boundary: Option<EntityId>,
@@ -233,6 +234,7 @@ impl TextSelectionRegistration {
         Self {
             hitbox,
             bounds,
+            drawn_bounds: bounds,
             scroll_offset: Point::default(),
             scope: TextSelectionScopeId::default(),
             boundary: None,
@@ -242,6 +244,14 @@ impl TextSelectionRegistration {
             selection_edges: None,
             rendered: None,
         }
+    }
+
+    fn layout_point(&self, position: Point<Pixels>) -> Point<Pixels> {
+        if self.bounds == self.drawn_bounds || self.drawn_bounds.size.width <= px(0.) {
+            return position;
+        }
+        let scale = f32::from(self.bounds.size.width) / f32::from(self.drawn_bounds.size.width);
+        self.bounds.origin + (position - self.drawn_bounds.origin) * scale
     }
 
     /// Ties this registration to the retained state of the element reporting
@@ -844,6 +854,7 @@ impl TextSelectionHandle {
         if let Some(scope) = current_text_selection_scope(window.window_handle().window_id(), cx) {
             registration.scope = scope;
         }
+        registration.drawn_bounds = window.drawn_bounds(registration.bounds);
         registration.boundary =
             current_text_selection_boundary(window.window_handle().window_id(), cx);
         let Some(state) = WindowSelectionState::existing(window, cx) else {
@@ -2112,12 +2123,12 @@ impl WindowSelectionState {
             }
             let participant_geometry = &registration.registration;
             let hovered = window.map_or_else(
-                || participant_geometry.bounds.contains(&position),
+                || participant_geometry.drawn_bounds.contains(&position),
                 |window| participant_geometry.hitbox.is_hovered(window),
             );
             if hovered {
-                let area = f32::from(participant_geometry.bounds.size.width)
-                    * f32::from(participant_geometry.bounds.size.height);
+                let area = f32::from(participant_geometry.drawn_bounds.size.width)
+                    * f32::from(participant_geometry.drawn_bounds.size.height);
                 if hit.as_ref().is_none_or(|(_, best, best_area)| {
                     area < *best_area
                         || (area == *best_area
@@ -2130,10 +2141,10 @@ impl WindowSelectionState {
                     ));
                 }
             }
-            if participant_geometry.bounds.top() <= position.y
+            if participant_geometry.drawn_bounds.top() <= position.y
                 && predecessor.as_ref().is_none_or(|(_, best)| {
-                    participant_geometry.bounds.top() > best.bounds.top()
-                        || (participant_geometry.bounds.top() == best.bounds.top()
+                    participant_geometry.drawn_bounds.top() > best.drawn_bounds.top()
+                        || (participant_geometry.drawn_bounds.top() == best.drawn_bounds.top()
                             && participant_geometry.document_order < best.document_order)
                 })
             {
@@ -2143,8 +2154,8 @@ impl WindowSelectionState {
                 ));
             }
             if first.as_ref().is_none_or(|(_, best)| {
-                participant_geometry.bounds.top() < best.bounds.top()
-                    || (participant_geometry.bounds.top() == best.bounds.top()
+                participant_geometry.drawn_bounds.top() < best.drawn_bounds.top()
+                    || (participant_geometry.drawn_bounds.top() == best.drawn_bounds.top()
                         && participant_geometry.document_order < best.document_order)
             }) {
                 first = Some((
@@ -2163,6 +2174,7 @@ impl WindowSelectionState {
             });
         match selection {
             Some((participant, registration, inside)) => {
+                let position = registration.layout_point(position);
                 let point = position - registration.bounds.origin - registration.scroll_offset;
                 let content_key_resolver = participant.upgrade().and_then(|participant| {
                     participant
@@ -3100,7 +3112,11 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
                 if state.touch.drag.is_some() {
                     return;
                 }
-                state.update_in_window(event.position, window, cx)
+                if event.pressed_button == Some(MouseButton::Left) {
+                    state.update_in_window(event.position, window, cx);
+                } else {
+                    state.end(cx);
+                }
             });
             WindowSelectionState::resolve_content_keys(&state, cx);
         }

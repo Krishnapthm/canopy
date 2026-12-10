@@ -26,7 +26,7 @@ pub(super) fn parse_pdf(path: &str) -> Result<ParsedPdf, String> {
     if !Path::new(path).is_file() {
         return Err(format!("cannot read {path}: not a file"));
     }
-    // shortcut: parse for sizing and reads on the canvas thread, move it off-thread if large PDFs stall the canvas.
+    // shortcut: opening a PDF parses it on the canvas thread (the pane needs its page size to be placed); `canvas.pane_read` runs this off-thread. Place it at a default size and fit later if large PDFs stall the open.
     let bytes = Arc::new(std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?);
     let doc = gpui_pdf::parse(bytes.clone()).map_err(|e| match e {
         gpui_pdf::LoadError::Locked => format!("cannot read {path}: the PDF is password protected"),
@@ -142,6 +142,19 @@ fn view_marks(comments: &[crate::comments::Comment], legacy: &[canvas::PdfMark])
 }
 
 impl AppWindow {
+    /// Evicts page images when their pane leaves the drawn canvas, keeping its viewer state.
+    pub(in crate::window) fn sync_pdf_visibility(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.canvas_state;
+        let doc = state.shown.as_ref().unwrap_or(&state.doc);
+        let viewport = self.canvas_bounds().map(|b| [f32::from(b.size.width), f32::from(b.size.height)]).unwrap_or([1200., 800.]);
+        for (id, view) in &state.pdfs {
+            let docked = state.active_panel_pane() == Some(id);
+            let visible = state.browser_tab.is_none() && (docked || doc.panes.iter().any(|p|
+                p.id == *id && doc.shown(p) && canophy::visible(state.doc.camera, p.rect, viewport)));
+            view.update(cx, |view, cx| view.set_hidden(!visible, window, cx));
+        }
+    }
+
     /// Keeps one viewer per saved PDF pane.
     pub(super) fn sync_pdf_views(
         &mut self,
@@ -183,7 +196,7 @@ impl AppWindow {
                     migrated = false;
                     break;
                 };
-                if let Err(error) = self.persist_migrated_comment(
+                if let Err(error) = self.persist_pdf_highlight(
                     target.clone(),
                     Anchor::PageQuote {
                         page,
@@ -297,7 +310,12 @@ impl AppWindow {
                     crate::links::open(&crate::links::Target::File(path.clone()));
                 }));
             });
-            cx.subscribe_in(&view, window, |this, view, event: &PdfEvent, window, cx| {
+            let jump = id.clone();
+            cx.subscribe_in(&view, window, move |this, view, event: &PdfEvent, window, cx| {
+                if matches!(event, PdfEvent::SelectionChanged) {
+                    cx.notify();
+                    return;
+                }
                 let view = view.read(cx);
                 let error = match event {
                     PdfEvent::LoadFailed => view.load_error().map(|e| e.to_string()),
@@ -307,12 +325,9 @@ impl AppWindow {
                     _ => None,
                 };
                 if let Some(title) = error {
-                    this.open_overlay(
-                        mods::new_overlay_id(),
-                        json!({"kind":"toast","notification":{"title":title,"level":"error"}}),
-                        window,
-                        cx,
-                    );
+                    this.toast(Toast { title, body: None, level: Level::Error,
+                        action: Some(("pane.focus".into(), json!({"pane":jump}))),
+                    }, window, cx);
                 }
             })
             .detach();
@@ -364,7 +379,7 @@ impl AppWindow {
         camera: canophy::Camera,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let view = self.canvas_state.pdfs.get(&card.id)?;
+        let body = self.pdf_body(&card.id, path, cx)?;
         let path = Path::new(path);
         let title = path
             .file_name()
@@ -373,12 +388,6 @@ impl AppWindow {
             .into_owned();
         let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
         let target = Target::Pdf(path.to_path_buf());
-        // `sync_panes` set the page scale to the pane's.
-        let body = div()
-            .relative()
-            .size_full()
-            .child(view.clone())
-            .children(self.comment_cards(&target, cx));
         let header = self.comment_header(&target, cx).map(|comments| {
             div()
                 .h_full().px(wpx(12.))
@@ -414,6 +423,13 @@ impl AppWindow {
             camera,
             cx,
         ))
+    }
+
+    pub(super) fn pdf_body(&self, id: &str, path: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let view = self.canvas_state.pdfs.get(id)?;
+        let target = Target::Pdf(PathBuf::from(path));
+        Some(div().relative().size_full().child(view.clone())
+            .children(self.comment_cards(&target, cx)).into_any_element())
     }
 
     /// Rebuilds a PDF viewer's visible marks after its typed comments change.
@@ -477,6 +493,69 @@ impl AppWindow {
         );
     }
 
+    /// The selection bar follows the selected text's end in either surface.
+    pub(in crate::window) fn pdf_selection_bar(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let state = &self.canvas_state;
+        let id = state.selected.last()?;
+        let pane = state.doc.panes.iter().find(|pane| pane.id == *id)?;
+        if state.browser_tab.is_some() || !state.shows_pane(pane) || self.bars_hidden() { return None; }
+        let at = state.pdfs.get(id)?.read(cx).selection_end()?;
+        let actions = [
+            ("icons/highlighter.svg", "Highlight", "canvas.pdf_highlight"),
+            ("icons/quote.svg", "Quote to agent", "canvas.pane_quote"),
+            ("icons/copy.svg", "Copy", "canvas.pdf_copy_selection"),
+        ].into_iter().map(|(icon, label, command)| helper_bar::BarAction {
+            icon: icon.into(), label: label.into(), command: command.into(), args: json!({}),
+        }).collect();
+        let left = (at.x + px(6.)).min((window.viewport_size().width - px(140.)).max(px(0.)));
+        let top = if at.y + px(38.) > window.viewport_size().height { at.y - px(48.) } else { at.y + px(6.) };
+        Some(self.bar(id, actions, 1., false, cx).id("pdf-selection-bar").debug_selector(|| "pdf-selection-bar".into())
+            .absolute().left(left).top(top).occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .into_any_element())
+    }
+
+    pub(in crate::window) fn pdf_selection_key(&mut self, key: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.canvas_state.selected.last().and_then(|id| self.canvas_state.pdfs.get(id))
+            .is_some_and(|view| view.read(cx).is_focused(window) && view.read(cx).selected_text().is_some())
+        {
+            return false;
+        }
+        let Some(action) = crate::keys::canvas_action(key, cx) else { return false };
+        let Some(action) = action.as_any().downcast_ref::<ShellAction>() else { return false };
+        match action.id() {
+            "canvas.pdf_highlight" => self.pdf_command(action.id(), window, cx),
+            "canvas.pane_quote" => { self.quote_pdf_selection(window, cx); }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(in crate::window) fn copy_pdf_selection(&self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some(view) = self.canvas_state.selected.last().and_then(|id| self.canvas_state.pdfs.get(id)) else { return false };
+        let view = view.read(cx);
+        if !view.is_focused(window) { return false; }
+        let Some((_, text, _)) = view.selected_text() else { return false };
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        true
+    }
+
+    pub(in crate::window) fn quote_pdf_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.canvas_state.selected.last().cloned() else { return false };
+        let Some((page, text, _)) = self.canvas_state.pdfs.get(&id).and_then(|view| view.read(cx).selected_text()) else { return false };
+        let Some(path) = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id && self.canvas_state.shows_pane(pane)).and_then(|pane| pane.path()) else { return false };
+        let Some(agent) = self.wired_agent(&id) else {
+            self.toast(Toast {
+                title: "Connect this PDF to an agent first".into(), body: None, level: Level::Error,
+                action: Some(("pane.focus".into(), json!({"pane":id}))),
+            }, window, cx);
+            return true;
+        };
+        let args = json!({"kind":"pdf","path":path,"page":page + 1,"text":text,"terminal":agent,"pane":id});
+        self.deliver_quote(&args, &agent, true, window, cx);
+        true
+    }
+
     /// Runs a PDF helper action on the last selected pane.
     pub(in crate::window) fn pdf_command(
         &mut self,
@@ -538,9 +617,26 @@ impl AppWindow {
         }
         let view = self.canvas_state.pdfs.get(&id).cloned();
         if let Some(view) = view {
+            if name == "canvas.pdf_highlight"
+                && let Some((page, text, occurrence)) = view.read(cx).selected_text()
+                && let Ok(page) = u32::try_from(page + 1)
+            {
+                let anchor = Anchor::PageQuote { page, quote: text.split_whitespace().collect::<Vec<_>>().join(" "), occurrence };
+                if let Err(error) = self.persist_pdf_highlight(target.clone(), anchor, window, cx) {
+                    return self.pdf_comment_error(&id, error, window, cx);
+                }
+                self.refresh_pdf_comment_highlights(&target, cx);
+                view.update(cx, |view, cx| view.clear_text_selection(cx));
+                return;
+            }
             view.update(cx, |view, cx| match name {
                 "canvas.pdf_find" => view.toggle_search(cx),
                 "canvas.pdf_highlight" => view.toggle_select_mode(cx),
+                "canvas.pdf_copy_selection" => {
+                    if let Some((_, text, _)) = view.selected_text() {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    }
+                }
                 "canvas.pdf_prev" => view.prev_page(cx),
                 "canvas.pdf_next" => view.next_page(cx),
                 "canvas.pdf_zoom_out" => view.zoom_out(cx),

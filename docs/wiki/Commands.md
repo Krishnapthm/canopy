@@ -53,7 +53,7 @@ No arguments.
 
 ## `canvas.tile`
 
-Tile view: fit every expanded terminal and agent of the current space into the visible canvas, tmux-style, with the selected one largest; collapsed ones line up below. Other panes stay where they are. Repeat to put everything back.
+Toggle tile view. Fit expanded terminals and agents into splits and line up collapsed panes below. Drag a divider to resize its split. Toggle again to restore free canvas positions.
 
 No arguments.
 
@@ -919,7 +919,7 @@ Move a tab to a position in its space (1 = first).
 
 ## `pane.split`
 
-Split a pane (default: the focused one) "right" or "down" with a new terminal, or with a mod (`mod`, its `props`) beside it.
+Open a terminal to the "right" or "down" of the pane. Defaults to the selected canvas pane or focused Classic pane. Classic also accepts a mod and its props.
 
 | Argument | Required |
 |---|---|
@@ -931,7 +931,7 @@ Split a pane (default: the focused one) "right" or "down" with a new terminal, o
 
 ## `pane.close`
 
-Close a pane and end its terminal.
+Close a pane. On the canvas, use the canvas pane ID and its normal close confirmations.
 
 | Argument | Required |
 |---|---|
@@ -984,7 +984,7 @@ End a terminal. The core also ends the helpers it started, unless they were star
 
 ## `space.select`
 
-Show a space (by position or id).
+Show a space (by position or id). On the canvas this enters the space, like opening its card on Home.
 
 | Argument | Required |
 |---|---|
@@ -1042,7 +1042,7 @@ No arguments.
 
 ## `pane.zoom`
 
-Show only this pane of its tab, or all again.
+Toggle a pane between its split and the full tile area or Classic tab. On the free canvas, expand or collapse a terminal pane.
 
 | Argument | Required |
 |---|---|
@@ -1059,7 +1059,7 @@ Focus a pane (or the pane showing a terminal); a file, browser or other canvas p
 
 ## `pane.go`
 
-Focus the pane or focusable mod to the "left", "right", "up" or "down".
+Focus the neighboring pane to the "left", "right", "up" or "down". Classic also considers focusable mods.
 
 | Argument | Required |
 |---|---|
@@ -1067,13 +1067,28 @@ Focus the pane or focusable mod to the "left", "right", "up" or "down".
 
 ## `pane.swap`
 
-Swap a pane (default: the focused one) with its neighbor in a direction, or with another pane of its tab (target). Give exactly one of direction or target.
+Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or focused Classic pane.
 
 | Argument | Required |
 |---|---|
 | `direction` | no |
 | `pane` | no |
 | `target` | no |
+
+## `pane.resize`
+
+Grow the selected tiled pane toward left, right, up or down by px (defaults to tile.resize_step).
+
+| Argument | Required |
+|---|---|
+| `direction` | yes |
+| `px` | no |
+
+## `pane.equalize`
+
+Reset each split in tile view to equal weights.
+
+No arguments.
 
 ## `terminal.peek`
 
@@ -1372,7 +1387,7 @@ No arguments.
 
 ## `canvas.pane_quote`
 
-Add a comment to the last selected image pane.
+Send the selected PDF text to its wired agent, or add a comment to the selected image.
 
 No arguments.
 
@@ -1384,7 +1399,13 @@ No arguments.
 
 ## `canvas.pdf_highlight`
 
-Toggle text highlight mode in the last selected PDF pane.
+Highlight selected PDF text, or toggle highlight mode.
+
+No arguments.
+
+## `canvas.pdf_copy_selection`
+
+Copy the selected text in the PDF preview.
 
 No arguments.
 

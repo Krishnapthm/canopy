@@ -85,6 +85,7 @@ impl AppWindow {
     pub(super) fn drawn_rect(&self, card: &canvas::Pane) -> canophy::Rect {
         if card.terminal().is_none() { return card.rect.array(); }
         let state = &self.canvas_state;
+        if state.tile.as_ref().is_some_and(|tile| tile.contains(&card.id)) { return card.rect.array(); }
         let size = match card.size() {
             Some(_) => [card.rect.w.max(canvas::PILL_WIDTH), card.rect.h.max(canvas::HEADER)],
             None => state.pill_sizes.borrow().get(&card.id).map(|v| v.3).unwrap_or([canvas::PILL_WIDTH, canvas::HEADER]),
@@ -131,9 +132,9 @@ impl AppWindow {
         let camera = self.canvas_state.doc.camera;
         let p = camera.to_world(self.wire_local(position));
         let s = camera.len_to_world(slop);
-        doc.panes.iter().filter(|c| doc.shown(c)).filter(|c| {
+        doc.panes.iter().filter(|c| doc.shown(c) && !self.canvas_state.tile.as_ref().is_some_and(|tile| tile.hides(&c.id))).filter(|c| {
             self.wire_cell_rect(c).is_some_and(|r| p[0] >= r[0] - s && p[0] <= r[0] + r[2] + s && p[1] >= r[1] - s && p[1] <= r[1] + r[3] + s)
-        }).max_by_key(|c| super::paint_order(c)).map(|c| c.id.clone())
+        }).max_by_key(|c| super::canvas_paint_order(&self.canvas_state, c)).map(|c| c.id.clone())
     }
 
     fn wire_edge_at(&self, position: Point<Pixels>) -> Option<Edge> {
@@ -284,8 +285,11 @@ impl AppWindow {
     }
 
     fn wire_connect(&mut self, a: &str, b: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let doc = &mut self.canvas_state.doc;
         if a == b { return Err("A pane cannot be wired to itself".into()); }
+        if self.is_quick_command(a) || self.is_quick_command(b) {
+            return Err("Quick command panes can't be wired".into());
+        }
+        let doc = &mut self.canvas_state.doc;
         if ![a, b].iter().all(|k| doc.panes.iter().any(|c| c.id == *k)) { return Err("No such pane".into()); }
         if [a, b].iter().all(|k| doc.panes.iter().any(|c| c.id == *k && c.boxed())) { return Err("Wire a pane to a terminal or agent".into()); }
         if !doc.same_space(a, b) { return Err("Same space only for now".into()); }
@@ -317,6 +321,9 @@ impl AppWindow {
         if self.bars_hidden() { return vec![]; }
         let Some(id) = state.wire.drag.as_ref().map(|d| &d.0).or(state.wire.hover.as_ref()) else { return vec![] };
         let Some(pane) = doc.panes.iter().find(|p| &p.id == id && doc.shown(p)) else { return vec![] };
+        if self.is_quick_command(id) {
+            return vec![];
+        }
         let Some(host) = self.pane_screen_bounds(pane) else { return vec![] };
         let half = px(HANDLE / 2.);
         let outward = half + px(1.);

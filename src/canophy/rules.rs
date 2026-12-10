@@ -2,6 +2,7 @@
 use super::units::{Point, Rect, intersects, union};
 
 /// The active tile's share of its row, and (at least) its row's share of the height.
+#[cfg(test)]
 const TILE_ACTIVE: f32 = 0.6;
 
 /// Tile view: fills `area` with `tiles` tiles like tmux's tiled layout, and lines `pills`
@@ -9,23 +10,9 @@ const TILE_ACTIVE: f32 = 0.6;
 /// nothing swaps when the active one changes or a rect jitters). The `active` tile's row is
 /// taller and the tile wider, so it is always the largest; the rest share what is left.
 /// Returns the tiles' and pills' rects in the order given.
+#[cfg(test)]
 pub fn tile(area: Rect, tiles: usize, active: Option<usize>, pills: &[Rect], gap: f32) -> (Vec<Rect>, Vec<Rect>) {
-    let [x0, y0, w, h] = [area[0] + gap, area[1] + gap, (area[2] - 2. * gap).max(1.), (area[3] - 2. * gap).max(1.)];
-    // Pills wrap into rows along the bottom; the tiles get what is above them.
-    let mut placed = vec![[0.; 4]; pills.len()];
-    let (mut x, mut row_h, mut rows) = (0., 0., vec![]);
-    for i in 0..pills.len() {
-        let [pw, ph] = [pills[i][2], pills[i][3]];
-        if x > 0. && x + pw > w { rows.push(row_h); x = 0.; row_h = 0.; }
-        placed[i] = [x, rows.iter().map(|r| r + gap).sum::<f32>(), pw, ph];
-        x += pw + gap;
-        row_h = f32::max(row_h, ph);
-    }
-    if !pills.is_empty() { rows.push(row_h); }
-    let strip = rows.iter().sum::<f32>() + gap * rows.len() as f32;
-    for r in &mut placed { r[0] += x0; r[1] += y0 + h - strip + gap; }
-    if !pills.is_empty() && tiles == 0 { for r in &mut placed { r[1] -= h - strip + gap; } }
-    let th = (h - strip).max(1.);
+    let ([x0, y0, w, th], placed) = tile_pills(area, tiles > 0, pills, gap);
     // A run of `k` where the active one (if any) takes `big` of it and the others share the rest:
     // (offset, length) of item `i`, as fractions.
     let share = |k: usize, i: usize, active: Option<usize>, big: f32| {
@@ -57,6 +44,28 @@ pub fn tile(area: Rect, tiles: usize, active: Option<usize>, pills: &[Rect], gap
         out[p] = [x0 + cx * aw + gap * c as f32, y0 + ry * ah + gap * r as f32, cw * aw, rh * ah];
     }
     (out, placed)
+}
+
+/// Reserve the bottom rows for pills, or line them up at the top when there are no splits.
+pub fn tile_pills(area: Rect, has_tiles: bool, pills: &[Rect], gap: f32) -> (Rect, Vec<Rect>) {
+    let x_gap = gap.min(((area[2] - 1.) / 2.).max(0.));
+    let y_gap = gap.min(((area[3] - 1.) / 2.).max(0.));
+    let [x0, y0, w, h] = [area[0] + x_gap, area[1] + y_gap, area[2] - 2. * x_gap, area[3] - 2. * y_gap];
+    // Pills wrap into rows along the bottom; the tiles get what is above them.
+    let mut placed = vec![[0.; 4]; pills.len()];
+    let (mut x, mut row_h, mut rows) = (0., 0., vec![]);
+    for i in 0..pills.len() {
+        let [pw, ph] = [pills[i][2], pills[i][3]];
+        if x > 0. && x + pw > w { rows.push(row_h); x = 0.; row_h = 0.; }
+        placed[i] = [x, rows.iter().map(|r| r + gap).sum::<f32>(), pw, ph];
+        x += pw + gap;
+        row_h = f32::max(row_h, ph);
+    }
+    if !pills.is_empty() { rows.push(row_h); }
+    let strip = rows.iter().sum::<f32>() + gap * rows.len() as f32;
+    for r in &mut placed { r[0] += x0; r[1] += y0 + h - strip + gap; }
+    if !pills.is_empty() && !has_tiles { for r in &mut placed { r[1] -= h - strip + gap; } }
+    ([x0, y0, w, (h - strip).max(1.)], placed)
 }
 
 /// Resolve from rest positions, holding the dragged group fixed and placing its neighbours.

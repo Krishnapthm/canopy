@@ -336,6 +336,24 @@ fn traits_keep_the_sizes_the_app_used() {
 }
 
 #[test]
+fn expanded_terminal_header_reflows_the_body_at_either_edge() {
+    use crate::settings::{self, HeaderPosition::*};
+    let original = settings::get();
+    let pane = Pane { id: "t1".into(), kind: Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open, agent: None },
+        rect: [0., 0., 400., 250.].into(), z: 0, space: None, color: None, pinned: None };
+    // The frame is BORDER world px, so 0.5 screen px at this zoom.
+    for (position, height, y, body_height) in [(Top, 12., 12.5, 224.), (Bottom, 12., 0.5, 224.), (Hidden, 0., 0.5, 248.)] {
+        let mut settings = (*original).clone();
+        settings.pane_header_position = position;
+        settings.pane_header_height = 24.;
+        settings::set(settings);
+        let layout = super::layout(Camera::new(0., 0., 0.5), &pane);
+        assert_eq!((layout.header, layout.body[1], layout.body_world[1]), (height, y, body_height));
+    }
+    settings::set((*original).clone());
+}
+
+#[test]
 fn pdf_open_size_fits_the_first_page() {
     use super::{Natural, WorldSize, open::OPEN_MARGIN, open_size, traits};
 
@@ -394,22 +412,44 @@ fn column_open_size_uses_the_canvas_height_and_fixed_size_uses_the_default() {
 }
 
 #[test]
-fn rest_scale_uses_the_destination_or_waits_for_a_gesture() {
-    use super::{Motion, motion::GESTURE_REST, rest_scale};
+fn boxed_panes_keep_natural_layout_at_every_gesture_phase() {
+    use super::{Motion, layout, pane_camera, picture};
     use std::time::Instant;
 
-    let mut pane = Pane { id: "p1".into(), kind: Kind::Pdf { path: String::new(), highlights: vec![] },
-        rect: [0., 0., 560., 720.].into(), z: 1, space: None, color: None, pinned: None };
-    let now = Instant::now();
-    let camera = Camera::new(0., 0., 0.5);
-    let ease = Motion::ease(camera, Camera::new(0., 0., 1.25), [0., 0.], now);
-    let gesture = Motion::Gesture { since: now, raster: camera };
-    assert_eq!(rest_scale(&Motion::Rested, camera, &pane, now), Some(0.5));
-    assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.25));
-    assert_eq!(rest_scale(&gesture, camera, &pane, now), None);
-    assert_eq!(rest_scale(&gesture, camera, &pane, now + GESTURE_REST), Some(0.5));
-    pane.pinned = Some([0., 0., 560., 720.]);
-    assert_eq!(rest_scale(&ease, camera, &pane, now), Some(1.));
+    for (kind, props) in [
+        ("file", serde_json::json!({"path":"/notes.md"})),
+        ("mod:note", serde_json::json!({})),
+        ("pdf", serde_json::json!({"path":"/page.pdf"})),
+        ("image", serde_json::json!({"path":"/photo.png"})),
+        ("browser", serde_json::json!({"url":"about:blank","home":""})),
+        ("sim", serde_json::json!({"udid":""})),
+    ] {
+        if kind == "browser" && cfg!(all(target_os = "linux", feature = "cef-prototype")) { continue; }
+        let pane: Pane = serde_json::from_value(serde_json::json!({
+            "id":"p1","kind":kind,"props":props,"rect":[20.,40.,560.,720.],"z":1
+        })).unwrap();
+        let start = Camera::new(0., 0., 1.);
+        let natural = layout(start, &pane);
+        let mut live = start;
+        let now = Instant::now();
+        let mut motion = Motion::Rested.gesture(start, now);
+        for zoom in [1., 0.6, 1.75] {
+            live.zoom_at(zoom, [200., 100.]);
+            motion.hold(live);
+            for phase in [motion, Motion::Rested] {
+                let drawn = pane_camera(&phase, live, &pane);
+                let laid_out = layout(drawn, &pane);
+                assert_eq!(laid_out.body_size(), natural.body_size(), "{kind} at {zoom}");
+                assert_eq!(laid_out.header, natural.header, "{kind} at {zoom}");
+                let (scale, [dx, dy]) = picture(drawn, live);
+                let [x, y, w, h] = laid_out.body;
+                let expected = layout(live, &pane).body;
+                for (actual, expected) in [x * scale + dx, y * scale + dy, w * scale, h * scale].into_iter().zip(expected) {
+                    assert!((actual - expected).abs() < 0.001, "{kind} at {zoom}: {actual} vs {expected}");
+                }
+            }
+        }
+    }
 }
 
 /// Law 8: while the camera moves, panes stay laid out under the raster camera and the picture
@@ -417,12 +457,13 @@ fn rest_scale_uses_the_destination_or_waits_for_a_gesture() {
 /// they are laid out under the live camera once it rests.
 #[test]
 fn a_moving_camera_holds_the_raster_within_the_picture_band() {
-    use super::{Motion, drawn, picture};
+    use super::{Motion, motion::drawn, picture};
     use std::time::Instant;
 
     let now = Instant::now();
     let start = Camera::new(0., 0., 1.);
     let mut gesture = Motion::Rested.gesture(start, now);
+    assert_eq!(picture(drawn(&gesture, start), start), (1., [0., 0.]), "the first gesture frame matches the rested frame");
     let mut live = start;
     for zoom in [1.1, 1.25, 1.4] {
         live.zoom_at(zoom, [200., 100.]);
@@ -717,4 +758,123 @@ fn rect_between_normalizes_all_drag_directions() {
     ] {
         assert_eq!(rect_between(start, end), [10., 20., 30., 40.]);
     }
+}
+
+#[test]
+fn nested_split_dividers_resize_only_their_adjacent_children() {
+    use crate::layout::Axis;
+    use super::{Arrangement, Direction, Split};
+
+    let area = [0., 0., 600., 360.];
+    let mut tree = Split::from_order(&["Left".into()], Arrangement::Columns).unwrap();
+    assert!(tree.split("Left", "R1".into(), Direction::Right, 0.5));
+    assert!(tree.split("R1", "R2".into(), Direction::Down, 0.5));
+    assert!(tree.split("R2", "R3".into(), Direction::Down, 0.5));
+    tree.equalize();
+    let dividers = tree.dividers(area, 0.);
+    let side = &dividers[0];
+    let inner = &dividers[1];
+    assert_eq!((side.axis, side.rect), (Axis::Row, [300., 0., 0., 360.]));
+    assert_eq!((inner.axis, inner.rect), (Axis::Column, [300., 120., 300., 0.]));
+    assert_eq!(inner.path, [1]);
+    let before = tree.rects(area, 0.);
+    assert!(tree.resize(&inner.path, inner.index, 200., area, 0., 80.));
+    let after = tree.rects(area, 0.);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[3].0, before[3].0);
+    assert!(after[3].1.iter().zip(before[3].1).all(|(a, b)| (a - b).abs() < 0.001));
+    assert!((after[1].1[3] - 160.).abs() < 0.001);
+    assert!((after[2].1[3] - 80.).abs() < 0.001);
+    assert!(tree.resize(&side.path, side.index, 30., area, 0., 80.));
+    for ((_, actual), (_, earlier)) in tree.rects(area, 0.).iter().zip(after).skip(1) {
+        assert!((actual[0] - 330.).abs() < 0.001);
+        assert!((actual[2] - 270.).abs() < 0.001);
+        assert_eq!([actual[1], actual[3]], [earlier[1], earlier[3]]);
+    }
+}
+
+#[test]
+fn split_navigation_resize_and_close_follow_the_tree() {
+    use super::{Arrangement, Direction, Split};
+
+    let ids = ["a", "b", "c"].map(str::to_owned);
+    let area = [0., 0., 400., 300.];
+    let mut tree = Split::from_order(&ids, Arrangement::Grid).unwrap();
+    assert_eq!(tree.neighbor("a", Direction::Right, area, 4.).as_deref(), Some("b"));
+    assert_eq!(tree.neighbor("a", Direction::Down, area, 4.).as_deref(), Some("c"));
+    assert!(tree.neighbor("b", Direction::Up, area, 4.).is_none());
+
+    // The second column has no lower divider of its own. Grow the whole top row.
+    assert!(tree.resize_pane("b", Direction::Down, 32., area, 4., 80.));
+    let rects = tree.rects(area, 4.);
+    assert!((rects[0].1[3] - 180.).abs() < 0.001);
+    assert_eq!(rects[0].1[3], rects[1].1[3]);
+    assert!(tree.swap("a", "c"));
+    assert_eq!(tree.rects(area, 4.)[0].0, "c");
+    assert!(tree.remove("b"));
+    tree.equalize();
+    assert_eq!(tree.rects(area, 4.)[0], ("c".into(), [0., 0., 400., 148.]));
+    assert!(tree.remove("a"));
+    assert_eq!(tree, Split::Leaf("c".into()));
+    assert!(!tree.remove("c"));
+}
+
+#[test]
+fn split_grid_starts_with_the_previous_grid_geometry() {
+    use super::{Arrangement, Split};
+
+    let area = [10., 20., 913., 711.];
+    let ids = (0..7).map(|id| id.to_string()).collect::<Vec<_>>();
+    for active in [None, Some(0), Some(6)] {
+        let gap = 7.;
+        let mut tree = Split::from_order(&ids, Arrangement::Grid).unwrap();
+        if let Some(active) = active { tree.grow_grid_focus(&ids[active]); }
+        let (old, _) = super::tile(area, ids.len(), active, &[], gap);
+        let (open, _) = super::tile_pills(area, true, &[], gap);
+        for ((_, rect), expected) in tree.rects(open, gap).iter().zip(old) {
+            assert!(rect.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.001), "{rect:?} != {expected:?}");
+        }
+    }
+}
+
+#[test]
+fn moving_a_pane_next_to_another_lands_on_the_side_it_was_dropped() {
+    use super::{Arrangement, Direction, Split};
+
+    let area = [0., 0., 400., 200.];
+    let ids = ["a", "b", "c"].map(str::to_owned);
+    let rect_of = |tree: &Split, id: &str| tree.rects(area, 0.).into_iter().find(|(k, _)| k == id).unwrap().1;
+
+    // a | b | c: drop c on the left half of a, and it takes the left half of a's space.
+    let mut tree = Split::from_order(&ids, Arrangement::Columns).unwrap();
+    assert!(tree.move_pane("c", "a", Direction::Left, 0.5));
+    let order: Vec<_> = tree.rects(area, 0.).into_iter().map(|(k, _)| k).collect();
+    assert_eq!(order, ["c", "a", "b"]);
+    assert!((rect_of(&tree, "c")[2] - rect_of(&tree, "a")[2]).abs() < 0.001);
+
+    // Dropping on the top edge of b stacks c above it, in b's column.
+    let mut tree = Split::from_order(&ids, Arrangement::Columns).unwrap();
+    assert!(tree.move_pane("c", "b", Direction::Up, 0.5));
+    let (c, b) = (rect_of(&tree, "c"), rect_of(&tree, "b"));
+    assert_eq!((c[0], c[2], b[0], b[2]), (b[0], b[2], c[0], c[2]));
+    assert!(c[1] < b[1]);
+
+    // Nothing changes for a missing or identical target.
+    let before = tree.clone();
+    assert!(!tree.move_pane("c", "c", Direction::Left, 0.5));
+    assert!(!tree.move_pane("c", "zz", Direction::Left, 0.5));
+    assert_eq!(tree, before);
+}
+
+#[test]
+fn drop_zone_is_the_nearest_edge_band_or_the_middle() {
+    use super::{Direction::*, drop_zone};
+    let r = [100., 100., 200., 100.];
+    assert_eq!(drop_zone(r, [200., 150.]), None);
+    assert_eq!(drop_zone(r, [110., 150.]), Some(Left));
+    assert_eq!(drop_zone(r, [290., 150.]), Some(Right));
+    assert_eq!(drop_zone(r, [200., 105.]), Some(Up));
+    assert_eq!(drop_zone(r, [200., 195.]), Some(Down));
+    // A corner goes to the side it is proportionally closer to.
+    assert_eq!(drop_zone(r, [110., 120.]), Some(Left));
 }

@@ -4,7 +4,7 @@
 
 Everything on the canvas is a pane. Kinds: terminal and agent panes (ids are core
 addresses like `t7`), sub-agent cells (`sub:<parent>:<id>`), and panes opened with
-`canopy pane new`: `file` (text, images, PDFs), `browser`, `sim`, and mod panes
+`canopy pane new`: `file` (text, DOCX, images, PDFs), `browser`, `sim`, and mod panes
 such as `mod:note` (ids `p<N>`, never reused).
 
 ```sh
@@ -15,7 +15,10 @@ canopy pane shot p1 [file.png]   # needs the pane on screen (browsers excepted)
 canopy pane close p1       # a note holding text refuses: only the person closes it
 ```
 
-- `read` on a PDF gives its page text; on an image, its path and pixel size.
+- `read` on a PDF gives its page text. On an image it gives the path and pixel
+  size, and on a DOCX it gives the body text.
+- The canvas and Files panel refresh open previews when the file changes, including
+  after an atomic save.
 - A note's text is what `read` returns; mods save it with `canvas.pane_set`.
 - Panes opened from a Canopy terminal are placed beside and wired to it by default; pass
   `--no-wire` to leave the new pane unwired.
@@ -71,6 +74,10 @@ A terminal you start with `hc` shows in the window only with the label
 `herdr.space=<id>` (and optionally `herdr.tab=<id>`). Leave background workers
 unlabeled.
 
+Expanded terminal and agent panes show their program, folder and branch in the
+header. The split, zoom and close buttons call the same `pane.*` commands.
+In tile view, drop the grip over another tiled pane to swap their positions.
+
 ## `canopy do`
 
 `canopy do <command>` takes `--key value` arguments (JSON for arrays and objects)
@@ -109,3 +116,24 @@ save conflict keeps the draft and pauses Auto save (`files.auto_save {on}`).
 `canopy-shot.png` here) and prints the path: the app's own rendering, even when
 covered or minimized, no screen permission needed. Look at it before claiming a
 visual change worked.
+
+## Quick commands
+
+The person's saved commands. Start them only when asked.
+Run these from your own terminal:
+
+```sh
+cat "${CANOPY_HOME:-$HOME/.config/canopy}/quick-commands.json"     # the saved commands
+canopy do quick-commands.run '{"name":"compose up","terminal":"'"$HC_TERMINAL_ID"'"}'
+hc ls --json                                                     # find it by the canopy.command.name label
+hc read <t> --lines 200                                          # its output
+canopy do quick-commands.stop '{"name":"compose up"}'             # or: hc kill <t>
+canopy do quick-commands.show '{"name":"compose up"}'             # give it a pane for the person
+```
+
+- Use `name` or `id` with `run`, plus optional `space` or `terminal`.
+  Pass `terminal` to use that terminal's space. Omit both `space` and
+  `terminal` to use the person's current space.
+- Treat `{"ok":true}` as receipt only. Check `hc ls --json` within a second
+  for the terminal. If it is missing, starting failed and the person got a toast.
+- Use these commands while the main (canvas) layout is shown.

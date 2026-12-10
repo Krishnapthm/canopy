@@ -46,8 +46,7 @@ fn output_turn(
 /// Whether the core record's foreground program (or its argv, before one is reported) is a plain shell.
 fn is_plain_shell(record: &serde_json::Value) -> bool {
     let name = record["foreground"]["name"].as_str().or_else(|| record["argv"][0].as_str()).unwrap_or_default();
-    let name = name.rsplit('/').next().unwrap_or_default().trim_start_matches('-');
-    matches!(name, "zsh" | "bash" | "fish" | "sh")
+    crate::programs::is_shell(name)
 }
 
 thread_local! {
@@ -208,6 +207,7 @@ pub struct TerminalView {
     pub standalone: bool,
     /// When the person last typed here: output right after is shown at once.
     typed_at: Cell<Option<Instant>>,
+    redraw_queued: bool,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
     /// Search UI and query belong to this terminal view, not the window. Each
@@ -316,10 +316,11 @@ impl Grid {
         if (cols, rows) == (self.vt.cols, self.vt.rows) && dev == self.vt_cell {
             return;
         }
+        let size_changed = (cols, rows) != (self.vt.cols, self.vt.rows);
         self.vt.resize(cols, rows, dev.0, dev.1);
         self.vt_cell = dev;
         if let Some(chan) = self.channel {
-            self.core.resize(chan, cols, rows);
+            if size_changed { self.core.resize_latest(chan, cols, rows); }
             // Mode 2048 programs wait for this report, not SIGWINCH.
             let replies = self.vt.take_replies();
             self.core.automatic_input(chan, &replies);
@@ -352,6 +353,10 @@ fn track_mouse_button(buttons: &mut Vec<MouseButton>, action: GhosttyMouseAction
 impl TerminalView {
     /// Waits for pane layout before replay, bounded so an unpainted view still attaches.
     pub fn attach(core: Arc<Core>, address: String, size_hint: (u16, u16), cx: &mut Context<Self>) -> Self {
+        cx.on_release(|this: &mut Self, cx| {
+            let images = std::mem::take(&mut this.grid.borrow_mut().images);
+            cx.defer(move |cx| for image in images.into_values() { cx.drop_image(image, None); });
+        }).detach();
         let attach_deadline = cx.background_executor().now() + Duration::from_millis(100);
         let mut view = TerminalView {
             address: address.clone(),
@@ -399,6 +404,7 @@ impl TerminalView {
             shown_in: Cell::new(0),
             standalone: false,
             typed_at: Cell::new(None),
+            redraw_queued: false,
             scrolled: point(0.0, 0.0),
             search_open: false,
             search_keys: false,
@@ -585,7 +591,7 @@ impl TerminalView {
 
     /// A canvas terminal: draws at `scale` in a pane whose body is `body` world px. With
     /// `reflow` the grid refits to that body (at scale 1, so never to the zoom); without it the
-    /// grid stays and is drawn to fit, so a pinch or a corner drag reflows once, when it settles.
+    /// grid stays and is drawn to fit while the camera moves.
     /// `corner` is the frame's inner bottom radius in world px (see `corner`).
     pub fn set_scale(&mut self, scale: f32, body: Size<Pixels>, reflow: bool, corner: f32, cx: &mut Context<Self>) {
         let rest = if reflow || self.rest.is_none() { Some(body) } else { self.rest };
@@ -709,11 +715,24 @@ impl TerminalView {
         open
     }
 
+    #[cfg(test)]
+    pub(crate) fn ingest_test(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
+        self.ingest([Stream::Data(bytes.to_vec())], cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn first_row_test(&self) -> String {
+        self.grid.borrow_mut().vt.frame().rows[0].iter().map(|cell| cell.text.as_str()).collect()
+    }
+
     /// Output is drawn on a shared clock (~30 a second), so panes printing
     /// out of step share window frames; right after typing, at once.
-    fn redraw_soon(&self, cx: &mut Context<Self>) {
+    fn redraw_soon(&mut self, cx: &mut Context<Self>) {
         if self.typed_at.get().is_some_and(|t| t.elapsed() < Duration::from_millis(200)) {
-            cx.notify();
+            if !self.redraw_queued {
+                self.redraw_queued = true;
+                cx.notify();
+            }
             return;
         }
         let me = cx.entity().downgrade();
@@ -758,12 +777,6 @@ impl TerminalView {
 
     pub fn on_screen_this_frame(&self) -> bool {
         self.standalone || self.shown_in.get() == FRAME.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn paste_quote(&self, text: &str) -> bool {
-        let Some(bytes) = self.quote_bytes(text) else { return false };
-        self.send(&bytes);
-        true
     }
 
     fn quote_bytes(&self, text: &str) -> Option<Vec<u8>> {
@@ -908,7 +921,7 @@ impl TerminalView {
     /// Returns whether anything was copied. Does not clear the selection: mouse
     /// copy-on-select uses this and keeps the highlight.
     pub fn copy(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(text) = self.grid.borrow().vt.selection_text() else {
+        let Some(text) = self.grid.borrow().vt.selection_text(crate::settings::get().terminal_trim_trailing_spaces) else {
             return false;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
@@ -1107,14 +1120,12 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// Sends a mouse event to a program that tracks the mouse. Returns whether it did
-    /// (shift keeps the mouse for Canopy: selecting, the menu).
+    /// Sends mouse events for presses the reporting program owns.
     fn mouse(&mut self, action: GhosttyMouseAction, button: Option<MouseButton>, pos: Point<Pixels>, mods: Modifiers) -> bool {
         let mut g = self.grid.borrow_mut();
-        if !track_mouse_button(&mut g.buttons_down, action, button) {
-            return false;
-        }
-        if !g.vt.mouse_tracking() || mods.shift {
+        if (!g.vt.mouse_tracking() && action != GHOSTTY_MOUSE_ACTION_RELEASE)
+            || !track_mouse_button(&mut g.buttons_down, action, button)
+        {
             return false;
         }
         let b = button.map(|b| match b {
@@ -1163,6 +1174,11 @@ impl TerminalView {
         // OSC 8 links bypass text detection.
         let target = target.or_else(|| links::resolve(&hit.target, self.cwd.as_deref()).map(LinkTarget::External))?;
         Some((target, hit.spans))
+    }
+
+    /// A terminal that owns a text drag keeps it across pane boundaries.
+    pub(crate) fn is_selecting(&self) -> bool {
+        self.selecting
     }
 
     fn start_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
@@ -1215,8 +1231,7 @@ impl TerminalView {
         let height = ch * g.vt.rows as f32;
         g.vt.select(step, col, row, x, y, cw, height);
         drop(g);
-        if matches!(step, Select::Release) {
-            // Copy on select, as in Canopy.
+        if matches!(step, Select::Release) && crate::settings::get().terminal_copy_on_select {
             self.copy(cx);
         }
         cx.notify();
@@ -1267,6 +1282,15 @@ fn edge_arg(args: &Value) -> Result<ScrollTarget, String> {
 
 fn pages_to_lines(pages: f64, rows: u16) -> isize {
     (pages * f64::from(rows)).round() as isize
+}
+
+fn local_selection(modifier: crate::settings::SelectModifier, keys: Modifiers) -> bool {
+    use crate::settings::SelectModifier::*;
+    match modifier {
+        Shift => keys.shift,
+        Alt => keys.alt,
+        None => true,
+    }
 }
 
 fn selection_scroll_lines(y: f32, cell_height: f32, rows: u16) -> isize {
@@ -2054,13 +2078,9 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, c
     let cell = g.cell;
     let metrics = cell_metrics(window);
     let (pad_x, pad_y) = pad();
-    // The grid rarely fills the pane exactly: split what's left on both sides, so padding is even.
-    let spare_x = (f32::from(bounds.size.width) - 2.0 * pad_x - f32::from(cell.width) * g.vt.cols as f32).max(0.0);
-    let spare = (f32::from(bounds.size.height) - 2.0 * pad_y - f32::from(cell.height) * g.vt.rows as f32).max(0.0);
     let scale = window.scale_factor();
     let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
-    let origin = bounds.origin + point(px(pad_x + (spare_x / 2.0).floor()), px(pad_y + (spare / 2.0).floor()));
-    let origin = point(snap(origin.x), snap(origin.y));
+    let origin = bounds.origin + point(px(pad_x), px(pad_y));
     g.origin = origin;
     let frame = g.vt.frame();
     let placements = g.vt.placements();
@@ -2088,7 +2108,12 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, c
             images.push((below, Bounds::new(pos, size(px(width), px(height))), img.clone()));
         }
     }
-    g.images.retain(|k, _| keep.contains(k));
+    g.images.retain(|k, image| {
+        if keep.contains(k) { true } else {
+            cx.drop_image(image.clone(), Some(window));
+            false
+        }
+    });
     let link_spans = g.link_spans.clone();
     let marked = g.marked.clone();
     drop(g);
@@ -2346,6 +2371,7 @@ impl EntityInputHandler for TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.redraw_queued = false;
         crate::bench::count(&crate::bench::TERMINAL);
         let terminal_focused = self.focus.is_focused(window);
         if terminal_focused {
@@ -2368,19 +2394,15 @@ impl Render for TerminalView {
         let corner = px(self.corner * zoom);
         // On the canvas the grid fills the rest body at scale 1, whatever the zoom.
         let kept = self.rest.map(|rest| grid_at(rest, font_zoom, window));
-        // Drawn at the pane's scale, smaller only where the grid would overflow the body: glyph
-        // rounding at this scale, or a pane shrunk since the grid was fitted.
-        let scale = match (self.body, kept) {
+        let scale = zoom * font_zoom;
+        let cell = match (self.body, kept) {
             (Some(body), Some((cols, rows))) => {
-                let drawn = zoom * font_zoom;
-                let grid = size_of_grid_at(cols, rows, drawn, window);
-                drawn * (body.width * zoom / grid.width).min(body.height * zoom / grid.height).min(1.)
+                let _scaled = Scaled::new(scale);
+                let (pad_x, pad_y) = pad();
+                size(px(((f32::from(body.width) * zoom - 2. * pad_x) / f32::from(cols)).max(0.1)),
+                     px(((f32::from(body.height) * zoom - 2. * pad_y) / f32::from(rows)).max(0.1)))
             }
-            _ => zoom * font_zoom,
-        };
-        let cell = {
-            let _scaled = Scaled::new(scale);
-            cell_size(window)
+            _ => { let _scaled = Scaled::new(scale); cell_size(window) }
         };
         let hover = self.grid.borrow().hover;
         let found = hover.filter(|_| link_mods(&window.modifiers())).and_then(|pos| self.link_at(pos));
@@ -2429,7 +2451,7 @@ impl Render for TerminalView {
                         return;
                     }
                 }
-                // `send:<text>` bindings from keys.json type into this terminal.
+                // `send:<text>` bindings type into this terminal.
                 match a.id().strip_prefix("send:") {
                     Some(_) if this.find_field_focused(window, cx) => cx.stop_propagation(),
                     Some(text) => this.send(text.as_bytes()),
@@ -2489,7 +2511,9 @@ impl Render for TerminalView {
                     return;
                 }
                 drop(g);
-                if this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
+                if !local_selection(crate::settings::get().terminal_select_modifier, ev.modifiers)
+                    && this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers)
+                {
                     // The program took the click: Canopy's old selection ends, so a copy can't repeat it.
                     this.clear_selection(cx);
                 } else {
@@ -2503,7 +2527,7 @@ impl Render for TerminalView {
                 cx.emit(TerminalEvent::ContextMenu(ev.position));
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                if !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
+                if local_selection(crate::settings::get().terminal_select_modifier, ev.modifiers) || !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
                     this.paste(cx);
                 }
             }))
@@ -2512,7 +2536,7 @@ impl Render for TerminalView {
                 if link_mods(&ev.modifiers) || this.link.is_some() {
                     cx.notify();
                 }
-                if !this.selecting && ev.pressed_button.is_none() {
+                if !this.selecting && !ev.modifiers.shift && ev.pressed_button.is_none() {
                     this.mouse(GHOSTTY_MOUSE_ACTION_MOTION, None, ev.position, ev.modifiers);
                 }
             }))
@@ -2694,6 +2718,33 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
+    fn selection_override_uses_the_configured_modifier() {
+        use crate::settings::SelectModifier::*;
+        use gpui::Modifiers;
+        use super::local_selection;
+        let shift = Modifiers { shift: true, ..Modifiers::default() };
+        let alt = Modifiers { alt: true, ..Modifiers::default() };
+        assert!(local_selection(Shift, shift));
+        assert!(!local_selection(Shift, alt));
+        assert!(local_selection(Alt, alt));
+        assert!(!local_selection(Alt, shift));
+        assert!(local_selection(None, Modifiers::default()));
+    }
+
+    #[gpui::test]
+    fn closing_terminal_releases_cached_images(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext;
+        let view = cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 5), cx));
+        let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]));
+        let weak = std::sync::Arc::downgrade(&image);
+        view.update(cx, |view, _| { view.grid.borrow_mut().images.insert((1, 0, [0; 4]), image); });
+        drop(view);
+        cx.update(|_| {});
+        cx.run_until_parked();
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
     fn output_turns_preserve_bytes_budget_and_close_order() {
         use crate::hc::Stream;
         use std::time::Duration;
@@ -2761,6 +2812,38 @@ mod tests {
     }
 
     #[gpui::test]
+    fn typing_burst_notifies_once_per_frame(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+        use std::{cell::Cell, rc::Rc};
+        struct Root(Entity<super::TerminalView>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        cx.update(gpui_base::init);
+        let terminal = cx.new(|cx| {
+            let mut terminal = super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 5), cx);
+            terminal.standalone = true;
+            terminal
+        });
+        cx.run_until_parked();
+        let count = Rc::new(Cell::new(0));
+        let observed = count.clone();
+        let _subscription = cx.update(|cx| cx.observe(&terminal, move |_, _| observed.set(observed.get() + 1)));
+        terminal.update(cx, |terminal, _| terminal.typed_at.set(Some(std::time::Instant::now())));
+        for _ in 0..5 {
+            terminal.update(cx, |terminal, cx| terminal.ingest_test(b"x", cx));
+        }
+        assert_eq!(count.get(), 1);
+        let (_, cx) = cx.add_window_view(|_, _| Root(terminal.clone()));
+        cx.run_until_parked();
+        let after_frame = count.get();
+        terminal.update(cx, |terminal, cx| terminal.ingest_test(b"x", cx));
+        assert_eq!(count.get(), after_frame + 1);
+    }
+
+    #[gpui::test]
     fn standalone_terminal_stays_visible_across_main_window_frames(cx: &mut gpui::TestAppContext) {
         use gpui::*;
         let terminal = cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (120, 40), cx));
@@ -2818,6 +2901,47 @@ mod tests {
             assert_ne!(terminal.title, "outdated replay");
             assert!(tx.is_closed(), "the wrong-sized replay must not be consumed");
         });
+    }
+
+    #[gpui::test]
+    fn canvas_terminal_grid_tracks_world_size_and_has_fixed_insets(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+        struct Root { terminal: Entity<super::TerminalView>, width: f32, zoom: f32 }
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(self.width * self.zoom)).h(px(300. * self.zoom)).child(self.terminal.clone())
+            }
+        }
+        let (root, cx) = cx.add_window_view(|_, cx| Root {
+            terminal: cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 5), cx)),
+            width: 400., zoom: 1.,
+        });
+        let set = |cx: &mut VisualTestContext, width: f32, zoom: f32| {
+            root.update(cx, |root, cx| {
+                root.width = width; root.zoom = zoom;
+                root.terminal.update(cx, |terminal, cx| terminal.set_scale(zoom, size(px(width), px(300.)), true, 0., cx));
+                cx.notify();
+            });
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        };
+        let geometry = |cx: &mut VisualTestContext| root.read_with(cx, |root, cx| {
+            let terminal = root.terminal.read(cx);
+            let grid = terminal.grid.borrow();
+            (terminal.dimensions(), grid.cell, grid.origin)
+        });
+        set(cx, 400., 1.);
+        let (grid, cell, origin) = geometry(cx);
+        let (pad_x, pad_y) = super::pad();
+        assert!((400. - f32::from(origin.x) - f32::from(cell.width) * f32::from(grid.0) - pad_x).abs() < 0.01);
+        assert!((300. - f32::from(origin.y) - f32::from(cell.height) * f32::from(grid.1) - pad_y).abs() < 0.01);
+        set(cx, 405., 1.);
+        let (_, _, wider_origin) = geometry(cx);
+        assert_eq!(origin, wider_origin, "inset stays fixed as the pane changes size");
+        set(cx, 400., 0.73);
+        let (zoom_grid, zoom_cell, _) = geometry(cx);
+        assert_eq!(zoom_grid, grid, "zoom preserves columns and rows");
+        assert!((f32::from(zoom_cell.width) - f32::from(cell.width) * 0.73).abs() < 0.01, "zoom preserves the picture's cell width");
+        assert!((f32::from(zoom_cell.height) - f32::from(cell.height) * 0.73).abs() < 0.01, "zoom preserves the picture's cell height");
     }
 
     #[gpui::test]
@@ -3020,7 +3144,7 @@ mod tests {
                     is_held: false,
                     prefer_character_input: false,
                 }, window, cx);
-                assert_eq!(terminal.grid.borrow().vt.selection_text(), None);
+                assert_eq!(terminal.grid.borrow().vt.selection_text(true), None);
             });
         });
     }
@@ -3595,7 +3719,6 @@ mod tests {
                     if let RowOp::Text { line, .. } = op { assert_eq!(line.font_size, px(24.)); }
                 }
             }
-            if let Ok(path) = std::env::var("HERDR_SYMBOL_PIXELS") { image.save(path).unwrap(); }
             let scale = window.scale_factor();
             let cell = cell_size(window);
             for (y, slots) in [1, 1, 1, 2, 2, 2, 1].into_iter().enumerate() {
@@ -3701,7 +3824,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_click_the_program_takes_ends_the_selection(cx: &mut gpui::TestAppContext) {
+    fn a_mouse_reporting_program_allows_modified_copy_then_takes_an_unmodified_click(cx: &mut gpui::TestAppContext) {
         use gpui::*;
 
         struct Root(Entity<super::TerminalView>);
@@ -3716,19 +3839,23 @@ mod tests {
         });
         cx.run_until_parked();
         let terminal = root.read_with(cx, |root, _| root.0.clone());
-        terminal.update(cx, |t, _| {
+        let (start, end) = terminal.update(cx, |t, _| {
             let mut g = t.grid.borrow_mut();
-            // The program tracks the mouse, and a Shift+drag selected some text.
             g.vt.write(b"\x1b[?1000hold text");
-            g.vt.select(super::Select::Press, 0, 0, 0., 5., 10., 60.);
-            g.vt.select(super::Select::Drag, 2, 0, 25., 5., 10., 60.);
-            g.vt.select(super::Select::Release, 2, 0, 25., 5., 10., 60.);
             assert!(g.vt.mouse_tracking());
-            assert!(g.vt.selection_text().is_some());
+            let start = g.origin + point(g.cell.width * 0.1, g.cell.height * 0.5);
+            let end = g.origin + point(g.cell.width * 9.1, g.cell.height * 0.5);
+            (start, end)
         });
+        let shift = Modifiers { shift: true, ..Modifiers::default() };
+        cx.simulate_mouse_down(start, MouseButton::Left, shift);
+        // The drag remains a selection even after releasing the override key.
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        cx.update(|_, app| assert_eq!(app.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("old text")));
         cx.simulate_mouse_down(point(px(50.), px(50.)), MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(point(px(50.), px(50.)), MouseButton::Left, Modifiers::default());
-        assert_eq!(terminal.read_with(cx, |t, _| t.grid.borrow().vt.selection_text()), None);
+        assert_eq!(terminal.read_with(cx, |t, _| t.grid.borrow().vt.selection_text(true)), None);
     }
 
     #[gpui::test]
@@ -3743,7 +3870,7 @@ mod tests {
         vt.select(Select::Press, 2, 0, 25., 5., 10., 60.);
         vt.select(Select::Drag, 3, 0, 30., 5., 10., 60.);
         vt.select(Select::Release, 3, 0, 30., 5., 10., 60.);
-        assert_eq!(vt.selection_text().as_deref(), Some(">"));
+        assert_eq!(vt.selection_text(true).as_deref(), Some(">"));
         let window = cx.add_window(|_, _| Empty);
 
         window.update(cx, |_, window, _| {

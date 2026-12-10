@@ -1,0 +1,350 @@
+//! Canvas pane commands and split-divider input. Classic uses its own tab trees.
+use super::*;
+use crate::canophy::{Direction, Split};
+use crate::layout::Axis;
+
+impl Tile {
+    pub(super) fn contains(&self, id: &str) -> bool {
+        self.tree.as_ref().is_some_and(|tree| tree.contains(id))
+    }
+
+    pub(super) fn hides(&self, id: &str) -> bool {
+        self.zoomed.as_deref().is_some_and(|zoomed| zoomed != id) && self.contains(id)
+    }
+
+    pub(super) fn insert(&mut self, target: Option<&str>, id: String, dir: Direction, ratio: f32) {
+        self.divider_drag = None;
+        self.zoomed = None;
+        let Some(tree) = &mut self.tree else {
+            self.tree = Some(Split::Leaf(id));
+            return;
+        };
+        let mut target = target.map(str::to_owned).unwrap_or_else(|| tree.first_leaf().to_owned());
+        // A target that left the tree (closed, hidden) must not strand the new pane.
+        if !tree.contains(&target) { target = tree.first_leaf().to_owned(); }
+        tree.split(&target, id, dir, ratio);
+    }
+
+    pub(super) fn rects(&self, gap: f32) -> Vec<(String, canophy::Rect)> {
+        let mut rects = self.tree.as_ref().map(|tree| tree.rects(self.area, gap)).unwrap_or_default();
+        if let Some((_, rect)) = rects.iter_mut().find(|(id, _)| self.zoomed.as_ref() == Some(id)) {
+            *rect = self.area;
+        }
+        rects
+    }
+}
+
+impl AppWindow {
+    pub(in crate::window) fn tile_hides_toolbar(&self) -> bool {
+        self.canvas_state.locked() && self.person.tile_hide_toolbar
+    }
+
+    pub(super) fn canvas_corner_radius(&self) -> f32 {
+        if self.canvas_state.locked() { self.person.tile_corner_radius } else { self.person.canvas_corner_radius }
+    }
+
+    pub(in crate::window) fn canvas_pane_command(&mut self, name: &str, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.canvas_state;
+        if matches!(name, "pane.resize" | "pane.equalize") && !state.locked() {
+            return self.fail(format!("{name} requires tile view"));
+        }
+        if name == "pane.equalize" {
+            if let Some(tile) = &mut self.canvas_state.tile {
+                tile.divider_drag = None;
+                if let Some(tree) = &mut tile.tree { tree.equalize(); }
+            }
+            return self.tile_canvas(false, window, cx);
+        }
+        let pane = Self::arg(args, "pane").or_else(|| state.selected.last().map(String::as_str));
+        let Some(pane) = pane.and_then(|id| state.doc.panes.iter().find(|p| p.id == id && state.doc.shown(p))) else {
+            return self.fail(pane.map_or_else(|| "Select a canvas pane first".into(), |id| format!("No canvas pane {id:?} in view")));
+        };
+        let id = pane.id.clone();
+        let tiled = state.tile.as_ref().filter(|t| t.contains(&id));
+        let dir = || args["direction"].as_str().and_then(Direction::parse);
+        let neighbor = |direction| {
+            if let Some(tile) = tiled {
+                tile.tree.as_ref()?.neighbor(&id, direction, tile.area, self.person.tile_gap)
+            } else if state.locked() {
+                None
+            } else {
+                let mut panes = self.keyboard_cells();
+                panes.retain(|(id, _)| !state.doc.spaces.iter().any(|space| space.space == *id));
+                canophy::split::neighbor_in(&panes, &id, direction, false)
+            }
+        };
+        match name {
+            "pane.split" => {
+                let Some(direction @ (Direction::Right | Direction::Down)) = dir() else {
+                    return self.fail("pane.split direction must be right or down");
+                };
+                if state.locked() && tiled.is_none() { return self.fail("Select an expanded pane in tile view to split it"); }
+                if !args["mod"].is_null() || !args["props"].is_null() { return self.fail("Mod splits require a Classic tab"); }
+                let rect = pane.rect;
+                let gap = self.person.canvas_gap;
+                let point = match direction.axis() {
+                    Axis::Row => [rect.x + rect.w + gap, rect.y],
+                    Axis::Column => [rect.x, rect.y + rect.h + gap],
+                };
+                return self.create_canvas_at(json!({"point":point,"argv":args["argv"]}), Some((&id, direction)), person, window, cx);
+            }
+            "pane.close" => {
+                let (boxed, written) = (pane.boxed(), pane.text().is_some());
+                if boxed && self.refuse_to_close_drafts(std::slice::from_ref(&id)) { return; }
+                if person && written { return self.confirm_close_written(vec![id], window, cx); }
+                let target = if boxed { json!({"pane":id}) } else { json!({"terminal":id}) };
+                return self.close_canvas_cell(&target, window, cx);
+            }
+            "pane.zoom" => {
+                if !state.locked() { return self.expand_canvas_cell(&json!({"terminal":id}), window, cx); }
+                let Some(tile) = self.canvas_state.tile.as_mut().filter(|t| t.contains(&id)) else {
+                    return self.fail("Select an expanded pane in tile view to zoom it");
+                };
+                tile.divider_drag = None;
+                tile.zoomed = if tile.zoomed.as_ref() == Some(&id) { None } else { Some(id.clone()) };
+                self.focus_canvas_pane(id, window, cx);
+            }
+            "pane.go" => {
+                let Some(direction) = dir() else { return self.fail("pane.go direction must be left, right, up or down"); };
+                if let Some(to) = neighbor(direction) {
+                    self.focus_canvas_pane(to, window, cx);
+                }
+            }
+            "pane.swap" => {
+                let to = match super::super::swap_by(args) {
+                    Ok(super::super::SwapBy::Target(to)) => to.to_owned(),
+                    Ok(super::super::SwapBy::Direction(direction)) => {
+                        let Some(to) = neighbor(Direction::parse(direction).unwrap()) else { return };
+                        to
+                    }
+                    Err(error) => return self.fail(error),
+                };
+                let rect = pane.rect;
+                let pinned = pane.pinned.is_some();
+                if let Some(tile) = &mut self.canvas_state.tile {
+                    if !tile.tree.as_mut().is_some_and(|tree| tree.swap(&id, &to)) {
+                        return self.fail("Both panes must be in tile view to swap them");
+                    }
+                    tile.divider_drag = None;
+                    self.tile_canvas(false, window, cx);
+                } else {
+                    let Some(other) = self.canvas_state.doc.panes.iter().find(|p| p.id == to && self.canvas_state.doc.shown(p)) else {
+                        return self.fail(format!("No canvas pane {to:?} in view"));
+                    };
+                    if id == to { return; }
+                    let (other_rect, other_pinned) = (other.rect, other.pinned.is_some());
+                    let state = &mut self.canvas_state;
+                    for (id, rect, pinned) in [(id, other_rect, pinned), (to, rect, other_pinned)] {
+                        if state.doc.panes.iter().any(|p| p.id == id && p.size().is_some()) {
+                            state.step(canophy::Intent::TerminalSize { id: id.clone(), size: [rect.w, rect.h] });
+                        }
+                        if pinned {
+                            let screen = state.doc.camera.rect_to_screen(rect.array());
+                            state.step(canophy::Intent::Pin { id, screen: Some(screen) });
+                        } else {
+                            state.step(canophy::Intent::Place(vec![(id, rect)]));
+                        }
+                    }
+                    self.canvas_changed(cx);
+                    cx.notify();
+                }
+            }
+            "pane.resize" => {
+                let Some(direction) = dir() else { return self.fail("pane.resize direction must be left, right, up or down"); };
+                let step = if args["px"].is_null() { self.person.tile_resize_step } else {
+                    let Some(px) = args["px"].as_f64().map(|v| v as f32).filter(|v| v.is_finite() && *v > 0.) else {
+                        return self.fail("pane.resize px must be a positive number");
+                    };
+                    px
+                };
+                let Some(tile) = self.canvas_state.tile.as_mut().filter(|t| t.contains(&id)) else {
+                    return self.fail("Select an expanded pane in tile view to resize it");
+                };
+                tile.divider_drag = None;
+                if let Some(tree) = &mut tile.tree {
+                    tree.resize_pane(&id, direction, step, tile.area, self.person.tile_gap, self.person.tile_min_pane);
+                }
+                self.tile_canvas(false, window, cx);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    pub(super) fn focus_canvas_pane(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        if let Some(tile) = &mut state.tile && tile.zoomed.is_some() && tile.contains(&id) {
+            tile.zoomed = Some(id.clone());
+        }
+        state.selected = vec![id.clone()];
+        state.close_panel_focus = false;
+        state.wire.selected = None;
+        if let Some(pane) = self.model.pane_of(&id) { self.model.focus_pane(&pane); }
+        self.tile_canvas(false, window, cx);
+        self.sync(window, cx);
+        if let Some(term) = self.terms.get(&cell_slot(&id))
+            && self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.size().is_some())
+        {
+            self.canvas_state.mode = false;
+            term.focus.focus(window, cx);
+        } else {
+            self.canvas_state.mode = true;
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn tile_dividers(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let state = &self.canvas_state;
+        if state.layout_motion.is_some() || state.motion.camera.target().is_some() { return vec![]; }
+        let Some(tile) = state.tile.as_ref().filter(|t| t.zoomed.is_none()) else { return vec![] };
+        let Some(tree) = &tile.tree else { return vec![] };
+        let gap = self.person.tile_gap;
+        tree.dividers(tile.area, gap).into_iter().map(|divider| {
+            let [x, y, w, h] = self.canvas_state.doc.camera.rect_to_screen(divider.rect);
+            let row = divider.axis == Axis::Row;
+            let hit = super::super::HANDLE;
+            let line = self.person.tile_divider_width;
+            let color = settings::color_or_literal(&self.person.tile_divider_color);
+            div().absolute().flex().items_center().justify_center().occlude()
+                .when(row, |d| d.left(px(x + (w - hit) / 2.)).top(px(y)).w(px(hit)).h(px(h)).cursor_col_resize())
+                .when(!row, |d| d.left(px(x)).top(px(y + (h - hit) / 2.)).w(px(w)).h(px(hit)).cursor_row_resize())
+                .when(gap == 0. && line > 0., |d| d.child(super::super::separator_line(row, line, color, 0.)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    if let Some(tile) = &mut this.canvas_state.tile && let Some(tree) = &tile.tree {
+                        tile.divider_drag = Some(TileDrag { divider: divider.clone(), start: divider_position(e.position, row), tree: tree.clone() });
+                        cx.stop_propagation();
+                    }
+                })).into_any_element()
+        }).collect()
+    }
+
+    pub(super) fn tile_drag_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.canvas_state.tile.as_ref().is_some_and(|tile| tile.swap_drag.is_some()) {
+            let changed = if event.pressed_button == Some(MouseButton::Left) {
+                self.update_drop(event.position)
+            } else {
+                let tile = self.canvas_state.tile.as_mut().unwrap();
+                tile.swap_drag = None;
+                tile.drop.take().is_some()
+            };
+            if changed { cx.notify(); }
+            return true;
+        }
+        self.tile_divider_move(event, window, cx)
+    }
+
+    fn tile_divider_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if event.pressed_button != Some(MouseButton::Left) { return self.end_tile_drag(cx); }
+        let zoom = self.canvas_state.doc.camera.zoom();
+        let Some(tile) = &mut self.canvas_state.tile else { return false };
+        let Some(drag) = &tile.divider_drag else { return false };
+        let divider = &drag.divider;
+        let position = divider_position(event.position, divider.axis == Axis::Row);
+        let mut tree = drag.tree.clone();
+        tree.resize(&divider.path, divider.index, (position - drag.start) / zoom, tile.area, self.person.tile_gap, self.person.tile_min_pane);
+        if tile.tree.as_ref() != Some(&tree) {
+            tile.tree = Some(tree);
+            self.tile_canvas(false, window, cx);
+        }
+        true
+    }
+
+    /// The tile under a grip drag at `position` and the side of it the drop would land on
+    /// (None, the middle, swaps the two).
+    fn drop_at(&self, position: Point<Pixels>) -> Option<(String, Option<Direction>)> {
+        let tile = self.canvas_state.tile.as_ref().filter(|tile| tile.zoomed.is_none())?;
+        let pane = tile.swap_drag.as_ref()?;
+        let tree = tile.tree.as_ref().filter(|tree| tree.contains(pane))?;
+        if self.canvas_input_covered(position) { return None; }
+        let bounds = self.canvas_bounds().filter(|bounds| bounds.contains(&position))?;
+        let at = position - bounds.origin;
+        self.canvas_state.marquee_cells.borrow().iter().find_map(|(id, &rect)| {
+            let area = Bounds::new(point(px(rect[0]), px(rect[1])), size(px(rect[2]), px(rect[3])));
+            (id != pane && tree.contains(id) && area.contains(&at))
+                .then(|| (id.clone(), canophy::drop_zone(rect, [f32::from(at.x), f32::from(at.y)])))
+        })
+    }
+
+    /// The tree after dropping `pane` on `target`, or None when that changes nothing.
+    fn dropped_tree(&self, pane: &str, target: &str, zone: Option<Direction>) -> Option<Split> {
+        let mut tree = self.canvas_state.tile.as_ref()?.tree.clone()?;
+        let done = match zone {
+            Some(direction) => tree.move_pane(pane, target, direction, self.person.tile_split_ratio),
+            None => tree.swap(pane, target),
+        };
+        done.then_some(tree)
+    }
+
+    /// Follows a grip drag: previews where the pane would land, from the tree the drop would
+    /// produce, so the blue shape is exactly what the release makes. True when it changed.
+    pub(super) fn update_drop(&mut self, position: Point<Pixels>) -> bool {
+        let hit = self.drop_at(position);
+        let Some(tile) = self.canvas_state.tile.as_ref() else { return false };
+        let Some(pane) = tile.swap_drag.clone() else { return false };
+        if let (Some(drop), Some((target, zone))) = (&tile.drop, &hit) && drop.target == *target && drop.zone == *zone {
+            return false;
+        }
+        let from = tile.drop.as_ref().map(|drop| drop.rect);
+        let next = hit.and_then(|(target, zone)| {
+            let tree = self.dropped_tree(&pane, &target, zone)?;
+            let rect = tree.rects(tile.area, self.person.tile_gap).into_iter().find(|(id, _)| *id == pane)?.1;
+            let rect = self.canvas_state.doc.camera.rect_to_screen(rect);
+            Some(DropPreview { target, zone, rect, from: from.unwrap_or(rect) })
+        });
+        let changed = next.is_some() || from.is_some();
+        if let Some(tile) = &mut self.canvas_state.tile { tile.drop = next; }
+        changed
+    }
+
+    /// The blue shape a grip drag would make, easing from the last one to the next.
+    pub(super) fn tile_drop_preview(&self) -> Option<AnyElement> {
+        let drop = self.canvas_state.tile.as_ref()?.drop.as_ref()?;
+        let color = settings::color_or_literal(&self.person.tile_drop_color);
+        let to = drop.rect;
+        let from = if self.person.tile_animate_drop { drop.from } else { to };
+        let key = SharedString::from(format!("tile-drop-{}-{:?}", drop.target, drop.zone));
+        Some(div().absolute()
+            .rounded(wpx(self.canvas_corner_radius().max(6.)))
+            .border_2().border_color(color.opacity(0.9)).bg(color.opacity(0.2))
+            .with_animation(key, Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()), move |d, t| {
+                let [x, y, w, h] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
+                d.left(px(x)).top(px(y)).w(px(w)).h(px(h))
+            })
+            .into_any_element())
+    }
+
+    /// Release a header grip over a visible tile: the middle swaps the two panes, an edge
+    /// puts the dragged pane beside it on that side.
+    pub(super) fn end_tile_swap(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.canvas_state.tile.as_ref().and_then(|tile| tile.swap_drag.clone()) else { return false };
+        let hit = self.drop_at(position);
+        let tile = self.canvas_state.tile.as_mut().unwrap();
+        tile.swap_drag = None;
+        tile.drop = None;
+        match hit {
+            Some((target, None)) => self.run("pane.swap", json!({"pane":pane,"target":target}), window, cx),
+            Some((target, zone)) => {
+                if let Some(tree) = self.dropped_tree(&pane, &target, zone) {
+                    let tile = self.canvas_state.tile.as_mut().unwrap();
+                    tile.tree = Some(tree);
+                    tile.divider_drag = None;
+                    self.tile_canvas(false, window, cx);
+                }
+            }
+            None => {}
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn end_tile_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.canvas_state.tile.as_mut().and_then(|t| t.divider_drag.take()).is_none() { return false; }
+        self.canvas_changed(cx);
+        cx.notify();
+        true
+    }
+}
+
+fn divider_position(point: Point<Pixels>, row: bool) -> f32 {
+    f32::from(if row { point.x } else { point.y })
+}

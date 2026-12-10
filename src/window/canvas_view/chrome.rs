@@ -104,7 +104,7 @@ impl Element for Layer {
                     fits(bounds, local_canvas, &occupied).then_some(bounds)
                 }
                 Placement::Helper | Placement::Below => place_helper(
-                    size, control.host, local_canvas, &occupied, matches!(control.placement, Placement::Below),
+                    size, control.host, local_canvas, &occupied, matches!(control.placement, Placement::Below) || settings::get().pane_helper_position == settings::HelperPosition::Bottom,
                 ),
             };
             if let Some(bounds) = placement {
@@ -263,6 +263,7 @@ impl AppWindow {
 
     pub(in crate::window) fn open_canvas_in(&self, fallback: Size<Pixels>) -> canophy::Rect {
         let canvas = self.canvas_bounds().unwrap_or(Bounds::new(point(px(0.), px(0.)), fallback));
+        if self.tile_hides_toolbar() { return uncovered(canvas.size, None); }
         let bounds = self.bounds.borrow();
         let edge = self.chrome.walk().iter().flat_map(|n| &n.floating).find(|f| f.id == "toolbar" && !f.hidden).map(|f| f.edge);
         let toolbar = bounds.get("cover:canvas-float:toolbar").zip(edge)
@@ -286,6 +287,7 @@ impl AppWindow {
 
     /// A pane's actual screen footprint, relative to the canvas viewport.
     pub(super) fn pane_screen_bounds(&self, pane: &canvas::Pane) -> Option<Bounds<Pixels>> {
+        if self.canvas_state.tile.as_ref().is_some_and(|tile| tile.hides(&pane.id)) { return None; }
         let [x, y, w, h] = canophy::layout::screen(self.canvas_state.doc.camera, pane, self.wire_cell_rect(pane)?);
         Some(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))
     }
@@ -369,17 +371,8 @@ mod tests {
             assert_eq!(open[3], f32::from(cover.top() - viewport.top()));
             assert_eq!(open[2], f32::from(viewport.size.width));
 
-            let placed = this.canvas_state.chrome.borrow();
-            assert_eq!(placed.len(), 2);
-            for (index, control) in placed.iter().enumerate() {
-                assert!(fits(control.bounds, viewport, &[]));
-                assert!(
-                    placed[index + 1..]
-                        .iter()
-                        .all(|other| !control.bounds.intersects(&other.bounds))
-                );
-                assert!(this.canvas_chrome_at(control.bounds.center()));
-            }
+            // Selected panes keep their actions in their headers: nothing floats beside them.
+            assert!(this.canvas_state.chrome.borrow().is_empty());
         }));
     }
 

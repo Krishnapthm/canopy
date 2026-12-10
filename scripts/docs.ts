@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { lintStyle, wikiPages } from "./doc-style";
 
 export type Command = { name: string; about: string; args: { name: string; required: boolean }[] };
-export type Reference = { help: string; commands: Command[] };
+// `mods` names the shipped mods: their actions (`<mod>.<command>`) are not in `canopy commands`.
+export type Reference = { help: string; commands: Command[]; mods?: string[] };
 
 const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
 const code = (value: string) => `\`${cell(value)}\``;
@@ -69,7 +70,11 @@ export function checkExample(source: string, ref: Reference): string[] {
     const name = args.shift();
     if (!name || name.startsWith("<")) continue;
     const command = ref.commands.find(c => c.name === name);
-    if (!command) { errors.push(`unknown app command: ${name}`); continue; }
+    if (!command) {
+      // shortcut: a shipped mod's action is accepted by its mod name; check its command once mods declare them.
+      if (!ref.mods?.includes(name.split(".")[0])) errors.push(`unknown app command: ${name}`);
+      continue;
+    }
     if (args.length === 1 && args[0].trimStart().startsWith("{")) continue;
     const flags = new Set(command.args.map(a => `--${a.name}`));
     for (let i = 0; i < args.length; i += 2) {
@@ -114,7 +119,8 @@ async function run(binary: string, arg: string): Promise<string> {
 async function main() {
   const [mode, binary = `target/debug/canopy${process.platform === "win32" ? ".exe" : ""}`] = process.argv.slice(2);
   if (mode !== "generate" && mode !== "check") throw new Error("usage: bun scripts/docs.ts <generate|check> [binary]");
-  const ref = { help: await run(binary, "--help"), commands: JSON.parse(await run(binary, "commands")) as Command[] };
+  const mods = (await readdir("defaults/mods", { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name);
+  const ref = { help: await run(binary, "--help"), commands: JSON.parse(await run(binary, "commands")) as Command[], mods };
   const pages = { "docs/wiki/Commands.md": commandPage(ref.commands) };
   const errors: string[] = [];
   for (const [file, content] of Object.entries(pages)) {
