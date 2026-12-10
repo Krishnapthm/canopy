@@ -167,46 +167,22 @@ impl AppWindow {
             || state.region.is_some()
     }
 
-    /// Describe the bars in placement priority: active wire, hover, then pane paint order.
+    /// Floating controls drawn over the canvas: only the annotation bar now. Every other pane
+    /// action lives in the pane's header (`header_buttons`).
     pub(super) fn helper_bars(&self, doc: &Document, cx: &mut Context<Self>) -> Vec<chrome::Control> {
-        if self.bars_hidden() { return vec![]; }
-        let state = &self.canvas_state;
-        let wiring = state.wire.drag.as_ref().filter(|_| state.wire.sticky).map(|d| d.0.as_str());
-        let edges = crate::wire::all(doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
-        let mut targets: Vec<_> = doc.panes.iter().filter(|pane| {
-            doc.shown(pane) && (self.canvas_annotation_bar(pane) || wiring == Some(pane.id.as_str())
-                || state.bar_hover.as_ref() == Some(&pane.id)
-                || state.selected.contains(&pane.id))
-        }).collect();
-        targets.sort_by(|a, b| {
-            let priority = |p: &canvas::Pane| (wiring == Some(p.id.as_str()),
-                state.bar_hover.as_ref() == Some(&p.id), paint_order(p));
-            priority(b).cmp(&priority(a)).then_with(|| a.id.cmp(&b.id))
-        });
-
-        targets.into_iter().filter_map(|pane| {
-            let id = &pane.id;
-            let host = self.pane_screen_bounds(pane)?;
-            #[cfg(target_os = "macos")]
-            if self.canvas_annotation_bar(pane) {
-                return Some(chrome::Control {
-                    pane: id.clone(), host, placement: chrome::Placement::Below,
-                    element: self.annotation_controls(id, false, f32::from(host.size.width), cx).into_any_element(),
-                });
-            }
-            // The bar follows the pane's scale only between 75% and 100%, so it stays usable.
-            let scale = canophy::layout(doc.camera, pane).scale.clamp(0.75, 1.0);
-            let actions = self.helper_actions(pane, cx);
-            if actions.is_empty() { return None; }
-            let bar = self.bar(id, actions, scale, connect_active(id, wiring, &edges), cx)
-                .when(canvas::header_height(&pane.kind) == 0., |d| {
-                    d.items_center().child(self.note_move_grip(id, scale, cx)).child(self.pane_color_swatch(id, cx))
+        #[cfg(not(target_os = "macos"))]
+        let _ = (doc, cx);
+        #[cfg(target_os = "macos")]
+        if !self.bars_hidden() {
+            return doc.panes.iter().filter(|pane| doc.shown(pane) && self.canvas_annotation_bar(pane)).filter_map(|pane| {
+                let host = self.pane_screen_bounds(pane)?;
+                Some(chrome::Control {
+                    pane: pane.id.clone(), host, placement: chrome::Placement::Below,
+                    element: self.annotation_controls(&pane.id, false, f32::from(host.size.width), cx).into_any_element(),
                 })
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
-            Some(chrome::Control { pane: id.clone(), host, placement: chrome::Placement::Helper, element: bar.into_any_element() })
-        }).collect()
+            }).collect();
+        }
+        vec![]
     }
 
     fn helper_actions(&self, pane: &canvas::Pane, cx: &App) -> Vec<BarAction> {
@@ -241,23 +217,25 @@ impl AppWindow {
         actions
     }
 
-    /// The pane's own actions as small header buttons, so a boxed pane's common actions sit in
-    /// its header as well as in the floating bar. Connect and Close stay bar-only (Connect needs
-    /// the pointer; Close has the pane menu).
-    pub(super) fn card_header_actions(&self, pane: &canvas::Pane, cx: &mut Context<Self>) -> Div {
+    /// The pane's actions as small header buttons: the one place pane controls live, for boxed
+    /// panes, expanded terminals and collapsed pills alike. Connect lights while the pane is wired.
+    pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Div {
         let mut row = div().flex().flex_none().items_center();
-        let actions = self.helper_actions(pane, cx).into_iter()
-            .filter(|a| !matches!(a.command.as_str(), "canvas.connect" | "canvas.close"));
-        for (index, BarAction { icon, label, command, args }) in actions.enumerate() {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return row };
+        for (index, BarAction { icon, label, command, args }) in self.helper_actions(pane, cx).into_iter().enumerate() {
             let id = pane.id.clone();
-            let group = SharedString::from(format!("card-header-{id}-{index}"));
+            let active = command == "canvas.connect" && self.connect_on(&id);
+            let group = SharedString::from(format!("header-button-{id}-{index}"));
             row = row.child(div().id(group.clone()).group(group.clone()).role(gpui::Role::Button).aria_label(label.clone())
                 .size(wpx(20.)).flex_none().flex().items_center().justify_center().rounded(wpx(4.))
-                .cursor_pointer().hover(|d| d.bg(c("hover")))
-                .child(svg().path(icon).size(wpx(14.)).text_color(c("muted-foreground")).group_hover(group, |s| s.text_color(c("foreground"))))
+                .cursor_pointer().hover(|d| d.bg(c("hover"))).when(active, |d| d.bg(c("hover")))
+                .child(svg().path(icon).size(wpx(14.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
+                    .group_hover(group, |s| s.text_color(c("foreground"))))
                 .tooltip(strip_tooltip(label.to_string(), Some(&command)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                    // Connect draws a wire with the pointer; the keyboard's `c` runs canvas.connect.
+                    if command == "canvas.connect" { return this.wire_start(&id, e.position(), window, cx); }
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![id.clone()];
                     this.run_key(&command, args.clone(), window, cx);
@@ -266,30 +244,19 @@ impl AppWindow {
         row
     }
 
+    fn connect_on(&self, id: &str) -> bool {
+        let state = &self.canvas_state;
+        let wiring = state.wire.drag.as_ref().filter(|_| state.wire.sticky).map(|d| d.0.as_str());
+        let edges = crate::wire::all(&state.doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
+        connect_active(id, wiring, &edges)
+    }
+
     /// Reuse helper actions when the pane is too crowded for a bar.
     pub(super) fn pane_helper_menu_items(&self, id: &str, cx: &App) -> Vec<Value> {
         self.canvas_state.doc.panes.iter().find(|p| p.id == id)
             .map(|p| self.helper_actions(p, cx).into_iter()
                 .map(|a| json!([a.label.to_string(), a.command, a.args])).collect())
             .unwrap_or_default()
-    }
-
-    fn note_move_grip(&self, id: &str, s: f32, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let id = id.to_owned();
-        div().id(SharedString::from(format!("note-grip-{id}"))).size(px(24. * s))
-            .flex().items_center().justify_center().cursor(CursorStyle::OpenHand)
-            .rounded(px(ui::RADIUS_SM)).hover(|d| d.bg(c("hover")))
-            .child(svg().path("icons/grip-vertical.svg").size(px(14. * s)).text_color(c("muted-foreground")))
-            .tooltip(strip_tooltip("Drag to move".into(), None))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                this.raise_pane(&id, cx);
-                this.focus.focus(window, cx);
-                this.canvas_state.selected = vec![id.clone()];
-                this.canvas_state.wire.selected = None;
-                this.start_preview_drag(&id, e.position);
-                cx.notify();
-                cx.stop_propagation();
-            }))
     }
 
     /// One helper bar pill at scale `s`, positioned by its caller. `connected` highlights Connect.
