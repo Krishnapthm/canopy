@@ -137,4 +137,6 @@ test("runningFor words the time since the start stamp, and only while running", 
   expect(runningFor(busy(undefined), 5000)).toBeNull();
   expect(runningFor(busy("junk"), 5000)).toBeNull();
   expect(runningFor({ ...busy("1000"), foreground: { pid: 10 } }, 5000)).toBeNull();
+  // A command that never ran has no terminal; its row must still render.
+  expect(runningFor(null, 5000)).toBeNull();
 });

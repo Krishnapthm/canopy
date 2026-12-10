@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { appHome, readTextFile, writeTextFile, exec, hc, home, terminals, spaces, canvasPanes, placement, props, shared, setShared, nextCommand, notify, run, openOverlay, closeOverlay, theme, ui, settings } from "canopy";
+import { appHome, readTextFile, writeTextFile, exec, hc, home, terminals, spaces, canvasPanes, props, shared, setShared, nextCommand, notify, run, closeOverlay, theme, ui, settings } from "canopy";
 
 const REV = "quick-commands.rev";
 const NAME_FADE = 18;
@@ -89,8 +89,9 @@ export function commandTerminal(list, id, space) {
 
 // "Running for 12 min" from the start stamp Canopy put on the terminal; null when it has none.
 export function runningFor(t, now) {
+  if (!t || !running(t)) return null;
   const started = Number(t.labels?.["canopy.command.started"]);
-  if (!running(t) || !Number.isFinite(started) || started <= 0) return null;
+  if (!Number.isFinite(started) || started <= 0) return null;
   const s = Math.max(0, Math.floor((now - started) / 1000));
   const text = s < 60 ? s + " sec" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
   return "Running for " + text;
@@ -133,7 +134,7 @@ export function hasPane(t) {
 }
 
 export default class QuickCommands extends View {
-  // Load each copy and let only the floating pill receive mod commands.
+  // Load each copy; only the floating host copy receives mod commands.
   init(_props, cx) {
     this.commands = [];
     this.error = null;
@@ -141,10 +142,9 @@ export default class QuickCommands extends View {
     this.rev = shared(REV) ?? 0;
     this.starting = new Set();
     this.prev = null;
-    this.count = null;
-    this.pulse = false;
     this.shell = null;
     this.form = null;
+    this.hovered = null;
     this.path = appHome() + "/quick-commands.json";
     cx.spawn(cx => this.load(cx));
     cx.spawn(async () => {
@@ -270,10 +270,6 @@ export default class QuickCommands extends View {
 
   // Handle key bindings and toast actions addressed to the pill.
   async command(name, args, cx) {
-    if (name === "open") {
-      this.open();
-      return;
-    }
     if (name === "run" || name === "show" || name === "stop") {
       const list = terminals();
       const spaceList = spaces();
@@ -295,12 +291,6 @@ export default class QuickCommands extends View {
       return;
     }
     throw new Error("Unknown quick-commands command: " + name);
-  }
-
-  // Size the popup for the saved rows; the editor needs a little more room than a short list.
-  open() {
-    const height = Math.max(150 + 26 * this.commands.length, 250);
-    openOverlay({ mod: "quick-commands", kind: "popup", width: 340, height: Math.min(height, 520), props: { list: true } });
   }
 
   // Create fresh inputs for a new command or the saved values being edited.
@@ -365,28 +355,42 @@ export default class QuickCommands extends View {
     }
   }
 
-  // A name that never wraps: it clips, and the last NAME_FADE px fade into the popup color.
-  // Mods can't give a div a gradient, so the fade is thin strips of that color (see files/main.js).
-  fadedName(text, t) {
+  // A name that never wraps: it clips, and the last NAME_FADE px fade into the row's color.
+  // Mods can't give a div a gradient, so the fade is thin strips of that color (see files/main.js);
+  // a hovered row's color is the translucent hover tint over the popover, so `lit` strips carry both.
+  fadedName(text, t, lit) {
     const steps = NAME_FADE / 2;
-    return div().relative().flex_1().min_w(0).child(div().truncate().child(text))
+    return div().relative().flex_1().min_w(0).overflow_hidden().child(div().whitespace_nowrap().child(text))
       .child(h_flex().absolute().top_0().bottom_0().right_0().w(NAME_FADE)
-        .children(Array.from({ length: steps }, (_, i) => div().w(2).h_full().flex_none().bg(t.popover).opacity((i + 1) / steps))));
+        .children(Array.from({ length: steps }, (_, i) => div().w(2).h_full().flex_none().bg(t.popover).opacity((i + 1) / steps)
+          .when(lit, s => s.child(div().size_full().bg(t.hover))))));
   }
 
-  // One command: its dot (pulsing while it runs), name, open-in-pane icon, and one Start or Stop button.
+  // One command: its dot (pulsing while it runs), name and one Start or Stop button. Hovering adds
+  // Open in a pane and Remove over the end of the name, like a pane header's buttons.
   row(cmd, list, activeSpace, t, now) {
+    const lit = this.hovered === cmd.id;
+    const inUse = commandTerminals(list).some(term => term.labels["canopy.command"] === cmd.id);
     const term = commandTerminal(list, cmd.id, activeSpace?.id);
     const state = stateOf(term);
     const busy = state === "running";
     const tip = runningFor(term, now) ?? (state === "done" ? "Finished, shell still open" : "Not run yet");
     const dot = div().size(7).rounded(4).flex_none().bg(busy ? t.accent : state === "done" ? t.dim : t.border);
     return ui.row("qc-" + cmd.id).flex_none()
+      .on_hover((hovered, cx) => {
+        if (hovered) this.hovered = cmd.id;
+        else if (this.hovered === cmd.id) this.hovered = null;
+        cx.notify();
+      })
       .child(busy && settings().quick_commands_pulse !== false ? dot.loop("opacity", { from: 0.35, to: 1, period: 1600 }) : dot)
       .child(h_flex().id("qc-name-" + cmd.id).flex_1().min_w(0).h_full().items_center().tooltip(tip)
-        .on_click((_e, cx) => this.edit(cmd, cx)).child(this.fadedName(cmd.name, t)))
-      .child(ui.iconButton("qc-pane-" + cmd.id, "icons/square-terminal.svg", 24).tooltip("Open in a pane")
-        .when(!term, b => b.opacity(0.45)).when(Boolean(term), b => b.on_click((_e, cx) => this.show(term, cx))))
+        .on_click((_e, cx) => this.edit(cmd, cx)).child(this.fadedName(cmd.name, t, lit)))
+      .when(lit, el => el
+        .child(ui.iconButton("qc-pane-" + cmd.id, "icons/square-terminal.svg", 24).tooltip("Open in a pane")
+          .when(!term, b => b.opacity(0.45)).when(Boolean(term), b => b.on_click((_e, cx) => this.show(term, cx))))
+        .child(ui.iconButton("qc-remove-" + cmd.id, "icons/trash-2.svg", 24).tooltip(inUse ? "Stop it first" : "Remove")
+          .when(inUse, b => b.opacity(0.45))
+          .when(!inUse, b => b.on_click((_e, cx) => cx.spawn(cx => this.save(this.commands.filter(c => c.id !== cmd.id), cx))))))
       .child(busy
         ? ui.iconButton("qc-stop-" + cmd.id, "icons/square.svg", 24).tooltip("Stop").on_click(() => this.stop(term))
         : ui.iconButton("qc-start-" + cmd.id, "icons/play.svg", 24).tooltip("Start").when(!activeSpace, b => b.opacity(0.45))
@@ -457,21 +461,8 @@ export default class QuickCommands extends View {
         action: { name: "quick-commands.show", args: { terminal: t.address } } });
     }
 
-    const count = live.filter(running).length;
-    if (this.count !== null && count !== this.count) {
-      this.pulse = true;
-      this.pulseTimer?.cancel();
-      this.pulseTimer = cx.timer.after(2000, cx => { this.pulse = false; cx.notify(); });
-    }
-    this.count = count;
-    const t = theme();
-    const pulse = (el) => el.loop("opacity", { from: 0.35, to: 1, period: 500 });
-    return h_flex().when(Boolean(placement()?.vertical), el => el.flex_col()).gap(4).items_center()
-      .child(div().relative()
-        .child(ui.iconButton("qc-open", "icons/zap.svg", 28).tooltip("Quick commands").on_click(() => this.open())
-          .when(this.pulse && count === 0, pulse))
-        .when(count > 0, el => el.child(h_flex().absolute().top(0).right(0).min_w(14).h(14).rounded(7)
-          .bg(t.accent).text_color(t.background).text_size(10).items_center().justify_center()
-          .when(this.pulse, pulse).child(String(count)))));
+    // The strip button (src/window/canvas_view.rs) opens the dropdown; this copy only hosts the commands
+    // and the finish toasts, so it draws nothing.
+    return div();
   }
 }

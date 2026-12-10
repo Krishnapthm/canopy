@@ -64,6 +64,11 @@ pub fn state_of(terminals: &[serde_json::Value], id: &str) -> State {
     }
 }
 
+/// How many quick command terminals have a job running, across all spaces (the strip button's badge).
+pub fn running_count(terminals: &[serde_json::Value]) -> usize {
+    terminals.iter().filter(|t| t["state"] == "live" && quick_command(&t["labels"]).is_some() && busy(t)).count()
+}
+
 /// "Running for 12 min", for a job started at `since_ms`.
 pub fn running_for(since_ms: u64, now_ms: u64) -> String {
     let s = now_ms.saturating_sub(since_ms) / 1000;
@@ -132,6 +137,14 @@ mod tests {
         let busy = term("t2", 2, 11);
         assert_eq!(super::state_of(&[idle, busy], "api"), super::State::Running { terminal: "t2".into(), since_ms: Some(5000) });
         assert_eq!(super::state_of(&[term("t3", 1, 11)], "web"), super::State::Off);
+    }
+
+    /// The badge counts only live command terminals with a job running.
+    #[test]
+    fn running_count_counts_busy_command_terminals() {
+        let t = |fg: i64, command: bool| json!({"state":"live","pid":10,"foreground":{"pid":fg},
+            "labels": if command { json!({"canopy.command":"api"}) } else { json!({}) }});
+        assert_eq!(super::running_count(&[t(11, true), t(10, true), t(11, false), t(12, true)]), 2);
     }
 
     /// The run time is worded in seconds, minutes, then hours.

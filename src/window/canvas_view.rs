@@ -637,6 +637,7 @@ fn return_popped_pane(owner: WindowHandle<AppWindow>, addr: &str, cx: &mut App) 
     });
 }
 const USAGE_POPUP: &str = "agent-usage";
+const QUICK_POPUP: &str = "quick-commands";
 
 impl AppWindow {
     /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
@@ -654,6 +655,17 @@ impl AppWindow {
             "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH,
             "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
             "props": {"tab": "usage", "readings": readings, "updated": updated},
+        }), window, cx);
+    }
+
+    /// Open the quick commands dropdown at `at`, tall enough for the saved list or the editor.
+    pub(super) fn open_quick_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = crate::quick_command::saved(&settings::path().with_file_name("quick-commands.json")).len();
+        let height = (150 + 26 * saved).clamp(250, 520);
+        self.open_overlay(QUICK_POPUP.into(), json!({
+            "mod": "quick-commands", "kind": "popup", "width": 340, "height": height,
+            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
+            "props": {"list": true},
         }), window, cx);
     }
 
@@ -5618,6 +5630,9 @@ impl AppWindow {
             .aria_label(label).tooltip(top_strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         let usage_bounds = self.bounds.clone();
+        let quick_bounds = self.bounds.clone();
+        let running = self.person.quick_commands_running_dot.top_bar()
+            && crate::quick_command::running_count(&self.live.values().cloned().collect::<Vec<_>>()) > 0;
         // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) gets a
         // button that shows its space's open tab of that kind, or docks a new one. Changes can be
         // turned off on the welcome's panel page (`workspace.panels`).
@@ -5659,6 +5674,25 @@ impl AppWindow {
                             .map(|b| point(b.right() - settings::z(crate::usage::WIDTH), b.bottom() + px(4.)))
                             .unwrap_or_else(|| event.position());
                         this.open_usage_popup(at, window, cx);
+                    }))))
+            .when(self.folders.contains_key("quick-commands"), |d| d.child(
+                panel_button("canvas-quick-commands", "icons/zap.svg", c("muted-foreground"), c("hover"))
+                    .relative().aria_label("Quick commands").tooltip(top_strip_tooltip("Quick commands".into(), None))
+                    .child(canvas(move |bounds, _, _| {
+                        quick_bounds.borrow_mut().insert("canvas-quick-commands".into(), bounds);
+                    }, |_, _, _, _| {}).absolute().size_full())
+                    // A tiny neutral dot while any command runs.
+                    .when(running, |d| d.child(div().absolute().top(px(5.)).right(px(5.)).size(px(5.)).rounded_full().bg(c("foreground"))))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                        if this.overlays.iter().any(|overlay| overlay.id == QUICK_POPUP) {
+                            this.close_overlay(QUICK_POPUP, window, cx);
+                            return;
+                        }
+                        this.close_menus(window, cx);
+                        let at = this.bounds.borrow().get("canvas-quick-commands")
+                            .map(|b| point(b.right() - settings::z(340.), b.bottom() + px(4.)))
+                            .unwrap_or_else(|| event.position());
+                        this.open_quick_popup(at, window, cx);
                     }))))
             // Lit while tile view is on: it reads the same state as the shortcut.
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c(if state.locked() { "foreground" } else { "muted-foreground" }), c("hover"))
