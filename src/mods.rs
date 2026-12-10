@@ -758,6 +758,11 @@ pub(crate) fn publish_pane_comments(sets: &[crate::comments::CommentSet]) -> boo
 pub fn publish_terminals(v: Value) -> bool {
     publish("terminals", |s| (std::mem::replace(&mut s.terminals, v.clone()), v))
 }
+/// The live terminal records the window last published (what `terminals()` gives mods).
+/// Main thread only, like the snapshot itself.
+pub fn live_terminals() -> Vec<Value> {
+    SNAPSHOT.with(|s| s.borrow().terminals.as_array().cloned().unwrap_or_default())
+}
 pub fn terminal_address(word: &str, source: &str) -> Option<String> {
     SNAPSHOT.with(|s| {
         let s = s.borrow();

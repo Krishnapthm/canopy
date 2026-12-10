@@ -1013,7 +1013,7 @@ impl AppWindow {
             mods::note_fonts(cx);
         }
         #[cfg(target_os = "macos")]
-        crate::macos::set_background_enabled(self.person.run_in_background, cx);
+        crate::macos::apply_person(&self.person, cx);
         let s = settings::Settings::compose(&self.person, &self.chrome.look, self.system_dark);
         let problems = s.problems();
         if !problems.is_empty() {

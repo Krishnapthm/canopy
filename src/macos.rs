@@ -3,10 +3,10 @@ use crate::keys::CommandBinding;
 use gpui::*;
 use gpui_shell::action::ShellAction;
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSColor, NSFont, NSImage, NSMenu, NSMenuDelegate,
+    NSApplication, NSButton, NSColor, NSFont, NSImage, NSMenu, NSMenuDelegate,
     NSMenuItem, NSMenuItemBadge, NSProgressIndicator, NSProgressIndicatorStyle, NSTextField, NSView,
     NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
 };
@@ -14,9 +14,9 @@ use objc2_foundation::{NSData, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes,
 
 actions!(herdr, [Quit, Hide, HideOthers, ShowAll, Settings, Minimize, Zoom, ToggleFullScreen]);
 
-pub fn init(cx: &mut App, run_in_background: bool) {
+pub fn init(cx: &mut App, run_in_background: bool, quick: QuickMenu) {
     let status_item = create_status_item(cx, run_in_background);
-    cx.set_global(BackgroundMode { enabled: run_in_background, status_item });
+    cx.set_global(BackgroundMode { quick, enabled: run_in_background, status_item });
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
@@ -30,7 +30,22 @@ pub fn init(cx: &mut App, run_in_background: bool) {
     set_menus(cx);
 }
 
+/// The `[quick_commands]` settings the menu bar menu reads.
+#[derive(Clone, Copy)]
+pub(crate) struct QuickMenu {
+    pub mode: crate::settings::QuickMenu,
+    pub submenu_after: u8,
+    pub pulse: bool,
+}
+
+impl QuickMenu {
+    pub(crate) fn of(person: &crate::settings::Person) -> Self {
+        Self { mode: person.quick_commands_menu_bar, submenu_after: person.quick_commands_submenu_after, pulse: person.quick_commands_pulse }
+    }
+}
+
 struct BackgroundMode {
+    quick: QuickMenu,
     enabled: bool,
     status_item: Option<(Retained<NSStatusItem>, Retained<StatusTarget>)>,
 }
@@ -40,14 +55,15 @@ pub(crate) fn background_enabled(cx: &App) -> bool {
     cx.try_global::<BackgroundMode>().is_some_and(|mode| mode.enabled)
 }
 
-/// Update the status item when a valid config.toml change is applied.
-pub(crate) fn set_background_enabled(enabled: bool, cx: &mut App) {
-    let Some(mode) = cx.try_global::<BackgroundMode>() else { return };
-    if mode.enabled == enabled { return; }
+/// Update the status item and its quick commands when a valid config.toml change is applied.
+pub(crate) fn apply_person(person: &crate::settings::Person, cx: &mut App) {
+    if cx.try_global::<BackgroundMode>().is_none() { return; }
     let mode = cx.global_mut::<BackgroundMode>();
-    mode.enabled = enabled;
+    mode.quick = QuickMenu::of(person);
+    if mode.enabled == person.run_in_background { return; }
+    mode.enabled = person.run_in_background;
     if let Some((item, _)) = &mode.status_item {
-        item.setVisible(enabled);
+        item.setVisible(mode.enabled);
     }
 }
 
@@ -83,6 +99,22 @@ define_class!(
                 let timer = NSTimer::timerWithTimeInterval_repeats_block(0., false, &block);
                 NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
             }
+        }
+
+        /// A Start or Stop button in a quick command row; its identifier says which.
+        #[unsafe(method(commandAction:))]
+        fn command_action(&self, sender: &NSObject) {
+            let id: Option<Retained<NSString>> = unsafe { msg_send![sender, identifier] };
+            if let Some(id) = id.map(|id| id.to_string()) {
+                if let Some(command) = id.strip_prefix("start:") {
+                    crate::mods::request(crate::mods::Request::Run { name: "quick-commands.run".into(), args: serde_json::json!({"id": command}) });
+                } else if let Some(terminal) = id.strip_prefix("stop:") {
+                    crate::mods::request(crate::mods::Request::Run { name: "terminal.kill".into(), args: serde_json::json!({"terminal": terminal}) });
+                }
+            }
+            // A view inside a menu doesn't close it; close it like a plain item would.
+            let item: Option<Retained<NSMenuItem>> = unsafe { msg_send![sender, enclosingMenuItem] };
+            if let Some(menu) = item.and_then(|item| unsafe { item.menu() }) { menu.cancelTracking(); }
         }
 
         #[unsafe(method(quitCanopy:))]
@@ -144,6 +176,126 @@ fn header_item(name: &str, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
     item
 }
 
+/// Fades the dot in and out while its command runs. Core Animation drives it, so the menu costs
+/// nothing once it closes.
+fn pulse(view: &NSView) {
+    view.setWantsLayer(true);
+    let Some(layer) = view.layer() else { return };
+    unsafe {
+        let animation: Retained<AnyObject> = msg_send![class!(CABasicAnimation), animationWithKeyPath: ns_string!("opacity")];
+        let from: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: 1.0f64];
+        let to: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: 0.35f64];
+        let _: () = msg_send![&*animation, setFromValue: &*from];
+        let _: () = msg_send![&*animation, setToValue: &*to];
+        let _: () = msg_send![&*animation, setDuration: 0.8f64];
+        let _: () = msg_send![&*animation, setAutoreverses: true];
+        let _: () = msg_send![&*animation, setRepeatCount: f32::INFINITY];
+        let _: () = msg_send![&*layer, addAnimation: &*animation, forKey: ns_string!("pulse")];
+    }
+}
+
+/// Fades the last `fade` points of a label that is wider than its frame, so a long name never wraps
+/// or shows an ellipsis.
+fn fade_end(label: &NSTextField, fade: f64) {
+    let size = label.frame().size;
+    label.setWantsLayer(true);
+    let Some(layer) = label.layer() else { return };
+    unsafe {
+        let mask: Retained<AnyObject> = msg_send![class!(CAGradientLayer), new];
+        let black = NSColor::blackColor();
+        let clear = NSColor::clearColor();
+        let colors: [*const AnyObject; 2] = [msg_send![&*black, CGColor], msg_send![&*clear, CGColor]];
+        let colors: Retained<AnyObject> = msg_send![class!(NSArray), arrayWithObjects: colors.as_ptr(), count: 2usize];
+        let at: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: ((size.width - fade) / size.width).max(0.)];
+        let end: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: 1.0f64];
+        let locations: Retained<AnyObject> = msg_send![class!(NSArray), arrayWithObjects: [&*at as *const AnyObject, &*end as *const AnyObject].as_ptr(), count: 2usize];
+        let _: () = msg_send![&*mask, setFrame: NSRect::new(NSPoint::new(0., 0.), size)];
+        let _: () = msg_send![&*mask, setColors: &*colors];
+        let _: () = msg_send![&*mask, setLocations: &*locations];
+        let _: () = msg_send![&*mask, setStartPoint: NSPoint::new(0., 0.5)];
+        let _: () = msg_send![&*mask, setEndPoint: NSPoint::new(1., 0.5)];
+        let _: () = msg_send![&*layer, setMask: &*mask];
+    }
+}
+
+/// One quick command row: a dot (pulsing while it runs), the name (fading when long), a muted
+/// state tag and one Start or Stop button at the right edge. Only the button acts.
+fn command_item(target: &StatusTarget, name: &str, id: &str, state: &crate::quick_command::State, quick: QuickMenu, mtm: MainThreadMarker) -> Retained<NSMenuItem> {
+    use crate::quick_command::State;
+    const WIDTH: f64 = crate::usage::WIDTH as f64;
+    const INSET: f64 = 14.;
+    const HEIGHT: f64 = 26.;
+    const BUTTON: f64 = 20.;
+    let frame = |x, y, width, height| NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
+    let view = NSView::initWithFrame(NSView::alloc(mtm), frame(0., 0., WIDTH, HEIGHT));
+    let label = |text: &str, font: Retained<NSFont>, color: Retained<NSColor>| {
+        let field = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+        field.setFont(Some(&font));
+        field.setTextColor(Some(&color));
+        field.sizeToFit();
+        field
+    };
+    let centered = |field: &NSTextField, x: f64| {
+        let size = field.frame().size;
+        field.setFrame(frame(x, ((HEIGHT - size.height) / 2.).floor(), size.width, size.height));
+    };
+
+    // The button, right edge first, so the name knows how much room it has.
+    let (symbol, word, tip, tag) = match state {
+        State::Running { terminal, since_ms } => (
+            "stop.fill", format!("stop:{terminal}"),
+            since_ms.map_or_else(|| "Running".into(), |since| crate::quick_command::running_for(since, now_ms())), Some("running")),
+        State::Done { .. } => ("play.fill", format!("start:{id}"), "Finished, shell still open".into(), Some("done")),
+        State::Off => ("play.fill", format!("start:{id}"), "Not run yet".into(), None),
+    };
+    let icon = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None);
+    let button = unsafe { NSButton::buttonWithImage_target_action(&icon.unwrap_or_default(), Some(target), Some(sel!(commandAction:)), mtm) };
+    button.setBordered(false);
+    button.setFrame(frame(WIDTH - INSET - BUTTON, (HEIGHT - BUTTON) / 2., BUTTON, BUTTON));
+    let _: () = unsafe { msg_send![&*button, setIdentifier: &*NSString::from_str(&word)] };
+    button.setToolTip(Some(&NSString::from_str(if symbol == "stop.fill" { "Stop" } else { "Start" })));
+    view.addSubview(&button);
+
+    // The tag, muted like the Refresh tag.
+    let mut right = WIDTH - INSET - BUTTON - 8.;
+    if let Some(tag) = tag {
+        let field = label(tag, NSFont::menuFontOfSize(11.), NSColor::secondaryLabelColor());
+        let width = field.frame().size.width;
+        right -= width;
+        centered(&field, right);
+        view.addSubview(&field);
+        right -= 8.;
+    }
+
+    // The dot, then the name in the room left between it and the tag.
+    let color = match state {
+        State::Running { .. } => NSColor::systemGreenColor(),
+        State::Done { .. } => NSColor::secondaryLabelColor(),
+        State::Off => NSColor::tertiaryLabelColor(),
+    };
+    let dot = label("\u{25CF}", NSFont::systemFontOfSize(9.), color);
+    centered(&dot, INSET);
+    if quick.pulse && matches!(state, State::Running { .. }) { pulse(&dot); }
+    view.addSubview(&dot);
+    let name = label(name, NSFont::menuFontOfSize(0.), NSColor::labelColor());
+    let x = INSET + 16.;
+    let room = (right - x).max(0.);
+    let wide = name.frame().size.width > room;
+    centered(&name, x);
+    name.setFrame(frame(x, name.frame().origin.y, name.frame().size.width.min(room), name.frame().size.height));
+    if wide { fade_end(&name, 18.); }
+    view.addSubview(&name);
+
+    view.setToolTip(Some(&NSString::from_str(&tip)));
+    let item = NSMenuItem::new(mtm);
+    item.setView(Some(&view));
+    item
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
 impl StatusTarget {
     /// Read every agent's usage into the menu, followed by the app items.
     fn fill(&self, menu: &NSMenu) {
@@ -163,6 +315,7 @@ impl StatusTarget {
             }
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
+        self.add_quick_commands(menu);
         if !readings.is_empty() {
             let refresh = unsafe {
                 menu.addItemWithTitle_action_keyEquivalent(ns_string!("Refresh"), Some(sel!(refreshUsage:)), ns_string!(""))
@@ -185,6 +338,40 @@ impl StatusTarget {
                 ns_string!("Quit Canopy"), Some(sel!(quitCanopy:)), ns_string!(""),
             ).setTarget(Some(self));
         }
+    }
+
+    /// The saved quick commands, as a section or a submenu per `[quick_commands]`.
+    fn add_quick_commands(&self, menu: &NSMenu) {
+        use crate::quick_command::{Placement, placement, saved, state_of};
+        let mtm = self.mtm();
+        let Some(quick) = self.ivars().update(|cx| cx.try_global::<BackgroundMode>().map(|mode| mode.quick)) else { return };
+        let commands = saved(&crate::settings::path().with_file_name("quick-commands.json"));
+        let layout = placement(quick.mode, commands.len(), quick.submenu_after);
+        if layout == Placement::Hidden { return; }
+        let live = crate::mods::live_terminals();
+        let states: Vec<_> = commands.iter().map(|c| state_of(&live, &c.id)).collect();
+        let rows: Vec<_> = commands.iter().zip(&states).map(|(c, state)| command_item(self, &c.name, &c.id, state, quick, mtm)).collect();
+        match layout {
+            Placement::Hidden => {}
+            Placement::Section => {
+                menu.addItem(&header_item("Quick commands", mtm));
+                rows.iter().for_each(|row| menu.addItem(row));
+            }
+            Placement::Submenu => {
+                let submenu = NSMenu::new(mtm);
+                rows.iter().for_each(|row| submenu.addItem(row));
+                let item = NSMenuItem::new(mtm);
+                item.setTitle(ns_string!("Quick commands"));
+                item.setSubmenu(Some(&submenu));
+                let running = states.iter().filter(|s| matches!(s, crate::quick_command::State::Running { .. })).count();
+                if running > 0 && objc2::available!(macos = 14.0) {
+                    let badge = NSMenuItemBadge::initWithString(NSMenuItemBadge::alloc(), &NSString::from_str(&format!("{running} running")));
+                    item.setBadge(Some(&badge));
+                }
+                menu.addItem(&item);
+            }
+        }
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
     }
 
     fn show_canopy(&self) {
