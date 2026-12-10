@@ -116,3 +116,24 @@ save conflict keeps the draft and pauses Auto save (`files.auto_save {on}`).
 `canopy-shot.png` here) and prints the path: the app's own rendering, even when
 covered or minimized, no screen permission needed. Look at it before claiming a
 visual change worked.
+
+## Quick commands
+
+The person's saved commands. Start them only when asked.
+Run these from your own terminal:
+
+```sh
+cat "${CANOPY_HOME:-$HOME/.config/canopy}/quick-commands.json"     # the saved commands
+canopy do quick-commands.run '{"name":"compose up","terminal":"'"$HC_TERMINAL_ID"'"}'
+hc ls --json                                                     # find it by the canopy.command.name label
+hc read <t> --lines 200                                          # its output
+canopy do quick-commands.stop '{"name":"compose up"}'             # or: hc kill <t>
+canopy do quick-commands.show '{"name":"compose up"}'             # give it a pane for the person
+```
+
+- Use `name` or `id` with `run`, plus optional `space` or `terminal`.
+  Pass `terminal` to use that terminal's space. Omit both `space` and
+  `terminal` to use the person's current space.
+- Treat `{"ok":true}` as receipt only. Check `hc ls --json` within a second
+  for the terminal. If it is missing, starting failed and the person got a toast.
+- Use these commands while the main (canvas) layout is shown.
