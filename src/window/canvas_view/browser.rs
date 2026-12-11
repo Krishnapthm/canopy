@@ -2684,8 +2684,26 @@ fn persistent_browser_store() -> bool {
 #[cfg(target_os = "macos")]
 fn browser_store(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
     use wry::WebViewBuilderExtDarwin as _;
-    if persistent_browser_store() { builder.with_data_store_identifier(store_id()) }
+    if persistent_browser_store() {
+        let mut opens = STORE_OPENS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *opens += 1;
+        let _ = std::fs::remove_file(store_clean_marker());
+        builder.with_data_store_identifier(store_id())
+    }
     else { builder.with_incognito(true) }
+}
+
+/// Views opened on the persistent store this run. Held while the clean marker changes, so a
+/// view opening during a startup removal never leaves the marker behind.
+#[cfg(target_os = "macos")]
+static STORE_OPENS: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
+/// Present while the persistent browser store is known to be empty: written after a startup
+/// removal succeeds, deleted when a view opens the store. With it, a start skips the removal,
+/// which would set up WebKit and start its helper processes for nothing.
+#[cfg(target_os = "macos")]
+fn store_clean_marker() -> std::path::PathBuf {
+    crate::mods::app_dir().join("browser-store-clean")
 }
 
 #[cfg(target_os = "macos")]
@@ -2713,15 +2731,22 @@ fn remove_browser_store() -> async_channel::Receiver<wry::Result<()>> {
     receive
 }
 
-/// Starts removing the named store and returns a future for WebKit's result.
+/// Starts removing the named store and returns a future for WebKit's result. None when cookies
+/// are kept, or the store is known to be empty (see `store_clean_marker`). Awaited, a success
+/// marks the store clean.
 pub(crate) fn forget_browser_data_if_until_quit() -> Option<impl std::future::Future<Output = Result<(), String>>> {
     #[cfg(target_os = "macos")]
     {
         let until_quit = || settings::load_person().is_ok_and(|person| person.browser_keep_cookies == settings::KeepCookies::UntilQuit);
-        if !persistent_browser_store() || !until_quit() { return None; }
+        if !persistent_browser_store() || !until_quit() || store_clean_marker().exists() { return None; }
+        let opened = *STORE_OPENS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let removal = remove_browser_store();
         return Some(async move {
             removal.recv().await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+            let opens = STORE_OPENS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *opens == opened && let Err(e) = std::fs::write(store_clean_marker(), "") {
+                tracing::warn!("cannot mark the browser store clean: {e}");
+            }
             Ok(())
         });
     }
