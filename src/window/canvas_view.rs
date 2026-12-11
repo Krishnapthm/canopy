@@ -2313,7 +2313,7 @@ impl AppWindow {
         }
         let decision = if let Some(plan) = content {
             if approve {
-                Decision::Approve { plan }
+                Decision::Approve { plan, mode: self.person.plan_approve }
             } else {
                 let comments = self.canvas_state.comment_sets.get(&target)
                     .filter(|set| set.revision == review.revision)
