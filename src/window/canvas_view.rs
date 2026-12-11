@@ -3998,7 +3998,16 @@ impl AppWindow {
                     })
                 });
                 // Cells land in their own room (None for Home), among that room's cells only.
-                let room = space.filter(|s| !root_space(s)).map(|s| s.id.clone());
+                // A terminal being kept is not in the model yet: it lands in the space the keep
+                // targets, so focusing it right away does not open Home (quick commands' Open).
+                let room = match space {
+                    Some(s) => (!root_space(s)).then(|| s.id.clone()),
+                    None => match self.pending_terminals.get(addr).map(|p| &p.change) {
+                        Some(TerminalChange::Keep { space, .. }) => self.model.space(space)
+                            .filter(|s| !root_space(s)).map(|s| s.id.clone()),
+                        Some(TerminalChange::Park) | None => None,
+                    },
+                };
                 let occupied: Vec<_> = state.doc.panes.iter().filter(|c| !c.boxed() && c.space == room).map(effective).collect();
                 let area = canophy::union(&occupied).map_or([0., 0., 960., 640.], |u| [u[0] - 24., u[1] - 24., u[2].max(912.) + 48., u[3] + 48.]);
                 let r = if let Some(p) =
@@ -8299,6 +8308,37 @@ mod pane_action_tests {
             assert!(!this.changing_terminals.contains(addr));
             assert!(this.model.pane_of(addr).is_none());
             assert!(!this.canvas_state.doc.panes.iter().any(|c| c.terminal() == Some(addr)));
+        });
+    }
+
+    const KEEP_ROOM: &str = "window::canvas_view::pane_action_tests::keep_room_headless";
+
+    /// Runs the pending-keep placement check in an isolated test window.
+    #[test]
+    fn a_terminal_being_kept_lands_in_its_space() { in_own_process(KEEP_ROOM); }
+
+    /// While a keep waits on the core, the terminal's card goes to the keep's space, not Home,
+    /// so focusing it at once (quick commands' Open) stays in that space.
+    #[gpui::test]
+    fn keep_room_headless(cx: &mut TestAppContext) {
+        if !running_alone(KEEP_ROOM) { return; }
+        let (view, cx) = open_window(cx, "keep-room", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            let addr = "t9";
+            this.listed_once = true;
+            let document = this.documents.entry("".into()).or_default();
+            document.read_attempted = true;
+            document.available = true;
+            this.model.add_space("sp1", "proj", "/tmp/proj", crate::model::Tab::new("tb1", "1", "p1", "t1"));
+            this.live.insert(addr.into(), json!({"address":addr,"labels":{"canopy.command":"api","canopy.command.space":"sp1"}}));
+            let (_tx, reply) = std::sync::mpsc::channel();
+            this.changing_terminals.insert(addr.into());
+            this.pending_terminals.insert(addr.into(), super::super::PendingTerminalChange { reply, change: super::super::TerminalChange::Keep {
+                space: "sp1".into(), tab: "tb2".into(), pane: "p2".into(), name: "api".into(), target: None, axis: crate::layout::Axis::Column,
+            }});
+            this.sync_canvas(window, cx);
+            let card = this.canvas_state.doc.panes.iter().find(|c| c.terminal() == Some(addr)).expect("the kept terminal has a card");
+            assert_eq!(card.space.as_deref(), Some("sp1"));
         });
     }
 
