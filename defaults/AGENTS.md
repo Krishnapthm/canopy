@@ -666,7 +666,7 @@ The main ones:
   (sections: `look`, `keyboard` on macOS, `shortcuts`, `alerts`; Shortcuts searches and edits shortcut overrides in config.toml, records one combination and resets defaults).
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`.
   Remote machines and mobile access are paused. Local Simulator panes remain available.
-- Files: the branch button below the tree searches local branches. `files.branch_switch {root, branch}` switches the local checkout. Save Canopy editor drafts before switching.
+- Files: the branch button below the tree shows another local branch in the tree only, read-only. `files.branch_open {root, branch, path}` opens one file as it is on that branch without switching the checkout. `files.branch_switch {root, branch}` still switches the local checkout. Save Canopy editor drafts before switching.
 - Window: `window.minimize`, `window.maximize` (or back), `window.close`.
 - `app.quit` exits Canopy while the core keeps terminals and agents running.
 - macOS also has `app.hide`, `app.hide_others`, and `app.show_all`.
@@ -746,6 +746,7 @@ successful reload.
 - `browser.keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
 - `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
 - `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
+- `agents.plan_approve`: the mode Claude continues in after Approve in a Canopy plan review: `manual` (default), `accept_edits` or `auto`. Codex keeps its own chooser.
 - `canvas.space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal.size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
   These four are hand-edited only, never in Settings.

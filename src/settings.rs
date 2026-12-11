@@ -498,6 +498,7 @@ person_settings! {
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
     browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
+    plan_approve: PlanApprove = PlanApprove::Manual, "agents" => "Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
     terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
@@ -534,6 +535,17 @@ person_settings! {
     theme: Option<crate::layout::ThemeChoice> = None, "theme" as "name" => "Theme name or light/dark names; unset follows the layout.";
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
+}
+
+/// The permission mode an approved plan continues in. Claude only: Codex has no hook for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanApprove {
+    /// Ask before each edit, like Claude's "Yes, manually approve edits".
+    #[default]
+    Manual,
+    AcceptEdits,
+    Auto,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

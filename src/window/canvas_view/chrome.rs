@@ -17,7 +17,6 @@ pub(super) struct Control {
 }
 
 pub(super) enum Placement {
-    Helper,
     Below,
     /// Canvas-local origin for a wire handle.
     Port(Point<Pixels>),
@@ -103,7 +102,7 @@ impl Element for Layer {
                     let bounds = Bounds::new(at, size);
                     fits(bounds, local_canvas, &occupied).then_some(bounds)
                 }
-                Placement::Helper | Placement::Below => place_helper(
+                Placement::Below => place_helper(
                     size, control.host, local_canvas, &occupied, matches!(control.placement, Placement::Below) || settings::get().pane_helper_position == settings::HelperPosition::Bottom,
                 ),
             };

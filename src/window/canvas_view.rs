@@ -35,11 +35,13 @@ pub(in crate::window) use scaled::{Picture, Replay, ScaledPane, wpx};
 #[cfg(target_os = "macos")]
 mod sim_screen;
 
-/// What an inline name edit renames: a space (by id) or the tab of a cell (by tab id).
+/// What an inline name edit renames: a space (by id), the tab of a cell (by tab id) or the
+/// Files panel's open file (by path).
 #[derive(Clone, PartialEq)]
 pub(super) enum Rename {
     Space(String),
     Tab(String),
+    File(String),
 }
 
 pub(super) enum PanelChange {
@@ -1900,6 +1902,50 @@ impl AppWindow {
         }).detach();
     }
 
+    /// Opens a file as it is on another local branch, read-only, without touching the checkout
+    /// every pane in it works in.
+    pub(super) fn open_branch_file(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = args["root"].as_str().filter(|root| Path::new(root).is_absolute()) else {
+            return self.fail("Choose an absolute checkout folder");
+        };
+        let (Some(branch), Some(rel)) = (args["branch"].as_str(), args["path"].as_str()) else {
+            return self.fail("Choose a branch and a file");
+        };
+        let Ok(checkout) = Path::new(root).canonicalize() else { return self.fail("The checkout folder is unavailable"); };
+        let Some(snapshot) = file_view::branch_snapshot_path(&checkout, branch, rel) else {
+            return self.fail("Choose a local branch and a file inside the checkout");
+        };
+        let object = format!("refs/heads/{branch}:./{rel}");
+        let reply = self.held_reply.take();
+        let target = snapshot.clone();
+        let work = cx.background_executor().spawn(async move {
+            let out = std::process::Command::new("git").arg("-C").arg(&checkout).args(["cat-file", "blob", &object])
+                .stdin(std::process::Stdio::null()).output().map_err(|e| format!("Cannot run git: {e}"))?;
+            if !out.status.success() {
+                let error = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                return Err(if error.is_empty() { "Git could not read the file on that branch".into() } else { error });
+            }
+            // Replace any older copy, then keep this one read-only so no editor saves into it.
+            // shortcut: copies stay until the file is opened again; clear branch-view/ on start if it grows.
+            let _ = std::fs::remove_file(&target);
+            std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| format!("Cannot store the branch file: {e}"))?;
+            std::fs::write(&target, &out.stdout).map_err(|e| format!("Cannot store the branch file: {e}"))?;
+            let mut perms = std::fs::metadata(&target).map_err(|e| e.to_string())?.permissions();
+            perms.set_readonly(true);
+            std::fs::set_permissions(&target, perms).map_err(|e| e.to_string())
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| match &result {
+                Ok(()) => this.open_preview(json!({"path":snapshot}), true, window, cx),
+                Err(error) => this.command_error("Open branch file", error, window, cx),
+            });
+            if let Some(reply) = reply {
+                let _ = reply.send(result.map_or_else(|e| json!({"error":e}), |()| json!({"ok":true})));
+            }
+        }).detach();
+    }
+
     pub(super) fn panel_editor(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.canvas_state.file_path();
         let Some(path) = args["path"].as_str().or(active.map(String::as_str)).map(str::to_owned) else { return };
@@ -1982,6 +2028,9 @@ impl AppWindow {
                 return;
             }
         } else {
+            if let file_view::FileAccess::ReadOnly(_) = file_view::file_access(Path::new(&path)) {
+                return self.fail("This file is read-only in Canopy");
+            }
             let choice = args["choice"].as_str().unwrap_or("here");
             if choice == "here" {
                 self.canvas_state.modes.insert((host, path.clone()), FileMode::Source);
@@ -2313,7 +2362,7 @@ impl AppWindow {
         }
         let decision = if let Some(plan) = content {
             if approve {
-                Decision::Approve { plan }
+                Decision::Approve { plan, mode: self.person.plan_approve }
             } else {
                 let comments = self.canvas_state.comment_sets.get(&target)
                     .filter(|set| set.revision == review.revision)
@@ -2346,9 +2395,15 @@ impl AppWindow {
         cx.notify();
     }
 
+    /// The tree sits beside files and the PDF and image viewers, never beside plans or other docked panes.
     fn panel_tree_visible(&self) -> bool {
-        !self.canvas_state.doc.panel.tree_hidden && !self.canvas_state.file.as_ref().is_some_and(|tab| matches!(tab,
-            canvas::PanelTab::File { role: canvas::FileRole::Plan, .. }))
+        let state = &self.canvas_state;
+        !state.doc.panel.tree_hidden && match &state.file {
+            None => true,
+            Some(canvas::PanelTab::File { role, .. }) => *role != canvas::FileRole::Plan,
+            Some(canvas::PanelTab::Pane(id)) => state.doc.panes.iter().any(|pane| pane.id == *id
+                && matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. })),
+        }
     }
     /// Opens a Markdown plan as a panel tab and remembers the calling terminal as its first target.
     pub(super) fn open_plan_tab(
@@ -3305,6 +3360,7 @@ impl AppWindow {
         let value = match &target {
             Rename::Space(id) => self.model.space(id).map(|s| s.name.clone()),
             Rename::Tab(id) => self.model.tab(id).map(|t| t.name.clone()),
+            Rename::File(path) => Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()),
         };
         let Some(value) = value else { return };
         let input = cx.new(|cx| {
@@ -3318,7 +3374,11 @@ impl AppWindow {
             if matches!(event, gpui_base::input::InputEvent::PressEnter { .. } | gpui_base::input::InputEvent::Blur) {
                 if let Some((target, _, _)) = this.canvas_state.rename.take() {
                     let name = input.read(cx).value().to_string();
-                    let (command, id) = match target { Rename::Space(id) => ("space.rename", id), Rename::Tab(id) => ("tab.rename", id) };
+                    let (command, id) = match target {
+                        Rename::Space(id) => ("space.rename", id),
+                        Rename::Tab(id) => ("tab.rename", id),
+                        Rename::File(path) => return this.rename_panel_file(path, name, window, cx),
+                    };
                     this.dispatch(command, &json!({"id":id,"name":name}), true, window, cx);
                     cx.notify();
                 }
@@ -3327,6 +3387,57 @@ impl AppWindow {
         self.canvas_state.rename = Some((target, input, sub));
         cx.notify();
     }
+    /// A paste on the Files panel's empty file area: opens a file copied in Finder (or a file
+    /// manager), or a path copied as text, absolute or relative to the panel's folder.
+    pub(super) fn paste_open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let item = cx.read_from_clipboard();
+        let path = item.as_ref().and_then(crate::terminal::copied_files).and_then(|paths| paths.into_iter().next())
+            .or_else(|| {
+                let text = item.as_ref()?.text()?;
+                let text = text.trim().trim_matches(['"', '\'']);
+                let text = text.strip_prefix("file://").unwrap_or(text);
+                let path = match text.strip_prefix("~/") { Some(rest) => Path::new(&home()).join(rest), None => Path::new(text).to_owned() };
+                Some(if path.is_absolute() { path } else { Path::new(&self.panel_space()?.folder).join(path) })
+            });
+        match path.filter(|path| path.is_file()) {
+            Some(path) => self.open_preview(json!({"path":path}), true, window, cx),
+            None => self.command_error("Paste", "Copy a file, or the path of one, to open it here", window, cx),
+        }
+    }
+
+    /// Renames the panel's open file in its folder and moves its tab to the new name.
+    fn rename_panel_file(&mut self, from: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let name = name.trim().to_owned();
+        let from_path = Path::new(&from);
+        if from_path.file_name().is_some_and(|leaf| leaf.to_string_lossy() == name) { return cx.notify(); }
+        if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+            return self.command_error("Rename file", "Enter a file name", window, cx);
+        }
+        if let file_view::FileAccess::ReadOnly(_) = file_view::file_access(from_path) {
+            return self.command_error("Rename file", "This file is read-only in Canopy", window, cx);
+        }
+        if self.canvas_state.dirty.contains_key(&from) {
+            return self.command_error("Rename file", "Save or discard your edits first.", window, cx);
+        }
+        let to = from_path.with_file_name(&name);
+        let (old, new) = (from_path.to_owned(), to.clone());
+        let work = cx.background_executor().spawn(async move { crate::file_ops::rename(&old, &new) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(error) = result { return this.command_error("Rename file", &error, window, cx); }
+                let new = to.to_string_lossy().into_owned();
+                let old_tab = this.canvas_state.panel_tabs().find(|tab| tab.pane_id().is_none() && tab.file() == Some(&from)).cloned();
+                this.open_preview(json!({"path":new}), true, window, cx);
+                if let Some(tab) = old_tab { this.close_panel_tab(&tab, window, cx); }
+                mods::send_command("files", &json!({"name":"file_changed","args":{}}).to_string());
+                this.toast(Toast { title: "File renamed".into(), body: Some(name), level: Level::Success,
+                    action: Some(("preview.open".into(), json!({"path":new}))) }, window, cx);
+            });
+        }).detach();
+        cx.notify();
+    }
+
     /// Glides the camera to center a pane at the same zoom when it is not wholly in the part of
     /// the canvas no chrome covers.
     pub(super) fn reveal_pane(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -5760,29 +5871,33 @@ impl AppWindow {
                 // The panel's color runs under a status bar overlay; its content stops above it.
                 .pb(super::bottom_overlay(&self.chrome))
                 .bg(c("page"));
-            // The panel's left border is a 1 px line in a 6 px grab area.
+            // The panel's left border is a 1 px line; its grab area lies invisibly over the canvas
+            // edge (painted after the canvas, so it takes the pointer there) and adds no strip.
             if !expanded {
                 row = row.child(div()
-                    .id("canvas-panel-resize")
                     .group("canvas-panel-resize")
+                    .relative()
                     .flex_none()
                     .h_full()
-                    .w(px(6.))
-                    .flex()
-                    .justify_center()
-                    // The canvas's color, so only the hairline sits between canvas and panel.
-                    .bg(c(bg))
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.canvas_state.resizing = true;
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .child(div().w(px(1.)).h_full().bg(c("border"))
-                        .group_hover("canvas-panel-resize", |d| d.bg(c("ring")))
-                        .when(state.resizing, |d| d.bg(c("ring")))));
+                    .w(px(1.))
+                    .bg(c("border"))
+                    .group_hover("canvas-panel-resize", |d| d.bg(c("ring")))
+                    .when(state.resizing, |d| d.bg(c("ring")))
+                    .child(div()
+                        .id("canvas-panel-resize")
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(-5.))
+                        .w(px(6.))
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.canvas_state.resizing = true;
+                                cx.stop_propagation();
+                            }),
+                        )));
             }
             let mut browser_actions = None;
             let mut tabs = div().id("canvas-tabs").role(gpui::Role::TabList).flex().flex_1().min_w_0().h_full().items_center().overflow_x_scroll()
@@ -5836,6 +5951,14 @@ impl AppWindow {
                                 this.close_panel_tab(&close, window, cx);
                             })))));
             }
+            // After the last tab, as "+" ends the space tabs: back to the file tree with no file open.
+            tabs = tabs.child(panel_button("panel-tab-files", "mods/files/file.svg", c("muted-foreground"), c("hover"))
+                .ml(px(4.)).aria_label("File tree").tooltip(strip_tooltip("File tree".into(), None))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.canvas_state.doc.panel.tree_hidden = false;
+                    this.select_panel_tab(None, window, cx);
+                    cx.notify();
+                })));
             // The panel's part of the bar is the strip; its active tab flows into the panel body.
             bar = bar.child(div().capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
                 if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
@@ -5855,8 +5978,14 @@ impl AppWindow {
                     .aria_label("Close panel").tooltip(strip_tooltip("Close panel".into(), Some("panel.close")))
                     .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx)))));
             let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
+            // The Files tree column, beside a file or a docked PDF or image.
+            let tree_column = |cx: &mut Context<Self>| div().w(px(275.)).h_full().flex_none().border_l_1()
+                .border_color(c("border")).child(self.render_slot("canvas-tree", cx));
             if let Some((header, body)) = docked {
-                panel = panel.child(header).child(body);
+                let tree = self.panel_tree_visible().then(|| tree_column(cx));
+                panel = panel.child(header).child(div().flex().flex_1().min_h_0()
+                    .child(div().flex().flex_col().flex_1().min_w_0().h_full().child(body))
+                    .children(tree));
             } else {
             let plan = match state.file.as_ref() {
                 Some(canvas::PanelTab::File { path, role: canvas::FileRole::Plan, opener, .. }) => Some((path, opener.as_ref())),
@@ -5874,11 +6003,42 @@ impl AppWindow {
             } else if plan.is_some() {
                 String::new()
             } else {
-                match crate::subs::transcript_title(path) {
-                    Some(_) => "Sub-agent · read-only".to_owned(),
-                    None => canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home()))),
+                match (crate::subs::transcript_title(path), file_view::file_access(Path::new(path))) {
+                    (Some(_), _) => "Sub-agent · read-only".to_owned(),
+                    (None, file_view::FileAccess::ReadOnly(file_view::ReadOnly::Branch { branch, rel })) =>
+                        format!("{branch} · read-only · {}", rel.replace('/', " / ")),
+                    (None, file_view::FileAccess::Editable | file_view::FileAccess::ReadOnly(file_view::ReadOnly::Transcript)) =>
+                        canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home()))),
                 }
             };
+            // A local file tab's name is a ghost field: a hover tint, a border once clicked.
+            let renamable = state.file.as_ref().filter(|tab| matches!(tab, canvas::PanelTab::File { role: canvas::FileRole::Doc, .. }))
+                .and_then(canvas::PanelTab::file).filter(|path| crate::subs::transcript_title(path).is_none()
+                    && file_view::file_access(Path::new(path.as_str())) == file_view::FileAccess::Editable
+                    && self.panel_space().is_none_or(|space| space.machine.is_none()))
+                .cloned();
+            let header = match &renamable {
+                Some(_) => header.rsplit_once(" / ").map_or(String::new(), |(parent, _)| format!("{parent} /")),
+                None => header,
+            };
+            let name_field = renamable.map(|path| {
+                let leaf = Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let editing = state.rename.as_ref().filter(|(target, _, _)| *target == Rename::File(path.clone())).map(|(_, input, _)| input.clone());
+                // shortcut: width from the character count at 12 px; measure the text if wide glyphs look cramped.
+                let width = (leaf.chars().count() as f32 * 7.2 + 18.).clamp(60., 420.);
+                div().id("panel-file-name").flex_none().h(px(24.)).flex().items_center().px(px(6.)).rounded(px(ui::RADIUS_SM))
+                    .text_size(px(12.)).text_color(c("foreground")).border_1().border_color(gpui::transparent_black())
+                    .when_some(editing, |d, input| d.w(px(width)).border_color(c("ring")).bg(c("page"))
+                        .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                            if e.keystroke.key == "escape" { this.canvas_state.rename = None; cx.stop_propagation(); cx.notify(); }
+                        }))
+                        .child(gpui_base::Input::new(&input)))
+                    .when(state.rename.as_ref().is_none_or(|(target, _, _)| *target != Rename::File(path.clone())), |d| d
+                        .max_w(px(420.)).cursor_text().hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip("Rename".into(), None))
+                        .on_click(cx.listener(move |this, _, window, cx| this.rename_canvas(Rename::File(path.clone()), window, cx)))
+                        .child(div().min_w_0().truncate().child(leaf)))
+            });
+            let name_field_absent = name_field.is_none();
             let plan_button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
                 .rounded(px(ui::RADIUS_SM)).text_size(px(12.)).text_color(c("foreground")).cursor_pointer()
                 .hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip(label.into(), None)).child(label);
@@ -5893,10 +6053,14 @@ impl AppWindow {
                     .flex_none()
                     .border_b_1()
                     .border_color(c("border"))
-                    .child(div().id("panel-file-hint").flex_1().min_w_0().text_ellipsis().text_size(px(12.))
+                    .when(!name_field_absent, |d| d.child(div().flex_none().max_w(px(240.)).truncate().text_size(px(12.))
+                        .text_color(c("muted-foreground")).child(header.clone())))
+                    .children(name_field)
+                    .when(name_field_absent, |d| d.child(div().id("panel-file-hint").flex_1().min_w_0().text_ellipsis().text_size(px(12.))
                         .text_color(c("muted-foreground"))
                         .when(plan_preview.is_some(), |d| d.min_w(px(150.)).tooltip(strip_tooltip(header.clone().into(), None)))
-                        .child(header))
+                        .child(header)))
+                    .when(!name_field_absent, |d| d.child(div().flex_1()))
                     .when_some(plan_preview, |d, (path, _)| {
                         let path = path.clone();
                         d.child(plan_button("plan-preview-edit", "Edit plan")
@@ -5949,7 +6113,8 @@ impl AppWindow {
                             this.open_menu(MenuTab::Primary, json!({"items": items}), None, window, cx);
                         })))
                     // An agent transcript is read, not edited.
-                    .when(state.file_path().is_some_and(|f| !matches!(file_kind(Path::new(f)), FileKind::Jsonl | FileKind::Word)), |d| {
+                    .when(state.file_path().is_some_and(|f| file_kind(Path::new(f)) != FileKind::Word
+                        && file_view::file_access(Path::new(f)) == file_view::FileAccess::Editable), |d| {
                         let editors = self.panel_editors();
                         let choice = state.doc.panel.editor.as_deref()
                             .filter(|key| *key == "here" || editors.iter().any(|e| e.key == *key))
@@ -6016,21 +6181,16 @@ impl AppWindow {
             if let Some(path) = state.file_path() {
                 body = body.child(self.file_body(path, FileHost::Panel, cx));
             } else {
+                // Focusable, so a paste here opens the copied file (`paste_open_file`).
                 body = body.child(
-                    div().flex_1().flex().items_center().justify_center().text_size(px(12.))
-                        .text_color(c("muted-foreground")).child("Select a file to preview it"),
+                    div().id("panel-empty").track_focus(&self.panel_paste_focus).flex_1().flex().items_center().justify_center()
+                        .text_size(px(12.)).text_color(c("muted-foreground"))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.panel_paste_focus.focus(window, cx)))
+                        .child("Select a file to preview it, or paste a copied file"),
                 );
             }
             if tree_visible {
-                body = body.child(
-                    div()
-                        .w(px(275.))
-                        .h_full()
-                        .flex_none()
-                        .border_l_1()
-                        .border_color(c("border"))
-                        .child(self.render_slot("canvas-tree", cx)),
-                );
+                body = body.child(tree_column(cx));
             }
             panel = panel.child(body);
             }
