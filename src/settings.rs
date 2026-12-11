@@ -503,11 +503,11 @@ person_settings! {
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_false")]
     run_in_background: bool = false, "app" => "On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open.";
-    quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
+    quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list of global commands: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
     quick_commands_submenu_after: u8 = 2, "quick_commands" => "With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20).";
-    quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off.";
+    quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
-    quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes while its output is out of view.";
+    quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
     desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]

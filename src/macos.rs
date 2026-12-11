@@ -16,7 +16,7 @@ actions!(herdr, [Quit, Hide, HideOthers, ShowAll, Settings, Minimize, Zoom, Togg
 
 pub fn init(cx: &mut App, run_in_background: bool, quick: QuickMenu) {
     let status_item = create_status_item(cx);
-    cx.set_global(BackgroundMode { quick, enabled: run_in_background, status_item, running: false });
+    cx.set_global(BackgroundMode { quick, enabled: run_in_background, status_item, shown: crate::quick_command::Activity::Idle });
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
@@ -51,8 +51,8 @@ struct BackgroundMode {
     /// `run_in_background`: keep a Dock tile after Quit while terminals run.
     enabled: bool,
     status_item: Option<(Retained<NSStatusItem>, Retained<StatusTarget>)>,
-    /// Whether the status icon shows the running dot.
-    running: bool,
+    /// What the status icon's dot shows now.
+    shown: crate::quick_command::Activity,
 }
 impl Global for BackgroundMode {}
 
@@ -60,24 +60,33 @@ pub(crate) fn background_enabled(cx: &App) -> bool {
     cx.try_global::<BackgroundMode>().is_some_and(|mode| mode.enabled)
 }
 
-/// Show a small dot on the status icon while any quick command runs. The window calls it each
+/// Show a small dot on the status icon while any quick command runs (if `running_dot` allows),
+/// and a red one while any run, global or in a space, has failed. The window calls it each
 /// time the terminal list changes; the icon is swapped only when the answer changes.
-pub(crate) fn show_running(running: bool, cx: &mut App) {
+pub(crate) fn show_activity(activity: crate::quick_command::Activity, cx: &mut App) {
+    use crate::quick_command::Activity;
     let Some(mode) = cx.try_global::<BackgroundMode>() else { return };
-    let running = running && mode.quick.dot;
-    if mode.running == running { return; }
-    let Some(image) = status_image(running) else { return };
+    let activity = match activity {
+        Activity::Running if !mode.quick.dot => Activity::Idle,
+        other => other,
+    };
+    if mode.shown == activity { return; }
+    let Some(image) = status_image(activity) else { return };
     let mode = cx.global_mut::<BackgroundMode>();
-    mode.running = running;
+    mode.shown = activity;
     let Some(mtm) = MainThreadMarker::new() else { return };
     if let Some(button) = mode.status_item.as_ref().and_then(|(item, _)| item.button(mtm)) {
         button.setImage(Some(&image));
     }
 }
 
-/// The Canopy menu bar icon, with the running dot at its lower right when `dot`. A template image,
-/// so macOS tints icon and dot alike for a light or dark menu bar.
-fn status_image(dot: bool) -> Option<Retained<NSImage>> {
+/// The Canopy menu bar icon, with a dot at its lower right unless idle. Running is a template
+/// image, so macOS tints icon and dot alike for a light or dark menu bar. Failed can't be a
+/// template (its dot is red): it tints the glyph itself with the label color of the bar it is drawn in.
+fn status_image(activity: crate::quick_command::Activity) -> Option<Retained<NSImage>> {
+    use crate::quick_command::Activity;
+    let dot = activity != Activity::Idle;
+    let failed = activity == Activity::Failed;
     let data = NSData::with_bytes(include_bytes!("../assets/icons/canopy-status.pdf"));
     let icon = NSImage::initWithData(NSImage::alloc(), &data)?;
     let size = NSSize::new(18.0, 18.0 * 832.0 / 892.0);
@@ -85,6 +94,10 @@ fn status_image(dot: bool) -> Option<Retained<NSImage>> {
     let image = if dot {
         let draw = block2::RcBlock::new(move |rect: NSRect| {
             icon.drawInRect(rect);
+            let fill = |at: NSRect| unsafe {
+                let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRect: at];
+                let _: () = msg_send![&*path, fill];
+            };
             let circle = |d: f64| unsafe {
                 let at = NSRect::new(NSPoint::new(size.width - 3. - d / 2., 3. - d / 2.), NSSize::new(d, d));
                 let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithOvalInRect: at];
@@ -94,10 +107,16 @@ fn status_image(dot: bool) -> Option<Retained<NSImage>> {
                 // Cut a ring around the dot so it reads apart from the glyph.
                 let context: Option<Retained<AnyObject>> = msg_send![class!(NSGraphicsContext), currentContext];
                 let op = |mode: usize| if let Some(c) = &context { let _: () = msg_send![&**c, setCompositingOperation: mode]; };
+                if failed {
+                    NSColor::labelColor().set();
+                    op(5); // source atop: recolor only the glyph's own pixels
+                    fill(rect);
+                }
                 NSColor::blackColor().set();
                 op(0); // clear
                 circle(8.);
                 op(2); // source over
+                if failed { NSColor::systemRedColor().set(); }
                 circle(5.);
             }
             objc2::runtime::Bool::YES
@@ -106,8 +125,12 @@ fn status_image(dot: bool) -> Option<Retained<NSImage>> {
     } else {
         icon
     };
-    image.setTemplate(true);
-    image.setAccessibilityDescription(Some(if dot { ns_string!("Canopy, a quick command is running") } else { ns_string!("Canopy") }));
+    image.setTemplate(!failed);
+    image.setAccessibilityDescription(Some(match activity {
+        Activity::Idle => ns_string!("Canopy"),
+        Activity::Running => ns_string!("Canopy, a quick command is running"),
+        Activity::Failed => ns_string!("Canopy, a quick command failed"),
+    }));
     Some(image)
 }
 
@@ -117,7 +140,7 @@ pub(crate) fn apply_person(person: &crate::settings::Person, cx: &mut App) {
     let mode = cx.global_mut::<BackgroundMode>();
     mode.quick = QuickMenu::of(person);
     // `running_dot` may have changed: redraw the icon from the terminals the window last listed.
-    show_running(crate::quick_command::running_count(&crate::mods::live_terminals()) > 0, cx);
+    show_activity(crate::quick_command::activity(&crate::mods::live_terminals()), cx);
     cx.global_mut::<BackgroundMode>().enabled = person.run_in_background;
 }
 
@@ -161,7 +184,8 @@ define_class!(
             let id: Option<Retained<NSString>> = unsafe { msg_send![sender, identifier] };
             if let Some(id) = id.map(|id| id.to_string()) {
                 if let Some(command) = id.strip_prefix("start:") {
-                    crate::mods::request(crate::mods::Request::Run { name: "quick-commands.run".into(), args: serde_json::json!({"id": command}) });
+                    // The menu bar lists global commands only.
+                    crate::mods::request(crate::mods::Request::Run { name: "quick-commands.run".into(), args: serde_json::json!({"id": command, "scope": "global"}) });
                 } else if let Some(terminal) = id.strip_prefix("stop:") {
                     crate::mods::request(crate::mods::Request::Run { name: "terminal.kill".into(), args: serde_json::json!({"terminal": terminal}) });
                 }
@@ -424,6 +448,7 @@ fn command_item(target: &StatusTarget, name: &str, id: &str, state: &crate::quic
             "stop.fill", format!("stop:{terminal}"),
             since_ms.map_or_else(|| "Running".into(), |since| crate::quick_command::running_for(since, now_ms())), Some("running")),
         State::Done { .. } => ("play.fill", format!("start:{id}"), "Finished, shell still open".into(), Some("done")),
+        State::Failed { code, .. } => ("play.fill", format!("start:{id}"), format!("Failed with exit code {code}, shell still open"), Some("failed")),
         State::Off => ("play.fill", format!("start:{id}"), "Not run yet".into(), None),
     };
     let icon = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), None);
@@ -449,6 +474,7 @@ fn command_item(target: &StatusTarget, name: &str, id: &str, state: &crate::quic
     let color = match state {
         State::Running { .. } => NSColor::systemGreenColor(),
         State::Done { .. } => NSColor::secondaryLabelColor(),
+        State::Failed { .. } => NSColor::systemRedColor(),
         State::Off => NSColor::tertiaryLabelColor(),
     };
     let dot = label("\u{25CF}", NSFont::systemFontOfSize(9.), color);
@@ -511,15 +537,26 @@ impl StatusTarget {
         }
     }
 
-    /// The saved quick commands, as a section or a submenu per `[quick_commands]`.
+    /// The saved global quick commands, as a section or a submenu per `[quick_commands]`, and a
+    /// row that opens Canopy when a space's own command failed (those are listed only in the app).
     fn add_quick_commands(&self, menu: &NSMenu) {
-        use crate::quick_command::{Placement, placement, saved, state_of};
+        use crate::quick_command::{Placement, State, placement, saved, state_of};
         let mtm = self.mtm();
         let Some(quick) = self.ivars().update(|cx| cx.try_global::<BackgroundMode>().map(|mode| mode.quick)) else { return };
         let commands = saved(&crate::settings::path().with_file_name("quick-commands.json"));
         let layout = placement(quick.mode, commands.len(), quick.submenu_after);
-        if layout == Placement::Hidden { return; }
         let live = crate::mods::live_terminals();
+        let failed_in_spaces = crate::quick_command::failed_in_spaces(&live);
+        if failed_in_spaces > 0 {
+            let item = row_item(&format!("{failed_in_spaces} failed in spaces"), Some("Open".into()), true, mtm);
+            unsafe {
+                item.setAction(Some(sel!(showCanopy:)));
+                item.setTarget(Some(self));
+            }
+            menu.addItem(&item);
+            if layout == Placement::Hidden { menu.addItem(&NSMenuItem::separatorItem(mtm)); }
+        }
+        if layout == Placement::Hidden { return; }
         let states: Vec<_> = commands.iter().map(|c| state_of(&live, &c.id)).collect();
         let rows: Vec<_> = commands.iter().zip(&states).map(|(c, state)| command_item(self, &c.name, &c.id, state, quick, mtm)).collect();
         match layout {
@@ -531,8 +568,9 @@ impl StatusTarget {
             Placement::Submenu => {
                 let submenu = NSMenu::new(mtm);
                 rows.iter().for_each(|row| submenu.addItem(row));
-                let running = states.iter().filter(|s| matches!(s, crate::quick_command::State::Running { .. })).count();
-                let tag = (running > 0).then(|| format!("{running} running"));
+                let count = |f: fn(&State) -> bool| states.iter().filter(|s| f(s)).count();
+                let (failed, running) = (count(|s| matches!(s, State::Failed { .. })), count(|s| matches!(s, State::Running { .. })));
+                let tag = if failed > 0 { Some(format!("{failed} failed")) } else { (running > 0).then(|| format!("{running} running")) };
                 let item = row_item("Quick commands", tag, false, mtm);
                 item.setSubmenu(Some(&submenu));
                 menu.addItem(&item);
@@ -559,7 +597,7 @@ impl StatusTarget {
 /// The Canopy menu bar icon. It shows for as long as the app runs, whatever `run_in_background` says.
 fn create_status_item(cx: &App) -> Option<(Retained<NSStatusItem>, Retained<StatusTarget>)> {
     let mtm = MainThreadMarker::new().expect("macOS status item runs on the main thread");
-    let image = status_image(false)?;
+    let image = status_image(crate::quick_command::Activity::Idle)?;
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     let button = item.button(mtm)?;
     let target: Retained<StatusTarget> = unsafe {

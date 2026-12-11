@@ -658,10 +658,13 @@ impl AppWindow {
         }), window, cx);
     }
 
-    /// Open the quick commands dropdown at `at`, tall enough for the saved list or the editor.
+    /// Open the quick commands dropdown at `at`, tall enough for the global and the shown space's
+    /// lists, or the editor.
     pub(super) fn open_quick_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let saved = crate::quick_command::saved(&settings::path().with_file_name("quick-commands.json")).len();
-        let height = (150 + 26 * saved).clamp(250, 520);
+        let global = crate::quick_command::saved(&settings::path().with_file_name("quick-commands.json")).len();
+        let local = self.model.active_space().filter(|s| s.machine.is_none() && !s.folder.is_empty())
+            .map_or(0, |s| crate::quick_command::saved(&std::path::Path::new(&s.folder).join(".canopy/commands.json")).len());
+        let height = (230 + 32 * (global + local)).clamp(300, 560);
         self.open_overlay(QUICK_POPUP.into(), json!({
             "mod": "quick-commands", "kind": "popup", "width": 340, "height": height,
             "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
@@ -3998,7 +4001,16 @@ impl AppWindow {
                     })
                 });
                 // Cells land in their own room (None for Home), among that room's cells only.
-                let room = space.filter(|s| !root_space(s)).map(|s| s.id.clone());
+                // A terminal being kept is not in the model yet: it lands in the space the keep
+                // targets, so focusing it right away does not open Home (quick commands' Open).
+                let room = match space {
+                    Some(s) => (!root_space(s)).then(|| s.id.clone()),
+                    None => match self.pending_terminals.get(addr).map(|p| &p.change) {
+                        Some(TerminalChange::Keep { space, .. }) => self.model.space(space)
+                            .filter(|s| !root_space(s)).map(|s| s.id.clone()),
+                        Some(TerminalChange::Park) | None => None,
+                    },
+                };
                 let occupied: Vec<_> = state.doc.panes.iter().filter(|c| !c.boxed() && c.space == room).map(effective).collect();
                 let area = canophy::union(&occupied).map_or([0., 0., 960., 640.], |u| [u[0] - 24., u[1] - 24., u[2].max(912.) + 48., u[3] + 48.]);
                 let r = if let Some(p) =
@@ -5636,8 +5648,11 @@ impl AppWindow {
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         let usage_bounds = self.bounds.clone();
         let quick_bounds = self.bounds.clone();
-        let running = self.person.quick_commands_running_dot.top_bar()
-            && crate::quick_command::running_count(&self.live.values().cloned().collect::<Vec<_>>()) > 0;
+        // A failure always shows (red); a running job only when `running_dot` allows it.
+        let activity = match crate::quick_command::activity(&self.live.values().cloned().collect::<Vec<_>>()) {
+            crate::quick_command::Activity::Running if !self.person.quick_commands_running_dot.top_bar() => crate::quick_command::Activity::Idle,
+            other => other,
+        };
         // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) gets a
         // button that shows its space's open tab of that kind, or docks a new one. Changes can be
         // turned off on the welcome's panel page (`workspace.panels`).
@@ -5686,8 +5701,9 @@ impl AppWindow {
                     .child(canvas(move |bounds, _, _| {
                         quick_bounds.borrow_mut().insert("canvas-quick-commands".into(), bounds);
                     }, |_, _, _, _| {}).absolute().size_full())
-                    // A tiny neutral dot while any command runs.
-                    .when(running, |d| d.child(div().absolute().top(px(5.)).right(px(5.)).size(px(5.)).rounded_full().bg(c("foreground"))))
+                    // A tiny neutral dot while any command runs, a red one while any run has failed.
+                    .when(activity != crate::quick_command::Activity::Idle, |d| d.child(div().absolute().top(px(5.)).right(px(5.)).size(px(5.)).rounded_full()
+                        .bg(c(if activity == crate::quick_command::Activity::Failed { "red" } else { "foreground" }))))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                         if this.overlays.iter().any(|overlay| overlay.id == QUICK_POPUP) {
                             this.close_overlay(QUICK_POPUP, window, cx);
@@ -8299,6 +8315,37 @@ mod pane_action_tests {
             assert!(!this.changing_terminals.contains(addr));
             assert!(this.model.pane_of(addr).is_none());
             assert!(!this.canvas_state.doc.panes.iter().any(|c| c.terminal() == Some(addr)));
+        });
+    }
+
+    const KEEP_ROOM: &str = "window::canvas_view::pane_action_tests::keep_room_headless";
+
+    /// Runs the pending-keep placement check in an isolated test window.
+    #[test]
+    fn a_terminal_being_kept_lands_in_its_space() { in_own_process(KEEP_ROOM); }
+
+    /// While a keep waits on the core, the terminal's card goes to the keep's space, not Home,
+    /// so focusing it at once (quick commands' Open) stays in that space.
+    #[gpui::test]
+    fn keep_room_headless(cx: &mut TestAppContext) {
+        if !running_alone(KEEP_ROOM) { return; }
+        let (view, cx) = open_window(cx, "keep-room", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            let addr = "t9";
+            this.listed_once = true;
+            let document = this.documents.entry("".into()).or_default();
+            document.read_attempted = true;
+            document.available = true;
+            this.model.add_space("sp1", "proj", "/tmp/proj", crate::model::Tab::new("tb1", "1", "p1", "t1"));
+            this.live.insert(addr.into(), json!({"address":addr,"labels":{"canopy.command":"api","canopy.command.space":"sp1"}}));
+            let (_tx, reply) = std::sync::mpsc::channel();
+            this.changing_terminals.insert(addr.into());
+            this.pending_terminals.insert(addr.into(), super::super::PendingTerminalChange { reply, change: super::super::TerminalChange::Keep {
+                space: "sp1".into(), tab: "tb2".into(), pane: "p2".into(), name: "api".into(), target: None, axis: crate::layout::Axis::Column,
+            }});
+            this.sync_canvas(window, cx);
+            let card = this.canvas_state.doc.panes.iter().find(|c| c.terminal() == Some(addr)).expect("the kept terminal has a card");
+            assert_eq!(card.space.as_deref(), Some("sp1"));
         });
     }
 
