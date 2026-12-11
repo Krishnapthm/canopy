@@ -1,4 +1,6 @@
 // Modified for Canopy.
+mod allocator;
+
 use crate::keys::CommandBinding;
 use gpui::*;
 use gpui_shell::action::ShellAction;

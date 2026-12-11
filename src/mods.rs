@@ -41,8 +41,10 @@ pub fn home() -> PathBuf {
 static FONTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 pub fn note_fonts(cx: &gpui::App) {
+    let mut names = cx.text_system().all_font_names();
+    crate::settings::note_fonts(&names);
     // Names starting with "." are the system's private UI fonts (macOS).
-    let mut names: Vec<String> = cx.text_system().all_font_names().into_iter().filter(|n| !n.starts_with('.')).collect();
+    names.retain(|n| !n.starts_with('.'));
     names.sort_by_key(|n| n.to_lowercase());
     names.dedup();
     *FONTS.lock().unwrap() = names;

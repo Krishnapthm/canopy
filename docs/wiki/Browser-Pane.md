@@ -211,7 +211,7 @@ Browser panes are built for local development, and they keep to themselves:
 - Downloads are blocked. Website content cannot open files on your disk. Local files open with [scoped read access](#open-a-local-file).
 - Links that ask for a new window open in the same pane.
 - Annotate reads each element's React source through a bundled copy of an open-source tool. Canopy initializes it when you first select an element, with its telemetry and its own toolbar turned off, and its version check, open-file link and web font import removed.
-- Canopy keeps the last snapshot of each tab in `<app home>/browser/<pane>-<tab>.png` so the canvas can draw it after a restart. Closing the tab or pane deletes the snapshot.
+- Canopy keeps the last snapshot of each tab in `<app home>/browser/<pane>-<tab>.png` so the canvas can draw it after a restart. Closing the tab or pane deletes the snapshot file and frees its image from memory.
 
 See [Security and Privacy](Security-and-Privacy) for the app as a whole.
 

@@ -1160,8 +1160,8 @@ pub fn ui_font_size() -> f32 {
 /// Font families on this machine (the bundled ones and the home's included).
 static FONTS: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
 
-pub fn note_fonts(names: Vec<String>) {
-    *FONTS.lock().unwrap() = Some(names.into_iter().map(|n| n.to_lowercase()).collect());
+pub fn note_fonts(names: &[String]) {
+    *FONTS.lock().unwrap() = Some(names.iter().map(|n| n.to_lowercase()).collect());
 }
 
 /// Font files the home brings: `fonts/` and each mod's `fonts/` (a layout's
@@ -1190,7 +1190,6 @@ pub fn load_home_fonts(cx: &mut gpui::App) -> bool {
         tracing::warn!("fonts in {} not loaded: {e:#}", home.display());
     }
     FONTS_ADDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    note_fonts(cx.text_system().all_font_names());
     true
 }
 

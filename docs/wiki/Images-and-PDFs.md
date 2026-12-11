@@ -30,7 +30,7 @@ The image helper bar also has **Connect** and **Close**.
 
 PDF panes let you read, search, highlight and quote a document. A new pane uses the first page's proportions to fit the visible canvas at 100% canvas zoom. The PDF starts in fit-width mode, which adjusts the page when you resize the pane. Reopening an existing pane keeps its size.
 
-Zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. During a gesture or ease, Canopy scales the page images it already has. Once the camera settles, it renders the visible pages at the new resolution and keeps the same page layout.
+Zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. During a gesture or ease, Canopy scales the page images it already has. Once the camera settles, it renders the visible pages at the new resolution and keeps the same page layout. Each render reuses its pixel buffer when preparing the page for display.
 
 When a PDF pane moves out of view, Canopy releases its rendered page images to save memory. They render again when the pane returns; its reading position stays in place.
 
