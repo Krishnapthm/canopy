@@ -270,6 +270,21 @@ pub fn keep_window(
     if dims.is_empty() {
         return (0, 0);
     }
+    let (first, last) = visible_window(dims, page_width, display, scroll_y, viewport_h);
+    let start = first.saturating_sub(MARGIN);
+    let end = (last + MARGIN).min(dims.len() - 1);
+    (start, end)
+}
+
+/// canopy patch: the first and last pages intersecting the viewport (`(0, 0)` when
+/// none do), the part of [`keep_window`] before its margin.
+fn visible_window(
+    dims: &[(f32, f32)],
+    page_width: f32,
+    display: f32,
+    scroll_y: f32,
+    viewport_h: f32,
+) -> (usize, usize) {
     // Before the first paint the viewport height is unknown (0); assume a page or so
     // high so the first pages still render.
     let vh = if viewport_h > 1.0 { viewport_h } else { 900.0 };
@@ -288,10 +303,37 @@ pub fn keep_window(
         }
         y = page_bottom + PAGE_GAP * display;
     }
-    let first = first.unwrap_or(0);
-    let start = first.saturating_sub(MARGIN);
-    let end = (last + MARGIN).min(dims.len() - 1);
-    (start, end)
+    (first.unwrap_or(0), last)
+}
+
+/// canopy patch: a page bitmap kept deflated while it waits in the keep window away
+/// from the viewport. Text pages shrink to a few percent of their pixels.
+#[derive(Clone)]
+struct Packed {
+    width: u32,
+    height: u32,
+    bytes: Arc<[u8]>,
+    /// The generation the bitmap was rendered at.
+    generation: u64,
+}
+
+impl Packed {
+    fn pack(image: &RenderImage, generation: u64) -> Option<Self> {
+        use std::io::Write as _;
+        let size = image.size(0);
+        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(image.as_bytes(0)?).ok()?;
+        let bytes = encoder.finish().ok()?.into();
+        Some(Self { width: size.width.0 as u32, height: size.height.0 as u32, bytes, generation })
+    }
+
+    fn unpack(&self) -> Option<Arc<RenderImage>> {
+        use std::io::Read as _;
+        let mut pixels = Vec::with_capacity(self.width as usize * self.height as usize * 4);
+        flate2::read::DeflateDecoder::new(&self.bytes[..]).read_to_end(&mut pixels).ok()?;
+        let buf = RgbaImage::from_raw(self.width, self.height, pixels)?;
+        Some(Arc::new(RenderImage::new(vec![Frame::new(buf)])))
+    }
 }
 
 /// The index of the topmost page intersecting the viewport top — the "current" page
@@ -367,11 +409,14 @@ struct Slot {
     /// the bitmap is stale and the page is re-rendered (while still shown).
     image_gen: u64,
     /// A background rasterization is in flight (don't spawn another).
+    /// canopy patch: or a pack or unpack of `packed`.
     loading: bool,
+    /// canopy patch: the bitmap deflated, for a page away from the viewport.
+    packed: Option<Packed>,
 }
 
 fn evict_pages(pages: &mut [Slot]) -> Vec<Arc<RenderImage>> {
-    pages.iter_mut().filter_map(|slot| slot.image.take()).collect()
+    pages.iter_mut().filter_map(|slot| { slot.packed = None; slot.image.take() }).collect()
 }
 
 /// Colors for the [`PdfView`] chrome. Map your theme onto this; [`PdfStyle::default`]
@@ -1878,22 +1923,88 @@ impl PdfView {
         // Decide what to (re-)render and what to evict. A visible page renders if it
         // has no bitmap or a stale-generation one; it keeps showing the old bitmap
         // meanwhile. An off-window page drops its bitmap.
+        // canopy patch: the visible pages and one on each side keep their bitmap; the
+        // rest of the window keeps it deflated (`Packed`) and inflates it on approach.
+        let (first, last) = visible_window(&self.dims, page_width, self.display, scroll_y, viewport_h);
+        let near = |i: usize| i + 1 >= first && i <= last + 1;
         let mut to_render: Vec<usize> = Vec::new();
         let mut to_evict: Vec<Arc<RenderImage>> = Vec::new();
+        let mut to_pack: Vec<(usize, Arc<RenderImage>)> = Vec::new();
+        let mut to_unpack: Vec<(usize, Packed)> = Vec::new();
         for (i, slot) in self.pages.iter_mut().enumerate() {
             let in_window = i >= start && i <= end;
-            if in_window {
-                if !slot.loading && (slot.image.is_none() || slot.image_gen != generation) {
-                    slot.loading = true;
-                    to_render.push(i);
+            if !in_window || slot.packed.as_ref().is_some_and(|p| p.generation != generation) {
+                slot.packed = None;
+            }
+            if !in_window {
+                if let Some(arc) = slot.image.take() {
+                    slot.image_gen = 0;
+                    to_evict.push(arc);
                 }
-            } else if let Some(arc) = slot.image.take() {
-                slot.image_gen = 0;
-                to_evict.push(arc);
+                continue;
+            }
+            if slot.loading {
+                continue;
+            }
+            let fresh = slot.image.is_some() && slot.image_gen == generation;
+            if near(i) {
+                if !fresh {
+                    slot.loading = true;
+                    match (&slot.image, &slot.packed) {
+                        (None, Some(packed)) => to_unpack.push((i, packed.clone())),
+                        _ => to_render.push(i),
+                    }
+                }
+            } else if fresh {
+                let image = slot.image.take().expect("a fresh page has a bitmap");
+                if slot.packed.is_none() {
+                    slot.loading = true;
+                    to_pack.push((i, image.clone()));
+                }
+                to_evict.push(image);
+            } else if slot.packed.is_some() {
+                to_evict.extend(slot.image.take());
+            } else {
+                slot.loading = true;
+                to_render.push(i);
             }
         }
         for arc in to_evict {
             cx.drop_image(arc, Some(window));
+        }
+        for (i, image) in to_pack {
+            cx.spawn(async move |this, cx| {
+                let packed = cx.background_executor().spawn(async move { Packed::pack(&image, generation) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    let current = this.generation == generation;
+                    if let Some(slot) = this.pages.get_mut(i) {
+                        slot.loading = false;
+                        slot.packed = packed.filter(|_| current);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        for (i, packed) in to_unpack {
+            cx.spawn(async move |this, cx| {
+                let page_gen = packed.generation;
+                let image = cx.background_executor().spawn(async move { packed.unpack() }).await;
+                let _ = this.update(cx, |this, cx| {
+                    let generation = this.generation;
+                    if let Some(slot) = this.pages.get_mut(i) {
+                        slot.loading = false;
+                        if image.is_none() {
+                            slot.packed = None; // render it again instead
+                        } else if slot.image.is_none() && page_gen == generation {
+                            slot.image = image;
+                            slot.image_gen = page_gen;
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
         }
         if to_render.is_empty() {
             return;
@@ -3085,6 +3196,20 @@ fn platform_keys(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    // canopy patch: a page waiting deflated comes back pixel for pixel, smaller.
+    #[test]
+    fn packed_page_unpacks_to_the_same_pixels() {
+        let mut pixels = image::RgbaImage::from_pixel(64, 48, image::Rgba([255, 255, 255, 255]));
+        pixels.put_pixel(3, 5, image::Rgba([10, 20, 30, 255]));
+        let image = gpui::RenderImage::new(vec![image::Frame::new(pixels)]);
+        let packed = super::Packed::pack(&image, 7).unwrap();
+        assert!(packed.bytes.len() < 64 * 48 * 4 / 10);
+        assert_eq!(packed.generation, 7);
+        let back = packed.unpack().unwrap();
+        assert_eq!(back.size(0), image.size(0));
+        assert_eq!(back.as_bytes(0), image.as_bytes(0));
+    }
+
     #[test]
     fn evicting_pages_drops_images_but_preserves_slots() {
         let image = std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]));

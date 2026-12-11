@@ -93,6 +93,27 @@ while True:
 """
 
 
+def write_pdf(path, pages):
+    """A plain text PDF of `pages` pages, so the memory scene needs no fixture file."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [%s] /Count %d >>" % (" ".join(f"{4 + 2 * i} 0 R" for i in range(pages)), pages),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for i in range(pages):
+        lines = "".join(f"(Page {i + 1}, line {n}: the agent read the diff and wrote a careful patch.) Tj T* " for n in range(40))
+        stream = f"BT /F1 11 Tf 14 TL 50 760 Td {lines}ET"
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>")
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+    out, offsets = "%PDF-1.4\n", []
+    for n, obj in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{n} 0 obj\n{obj}\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010} 00000 n \n" for o in offsets)
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    with open(path, "w") as f:
+        f.write(out)
+
+
 def env():
     e = dict(os.environ)
     e.update(
@@ -253,6 +274,70 @@ def core_pids():
     return s.get("pid"), holders
 
 
+class Launched:
+    """The part of Popen the bench uses, for a process started by posix_spawn."""
+
+    def __init__(self, pid):
+        self.pid, self.returncode = pid, None
+
+    def poll(self):
+        if self.returncode is None:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.returncode = os.waitstatus_to_exitcode(status)
+        return self.returncode
+
+    def wait(self, timeout=None):
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if deadline is not None and time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(str(self.pid), timeout)
+            time.sleep(0.05)
+        return self.returncode
+
+    def terminate(self):
+        os.kill(self.pid, 15)
+
+    def kill(self):
+        os.kill(self.pid, 9)
+
+
+def launch(bin, log):
+    """Starts the app. On macOS it is made responsible for itself, as when
+    opened from the Dock, so the WebKit services it starts count as its own
+    (see app_helpers) and not as the terminal's that ran the bench."""
+    if sys.platform != "darwin":
+        return subprocess.Popen([bin], env=env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    lib = ctypes.CDLL("/usr/lib/libSystem.dylib", use_errno=True)
+    attr, actions, pid = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_int()
+    lib.posix_spawnattr_init(ctypes.byref(attr))
+    lib.responsibility_spawnattrs_setdisclaim(ctypes.byref(attr), 1)
+    lib.posix_spawn_file_actions_init(ctypes.byref(actions))
+    lib.posix_spawn_file_actions_addopen(ctypes.byref(actions), 0, b"/dev/null", os.O_RDONLY, 0)
+    for fd in (1, 2):
+        lib.posix_spawn_file_actions_adddup2(ctypes.byref(actions), log.fileno(), fd)
+    strings = lambda items: (ctypes.c_char_p * (len(items) + 1))(*[i.encode() for i in items], None)
+    argv, envp = strings([bin]), strings([f"{k}={v}" for k, v in env().items()])
+    rc = lib.posix_spawn(ctypes.byref(pid), bin.encode(), ctypes.byref(actions), ctypes.byref(attr), argv, envp)
+    lib.posix_spawn_file_actions_destroy(ctypes.byref(actions))
+    lib.posix_spawnattr_destroy(ctypes.byref(attr))
+    if rc:
+        sys.exit(f"bench: cannot start {bin}: {os.strerror(rc)}")
+    return Launched(pid.value)
+
+
+def app_helpers(app):
+    """macOS: the processes the app is responsible for besides itself: its
+    children and the WebKit services a browser pane starts. Programs in
+    terminals belong to the core's holders, not the app, so they aren't here."""
+    if sys.platform != "darwin":
+        return []
+    who = ctypes.CDLL("/usr/lib/libSystem.dylib").responsibility_get_pid_responsible_for_pid
+    who.restype, who.argtypes = ctypes.c_int, [ctypes.c_int]
+    pids = subprocess.run(["ps", "-axo", "pid="], capture_output=True, text=True).stdout.split()
+    return [int(p) for p in pids if int(p) != app and who(int(p)) == app]
+
+
 def end_terminals():
     """Every terminal of the bench's core: they outlive `server stop` (their
     holder keeps them), and runs piling up end in too many open files."""
@@ -294,7 +379,13 @@ def measure(name, app, seconds, sample):
     ru_before = [rusage(p) for p in every]
     row = {"scenario": name, "window_start": window_state(app)}
     start, offset = time.monotonic(), frame_lines()
-    time.sleep(seconds)
+    # Total footprint once a second (app, its helpers, core, holders): memory moves
+    # with every frame, so the mean of the window compares runs better than one reading.
+    totals = []
+    while time.monotonic() - start < seconds:
+        time.sleep(min(1.0, max(0.0, seconds - (time.monotonic() - start))))
+        pids = set(every) | set(app_helpers(app))
+        totals.append(sum(r["footprint"] for r in map(rusage, pids) if r) / 2**20)
     took = time.monotonic() - start
     after = {k: [cpu_seconds(p) or 0 for p in ps] for k, ps in procs.items()}
     ru_after = [rusage(p) for p in every]
@@ -316,6 +407,16 @@ def measure(name, app, seconds, sample):
         row["app_footprint_mb"] = mb(ru_after[0]["footprint"])
         row["app_peak_mb"] = mb(ru_after[0]["peak_footprint"])
         row["core_footprint_mb"] = mb(sum(r["footprint"] for r in ru_after[1:]))
+        helper_pids = [p for p in app_helpers(app) if p not in every]  # the core is counted below
+        helpers = [r for r in map(rusage, helper_pids) if r]
+        comm = lambda p: os.path.basename(subprocess.run(["ps", "-o", "comm=", "-p", str(p)], capture_output=True, text=True).stdout.strip())
+        row["helper_mb"] = {f"{comm(p)} {p}": mb(r["footprint"]) for p, r in zip(helper_pids, map(rusage, helper_pids)) if r}
+        row["helpers"] = len(helpers)
+        row["helpers_footprint_mb"] = mb(sum(r["footprint"] for r in helpers))
+        # Everything Canopy itself holds: app, its helpers, core and holders.
+        row["total_footprint_mb"] = row["app_footprint_mb"] + row["helpers_footprint_mb"] + row["core_footprint_mb"]
+        row["total_mean_mb"] = round(sum(totals) / len(totals)) if totals else None
+        row["total_max_mb"] = round(max(totals)) if totals else None
     row.update(frames_since(offset))
     row["app_mb"] = rss_mb(app)
     if sys.platform == "darwin":  # CPU per thread (ps -M), to see which thread costs
@@ -327,7 +428,8 @@ def measure(name, app, seconds, sample):
     if "minstr" in row:
         print(f"{name:16} {row['minstr']:7.1f} Minstr/s {row['mw']:6.1f} mW {row['wakeups']:6.1f} wakeups/s  (app+core+holder)  "
               f"app: user {row['app_user_ms']} ms/s, kernel {row['app_system_ms']} ms/s", flush=True)
-        print(f"{name:16} memory: app {row['app_footprint_mb']} MB (peak {row['app_peak_mb']}), core+holder {row['core_footprint_mb']} MB", flush=True)
+        print(f"{name:16} memory: total {row['total_footprint_mb']} MB (window mean {row['total_mean_mb']}, max {row['total_max_mb']}) = app {row['app_footprint_mb']} MB (peak {row['app_peak_mb']}) "
+              f"+ {row['helpers']} helpers {row['helpers_footprint_mb']} MB + core+{len(holders)} holders {row['core_footprint_mb']} MB", flush=True)
     print(f"{name:16} window {row['window_end']} render-to-paint elapsed {row['render_to_paint_ms']} ms/draw", flush=True)
     print(f"{name:16} app {row['app_cpu']:5.1f}%  core {row['core_cpu']:5.1f}%  holder {row['holder_cpu']:5.1f}%  "
           f"draws/s window {row['window']:5.1f} terminal {row['terminal']:5.1f} grid {row['grid']:5.1f} rows {row['rows']:6.1f}  "
@@ -344,10 +446,11 @@ def main():
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--zoom", type=float, default=1.0)
-    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes"], default="all",
+    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "memory"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
                     "titles: eight agents whose titles spin after a prefix; "
-                    "panes: ten shells on the canvas, one of them a plain spinner")
+                    "panes: ten shells on the canvas, one of them a plain spinner; "
+                    "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane")
     ap.add_argument("--only", help="measure only this scenario, e.g. spinners+stream")
     a = ap.parse_args()
     if a.seconds <= 0:
@@ -366,6 +469,9 @@ def main():
         json.dump({"frame.welcomed": True, "layout": "main"}, f)
     with open(f"{ROOT}/home/config.toml", "w") as f:
         f.write(f"[app]\nzoom = {a.zoom}\n")
+    # A home whose last session ended cleanly, as on most starts: the browser store
+    # holds nothing to remove (a first start removes it once).
+    open(f"{ROOT}/home/browser-store-clean", "w").close()
     with open(f"{ROOT}/agent.py", "w") as f:
         f.write(AGENT)
     with open(f"{ROOT}/reports.py", "w") as f:
@@ -383,7 +489,7 @@ def main():
         core = subprocess.run(["hc", "server", "start"], env=env(), capture_output=True, text=True)
         if core.returncode:
             sys.exit(f"bench: core startup failed: {core.stdout}{core.stderr}")
-        app = subprocess.Popen([bin], env=env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        app = launch(bin, log)
         print(f"app pid: {app.pid}", flush=True)
         if shutil.which("caffeinate"):  # the display must stay on, or nothing is drawn
             awake = subprocess.Popen(["caffeinate", "-d", "-w", str(app.pid)])
@@ -397,6 +503,9 @@ def main():
             time.sleep(0.2)
         else:
             sys.exit("bench: the app didn't come up; see " + ROOT + "/app.log")
+        if sys.platform == "darwin":  # launched on its own, it opens behind the active app and isn't drawn
+            js = f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({app.pid}).activateWithOptions($.NSApplicationActivateAllWindows)"
+            subprocess.run(["osascript", "-l", "JavaScript", "-e", js], capture_output=True)
 
         if a.set == "spinners":
             for i in range(10):
@@ -420,6 +529,24 @@ def main():
             rows.append(measure("ten-idle-shells", app.pid, a.seconds, a.sample))
             do(bin, "tab.new", {"name": "spin", "argv": [sys.executable, "-u", "-c", SPINNER]})
             rows.append(measure("ten-shells-one-spinner", app.pid, a.seconds, a.sample))
+            return
+        if a.set == "memory":
+            # The fixed scene of docs/canopy/benchmarks.md plus an agent's
+            # scrollback and a note; then one browser pane, whose WebKit
+            # services count as the app's helpers.
+            do(bin, "space.new", {"name": "bench", "folder": ROOT})
+            rows.append(measure("memory-launch", app.pid, a.seconds, a.sample))
+            for _ in range(3):
+                do(bin, "tab.new", {})
+            do(bin, "tab.new", {"name": "agent", "argv": agent})
+            write_pdf(f"{ROOT}/doc.pdf", 30)
+            for args in ({"kind": "mod:note"}, {"kind": "file", "path": f"{HERE}/bench_compare.py"}, {"kind": "file", "path": f"{ROOT}/doc.pdf"}):
+                do(bin, "canvas.pane_new", args)
+            rows.append(measure("memory-scene", app.pid, a.seconds, a.sample))
+            with open(f"{ROOT}/page.html", "w") as f:
+                f.write("<!doctype html><title>bench</title><h1>bench</h1><p>A local page.</p>")
+            do(bin, "canvas.pane_new", {"kind": "browser", "url": f"{ROOT}/page.html"})
+            rows.append(measure("memory-browser", app.pid, a.seconds, a.sample))
             return
         if a.set == "titles":
             do(bin, "space.new", {"name": "bench", "folder": ROOT, "argv": reports("prefixed")})
