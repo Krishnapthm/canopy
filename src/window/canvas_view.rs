@@ -5760,29 +5760,33 @@ impl AppWindow {
                 // The panel's color runs under a status bar overlay; its content stops above it.
                 .pb(super::bottom_overlay(&self.chrome))
                 .bg(c("page"));
-            // The panel's left border is a 1 px line in a 6 px grab area.
+            // The panel's left border is a 1 px line; its grab area lies invisibly over the canvas
+            // edge (painted after the canvas, so it takes the pointer there) and adds no strip.
             if !expanded {
                 row = row.child(div()
-                    .id("canvas-panel-resize")
                     .group("canvas-panel-resize")
+                    .relative()
                     .flex_none()
                     .h_full()
-                    .w(px(6.))
-                    .flex()
-                    .justify_center()
-                    // The canvas's color, so only the hairline sits between canvas and panel.
-                    .bg(c(bg))
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.canvas_state.resizing = true;
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .child(div().w(px(1.)).h_full().bg(c("border"))
-                        .group_hover("canvas-panel-resize", |d| d.bg(c("ring")))
-                        .when(state.resizing, |d| d.bg(c("ring")))));
+                    .w(px(1.))
+                    .bg(c("border"))
+                    .group_hover("canvas-panel-resize", |d| d.bg(c("ring")))
+                    .when(state.resizing, |d| d.bg(c("ring")))
+                    .child(div()
+                        .id("canvas-panel-resize")
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(-5.))
+                        .w(px(6.))
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.canvas_state.resizing = true;
+                                cx.stop_propagation();
+                            }),
+                        )));
             }
             let mut browser_actions = None;
             let mut tabs = div().id("canvas-tabs").role(gpui::Role::TabList).flex().flex_1().min_w_0().h_full().items_center().overflow_x_scroll()
