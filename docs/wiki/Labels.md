@@ -46,11 +46,14 @@ Each client chooses how long a done row stays in place while you look at it.
 
 ## `canopy.command=<id>`: quick commands
 
-Canopy marks each saved command's terminal with three labels. See [Quick Commands](Quick-Commands).
+Canopy marks each saved command's terminal with these labels. See [Quick Commands](Quick-Commands#how-it-works) for what each holds.
 
 - `canopy.command=<id>`
 - `canopy.command.name=<name>`
-- `canopy.command.space=<space id>`
+- `canopy.command.scope=<global or space>`
+- `canopy.command.space=<space id>`, space commands only
+- `canopy.command.started=<ms>`
+- `canopy.command.exit=<code>`, once a run has ended
 
 ## Adding more
 
