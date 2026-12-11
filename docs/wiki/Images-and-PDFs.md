@@ -32,7 +32,7 @@ PDF panes let you read, search, highlight and quote a document. A new pane uses 
 
 Zooming the canvas scales the page with the pane, like a picture, so you see the same part of the PDF at any canvas zoom. During a gesture or ease, Canopy scales the page images it already has. Once the camera settles, it renders the visible pages at the new resolution and keeps the same page layout.
 
-When a PDF pane moves out of view, Canopy releases its rendered page images to save memory. They render again when the pane returns; its reading position stays in place.
+When a PDF pane moves out of view, Canopy releases its rendered page images to save memory. They render again when the pane returns; its reading position stays in place. Within a pane, the pages on screen and one on each side stay ready; the few pages beyond them wait compressed, a small fraction of their size, and unpack as you scroll toward them.
 
 ### Find text
 
