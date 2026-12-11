@@ -532,6 +532,9 @@ impl AppWindow {
             if !keep {
                 let _ = std::fs::remove_file(shot_file(key));
                 page.cancel_asks("the browser tab closed");
+                if let Some(shot) = page.shot.take() {
+                    cx.defer(move |cx| cx.drop_image(shot, None));
+                }
                 #[cfg(target_os = "macos")]
                 if let Some(native) = page.native.take() { destroy(native); }
             }
@@ -1970,7 +1973,11 @@ fn snapshot(view: &wry::WebView, width: Option<f64>, done: impl FnOnce(Option<im
                 .and_then(|rep| rep.TIFFRepresentation())
                 .or_else(|| image.TIFFRepresentation())
         });
-        done(tiff.and_then(|data| image::load_from_memory_with_format(&data.to_vec(), image::ImageFormat::Tiff).ok()).map(|i| i.to_rgba8()));
+        done(tiff.and_then(|data| {
+            // The TIFF representation is immutable and the decoder finishes before it is dropped.
+            let bytes = unsafe { data.as_bytes_unchecked() };
+            image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff).ok()
+        }).map(image::DynamicImage::into_rgba8));
     });
     // SAFETY: called on the main thread with a live WKWebView; WebKit copies the block.
     unsafe { view.webview().takeSnapshotWithConfiguration_completionHandler(configuration.as_deref(), &block) };

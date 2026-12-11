@@ -24,6 +24,8 @@ size = [120, 32]
 
 Changes apply on save. `app.core` takes effect the next time Canopy starts. See the [Config Reference](Config-Reference) for every setting, or run `canopy config`.
 
+The terminal font picker reads the installed and bundled font families when the window opens. Fonts added to the app home are included as Canopy loads them.
+
 ## Quit and Keep Terminals Running
 
 terminals and agents run in [herdr-core](herdr-core), a separate process. quitting Canopy closes its windows and leaves that work running. open Canopy again to return to those terminals.

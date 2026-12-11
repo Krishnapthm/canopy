@@ -10,6 +10,70 @@ For allocation attribution, launch the isolated app with `MallocStackLogging=1` 
 
 Measure marginal memory per terminal on the same build and scene by comparing one idle shell with four idle shells, then divide the change by three. Record idle CPU as a percentage of one core and wakeups per second over the same interval. State whether the core number includes a holder process.
 
+## macOS release memory
+
+Run the same benchmark with each release binary in a desktop session. Keep the
+window visible. The script creates a temporary app bundle with its own app home
+and core session. It stops both processes when the run ends.
+
+```sh
+scripts/bench_memory.py /path/to/canopy --browser --diagnostics
+```
+
+It opens one shell, then four shells with a Markdown file and a 30-page PDF.
+With `--browser`, it also loads a local HTML page. Each scene settles for 60
+seconds, then gets ten samples at one-second intervals. `--pinned-pdf` pins the
+PDF and saves a pane screenshot before sampling so you can verify it was drawn.
+
+The total adds macOS physical footprint from `proc_pid_rusage` for the window,
+its children, the core, the holder and all processes in the temporary app's
+resource coalition. This includes WebKit helpers parented by launchd. The report
+records the shell workload processes separately. Multiply MiB by 1,048,576 for
+bytes. `--diagnostics` saves allocator and graphics region breakdowns for the
+app process after sampling.
+
+### December 2026 release comparison
+
+Both binaries were built with `cargo build --release --locked`. The baseline
+was built and measured from `79631ae` before changing the source. The release
+comparison sampled that same baseline binary and the revised binary with
+`--browser --pinned-pdf --settle 20 --samples 6 --diagnostics`. The MacBook Air
+ran macOS 27.2.1 (26B131) and `hc` 0.1.23. The visible window was 1280 by 820
+points at 2×. Each PDF run verified that its pinned pane rendered the fixture
+before taking memory samples.
+
+The first comparison ran baseline then revised. The repeat reversed the order.
+Each number is the median of six samples in MiB.
+
+| Scene | Baseline | Revised | Baseline repeat | Revised repeat |
+|---|---:|---:|---:|---:|
+| One shell | 150.37 | 159.32 | 148.68 | 140.11 |
+| Four shells, Markdown and visible PDF | 189.35 | 143.61 | 154.79 | 179.61 |
+| Four shells, Markdown, visible PDF and local browser | 272.99 | 281.48 | 271.01 | 263.27 |
+
+The average of the two PDF medians fell from 172.07 to 161.61 MiB. The first
+browser baseline set a quarter-memory target of 68.25 MiB. The browser total
+varied between launches and averaged 272.00 MiB before and 272.37 MiB after.
+Including shell programs, those browser medians were 287.39 and 285.21 MiB
+before, and 295.70 and 277.62 MiB after. The app process's own lifetime peak by
+the end of the browser scene fell from 198.67–199.75 MiB to 181.41–182.06 MiB.
+Per-process peaks can occur at different times, so the comparison table uses
+the sum of simultaneous footprint readings.
+
+At the lowest revised browser median, the app used 152.83 MiB. Its largest
+reported regions were 49.03 MiB of IOSurfaces, 35.50 MiB of small malloc
+allocations, 29.28 MiB of untagged mappings and 21.25 MiB of other graphics
+allocations. The Metal compiler helper used 37.69 MiB. WebKit's content, GPU and
+network processes used 40.72 MiB combined. The PDF scene's IOSurfaces varied
+between 16.34 and 49.03 MiB across launches. These measurements do not establish a
+minimum.
+
+A separate build allowing two Metal drawables reached 245.70 MiB in the
+browser scene and captured the PDF after 50 canvas zoom commands. Later runs
+with exclusive use of the benchmark window produced blank captures on both
+that build and the baseline. The proposed build keeps the three-drawable
+configuration that completed both matched comparisons.
+
 ## Results
 
 | Date | Machine | Versions | App footprint | Core footprint | Marginal per terminal | Idle CPU | Wakeups/s |

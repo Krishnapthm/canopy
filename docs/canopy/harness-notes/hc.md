@@ -72,3 +72,9 @@ terminal and an attached client typing through `hc attach`:
 
 So Quick commands' rerun (`hc send` into the idle shell) never joins a half-typed line;
 it waits for it.
+
+## Process accounting, 2026-12-11 (hc 0.1.23, scratch core)
+
+- `hc server status --json` reports the running core in `pid` and any terminal
+  holders in `holders[].pid`. An empty session reports an empty holder list.
+  Starting shells gave the benchmark a separate holder process to measure.

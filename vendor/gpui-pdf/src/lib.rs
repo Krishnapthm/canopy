@@ -164,21 +164,14 @@ pub fn render_page(doc: &Document, idx: usize, scale: f32) -> Result<Arc<RenderI
         .ok_or_else(|| format!("no page {idx}"))?;
 
     let (w, h) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
-    let src = pixmap.data_as_u8_slice(); // premultiplied RGBA8, row-major
-    let mut bgra = vec![0u8; src.len()];
-    for (out, p) in bgra
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(src.as_chunks::<4>().0)
-    {
-        // Composite premultiplied src over white (out = src + 255-a; src ≤ a so no
-        // overflow), then RGBA→BGRA (gpui's RenderImage is BGRA).
-        let add = 255 - p[3];
-        out[0] = p[2].saturating_add(add); // B
-        out[1] = p[1].saturating_add(add); // G
-        out[2] = p[0].saturating_add(add); // R
-        out[3] = 255;
+    // Keep Hayro's pixel allocation and convert it in place. At Retina scale a
+    // second page-sized buffer can cost several MiB for each in-flight page.
+    let mut bgra = pixmap.take_rgba8(hayro::vello_cpu::peniko::ImageAlphaType::AlphaPremultiplied);
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        // Composite premultiplied RGBA over white, then swap to GPUI's BGRA.
+        let [r, g, b, a] = *pixel;
+        let add = 255 - a;
+        *pixel = [b.saturating_add(add), g.saturating_add(add), r.saturating_add(add), 255];
     }
     let buf = RgbaImage::from_raw(w, h, bgra).ok_or_else(|| "bad pixel buffer".to_string())?;
     Ok(Arc::new(RenderImage::new(vec![Frame::new(buf)])))
