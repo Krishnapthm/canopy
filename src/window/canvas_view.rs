@@ -658,10 +658,13 @@ impl AppWindow {
         }), window, cx);
     }
 
-    /// Open the quick commands dropdown at `at`, tall enough for the saved list or the editor.
+    /// Open the quick commands dropdown at `at`, tall enough for the global and the shown space's
+    /// lists, or the editor.
     pub(super) fn open_quick_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let saved = crate::quick_command::saved(&settings::path().with_file_name("quick-commands.json")).len();
-        let height = (150 + 26 * saved).clamp(250, 520);
+        let global = crate::quick_command::saved(&settings::path().with_file_name("quick-commands.json")).len();
+        let local = self.model.active_space().filter(|s| s.machine.is_none() && !s.folder.is_empty())
+            .map_or(0, |s| crate::quick_command::saved(&std::path::Path::new(&s.folder).join(".canopy/commands.json")).len());
+        let height = (230 + 32 * (global + local)).clamp(300, 560);
         self.open_overlay(QUICK_POPUP.into(), json!({
             "mod": "quick-commands", "kind": "popup", "width": 340, "height": height,
             "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
@@ -5645,8 +5648,11 @@ impl AppWindow {
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
         let usage_bounds = self.bounds.clone();
         let quick_bounds = self.bounds.clone();
-        let running = self.person.quick_commands_running_dot.top_bar()
-            && crate::quick_command::running_count(&self.live.values().cloned().collect::<Vec<_>>()) > 0;
+        // A failure always shows (red); a running job only when `running_dot` allows it.
+        let activity = match crate::quick_command::activity(&self.live.values().cloned().collect::<Vec<_>>()) {
+            crate::quick_command::Activity::Running if !self.person.quick_commands_running_dot.top_bar() => crate::quick_command::Activity::Idle,
+            other => other,
+        };
         // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) gets a
         // button that shows its space's open tab of that kind, or docks a new one. Changes can be
         // turned off on the welcome's panel page (`workspace.panels`).
@@ -5695,8 +5701,9 @@ impl AppWindow {
                     .child(canvas(move |bounds, _, _| {
                         quick_bounds.borrow_mut().insert("canvas-quick-commands".into(), bounds);
                     }, |_, _, _, _| {}).absolute().size_full())
-                    // A tiny neutral dot while any command runs.
-                    .when(running, |d| d.child(div().absolute().top(px(5.)).right(px(5.)).size(px(5.)).rounded_full().bg(c("foreground"))))
+                    // A tiny neutral dot while any command runs, a red one while any run has failed.
+                    .when(activity != crate::quick_command::Activity::Idle, |d| d.child(div().absolute().top(px(5.)).right(px(5.)).size(px(5.)).rounded_full()
+                        .bg(c(if activity == crate::quick_command::Activity::Failed { "red" } else { "foreground" }))))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                         if this.overlays.iter().any(|overlay| overlay.id == QUICK_POPUP) {
                             this.close_overlay(QUICK_POPUP, window, cx);

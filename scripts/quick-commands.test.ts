@@ -11,8 +11,8 @@ const stubs = [
   "terminals", "spaces", "canvasPanes", "placement", "props", "shared", "setShared", "nextCommand",
   "notify", "run", "openOverlay", "closeOverlay", "theme", "ui", "settings",
 ];
-const { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, finishes, resolve, shellArgv, commandTerminal, runningFor } =
-  new Function("View", ...stubs, source + "\nreturn { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, finishes, resolve, shellArgv, commandTerminal, runningFor };")(
+const { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, exits, pickSpace, findCommand, shellArgv, rerunLine, commandTerminal, runningFor, commandLabels, scopeOf } =
+  new Function("View", ...stubs, source + "\nreturn { parseCommands, serialize, newId, running, commandTerminals, terminalFor, stateOf, exits, pickSpace, findCommand, shellArgv, rerunLine, commandTerminal, runningFor, commandLabels, scopeOf };")(
     class {}, ...stubs.map(() => () => {}),
   );
 
@@ -30,12 +30,12 @@ test("parseCommands rejects invalid fields and case-insensitive duplicate names"
   ] as const) {
     const result = parseCommands(serialize([{ ...command, [field]: value }]));
     expect(result.commands).toEqual([]);
-    expect(result.error?.startsWith("commands[0]." + field + ":")).toBe(true);
+    expect(result.error?.startsWith("quick-commands.json: commands[0]." + field + ":")).toBe(true);
   }
   expect(parseCommands(serialize([command, { ...command, name: "Other" }])).error)
-    .toBe('commands[1].id: duplicate "api"');
+    .toBe('quick-commands.json: commands[1].id: duplicate "api"');
   expect(parseCommands(serialize([command, { ...command, id: "other", name: "compose up" }])).error)
-    .toBe('commands[1].name: duplicate "compose up"');
+    .toBe('quick-commands.json: commands[1].name: duplicate "compose up"');
 });
 
 test("parseCommands trims text, ignores unknown keys, and round-trips serialized commands", () => {
@@ -65,67 +65,105 @@ test("running checks the foreground pid and falls back to program type", () => {
   expect(running({ foreground: {}, program: { shell: true } })).toBe(false);
 });
 
-// A live local terminal with an idle shell by default.
-function terminal(address: string, created_ms: number, id = "api", space = "sp1") {
-  return { address, state: "live", created_ms, pid: 10, foreground: { pid: 10 },
-    labels: { "canopy.command": id, "canopy.command.space": space } };
+test("parseCommands keeps restart for global commands only and names the file", () => {
+  const text = serialize([{ ...command, restart: true }]);
+  expect(parseCommands(text).commands).toEqual([{ ...command, restart: true }]);
+  expect(parseCommands(serialize([{ ...command, restart: false }])).commands).toEqual([command]);
+  expect(parseCommands(text, { file: ".canopy/commands.json", global: false }).error)
+    .toBe(".canopy/commands.json: commands[0].restart: only global commands restart on their own");
+  expect(parseCommands(serialize([{ ...command, restart: "yes" }])).error).toMatch(/restart: must be true or false$/);
+});
+
+// A live local terminal with an idle shell by default; `space` makes it a space command.
+function terminal(address: string, created_ms: number, id = "api", space?: string, extra: Record<string, string> = {}) {
+  const labels: Record<string, string> = { "canopy.command": id, ...extra };
+  if (space) Object.assign(labels, { "canopy.command.scope": "space", "canopy.command.space": space });
+  return { address, state: "live", created_ms, pid: 10, foreground: { pid: 10 }, labels };
 }
 
-test("terminalFor picks the oldest live terminal for the command and space", () => {
+const globalRef = { id: "api", scope: "global" };
+const spaceRef = (space: string) => ({ id: "api", scope: "space", space });
+
+test("terminalFor keeps global and space commands apart, and older unscoped terminals count as global", () => {
   const oldest = terminal("t1", 10);
   const later = terminal("t2", 20);
-  const otherSpace = terminal("t3", 5, "api", "sp2");
+  const inSpace = terminal("t3", 5, "api", "sp1");
   const otherCommand = terminal("t4", 5, "web");
-  const list = [later, otherSpace, otherCommand, { ...terminal("t5", 0), state: "finished" },
-    terminal("t6", 0, ""), oldest];
-  expect(commandTerminals(list)).toEqual([later, otherSpace, otherCommand, oldest]);
-  expect(terminalFor(list, "api", "sp1")).toBe(oldest);
-  expect(terminalFor(list, "api", "sp9")).toBeNull();
-  expect(stateOf(oldest)).toBe("done");
-  expect(stateOf({ ...oldest, foreground: { pid: 11 } })).toBe("running");
+  const list = [later, inSpace, otherCommand, { ...terminal("t5", 0), state: "finished" }, terminal("t6", 0, ""), oldest];
+  expect(commandTerminals(list)).toEqual([later, inSpace, otherCommand, oldest]);
+  expect(scopeOf(oldest)).toBe("global");
+  expect(terminalFor(list, globalRef)).toBe(oldest);
+  expect(terminalFor(list, spaceRef("sp1"))).toBe(inSpace);
+  expect(terminalFor(list, spaceRef("sp2"))).toBeNull();
+});
+
+test("stateOf reads the recorded exit: an error fails, an interrupt or success is done, a new run is running", () => {
+  const done = (exit: string) => terminal("t1", 1, "api", undefined, { "canopy.command.exit": exit });
   expect(stateOf(null)).toBe("off");
+  expect(stateOf(terminal("t1", 1))).toBe("done");
+  expect(stateOf(done("0"))).toBe("done");
+  expect(stateOf(done("127"))).toBe("failed");
+  expect(stateOf(done("130"))).toBe("done");
+  expect(stateOf({ ...done("127"), foreground: { pid: 11 } })).toBe("running");
 });
 
-test("finishes only announces jobs that became idle with no pane", () => {
-  const idle = terminal("t1", 10);
-  const busy = { ...idle, foreground: { pid: 11 } };
-  const shown = new Set<string>();
-  expect(finishes(null, [idle], shown).done).toEqual([]);
-  const { next, done } = finishes(null, [busy], shown);
-  expect(next).toEqual(new Map([["t1", true]]));
-  expect(done).toEqual([]);
-  expect(finishes(next, [idle], shown)).toEqual({ next: new Map([["t1", false]]), done: [idle] });
-  expect(finishes(next, [idle], new Set(["t1"])).done).toEqual([]);
-  expect(finishes(next, [], shown)).toEqual({ next: new Map(), done: [] });
+test("exits reports each run that ended once, after the baseline", () => {
+  const run = (started: string, exit?: string) =>
+    terminal("t1", 1, "api", undefined, { "canopy.command.started": started, ...(exit ? { "canopy.command.exit": exit } : {}) });
+  const first = exits(null, [run("1", "1")]);
+  expect(first.ended).toEqual([]);
+  expect(exits(first.next, [run("1", "1")]).ended).toEqual([]);
+  // A rerun that fails the same way, even if no listing saw it running in between.
+  expect(exits(first.next, [run("2", "1")]).ended).toEqual([run("2", "1")]);
+  const busy = exits(null, [run("3")]);
+  expect(exits(busy.next, [run("3", "0")]).ended).toEqual([run("3", "0")]);
+  // A command that fails before any listing saw it.
+  expect(exits(busy.next, [terminal("t9", 2, "web", undefined, { "canopy.command.started": "4", "canopy.command.exit": "127" })]).ended.length).toBe(1);
 });
 
-test("resolve looks up by id or case-insensitive name and uses the first existing space", () => {
+test("pickSpace prefers the explicit, then the caller's, then the active space", () => {
   const spaces = [{ id: "sp1", active: true }, { id: "sp2" }, { id: "sp3" }, { id: "sp4" }];
   const list = [{ address: "t1", labels: { "herdr.space": "sp3" } }];
   const panes = [{ id: "t1", space: "sp2" }, { id: "p1", space: "sp2" }];
-  expect(resolve({ id: "api", terminal: "t1", space: "sp4" }, [command], spaces, list, panes))
-    .toEqual({ command, space: "sp4" });
-  expect(resolve({ name: "COMPOSE UP", terminal: "t1", space: "closed" }, [command], spaces, list, panes))
-    .toEqual({ command, space: "sp3" });
-  expect(resolve({ id: "api", terminal: "p1" }, [command], spaces, list, panes)).toEqual({ command, space: "sp2" });
-  expect(resolve({ id: "api" }, [command], spaces, list, panes)).toEqual({ command, space: "sp1" });
-  expect(resolve({ name: "Unknown" }, [command], spaces, list, panes)).toEqual({ error: "No quick command named Unknown" });
-  expect(resolve({ id: "api", terminal: "t1" }, [command], [], list, panes)).toEqual({ error: "No space to run it in" });
+  expect(pickSpace({ terminal: "t1", space: "sp4" }, spaces, list, panes)).toBe("sp4");
+  expect(pickSpace({ terminal: "t1", space: "closed" }, spaces, list, panes)).toBe("sp3");
+  expect(pickSpace({ terminal: "p1" }, spaces, list, panes)).toBe("sp2");
+  expect(pickSpace({}, spaces, list, panes)).toBe("sp1");
+  expect(pickSpace({}, [], list, panes)).toBeUndefined();
 });
 
-test("shellArgv passes the command as an argument to an interactive login shell", () => {
+test("findCommand looks up by id or name, the space's own list first", () => {
+  const mine = { ...command, run: "make dev" };
+  const lists = [{ scope: "space", commands: [mine] }, { scope: "global", commands: [command] }];
+  expect(findCommand({ id: "api" }, lists)).toEqual({ command: mine, scope: "space" });
+  expect(findCommand({ name: "COMPOSE UP" }, lists.slice(1))).toEqual({ command, scope: "global" });
+  expect(findCommand({ name: "Unknown" }, lists)).toEqual({ error: "No quick command named Unknown" });
+});
+
+test("shellArgv and rerunLine record the exit status on the terminal", () => {
+  const sh = 'hc label "$HC_TERMINAL_ID" canopy.command.exit=$? >/dev/null 2>&1';
+  const fish = "hc label $HC_TERMINAL_ID canopy.command.exit=$status >/dev/null 2>&1";
   expect(shellArgv("/bin/zsh", command.run))
-    .toEqual(["/bin/zsh", "-lic", 'eval "$1"; exec "$0" -li', "/bin/zsh", command.run]);
+    .toEqual(["/bin/zsh", "-lic", '( eval "$1" ); ' + sh + '; exec "$0" -li', "/bin/zsh", command.run]);
   expect(shellArgv("/opt/homebrew/bin/fish", command.run))
-    .toEqual(["/opt/homebrew/bin/fish", "-lic", "eval $argv[1]; exec (status fish-path) -li", command.run]);
+    .toEqual(["/opt/homebrew/bin/fish", "-lic", "fish -c $argv[1]; " + fish + "; exec (status fish-path) -li", command.run]);
+  // Quoted, so a comment or quote in the command can't swallow the recording.
+  expect(rerunLine("/bin/zsh", "echo 'hi' # note")).toBe("( eval 'echo '\\''hi'\\'' # note' ); " + sh);
+  expect(rerunLine("/usr/bin/fish", "echo 'hi'")).toBe("fish -c 'echo \\'hi\\''; " + fish);
 });
 
-test("commandTerminal prefers a running terminal in any space over the active space's idle one", () => {
+test("commandLabels scope the terminal; only a space command names its space", () => {
+  expect(commandLabels(globalRef, "Compose Up", 5)).toEqual(["--label", "canopy.command=api", "--label", "canopy.command.name=Compose Up",
+    "--label", "canopy.command.scope=global", "--label", "canopy.command.started=5"]);
+  expect(commandLabels(spaceRef("sp1"), "Compose Up", 5)).toContain("canopy.command.space=sp1");
+});
+
+test("commandTerminal prefers a running terminal over an idle one", () => {
   const idle = terminal("t1", 10);
-  const busyElsewhere = { ...terminal("t2", 20, "api", "sp2"), foreground: { pid: 11 } };
-  expect(commandTerminal([idle, busyElsewhere], "api", "sp1")).toBe(busyElsewhere);
-  expect(commandTerminal([idle], "api", "sp1")).toBe(idle);
-  expect(commandTerminal([idle], "api", "sp2")).toBeNull();
+  const busy = { ...terminal("t2", 20), foreground: { pid: 11 } };
+  expect(commandTerminal([idle, busy], globalRef)).toBe(busy);
+  expect(commandTerminal([idle], globalRef)).toBe(idle);
+  expect(commandTerminal([idle], spaceRef("sp2"))).toBeNull();
 });
 
 test("runningFor words the time since the start stamp, and only while running", () => {
