@@ -37,7 +37,7 @@ use std::sync::Arc;
 use gpui::{
     AnyView, App, AppContext, Context, EventEmitter, FocusHandle, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, RenderImage,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Task, Window, div, hsla, img, point,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, StyledImage, Task, Window, div, hsla, img, point,
     px, Pixels,
 };
 // Only the forms layer maps field rects to window space.
@@ -156,6 +156,11 @@ pub fn page_dims(doc: &Document) -> Vec<(f32, f32)> {
 /// scale = sharper but more memory; [`PdfView`] picks `scale` from the display's
 /// pixel ratio, zoom, and quality so pages are crisp without wasting memory.
 pub fn render_page(doc: &Document, idx: usize, scale: f32) -> Result<Arc<RenderImage>, String> {
+    let pixels = raster_page(doc, idx, scale)?;
+    Ok(Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
+}
+
+fn raster_page(doc: &Document, idx: usize, scale: f32) -> Result<RgbaImage, String> {
     let pixmaps = hayro::render_pdf(doc, scale, InterpreterSettings::default(), Some(idx..=idx))
         .ok_or_else(|| format!("render page {idx}"))?;
     let pixmap = pixmaps
@@ -164,24 +169,41 @@ pub fn render_page(doc: &Document, idx: usize, scale: f32) -> Result<Arc<RenderI
         .ok_or_else(|| format!("no page {idx}"))?;
 
     let (w, h) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
-    let src = pixmap.data_as_u8_slice(); // premultiplied RGBA8, row-major
-    let mut bgra = vec![0u8; src.len()];
-    for (out, p) in bgra
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(src.as_chunks::<4>().0)
-    {
-        // Composite premultiplied src over white (out = src + 255-a; src ≤ a so no
-        // overflow), then RGBA→BGRA (gpui's RenderImage is BGRA).
-        let add = 255 - p[3];
-        out[0] = p[2].saturating_add(add); // B
-        out[1] = p[1].saturating_add(add); // G
-        out[2] = p[0].saturating_add(add); // R
-        out[3] = 255;
+    // Keep Hayro's pixel allocation and convert it in place. At Retina scale a
+    // second page-sized buffer can cost several MiB for each in-flight page.
+    let mut bgra = pixmap.take_rgba8(hayro::vello_cpu::peniko::ImageAlphaType::AlphaPremultiplied);
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        // Composite premultiplied RGBA over white, then swap to GPUI's BGRA.
+        let [r, g, b, a] = *pixel;
+        let add = 255 - a;
+        *pixel = [b.saturating_add(add), g.saturating_add(add), r.saturating_add(add), 255];
     }
-    let buf = RgbaImage::from_raw(w, h, bgra).ok_or_else(|| "bad pixel buffer".to_string())?;
-    Ok(Arc::new(RenderImage::new(vec![Frame::new(buf)])))
+    RgbaImage::from_raw(w, h, bgra).ok_or_else(|| "bad pixel buffer".to_string())
+}
+
+/// Canopy paints the white paper itself. Keep one white row around the ink for
+/// linear filtering, and the original page coordinates for text and annotations.
+fn page_strip(pixels: RgbaImage) -> (Arc<RenderImage>, std::ops::Range<f32>) {
+    let (width, height) = pixels.dimensions();
+    let stride = width as usize * 4;
+    let ink = |row: &[u8]| row.iter().any(|&byte| byte != 255);
+    let mut rows = pixels.as_raw().chunks_exact(stride.max(1));
+    let (pixels, range) = match rows.clone().position(ink) {
+        None => (RgbaImage::from_pixel(1, 1, image::Rgba([255; 4])), 0.0..1.0),
+        Some(first) => {
+            let start = first.saturating_sub(1);
+            let end = (rows.rposition(ink).unwrap() + 2).min(height as usize);
+            // Avoid copying a dense page to save only a narrow margin.
+            if (end - start) * 8 > height as usize * 7 {
+                (pixels, 0.0..1.0)
+            } else {
+                let range = start as f32 / height as f32..end as f32 / height as f32;
+                let bytes = pixels.as_raw()[start * stride..end * stride].to_vec();
+                (RgbaImage::from_raw(width, (end - start) as u32, bytes).unwrap(), range)
+            }
+        }
+    };
+    (Arc::new(RenderImage::new(vec![Frame::new(pixels)])), range)
 }
 
 /// True if a link/image `src` points at a PDF (by extension, case-insensitive).
@@ -366,6 +388,8 @@ struct Slot {
     /// Generation `image` was rendered at; if it differs from the view's generation,
     /// the bitmap is stale and the page is re-rendered (while still shown).
     image_gen: u64,
+    /// Fraction of the page occupied by the cached strip.
+    strip: std::ops::Range<f32>,
     /// A background rasterization is in flight (don't spawn another).
     loading: bool,
 }
@@ -1912,7 +1936,7 @@ impl PdfView {
             cx.spawn(async move |this, cx| {
                 let page = cx
                     .background_executor()
-                    .spawn(async move { render_page(&pdf, i, scale).ok() })
+                    .spawn(async move { raster_page(&pdf, i, scale).ok().map(page_strip) })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     // Store only if still wanted: same generation (scale unchanged)
@@ -1931,9 +1955,10 @@ impl PdfView {
                         slot.loading = false;
                         if gen_now == generation
                             && in_window
-                            && let Some(img) = page
+                            && let Some((img, strip)) = page
                         {
                             retired = slot.image.replace(img);
+                            slot.strip = strip;
                             slot.image_gen = generation;
                         }
                     }
@@ -2050,7 +2075,17 @@ impl Render for PdfView {
                 .border_color(style.border)
                 .overflow_hidden();
             let slot = match self.pages.get(i).and_then(|s| s.image.as_ref()) {
-                Some(image) => slot.child(img(image.clone()).w(px(page_width)).h(px(disp_h))),
+                Some(image) => {
+                    let strip = &self.pages[i].strip;
+                    slot.bg(gpui::white()).child(
+                        img(image.clone())
+                            .absolute()
+                            .top(px(strip.start * disp_h))
+                            .w(px(page_width))
+                            .h(px((strip.end - strip.start) * disp_h))
+                            .object_fit(gpui::ObjectFit::Fill),
+                    )
+                }
                 // No bitmap yet: a sized placeholder so layout is stable; it fills in
                 // once rasterized.
                 None => slot
@@ -3200,5 +3235,27 @@ mod tests {
         assert_eq!(render_scale(PAGE_WIDTH, 4.0, 3.0, 100.0), MAX_RENDER_SCALE);
         // Zero-width page falls back, never divides by zero.
         assert_eq!(render_scale(PAGE_WIDTH, 2.0, 1.0, 0.0), 1.5);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn cached_strip_reconstructs_all_page_rows() {
+    for rows in [&[][..], &[0][..], &[3], &[7], &[0, 7], &[2, 5]] {
+        let mut page = RgbaImage::from_pixel(4, 8, image::Rgba([255; 4]));
+        for &y in rows {
+            page.put_pixel(2, y, image::Rgba([254, 255, 255, 255]));
+        }
+        let (strip, range) = page_strip(page.clone());
+        let bytes = strip.as_bytes(0).unwrap();
+        let mut restored = vec![255; page.as_raw().len()];
+        if rows.is_empty() {
+            assert_eq!(bytes, &[255; 4]);
+        } else {
+            let start = (range.start * 8.0) as usize * 16;
+            let end = (range.end * 8.0) as usize * 16;
+            restored[start..end].copy_from_slice(bytes);
+        }
+        assert_eq!(&restored, page.as_raw());
     }
 }

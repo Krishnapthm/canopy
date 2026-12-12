@@ -59,7 +59,7 @@ pub struct InstanceBufferPool {
 impl Default for InstanceBufferPool {
     fn default() -> Self {
         Self {
-            buffer_size: 2 * 1024 * 1024,
+            buffer_size: 512 * 1024,
             buffers: Vec::new(),
         }
     }
@@ -81,7 +81,11 @@ impl InstanceBufferPool {
         device: &metal::Device,
         unified_memory: bool,
     ) -> InstanceBuffer {
-        let buffer = self.buffers.pop().unwrap_or_else(|| {
+        // HERDR: pooled buffers wait purgeable (see `release`); a frame rewrites them from the start.
+        let pooled = self.buffers.pop().inspect(|buffer| {
+            buffer.set_purgeable_state(metal::MTLPurgeableState::NonVolatile);
+        });
+        let buffer = pooled.unwrap_or_else(|| {
             let options = if unified_memory {
                 MTLResourceOptions::StorageModeShared
                     // Buffers are write only which can benefit from the combined cache
@@ -101,6 +105,8 @@ impl InstanceBufferPool {
 
     pub(crate) fn release(&mut self, buffer: InstanceBuffer) {
         if buffer.size == self.buffer_size {
+            // HERDR: idle in the pool, its memory doesn't count toward the app's.
+            buffer.metal_buffer.set_purgeable_state(metal::MTLPurgeableState::Volatile);
             self.buffers.push(buffer.metal_buffer)
         }
     }
@@ -132,6 +138,10 @@ pub struct MetalRenderer {
     core_video_texture_cache: core_video::metal_texture_cache::CVMetalTextureCache,
     path_intermediate_texture: Option<metal::Texture>,
     path_intermediate_msaa_texture: Option<metal::Texture>,
+    // HERDR: command buffers in flight that draw paths. The path textures only
+    // hold pixels within a frame, so while none is in flight they are
+    // purgeable and don't count toward the app's memory.
+    path_texture_users: Arc<Mutex<usize>>,
     path_sample_count: u32,
     /// Offscreen render target reused across `render_scene` calls when
     /// rendering headlessly without reading pixels back.
@@ -181,7 +191,9 @@ impl MetalRenderer {
         // Support direct-to-display rendering if the window is not transparent
         // https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos
         layer.set_opaque(!transparent);
-        layer.set_maximum_drawable_count(3);
+        // HERDR: double buffering. Each drawable is a window-sized IOSurface (16 MB for a
+        // full Retina window), and frames are drawn on demand, so a third only held memory.
+        layer.set_maximum_drawable_count(2);
         // Allow texture reading for visual tests and UI automation screenshots
         // (captures without ScreenCaptureKit). Only debug builds pay the
         // presentation cost, even when `test-support` is compiled in.
@@ -398,6 +410,7 @@ impl MetalRenderer {
             core_video_texture_cache,
             path_intermediate_texture: None,
             path_intermediate_msaa_texture: None,
+            path_texture_users: Arc::default(),
             path_sample_count: PATH_SAMPLE_COUNT,
             #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
             headless_render_target: None,
@@ -430,7 +443,7 @@ impl MetalRenderer {
         if let Some(layer) = &self.layer {
             layer.set_drawable_size(CGSize::new(size.width.0 as f64, size.height.0 as f64));
         }
-        self.update_path_intermediate_textures(size);
+        // HERDR: path textures follow the frame's path batches (`ensure_path_textures`).
     }
 
     fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {
@@ -469,6 +482,45 @@ impl MetalRenderer {
         } else {
             self.path_intermediate_msaa_texture = None;
         }
+        // HERDR: fresh textures start purgeable; frames still using the old ones
+        // keep their own count.
+        self.path_texture_users = Arc::default();
+        set_purgeable(&self.path_textures(), metal::MTLPurgeableState::Volatile);
+    }
+
+    /// HERDR: path textures big enough for the largest of `scene`'s path batches, rounded up
+    /// to 64 px; rebuilt smaller once the batches use under a quarter of them.
+    fn ensure_path_textures(&mut self, scene: &Scene) {
+        if scene.paths.is_empty() {
+            return;
+        }
+        let mut needed = (0, 0);
+        for batch in scene.batches() {
+            if let PrimitiveBatch::Paths(range) = batch
+                && let Some((_, size)) = path_batch_frame(&scene.paths[range])
+            {
+                needed = (needed.0.max(size.width.0), needed.1.max(size.height.0));
+            }
+        }
+        if needed.0 == 0 || needed.1 == 0 {
+            return;
+        }
+        let current = self
+            .path_intermediate_texture
+            .as_ref()
+            .map_or((0, 0), |t| (t.width() as i32, t.height() as i32));
+        let fits = current.0 >= needed.0 && current.1 >= needed.1;
+        let oversized = 4 * (needed.0 as i64 * needed.1 as i64) < current.0 as i64 * current.1 as i64;
+        if !fits || oversized {
+            let up = |v: i32| (v + 63) / 64 * 64;
+            self.update_path_intermediate_textures(size(DevicePixels(up(needed.0)), DevicePixels(up(needed.1))));
+        }
+    }
+
+    /// HERDR: the path textures that own memory (a memoryless MSAA texture has none).
+    fn path_textures(&self) -> Vec<metal::Texture> {
+        let msaa = self.path_intermediate_msaa_texture.as_ref().filter(|_| !self.is_apple_gpu);
+        self.path_intermediate_texture.iter().chain(msaa).cloned().collect()
     }
 
     pub fn update_transparency(&mut self, transparent: bool) {
@@ -610,7 +662,6 @@ impl MetalRenderer {
         // autoreleased command buffers and render-pass descriptors.
         objc2::rc::autoreleasepool(|_| {
             // Update path intermediate textures for this size
-            self.update_path_intermediate_textures(size);
 
             // Create an offscreen texture as render target
             let texture_descriptor = metal::TextureDescriptor::new();
@@ -665,7 +716,6 @@ impl MetalRenderer {
         }
 
         objc2::rc::autoreleasepool(|_| {
-            self.update_path_intermediate_textures(size);
 
             let needs_new_target = self.headless_render_target.as_ref().is_none_or(|texture| {
                 texture.width() != size.width.0 as u64 || texture.height() != size.height.0 as u64
@@ -707,6 +757,23 @@ impl MetalRenderer {
         let command_buffer = command_queue.new_command_buffer();
         let alpha = if self.opaque { 1. } else { 0. };
 
+        self.ensure_path_textures(scene);
+        // HERDR: keep the path textures resident while this frame may use them,
+        // and purgeable again once the last frame using them completes. Their
+        // contents never outlive a frame (each use starts with a clear).
+        if !scene.paths.is_empty() {
+            let guard = Cell::new(Some(PathTextureUse::new(self.path_textures(), self.path_texture_users.clone())));
+            // Released when the buffer completes, or with the block if the buffer
+            // is dropped uncommitted after an error.
+            let block = RcBlock::new(move |_: ptr::NonNull<AnyObject>| {
+                drop(guard.take());
+            });
+            // SAFETY: Both pointee types are opaque views of the same Objective-C block pointer ABI.
+            unsafe {
+                command_buffer.add_completed_handler(&*RcBlock::as_ptr(&block).cast());
+            }
+        }
+
         let mut command_encoder = new_command_encoder_for_texture(
             command_buffer,
             texture,
@@ -726,12 +793,16 @@ impl MetalRenderer {
                     let paths = &scene.paths[range];
                     command_encoder.end_encoding();
 
-                    let did_draw = self.draw_paths_to_intermediate(
-                        paths,
-                        writer,
-                        viewport_size,
-                        command_buffer,
-                    )?;
+                    let frame = path_batch_frame(paths);
+                    let did_draw = match frame {
+                        Some((origin, _)) => self.draw_paths_to_intermediate(
+                            paths,
+                            origin,
+                            writer,
+                            command_buffer,
+                        )?,
+                        None => false,
+                    };
 
                     command_encoder = new_command_encoder_for_texture(
                         command_buffer,
@@ -740,9 +811,10 @@ impl MetalRenderer {
                         None,
                     );
 
-                    if did_draw {
+                    if did_draw && let Some((origin, _)) = frame {
                         if let Err(error) = self.draw_paths_from_intermediate(
                             paths,
+                            origin,
                             writer,
                             viewport_size,
                             command_encoder,
@@ -787,11 +859,13 @@ impl MetalRenderer {
         Ok(command_buffer.to_owned())
     }
 
+    /// HERDR: rasterizes `paths` into the path texture, moved so `origin` (the batch's
+    /// top left, whole pixels) lands at the texture's corner.
     fn draw_paths_to_intermediate(
         &self,
         paths: &[Path<ScaledPixels>],
+        origin: Point<ScaledPixels>,
         writer: &mut InstanceBufferWriter,
-        viewport_size: Size<DevicePixels>,
         command_buffer: &metal::CommandBufferRef,
     ) -> Result<bool> {
         if paths.is_empty() {
@@ -804,13 +878,18 @@ impl MetalRenderer {
 
         let mut vertices = Vec::new();
         for path in paths {
+            let bounds = path.bounds.intersect(&path.content_mask.bounds);
             vertices.extend(path.vertices.iter().map(|v| PathRasterizationVertex {
-                xy_position: v.xy_position,
+                xy_position: v.xy_position - origin,
                 st_position: v.st_position,
                 color: path.color,
-                bounds: path.bounds.intersect(&path.content_mask.bounds),
+                bounds: Bounds { origin: bounds.origin - origin, size: bounds.size },
             }));
         }
+        let texture_size: Size<DevicePixels> = size(
+            DevicePixels(intermediate_texture.width() as i32),
+            DevicePixels(intermediate_texture.height() as i32),
+        );
         let vertex_instance_bindings = writer.write(&vertices)?;
 
         let render_pass_descriptor = metal::RenderPassDescriptor::new();
@@ -839,8 +918,8 @@ impl MetalRenderer {
         );
         command_encoder.set_vertex_bytes(
             PathRasterizationInputIndex::ViewportSize as u64,
-            mem::size_of_val(&viewport_size) as u64,
-            &viewport_size as *const Size<DevicePixels> as *const _,
+            mem::size_of_val(&texture_size) as u64,
+            &texture_size as *const Size<DevicePixels> as *const _,
         );
         command_encoder.set_fragment_buffer(
             PathRasterizationInputIndex::Vertices as u64,
@@ -944,6 +1023,7 @@ impl MetalRenderer {
     fn draw_paths_from_intermediate(
         &self,
         paths: &[Path<ScaledPixels>],
+        origin: Point<ScaledPixels>,
         writer: &mut InstanceBufferWriter,
         viewport_size: Size<DevicePixels>,
         command_encoder: &metal::RenderCommandEncoderRef,
@@ -971,6 +1051,18 @@ impl MetalRenderer {
         command_encoder.set_fragment_texture(
             SpriteInputIndex::AtlasTexture as u64,
             Some(intermediate_texture),
+        );
+        // HERDR: where the batch sits in the path texture: its origin and the texture's size.
+        let texture_frame = [
+            origin.x.0,
+            origin.y.0,
+            intermediate_texture.width() as f32,
+            intermediate_texture.height() as f32,
+        ];
+        command_encoder.set_vertex_bytes(
+            SpriteInputIndex::AtlasTextureSize as u64,
+            mem::size_of_val(&texture_frame) as u64,
+            texture_frame.as_ptr() as *const _,
         );
 
         // When copying paths from the intermediate texture to the drawable,
@@ -1340,6 +1432,62 @@ fn read_texture_to_image(texture: &metal::TextureRef) -> Result<RgbaImage> {
     }
 
     RgbaImage::from_raw(width, height, pixels).context("failed to create RgbaImage from pixel data")
+}
+
+/// HERDR: a path batch's place in the path texture: the top left of its visible
+/// bounds (whole pixels) and the size they need. None when nothing is visible.
+fn path_batch_frame(paths: &[Path<ScaledPixels>]) -> Option<(Point<ScaledPixels>, Size<DevicePixels>)> {
+    let bounds = paths
+        .iter()
+        .map(|path| path.clipped_bounds())
+        .reduce(|a, b| a.union(&b))?;
+    let (x0, y0) = (bounds.origin.x.0.floor(), bounds.origin.y.0.floor());
+    let (x1, y1) = (
+        (bounds.origin.x.0 + bounds.size.width.0).ceil(),
+        (bounds.origin.y.0 + bounds.size.height.0).ceil(),
+    );
+    (x1 > x0 && y1 > y0).then(|| {
+        (
+            point(ScaledPixels(x0), ScaledPixels(y0)),
+            size(DevicePixels((x1 - x0) as i32), DevicePixels((y1 - y0) as i32)),
+        )
+    })
+}
+
+/// HERDR: one frame's use of the path textures: resident from `new` until dropped,
+/// purgeable again when no frame uses them.
+struct PathTextureUse {
+    textures: Vec<metal::Texture>,
+    users: Arc<Mutex<usize>>,
+}
+
+impl PathTextureUse {
+    fn new(textures: Vec<metal::Texture>, users: Arc<Mutex<usize>>) -> Self {
+        let mut n = users.lock();
+        if *n == 0 {
+            set_purgeable(&textures, metal::MTLPurgeableState::NonVolatile);
+        }
+        *n += 1;
+        drop(n);
+        Self { textures, users }
+    }
+}
+
+impl Drop for PathTextureUse {
+    fn drop(&mut self) {
+        let mut n = self.users.lock();
+        *n -= 1;
+        if *n == 0 {
+            set_purgeable(&self.textures, metal::MTLPurgeableState::Volatile);
+        }
+    }
+}
+
+/// HERDR: marks textures purgeable (`Volatile`) or resident (`NonVolatile`).
+fn set_purgeable(textures: &[metal::Texture], state: metal::MTLPurgeableState) {
+    for texture in textures {
+        texture.set_purgeable_state(state);
+    }
 }
 
 fn build_pipeline_state(
