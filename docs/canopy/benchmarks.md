@@ -42,3 +42,40 @@ The Ghostty comparison is `scripts/bench_compare.py ghostty --root <artifact-dir
 Run `scripts/bench.py --bin <isolated-build> --set panes --seconds 20` with the window visible. It opens ten shells on the canvas, measures them idle, then replaces the tenth with a free spinner (one character redrawn in place, no agent state) and measures again. Compare the `ten-shells-one-spinner` row before and after a change to how panes draw. A pane replays its last frame while nothing it shows changed, so only the pane with the spinner should paint: `bench::PANE_PAINTS` counts the panes whose children were painted, and the `panes_repaint_only_when_changed` test asserts it (an idle canvas paints 0 panes, one terminal's output paints 1, a selection change or a camera move paints all 5).
 
 CPU for this scenario is not measured yet: the runs so far drew no frames. Take it with the command above in a session where the window draws, on the base commit and on the change; the issue's profile was 95% CPU for ten terminals with one spinner, 31% of it in `ScaledPane::paint`.
+
+## Release memory comparison, December 12, 2026
+
+The target is 25% of the original summed physical footprint for the same scene. All sizes below are MiB (1,048,576 bytes). Use the same display, home setup, release profile and sampling window for both binaries.
+
+### Desktop
+
+On an Apple silicon MacBook Air running macOS 27.2.1 with hc 0.1.23, main at `79631ae` measured **129.00 MiB** with one shell (129.00 to 129.35 across six samples). The target for that scene is 32.25 MiB. The first sample included 80.6 MiB for Canopy, 10.7 for the core and holder, 2.0 for the core client, 20.5 for the Metal compiler service, 12.9 for Safari platform support and 2.7 for the store update service. Inside Canopy, `footprint` attributed 32.7 MiB to IOSurface and 26.6 MiB to small heap allocations. These are observations from one launch. The compiler service can exit and graphics allocations vary between frames.
+
+The pinned PDF capture on main was blank, so that run stopped before the document and browser measurements. For the ordinary canvas comparison, use the [benchmark from PR 144](https://github.com/Krishnapthm/canopy/blob/08006cc1e846c27e84c50002da122b9ffdd948a9/scripts/bench_memory.py) in a desktop Terminal with the window visible. Run each binary twice, reversing the order for the second pair.
+
+```sh
+git show 08006cc1e846c27e84c50002da122b9ffdd948a9:scripts/bench_memory.py > /tmp/canopy-memory.py
+PYTHONPATH=scripts python3 /tmp/canopy-memory.py /path/to/release/canopy --browser --diagnostics --settle 10 --samples 6
+```
+
+The script uses a fresh app bundle, home, core socket and session for each launch. It requests a 1280 by 820 point window. Each second it sums `proc_pid_rusage` physical footprint for the app, its descendants, the rest of its macOS resource coalition, the core and its holders, counting each PID once. The shell programs themselves are listed separately and excluded. Each scene reports the median of six totals after ten seconds to settle.
+
+### PDF component
+
+A separate optimized Rust driver retained pages 0 through 3 of the benchmark's 30-page fixture at 2x (1224 by 1584 pixels each). It measured its own process half a second after rendering. There were no helper processes. Three fresh processes per version gave these results.
+
+| Cached representation | Median MiB | Range MiB |
+|---|---:|---:|
+| Main, full pages | 39.83 | 39.83 to 39.94 |
+| In-place conversion, full pages | 32.39 | 32.38 to 32.47 |
+| In-place conversion, viewer strips | 11.05 | 11.03 to 11.05 |
+
+The fixture has a single line per page. Restoring the omitted white rows gave the same byte sum on every page. The strip test also compares reconstructed bytes for blank pages, faint marks and marks at page edges. Dense pages save less because the viewer keeps the full bitmap when trimming would save less than one eighth. This experiment excludes the window, GPU, core and browser and cannot establish a desktop memory floor.
+
+### Five-pane canvas replay
+
+The unchanged `window::canvas_view::tile_tests::panes_repaint_only_when_changed` test runs an offline GPUI window with five terminal panes, writes to one terminal, changes selection, then pans and zooms. Each release test binary ran seven times in each of two batches, in main, branch, branch, main order after compilation finished. Each invocation had a fresh temporary home and ran the test directly with `HERDR_TEST_WINDOW` set to its full name. All 28 invocations passed.
+
+Sample the test process and its descendants using `proc_pid_rusage` with a 1 ms sleep between samples. Compare the largest observed sum in each run. Main had a median of **22.29 MiB** (22.20 to 22.42). The branch measured **18.41 MiB** (18.27 to 18.58), down **17.4%**. The 5.57 MiB target was missed. Short-lived processes can fall between samples. This test uses an offline core and test renderer, so it cannot measure desktop graphics, the actual core or WebKit.
+
+The desktop comparison is incomplete. Launch Services rejected the new build in the sandbox with error -10827, and direct launch of the baseline aborted during AppKit registration. The one-shell desktop number above came from a regular Terminal. No minimum for a working desktop session has been established.

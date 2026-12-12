@@ -1079,10 +1079,12 @@ pub(crate) fn record_window_closed(window_id: WindowId) {
 
 const SLOT_WRITER: usize = 1 << (usize::BITS - 1);
 const SLOT_READER_MASK: usize = !SLOT_WRITER;
-const EMPTY_SEQUENCE: u64 = u64::MAX;
 
+// HERDR: all-zero is an empty slot, so the ring is allocated as untouched
+// zero pages that cost no memory until written.
 struct JournalSlot {
     users: AtomicUsize,
+    /// The held entry's sequence plus one; zero while empty.
     sequence: AtomicU64,
     entry: UnsafeCell<MaybeUninit<ForegroundJournalEntry>>,
 }
@@ -1092,14 +1094,6 @@ struct JournalSlot {
 unsafe impl Sync for JournalSlot {}
 
 impl JournalSlot {
-    fn new() -> Self {
-        Self {
-            users: AtomicUsize::new(0),
-            sequence: AtomicU64::new(EMPTY_SEQUENCE),
-            entry: UnsafeCell::new(MaybeUninit::uninit()),
-        }
-    }
-
     fn try_publish(&self, sequence: u64, entry: ForegroundJournalEntry) -> bool {
         if self
             .users
@@ -1114,14 +1108,14 @@ impl JournalSlot {
         unsafe {
             (*self.entry.get()).write(entry);
         }
-        self.sequence.store(sequence, Ordering::Relaxed);
+        self.sequence.store(sequence + 1, Ordering::Relaxed);
         self.users.store(0, Ordering::Release);
         true
     }
 
     fn try_read(&self, expected_sequence: u64) -> Option<ForegroundJournalEntry> {
         let _guard = JournalSlotReadGuard::try_new(self)?;
-        if self.sequence.load(Ordering::Relaxed) != expected_sequence {
+        if self.sequence.load(Ordering::Relaxed) != expected_sequence + 1 {
             return None;
         }
 
@@ -1182,15 +1176,23 @@ struct JournalRing {
     slots: Box<[JournalSlot]>,
     finalized: AtomicU64,
     offered: AtomicU64,
+    // HERDR: live collectors. With none, no entry can ever be read (a collector
+    // starts at the current `offered`), so slots aren't written and stay
+    // untouched zero pages.
+    collectors: AtomicUsize,
 }
 
 impl JournalRing {
     fn new(capacity: usize) -> Self {
         let capacity = capacity.max(1);
+        // SAFETY: all-zero is a valid empty `JournalSlot` (no users, sequence 0
+        // meaning empty, an uninitialized entry).
+        let slots = unsafe { Box::<[JournalSlot]>::new_zeroed_slice(capacity).assume_init() };
         Self {
-            slots: (0..capacity).map(|_| JournalSlot::new()).collect(),
+            slots,
             finalized: AtomicU64::new(0),
             offered: AtomicU64::new(0),
+            collectors: AtomicUsize::new(0),
         }
     }
 
@@ -1199,6 +1201,11 @@ impl JournalRing {
     }
 
     fn try_publish(&self, sequence: u64, entry: ForegroundJournalEntry) -> bool {
+        // SeqCst pairs with `collector()`: a collector that this load misses
+        // read `offered` after it already passed `sequence`, so never reads it.
+        if self.collectors.load(Ordering::SeqCst) == 0 {
+            return true;
+        }
         let index = (sequence % self.slots.len() as u64) as usize;
         self.slots[index].try_publish(sequence, entry)
     }
@@ -1246,7 +1253,7 @@ impl JournalPublisher {
         self.next_sequence += 1;
         self.ring
             .offered
-            .store(self.next_sequence, Ordering::Release);
+            .store(self.next_sequence, Ordering::SeqCst);
 
         if !self.pending.is_empty() || self.dropped_after_pending > 0 {
             if self.dropped_after_pending == 0 && self.pending.len() < self.pending_capacity {
@@ -1312,8 +1319,9 @@ impl ForegroundJournal {
     /// Creates an independent collector that observes entries offered after
     /// this call.
     pub fn collector(&self) -> ForegroundJournalCollector {
+        self.ring.collectors.fetch_add(1, Ordering::SeqCst);
         ForegroundJournalCollector {
-            cursor: self.ring.offered.load(Ordering::Acquire),
+            cursor: self.ring.offered.load(Ordering::SeqCst),
             ring: Arc::clone(&self.ring),
         }
     }
@@ -1338,6 +1346,12 @@ pub struct DrainedEntries {
 pub struct ForegroundJournalCollector {
     cursor: u64,
     ring: Arc<JournalRing>,
+}
+
+impl Drop for ForegroundJournalCollector {
+    fn drop(&mut self) {
+        self.ring.collectors.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl ForegroundJournalCollector {
@@ -2611,6 +2625,24 @@ mod tests {
                 other => panic!("ring property observed an unexpected entry: {other:?}"),
             })
             .collect()
+    }
+
+    // HERDR: with no collector the ring isn't written; a later collector still
+    // sees every entry offered after it, with no discontinuity.
+    #[test]
+    fn collector_after_unobserved_entries_sees_only_later_ones() {
+        let origin = Instant::now();
+        let (journal, mut publisher) = ForegroundJournal::new(4, 2);
+        publisher.publish((0..6).map(|sequence| ring_entry(origin, sequence)));
+        assert!(journal.ring.slots.iter().all(|slot| slot.sequence.load(Ordering::Relaxed) == 0));
+        let mut collector = journal.collector();
+        publisher.publish((6..9).map(|sequence| ring_entry(origin, sequence)));
+        let drained = collector.collect_unseen();
+        assert_eq!(drained.lost, 0);
+        assert_eq!(
+            normalize_ring_drain(origin, drained.entries),
+            (6..9).map(ModelDrainEntry::Entry).collect::<Vec<_>>()
+        );
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
