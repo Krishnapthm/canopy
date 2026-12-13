@@ -250,14 +250,22 @@ impl AppWindow {
     pub(super) fn pane_helper_menu_items(&self, id: &str, cx: &App) -> Vec<Item> {
         self.canvas_state.doc.panes.iter().find(|p| p.id == id)
             .map(|p| self.helper_actions(p, cx).into_iter()
-                .map(|a| Item::new(a.label.to_string(), &a.command, a.args)).collect())
+                .map(|a| Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true)).collect())
             .unwrap_or_default()
     }
 
     /// One helper bar pill at scale `s`, positioned by its caller. `connected` highlights Connect.
     pub(super) fn bar(&self, id: &str, actions: Vec<BarAction>, s: f32, connected: bool, cx: &mut Context<Self>) -> Div {
+        self.bar_in(bar_shell(s).flex_nowrap(), id, actions, s, connected, cx)
+    }
+
+    /// The same buttons flat in a toolbar row (a docked pane's header), with no pill around them.
+    pub(super) fn toolbar(&self, id: &str, actions: Vec<BarAction>, connected: bool, cx: &mut Context<Self>) -> Div {
+        self.bar_in(div().flex().flex_nowrap().items_center().gap(px(2.)), id, actions, 1., connected, cx)
+    }
+
+    fn bar_in(&self, mut bar: Div, id: &str, actions: Vec<BarAction>, s: f32, connected: bool, cx: &mut Context<Self>) -> Div {
         let state = &self.canvas_state;
-        let mut bar = bar_shell(s).flex_nowrap();
         for BarAction { icon, label, command, args } in actions {
             let active = connected && command == "canvas.connect";
             let enabled = if command == "canvas.sim_zoom" && args["step"] == "actual" {

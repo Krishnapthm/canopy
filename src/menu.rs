@@ -18,18 +18,30 @@ pub(crate) struct Item {
     pub checked: bool,
     /// A graphic shown in place of the label, which stays as the accessible name.
     pub preview: Option<ChoicePreview>,
+    /// A leading icon: a command's glyph, or an agent's or editor's own logo.
+    pub icon: Option<Icon>,
+}
+
+/// A menu row's leading icon. A tinted icon is a one-color glyph drawn in the text color;
+/// otherwise it is a brand image drawn in its own colors (`program_icon` decides which).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Icon {
+    pub path: String,
+    pub tint: bool,
 }
 
 impl Item {
     pub(crate) fn new(label: impl Into<String>, command: &str, args: Value) -> Self {
-        Self { label: label.into(), command: Some(command.to_owned()), args, checked: false, preview: None }
+        Self { label: label.into(), command: Some(command.to_owned()), args, checked: false, preview: None, icon: None }
     }
 
     pub(crate) fn heading(label: impl Into<String>) -> Self {
-        Self { label: label.into(), command: None, args: json!({"label": true}), checked: false, preview: None }
+        Self { label: label.into(), command: None, args: json!({"label": true}), checked: false, preview: None, icon: None }
     }
 
     pub(crate) fn checked(self, checked: bool) -> Self { Self { checked, ..self } }
+
+    pub(crate) fn icon(self, path: impl Into<String>, tint: bool) -> Self { Self { icon: Some(Icon { path: path.into(), tint }), ..self } }
 
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn preview(self, preview: ChoicePreview) -> Self { Self { preview: Some(preview), ..self } }
@@ -50,6 +62,7 @@ impl Item {
             args: row.get(2).cloned().unwrap_or_else(|| json!({})),
             checked: meta.is_some_and(|m| m["checked"] == true),
             preview: meta.and_then(|m| serde_json::from_value(m["preview"].clone()).ok()),
+            icon: meta.and_then(|m| Some(Icon { path: m["icon"].as_str()?.to_owned(), tint: m["tint"].as_bool().unwrap_or(true) })),
         })
     }
 }
@@ -57,8 +70,13 @@ impl Item {
 impl Serialize for Item {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut row = json!([self.label, self.command, self.args]);
-        if self.checked || self.preview.is_some() {
-            row.as_array_mut().expect("a row is an array").push(json!({"checked": self.checked, "preview": self.preview}));
+        if self.checked || self.preview.is_some() || self.icon.is_some() {
+            let mut meta = json!({"checked": self.checked, "preview": self.preview});
+            if let Some(icon) = &self.icon {
+                meta["icon"] = json!(icon.path);
+                meta["tint"] = json!(icon.tint);
+            }
+            row.as_array_mut().expect("a row is an array").push(meta);
         }
         row.serialize(s)
     }
@@ -218,7 +236,9 @@ mod tests {
         let swatch = Item::new("Red", "canvas.annotate_action", json!({})).preview(ChoicePreview::Swatch([1, 2, 3, 255])).checked(true);
         let row = serde_json::to_value(&swatch).unwrap();
         assert_eq!(row[3], json!({"checked": true, "preview": {"kind": "swatch", "value": [1, 2, 3, 255]}}));
-        for item in [plain, swatch, Item::heading("Viewport")] {
+        let logo = Item::new("Claude Code", "canvas.pane_comment_target", json!({})).icon("icons/claude.svg", false);
+        assert_eq!(serde_json::to_value(&logo).unwrap()[3], json!({"checked": false, "preview": null, "icon": "icons/claude.svg", "tint": false}));
+        for item in [plain, swatch, logo, Item::heading("Viewport")] {
             assert_eq!(Item::parse(&serde_json::to_value(&item).unwrap()), Some(item));
         }
         assert_eq!(Item::parse(&json!([3, "x"])), None);

@@ -2,8 +2,8 @@
 // In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in canopy.d.ts,
 // src/menu.rs), which makes it a popup with props { tab, target }; the host sizes, flips and scrolls it.
 // ↑/↓ move, Enter runs, → opens a submenu, ← or Esc closes. An item is
-// [label, command, args, meta?]: meta is an agent's program, or { checked: true } for the current
-// choice, drawn as a check on the right. A preview replaces the visible label; a command "worktree" opens the worktree
+// [label, command, args, meta?]: meta may carry { icon, tint } (a leading glyph, or a logo when
+// tint is false) and { checked: true } for the current choice, drawn as a check on the right. A preview replaces the visible label; a command "worktree" opens the worktree
 // dialog instead, and "sub:<tab>" is a submenu of that tab with args as its
 // target, shown beside the row on hover (shadcn ContextMenuSub). A null
 // command is a section label or a note: shown, never chosen.
@@ -217,6 +217,7 @@ export default class Menu extends View {
 
   // One menu box: the rows of `list`, `at` highlighted. Rows sit INSET from the edge with rounded hovers.
   box(t, list, at, row, part) {
+    const iconed = list.some((it) => it[1] && it[3]?.icon);
     return v_flex().id(`canopy-menu-cover:${props()?.overlay}:${part}`).w(props()?.previewWidth ?? WIDTH).p(INSET).bg(t.popover).border_1().border_color(t.border).rounded(ui.size.radius).shadow_lg().text_size(ui.size.text)
       // Clicks inside the box never reach the root, which closes the menu.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -234,8 +235,10 @@ export default class Menu extends View {
             .text_color(t.foreground)
             .when(i === at, (el) => el.bg(t.selected))
             .hover((s) => s.bg(t.hover))
-            // Only agents carry an icon: the program's own.
-            .when(it[1] === "canvas.create" && it[3]?.icon, el => el.child(it[3].tint ? svg(it[3].icon).size(14).flex_none().text_color(t.foreground) : image(it[3].icon).w(14).h(14).flex_none()))
+            // A leading icon (meta `{ icon, tint }`): a glyph in the text color, or a logo in its own
+            // colors. Rows without one keep the slot when others have one, so labels line up.
+            .when(!!it[3]?.icon, el => el.child(it[3].tint === false ? image(it[3].icon).w(14).h(14).flex_none() : svg(it[3].icon).size(14).flex_none().text_color(t.foreground)))
+            .when(!it[3]?.icon && !it[3]?.preview && iconed, el => el.child(div().size(14).flex_none()))
             .when(it[1] === "canvas.pane_color" && !!it[2].color, el => el.child(div().size(12).flex_none().rounded(6).bg(it[2].color.startsWith("#") ? it[2].color : t[`tint-${it[2].color}`])))
             .when(!it[3]?.preview, el => el.child(div().flex_1().child(it[0])))
             .when(it[3]?.preview, el => {

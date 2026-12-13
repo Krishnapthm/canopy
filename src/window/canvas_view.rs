@@ -220,6 +220,9 @@ pub(super) struct State {
 /// from before, by pane id or space id.
 pub(super) struct Tile {
     camera: canophy::Camera,
+    /// The text zoom every tiled terminal shares (1 = the app's font size): it starts at the
+    /// size the canvas showed (`Tile::text_start`) and the zoom keys change it.
+    pub(super) text: f32,
     /// The canvas size the tiles fill: the Files panel opening or closing resizes the canvas but
     /// never re-tiles. A window resize moves it by the same amount (`window` is the window size
     /// it was last measured at) and re-tiles.
@@ -1259,6 +1262,7 @@ impl AppWindow {
             state.motion.camera = canophy::Motion::ease(from, to, state.viewport.center(), std::time::Instant::now());
             self.animate_camera(window, cx);
             for key in flipped { self.solve_layout(Some(&key), None, cx); }
+            self.sync_tile_text(cx);
             self.animate_layout(window, cx);
             self.load_previews(None, window, cx);
             self.sync(window, cx);
@@ -1357,7 +1361,7 @@ impl AppWindow {
             if state.selected.is_empty() && let Some(tree) = &tree {
                 state.selected.push(tree.first_leaf().to_owned());
             }
-            state.tile = Some(Tile { camera, size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, dock, divider_drag: None, swap_drag: None, drop: None });
+            state.tile = Some(Tile { camera, text: Tile::text_start(camera), size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, dock, divider_drag: None, swap_drag: None, drop: None });
         } else if let Some(t) = &mut state.tile {
             t.order = order;
             if t.area != area { t.divider_drag = None; }
@@ -1410,6 +1414,7 @@ impl AppWindow {
             self.animate_camera(window, cx);
         }
         if started { self.animate_layout(window, cx); } else if self.canvas_state.tile.as_ref().is_some_and(|t| t.divider_drag.is_none()) { self.canvas_changed(cx); }
+        self.sync_tile_text(cx);
         cx.notify();
     }
 
@@ -1760,6 +1765,19 @@ impl AppWindow {
                 cx.notify();
             });
         }).detach();
+    }
+
+    /// Moves the panel's open file tab onto the canvas as a pane, keeping its role and opener.
+    pub(super) fn panel_to_canvas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.canvas_state.file.clone() else { return self.fail("Open a file in the Files panel first") };
+        let Some(path) = tab.file().cloned() else { return self.fail("Open a file in the Files panel first") };
+        let mut args = json!({"path":path,"place":"canvas"});
+        if let canvas::PanelTab::File { role, opener, pane_id, .. } = tab {
+            args["role"] = json!(role);
+            args["opener"] = json!(opener);
+            args["pane_id"] = json!(pane_id);
+        }
+        self.open_preview(args, true, window, cx);
     }
 
     fn panel_editors(&self) -> Vec<crate::programs::Editor> {
@@ -4456,11 +4474,22 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Law 12: tile view locks the camera.
+        // Law 12: tile view locks the camera. The zoom keys size the text of every tile instead, as
+        // in herdr's split view.
+        if let Some(tile) = self.canvas_state.tile.as_mut()
+            && matches!(name, "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset")
+        {
+            tile.text = match name {
+                "canvas.zoom_in" => tile.text * 1.1,
+                "canvas.zoom_out" => tile.text / 1.1,
+                _ => Tile::text_start(tile.camera),
+            }.clamp(0.5, 4.);
+            return self.sync_tile_text(cx);
+        }
         if self.canvas_state.locked() && (name.starts_with("canvas.zoom") || name.starts_with("canvas.fit")) {
             // One toast at a time, with a way out.
             if !self.overlays.iter().any(|o| o.id == TILE_LOCKED_TOAST) {
-                let spec = json!({"kind":"toast","notification":{"title":"Tile view is on","body":"Turn it off to zoom or fit the canvas.","level":"info",
+                let spec = json!({"kind":"toast","notification":{"title":"Tile view is on","body":"Turn it off to fit the canvas.","level":"info",
                     "action":{"name":"canvas.tile","args":{},"label":"Turn off"}}});
                 self.open_overlay(TILE_LOCKED_TOAST.into(), spec, window, cx);
             }
@@ -5384,12 +5413,11 @@ impl AppWindow {
             }.id(SharedString::from(format!("canvas-{addr}")))
                 .debug_selector(move || if expanded { "terminal-header".into() } else { "cell-pill".into() });
             let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
-            // A collapsed pane can show two lines under its top-aligned icon.
-            // An expanded header is the name, the path and the controls; the icon is for pills.
-            if !expanded {
-                pill = pill.child(div().flex_none().mt(wpx(1.))
-                    .debug_selector(|| "cell-icon".into()).child(icon_element(&icon, tint, wpx(16.), c("foreground"))));
-            }
+            // A collapsed pane can show two lines under its top-aligned icon; an expanded header
+            // leads with the same icon, centered on its one line, so an agent reads at a glance.
+            pill = pill.child(div().flex_none().when(!expanded, |d| d.mt(wpx(1.)))
+                .debug_selector(|| "cell-icon".into())
+                .child(icon_element(&icon, tint, wpx(if expanded { 14. } else { 16. }), c("foreground"))));
             let (name, detail, status) = if expanded && layout.header > 0. {
                 self.terminal_header_text(&addr, &name, paused.as_ref().map(|p| &p["program"]).unwrap_or(&rec["program"]), cx)
             } else {
@@ -6026,6 +6054,27 @@ impl AppWindow {
                         canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home()))),
                 }
             };
+            // The header's icon tools, left to right. A narrow panel folds them into More, each a
+            // row with its icon, so the file's path and the Open button keep their room.
+            let mut tools: Vec<helper_bar::BarAction> = Vec::new();
+            if let Some(path) = state.file_path().filter(|path| file_view::can_preview(Path::new(path))
+                && (plan.is_none() || plan_preview.is_some())) {
+                tools.push(file_view::mode_action(path, state.shown_mode(&FileHost::Panel, path), None));
+            }
+            if let Some(path) = state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))) {
+                tools.push(helper_bar::BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
+            }
+            if tree_visible {
+                tools.push(helper_bar::BarAction { icon: "icons/chevrons-down-up.svg".into(), label: "Collapse folders".into(), command: "files.collapse_all".into(), args: json!({}) });
+            }
+            if state.file_path().is_some() {
+                tools.push(helper_bar::BarAction { icon: "mods/workspace-chrome/pin.svg".into(), label: "Move to canvas".into(), command: "panel.to_canvas".into(), args: json!({}) });
+            }
+            if plan.is_none() {
+                let label = if state.doc.panel.tree_hidden { "Show file tree" } else { "Hide file tree" };
+                tools.push(helper_bar::BarAction { icon: "mods/workspace-chrome/panel-right.svg".into(), label: label.into(), command: "panel.tree".into(), args: json!({}) });
+            }
+            let folded = if width < 520. { std::mem::take(&mut tools) } else { Vec::new() };
             // A local file tab's name is a ghost field: a hover tint, a border once clicked.
             let renamable = state.file.as_ref().filter(|tab| matches!(tab, canvas::PanelTab::File { role: canvas::FileRole::Doc, .. }))
                 .and_then(canvas::PanelTab::file).filter(|path| crate::subs::transcript_title(path).is_none()
@@ -6098,35 +6147,13 @@ impl AppWindow {
                             .when(can_continue, |d| d.child(plan_button("plan-review-approve", approve_label).bg(c("hover"))
                                 .on_click(cx.listener(move |this, _, window, cx| this.decide_plan_review(&approve_path, id, PlanReviewAction::Accept, window, cx)))))
                     })
-                    .when_some(state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))).cloned(), |d, path| {
-                        d.child(panel_button("panel-preview-external", "icons/external-link.svg", c("muted-foreground"), c("hover"))
-                            .tooltip(strip_tooltip("Open in Preview".into(), Some("preview.external")))
-                            .on_click(cx.listener(move |this, _, window, cx| this.run("preview.external", json!({"path":path}), window, cx))))
-                    })
-                    .when_some(state.file_path().filter(|path| file_view::can_preview(Path::new(path))
-                        && (plan.is_none() || plan_preview.is_some())), |d, path| {
-                        let action = file_view::mode_action(path, state.shown_mode(&FileHost::Panel, path), None);
-                        d.child(panel_button("panel-file-mode", action.icon, c("muted-foreground"), c("hover"))
+                    .children(tools.into_iter().map(|action| {
+                        let (command, args) = (action.command.clone(), action.args.clone());
+                        panel_button(SharedString::from(format!("panel-tool-{}", action.command)), action.icon, c("muted-foreground"), c("hover"))
                             .aria_label(action.label.clone())
-                            .tooltip(strip_tooltip(action.label.to_string(), Some("file.mode")))
-                            .on_click(cx.listener(move |this, _, window, cx| this.run("file.mode", action.args.clone(), window, cx))))
-                    })
-                    .when(tree_visible, |d| d.child(panel_button("panel-collapse-folders", "icons/chevrons-down-up.svg", c("muted-foreground"), c("hover"))
-                        .aria_label("Collapse folders")
-                        .tooltip(strip_tooltip("Collapse folders".into(), None))
-                        .on_click(cx.listener(|this, _, window, cx| this.run("files.collapse_all", json!({}), window, cx)))))
-                    .child(panel_button("panel-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover"))
-                        .aria_label("More")
-                        .tooltip(strip_tooltip("More".into(), None))
-                        .debug_selector(|| "panel-more".into())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
-                            let mut items = vec![Item::new("Auto save", "files.auto_save", json!({"on": !on})).checked(on)];
-                            if let Some(path) = this.canvas_state.file_path() {
-                                items.insert(0, Item::new("Copy path", "file.copy_path", json!({"path": path})));
-                            }
-                            this.open_list_menu(items, None, window, cx);
-                        })))
+                            .tooltip(strip_tooltip(action.label.to_string(), Some(&action.command)))
+                            .on_click(cx.listener(move |this, _, window, cx| this.run(&command, args.clone(), window, cx)))
+                    }))
                     // An agent transcript is read, not edited.
                     .when(state.file_path().is_some_and(|f| file_kind(Path::new(f)) != FileKind::Word
                         && file_view::file_access(Path::new(f)) == file_view::FileAccess::Editable), |d| {
@@ -6135,18 +6162,21 @@ impl AppWindow {
                             .filter(|key| *key == "here" || editors.iter().any(|e| e.key == *key))
                             .unwrap_or_else(|| editors.first().map(|e| e.key.as_str()).unwrap_or("here"));
                         let editor = editors.iter().find(|e| e.key == choice);
-                        let label = editor.map(|e| format!("Open in {}", e.name)).unwrap_or_else(|| "Open here".into());
+                        // The editor's own icon names it; its full name is the tooltip.
+                        let (label, tip) = editor.map_or(("Edit", "Edit here".to_owned()), |e| ("Open", format!("Open in {}", e.name)));
                         let icon = editor.map(|e| e.icon.clone()).unwrap_or_else(|| "mods/workspace-chrome/square-pen.svg".into());
                         let tint = editor.is_none_or(|e| e.tint);
                         let choice = choice.to_owned();
                         let path = state.file_path().cloned().unwrap();
                         let menu_path = path.clone();
-                        d.child(div().flex().items_center().h(px(26.)).border_1().border_color(c("border")).rounded(px(ui::RADIUS_SM)).overflow_hidden()
+                        d.child(div().flex().flex_none().items_center().h(px(24.)).border_1().border_color(c("border")).rounded(px(ui::RADIUS_SM)).overflow_hidden()
                             .child(div().id("panel-editor").flex().items_center().gap(px(6.)).px(px(8.)).h_full().cursor_pointer()
+                                .role(gpui::Role::Button).aria_label(tip.clone()).tooltip(strip_tooltip(tip, None))
                                 .text_size(px(12.)).text_color(c("foreground")).hover(|s| s.bg(c("hover")))
                                 .on_click(cx.listener(move |this, _, window, cx| this.panel_editor(&json!({"choice":choice,"path":path}), window, cx)))
                                 .child(icon_element(&icon, tint, px(14.), c("foreground"))).child(label))
-                            .child(div().id("panel-editor-menu").flex().items_center().justify_center().w(px(25.)).h_full()
+                            .child(div().id("panel-editor-menu").flex().items_center().justify_center().w(px(22.)).h_full()
+                                .role(gpui::Role::Button).aria_label("Choose editor").tooltip(strip_tooltip("Choose editor".into(), None))
                                 .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("hover")))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let editors: Vec<Value> = this.panel_editors().iter().map(|e| json!({"key":e.key,"name":e.name,"icon":e.icon,"tint":e.tint})).collect();
@@ -6155,42 +6185,20 @@ impl AppWindow {
                                 }))
                                 .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground")))))
                     })
-                    .when(state.file_path().is_some(), |d| {
-                        d.child(
-                            panel_button(
-                                "panel-pin",
-                                "mods/workspace-chrome/pin.svg",
-                                c("muted-foreground"),
-                                c("hover"),
-                            )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let Some(tab) = this.canvas_state.file.clone() else { return };
-                                let Some(path) = tab.file().cloned() else { return };
-                                let mut args = json!({"path":path,"place":"canvas"});
-                                if let canvas::PanelTab::File { role, opener, pane_id, .. } = tab {
-                                    args["role"] = json!(role);
-                                    args["opener"] = json!(opener);
-                                    args["pane_id"] = json!(pane_id);
-                                }
-                                this.open_preview(args, true, window, cx);
-                            })),
-                        )
-                    })
-                    .when(plan.is_none(), |d| d.child(
-                        panel_button(
-                            "panel-tree",
-                            "mods/workspace-chrome/panel-right.svg",
-                            c("muted-foreground"),
-                            c("hover"),
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.canvas_state.doc.panel.tree_hidden =
-                                !this.canvas_state.doc.panel.tree_hidden;
-                            this.canvas_changed(cx);
-                            this.sync(window, cx);
-                            cx.notify();
-                        })),
-                    )),
+                    .child(panel_button("panel-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover"))
+                        .aria_label("More")
+                        .tooltip(strip_tooltip("More".into(), None))
+                        .debug_selector(|| "panel-more".into())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
+                            let mut items: Vec<Item> = folded.iter().map(|a| Item::new(a.label.to_string(), &a.command, a.args.clone()).icon(a.icon.to_string(), true)).collect();
+                            if !items.is_empty() { items.push(Item::heading("")); }
+                            if let Some(path) = this.canvas_state.file_path() {
+                                items.push(Item::new("Copy path", "file.copy_path", json!({"path": path})).icon("icons/copy.svg", true));
+                            }
+                            items.push(Item::new("Auto save", "files.auto_save", json!({"on": !on})).checked(on));
+                            this.open_list_menu(items, None, window, cx);
+                        }))),
             );
             let mut body = div().flex().flex_1().min_h_0();
             if let Some(path) = state.file_path() {
@@ -6374,8 +6382,9 @@ const TOOLTIP_MARGIN: f32 = 4.;
 struct StripBottom(Pixels);
 impl Global for StripBottom {}
 
-/// Hangs a tooltip 1 px below the top strip, however high the pointer rests on its button.
-/// GPUI places every tooltip 1 px below the pointer, so the pill is padded down by the difference.
+/// Hangs a tooltip 1 px below the top strip, whether its button is a full-height tab or a
+/// smaller icon. GPUI places a tooltip right under the element it belongs to (its anchor), so
+/// the pill is padded down by the difference.
 struct PinnedTooltip(AnyView, Pixels);
 impl Render for PinnedTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -6385,7 +6394,8 @@ impl Render for PinnedTooltip {
 
 fn pin_below_strip(view: AnyView, window: &mut Window, cx: &mut App) -> AnyView {
     let Some(StripBottom(bottom)) = cx.try_global::<StripBottom>().map(|b| StripBottom(b.0)) else { return view; };
-    let pad = (bottom + px(1.)) - (window.mouse_position().y + px(1.)) - px(TOOLTIP_MARGIN);
+    let top = window.tooltip_anchor().map_or(window.mouse_position().y + px(1.), |anchor| anchor.bottom());
+    let pad = (bottom + px(1.)) - top - px(TOOLTIP_MARGIN);
     cx.new(|_| PinnedTooltip(view, pad.max(Pixels::ZERO))).into()
 }
 
@@ -7806,6 +7816,44 @@ mod tile_tests {
     use super::super::tests::{in_own_process, open_window, running_alone};
     const TEST: &str = "window::canvas_view::tile_tests::tile_toggles";
     const ENTER: &str = "window::canvas_view::tile_tests::enter_tiled_pane";
+    const TEXT: &str = "window::canvas_view::tile_tests::tiles_share_one_text_zoom";
+
+    #[test]
+    fn tiled_terminals_share_text_zoom() { in_own_process(TEXT); }
+
+    /// Panes zoomed apart on the canvas read at one size while tiled, starting at the canvas's
+    /// zoom, the zoom keys size them together, and leaving tile view gives each its own back.
+    #[gpui::test]
+    fn tiles_share_one_text_zoom(cx: &mut TestAppContext) {
+        if !running_alone(TEXT) { return; }
+        let (view, cx) = open_window(cx, "tile-text", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({"address":t,"state":"live"})); }
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        let zooms = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, cx| ["t1", "t2"].map(|t| {
+            this.terms.get(&super::cell_slot(t)).map(|term| term.view.read(cx).text_zoom()).expect("a terminal view")
+        }));
+        view.update_in(cx, |this, window, cx| {
+            this.terms[&super::cell_slot("t1")].view.update(cx, |v, cx| v.zoom_text(Some(2.), cx));
+            this.canvas_state.doc.camera = crate::canophy::Camera::new(0., 0., 0.8);
+            this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+            this.tile_canvas(true, window, cx);
+        });
+        assert_eq!(zooms(cx), [0.8, 0.8], "tiles start at the size the canvas showed");
+        view.update_in(cx, |this, window, cx| this.canvas_command("canvas.zoom_in", window, cx));
+        let [a, b] = zooms(cx);
+        assert!(a == b && (a - 0.88).abs() < 1e-5, "zoom sizes every tile together: {a} {b}");
+        view.update_in(cx, |this, window, cx| this.canvas_command("canvas.zoom_reset", window, cx));
+        assert_eq!(zooms(cx), [0.8, 0.8], "reset goes back to the starting size");
+        view.update_in(cx, |this, window, cx| this.tile_canvas(true, window, cx));
+        assert_eq!(zooms(cx), [2., 1.]);
+    }
 
     #[test]
     fn double_click_keeps_the_tiled_view() { in_own_process(ENTER); }
