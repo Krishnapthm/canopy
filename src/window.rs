@@ -1654,6 +1654,8 @@ impl AppWindow {
             let focus = view.read(cx).focus_handle().clone();
             self.terms.insert(id, Term { view, address, focus, _sub: sub });
         }
+        // A terminal opened while tiled (Cmd+D) reads at the tiles' size from its first frame.
+        if self.canvas_state.locked() { self.sync_tile_text(cx); }
         let gone: Vec<String> = self.terms.keys().filter(|id| !want_terms.contains(*id)).cloned().collect();
         for id in gone {
             if let Some(t) = self.terms.remove(&id) {
@@ -4214,9 +4216,13 @@ impl AppWindow {
             // No height: as tall as the content, up to most of the window.
             _ => size(num("width", 420.0), num("height", 0.85)),
         };
+        // Over the floating block the pointer pressed (above its button), else over the canvas
+        // toolbar (a key such as Shift+N), so the menu never opens wherever the pointer last was.
         let above = (spec.get("at").and_then(Value::as_str) == Some("above")).then(|| {
-            self.bounds.borrow().iter().find(|(id, bounds)| id.starts_with("float:") && !id.ends_with("#content") && bounds.contains(&self.pointer))
+            let bounds = self.bounds.borrow();
+            bounds.iter().find(|(id, bounds)| id.starts_with("float:") && !id.ends_with("#content") && bounds.contains(&self.pointer))
                 .map(|(_, bounds)| point(self.pointer.x - px(16.), bounds.origin.y - px(8.)))
+                .or_else(|| bounds.get("float:toolbar").map(|bar| point(bar.origin.x, bar.origin.y - px(8.))))
         }).flatten();
         let at = match spec.get("at") {
             Some(v) if v.get("x").is_some() => point(px(num_in(v, "x")), px(num_in(v, "y"))),

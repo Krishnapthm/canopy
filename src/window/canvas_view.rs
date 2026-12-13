@@ -218,6 +218,9 @@ pub(super) struct State {
 /// from before, by pane id or space id.
 pub(super) struct Tile {
     camera: canophy::Camera,
+    /// The text zoom every tiled terminal shares (1 = the app's font size): it starts at the
+    /// size the canvas showed (`Tile::text_start`) and the zoom keys change it.
+    pub(super) text: f32,
     /// The canvas size the tiles fill: the Files panel opening or closing resizes the canvas but
     /// never re-tiles. A window resize moves it by the same amount (`window` is the window size
     /// it was last measured at) and re-tiles.
@@ -1254,6 +1257,7 @@ impl AppWindow {
             state.motion.camera = canophy::Motion::ease(from, to, state.viewport.center(), std::time::Instant::now());
             self.animate_camera(window, cx);
             for key in flipped { self.solve_layout(Some(&key), None, cx); }
+            self.sync_tile_text(cx);
             self.animate_layout(window, cx);
             self.load_previews(None, window, cx);
             self.sync(window, cx);
@@ -1352,7 +1356,7 @@ impl AppWindow {
             if state.selected.is_empty() && let Some(tree) = &tree {
                 state.selected.push(tree.first_leaf().to_owned());
             }
-            state.tile = Some(Tile { camera, size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, dock, divider_drag: None, swap_drag: None, drop: None });
+            state.tile = Some(Tile { camera, text: Tile::text_start(camera), size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, dock, divider_drag: None, swap_drag: None, drop: None });
         } else if let Some(t) = &mut state.tile {
             t.order = order;
             if t.area != area { t.divider_drag = None; }
@@ -1405,6 +1409,7 @@ impl AppWindow {
             self.animate_camera(window, cx);
         }
         if started { self.animate_layout(window, cx); } else if self.canvas_state.tile.as_ref().is_some_and(|t| t.divider_drag.is_none()) { self.canvas_changed(cx); }
+        self.sync_tile_text(cx);
         cx.notify();
     }
 
@@ -4346,11 +4351,22 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Law 12: tile view locks the camera.
+        // Law 12: tile view locks the camera. The zoom keys size the text of every tile instead, as
+        // in herdr's split view.
+        if let Some(tile) = self.canvas_state.tile.as_mut()
+            && matches!(name, "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset")
+        {
+            tile.text = match name {
+                "canvas.zoom_in" => tile.text * 1.1,
+                "canvas.zoom_out" => tile.text / 1.1,
+                _ => Tile::text_start(tile.camera),
+            }.clamp(0.5, 4.);
+            return self.sync_tile_text(cx);
+        }
         if self.canvas_state.locked() && (name.starts_with("canvas.zoom") || name.starts_with("canvas.fit")) {
             // One toast at a time, with a way out.
             if !self.overlays.iter().any(|o| o.id == TILE_LOCKED_TOAST) {
-                let spec = json!({"kind":"toast","notification":{"title":"Tile view is on","body":"Turn it off to zoom or fit the canvas.","level":"info",
+                let spec = json!({"kind":"toast","notification":{"title":"Tile view is on","body":"Turn it off to fit the canvas.","level":"info",
                     "action":{"name":"canvas.tile","args":{},"label":"Turn off"}}});
                 self.open_overlay(TILE_LOCKED_TOAST.into(), spec, window, cx);
             }
@@ -6190,8 +6206,9 @@ const TOOLTIP_MARGIN: f32 = 4.;
 struct StripBottom(Pixels);
 impl Global for StripBottom {}
 
-/// Hangs a tooltip 1 px below the top strip, however high the pointer rests on its button.
-/// GPUI places every tooltip 1 px below the pointer, so the pill is padded down by the difference.
+/// Hangs a tooltip 1 px below the top strip, whether its button is a full-height tab or a
+/// smaller icon. GPUI places a tooltip right under the element it belongs to (its anchor), so
+/// the pill is padded down by the difference.
 struct PinnedTooltip(AnyView, Pixels);
 impl Render for PinnedTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -6201,7 +6218,8 @@ impl Render for PinnedTooltip {
 
 fn pin_below_strip(view: AnyView, window: &mut Window, cx: &mut App) -> AnyView {
     let Some(StripBottom(bottom)) = cx.try_global::<StripBottom>().map(|b| StripBottom(b.0)) else { return view; };
-    let pad = (bottom + px(1.)) - (window.mouse_position().y + px(1.)) - px(TOOLTIP_MARGIN);
+    let top = window.tooltip_anchor().map_or(window.mouse_position().y + px(1.), |anchor| anchor.bottom());
+    let pad = (bottom + px(1.)) - top - px(TOOLTIP_MARGIN);
     cx.new(|_| PinnedTooltip(view, pad.max(Pixels::ZERO))).into()
 }
 
@@ -7622,6 +7640,44 @@ mod tile_tests {
     use super::super::tests::{in_own_process, open_window, running_alone};
     const TEST: &str = "window::canvas_view::tile_tests::tile_toggles";
     const ENTER: &str = "window::canvas_view::tile_tests::enter_tiled_pane";
+    const TEXT: &str = "window::canvas_view::tile_tests::tiles_share_one_text_zoom";
+
+    #[test]
+    fn tiled_terminals_share_text_zoom() { in_own_process(TEXT); }
+
+    /// Panes zoomed apart on the canvas read at one size while tiled, starting at the canvas's
+    /// zoom, the zoom keys size them together, and leaving tile view gives each its own back.
+    #[gpui::test]
+    fn tiles_share_one_text_zoom(cx: &mut TestAppContext) {
+        if !running_alone(TEXT) { return; }
+        let (view, cx) = open_window(cx, "tile-text", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({"address":t,"state":"live"})); }
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        let zooms = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, cx| ["t1", "t2"].map(|t| {
+            this.terms.get(&super::cell_slot(t)).map(|term| term.view.read(cx).text_zoom()).expect("a terminal view")
+        }));
+        view.update_in(cx, |this, window, cx| {
+            this.terms[&super::cell_slot("t1")].view.update(cx, |v, cx| v.zoom_text(Some(2.), cx));
+            this.canvas_state.doc.camera = crate::canophy::Camera::new(0., 0., 0.8);
+            this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+            this.tile_canvas(true, window, cx);
+        });
+        assert_eq!(zooms(cx), [0.8, 0.8], "tiles start at the size the canvas showed");
+        view.update_in(cx, |this, window, cx| this.canvas_command("canvas.zoom_in", window, cx));
+        let [a, b] = zooms(cx);
+        assert!(a == b && (a - 0.88).abs() < 1e-5, "zoom sizes every tile together: {a} {b}");
+        view.update_in(cx, |this, window, cx| this.canvas_command("canvas.zoom_reset", window, cx));
+        assert_eq!(zooms(cx), [0.8, 0.8], "reset goes back to the starting size");
+        view.update_in(cx, |this, window, cx| this.tile_canvas(true, window, cx));
+        assert_eq!(zooms(cx), [2., 1.]);
+    }
 
     #[test]
     fn double_click_keeps_the_tiled_view() { in_own_process(ENTER); }

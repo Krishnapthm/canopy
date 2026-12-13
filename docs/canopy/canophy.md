@@ -69,8 +69,11 @@ intents for pan, zoom, move and pane edge resize. `glide_to` leaves the camera a
 The split tree supplies pane rects and divider hit strips. A divider moves size
 between its two immediate children, and zoom gives one pane the entire split
 area until toggled off. Wheel scroll and presses reach terminal text. Drag a terminal
-header grip onto another tiled pane to swap their places. Leaving tile view
-restores the previous camera and the saved pane positions.
+header grip onto another tiled pane to swap their places. The zoom keys size the text of
+every tiled terminal together (`Tile::text`, which starts at the canvas zoom from
+before entry clamped to 0.5..1, drawn through each terminal's `tile_zoom`
+override), so tiles read alike whatever their canvas text zoom. Leaving tile view
+restores the previous camera, the saved pane positions and each terminal's own text zoom.
 
 ## The pieces
 

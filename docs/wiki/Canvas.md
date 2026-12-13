@@ -80,6 +80,8 @@ Drag the dotted grip in a [terminal header](Panes#use-a-terminal-pane-header) ov
 
 Press `Cmd+Shift+Enter` (`Ctrl+Shift+Z`) to give one pane the whole split area. Press it again to bring the other panes back. See [Keys and Mouse](Keys-and-Mouse#keys-anywhere) for focus, swap and close shortcuts. The canvas stays fixed while tiled, and a wheel or two-finger scroll over a terminal scrolls its history.
 
+Every tiled terminal reads at the same text size, even if you zoomed some of them in or out on the canvas. Tile view starts at the size the canvas was showing, between half and full size, so the text does not jump when you enter it. Press `Cmd+=` or `Cmd+-` (`Ctrl+=` or `Ctrl+-` on Linux and Windows) to make the text of all tiles bigger or smaller together, and `Cmd+0` (`Ctrl+0`) to go back to the starting size. When you leave tile view, each pane gets back the text size it had on the canvas.
+
 Press the tile shortcut again, click the lit grid button, or leave the space to restore the previous view and pane positions. Newly created panes keep their split positions on the canvas. The Files panel reopens to its previous tab by default if tile view hid it.
 
 ## Focus fit
