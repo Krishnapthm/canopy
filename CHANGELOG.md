@@ -2,6 +2,35 @@
 
 Canopy is based on [herdr-app](https://github.com/herdrdev/herdr-app); its history up to the fork is in that repository.
 
+## [0.1.10] - 2026-12-13
+
+Files and docked panes get a proper header, quick commands learn about spaces and failures, and Canopy uses about a fifth less memory.
+
+### New
+- **Quick commands per space.** A space's own commands live in `<folder>/.canopy/commands.json` and run in that folder. The menu shows Global, then the space's section, and the menu bar lists only global commands. (#146)
+- **Failed quick commands are visible.** A command that exits non-zero shows a red dot and `exit N` and raises one toast that jumps to it. Interrupts do not count as failures. (#146)
+- **Opt-in restart.** A global quick command with `"restart": true` starts when Canopy opens if it is not already running. (#146)
+- **Read-only branch view in the file tree.** Picking a branch lists its files without switching your checkout. Files open as read-only copies, and content search covers that branch. (#147)
+- **Ranked file search.** Files and folders rank by exact name, then name prefix, then name substring, then path. A folder hit opens the tree down to it. (#147)
+- **Rename a file from its header,** open a file by pasting a path or a file copied in Finder, and open PDFs and images beside the tree. (#147)
+- **Plan approve mode.** `[agents] plan_approve = "manual" | "accept_edits" | "auto"` sets the mode Claude continues in after you approve a plan. Codex keeps its own chooser. (#147)
+- **Agent icons.** The Choose agent menu, an expanded agent pane's header and a docked pane's Wired-to label show each agent's own logo. Menu rows can carry icons. (#150)
+- **`panel.to_canvas` and `panel.tree` commands** for the pin and tree buttons, usable from menus, keys and agents. (#150)
+
+### Changed
+- **Docked panes have one integrated header** with the title, color and actions in a single row. A narrow panel folds its icon tools into More, and Send all dims at zero comments. (#150)
+- **The panel's edge is a plain 1 px border,** and a file icon after the last tab returns to the tree. (#147)
+- **Tile view shares one text zoom** across tiles and restores each pane's own on exit. (#150)
+- **Annotation bar stays inside the pane,** and Choose agent opens the shared menu instead of drawing under other panes. (#149)
+- **Simulator annotation is marks only.** Pen, box and text marks stay inside the device screen, and Send pastes the screenshot with the marks burned in. (#149)
+
+### Fixed
+- Opening a quick command with no pane yet lands in its own space instead of Home, and so do kept sub-agents. (#146)
+- Tooltips anchor to their button, and the agent menu opens above the toolbar. (#150)
+
+### Performance
+- **About a fifth less memory** in a working scene with the app, its helpers and the core counted: terminals, a PDF and a browser pane. Large buffers return to the system, PDF pages away from the viewport stay compressed, and the renderer keeps fewer drawables. (#145)
+
 ## [0.1.9] - 2026-12-10
 
 A leaner, faster Canopy: split panes in tile view, one `config.toml` for every setting, and quick commands.
