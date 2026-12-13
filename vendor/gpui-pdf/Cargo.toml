@@ -63,6 +63,12 @@ version = "0.8"
 version = "0.25"
 default-features = false
 
+# canopy patch: deflates page bitmaps kept off screen; already in the app through zip.
+[dependencies.flate2]
+version = "1"
+default-features = false
+features = ["zlib-rs"]
+
 [dependencies.kurbo]
 version = "0.13"
 optional = true

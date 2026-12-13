@@ -3931,6 +3931,7 @@ impl Window {
         sorted_indices
     }
 
+    /// Where the next frame's prepaint state ends now; with a later index, the range a cached element can reuse.
     pub fn prepaint_index(&self) -> PrepaintStateIndex {
         PrepaintStateIndex {
             hitboxes_index: self.next_frame.hitboxes.len(),
@@ -3942,6 +3943,7 @@ impl Window {
         }
     }
 
+    /// Copies the previous frame's prepaint state in `range` into the next frame, for an element that didn't change.
     pub fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
         for i in range.start.hitboxes_index..range.end.hitboxes_index {
             let mut hitbox = self.rendered_frame.hitboxes[i].clone();
@@ -4000,6 +4002,7 @@ impl Window {
         );
     }
 
+    /// Where the next frame's paint state ends now; with a later index, the range a cached element can reuse.
     pub fn paint_index(&self) -> PaintIndex {
         PaintIndex {
             scene_index: self.next_frame.scene.len(),
@@ -4014,6 +4017,7 @@ impl Window {
         }
     }
 
+    /// Copies the previous frame's paint state in `range` into the next frame, for an element that didn't change.
     pub fn reuse_paint(&mut self, range: Range<PaintIndex>) {
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]

@@ -45,6 +45,63 @@ impl FileHost {
     }
 }
 
+/// Read-only copies of files from a branch that is not checked out, for the Files tree's
+/// branch view: `<app>/branch-view/<checkout hash>/<branch, '/' as %2F>/<path>`.
+/// Resolved once (previews open canonical paths) and cached, since render asks per frame.
+fn branch_view_dir() -> &'static Path {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let app = crate::mods::app_dir();
+        app.canonicalize().unwrap_or(app).join("branch-view")
+    })
+}
+
+/// Where a branch file's snapshot lives; `None` unless `rel` is a plain relative path.
+pub(super) fn branch_snapshot_path(checkout: &Path, branch: &str, rel: &str) -> Option<PathBuf> {
+    use sha2::Digest;
+    let plain = |p: &Path| p.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if rel.is_empty() || !plain(Path::new(rel)) || branch.is_empty() || branch.starts_with('-') || !plain(Path::new(branch)) { return None; }
+    let hash = format!("{:x}", sha2::Sha256::digest(checkout.to_string_lossy().as_bytes()));
+    Some(branch_view_dir().join(&hash[..16]).join(branch.replace('/', "%2F")).join(rel))
+}
+
+/// The branch and relative path a snapshot shows, when `path` is one.
+pub(super) fn branch_snapshot(path: &Path) -> Option<(String, String)> {
+    let rest = path.strip_prefix(branch_view_dir()).ok()?;
+    let mut parts = rest.components();
+    parts.next()?;
+    let branch = parts.next()?.as_os_str().to_string_lossy().replace("%2F", "/");
+    let rel = parts.as_path().to_string_lossy().into_owned();
+    (!rel.is_empty()).then_some((branch, rel))
+}
+
+/// Whether Canopy offers to change a file: its text, its name, or opening it in an editor.
+/// Decided once from the path; every edit control asks this, so a read-only file never shows one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum FileAccess {
+    Editable,
+    ReadOnly(ReadOnly),
+}
+
+/// Why a file is read-only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ReadOnly {
+    /// An agent transcript: the agent writes it.
+    Transcript,
+    /// A copy of the file on a branch that is not checked out.
+    Branch { branch: String, rel: String },
+}
+
+pub(super) fn file_access(path: &Path) -> FileAccess {
+    if let Some((branch, rel)) = branch_snapshot(path) {
+        return FileAccess::ReadOnly(ReadOnly::Branch { branch, rel });
+    }
+    match file_kind(path) {
+        FileKind::Jsonl => FileAccess::ReadOnly(ReadOnly::Transcript),
+        FileKind::Pdf | FileKind::Image | FileKind::Svg | FileKind::Word | FileKind::Html | FileKind::Markdown | FileKind::Text => FileAccess::Editable,
+    }
+}
+
 pub(super) fn is_browser_file(path: &str) -> bool {
     browser::LOCAL_FILES_SUPPORTED && file_kind(Path::new(path)) == FileKind::Html
 }
@@ -70,7 +127,7 @@ pub(super) fn viewer_slot(path: &str, host: FileHost) -> (String, Instance) {
         slot,
         Instance {
             name: "files".into(),
-            props: json!({"canvas":"viewer","editing":file_kind(path) != FileKind::Jsonl,
+            props: json!({"canvas":"viewer","editing":file_access(path) == FileAccess::Editable,
             "root":path.parent(),"file":path.file_name().map(|name| name.to_string_lossy()),"pane":pane}),
         },
     )
@@ -557,6 +614,19 @@ fn active_heading(starts: &[usize], top: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{FileMode, ImageRef, Path, FileKind, active_heading, file_kind, image_ref};
+
+    #[test]
+    fn branch_files_are_read_only_and_stay_in_their_folder() {
+        use super::{FileAccess, ReadOnly, branch_snapshot_path, file_access};
+        let checkout = Path::new("/work/app");
+        let copy = branch_snapshot_path(checkout, "feat/x", "src/main.rs").unwrap();
+        assert_eq!(file_access(&copy), FileAccess::ReadOnly(ReadOnly::Branch { branch: "feat/x".into(), rel: "src/main.rs".into() }));
+        assert_eq!(file_access(Path::new("/work/app/src/main.rs")), FileAccess::Editable);
+        assert_eq!(file_access(Path::new("/work/app/run.jsonl")), FileAccess::ReadOnly(ReadOnly::Transcript));
+        for (branch, rel) in [("main", "../escape"), ("main", "/etc/passwd"), ("-x", "a"), ("../main", "a"), ("main", "")] {
+            assert!(branch_snapshot_path(checkout, branch, rel).is_none(), "{branch} {rel}");
+        }
+    }
 
     #[test]
     fn extensions_and_default_modes() {

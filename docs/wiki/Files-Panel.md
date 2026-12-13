@@ -11,25 +11,32 @@ The files panel is a side panel with your space's file tree and file previews. U
 2. Drag the panel's left edge to resize it.
 
 - Click **Files** while a tab is active to return to the tree. Click it again from the tree to close the panel.
+- Click **File tree** (the file icon after the last panel tab) to go back to the tree with no file open, as **+** after the last space tab opens a new space.
 - Click **Expand panel** to fill the window. Click **Restore panel** or resize the panel to return to the canvas.
 - Click **Close panel** to hide it while you work in the same space. When you switch away and come back, Canopy restores that space's tree or tab, including a docked browser or simulator. A space where you have never used the panel starts with it closed.
 
-## Switch branches
+## View another branch
 
-The button below the Files tree shows the branch of the checkout you are browsing, or **Detached HEAD**. Click it to see your local branches, with the current one marked **Current**. Type in **Search branches** to narrow the list. Exact matches come first, then names that start with what you typed. The list shows eight branches at a time and scrolls past that, with a soft fade at its top and bottom edges. Use the arrow keys and Enter, or click a branch. Press Escape to close the menu.
+Look at how a file reads on another branch without disturbing your agents. Every terminal and agent in a space works in the same checkout folder, so switching that folder's branch would change the files under all of them. The branch button only changes what the Files tree shows.
 
-Save any Canopy editor drafts in that checkout first. Canopy switches to an existing local branch and refreshes the tree and previews after Git succeeds. Git may refuse if the switch would overwrite working changes or the branch is checked out in another worktree.
+The button below the Files tree shows the branch the tree is showing, or **Detached HEAD**. Click it to see your local branches. The checked-out one is marked **Checked out** and the one you are viewing **Viewing**. Type in **Search branches** to narrow the list. Exact matches come first, then names that start with what you typed. The list shows eight branches at a time and scrolls past that, with a soft fade at its top and bottom edges. Use the arrow keys and Enter, or click a branch. Press Escape to close the menu.
+
+On another branch the tree lists that branch's files and marks the button **read-only**. A file opens read-only, with the branch in its header, such as `release · read-only · src / main.rs`. Canopy offers no edit, rename or **Open in** editor for it, and the right-click menu only copies paths. Pick the checked-out branch to return to your working files. To change the checkout itself, run `git switch` in a terminal.
+
+How it works: Canopy lists the branch with `git ls-tree` and copies the file you open with `git cat-file` into a private read-only folder in Canopy's config folder (`branch-view/`), which the viewer opens. Your checkout, its index and every pane in it stay as they were.
 
 ## File tree
 
 The tree shows the active space's folder. Click a space card on Home to make that space active without entering it.
 
 1. Click a folder to expand or collapse it.
-2. Type a file name in **Filter, or ? to search in files**. To find text inside files, type `?` followed by at least two characters, such as `?TODO`.
+2. Type part of a file or folder name in **Filter, or ? to search in files**. To find text inside files, type `?` followed by at least two characters, such as `?TODO`.
 3. Click a file or search result to open its preview. The dock shares the canvas
    viewers for PDF, Word (.docx), HTML, Markdown, JSONL, SVG, raster images and
-   text. Drag to select text. On macOS, use **Open in Preview** to read the
+   text. PDFs and images open in the same file area, with the tree beside them. Drag to select text. On macOS, use **Open in Preview** to read the
    original PDF or image in Apple Preview.
+
+In a Git folder the filter searches every file and folder, not only the expanded ones, and puts the closest match first. Typing `window` lists the folder `src/window` before `src/window.rs`, then other names that start with `window`, then names that contain it, then paths that contain it elsewhere, such as `src/window/canvas_view.rs`. Shorter paths come first within each group. Click a folder in the results to clear the filter and open the tree down to it. Outside Git the filter narrows the folders already loaded.
 
 Use **Collapse all** beside the canvas filter to close every expanded folder and keep the root entries visible. Right-click a local row to copy its absolute or relative path, rename it, move it to the system trash, show it in the system file browser, or open a terminal in its folder. Moving to the trash asks for confirmation. Folder rows also let you create a file or subfolder.
 
@@ -46,6 +53,10 @@ Content search starts 300 ms after you stop typing. In a Git working tree it sea
 - For files on the canvas, see [File and Note Panes](File-and-Note-Panes).
 
 ## Copy, move, and rename files
+
+To rename the open file, click its name in the header. The name shows a light background on hover and a border while you edit it. Press Enter or click elsewhere to save, and Escape to cancel. A **File renamed** toast confirms it, and the tab follows the new name. Save an unsaved draft first.
+
+To open a file you copied, click the empty file area (**Select a file to preview it**) and paste. A file copied in Finder or another file manager opens, and so does a copied path, either absolute or relative to the space's folder.
 
 Right-click a local file or folder to **Copy**, **Cut**, or **Rename** it.
 To copy or move it, right-click the destination folder and choose **Paste**.
