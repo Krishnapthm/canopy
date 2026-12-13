@@ -20,6 +20,7 @@ Files and docked panes get a proper header, quick commands learn about spaces an
 ### Changed
 - **Docked panes have one integrated header** with the title, color and actions in a single row. A narrow panel folds its icon tools into More, and Send all dims at zero comments. (#150)
 - **The panel's edge is a plain 1 px border,** and a file icon after the last tab returns to the tree. (#147)
+- **New spaces start gray.** Panes have no color until you pick one, and the selected pane's ring defaults to the space gray. Set `canvas.random_pane_colors = true` in config.toml for the old random colors; existing spaces keep theirs. (#153)
 - **Tile view shares one text zoom** across tiles and restores each pane's own on exit. (#150)
 - **Annotation bar stays inside the pane,** and Choose agent opens the shared menu instead of drawing under other panes. (#149)
 - **Simulator annotation is marks only.** Pen, box and text marks stay inside the device screen, and Send pastes the screenshot with the marks burned in. (#149)
