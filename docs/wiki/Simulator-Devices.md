@@ -64,16 +64,16 @@ The bar hides while annotating. In the device's own window, the bottom bar also 
 | **Refresh** | Tries the live view again. |
 | **Screenshot** | Saves a PNG to the Desktop. The toast shows the file. |
 | **Record** | Records a video to the Desktop. Click **Stop recording** to stop. |
-| **Annotate** | Freezes the screen so you can pin comments and draw. |
+| **Annotate** | Freezes the screen so you can draw on it and send it to an agent. |
 | **Shut down** | Turns off the device and shows the device picker. |
 
 ## Annotate
 
-To point out a problem on a booted simulator, click **Annotate** in the bar below the device. Canopy freezes the screen inside its bezel at the current size. The horizontal annotation bar floats below the pane on the canvas when there is room. Select **Pen**, **Box** or **Text** from the bar. Click its icon again or right-click it to open the vertical menu of color swatches and any stroke samples. With **Select**, click a point or drag over an area to open the shared comment card. Type a note and press `Enter` to add it. The card buttons delete the comment or send it by itself. If the device is in its own window, click **Bring back** first.
+To point out a problem on a booted simulator, click **Annotate** in the bar below the device. Canopy freezes the screen inside its bezel at the current size, and the annotation bar sits inside the pane over its bottom edge. A simulator annotation is marks only: circle, box or label what you mean, then send the picture. There are no comment pins, so nothing covers the screen you are pointing at. If the device is in its own window, click **Bring back** first.
 
-Use the comment header to choose a running agent and send all saved comments. Wired agents appear first. When one agent is available, Canopy selects it automatically. The agent receives the device target, the point or region and your note; Canopy attaches the annotated still when available. See [Comments](Comments) for the message shape and send behavior.
+**Pen**, **Box** and **Text** draw on the still. Marks stay on the device's display: they are clipped to the screen and its rounded corners, never onto the bezel or the canvas. Click the selected tool's icon again, or right-click it, to open a menu of color swatches and, for Pen and Box, stroke widths. `Cmd+Z` and `Shift+Cmd+Z` undo and redo marks. Hold `Space` to use the live simulator; release it to capture a fresh still at the same device coordinates.
 
-**Pen**, **Box** and **Text** draw on the still. Colour and stroke appear only while a drawing tool is on. `Cmd+Z` and `Shift+Cmd+Z` undo and redo marks. Hold `Space` to use the live simulator; release it to capture a fresh still at the same device coordinates. Press `Esc` or click **Stop annotating** to leave. Comments remain with the pane until sent or deleted.
+Click **Choose agent** in the bar to pick a running agent from a menu; wired agents come first, and when one agent is available Canopy picks it. **Send** pastes the screenshot with your marks burned in, plus a line naming the device and any text labels, into that agent's prompt and submits it. The annotation then closes. Press `Esc` or click **Stop annotating** to leave without sending; unsent marks stay with the pane until you annotate again.
 
 ## Helper bar
 

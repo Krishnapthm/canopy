@@ -76,5 +76,6 @@ job. Install and launch apps with Xcode's tools (`xcodebuild`,
 If the person shuts the device down in Xcode, the pane shows it as shut down with
 a Boot button; `canopy pane read` then reports `state: shutdown`.
 
-The person can annotate the screen; it arrives as `@<png path>` with numbered
-comments whose points are relative to the screen's top left.
+The person can annotate the screen with pen, box and text marks; it arrives as
+`@<png path>` (the screenshot with the marks burned in) and one line naming the
+device and any text labels.

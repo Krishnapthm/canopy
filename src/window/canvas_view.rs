@@ -5529,8 +5529,7 @@ impl AppWindow {
             area = area.child(div().absolute().left(px(*x)).top(px(*y)).w(px(*w)).h(px(*h))
                 .border_1().border_color(c("ring")).bg(c("ring").opacity(0.08)));
         }
-        let mut controls = self.helper_bars(shown_doc, cx);
-        controls.extend(self.wire_handles(cx));
+        let controls = self.wire_handles(cx);
         let panes = shown_doc.panes.iter().filter(|pane| shown_doc.shown(pane))
             .filter_map(|pane| self.pane_screen_bounds(pane)).collect();
         let expanded_page = self.expanded_browser(c(bg));

@@ -17,10 +17,10 @@ Canopy keeps the selected text highlighted with an accent underline while the ca
 | Image | Drag over a region, or choose **Comment on image** in the helper bar for the full image. |
 | PDF | Select a passage and choose **Highlight** to save the mark. Add a note in its comment card. |
 | Browser | Click **Annotate**, then choose an element, text range or page region with **Select**. |
-| Simulator | Click **Annotate**, then choose a point or drag over an area with **Select**. |
+| Simulator | Click **Annotate**, then draw with **Pen**, **Box** or **Text** and **Send** the marked screenshot. It is not stored as a comment. |
 | Terminal | Selecting text copies it. Terminal text does not open a quote menu. |
 
-The anchor and note are stored as a comment. Browser and simulator comments can include the annotated still; image-region comments keep their pixel rectangle. [Images and PDFs](Images-and-PDFs), [Browser Pane](Browser-Pane#annotate) and [Simulator Devices](Simulator-Devices#annotate) describe those controls.
+The anchor and note are stored as a comment. Browser comments can include the annotated still; image-region comments keep their pixel rectangle. [Images and PDFs](Images-and-PDFs), [Browser Pane](Browser-Pane#annotate) and [Simulator Devices](Simulator-Devices#annotate) describe those controls.
 
 ## Send a PDF quote
 

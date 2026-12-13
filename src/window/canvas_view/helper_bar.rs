@@ -175,24 +175,6 @@ impl AppWindow {
             || state.region.is_some()
     }
 
-    /// Floating controls drawn over the canvas: only the annotation bar now. Every other pane
-    /// action lives in the pane's header (`header_buttons`).
-    pub(super) fn helper_bars(&self, doc: &Document, cx: &mut Context<Self>) -> Vec<chrome::Control> {
-        #[cfg(not(target_os = "macos"))]
-        let _ = (doc, cx);
-        #[cfg(target_os = "macos")]
-        if !self.bars_hidden() {
-            return doc.panes.iter().filter(|pane| doc.shown(pane) && self.canvas_annotation_bar(pane)).filter_map(|pane| {
-                let host = self.pane_screen_bounds(pane)?;
-                Some(chrome::Control {
-                    pane: pane.id.clone(), host, placement: chrome::Placement::Below,
-                    element: self.annotation_controls(&pane.id, false, f32::from(host.size.width), cx).into_any_element(),
-                })
-            }).collect();
-        }
-        vec![]
-    }
-
     fn helper_actions(&self, pane: &canvas::Pane, cx: &App) -> Vec<BarAction> {
         let hint = pane.mod_name().and_then(|name| self.folders.get(name)).and_then(|f| f.hint.pane.as_ref());
         let mut actions = pane_actions(pane, hint, false, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));

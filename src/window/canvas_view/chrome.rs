@@ -17,8 +17,6 @@ pub(super) struct Control {
 }
 
 pub(super) enum Placement {
-    Helper,
-    Below,
     /// Canvas-local origin for a wire handle.
     Port(Point<Pixels>),
 }
@@ -103,9 +101,6 @@ impl Element for Layer {
                     let bounds = Bounds::new(at, size);
                     fits(bounds, local_canvas, &occupied).then_some(bounds)
                 }
-                Placement::Helper | Placement::Below => place_helper(
-                    size, control.host, local_canvas, &occupied, matches!(control.placement, Placement::Below) || settings::get().pane_helper_position == settings::HelperPosition::Bottom,
-                ),
             };
             if let Some(bounds) = placement {
                 occupied.push(bounds);
@@ -150,99 +145,6 @@ fn fits(candidate: Bounds<Pixels>, clip: Bounds<Pixels>, occupied: &[Bounds<Pixe
         && candidate.top() >= clip.top()
         && candidate.bottom() <= clip.bottom()
         && occupied.iter().all(|rect| !candidate.intersects(rect))
-}
-
-/// For each edge, the closest open position is at the preferred origin or next
-/// to the edge of an obstruction. Slide parallel to that edge only.
-fn place_helper(
-    size: Size<Pixels>,
-    pane: Bounds<Pixels>,
-    clip: Bounds<Pixels>,
-    occupied: &[Bounds<Pixels>],
-    below_first: bool,
-) -> Option<Bounds<Pixels>> {
-    let gap = px(12.);
-    if size.width > clip.size.width || size.height > clip.size.height {
-        return None;
-    }
-
-    let mut edges = [
-        (true, pane.top() - size.height - gap),
-        (true, pane.bottom() + gap),
-        (false, pane.right() + gap),
-        (false, pane.left() - size.width - gap),
-    ];
-    if below_first { edges.swap(0, 1); }
-    for (horizontal, across) in edges {
-        let (preferred, low, high, length) = if horizontal {
-            (pane.left(), clip.left(), clip.right(), size.width)
-        } else {
-            (pane.top(), clip.top(), clip.bottom(), size.height)
-        };
-        let preferred = if below_first && horizontal { preferred + (pane.size.width - length) / 2. } else { preferred };
-        let preferred = preferred.clamp(low, high - length);
-        let anchor = if horizontal {
-            (pane.left(), pane.right())
-        } else {
-            (pane.top(), pane.bottom())
-        };
-        let candidate = |along| {
-            let origin = if horizontal {
-                point(along, across)
-            } else {
-                point(across, along)
-            };
-            Bounds::new(origin, size)
-        };
-
-        // Obstacles in this band each forbid an interval of origins along the edge.
-        let band = candidate(preferred);
-        let mut blocked: Vec<_> = occupied
-            .iter()
-            .filter_map(|r| {
-                if horizontal && r.top() < band.bottom() && r.bottom() > band.top() {
-                    Some((r.left() - length, r.right()))
-                } else if !horizontal && r.left() < band.right() && r.right() > band.left() {
-                    Some((r.top() - length, r.bottom()))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        blocked.sort_unstable();
-
-        let open = |at, (start, end), forward| {
-            if start < at && at < end {
-                if forward { end } else { start }
-            } else {
-                at
-            }
-        };
-        let before = blocked
-            .iter()
-            .rev()
-            .fold(preferred, |at, &range| open(at, range, false));
-        let after = blocked
-            .into_iter()
-            .fold(preferred, |at, range| open(at, range, true));
-        let closest = [before, after]
-            .into_iter()
-            .filter(|along| *along < anchor.1 && *along + length > anchor.0)
-            .map(candidate)
-            .filter(|&bounds| fits(bounds, clip, occupied))
-            .min_by_key(|bounds| {
-                let along = if horizontal {
-                    bounds.left()
-                } else {
-                    bounds.top()
-                };
-                ((along - preferred).abs(), along)
-            });
-        if closest.is_some() {
-            return closest;
-        }
-    }
-    None
 }
 
 impl AppWindow {
@@ -309,7 +211,7 @@ fn uncovered(size: Size<Pixels>, cover: Option<(Bounds<Pixels>, crate::layout::E
 
 #[cfg(test)]
 mod tests {
-    use super::{fits, place_helper, uncovered};
+    use super::uncovered;
     use crate::layout::Edge;
     use gpui::{Bounds, Pixels, point, px, size};
 
@@ -388,44 +290,5 @@ mod tests {
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
         Bounds::new(point(px(x), px(y)), size(px(w), px(h)))
-    }
-
-    #[test]
-    fn helpers_slide_then_use_another_edge_without_covering_content() {
-        let clip = rect(0., 0., 320., 240.);
-        let pane = rect(40., 50., 100., 100.);
-        let blocker = rect(30., 10., 70., 30.);
-        let size = size(px(50.), px(24.));
-        let first = place_helper(size, pane, clip, &[pane, blocker], false).unwrap();
-        assert_eq!(first, rect(100., 14., 50., 24.));
-        let second = place_helper(size, pane, clip, &[pane, blocker, first], false).unwrap();
-        assert_eq!(second, rect(40., 162., 50., 24.));
-        assert!(fits(second, clip, &[pane, blocker, first]));
-        assert_eq!(place_helper(size, pane, clip, &[pane], true), Some(rect(65., 162., 50., 24.)));
-    }
-
-    #[test]
-    fn clipped_edges_and_oversized_helpers_have_no_out_of_bounds_fallback() {
-        let clip = rect(0., 0., 140., 120.);
-        let pane = rect(100., -25., 60., 100.);
-        let size = size(px(65.), px(24.));
-        assert_eq!(
-            place_helper(size, pane, clip, &[pane], false),
-            Some(rect(75., 87., 65., 24.))
-        );
-        assert_eq!(
-            place_helper(
-                size,
-                pane,
-                clip,
-                &[pane, rect(0., 75., 140., 45.), rect(0., 0., 100., 75.)],
-                false
-            ),
-            None
-        );
-        assert_eq!(
-            place_helper(gpui::size(px(141.), px(24.)), pane, clip, &[pane], false),
-            None
-        );
     }
 }
