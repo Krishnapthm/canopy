@@ -466,7 +466,8 @@ person_settings! {
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
-    canvas_focus_border_color: String = "ring".into(), "canvas" => "Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa].";
+    canvas_focus_border_color: String = "tint-gray".into(), "canvas" => "Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa].";
+    canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
     canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
     canvas_corner_radius: f32 = 8., "canvas" => "Pane corner radius on the free canvas in px (0..32).";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
@@ -477,7 +478,7 @@ person_settings! {
     tile_corner_radius: f32 = 0., "tile" => "Pane corner radius in tile view in px (0..32).";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
-    tile_focus_border_color: String = "ring".into(), "tile" => "Selected pane border color as a theme token or #rrggbb[aa].";
+    tile_focus_border_color: String = "tint-gray".into(), "tile" => "Selected pane border color as a theme token or #rrggbb[aa].";
     tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
     tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
     tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
@@ -1473,6 +1474,8 @@ mod tests {
         assert_eq!(defaults.canvas_gap, 24.);
         assert_eq!(defaults.canvas_push, CanvasPush::Live);
         assert_eq!(defaults.space_fill, 0.04);
+        assert!(!defaults.canvas_random_pane_colors, "new spaces are gray unless the user opts in");
+        assert_eq!(defaults.canvas_focus_border_color, "tint-gray");
         assert_eq!(defaults.terminal_size, [100, 30]);
         for invalid in ["[canvas]\ngap = -1", "[canvas]\ngap = 1025", "[canvas]\npush = \"later\"", "[canvas]\nspace_fill = 1.1",
             "[canvas]\nspace_fill = -0.1", "[terminal]\nsize = [0, 30]", "[terminal]\nsize = [100, 201]", "[canvas\n"] {

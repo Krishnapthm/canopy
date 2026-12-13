@@ -56,7 +56,7 @@ On Linux, the strip also holds [Main Menu and any window controls Canopy draws](
 - Double-click a card's name on Home to rename it. Press `Enter` or click elsewhere to save, or `Esc` to cancel.
 - Right-click a card for **Rename**, **Color** or **Delete space**.
 
-Give a space a color to recognize its panes at a glance. For example, choose **teal** for a worktree space to tint its panes and the branch dot in the status strip. Choosing **gray** leaves panes without an inherited tint. A [pane's own color](Panes#color-a-pane) takes priority.
+Give a space a color to recognize its panes at a glance. For example, choose **teal** for a worktree space to tint its panes and the branch dot in the status strip. Choosing **gray** leaves panes without an inherited tint, and gray is what every new space starts with. Set `canvas.random_pane_colors = true` in [config.toml](Config-Reference) to start each new space with a random unused color instead. A [pane's own color](Panes#color-a-pane) takes priority.
 
 > **Warning:** Deleting a space ends all of its terminals and agents. You cannot undo it.
 
