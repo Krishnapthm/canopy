@@ -695,6 +695,20 @@ Close the canvas file panel.
 
 No arguments.
 
+## `panel.to_canvas`
+
+Move the Files panel's open file tab onto the canvas as a pane.
+
+No arguments.
+
+## `panel.tree`
+
+Show or hide the Files panel's file tree (default: toggle).
+
+| Argument | Required |
+|---|---|
+| `on` | no |
+
 ## `view.agents`
 
 Show agent cards.

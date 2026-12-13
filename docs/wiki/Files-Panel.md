@@ -70,7 +70,9 @@ edits, so switching or closing one never changes the other.
 
 - Click a web link to open a browser pane. A file link opens a Files tab. Relative links resolve from the Markdown file's folder.
 - Click **Collapse folders** while the tree is visible to fold open folders.
+- Click **Move to canvas** to turn the open tab into a pane on the canvas, or **Hide file tree** to give the file the panel's full width. Agents and keys can run the same actions as `panel.to_canvas` and `panel.tree`.
 - Open **More** to copy the open file's absolute path with **Copy path**, or to find **Auto save**. The checked setting is the default and is shared across spaces.
+- When you drag the panel narrower than about 520 px, the header's icon buttons fold into **More**. Each one keeps its icon there, so the file's path and the **Open** button keep their room. Docked panes do the same once their buttons would crowd the title.
 
 ## Read Markdown
 
@@ -105,7 +107,7 @@ A browser or simulator opens as a tab in this panel, so it sits beside your work
 
 - A docked pane's tab shows its kind's icon and its title (the page title or the device name). A pane wired to an agent adds a small dot in the agent's pane or inherited space color.
 - Choose **Move to canvas** from the browser’s **⋯** menu or on the simulator’s [helper bar](Toolbar-and-Helper-Bar) to show the pane at its saved spot in its space. A pane without a saved spot opens in the middle of the view.
-- Click **Connect** in the header and drop the wire on an agent to wire the pane. A docked pane has no place on the canvas, so no line is drawn. A dot marks the tab, and the simulator header also shows the agent’s name.
+- Click **Connect** in the header and drop the wire on an agent to wire the pane. A docked pane has no place on the canvas, so no line is drawn. A dot marks the tab, and the header shows the agent's icon and name, such as **Wired to Claude Code**.
 - When you select a browser, its web tabs take the place of its pane tab. Scroll the strip horizontally when there are more tabs than fit. The page stays within the panel below the browser controls as you resize it.
 - Click a simulator's or inactive browser's tab X to close its pane. For the selected browser, choose **Close browser pane** from **⋯**. **Close panel** hides the panel until you need it again.
 
@@ -114,6 +116,8 @@ A docked pane is not on the canvas: layout, tiling and wire lines skip it. Canop
 ## Editing
 
 Use **Source** to make a quick edit or quote an exact line without leaving the panel. For files with a rendered view, use **Preview** to switch back. You can also choose **Open here** from the menu beside the editor button.
+
+The editor button shows your editor's icon and **Open**, or **Edit** when you edit in Canopy. Hover it to see which editor it opens, such as **Open in Cursor**. The arrow beside it lists every installed editor with its icon.
 
 - Edits save automatically one second after you stop typing. To turn this off, open **More** and uncheck **Auto save**. The editor then shows **Save**. Press **Cmd+S** on macOS or **Ctrl+S** on Linux and Windows to save in either setting.
 - Hover a line number and click **+** to open the quote menu for that line. Drag from **+** to another line to quote the whole range. This also works in read-only source views.

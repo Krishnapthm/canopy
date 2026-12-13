@@ -3372,6 +3372,14 @@ impl AppWindow {
                 }
             }
             "file.mode" => self.file_mode_command(a, window, cx),
+            "panel.to_canvas" => self.panel_to_canvas(window, cx),
+            "panel.tree" => {
+                let state = &mut self.canvas_state;
+                state.doc.panel.tree_hidden = !a["on"].as_bool().unwrap_or(state.doc.panel.tree_hidden);
+                self.canvas_changed(cx);
+                self.sync(window, cx);
+                cx.notify();
+            }
             "files.branch_switch" => self.switch_files_branch(a, window, cx),
             "file.copy_path" => match a["path"].as_str() {
                 Some(path) => {
