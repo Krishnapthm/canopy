@@ -111,6 +111,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.expand", &[opt("terminal")], "Expand the named or last selected terminal cell into a live terminal in place, or collapse it."),
     cmd("panel.open", &[req("terminal")], "Expand a terminal's cell in the canvas, as canvas.expand does (it no longer opens the side panel)."),
     cmd("panel.close", &[], "Close the canvas file panel."),
+    cmd("panel.to_canvas", &[], "Move the Files panel's open file tab onto the canvas as a pane."),
+    cmd("panel.tree", &[opt("on")], "Show or hide the Files panel's file tree (default: toggle)."),
     cmd("view.agents", &[], "Show agent cards."),
     cmd("view.all", &[], "Show all cards."),
     cmd("view.terminals", &[], "Show terminal cards."),

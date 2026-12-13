@@ -7,7 +7,7 @@ When a bug is easier to point at than describe, add a comment to the relevant pa
 1. Open or select the pane that contains the relevant file, page or screen.
 2. Select text, drag a region, or use **Annotate** to pick an element on a browser or mark up a simulator screen.
 3. Choose **Add comment** when the selection menu appears. Type the note in the shared card and press `Enter` to add it.
-4. In the pane's comment header, choose a running agent when needed, then use **Send comment** or **Send all (N)**.
+4. In the pane's comment header, choose a running agent when needed, then use **Send comment** or **Send all**. The number beside **Send all** counts the comments it sends.
 
 Canopy keeps text selections highlighted while the card has focus. You can edit a saved comment, delete it or send it on its own. A sole running agent is selected automatically. With multiple candidates, the header lists agents wired to the pane first, followed by other running agents.
 
@@ -47,7 +47,7 @@ Browser comments identify the URL and selected element. Canopy attaches the anno
 
 1. An agent runs the dev server and opens it beside itself: `canopy pane new browser localhost:3000 --wire`.
 2. Click **Annotate**, select the broken element, then add a note such as `This overflows on narrow screens`.
-3. Check the recipient in the comment header and click **Send all (1)**.
+3. Check the recipient in the comment header and click **Send all**.
 4. After the agent changes the page, reload the browser pane or ask it to take a screenshot with `canopy pane shot`.
 
 ## See also

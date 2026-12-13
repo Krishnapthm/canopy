@@ -371,6 +371,7 @@ impl AppWindow {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id)?;
         let measured = self.bounds.borrow().get(&format!("panel-body:{id}")).map_or([400., 500.], |b| [f32::from(b.size.width), f32::from(b.size.height)]);
         let layout = canophy::Layout::docked(measured);
+        let mut comments = None;
         let (chrome, body, title) = match &pane.kind {
             canvas::Kind::Browser { .. } => (Some(self.browser_navigation(id, browser::Host::Pane, cx)), self.browser_body(pane, layout, cx), self.browser_title(pane).0),
             canvas::Kind::Sim { .. } => (None, self.sim_card_body(pane, layout, cx), self.sim_title(pane, cx).0),
@@ -378,11 +379,10 @@ impl AppWindow {
                 let label = self.mod_pane_hint(pane)?.label.clone();
                 (None, div().size_full().text_size(px(settings::ui_font_size())).child(self.render_slot(&format!("pane:{id}"), cx)).into_any_element(), label)
             }
-            canvas::Kind::Pdf { path, .. } => (
-                self.comment_header(&crate::comments::Target::Pdf(Path::new(path).to_owned()), cx),
-                self.pdf_body(id, path, cx)?,
-                file_name(path),
-            ),
+            canvas::Kind::Pdf { path, .. } => {
+                comments = Some(crate::comments::Target::Pdf(Path::new(path).to_owned()));
+                (None, self.pdf_body(id, path, cx)?, file_name(path))
+            }
             canvas::Kind::Image { path } => (None, self.image_body(pane, path, cx), file_name(path)),
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => return None,
         };
@@ -392,14 +392,46 @@ impl AppWindow {
         let actions = self.sim_relabel(id, actions, cx);
         let label = if pane.mod_name() == Some("changes") { String::new() } else { title };
         let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.pill_name(agent)));
+        let wired_icon = wired.as_ref().map(|agent| program_icon(self.live.get(agent).unwrap_or(&Value::Null)));
+        // Room for the title before the buttons fold into More: below it, every action is a
+        // menu row with its icon (shortcut: a fixed estimate of 26 px a button; measure the row if titles clip early).
+        let has_actions = !actions.is_empty();
+        let narrow = measured[0] < 220. + 26. * actions.len() as f32;
+        let controls = if narrow {
+            let menu: Vec<_> = actions.into_iter()
+                .map(|a| crate::menu::Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true)).collect();
+            let select = id.to_owned();
+            panel_button("dock-pane-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover"))
+                .aria_label("More").tooltip(strip_tooltip("More".into(), None))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    // The rows act on the selected pane, as the buttons do.
+                    this.canvas_state.selected = vec![select.clone()];
+                    this.open_list_menu(menu.clone(), None, window, cx);
+                }))
+                .into_any_element()
+        } else {
+            div().id("dock-pane-controls").min_w_0().overflow_x_scroll()
+                .child(self.toolbar(id, actions, wired.is_some(), cx)).into_any_element()
+        };
+        // One toolbar row, as a file's: title, then the color and the pane's buttons.
+        let toolbar = div().flex().items_center().gap(px(8.)).px(px(12.)).h(px(36.)).flex_none().border_b_1().border_color(c("border"))
+            .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.))
+                .children(wired_icon.map(|(icon, tint)| icon_element(&icon, tint, px(14.), c("foreground"))))
+                .child(div().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label)))
+            .children(Self::changes_summary(pane))
+            .child(self.pane_color_swatch(id, cx))
+            .child(controls);
+        // Its buttons' own 8 px padding puts their text on the toolbar's 12 px inset.
+        // The send strip shows once there is something to send, as on a file or image.
+        let comments = comments.filter(|target| self.canvas_state.comment_sets.get(target).is_some_and(|set| !set.comments.is_empty())
+            || self.canvas_state.comment_drafts.contains_key(target))
+            .and_then(|target| self.comment_header(&target, cx))
+            .map(|strip| div().flex().flex_col().justify_center().px(px(4.)).h(px(36.)).flex_none()
+                .border_b_1().border_color(c("border")).child(strip));
         let header = div().flex().flex_col().flex_none().min_w_0().overflow_hidden()
             .children(chrome)
-            .when(!actions.is_empty(), |d| d.child(div().flex().items_center().gap(px(6.)).px(px(12.)).h(px(36.)).border_b_1().border_color(c("border"))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label))
-                .children(Self::changes_summary(pane))
-                .child(self.pane_color_swatch(id, cx))
-                .child(div().id("dock-pane-controls").min_w_0().overflow_x_scroll()
-                    .child(self.bar(id, actions, 1., wired.is_some(), cx)))))
+            .when(has_actions, |d| d.child(toolbar))
+            .children(comments)
             .into_any_element();
         let bounds = self.bounds.clone();
         let key = format!("panel-body:{id}");

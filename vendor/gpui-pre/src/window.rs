@@ -1213,6 +1213,8 @@ pub struct Window {
     // HERDR: distinguish an empty scene from a window that has not drawn yet.
     rendered_frame_size: Option<(Size<Pixels>, f32)>,
     pub(crate) next_frame: Frame,
+    /// The element whose tooltip is being built (Canopy), see `tooltip_anchor`.
+    pub(crate) tooltip_anchor: Option<Bounds<Pixels>>,
     next_hitbox_id: HitboxId,
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
@@ -2112,6 +2114,7 @@ impl Window {
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             rendered_frame_size: None,
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+            tooltip_anchor: None,
             next_frame_callbacks,
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
@@ -3272,6 +3275,12 @@ impl Window {
             .is_action_available(action, node_id)
     }
 
+    /// While a tooltip is being built: the bounds of the element it belongs to, which it is
+    /// placed under (Canopy). None for a tooltip placed at the mouse.
+    pub fn tooltip_anchor(&self) -> Option<Bounds<Pixels>> {
+        self.tooltip_anchor.filter(anchors_tooltip)
+    }
+
     /// The position of the mouse relative to the window.
     pub fn mouse_position(&self) -> Point<Pixels> {
         self.mouse_position
@@ -3763,28 +3772,41 @@ impl Window {
                 origin: Point::default(),
                 size: self.viewport_size(),
             };
-
-            if tooltip_bounds.right() > window_bounds.right() {
-                let new_x = mouse_position.x - tooltip_bounds.size.width - px(1.);
-                if new_x >= Pixels::ZERO {
-                    tooltip_bounds.origin.x = new_x;
+            let anchor = tooltip_request.tooltip.anchor.filter(|a| anchors_tooltip(a));
+            if let Some(anchor) = anchor {
+                let below = anchor.bottom();
+                let y = if below + tooltip_size.height <= window_bounds.bottom() {
+                    below
                 } else {
-                    tooltip_bounds.origin.x = cmp::max(
-                        Pixels::ZERO,
-                        tooltip_bounds.origin.x - tooltip_bounds.right() - window_bounds.right(),
-                    );
+                    (anchor.top() - tooltip_size.height).max(Pixels::ZERO)
+                };
+                let x = (anchor.center().x - tooltip_size.width / 2.)
+                    .min(window_bounds.right() - tooltip_size.width)
+                    .max(Pixels::ZERO);
+                tooltip_bounds.origin = point(x, y);
+            } else {
+                if tooltip_bounds.right() > window_bounds.right() {
+                    let new_x = mouse_position.x - tooltip_bounds.size.width - px(1.);
+                    if new_x >= Pixels::ZERO {
+                        tooltip_bounds.origin.x = new_x;
+                    } else {
+                        tooltip_bounds.origin.x = cmp::max(
+                            Pixels::ZERO,
+                            tooltip_bounds.origin.x - tooltip_bounds.right() - window_bounds.right(),
+                        );
+                    }
                 }
-            }
 
-            if tooltip_bounds.bottom() > window_bounds.bottom() {
-                let new_y = mouse_position.y - tooltip_bounds.size.height - px(1.);
-                if new_y >= Pixels::ZERO {
-                    tooltip_bounds.origin.y = new_y;
-                } else {
-                    tooltip_bounds.origin.y = cmp::max(
-                        Pixels::ZERO,
-                        tooltip_bounds.origin.y - tooltip_bounds.bottom() - window_bounds.bottom(),
-                    );
+                if tooltip_bounds.bottom() > window_bounds.bottom() {
+                    let new_y = mouse_position.y - tooltip_bounds.size.height - px(1.);
+                    if new_y >= Pixels::ZERO {
+                        tooltip_bounds.origin.y = new_y;
+                    } else {
+                        tooltip_bounds.origin.y = cmp::max(
+                            Pixels::ZERO,
+                            tooltip_bounds.origin.y - tooltip_bounds.bottom() - window_bounds.bottom(),
+                        );
+                    }
                 }
             }
 
@@ -9777,4 +9799,10 @@ mod inspector_tests {
         })
         .expect("closed inspector has no bookkeeping and no style overrides");
     }
+}
+
+/// Button-sized elements anchor their tooltip (Canopy); a tooltip on a large region (a wide row,
+/// a pane body) stays at the pointer, where a centered one could land far away.
+fn anchors_tooltip(anchor: &Bounds<Pixels>) -> bool {
+    anchor.size.width <= px(240.) && anchor.size.height <= px(48.)
 }

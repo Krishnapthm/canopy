@@ -197,6 +197,9 @@ pub struct TerminalView {
     corner: f32,
     /// In-memory text zoom of this terminal (1 = the app's font size); the grid refits to it.
     font_zoom: f32,
+    /// While tiled: the tile view's shared text zoom, drawn in place of `font_zoom` so every tile
+    /// reads at one size. Cleared when tile view ends, which brings `font_zoom` back untouched.
+    tile_zoom: Option<f32>,
     /// The wheel only scrolls this terminal while it has the keyboard (the canvas pans otherwise).
     pub wheel_needs_focus: bool,
     focus: FocusHandle,
@@ -397,6 +400,7 @@ impl TerminalView {
             rest: None,
             corner: 0.0,
             font_zoom: 1.0,
+            tile_zoom: None,
 
             wheel_needs_focus: false,
             focus: cx.focus_handle(),
@@ -597,6 +601,19 @@ impl TerminalView {
         let rest = if reflow || self.rest.is_none() { Some(body) } else { self.rest };
         if self.scale != scale || self.body != Some(body) || self.rest != rest || self.corner != corner {
             (self.scale, self.body, self.rest, self.corner) = (scale, Some(body), rest, corner);
+            cx.notify();
+        }
+    }
+
+    /// The text zoom this terminal draws at: the tile view's while tiled, else its own.
+    pub fn text_zoom(&self) -> f32 {
+        self.tile_zoom.unwrap_or(self.font_zoom)
+    }
+
+    /// Draws this terminal at the tile view's shared text zoom, or at its own again with None.
+    pub fn set_tile_zoom(&mut self, zoom: Option<f32>, cx: &mut Context<Self>) {
+        if self.tile_zoom != zoom {
+            self.tile_zoom = zoom;
             cx.notify();
         }
     }
@@ -2390,7 +2407,7 @@ impl Render for TerminalView {
                 g.core.focus(ch, focused);
             }
         }
-        let (zoom, font_zoom) = (self.scale, self.font_zoom);
+        let (zoom, font_zoom) = (self.scale, self.tile_zoom.unwrap_or(self.font_zoom));
         let corner = px(self.corner * zoom);
         // On the canvas the grid fills the rest body at scale 1, whatever the zoom.
         let kept = self.rest.map(|rest| grid_at(rest, font_zoom, window));

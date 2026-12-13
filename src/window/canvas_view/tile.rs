@@ -4,6 +4,12 @@ use crate::canophy::{Direction, Split};
 use crate::layout::Axis;
 
 impl Tile {
+    /// The tiles' first text zoom: the size the canvas showed at entry, so text keeps its size
+    /// instead of jumping to 100%, kept between half and full size to stay readable.
+    pub(super) fn text_start(camera: canophy::Camera) -> f32 {
+        camera.zoom().clamp(0.5, 1.)
+    }
+
     pub(super) fn contains(&self, id: &str) -> bool {
         self.tree.as_ref().is_some_and(|tree| tree.contains(id))
     }
@@ -35,6 +41,17 @@ impl Tile {
 }
 
 impl AppWindow {
+    /// Every tiled terminal draws at the tile view's shared `Tile::text` zoom; every other
+    /// terminal (and every terminal once tile view ends) at its own. Call when tiles or the
+    /// shared zoom change.
+    pub(in crate::window) fn sync_tile_text(&self, cx: &mut App) {
+        let tile = self.canvas_state.tile.as_ref();
+        for (slot, term) in &self.terms {
+            let zoom = tile.filter(|t| slot.strip_prefix("canvas:").is_some_and(|id| t.contains(id))).map(|t| t.text);
+            term.view.update(cx, |view, cx| view.set_tile_zoom(zoom, cx));
+        }
+    }
+
     pub(in crate::window) fn tile_hides_toolbar(&self) -> bool {
         self.canvas_state.locked() && self.person.tile_hide_toolbar
     }

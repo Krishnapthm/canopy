@@ -226,7 +226,7 @@ impl AppWindow {
                     if let Some(machine) = at["space"].as_str().and_then(|id| self.model.space(id)).and_then(|s| s.machine.as_ref()) {
                         at["machine"] = json!(machine);
                     }
-                    self.open_menu(MenuTab::CanvasAgents, at, None, window, cx);
+                    self.open_menu(MenuTab::CanvasAgents, at, crate::menu::MenuAt::Above, window, cx);
                 } else {
                     // `like`: start what the selected cell runs (in its space, so its folder), else a plain terminal.
                     if args["like"] == true {

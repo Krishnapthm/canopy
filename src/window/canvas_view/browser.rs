@@ -997,7 +997,9 @@ impl AppWindow {
     fn pop_menu(&self, id: &str, view: Size<Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (at, items) = self.canvas_state.browsers.panes.get(id)?.pop_menu.clone()?;
         let [x, y, width, _] = pop_menu_rect(at, &items, view);
-        let rows = items.into_iter().enumerate().map(|(i, Item { label, command, args, checked, preview })| {
+        // As in the menu mod: rows without an icon keep its slot when others have one.
+        let iconed = items.iter().any(|item| item.command.is_some() && item.icon.is_some());
+        let rows = items.into_iter().enumerate().map(|(i, Item { label, command, args, checked, preview, icon })| {
             let Some(command) = command else {
                 return div().h(px(25.)).px(px(8.)).flex().items_center().text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD)
                     .text_color(c("muted-foreground")).child(label).into_any_element();
@@ -1008,7 +1010,10 @@ impl AppWindow {
                     .bg(gpui::rgba(u32::from_be_bytes(color))).into_any_element(),
                 Some(crate::menu::ChoicePreview::Stroke(width)) => div().w(px(30.)).h(px(width))
                     .rounded_full().bg(c("foreground")).into_any_element(),
-                None => label.clone().into_any_element(),
+                None => div().flex().items_center().gap(px(9.))
+                    .when_some(icon.as_ref(), |d, icon| d.child(icon_element(&icon.path, icon.tint, px(14.), c("foreground"))))
+                    .when(icon.is_none() && iconed, |d| d.child(div().size(px(14.)).flex_none()))
+                    .child(label.clone()).into_any_element(),
             };
             div().id(SharedString::from(format!("pop-menu-{i}"))).role(gpui::Role::Button).aria_label(label)
                 .h(px(32.)).px(px(8.)).flex().items_center().rounded(px(ui::RADIUS_SM)).cursor_pointer().hover(|d| d.bg(c("hover")))
