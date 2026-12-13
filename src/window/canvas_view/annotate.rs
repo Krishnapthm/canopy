@@ -1115,7 +1115,11 @@ impl AppWindow {
             return Ok(());
         }
         if let crate::comments::Target::Sim(_) = target {
+            // Simulators, and the annotation that marks them, exist only on macOS.
+            #[cfg(target_os = "macos")]
             return self.send_sim_marks(target, recipient, window, cx);
+            #[cfg(not(target_os = "macos"))]
+            return Err("Simulators run only on macOS".into());
         }
         self.load_comment_set(target.clone(), window, cx)?;
         if !self.finish_text_comment_for(target, window, cx) {
@@ -1197,6 +1201,7 @@ impl AppWindow {
 
     /// A simulator annotation's Send: the screenshot with its marks burned in, pasted into the
     /// agent's prompt and submitted. The annotation closes once it lands.
+    #[cfg(target_os = "macos")]
     fn send_sim_marks(&mut self, target: &crate::comments::Target, recipient: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let pane = self.comment_context(target).0.ok_or("The simulator pane is closed")?;
         let a = self.canvas_state.annotations.get(&pane).filter(|a| a.annotating()).ok_or("Annotate the simulator first")?;
