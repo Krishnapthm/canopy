@@ -44,7 +44,12 @@ pub struct EditRequest {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "decision", rename_all = "snake_case")]
 pub(crate) enum Decision {
-    Approve { plan: String },
+    Approve {
+        plan: String,
+        /// Older windows send no mode; manual matches Claude's safest approve option.
+        #[serde(default)]
+        mode: crate::settings::PlanApprove,
+    },
     Changes { message: String },
     Cancel,
 }
@@ -237,9 +242,13 @@ pub(crate) fn hook_codex() {
 
 pub(crate) fn claude_reply(decision: Decision, mut tool_input: Value) -> Value {
     match decision {
-        Decision::Approve { plan } => {
+        Decision::Approve { plan, mode } => {
+            use crate::settings::PlanApprove;
             tool_input["plan"] = json!(plan);
-            json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":tool_input}}})
+            // Claude's names for its permission modes; "default" is the one its UI calls Manual.
+            let mode = match mode { PlanApprove::Manual => "default", PlanApprove::AcceptEdits => "acceptEdits", PlanApprove::Auto => "auto" };
+            json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":tool_input,
+                "updatedPermissions":[{"type":"setMode","mode":mode,"destination":"session"}]}}})
         }
         Decision::Changes { message } => {
             json!({"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":message}}})
@@ -378,8 +387,11 @@ mod tests {
     #[test]
     fn decisions_use_permission_request_wire_shape() {
         let input = json!({"plan":"abc","planFilePath":"/tmp/plan.md"});
-        let allow = claude_reply(Decision::Approve { plan: "abc".into() }, input.clone());
+        let allow = claude_reply(Decision::Approve { plan: "abc".into(), mode: Default::default() }, input.clone());
         assert_eq!(allow["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        assert_eq!(allow["hookSpecificOutput"]["decision"]["updatedPermissions"], json!([{"type":"setMode","mode":"default","destination":"session"}]));
+        let auto = claude_reply(Decision::Approve { plan: "abc".into(), mode: crate::settings::PlanApprove::Auto }, input.clone());
+        assert_eq!(auto["hookSpecificOutput"]["decision"]["updatedPermissions"][0]["mode"], "auto");
         assert_eq!(
             allow["hookSpecificOutput"]["decision"]["updatedInput"],
             input
@@ -387,6 +399,7 @@ mod tests {
         let edited = claude_reply(
             Decision::Approve {
                 plan: "saved edit".into(),
+                mode: Default::default(),
             },
             input.clone(),
         );
@@ -432,7 +445,7 @@ mod tests {
         assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
         assert!(codex_snapshot_at(&root, "t1", &session, "current-turn", &plan).unwrap().is_none());
         assert_eq!(codex_reply(Decision::Changes { message: "Fix this".into() }), json!({"decision":"block","reason":"Fix this"}));
-        assert_eq!(codex_reply(Decision::Approve { plan: plan.clone() }), Value::Null);
+        assert_eq!(codex_reply(Decision::Approve { plan: plan.clone(), mode: Default::default() }), Value::Null);
         assert_eq!(codex_reply(Decision::Cancel), Value::Null);
         std::fs::remove_dir_all(root).unwrap();
     }

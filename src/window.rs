@@ -542,6 +542,8 @@ pub struct AppWindow {
     /// Wakes housekeeping on every redraw request (anything that changed what shows).
     _wake_on_notify: Option<Subscription>,
     focus: FocusHandle,
+    /// Held by the Files panel's empty file area, where a paste opens the copied file.
+    panel_paste_focus: FocusHandle,
     _tasks: Vec<Task<()>>,
     /// Gives the keyboard back when what had it leaves the screen (`restore_focus`).
     _focus_lost: Option<Subscription>,
@@ -658,6 +660,7 @@ impl AppWindow {
             folders_stale: false,
             _wake_on_notify: None,
             focus: cx.focus_handle(),
+            panel_paste_focus: cx.focus_handle(),
             _tasks: Vec::new(),
             _focus_lost: None,
             _canvas_keys: None,
@@ -2322,7 +2325,7 @@ impl AppWindow {
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
         #[cfg(target_os = "macos")]
-        crate::macos::show_running(crate::quick_command::running_count(list.as_array().map_or(&[][..], Vec::as_slice)) > 0, cx);
+        crate::macos::show_activity(crate::quick_command::activity(list.as_array().map_or(&[][..], Vec::as_slice)), cx);
         let terminals_changed = mods::publish_terminals(list);
         self.tend_terminals(true, window, cx);
         self.sync_saved_agents(&previous, window, cx);
@@ -3383,6 +3386,7 @@ impl AppWindow {
                 cx.notify();
             }
             "files.branch_switch" => self.switch_files_branch(a, window, cx),
+            "files.branch_open" => self.open_branch_file(a, window, cx),
             "file.copy_path" => match a["path"].as_str() {
                 Some(path) => {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.to_owned()));
@@ -3758,6 +3762,10 @@ impl AppWindow {
             "terminal.search" => {
                 let Some(t) = self.focused_terminal(window, cx) else { return self.fail("no focused terminal to search") };
                 t.view.update(cx, |view, cx| view.open_search(window, cx));
+                return;
+            }
+            "terminal.paste" if self.panel_paste_focus.is_focused(window) => {
+                self.paste_open_file(window, cx);
                 return;
             }
             "terminal.copy" | "terminal.paste" | "terminal.paste_image" => {

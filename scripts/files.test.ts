@@ -406,3 +406,15 @@ test("branch refresh removes expanded folders that disappeared and publishes the
   expect([...files.folders]).toEqual([]);
   expect([...files.entries.keys()]).toEqual([""]);
 });
+
+test("search lists folders as well as files, the closest name first", () => {
+  const body = source.slice(source.indexOf("export function foldersOf"), source.indexOf("async function branchDirectory("));
+  const { foldersOf, rankPaths } = new Function(body.replaceAll("export ", "") + "; return { foldersOf, rankPaths };")();
+  const files = ["src/window/canvas_view.rs", "src/window.rs", "docs/window-notes.md", "defaults/mods/files/main.js"];
+  const dirs = foldersOf(files);
+  expect([...dirs].sort()).toEqual(["defaults", "defaults/mods", "defaults/mods/files", "docs", "src", "src/window"]);
+  const rows = rankPaths(files, dirs, "window", 10).map((hit: { path: string, dir: boolean }) => `${hit.dir ? "dir" : "file"} ${hit.path}`);
+  expect(rows).toEqual(["dir src/window", "file src/window.rs", "file docs/window-notes.md", "file src/window/canvas_view.rs"]);
+  expect(rankPaths(files, dirs, "mods/files", 10)[0]).toEqual({ path: "defaults/mods/files", dir: true, rank: 3 });
+  expect(rankPaths(files, dirs, "  ", 10)).toEqual([]);
+});

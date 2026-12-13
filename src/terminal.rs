@@ -1452,7 +1452,7 @@ fn stage_temporary_screenshot(paths: &[PathBuf]) -> Option<Vec<PathBuf>> {
 
 /// Files on the clipboard: their text is only the bare path, which an agent
 /// reads as words, not as an image to attach.
-fn copied_files(item: &ClipboardItem) -> Option<Vec<std::path::PathBuf>> {
+pub(crate) fn copied_files(item: &ClipboardItem) -> Option<Vec<std::path::PathBuf>> {
     item.entries().iter().find_map(|e| match e {
         ClipboardEntry::ExternalPaths(p) if !p.paths().is_empty() => Some(p.paths().to_vec()),
         _ => None,

@@ -118,6 +118,7 @@ This page is generated from the app's settings table, so it always matches the v
 | Key | Default | What it does |
 | --- | --- | --- |
 | `open_plans` | `true` | Open supported agents' plan reviews in Canopy. |
+| `plan_approve` | `"manual"` | Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser. |
 
 ## [app]
 
@@ -135,11 +136,11 @@ This page is generated from the app's settings table, so it always matches the v
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `menu_bar` | `"auto"` | macOS menu bar list: auto (a section up to submenu_after commands, a submenu above), section, submenu or off. |
+| `menu_bar` | `"auto"` | macOS menu bar list of global commands: auto (a section up to submenu_after commands, a submenu above), section, submenu or off. |
 | `submenu_after` | `2` | With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20). |
-| `running_dot` | `"both"` | Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off. |
+| `running_dot` | `"both"` | Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows. |
 | `pulse` | `true` | Slowly pulse the dot of a running command in the dropdown and the menu bar. |
-| `finish_toast` | `true` | Show a toast when a command finishes while its output is out of view. |
+| `finish_toast` | `true` | Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts. |
 
 ## [theme]
 

@@ -1114,6 +1114,7 @@ impl AppWindow {
             self.decide_plan_review(path, review.id, PlanReviewAction::RequestChanges(only), window, cx);
             return Ok(());
         }
+        #[cfg(target_os = "macos")]
         if let crate::comments::Target::Sim(_) = target {
             // Simulators, and the annotation that marks them, exist only on macOS.
             #[cfg(target_os = "macos")]

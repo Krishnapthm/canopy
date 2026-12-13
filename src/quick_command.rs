@@ -1,5 +1,7 @@
 //! Quick command terminals: started headless by defaults/mods/quick-commands,
 //! marked with the `canopy.command` label (see docs/wiki/Quick-Commands.md).
+//! Global commands come from quick-commands.json in the app home and are the only
+//! ones the menu bar lists; a space's own come from `<folder>/.canopy/commands.json`.
 
 /// The display name when `labels` mark a quick command terminal, else None.
 /// Falls back to "command" when `canopy.command.name` is missing or empty.
@@ -13,7 +15,7 @@ pub fn quick_command(labels: &serde_json::Value) -> Option<&str> {
     )
 }
 
-/// A saved command, read from quick-commands.json.
+/// A saved global command, read from quick-commands.json.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct Saved {
     pub id: String,
@@ -39,6 +41,35 @@ pub enum State {
     Running { terminal: String, since_ms: Option<u64> },
     /// The job ended and its shell is still open.
     Done { terminal: String },
+    /// The job ended with exit `code` (not an interrupt) and its shell is still open.
+    Failed { terminal: String, code: i64 },
+}
+
+/// What the quick commands are doing overall: the menu bar icon and the strip button's dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Idle,
+    Running,
+    /// A run failed; it wins over Running because it needs the user.
+    Failed,
+}
+
+/// Exit codes of a job the user interrupted (Ctrl+C, SIGTERM): stopped, not failed. Mirrors the mod.
+const STOPPED: [i64; 2] = [130, 143];
+
+/// The exit code the command's wrapper recorded for its last run (`canopy.command.exit`).
+fn exit_code(t: &serde_json::Value) -> Option<i64> {
+    t["labels"]["canopy.command.exit"].as_str().and_then(|s| s.parse().ok())
+}
+
+/// A finished run that ended with an error. Mirrors `failed` in the mod.
+fn failed(t: &serde_json::Value) -> Option<i64> {
+    exit_code(t).filter(|c| *c != 0 && !STOPPED.contains(c) && !busy(t))
+}
+
+/// A global command's terminal. Terminals from before scopes carry none and came from the global file.
+fn global(t: &serde_json::Value) -> bool {
+    t["labels"]["canopy.command.scope"] != "space"
 }
 
 /// Whether a job (not just the shell) is in the foreground. Mirrors `running` in the mod.
@@ -51,22 +82,40 @@ fn busy(t: &serde_json::Value) -> bool {
     }
 }
 
-/// The state of command `id`: a running terminal in any space wins, else the oldest one.
+/// The state of global command `id`: a running terminal wins, else the oldest one.
 pub fn state_of(terminals: &[serde_json::Value], id: &str) -> State {
-    let mine = || terminals.iter().filter(|t| t["state"] == "live" && t["labels"]["canopy.command"] == id);
+    let mine = || terminals.iter().filter(|t| t["state"] == "live" && t["labels"]["canopy.command"] == id && global(t));
     if let Some(t) = mine().find(|t| busy(t)) {
         let since_ms = t["labels"]["canopy.command.started"].as_str().and_then(|s| s.parse().ok()).filter(|ms| *ms > 0);
         return State::Running { terminal: t["address"].as_str().unwrap_or_default().into(), since_ms };
     }
     match mine().min_by_key(|t| t["created_ms"].as_u64().unwrap_or(u64::MAX)) {
-        Some(t) => State::Done { terminal: t["address"].as_str().unwrap_or_default().into() },
+        Some(t) => {
+            let terminal = t["address"].as_str().unwrap_or_default().into();
+            match failed(t) {
+                Some(code) => State::Failed { terminal, code },
+                None => State::Done { terminal },
+            }
+        }
         None => State::Off,
     }
 }
 
-/// How many quick command terminals have a job running, across all spaces (the strip button's badge).
-pub fn running_count(terminals: &[serde_json::Value]) -> usize {
-    terminals.iter().filter(|t| t["state"] == "live" && quick_command(&t["labels"]).is_some() && busy(t)).count()
+/// Live quick command terminals, global and space ones alike.
+fn commands(terminals: &[serde_json::Value]) -> impl Iterator<Item = &serde_json::Value> {
+    terminals.iter().filter(|t| t["state"] == "live" && quick_command(&t["labels"]).is_some())
+}
+
+/// The overall activity across every quick command, in any space.
+pub fn activity(terminals: &[serde_json::Value]) -> Activity {
+    if commands(terminals).any(|t| failed(t).is_some()) { Activity::Failed }
+    else if commands(terminals).any(busy) { Activity::Running }
+    else { Activity::Idle }
+}
+
+/// How many space commands (not global ones) ended with an error: the menu bar's "failed in spaces" row.
+pub fn failed_in_spaces(terminals: &[serde_json::Value]) -> usize {
+    commands(terminals).filter(|t| !global(t) && failed(t).is_some()).count()
 }
 
 /// "Running for 12 min", for a job started at `since_ms`.
@@ -139,12 +188,30 @@ mod tests {
         assert_eq!(super::state_of(&[term("t3", 1, 11)], "web"), super::State::Off);
     }
 
-    /// The badge counts only live command terminals with a job running.
+    /// A nonzero exit fails the command, an interrupt doesn't, and a space command never shows as the global one.
     #[test]
-    fn running_count_counts_busy_command_terminals() {
-        let t = |fg: i64, command: bool| json!({"state":"live","pid":10,"foreground":{"pid":fg},
-            "labels": if command { json!({"canopy.command":"api"}) } else { json!({}) }});
-        assert_eq!(super::running_count(&[t(11, true), t(10, true), t(11, false), t(12, true)]), 2);
+    fn state_reads_the_recorded_exit() {
+        use super::State;
+        let term = |exit: &str, scope: &str| json!({"address":"t1","state":"live","created_ms":1,"pid":10,"foreground":{"pid":10},
+            "labels":{"canopy.command":"api","canopy.command.exit":exit,"canopy.command.scope":scope}});
+        assert_eq!(super::state_of(&[term("127", "global")], "api"), State::Failed { terminal: "t1".into(), code: 127 });
+        assert_eq!(super::state_of(&[term("130", "global")], "api"), State::Done { terminal: "t1".into() });
+        assert_eq!(super::state_of(&[term("0", "global")], "api"), State::Done { terminal: "t1".into() });
+        assert_eq!(super::state_of(&[term("1", "space")], "api"), State::Off);
+        assert_eq!(super::failed_in_spaces(&[term("1", "space"), term("1", "global")]), 1);
+    }
+
+    /// A failure anywhere wins over a running job; plain terminals don't count.
+    #[test]
+    fn activity_puts_failures_first() {
+        use super::Activity;
+        let t = |fg: i64, labels: serde_json::Value| json!({"state":"live","pid":10,"foreground":{"pid":fg},"labels":labels});
+        let busy = t(11, json!({"canopy.command":"api"}));
+        let broken = t(10, json!({"canopy.command":"web","canopy.command.exit":"2","canopy.command.scope":"space"}));
+        let plain = t(11, json!({}));
+        assert_eq!(super::activity(&[plain.clone()]), Activity::Idle);
+        assert_eq!(super::activity(&[plain, busy.clone()]), Activity::Running);
+        assert_eq!(super::activity(&[busy, broken]), Activity::Failed);
     }
 
     /// The run time is worded in seconds, minutes, then hours.

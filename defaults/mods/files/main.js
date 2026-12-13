@@ -47,6 +47,44 @@ const LANG = { md: "markdown", mdx: "markdown", ts: "js", tsx: "js", mts: "js", 
 const PER_FOLDER = 500, TOTAL = 5000, HITS = 200;
 const CODE = new Set(["c", "cc", "cpp", "cs", "css", "go", "h", "hpp", "html", "java", "js", "json", "jsonc", "jsx", "kt", "lua", "mjs", "cjs", "mts", "cts", "php", "py", "rb", "rs", "scss", "sh", "sql", "svelte", "swift", "toml", "ts", "tsx", "vue", "xml", "yaml", "yml", "zig", "zsh"]);
 
+// Every folder that holds one of `files` (relative paths), parents included.
+export function foldersOf(files) {
+  const dirs = new Set();
+  for (const path of files) for (let cut = path.indexOf("/"); cut > 0; cut = path.indexOf("/", cut + 1)) dirs.add(path.slice(0, cut));
+  return dirs;
+}
+
+// Files and folders whose name or path holds `query`, best first: an exact name, then a name
+// that starts with it, then a name that holds it, then a match elsewhere in the path. Shorter
+// paths lead within a rank, so `src` comes before `src/window/src`.
+export function rankPaths(files, dirs, query, limit) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const hits = [];
+  const add = (path, dir) => {
+    const lower = path.toLowerCase();
+    const at = lower.indexOf(q);
+    if (at < 0) return;
+    const name = lower.slice(lower.lastIndexOf("/") + 1);
+    const rank = name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
+    hits.push({ path, dir, rank });
+  };
+  for (const path of dirs) add(path, true);
+  for (const path of files) add(path, false);
+  hits.sort((a, b) => a.rank - b.rank || a.path.length - b.path.length || Number(b.dir) - Number(a.dir) || a.path.localeCompare(b.path));
+  return hits.slice(0, limit);
+}
+
+// One folder of a branch that is not checked out, from `git ls-tree` run in the tree's root.
+async function branchDirectory(path, branch, cwd) {
+  const r = await exec("git", ["ls-tree", "-z", `refs/heads/${branch}`, "--", path ? `${path}/` : "."], { cwd });
+  if (r.code !== 0) throw new Error(r.stderr || "Cannot list this branch");
+  return r.stdout.split("\0").filter(Boolean).slice(0, PER_FOLDER + 1).map(line => {
+    const tab = line.indexOf("\t"), name = line.slice(tab + 1);
+    return { name: name.slice(name.lastIndexOf("/") + 1), dir: line.slice(0, tab).split(" ")[1] === "tree" };
+  });
+}
+
 // Lucide icon for a tree row: folders, markdown notes, code, else a plain file.
 function icon(entry) {
   if (entry.dir) return "folder";
@@ -177,11 +215,13 @@ export default class Files extends View {
     });
   }
 
+  // Shows the branch in this tree only, read-only; the checkout and its panes stay as they are.
+  // Picking the checked-out branch goes back to the working tree.
   selectBranch(branch) {
     if (!this.branches.includes(branch)) return;
-    const { overlay, root, branch: current } = props();
+    const { overlay, root, branch: current, tree } = props();
     closeOverlay(overlay);
-    if (branch !== current) run("files.branch_switch", { root, branch });
+    run("files.view_branch", { root, tree, branch: branch === current ? null : branch });
   }
 
   branchMenu(t) {
@@ -223,7 +263,8 @@ export default class Files extends View {
           .when(i === this.branchIndex, el => el.bg(t.raised)).hover(el => el.bg(t.hover))
           .on_click(() => this.selectBranch(name))
           .child(div().flex_1().min_w(0).truncate().child(name))
-          .when(name === props().branch, el => el.child(div().text_color(t.accent).child("Current"))))))
+          .when(name === props().branch, el => el.child(div().text_color(t.accent).child("Checked out")))
+          .when(name === props().viewing, el => el.child(div().text_color(t.dim).child("Viewing"))))))
       .when(overflows, el => el.child(fade(true)).child(fade(false)))
       .child(Scrollbar.vertical("branch-list").absolute().inset_0());
   }
@@ -256,6 +297,13 @@ export default class Files extends View {
           } else if (name === "preview_changed" && !this.on && props()?.canvas === "viewer" &&
               args.path.replaceAll("\\", "/") === `${this.root}/${this.file}`.replaceAll("\\", "/")) {
             this.reloadPreview(cx);
+          } else if (name === "view_branch" && args.tree === this.treeId && args.root === this.repo) {
+            this.viewBranch = args.branch;
+            this.entries = new Map(); this.all = null; this.dirs = null; this.marks = {};
+            this.refreshAfterBranch = this.loading;
+            this.refresh(cx);
+            if (this.filter.kind === "content") this.search(cx);
+            cx.notify();
           } else if (name === "branch_changed" && !this.on) {
             const root = args.root.replaceAll("\\", "/");
             const here = this.root?.replaceAll("\\", "/");
@@ -302,9 +350,15 @@ export default class Files extends View {
     return this.context === context && key() === context.key;
   }
 
+  // The branch this tree shows instead of the working tree, or null.
+  viewing() {
+    return this.viewBranch && this.viewBranch !== this.branch ? this.viewBranch : null;
+  }
+
   async loadFolder(path, context) {
     const { on, cwd: root } = context;
-    const entries = await directory(path ? `${root}/${path}` : root, on);
+    const viewing = this.viewing();
+    const entries = viewing ? await branchDirectory(path, viewing, root) : await directory(path ? `${root}/${path}` : root, on);
     if (!this.current(context) || (path && !this.folders.has(path))) return;
     const used = [...this.entries.entries()].filter(([p]) => p !== path).reduce((n, [, e]) => n + e.length, 0);
     this.entries.set(path, entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
@@ -318,7 +372,7 @@ export default class Files extends View {
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.pending = new Set(); this.marks = {}; this.all = null; this.show(null); this.watched = null; this.error = null; this.limited = false;
-      this.loading = false; this.refreshAfterBranch = false; this.repo = null; this.branch = null;
+      this.loading = false; this.refreshAfterBranch = false; this.repo = null; this.branch = null; this.viewBranch = null; this.dirs = null;
       if (props()?.file || saved?.file) this.show(props()?.file || saved.file, cx);
     }
     if (!cwd || this.loading || props()?.canvas === "viewer") {
@@ -349,8 +403,8 @@ export default class Files extends View {
           }
           await this.loadFolder(path, context);
         }
-        const marks = {};
-        if (repo) {
+        const marks = {}, viewing = this.viewing();
+        if (repo && !viewing) {
           // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
           const status = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], { cwd, on }).catch(() => null);
           if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
@@ -359,9 +413,12 @@ export default class Files extends View {
           }
         }
         // Search covers every file, not just loaded folders; git lists them fast and honors .gitignore.
-        const listed = top?.code === 0 ? await exec("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd, on }).catch(() => null) : null;
+        const listed = top?.code !== 0 ? null : viewing
+          ? await exec("git", ["ls-tree", "-r", "-z", "--name-only", `refs/heads/${viewing}`, "--", "."], { cwd }).catch(() => null)
+          : await exec("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd, on }).catch(() => null);
         if (!this.current(context)) return;
         this.all = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : null;
+        this.dirs = this.all && foldersOf(this.all); this.ranked = null;
         this.marks = marks; this.error = null; this.watch(cwd, cx);
 
       } catch (e) { if (this.current(context)) this.error = String(e); }
@@ -393,6 +450,19 @@ export default class Files extends View {
         });
       }
     }
+    cx.notify();
+  }
+
+  // A folder found by search: clear the filter and open the tree down to it.
+  reveal(path, cx) {
+    this.input.set_value("");
+    this.filter = parseFilter("");
+    const parts = path.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const folder = parts.slice(0, i).join("/");
+      if (!this.folders.has(folder)) this.toggle(folder, cx);
+    }
+    this.selected = `${this.root}/${path}`;
     cx.notify();
   }
 
@@ -606,14 +676,16 @@ export default class Files extends View {
         if (!current()) return;
         const git = top?.code === 0 && top.stdout.trim() === "true";
         const options = ["--max-count=5", "-e", filter.query];
+        // A branch view searches that branch; Git then prefixes each path with `<ref>:`.
+        const ref = this.viewing() ? `refs/heads/${this.viewing()}` : null;
         const result = git
-          ? await exec("git", ["grep", "-nzIF", ...options, "--", "."], { cwd, on })
+          ? await exec("git", ["grep", "-nzIF", ...options, ...(ref ? [ref] : []), "--", "."], { cwd, on })
           : await exec("grep", ["-rHnIF", "--null", ...options, "."], { cwd, on });
         if (!current()) return;
         if (result.code !== 0 && result.code !== 1) throw new Error(result.stderr || "Cannot search files");
         const pattern = git ? /([^\0]+)\0(\d+)\0([^\n]*)\n?/g : /([^\0]+)\0(\d+):([^\n]*)\n?/g;
         for (const [, path, line, text] of result.stdout.matchAll(pattern)) {
-          this.hits.push({ path: path.replace(/^\.\//, ""), line, text: text.trim() });
+          this.hits.push({ path: (ref && path.startsWith(`${ref}:`) ? path.slice(ref.length + 1) : path).replace(/^\.\//, ""), line, text: text.trim() });
           if (this.hits.length === HITS) break;
         }
       } catch (e) {
@@ -635,14 +707,14 @@ export default class Files extends View {
       return out;
     }
     if (this.filter.query && this.all && !depth) {
-      // shortcut: substring match on the relative path, outside git the tree filter below applies; add fuzzy ranking if lists get noisy.
-      const q = this.filter.query.toLowerCase();
-      for (const path of this.all) {
-        if (!path.toLowerCase().includes(q)) continue;
-        // Rows are built every render, so a short query stays fast.
+      // Outside git there is no full list: the tree filter below applies to loaded folders.
+      if (this.ranked?.query !== this.filter.query || this.ranked.all !== this.all) {
+        this.ranked = { query: this.filter.query, all: this.all, hits: rankPaths(this.all, this.dirs, this.filter.query, HITS + 1) };
+      }
+      for (const { path, dir } of this.ranked.hits) {
         if (out.length >= HITS) { out.push(div().p(8).text_size(11).text_color(t.dim).child(`First ${HITS} matches; type more to narrow`)); break; }
         const cut = path.lastIndexOf("/");
-        out.push(this.row(path, { name: path.slice(cut + 1), dir: false }, 0, t, cut > 0 ? path.slice(0, cut) : ""));
+        out.push(this.row(path, { name: path.slice(cut + 1), dir }, 0, t, cut > 0 ? path.slice(0, cut) : "", undefined, true));
       }
       return out;
     }
@@ -657,19 +729,26 @@ export default class Files extends View {
   }
 
   // One tree or search row; `hint` is the dimmed folder shown beside a search hit.
-  row(path, entry, depth, t, hint, line) {
+  row(path, entry, depth, t, hint, line, hit) {
     const open = this.folders.has(path), mark = this.marks[`${this.root}/${path}`];
+    const viewing = this.viewing();
     const filePath = `${this.root}/${path}`;
     const kind = entry.dir ? "dir" : "file";
     const tone = mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : mark ? t.blocked : null;
     return h_flex().id(`file-${path}${line ? `:${line}` : ""}`).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).when((this.file === path || this.selected === `${this.root}/${path}`), el => el.bg(t.hover))
       .on_mouse_down("right", (_e, cx) => {
-        const actions = menuItems({ kind, path: filePath, on: this.on, canvas: Boolean(props()?.canvas) }, shared("files.clipboard"), window()?.platform)
+        // A branch view is read-only: only the copy actions, as on another machine.
+        const actions = menuItems({ kind, path: filePath, on: this.on || (viewing ? "branch" : null), canvas: Boolean(props()?.canvas) }, shared("files.clipboard"), window()?.platform)
           .map(item => item ? [item.label, "files.tree_action", { id: item.id, path: filePath, kind, treeId: this.treeId, context: this.context.key }] : ["", null, { label: true }]);
         cx.stop_propagation();
         openMenu({ tab: "primary", target: { items: actions } });
       })
-      .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : props()?.canvas && !this.on ? (this.selected = filePath, run("preview.open", { path: filePath }), cx.notify()) : this.show(path, cx))
+      .on_click((_e, cx) => {
+        if (entry.dir) return hit ? this.reveal(path, cx) : this.toggle(path, cx);
+        if (viewing) { this.selected = filePath; run("files.branch_open", { root: this.root, branch: viewing, path }); return cx.notify(); }
+        if (props()?.canvas && !this.on) { this.selected = filePath; run("preview.open", { path: filePath }); return cx.notify(); }
+        this.show(path, cx);
+      })
       .child(entry.dir ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
       .child(svg(`mods/files/${icon(entry)}.svg`).size(14).flex_none().text_color(t.muted))
       .child(div().min_w(0).truncate().text_color(tone ?? t.foreground).child(entry.name))
@@ -731,14 +810,15 @@ export default class Files extends View {
           .when(this.limited, el => el.child(div().p(8).text_size(11).child("File list limited"))))
         .when(Boolean(this.repo), el => el.child(h_flex().id("files-branch").h(30).flex_none().px(10).gap(7).items_center()
           .border_t(1).border_color(t.border).text_size(12).text_color(t.foreground).cursor_pointer()
-          .hover(s => s.bg(t.hover)).tooltip("Switch branch")
+          .hover(s => s.bg(t.hover)).tooltip(this.viewing() ? "Viewing another branch, read-only" : "View another branch")
           .on_mouse_down("left", e => { this.branchAnchor = e.bounds; })
           .on_click(() => {
             const at = this.branchAnchor ? { x: this.branchAnchor.x, y: this.branchAnchor.y, above: true } : "pointer";
-            openOverlay({ mod: "files", kind: "popup", at, width: 270, props: { canvas: "branches", root: this.repo, branch: this.branch } });
+            openOverlay({ mod: "files", kind: "popup", at, width: 270, props: { canvas: "branches", root: this.repo, branch: this.branch, viewing: this.viewing(), tree: this.treeId } });
           })
           .child(svg("mods/workspace-chrome/git-branch.svg").size(13).flex_none())
-          .child(div().flex_1().min_w(0).truncate().child(this.branch ?? "Detached HEAD"))
+          .child(div().flex_1().min_w(0).truncate().child(this.viewing() ?? this.branch ?? "Detached HEAD"))
+          .when(Boolean(this.viewing()), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child("read-only")))
           .child(svg("mods/files/chevron-down.svg").size(12).flex_none())));
 
     }
