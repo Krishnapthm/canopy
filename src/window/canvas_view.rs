@@ -1,6 +1,6 @@
 // Modified for Canopy.
 use super::*;
-use crate::menu::MenuTab;
+use crate::menu::{Item, MenuTab};
 use crate::canophy;
 use crate::canvas::{self, Document, PILL_WIDTH};
 use canvas::SpaceId;
@@ -686,7 +686,7 @@ impl AppWindow {
             *selection = vec![addr.to_owned()];
         }
         let toolbar = self.pane_helper_menu_items(addr, cx).into_iter()
-            .filter(|item| matches!(item[1].as_str(), Some("canvas.enter" | "canvas.connect")))
+            .filter(|item| matches!(item.command.as_deref(), Some("canvas.enter" | "canvas.connect")))
             .collect::<Vec<_>>();
         let tab = self.model.pane_of(addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.id.clone());
         let target = json!({"terminal":addr,"id":tab,"popped":self.canvas_state.popped.contains_key(addr),"toolbar":toolbar,
@@ -4520,7 +4520,7 @@ impl AppWindow {
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         let mut items = this.pane_helper_menu_items(&pane_menu, cx);
                         if shutdown {
-                            items.push(json!(["Shut down and close", "canvas.sim_shutdown", {"pane":pane_menu,"close":true}]));
+                            items.push(Item::new("Shut down and close", "canvas.sim_shutdown", json!({"pane":pane_menu,"close":true})));
                         }
                         this.canvas_state.selected = vec![pane_menu.clone()];
                         this.canvas_state.wire.selected = None;
@@ -5942,11 +5942,11 @@ impl AppWindow {
                         .debug_selector(|| "panel-more".into())
                         .on_click(cx.listener(|this, _, window, cx| {
                             let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
-                            let mut items = vec![crate::menu::choice("Auto save", "files.auto_save", json!({"on": !on}), on)];
+                            let mut items = vec![Item::new("Auto save", "files.auto_save", json!({"on": !on})).checked(on)];
                             if let Some(path) = this.canvas_state.file_path() {
-                                items.insert(0, json!(["Copy path", "file.copy_path", {"path": path}]));
+                                items.insert(0, Item::new("Copy path", "file.copy_path", json!({"path": path})));
                             }
-                            this.open_menu(MenuTab::Primary, json!({"items": items}), None, window, cx);
+                            this.open_list_menu(items, None, window, cx);
                         })))
                     // An agent transcript is read, not edited.
                     .when(state.file_path().is_some_and(|f| !matches!(file_kind(Path::new(f)), FileKind::Jsonl | FileKind::Word)), |d| {

@@ -4102,7 +4102,8 @@ impl AppWindow {
         let mut spec = terminal_menu_spec(name, &defaults, tab, target);
         if name == "menu" {
             let previews = spec["props"]["target"]["items"].as_array()
-                .and_then(|items| crate::menu::preview_width(items));
+                .and_then(|rows| rows.iter().map(crate::menu::Item::parse).collect::<Option<Vec<_>>>())
+                .and_then(|items| crate::menu::preview_width(&items));
             spec["width"] = json!(previews.unwrap_or_else(|| tab.width(spec["width"].as_f64().unwrap_or(f64::from(MENU_BOX)) as f32)));
             if let Some(width) = previews { spec["props"]["previewWidth"] = json!(width); }
         }
@@ -4124,6 +4125,11 @@ impl AppWindow {
         }
         let id = if tab.toggles() { MAIN.into() } else { mods::new_overlay_id() };
         self.open_overlay(id, spec, window, cx);
+    }
+
+    /// A list menu of typed rows: the one way Rust code shows its own choices.
+    pub(crate) fn open_list_menu(&mut self, items: Vec<crate::menu::Item>, at: impl Into<MenuAt>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_menu(MenuTab::Primary, json!({"items": items}), at, window, cx);
     }
 
     /// Closes every open menu popup (stock or replacement `menu` mod: they are told a `tab`).

@@ -16,7 +16,7 @@
 //! website store per Canopy home (see `store_id`), no downloads, and bundled react-grab with its
 //! update check and font import removed.
 use super::*;
-use crate::menu::MenuTab;
+use crate::menu::Item;
 
 /// react-grab 0.2.0 (MIT, vendor/react-grab), never fetched.
 const REACT_GRAB: &str = include_str!("../../../vendor/react-grab/index.global.js");
@@ -86,27 +86,26 @@ fn open_in_label() -> String {
 
 /// The rows of the ⋯ menu as `[label, command, args]`; a null command is a section label.
 /// The current viewport, cookie and link choices are checked.
-fn menu_items(id: &str, viewport: Option<[f32; 2]>, keep: settings::KeepCookies, links: settings::OpenLinks, open_in: &str) -> Vec<Value> {
+fn menu_items(id: &str, viewport: Option<[f32; 2]>, keep: settings::KeepCookies, links: settings::OpenLinks, open_in: &str) -> Vec<Item> {
     let at = json!({"pane": id});
-    let label = |text: &str| json!([text, null, {"label": true}]);
     let mut items = vec![
-        json!([open_in, "canvas.browser_external", at]),
-        json!(["Copy link", "canvas.browser_copy", at]),
-        json!(["Save screenshot", "canvas.browser_shot", at]),
-        json!(["Open HTML file…", "canvas.browser_open_file", at]),
-        label("Viewport"),
+        Item::new(open_in, "canvas.browser_external", at.clone()),
+        Item::new("Copy link", "canvas.browser_copy", at.clone()),
+        Item::new("Save screenshot", "canvas.browser_shot", at.clone()),
+        Item::new("Open HTML file…", "canvas.browser_open_file", at.clone()),
+        Item::heading("Viewport"),
     ];
     for (name, text, size) in PRESETS {
-        items.push(crate::menu::choice(text, "canvas.browser_viewport", json!({"pane": id, "size": name}), viewport == size));
+        items.push(Item::new(text, "canvas.browser_viewport", json!({"pane": id, "size": name})).checked(viewport == size));
     }
     let built_in = links == settings::OpenLinks::BuiltIn;
-    items.push(label("Links"));
-    items.push(crate::menu::choice("Open links in built-in browser", "canvas.browser_links", json!({"open": if built_in { "default" } else { "built_in" }}), built_in));
-    items.push(label("Keep cookies"));
+    items.push(Item::heading("Links"));
+    items.push(Item::new("Open links in built-in browser", "canvas.browser_links", json!({"open": if built_in { "default" } else { "built_in" }})).checked(built_in));
+    items.push(Item::heading("Keep cookies"));
     for (value, text, choice) in [("until_quit", "Until quit", settings::KeepCookies::UntilQuit), ("forever", "Forever", settings::KeepCookies::Forever)] {
-        items.push(crate::menu::choice(text, "canvas.browser_cookies", json!({"keep": value}), keep == choice));
+        items.push(Item::new(text, "canvas.browser_cookies", json!({"keep": value})).checked(keep == choice));
     }
-    items.push(json!(["Clear browsing data", "canvas.browser_clear", at]));
+    items.push(Item::new("Clear browsing data", "canvas.browser_clear", at));
     items
 }
 
@@ -301,7 +300,7 @@ struct PaneUi {
     popped: Option<AnyWindowHandle>,
     /// The pop-out's open menu (GPUI draws it: the menu mod draws only in the main window).
     // shortcut: the page hides while this menu is open (a native view covers GPUI), mask it like the canvas does if that bothers.
-    pop_menu: Option<(Point<Pixels>, Vec<Value>)>,
+    pop_menu: Option<(Point<Pixels>, Vec<Item>)>,
     /// The header's tab strip scroll, and the (active, count) it last scrolled into view for.
     tab_scroll: ScrollHandle,
     tab_seen: std::cell::Cell<(usize, usize)>,
@@ -928,31 +927,31 @@ impl AppWindow {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
         let canvas::Kind::Browser { viewport, .. } = &pane.kind else { return };
         let mut items = menu_items(id, *viewport, self.person.browser_keep_cookies, self.person.browser_open_links, &open_in_label());
-        if prototype_active() { items.retain(|row| matches!(row[1].as_str(), Some("canvas.browser_external" | "canvas.browser_copy"))); }
+        if prototype_active() { items.retain(|row| matches!(row.command.as_deref(), Some("canvas.browser_external" | "canvas.browser_copy"))); }
         let at = json!({"pane": id});
         if LOCAL_FILES_SUPPORTED && pane.url().is_some_and(|url| url.starts_with("file:")) {
-            items.insert(4, json!(["Allow folder assets…", "canvas.browser_allow_folder", at]));
+            items.insert(4, Item::new("Allow folder assets…", "canvas.browser_allow_folder", at.clone()));
         }
-        items.insert(0, json!(["Home", "canvas.browser_home", at]));
+        items.insert(0, Item::new("Home", "canvas.browser_home", at.clone()));
         if host == Host::Pane {
             let docked = self.canvas_state.doc.docked(id);
-            items.insert(1, json!([if docked { "Move to canvas" } else { "Open in panel" }, "canvas.pane_dock", {"pane": id, "docked": !docked}]));
+            items.insert(1, Item::new(if docked { "Move to canvas" } else { "Open in panel" }, "canvas.pane_dock", json!({"pane": id, "docked": !docked})));
             if docked {
-                items.insert(2, json!(["Close browser pane", "canvas.close", at]));
+                items.insert(2, Item::new("Close browser pane", "canvas.close", at));
             } else {
                 let pinned = pane.pinned.is_some();
-                items.insert(2, json!([if pinned { "Unpin" } else { "Pin to screen" }, "canvas.pane_pin", {"pane": id, "pinned": !pinned}]));
+                items.insert(2, Item::new(if pinned { "Unpin" } else { "Pin to screen" }, "canvas.pane_pin", json!({"pane": id, "pinned": !pinned})));
             }
         }
         // The pop-out shows the page at window size: viewport presets apply on the canvas only.
-        if host == Host::Window { items.retain(|i| i[1] != "canvas.browser_viewport" && i[0] != "Viewport"); }
+        if host == Host::Window { items.retain(|i| i.command.as_deref() != Some("canvas.browser_viewport") && i.label != "Viewport"); }
         self.show_browser_menu(id, host, items, window, cx);
     }
 
     /// A tab's right-click menu.
     fn browser_tab_menu(&mut self, id: &str, tab: &str, host: Host, window: &mut Window, cx: &mut Context<Self>) {
         let at = json!({"pane": id, "tab": tab});
-        let items = vec![json!([open_in_label(), "canvas.browser_external", at]), json!(["Close tab", "canvas.browser_tab_close", at])];
+        let items = vec![Item::new(open_in_label(), "canvas.browser_external", at.clone()), Item::new("Close tab", "canvas.browser_tab_close", at)];
         self.show_browser_menu(id, host, items, window, cx);
     }
 
@@ -971,18 +970,18 @@ impl AppWindow {
         }
     }
 
-    /// Opens a menu of `[label, command, args]` rows at the pointer: the menu mod's popup in the
-    /// main window, or in the pop-out the menu `pop_menu` draws.
-    pub(super) fn show_browser_menu(&mut self, id: &str, host: Host, items: Vec<Value>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens a list menu at the pointer: the menu mod's popup in the main window, or in the
+    /// pop-out the menu `pop_menu` draws.
+    pub(super) fn show_browser_menu(&mut self, id: &str, host: Host, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
         self.show_browser_menu_at(id, host, items, window.mouse_position(), window, cx);
     }
 
-    pub(super) fn show_browser_menu_at(&mut self, id: &str, host: Host, items: Vec<Value>, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_browser_menu_at(&mut self, id: &str, host: Host, items: Vec<Item>, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if host == Host::Window {
             self.canvas_state.browsers.panes.entry(id.to_owned()).or_default().pop_menu = Some((at, items));
             return cx.notify();
         }
-        self.open_menu(MenuTab::Primary, json!({"items": items}), Some(at), window, cx);
+        self.open_list_menu(items, Some(at), window, cx);
     }
 
     #[cfg(target_os = "macos")]
@@ -998,14 +997,12 @@ impl AppWindow {
     fn pop_menu(&self, id: &str, view: Size<Pixels>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (at, items) = self.canvas_state.browsers.panes.get(id)?.pop_menu.clone()?;
         let [x, y, width, _] = pop_menu_rect(at, &items, view);
-        let rows = items.into_iter().enumerate().map(|(i, item)| {
-            let label = item[0].as_str().unwrap_or_default().to_owned();
-            let Some(command) = item[1].as_str().map(str::to_owned) else {
+        let rows = items.into_iter().enumerate().map(|(i, Item { label, command, args, checked, preview })| {
+            let Some(command) = command else {
                 return div().h(px(25.)).px(px(8.)).flex().items_center().text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD)
                     .text_color(c("muted-foreground")).child(label).into_any_element();
             };
-            let (args, pane) = (item[2].clone(), id.to_owned());
-            let preview = serde_json::from_value::<crate::menu::ChoicePreview>(item[3]["preview"].clone()).ok();
+            let pane = id.to_owned();
             let content = match preview {
                 Some(crate::menu::ChoicePreview::Swatch(color)) => div().size(px(16.)).rounded_full()
                     .bg(gpui::rgba(u32::from_be_bytes(color))).into_any_element(),
@@ -1015,9 +1012,9 @@ impl AppWindow {
             };
             div().id(SharedString::from(format!("pop-menu-{i}"))).role(gpui::Role::Button).aria_label(label)
                 .h(px(32.)).px(px(8.)).flex().items_center().rounded(px(ui::RADIUS_SM)).cursor_pointer().hover(|d| d.bg(c("hover")))
-                .when(preview.is_some(), |d| d.justify_between())
+                .justify_between()
                 .child(content)
-                .when(preview.is_some() && item[3]["checked"] == true, |d| {
+                .when(checked, |d| {
                     d.child(svg().path("icons/check.svg").size(px(14.)).text_color(c("accent")))
                 })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1892,10 +1889,10 @@ fn fit_view(view: &gpui_wry::WebView, ([width, height], zoom): ([f32; 2], f64)) 
 
 /// Where the pop-out's ⋯ menu sits, as window `[x, y, w, h]`: at the click, kept 4 px inside.
 #[cfg(target_os = "macos")]
-fn pop_menu_rect(at: Point<Pixels>, items: &[Value], view: Size<Pixels>) -> [f32; 4] {
+fn pop_menu_rect(at: Point<Pixels>, items: &[Item], view: Size<Pixels>) -> [f32; 4] {
     // Rows as `pop_menu` draws them: 32 px commands, 25 px headings, 5 px padding and a 1 px
     // border on each side.
-    let rows: f32 = items.iter().map(|item| if item[1].is_string() { 32. } else { 25. }).sum();
+    let rows: f32 = items.iter().map(|item| if item.command.is_some() { 32. } else { 25. }).sum();
     let (width, height) = (crate::menu::preview_width(items).unwrap_or(220.), rows + 12.);
     let x = f32::from(at.x).min(f32::from(view.width) - width - 4.).max(4.);
     let y = f32::from(at.y).min(f32::from(view.height) - height - 4.).max(4.);
@@ -2811,16 +2808,17 @@ mod tests {
 
     #[test]
     fn menu_marks_the_current_choices() {
-        let checked = |viewport, keep, links| menu_items("p1", viewport, keep, links, "Open in Safari").iter()
-            .filter(|item| item[3]["checked"] == true).filter_map(|item| item[0].as_str().map(str::to_owned)).collect::<Vec<_>>();
+        use crate::menu::Item;
+        let checked = |viewport, keep, links| menu_items("p1", viewport, keep, links, "Open in Safari").into_iter()
+            .filter(|item| item.checked).map(|item| item.label).collect::<Vec<_>>();
         assert_eq!(checked(None, KeepCookies::UntilQuit, OpenLinks::BuiltIn), ["Responsive", "Open links in built-in browser", "Until quit"]);
         assert_eq!(checked(Some([1280., 800.]), KeepCookies::Forever, OpenLinks::Default), ["1280 × 800", "Forever"]);
         let items = menu_items("p1", None, KeepCookies::UntilQuit, OpenLinks::Default, "Open in Safari");
-        assert_eq!(items[0], json!(["Open in Safari", "canvas.browser_external", {"pane": "p1"}]));
+        assert_eq!(items[0], Item::new("Open in Safari", "canvas.browser_external", json!({"pane": "p1"})));
         // Labels are not commands, and choosing the links row flips the setting.
-        assert_eq!(items[4], json!(["Viewport", null, {"label": true}]));
-        let links = items.iter().find(|i| i[1] == "canvas.browser_links").unwrap();
-        assert_eq!(links[2], json!({"open": "built_in"}));
+        assert_eq!(items[4], Item::heading("Viewport"));
+        let links = items.iter().find(|i| i.command.as_deref() == Some("canvas.browser_links")).unwrap();
+        assert_eq!(links.args, json!({"open": "built_in"}));
     }
 
     #[test]

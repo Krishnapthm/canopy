@@ -1679,12 +1679,11 @@ const TOOLS: [(Tool, &str, &str, &str); 4] = [
 
 /// The selected tool supplies graphic choices only for properties it uses.
 #[cfg(any(target_os = "macos", test))]
-fn annotation_options(id: &str, tool: Tool, color: Color, width: f32) -> Vec<Value> {
-    use crate::menu::{ChoicePreview, preview_choice};
+fn annotation_options(id: &str, tool: Tool, color: Color, width: f32) -> Vec<crate::menu::Item> {
+    use crate::menu::{ChoicePreview, Item};
 
-    let row = |label, preview, checked| preview_choice(
-        label, "canvas.annotate_action", json!({"pane":id, "action":label}), preview, checked,
-    );
+    let row = |label: &str, preview, checked| Item::new(label, "canvas.annotate_action", json!({"pane":id, "action":label}))
+        .preview(preview).checked(checked);
     let mut rows = match tool {
         Tool::Select => return vec![],
         Tool::Pen | Tool::Box | Tool::Text => COLORS.iter()
@@ -2549,14 +2548,15 @@ mod tests {
 
     #[test]
     fn each_annotation_tool_offers_only_its_visual_options() {
+        use crate::menu::ChoicePreview;
         let rows = super::annotation_options("p3", Tool::Pen, COLORS[0].1, STROKES[2].1);
         assert_eq!(rows.len(), COLORS.len() + STROKES.len());
-        assert_eq!(rows[0][3]["preview"]["kind"], "swatch");
-        assert_eq!(rows.last().unwrap()[3]["preview"]["value"], STROKES[2].1);
-        assert_eq!(rows.last().unwrap()[3]["checked"], true);
+        assert_eq!(rows[0].preview, Some(ChoicePreview::Swatch(COLORS[0].1)));
+        assert_eq!(rows.last().unwrap().preview, Some(ChoicePreview::Stroke(STROKES[2].1)));
+        assert!(rows.last().unwrap().checked);
         assert_eq!(crate::menu::preview_width(&rows), Some(84.));
         let text = super::annotation_options("p3", Tool::Text, COLORS[0].1, STROKES[2].1);
-        assert!(text.iter().all(|row| row[3]["preview"]["kind"] == "swatch"));
+        assert!(text.iter().all(|row| matches!(row.preview, Some(ChoicePreview::Swatch(_)))));
         assert!(super::annotation_options("p3", Tool::Select, COLORS[0].1, STROKES[2].1).is_empty());
     }
 

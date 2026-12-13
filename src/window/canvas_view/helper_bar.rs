@@ -265,10 +265,10 @@ impl AppWindow {
     }
 
     /// Reuse helper actions when the pane is too crowded for a bar.
-    pub(super) fn pane_helper_menu_items(&self, id: &str, cx: &App) -> Vec<Value> {
+    pub(super) fn pane_helper_menu_items(&self, id: &str, cx: &App) -> Vec<Item> {
         self.canvas_state.doc.panes.iter().find(|p| p.id == id)
             .map(|p| self.helper_actions(p, cx).into_iter()
-                .map(|a| json!([a.label.to_string(), a.command, a.args])).collect())
+                .map(|a| Item::new(a.label.to_string(), &a.command, a.args)).collect())
             .unwrap_or_default()
     }
 
