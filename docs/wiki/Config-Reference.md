@@ -118,6 +118,7 @@ This page is generated from the app's settings table, so it always matches the v
 | Key | Default | What it does |
 | --- | --- | --- |
 | `open_plans` | `true` | Open supported agents' plan reviews in Canopy. |
+| `plan_approve` | `"manual"` | Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser. |
 
 ## [app]
 

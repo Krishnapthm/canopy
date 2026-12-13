@@ -781,6 +781,16 @@ Switch a checkout to an existing local branch. Refuses when a Canopy editor in t
 | `root` | yes |
 | `branch` | yes |
 
+## `files.branch_open`
+
+Open a file as it is on another local branch, read-only, without switching the checkout.
+
+| Argument | Required |
+|---|---|
+| `root` | yes |
+| `branch` | yes |
+| `path` | yes |
+
 ## `files.auto_save`
 
 Turn automatic saving of edited files on or off.

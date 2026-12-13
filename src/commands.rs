@@ -121,6 +121,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("panel.editor", &[opt("choice"), opt("done"), opt("path"), opt("pane"), opt("dirty"), opt("plan_edit")], "Choose a file panel editor, return to the read-only view after saving, or report an editor's dirty state (pane names a canvas file pane, else the panel)."),
     cmd("file.mode", &[req("path"), req("mode"), opt("pane")], "Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for the Files panel tab."),
     cmd("files.branch_switch", &[req("root"), req("branch")], "Switch a checkout to an existing local branch. Refuses when a Canopy editor in the checkout has unsaved changes."),
+    cmd("files.branch_open", &[req("root"), req("branch"), req("path")], "Open a file as it is on another local branch, read-only, without switching the checkout."),
     cmd("files.auto_save", &[req("on")], "Turn automatic saving of edited files on or off."),
     cmd("file.copy_path", &[req("path")], "Copy a file's absolute path to the clipboard and toast it."),
     cmd("preview.open", &[opt("path"), opt("point"), opt("place")], "Open a file tab, or choose a file; place canvas or point pins a canvas card."),

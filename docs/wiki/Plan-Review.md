@@ -16,11 +16,32 @@ a tab and holds the terminal chooser while you review.
   and any saved edits to the agent that wrote that plan. Saving an edit
   clears earlier comments, so edit first and comment after. Saved comments
   underline their passage in the active [theme](Settings-and-Themes#themes).
-- **Approve** sends the displayed plan to Claude. You can also respond in
-  Claude's terminal.
+- **Approve** sends the displayed plan to Claude, and Claude continues in
+  the mode `[agents] plan_approve` names in `config.toml`. You can also
+  respond in Claude's terminal.
 - **Continue in Codex** releases Codex's implementation chooser. If you
   edited the plan in Canopy, use **Request changes** to return your version
   for a fresh proposal.
+
+## Choose the mode after approval
+
+Claude's own plan prompt asks how to continue: approving each edit yourself,
+accepting edits, or auto mode. Canopy has one **Approve** button, so the
+choice is a setting. Set it once in `config.toml`:
+
+```toml
+[agents]
+plan_approve = "manual"   # or "accept_edits" or "auto"
+```
+
+- `manual` (the default) asks before each edit, like Claude's **Yes, manually
+  approve edits**.
+- `accept_edits` accepts file edits without asking.
+- `auto` uses Claude's auto mode, when your Claude Code setup offers it.
+
+Canopy sends the mode with the approval for that session only. It never
+writes Claude's settings. Codex has no such hook, so **Continue in Codex**
+always hands you Codex's own chooser.
 
 ## Edit a plan
 
