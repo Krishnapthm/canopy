@@ -973,11 +973,18 @@ impl AppWindow {
     fn open_comment_target_menu(&mut self, target: &crate::comments::Target, window: &mut Window, cx: &mut Context<Self>) {
         let (pane, home, _) = self.comment_context(target);
         let chosen = self.canvas_state.comment_ui.get(target).and_then(|state| state.target.clone());
-        let items: Vec<_> = self.ranked_agents(pane.as_deref(), home.as_deref()).into_iter().map(|(address, wired, row)| {
-            let label = format!("{}{}", row["name"].as_str().unwrap_or_default(), if wired { " (wired)" } else { "" });
+        let agents = self.ranked_agents(pane.as_deref(), home.as_deref());
+        // Wired agents rank first; a heading names each group only when both are there.
+        let split = agents.iter().position(|(_, wired, _)| !wired).filter(|&at| at > 0);
+        let mut items = Vec::new();
+        for (i, (address, _, row)) in agents.into_iter().enumerate() {
+            if split.is_some() && i == 0 { items.push(crate::menu::Item::heading("Wired")); }
+            if split == Some(i) { items.push(crate::menu::Item::heading("Other agents")); }
             let checked = chosen.as_deref() == Some(address.as_str());
-            crate::menu::Item::new(label, "canvas.pane_comment_target", json!({"target": target, "to": address})).checked(checked)
-        }).collect();
+            items.push(crate::menu::Item::new(row["name"].as_str().unwrap_or_default(), "canvas.pane_comment_target", json!({"target": target, "to": address}))
+                .icon(row["icon"].as_str().unwrap_or("icons/agent.svg"), row["tint"].as_bool().unwrap_or(true))
+                .checked(checked));
+        }
         // A popped-out pane draws the menu in its own window.
         #[cfg(target_os = "macos")]
         if let Some(pane) = &pane {
@@ -1016,7 +1023,8 @@ impl AppWindow {
         let (pane, home, _) = self.comment_context(target);
         let mut ui = self.canvas_state.comment_ui.get(target)?.clone();
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref()).into_iter().map(|(address, _, row)| {
-            comments_ui::Agent { address, name: row["name"].as_str().unwrap_or_default().to_owned() }
+            comments_ui::Agent { address, name: row["name"].as_str().unwrap_or_default().to_owned(),
+                icon: row["icon"].as_str().unwrap_or("icons/agent.svg").to_owned(), tint: row["tint"].as_bool().unwrap_or(true) }
         }).collect::<Vec<_>>();
         if ui.target.as_ref().is_none_or(|address| !agents.iter().any(|agent| &agent.address == address))
             && agents.len() == 1
@@ -1024,9 +1032,9 @@ impl AppWindow {
             ui.target = Some(agents[0].address.clone());
         }
         // A simulator annotation is marks only: Send pastes the marked screenshot.
-        let send_label = match target {
-            crate::comments::Target::Sim(_) => "Send".to_owned(),
-            _ => format!("Send all ({})", self.canvas_state.comment_sets.get(target).map_or(0, |set| set.comments.len())),
+        let (send_label, count) = match target {
+            crate::comments::Target::Sim(_) => ("Send", None),
+            _ => ("Send all", Some(self.canvas_state.comment_sets.get(target).map_or(0, |set| set.comments.len()))),
         };
         let key = serde_json::to_string(target).unwrap_or_default();
         let (choose_target, send_target) = (target.clone(), target.clone());
@@ -1035,6 +1043,7 @@ impl AppWindow {
             &ui,
             &agents,
             send_label,
+            count,
             move |this, window, cx| this.open_comment_target_menu(&choose_target, window, cx),
             move |this, window, cx| {
                 if let Err(error) = this.send_comments(&send_target, None, None, window, cx) {

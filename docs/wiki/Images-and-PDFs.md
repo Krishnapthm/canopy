@@ -54,7 +54,9 @@ the selection after you release the mouse.
 
 Click elsewhere in the PDF or press Escape to clear the selection. To send
 several comments together, add a note to each highlighted passage with Enter,
-choose the recipient in the PDF header, then click **Send all (n)**.
+choose the recipient in the PDF header, then click **Send all**. The count beside it
+is how many comments go. With none yet, the button stays dim. A PDF in the Files
+panel shows this strip only once it has a comment.
 
 The selected passage stays highlighted on the pane, so you can mark a spec as you read it and send several comments together. A comment includes the PDF name, page number and selected text. Canopy stores comments with the PDF target, not inside the PDF. See [Comments](Comments) for recipient choices and the message format.
 
