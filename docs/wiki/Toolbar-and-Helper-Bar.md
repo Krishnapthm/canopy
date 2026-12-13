@@ -15,7 +15,7 @@ From left to right, or top to bottom on a side edge:
 | **Select** | The normal pointer: click to select, drag to move. |
 | **Hand (pan)** | Drag anywhere with the left button to pan. Click **Select** to go back. |
 | **Terminal** | Opens a [terminal](Terminals) in the current space. |
-| **Agent** | Opens a menu of the agent CLIs installed on your computer. Pick one to start it. See [Agents](Agents). |
+| **Agent** | Opens a menu of the agent CLIs installed on your computer, just above the toolbar. `Shift+N` opens the same menu in the same place. Pick one to start it. See [Agents](Agents). |
 | **Open file** | Opens a [file](File-and-Note-Panes), [image or PDF](Images-and-PDFs) as a pane. |
 | Mod pane kinds, such as **Note** | Opens that kind of pane. Each installed [mod pane kind](Layouts-and-Mods#mod-panes) gets a button. |
 | **Connect (select a pane first)** | Starts a wire from the selected pane. Select a pane before you click it. |
@@ -49,5 +49,5 @@ Browser actions are in the [browser header](Browser-Pane#the-header). Sub-agent 
 
 ## Shortcut hints
 
-- Hover any toolbar, helper bar or terminal header button to see its name and its shortcut, when it has one.
+- Hover any toolbar, helper bar or terminal header button to see its name and its shortcut, when it has one. The tooltip sits centered just below the button, or just above it at the bottom of the window (the canvas toolbar), wherever your pointer entered it.
 - Hold `Cmd` (`Ctrl` on Linux and Windows) for a moment to show every shortcut next to its button at once. See [Keys and Mouse](Keys-and-Mouse#show-keys).

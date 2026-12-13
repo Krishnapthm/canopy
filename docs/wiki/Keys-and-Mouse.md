@@ -43,7 +43,7 @@ These keys apply when the canvas has the keyboard and no input has focus. See [C
 | `Shift+A` / `a` | Repeat the last arrangement / choose an arrangement. |
 | `=` | Equalize pane sizes. |
 | `Cmd+Enter` (`Ctrl+Enter` on Linux and Windows) | Toggle sync input. |
-| `n` / `Shift+N` | Open a terminal / the installed agent list. |
+| `n` / `Shift+N` | Open a terminal / the installed agent list, above the canvas toolbar. |
 | `v` / `t` | Select tool / new note pane. |
 | `Cmd+O` (`Ctrl+O` on Linux and Windows) | Open a file on the canvas. |
 | `Cmd+W` (macOS) | Close one focused item: the active tab of the Files panel if you last clicked in it, else the one selected pane (a browser pane closes its active tab, and its last tab closes the pane). With several panes selected, or none, nothing closes. |
