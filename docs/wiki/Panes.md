@@ -63,7 +63,7 @@ The tint appears in the pane's frame and stays there when you select or enter th
 - A selected pane has a 2px ring.
 - The pane you entered, the one taking your typing, has a 3px ring.
 
-A pane without a color uses the theme's border at rest and its ring color when selected or entered. Sync input turns the frame accent, at least 2px. The extra thickness is drawn outside the pane, so selecting or entering never moves or rewraps what is inside. Choose **gray** for an explicit gray tint, even in a space with another color.
+Panes have no color until you give one, so a new space's panes use the theme's border at rest and the gray ring (`canvas.focus_border_color`, default `"tint-gray"`) when selected or entered. To have Canopy hand each new space a random color that its panes inherit, set `canvas.random_pane_colors = true` in [config.toml](Config-Reference). Sync input turns the frame accent, at least 2px. The extra thickness is drawn outside the pane, so selecting or entering never moves or rewraps what is inside. Choose **gray** for an explicit gray tint, even in a space with another color.
 
 ## Close panes
 
