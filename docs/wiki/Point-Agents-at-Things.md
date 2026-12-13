@@ -5,7 +5,7 @@ When a bug is easier to point at than describe, add a comment to the relevant pa
 ## Start and send a comment
 
 1. Open or select the pane that contains the relevant file, page or screen.
-2. Select text, drag a region, or use **Annotate** to pick an element on a browser or a point on a simulator.
+2. Select text, drag a region, or use **Annotate** to pick an element on a browser or mark up a simulator screen.
 3. Choose **Add comment** when the selection menu appears. Type the note in the shared card and press `Enter` to add it.
 4. In the pane's comment header, choose a running agent when needed, then use **Send comment** or **Send all (N)**.
 
@@ -41,7 +41,7 @@ A PDF passage includes its page and selected text:
 Use this limit in the retry flow.
 ```
 
-Browser comments identify the URL and selected element. Canopy attaches the annotated still for browser and simulator comments when one is available. See [Browser Pane](Browser-Pane#annotate), [Images and PDFs](Images-and-PDFs) and [Simulator Devices](Simulator-Devices#annotate) for the tools in each pane.
+Browser comments identify the URL and selected element. Canopy attaches the annotated still for browser comments when one is available; a simulator annotation sends the marked screenshot itself. See [Browser Pane](Browser-Pane#annotate), [Images and PDFs](Images-and-PDFs) and [Simulator Devices](Simulator-Devices#annotate) for the tools in each pane.
 
 ## A complete loop: fix a UI bug
 

@@ -213,6 +213,15 @@ Add a pane comment or open its shared inline editor when text is empty. Targets 
 | `text` | yes |
 | `point` | no |
 
+## `canvas.pane_comment_target`
+
+Choose the running agent a pane's comments go to, as the Choose agent menu does. to is a terminal address from the pane's ranked agents.
+
+| Argument | Required |
+|---|---|
+| `target` | yes |
+| `to` | yes |
+
 ## `canvas.pane_comment_send`
 
 Send one pane comment by id, or the full target set when id is omitted, to a running agent. Pass to to choose the recipient; otherwise Canopy uses the live choice or sole wire.

@@ -8,23 +8,18 @@ use super::*;
 pub(super) struct Agent {
     pub address: String,
     pub name: String,
-    pub wired: bool,
 }
 
-/// The small amount of per-target state needed by the shared target strip.
+/// The per-target state the shared target strip needs: the agent picked from its menu.
 #[derive(Clone, Default)]
 pub(super) struct State {
     pub target: Option<String>,
-    pub picker_open: bool,
 }
 
 impl State {
     /// Uses the pane's originating agent as its initial comment target.
     pub(super) fn for_origin(origin: Option<String>) -> Self {
-        Self {
-            target: origin,
-            picker_open: false,
-        }
+        Self { target: origin }
     }
 }
 
@@ -103,20 +98,18 @@ pub(super) fn card(
         .into_any_element()
 }
 
-/// A shared target picker and batch-send control. Pass agents in `ranked_agents` order so wired
-/// agents come first and the remaining agents retain their space and name ranking.
-/// Sizes are world px (`wpx`), so inside a pane the strip scales with it.
+/// A shared target chip and batch-send control. The chip opens the shared list menu
+/// (`open_picker`), so the choice draws over every pane like any other menu. Pass agents in
+/// `ranked_agents` order. Sizes are world px (`wpx`), so inside a pane the strip scales with it.
 pub(super) fn header(
     key: &str,
     state: &State,
     agents: &[Agent],
-    count: usize,
-    toggle_picker: impl Fn(&mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
-    choose: impl Fn(String, &mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
+    send_label: String,
+    open_picker: impl Fn(&mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
     send_all: impl Fn(&mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
     cx: &mut Context<AppWindow>,
 ) -> AnyElement {
-    let choose = Rc::new(choose);
     let selected = agents
         .iter()
         .find(|agent| state.target.as_deref() == Some(&agent.address));
@@ -126,85 +119,34 @@ pub(super) fn header(
         .role(gpui::Role::Button)
         .aria_label(format!("Comment target: {label}"))
         .flex()
+        .flex_none()
         .items_center()
         .gap(wpx(4.))
         .px(wpx(7.))
         .py(wpx(4.))
+        .max_w(wpx(160.))
         .rounded(wpx(ui::RADIUS_SM))
         .text_size(wpx(12.))
         .text_color(c("foreground"))
         .hover(|d| d.bg(c("hover")))
         .cursor_pointer()
-        .child(label)
+        .child(div().min_w_0().truncate().child(label))
         .when(agents.len() > 1, |d| {
             d.child(
                 svg()
                     .path("icons/chevron-down.svg")
+                    .flex_none()
                     .size(wpx(12.))
                     .text_color(c("muted-foreground")),
             )
-        })
-        .when(agents.len() > 1, |d| {
-            d.on_click(cx.listener(move |this, _, window, cx| toggle_picker(this, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| open_picker(this, window, cx)))
         });
-    let picker = (state.picker_open && agents.len() > 1).then(|| {
-        div()
-            .id(SharedString::from(format!("comment-target-menu-{key}")))
-            .absolute()
-            .top(wpx(28.))
-            .left_0()
-            .min_w(wpx(160.))
-            .p(wpx(4.))
-            .flex()
-            .flex_col()
-            .gap(wpx(2.))
-            .bg(c("popover"))
-            .border_1()
-            .border_color(c("border"))
-            .rounded(wpx(ui::RADIUS_SM))
-            .shadow_lg()
-            .children(agents.iter().map(|agent| {
-                let address = agent.address.clone();
-                let selected = state.target.as_deref() == Some(&agent.address);
-                let wired = if agent.wired { " (wired)" } else { "" };
-                div()
-                    .id(SharedString::from(format!(
-                        "comment-target-{}",
-                        agent.address
-                    )))
-                    .role(gpui::Role::Button)
-                    .aria_label(format!(
-                        "{}{}{}",
-                        agent.name,
-                        wired,
-                        if selected { ", selected" } else { "" }
-                    ))
-                    .px(wpx(8.))
-                    .py(wpx(5.))
-                    .rounded(wpx(ui::RADIUS_SM))
-                    .text_size(wpx(12.))
-                    .text_color(c("foreground"))
-                    .hover(|d| d.bg(c("hover")))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(wpx(9.))
-                    .child(format!("{}{wired}", agent.name))
-                    .when(selected, |d| d.child(svg().path("icons/check.svg").size(wpx(14.)).flex_none().text_color(c("accent"))))
-                    .on_click(cx.listener({
-                        let choose = choose.clone();
-                        move |this, _, window, cx| choose(address.clone(), this, window, cx)
-                    }))
-            }))
-    });
-    let send_label = format!("Send all ({count})");
     div()
         .id(SharedString::from(format!("comments-header-{key}")))
-        .relative()
         // Over an unentered pane's body, Choose agent and Send all still take the press.
         .occlude()
         .flex()
+        .flex_none()
         .items_center()
         .justify_between()
         .child(target_button)
@@ -214,6 +156,7 @@ pub(super) fn header(
                 .role(gpui::Role::Button)
                 .aria_label(send_label.clone())
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(wpx(5.))
                 .px(wpx(8.))
@@ -232,7 +175,6 @@ pub(super) fn header(
                 .child(send_label)
                 .on_click(cx.listener(move |this, _, window, cx| send_all(this, window, cx))),
         )
-        .children(picker)
         .into_any_element()
 }
 

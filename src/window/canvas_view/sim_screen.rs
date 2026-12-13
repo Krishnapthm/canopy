@@ -585,7 +585,9 @@ fn local(format: &str) -> String {
 
 impl SimScreen {
     /// Draws the same device frame for live content and a captured annotation still.
-    fn device_frame(&self, mut root: Div, fit: sim_live::Fit, still: Option<Arc<RenderImage>>, cx: Option<&Context<Self>>) -> Div {
+    /// `still` is a frozen annotation frame and the marks drawn on it, clipped to the screen
+    /// under the bezel.
+    fn device_frame(&self, mut root: Div, fit: sim_live::Fit, still: Option<(Arc<RenderImage>, AnyElement)>, cx: Option<&Context<Self>>) -> Div {
         let at = |r: [f32; 4]| div().absolute().left(px(r[0])).top(px(r[1])).w(px(r[2])).h(px(r[3]));
         let chrome = self.info.as_ref().and_then(|i| i.chrome.as_ref());
         // Hardware buttons sit behind the body; a press pushes one in and shows its pressed art.
@@ -616,7 +618,7 @@ impl SimScreen {
         // The live framebuffer, or the last screenshot while it is unavailable.
         let screen = at(fit.screen).bg(gpui::black());
         root = root.child(match (still, &self.surface, &self.shot) {
-            (Some(still), _, _) => screen.child(img(still).size_full()),
+            (Some((still, marks)), _, _) => screen.overflow_hidden().child(img(still).size_full()).child(marks),
             (_, Some(surface), _) if matches!(self.live, Live::On { .. }) => screen.child(gpui::surface(surface.clone()).size_full()),
             (_, _, Some(shot)) => screen.child(img(shot.clone()).size_full()),
             _ => screen,
@@ -625,8 +627,8 @@ impl SimScreen {
         root
     }
 
-    pub(super) fn frozen_frame(&self, fit: sim_live::Fit, still: Arc<RenderImage>) -> Div {
-        self.device_frame(div().absolute().top_0().left_0().size_full(), fit, Some(still), None)
+    pub(super) fn frozen_frame(&self, fit: sim_live::Fit, still: Arc<RenderImage>, marks: AnyElement) -> Div {
+        self.device_frame(div().absolute().top_0().left_0().size_full(), fit, Some((still, marks)), None)
     }
 }
 

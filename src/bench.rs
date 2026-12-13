@@ -120,6 +120,15 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn memory_reads_this_process() {
+        // Tests on other threads free memory while this one measures: rerun it alone.
+        if std::env::var_os("CANOPY_BENCH_ALONE").is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "bench::tests::memory_reads_this_process", "--test-threads=1"])
+                .env("CANOPY_BENCH_ALONE", "1").output().unwrap();
+            let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert!(out.status.success() && log.contains("1 passed"), "{log}");
+            return;
+        }
         let (now, peak) = super::memory().expect("memory is readable here");
         let block = vec![1u8; 64 << 20];
         let (after, _) = super::memory().unwrap();
