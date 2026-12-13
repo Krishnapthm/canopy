@@ -145,8 +145,9 @@ Edit these in `config.toml` (see [Config Reference](Config-Reference)).
 | `tile.above_status` | `true` | Stop splits above the status strip. |
 | `canvas.corner_radius` / `tile.corner_radius` | `8` / `0` | Pane and pill corner radius in each view, in px. |
 | `tile.divider_width` / `tile.divider_color` | `1` / `"border"` | Divider width in px and color at zero gap. A positive gap serves as the divider. |
-| `tile.focus_border_color` | `"ring"` | Border color of the selected split pane. |
-| `canvas.focus_border_color` | `"ring"` | Border color of the selected or entered pane on the free canvas. |
+| `tile.focus_border_color` | `"tint-gray"` | Border color of the selected split pane. |
+| `canvas.focus_border_color` | `"tint-gray"` | Border color of the selected or entered pane on the free canvas. |
+| `canvas.random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off, new spaces are gray and panes have no color until you pick one. |
 | `canvas.animate_layout` | `true` | Glides panes to their new places. `false` makes them jump. |
 | `tile.animate_drop` | `true` | Slides the drag preview from one target to the next. `false` makes it jump. |
 | `tile.drop_color` | `"#3b82f6"` | Color of the preview shown while dragging a pane over another. |

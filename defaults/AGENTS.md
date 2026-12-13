@@ -731,12 +731,12 @@ successful reload.
 - `tile.restore_dock`: reopen the Files panel tab hidden on entry (default true).
 - `tile.hide_toolbar`: hide the floating toolbar (default true).
 - `tile.above_status`: stop splits above the status strip (default true).
-- `canvas.focus_border_color`: border of the selected or entered pane on the free canvas, a theme token or hex color (default `"ring"`). `tile.focus_border_color` is the tile view's.
+- `canvas.focus_border_color`: border of the selected or entered pane on the free canvas, a theme token or hex color (default `"tint-gray"`). `tile.focus_border_color` is the tile view's.
 - `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
 - `tile.animate_drop`: slide the drag preview between targets (default true).
 - `canvas.corner_radius` and `tile.corner_radius`: corners in px (defaults 8 and 0, range 0..32).
 - `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
-- `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and `"ring"`).
+- `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and `"tint-gray"`).
 - `tile.drop_color`: preview color while dragging a pane over another, a theme token or hex color (default `"#3b82f6"`).
 - `tile.dim_inactive`: opacity of unselected tiled panes (default 1.0, range 0.3..1).
 - `tile.min_pane`: minimum split size when resizing in px (default 80, range 1..1024).
@@ -752,6 +752,7 @@ successful reload.
 - `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
 - `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve in a Canopy plan review: `manual` (default), `accept_edits` or `auto`. Codex keeps its own chooser.
+- `canvas.random_pane_colors`: off (default) makes every new space gray, so its panes have no color until the user picks one. On gives each new space a random unused color that its panes inherit.
 - `canvas.space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal.size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
   These four are hand-edited only, never in Settings.

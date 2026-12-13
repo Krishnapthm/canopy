@@ -68,7 +68,8 @@ This page is generated from the app's settings table, so it always matches the v
 | --- | --- | --- |
 | `color` | unset | Canvas background; unset follows the theme. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
-| `focus_border_color` | `"ring"` | Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa]. |
+| `focus_border_color` | `"tint-gray"` | Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa]. |
+| `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
 | `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
 | `corner_radius` | `8.0` | Pane corner radius on the free canvas in px (0..32). |
 | `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
@@ -87,7 +88,7 @@ This page is generated from the app's settings table, so it always matches the v
 | `corner_radius` | `0.0` | Pane corner radius in tile view in px (0..32). |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
-| `focus_border_color` | `"ring"` | Selected pane border color as a theme token or #rrggbb[aa]. |
+| `focus_border_color` | `"tint-gray"` | Selected pane border color as a theme token or #rrggbb[aa]. |
 | `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
 | `drop_color` | `"#3b82f6"` | Preview color while dragging a pane over another, as a theme token or #rrggbb[aa]. |
 | `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |
