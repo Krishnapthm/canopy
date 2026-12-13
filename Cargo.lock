@@ -3519,6 +3519,7 @@ dependencies = [
 name = "gpui-pdf"
 version = "0.7.0"
 dependencies = [
+ "flate2",
  "gpui-pre",
  "hayro",
  "image",
