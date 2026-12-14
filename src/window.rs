@@ -4459,7 +4459,12 @@ impl AppWindow {
                 cx.notify();
             }
             Request::PlanEdit { id, request, reply } => {
-                if !self.person.open_plans_in_canopy || !self.begin_plan_edit(id, request, reply.clone(), window, cx) {
+                let refused = if self.person.open_plans_in_canopy { self.begin_plan_edit(id, request, reply.clone(), window, cx).err() } else { Some("") };
+                if let Some(reason) = refused {
+                    // The caller falls back to the terminal editor; say why it did not open here.
+                    if !reason.is_empty() {
+                        self.toast(Toast { title: "Editing the plan in the terminal".into(), body: Some(reason.into()), level: Level::Warning, action: None }, window, cx);
+                    }
                     let _ = reply.send(json!({"edit":"unavailable"}));
                 }
             }

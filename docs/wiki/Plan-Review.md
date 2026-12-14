@@ -50,8 +50,8 @@ same editor the [Files panel](Files-Panel#editing) uses, with Markdown colors,
 undo and every usual editing key. **Done** saves and returns to the rendered
 plan. A save conflict keeps your draft open.
 
-In a Canopy-launched Claude session, **Ctrl+G** and `/plan open` open the
-editor for that plan. **Done** returns the saved plan to Claude. **Preview**
+In any agent session in a Canopy terminal, the agent's editor key (Ctrl+G and
+`/plan open` in Claude Code) opens the editor for that plan. **Done** returns the saved plan to Claude. **Preview**
 without **Done** tells Claude the edit was cancelled.
 
 ## How review tabs work

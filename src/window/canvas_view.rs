@@ -2312,14 +2312,16 @@ impl AppWindow {
         reply: std::sync::mpsc::Sender<Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(path) = request.path.to_str() else { return false; };
-        if !self.has_canvas() || !self.live.contains_key(&request.terminal.0)
-            || self.canvas_state.dirty.contains_key(path) || self.plan_editors.contains_key(path)
-            || self.plan_reviews.get(path).is_some_and(|review|
-                review.request.terminal != request.terminal || review.request.harness != crate::plan_review::Harness::Claude)
-        {
-            return false;
+    ) -> Result<(), &'static str> {
+        // A terminal this window does not show, or a path it cannot name, quietly keeps the terminal editor.
+        let Some(path) = request.path.to_str() else { return Err(""); };
+        if !self.live.contains_key(&request.terminal.0) { return Err(""); }
+        if !self.has_canvas() { return Err("Open a space first: plans open in its Files panel."); }
+        if self.canvas_state.dirty.contains_key(path) { return Err("The plan has unsaved changes in Canopy. Save or discard them, then edit again."); }
+        if self.plan_editors.contains_key(path) { return Err("The plan is already open for editing in Canopy."); }
+        if self.plan_reviews.get(path).is_some_and(|review|
+            review.request.terminal != request.terminal || review.request.harness != crate::plan_review::Harness::Claude) {
+            return Err("Another agent's review holds this plan in Canopy. Finish that review first.");
         }
         let tab = self.canvas_state.doc.panel.tabs.iter().find(|tab| matches!(tab,
             canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, opener: Some(terminal), .. }
@@ -2327,24 +2329,24 @@ impl AppWindow {
         if let Some(tab) = tab {
             let owner = self.canvas_state.panel_tab_space(&tab);
             self.canvas_state.show_dock_tab(tab, owner);
-        } else if request.claude_plan {
+        } else if request.plan {
             let terminal = request.terminal;
             if let Err(error) = self.open_plan_tab(path, Some(terminal.clone()), Some(terminal), window, cx) {
                 self.command_error("Open plan editor", &error, window, cx);
-                return false;
+                return Err("");
             }
         } else {
-            return false;
+            return Err("");
         }
         // Registered first, so the source editor opens with this wait's id and its Done reports back.
         self.plan_editors.insert(path.into(), super::PlanEditWait { id, reply });
         if let Err(error) = self.set_file_mode(path, FileMode::Source, None, window, cx) {
             self.plan_editors.remove(path);
             self.command_error("Open plan editor", &error, window, cx);
-            return false;
+            return Err("");
         }
         cx.notify();
-        true
+        Ok(())
     }
 
     fn decide_plan_review(
@@ -7258,9 +7260,9 @@ mod input_tests {
             this.listed_once = false;
             this.live.insert("t1".into(), json!({"state":"live","pid":1}));
             let request = crate::plan_review::EditRequest {
-                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), claude_plan: true,
+                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), plan: true,
             };
-            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(1), request, reply, window, cx));
+            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(1), request, reply, window, cx).is_ok());
             assert_eq!(this.canvas_state.shown_mode(&super::FileHost::Panel, file), super::FileMode::Source);
             assert_eq!(this.panel_viewer(file).1.props["plan_edit"], 1, "the source editor reports Done for this wait");
         });
@@ -7275,9 +7277,9 @@ mod input_tests {
         let (reply, answer) = std::sync::mpsc::channel();
         view.update_in(cx, |this, window, cx| {
             let request = crate::plan_review::EditRequest {
-                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), claude_plan: true,
+                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), plan: true,
             };
-            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(2), request, reply, window, cx));
+            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(2), request, reply, window, cx).is_ok());
             this.file_mode_command(&json!({"path":file,"mode":"preview"}), window, cx);
         });
         assert_eq!(answer.try_recv().unwrap()["edit"], "cancel", "Preview without Done cancels the waiting editor");

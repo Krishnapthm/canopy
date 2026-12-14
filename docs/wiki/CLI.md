@@ -44,4 +44,4 @@ canopy do canvas.arrange --layout row
 canopy do canvas.arrange '{"layout":"row"}'
 ```
 
-Agents that Canopy launches get Canopy as their `VISUAL` editor. For files outside plan review it opens your own editor: `VISUAL`, then `EDITOR`, then the first of `vi` and `nano` that is installed. `code` and `subl` get their wait flag so the agent waits until you close the file. When Canopy starts from the Dock, it reads `VISUAL` and `EDITOR` from your login shell.
+Every Canopy terminal sets `VISUAL=canopy edit`, so `canopy edit <file>` is the editor agents open there. An existing Markdown file outside the temp folder opens in the Files panel and the command waits for **Done** (see [Agent Setup](Agent-Setup#edit-a-plan-in-canopy)). Any other file opens in your own editor: the `VISUAL` you had before Canopy, then `EDITOR`, then the first of `vi` and `nano` that is installed. `code` and `subl` get their wait flag so the agent waits until you close the file. When Canopy starts from the Dock, it reads `VISUAL` and `EDITOR` from your login shell.
