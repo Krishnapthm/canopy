@@ -43,7 +43,7 @@ The bottom strip shows agents from the same active space as the [Files panel](Fi
 The bar across the top of the window, from left to right:
 
 - **Home** opens Home. It cannot be closed.
-- **Space tabs**, one per space, with a folder icon and the name. A dot marks a space with an agent working or waiting for you. The active tab, and any tab you hover, shows a **Close space** button.
+- **Space tabs**, one per space, with a folder icon and the name. A dot marks a space with an agent working or waiting for you. The active tab, and any tab you hover, shows a **Close space** button. Hover a tab, or a space's name above its box on the canvas, to see the space's folder.
 - **+** opens **New space**.
 - **Browser** and **Simulator**, when available, open a pane in the [Files panel](Files-Panel).
 - **Tile view** turns [tile view](Canvas#tile-view) on and off. It is lit while tile view is on.
