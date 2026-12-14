@@ -387,16 +387,20 @@ impl AppWindow {
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => return None,
         };
         let wired = self.wired_agent(id);
+        let rename = pane.path().filter(|_| matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }))
+            .filter(|path| self.file_renamable(path)).map(str::to_owned);
+        let has_name = rename.is_some();
         let actions = helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None);
         #[cfg(target_os = "macos")]
         let actions = self.sim_relabel(id, actions, cx);
         let label = if pane.mod_name() == Some("changes") { String::new() } else { title };
         let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.pill_name(agent)));
         let wired_icon = wired.as_ref().map(|agent| program_icon(self.live.get(agent).unwrap_or(&Value::Null)));
-        // Room for the title before the buttons fold into More: below it, every action is a
-        // menu row with its icon (shortcut: a fixed estimate of 26 px a button; measure the row if titles clip early).
+        // The header spans the panel above the tree column, so the room is the body's width plus
+        // the tree's when it shows. Below `fold_controls`' room every action is a menu row with its icon.
         let has_actions = !actions.is_empty();
-        let narrow = measured[0] < 220. + 26. * actions.len() as f32;
+        let room = measured[0] + if self.panel_tree_visible() { TREE_WIDTH } else { 0. };
+        let narrow = fold_controls(room, actions.len());
         let controls = if narrow {
             let menu: Vec<_> = actions.into_iter()
                 .map(|a| crate::menu::Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true)).collect();
@@ -415,9 +419,15 @@ impl AppWindow {
         };
         // One toolbar row, as a file's: title, then the color and the pane's buttons.
         let toolbar = div().flex().items_center().gap(px(8.)).px(px(12.)).h(px(36.)).flex_none().border_b_1().border_color(c("border"))
-            .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.))
+            .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).overflow_hidden()
                 .children(wired_icon.map(|(icon, tint)| icon_element(&icon, tint, px(14.), c("foreground"))))
-                .child(div().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label)))
+                .map(|d| match rename {
+                    // A PDF or image is renamed from its header, like any file: the folder, then the name.
+                    Some(path) => d.child(div().flex_none().max_w(px(160.)).truncate().text_size(px(12.)).text_color(c("muted-foreground"))
+                            .child(self.parent_crumb(&path)))
+                        .child(self.file_name_field(path, cx)),
+                    None => d.child(div().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label)),
+                }))
             .children(Self::changes_summary(pane))
             .child(self.pane_color_swatch(id, cx))
             .child(controls);
@@ -430,7 +440,7 @@ impl AppWindow {
                 .border_b_1().border_color(c("border")).child(strip));
         let header = div().flex().flex_col().flex_none().min_w_0().overflow_hidden()
             .children(chrome)
-            .when(has_actions, |d| d.child(toolbar))
+            .when(has_actions || has_name, |d| d.child(toolbar))
             .children(comments)
             .into_any_element();
         let bounds = self.bounds.clone();
@@ -453,14 +463,33 @@ impl AppWindow {
     }
 }
 
+/// The least a docked header leaves its title and color swatch before the actions fold into More.
+const TITLE_ROOM: f32 = 120.;
+/// What one action button takes, with its gap (shortcut: fixed; measure the row if buttons clip).
+const BUTTON_ROOM: f32 = 26.;
+
+/// Whether `actions` buttons no longer fit a header `room` px wide beside its title.
+fn fold_controls(room: f32, actions: usize) -> bool {
+    room < TITLE_ROOM + BUTTON_ROOM * actions as f32
+}
+
 fn file_name(path: &str) -> String {
     Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Home;
+    use super::{Home, fold_controls};
     use serde_json::Value;
+
+    /// A PDF header in a 650 px panel with the 275 px tree: its body is 375 px, but the header spans 650.
+    #[test]
+    fn pdf_toolbar_folds_only_without_room() {
+        assert!(!fold_controls(375. + super::TREE_WIDTH, 8));
+        assert!(!fold_controls(375., 8));
+        assert!(fold_controls(300., 8));
+        assert!(!fold_controls(300., 0));
+    }
 
     #[test]
     fn dockable_kinds_dock_by_default() {

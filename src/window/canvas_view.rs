@@ -3426,7 +3426,43 @@ impl AppWindow {
         }
     }
 
-    /// Renames the panel's open file in its folder and moves its tab to the new name.
+    /// Whether a file's name can be edited in place: a local file Canopy may write.
+    pub(super) fn file_renamable(&self, path: &str) -> bool {
+        crate::subs::transcript_title(path).is_none()
+            && file_view::file_access(Path::new(path)) == file_view::FileAccess::Editable
+            && self.panel_space().is_none_or(|space| space.machine.is_none())
+    }
+
+    /// The folders above a file, as the header's `a / b /` prefix: relative to the space's folder, else home.
+    pub(super) fn parent_crumb(&self, path: &str) -> String {
+        let root = self.panel_space().map(|s| s.folder.clone());
+        let crumb = canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home())));
+        crumb.rsplit_once(" / ").map_or(String::new(), |(parent, _)| format!("{parent} /"))
+    }
+
+    /// A file's name as a ghost field: a hover tint, a border once clicked, then an input that
+    /// renames the file on disk (`rename_panel_file`). The file header and the docked PDF and
+    /// image header share it.
+    pub(super) fn file_name_field(&self, path: String, cx: &mut Context<Self>) -> Stateful<Div> {
+        let state = &self.canvas_state;
+        let leaf = Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let editing = state.rename.as_ref().filter(|(target, _, _)| *target == Rename::File(path.clone())).map(|(_, input, _)| input.clone());
+        // shortcut: width from the character count at 12 px; measure the text if wide glyphs look cramped.
+        let width = (leaf.chars().count() as f32 * 7.2 + 18.).clamp(60., 420.);
+        div().id("panel-file-name").flex_none().h(px(24.)).flex().items_center().px(px(6.)).rounded(px(ui::RADIUS_SM))
+            .text_size(px(12.)).text_color(c("foreground")).border_1().border_color(gpui::transparent_black())
+            .when_some(editing, |d, input| d.w(px(width)).border_color(c("ring")).bg(c("page"))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" { this.canvas_state.rename = None; cx.stop_propagation(); cx.notify(); }
+                }))
+                .child(gpui_base::Input::new(&input)))
+            .when(state.rename.as_ref().is_none_or(|(target, _, _)| *target != Rename::File(path.clone())), |d| d
+                .max_w(px(420.)).cursor_text().hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip("Rename".into(), None))
+                .on_click(cx.listener(move |this, _, window, cx| this.rename_canvas(Rename::File(path.clone()), window, cx)))
+                .child(div().min_w_0().truncate().child(leaf)))
+    }
+
+    /// Renames the panel's open file in its folder and moves its tab (or docked pane) to the new name.
     fn rename_panel_file(&mut self, from: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let name = name.trim().to_owned();
         let from_path = Path::new(&from);
@@ -3449,8 +3485,13 @@ impl AppWindow {
                 if let Err(error) = result { return this.command_error("Rename file", &error, window, cx); }
                 let new = to.to_string_lossy().into_owned();
                 let old_tab = this.canvas_state.panel_tabs().find(|tab| tab.pane_id().is_none() && tab.file() == Some(&from)).cloned();
+                // A docked PDF or image is a pane, not a file tab: reopen it under the new name.
+                let old_pane = this.canvas_state.doc.panes.iter().find(|pane| this.canvas_state.doc.docked(&pane.id)
+                    && matches!(&pane.kind, canvas::Kind::Pdf { path, .. } | canvas::Kind::Image { path } if *path == from))
+                    .map(|pane| pane.id.clone());
                 this.open_preview(json!({"path":new}), true, window, cx);
                 if let Some(tab) = old_tab { this.close_panel_tab(&tab, window, cx); }
+                if let Some(id) = old_pane { this.close_boxed_panes(&[id], cx); }
                 mods::send_command("files", &json!({"name":"file_changed","args":{}}).to_string());
                 this.toast(Toast { title: "File renamed".into(), body: Some(name), level: Level::Success,
                     action: Some(("preview.open".into(), json!({"path":new}))) }, window, cx);
@@ -5192,6 +5233,7 @@ impl AppWindow {
             let name = div()
                 .id(SharedString::from(format!("space-label-{id}")))
                 .absolute().top(px(-24.)).left_0().w_full().h(px(20.))
+                .tooltip(path_tooltip(label.to_string(), &self.model.space(&id).map(|s| s.folder.clone()).unwrap_or_default()))
                 .flex().items_center().gap(px(6.))
                 .text_size(px(12.)).text_color(c(if selected { "foreground" } else { "muted-foreground" }))
                 .child(div().flex_none().size(px(8.)).rounded_full().bg(color))
@@ -5732,6 +5774,7 @@ impl AppWindow {
                 .h_full().w(px(180.)).min_w(px(96.)).gap(px(6.)).px(px(12.))
                 .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                 .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
+                .tooltip(top_strip_path_tooltip(name.clone(), &space.folder))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     this.open_menu(MenuTab::CanvasSpace, json!({"id":menu}), Some(e.position), window, cx);
@@ -5966,10 +6009,20 @@ impl AppWindow {
                 let (icon, label, tint, tip) = match &tab {
                     canvas::PanelTab::File { path, role, .. } => {
                         let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
-                        let tip = if *role == canvas::FileRole::Plan { label.clone() } else { path.clone() };
+                        let tip = (*role != canvas::FileRole::Plan).then(|| path.clone());
                         ("mods/files/file.svg".into(), label, None, tip)
                     }
-                    canvas::PanelTab::Pane(id) => { let (icon, title, tint) = self.docked_tab(id, cx); (icon, title.clone(), tint, title) }
+                    canvas::PanelTab::Pane(id) => {
+                        let (icon, title, tint) = self.docked_tab(id, cx);
+                        let tip = self.canvas_state.doc.panes.iter().find(|pane| pane.id == *id)
+                            .and_then(|pane| pane.path().map(str::to_owned));
+                        (icon, title, tint, tip)
+                    }
+                };
+                // A file shows its name and folder on hover; a pane without a file, its title.
+                let tip_tooltip: std::rc::Rc<dyn Fn(&mut Window, &mut App) -> AnyView> = match &tip {
+                    Some(path) => std::rc::Rc::new(path_tooltip(label.clone(), path)),
+                    None => std::rc::Rc::new(strip_tooltip(label.clone(), None)),
                 };
                 let key = match &tab { canvas::PanelTab::File { path, .. } => path.clone(), canvas::PanelTab::Pane(id) => format!("pane:{id}") };
                 let activate = tab.clone();
@@ -5980,7 +6033,7 @@ impl AppWindow {
                     .w(px(180.)).min_w(px(96.)).px(px(12.)).gap(px(6.))
                     .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
                     .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
-                    .tooltip(strip_tooltip(tip, None))
+                    .tooltip(move |window, cx| tip_tooltip(window, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.select_panel_tab(Some(activate.clone()), window, cx);
@@ -6026,7 +6079,7 @@ impl AppWindow {
                     .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx)))));
             let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
             // The Files tree column, beside a file or a docked PDF or image.
-            let tree_column = |cx: &mut Context<Self>| div().w(px(275.)).h_full().flex_none().border_l_1()
+            let tree_column = |cx: &mut Context<Self>| div().w(px(TREE_WIDTH)).h_full().flex_none().border_l_1()
                 .border_color(c("border")).child(self.render_slot("canvas-tree", cx));
             if let Some((header, body)) = docked {
                 let tree = self.panel_tree_visible().then(|| tree_column(cx));
@@ -6089,23 +6142,7 @@ impl AppWindow {
                 Some(_) => header.rsplit_once(" / ").map_or(String::new(), |(parent, _)| format!("{parent} /")),
                 None => header,
             };
-            let name_field = renamable.map(|path| {
-                let leaf = Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let editing = state.rename.as_ref().filter(|(target, _, _)| *target == Rename::File(path.clone())).map(|(_, input, _)| input.clone());
-                // shortcut: width from the character count at 12 px; measure the text if wide glyphs look cramped.
-                let width = (leaf.chars().count() as f32 * 7.2 + 18.).clamp(60., 420.);
-                div().id("panel-file-name").flex_none().h(px(24.)).flex().items_center().px(px(6.)).rounded(px(ui::RADIUS_SM))
-                    .text_size(px(12.)).text_color(c("foreground")).border_1().border_color(gpui::transparent_black())
-                    .when_some(editing, |d, input| d.w(px(width)).border_color(c("ring")).bg(c("page"))
-                        .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                            if e.keystroke.key == "escape" { this.canvas_state.rename = None; cx.stop_propagation(); cx.notify(); }
-                        }))
-                        .child(gpui_base::Input::new(&input)))
-                    .when(state.rename.as_ref().is_none_or(|(target, _, _)| *target != Rename::File(path.clone())), |d| d
-                        .max_w(px(420.)).cursor_text().hover(|d| d.bg(c("hover"))).tooltip(strip_tooltip("Rename".into(), None))
-                        .on_click(cx.listener(move |this, _, window, cx| this.rename_canvas(Rename::File(path.clone()), window, cx)))
-                        .child(div().min_w_0().truncate().child(leaf)))
-            });
+            let name_field = renamable.map(|path| self.file_name_field(path, cx));
             let name_field_absent = name_field.is_none();
             let plan_button = |id: &'static str, label: &'static str| div().id(id).flex_none().px(px(8.)).py(px(4.))
                 .rounded(px(ui::RADIUS_SM)).text_size(px(12.)).text_color(c("foreground")).cursor_pointer()
@@ -6249,6 +6286,9 @@ impl AppWindow {
             .into_any_element()
     }
 }
+
+/// Width of the Files tree column beside a file or a docked pane.
+pub(super) const TREE_WIDTH: f32 = 275.;
 
 /// Height of the bar the canvas draws across the window top (px at zoom 1).
 const BAR: f32 = 36.;
@@ -6412,13 +6452,16 @@ pub(super) fn top_strip_tooltip(label: String, command: Option<&str>) -> impl Fn
     }
 }
 
-struct StripTooltip(SharedString, Option<SharedString>);
+/// A tooltip's label, the shortcut beside it, and under it a path in muted text.
+struct StripTooltip(SharedString, Option<SharedString>, Option<SharedString>);
 impl Render for StripTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         gpui_base::Tooltip::new("strip-tooltip").m(px(TOOLTIP_MARGIN)).px(px(8.)).py(px(4.))
             .rounded(px(6.)).bg(c("popover")).text_color(c("foreground")).text_size(px(12.))
-            .child(gpui_base::h_flex().gap(px(8.)).child(self.0.clone())
-                .when_some(self.1.clone(), |d, key| d.child(div().text_color(c("muted-foreground")).child(key))))
+            .child(gpui_base::v_flex().gap(px(2.))
+                .child(gpui_base::h_flex().gap(px(8.)).child(self.0.clone())
+                    .when_some(self.1.clone(), |d, key| d.child(div().text_color(c("muted-foreground")).child(key))))
+                .when_some(self.2.clone(), |d, path| d.child(div().text_color(c("muted-foreground")).child(path))))
     }
 }
 /// The Usage button's tooltip: each agent's 5-hour limit, read when the tooltip appears.
@@ -6449,7 +6492,31 @@ pub(super) fn strip_tooltip(label: String, command: Option<&str>) -> impl Fn(&mu
     let command = command.map(str::to_owned);
     move |_, cx| {
         let key = command.as_deref().and_then(|command| action_key(&crate::keys::listing(), command));
-        cx.new(|_| StripTooltip(label.clone().into(), key.map(Into::into))).into()
+        cx.new(|_| StripTooltip(label.clone().into(), key.map(Into::into), None)).into()
+    }
+}
+
+/// A name with its folder or file path under it, home shown as `~`. Every path hover uses this.
+pub(super) fn path_tooltip(label: String, path: &str) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> {
+    let path = (!path.is_empty()).then(|| SharedString::from(home_relative(path, &home())));
+    move |_, cx| cx.new(|_| StripTooltip(label.clone().into(), None, path.clone())).into()
+}
+
+/// `path_tooltip`, pinned just below the top strip like `top_strip_tooltip`.
+pub(super) fn top_strip_path_tooltip(label: String, path: &str) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> {
+    let tooltip = path_tooltip(label, path);
+    move |window, cx| {
+        let view = tooltip(window, cx);
+        pin_below_strip(view, window, cx)
+    }
+}
+
+/// `path` with a leading `home` folder written as `~`.
+fn home_relative(path: &str, home: &str) -> String {
+    match Path::new(path).strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Ok(rest) if !home.is_empty() => format!("~/{}", rest.display()),
+        _ => path.to_owned(),
     }
 }
 
@@ -8714,6 +8781,14 @@ mod hint_tests {
         ];
         assert_eq!(super::action_binding(&rows, "pane.split:down").as_deref(), Some("cmd-shift-d"));
         assert_eq!(super::action_binding(&rows, "pane.split:right").as_deref(), Some("cmd-d"));
+    }
+
+    #[test]
+    fn path_tooltips_write_home_as_tilde() {
+        assert_eq!(super::home_relative("/Users/a/projects/x", "/Users/a"), "~/projects/x");
+        assert_eq!(super::home_relative("/Users/a", "/Users/a"), "~");
+        assert_eq!(super::home_relative("/Users/ab/x", "/Users/a"), "/Users/ab/x");
+        assert_eq!(super::home_relative("/srv/x", ""), "/srv/x");
     }
 
     #[test]
