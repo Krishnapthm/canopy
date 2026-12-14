@@ -69,7 +69,8 @@ scripts, the canopy skill gives agents the same workflow.
 Canopy sets `VISUAL=canopy edit` in its terminals. When an agent opens its plan
 in your editor (Ctrl+G in Claude Code's plan chooser), the plan opens in the
 Files panel instead. Edit it there and press **Done**: the agent continues with
-your changes. Any existing Markdown file outside the temp folder opens this
+your changes. The agent's terminal shows a one-line note while it waits,
+instead of a blank screen. Any existing Markdown file outside the temp folder opens this
 way, whichever agent asked. Other files, such as a Git commit message or an
 agent's temporary prompt draft, open in your own editor: the `VISUAL` you had
 before Canopy, then `EDITOR`, then `vi`. If Canopy cannot open the plan, for
@@ -108,7 +109,7 @@ This removes the skill files Canopy marked as its own from every configured skil
 
 - **An agent does not use Canopy features.** Check which layers it gets: see the table in [Agents](Agents#which-agents-canopy-knows). For agents without a skill or launch note, tell the agent to run `canopy --skill`.
 - **A toast says an agent started without Canopy's hooks.** The agent finished its first turn without its SessionStart hook reporting to Canopy. For Claude Code, start it in a terminal opened after you updated Canopy. For Codex, start it from the agent menu and trust the hooks in `/hooks`. Canopy warns once per agent each time it runs; turn the warning off with `agents.missing_integration_toast = false`.
-- **Ctrl+G opens vim instead of the Files panel.** Read the toast for the reason. Without a toast, the agent runs in a terminal this window does not show, or `agents.integration` or `agents.open_plans` is off.
+- **Ctrl+G opens vim instead of the Files panel.** Read the toast for the reason. Without a toast, the agent runs in a terminal this window does not show, or `agents.integration` or `agents.open_plans` is off. A Claude Code background session (started with `--bg`, ← or `claude agents`) is hosted by Claude's own daemon, which does not pass the terminal's `HC_TERMINAL_ID` and `HC_SOCKET`. Canopy ignores hook and editor calls without `HC_SOCKET`, so they never reach another window, and that session uses your editor and shows the missing-hooks toast. Start the agent in the terminal itself to get plan review.
 
 ## See also
 

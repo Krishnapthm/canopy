@@ -220,7 +220,7 @@ pub(crate) fn hook_codex() {
     let mut bytes = Vec::new();
     if std::io::stdin().take(512 * 1024).read_to_end(&mut bytes).is_err() { return; }
     let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else { return };
-    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
+    let Some(terminal) = calling_terminal() else { return };
     let Ok(Some(request)) = codex_request(&payload, &terminal) else { return };
     let call = crate::control::call_timeout(&json!({"do":"plan.review","args":request}), WAIT + Duration::from_secs(5));
     let Ok(response) = call else { return };
@@ -261,7 +261,7 @@ pub(crate) fn hook_claude() {
     let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
         return;
     };
-    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else {
+    let Some(terminal) = calling_terminal() else {
         return;
     };
     let Ok(Some(request)) = claude_request(&payload, &terminal) else {
@@ -285,6 +285,17 @@ pub(crate) fn hook_claude() {
     }
 }
 
+/// The terminal a hook or editor call came from, only when `HC_SOCKET` came with it. A Claude
+/// background session hosted by its daemon inherits a stale `HC_TERMINAL_ID` and neither
+/// `HC_SOCKET` nor `CANOPY_HOME`, so its calls would reach the default window, not this one.
+fn calling_terminal() -> Option<String> {
+    terminal_with_socket(std::env::var("HC_TERMINAL_ID").ok(), std::env::var_os("HC_SOCKET"))
+}
+
+fn terminal_with_socket(id: Option<String>, socket: Option<std::ffi::OsString>) -> Option<String> {
+    id.filter(|id| !id.is_empty()).filter(|_| socket.is_some_and(|s| !s.is_empty()))
+}
+
 /// Acts as a waiting editor only for the calling terminal's current plan.
 #[cfg(unix)]
 pub(crate) fn edit_cli(args: &[String]) -> i32 {
@@ -292,18 +303,19 @@ pub(crate) fn edit_cli(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         return 2;
     };
-    if let Ok(terminal) = std::env::var("HC_TERMINAL_ID")
+    if let Some(terminal) = calling_terminal()
         && let Ok(path) = Path::new(path).canonicalize()
         && is_plan_path(&path)
-        && let Ok(reply) = crate::control::call_timeout(
-            &json!({"do":"plan.edit","args":EditRequest { plan: true, terminal: AgentAddr(terminal), path }}),
-            WAIT + Duration::from_secs(5),
-        )
     {
-        match reply["edit"].as_str() {
-            Some("saved") => return 0,
-            Some("cancel") => return 1,
-            _ => {}
+        // Claude shows its alternate screen while this waits; say what it is waiting for.
+        eprintln!("Editing in Canopy: press Done in the plan panel to return (Preview cancels).");
+        let request = json!({"do":"plan.edit","args":EditRequest { plan: true, terminal: AgentAddr(terminal), path }});
+        if let Ok(reply) = crate::control::call_timeout(&request, WAIT + Duration::from_secs(5)) {
+            match reply["edit"].as_str() {
+                Some("saved") => return 0,
+                Some("cancel") => return 1,
+                _ => {}
+            }
         }
     }
     let available = |name: &str| {
@@ -349,6 +361,15 @@ fn choose_editor<'a>(visual: Option<&'a str>, editor: Option<&'a str>, has: impl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_needs_its_core_socket() {
+        let sock = Some("/tmp/c.sock".into());
+        assert_eq!(terminal_with_socket(Some("t2".into()), sock.clone()).as_deref(), Some("t2"));
+        assert_eq!(terminal_with_socket(Some("t5x".into()), None), None);
+        assert_eq!(terminal_with_socket(Some("t5x".into()), Some("".into())), None);
+        assert_eq!(terminal_with_socket(None, sock), None);
+    }
 
     #[test]
     fn editor_fallback_order() {
