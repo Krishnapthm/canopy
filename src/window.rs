@@ -489,6 +489,10 @@ pub struct AppWindow {
     /// Core's terminal records by address.
     live: HashMap<String, Value>,
     listed_once: bool,
+    /// Agents already warned about missing Canopy hooks this run: one toast per agent, not per start.
+    integration_warned: std::collections::HashSet<String>,
+    /// Agents that appeared and have not finished a turn yet: (program key, turn then, when seen).
+    integration_pending: HashMap<String, (String, u64, std::time::SystemTime)>,
     #[cfg(target_os = "macos")]
     notification_focus: Option<String>,
     /// Live folders by address (from the shell process).
@@ -623,6 +627,8 @@ impl AppWindow {
             watched: Watched::default(),
             live: HashMap::new(),
             listed_once: false,
+            integration_warned: Default::default(),
+            integration_pending: Default::default(),
             #[cfg(target_os = "macos")]
             notification_focus: None,
             cwds: HashMap::new(),
@@ -1048,7 +1054,20 @@ impl AppWindow {
             let loaded = settings::load_person();
             match loaded {
                 Ok(p) => {
+                    #[cfg(not(test))]
+                    let integration_changed = p.integration() != self.person.integration();
                     self.person = p;
+                    crate::programs::set_integration(self.person.integration());
+                    if let Some(unknown) = self.person.agents_integration_off_for.iter().find(|key| !crate::programs::is_program(key)) {
+                        self.toast(Toast { title: format!("No agent called \"{unknown}\""),
+                            body: Some("agents.integration_off_for takes keys from programs.json, such as \"claude\" or \"codex\".".into()),
+                            level: Level::Warning, action: Some(("canvas.pane_new".into(), json!({"kind":"file","path":crate::config::path()}))) }, window, cx);
+                    }
+                    // Startup installs once after this; a later change adds or removes the skill where it belongs.
+                    #[cfg(not(test))]
+                    if integration_changed && self.watched.settings.is_some() && let Err(error) = crate::skill::install_for_installed() {
+                        self.toast(Toast { title: "Could not update the Canopy skill".into(), body: Some(error.to_string()), level: Level::Error, action: None }, window, cx);
+                    }
                     let _ = std::fs::remove_file(file("settings.error"));
                     if let Some(warning) = std::fs::read_to_string(settings::path()).ok().and_then(|t| settings::unknown_keys(&t)) {
                         self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":crate::config::FILE, "body":warning, "level":"warning",
@@ -2304,6 +2323,7 @@ impl AppWindow {
     }
 
     fn terminals_listed(&mut self, v: Value, window: &mut Window, cx: &mut Context<Self>) {
+        let first = !self.listed_once;
         let mut list = v.get("terminals").cloned().unwrap_or(Value::Array(vec![]));
         let mut live = HashMap::new();
         for t in list.as_array_mut().into_iter().flatten() {
@@ -2329,6 +2349,8 @@ impl AppWindow {
         let terminals_changed = mods::publish_terminals(list);
         self.tend_terminals(true, window, cx);
         self.sync_saved_agents(&previous, window, cx);
+        // Agents running before Canopy started are not news.
+        if !first { self.watch_integration(&previous, window, cx); }
         if terminals_changed {
             self.refresh_snapshot_mods(cx);
         }

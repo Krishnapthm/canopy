@@ -279,6 +279,7 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     }
     let (Some(program), Some(name)) = (program, name) else { return fail(USAGE) };
     let _ = crate::programs::load();
+    if let Ok(person) = crate::settings::load_person() { crate::programs::set_integration(person.integration()); }
     let known = crate::programs::startable();
     let Some(run) = known.iter().find(|p| p["key"] == program.as_str() || p["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&program))) else {
         let keys: Vec<&str> = known.iter().filter_map(|p| p["key"].as_str()).collect();
@@ -371,6 +372,11 @@ pub fn read_session(terminal: &str) -> std::io::Result<Option<Session>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+/// When this terminal's SessionStart hook last saved its session.
+pub fn session_written(terminal: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(session_path(&crate::mods::app_dir(), terminal)?).ok()?.modified().ok()
 }
 
 pub fn end_session(terminal: &str) {
@@ -575,12 +581,14 @@ mod tests {
         if cfg!(unix) {
             assert_eq!(argv[0], "env");
             assert!(argv[..program].iter().any(|arg| arg == "VISUAL=canopy edit"));
+            assert!(argv[..program].iter().any(|arg| arg.starts_with("CLAUDE_CODE_PLUGIN_DIRS=")), "the plugin travels in the environment");
         }
-        assert_eq!(argv[program + 1], "--plugin-dir");
+        assert_eq!(argv[program + 1], "--settings");
         assert_eq!(argv[argv.len() - 3..argv.len() - 1], ["--model", "haiku"]);
         let task = argv.last().unwrap();
         assert!(task.starts_with("review src/x.rs\n\n") && task.contains("hc send t7 "), "{task}");
-        assert_eq!(spawn_argv(&["pi".to_owned()], None, None, "t7", "/c"), ["pi"], "no task, nothing appended");
+        let pi = spawn_argv(&["pi".to_owned()], None, None, "t7", "/c");
+        assert_eq!(pi.last().map(String::as_str), Some("pi"), "no task, nothing appended");
     }
 
     #[test]

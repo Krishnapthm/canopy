@@ -507,8 +507,9 @@ impl Core {
             if cfg!(unix) {
                 env["PATH"] = json!(std::env::var("PATH").unwrap_or_default());
             }
-            if argv.is_empty() || argv == [crate::window::shell()] {
-                crate::programs::shell_env(&crate::window::shell(), &mut env);
+            // Every agent started in this terminal, however it is started, finds Canopy's skill and hooks.
+            for (key, value) in crate::programs::terminal_env() {
+                env[key] = json!(value);
             }
         }
         let mut params = json!({"argv": argv, "cwd": cwd, "env": env, "labels": labels, "on": on, "keep": true, "display": display});
@@ -822,18 +823,17 @@ mod tests {
         let display = json!({"fg": "#25272c", "bg": "#ffffff", "cursor": "#25272c", "cell": [9, 18]});
         let expected = display.clone();
         let shell = crate::window::shell();
-        let expected_shell = shell.clone();
         let peer = std::thread::spawn(move || {
-            for plain in [true, false, false] {
+            // Local terminals, a bare shell or an agent command alike, carry the integration; remote ones do not.
+            for local in [true, false, true] {
                 let frame = frames.recv().unwrap();
                 let request: Value = serde_json::from_slice(&frame[HEADER..]).unwrap();
                 assert_eq!(request["method"], "terminal.run");
                 assert_eq!(request["params"]["size"], json!({"cols": 80, "rows": 24}));
                 assert_eq!(request["params"]["display"], expected);
                 let env = &request["params"]["env"];
-                let name = std::path::Path::new(&expected_shell).file_name().unwrap().to_str().unwrap();
-                assert_eq!(env.get("ZDOTDIR").is_some(), plain && !cfg!(windows) && name == "zsh");
-                assert_eq!(env.get("XDG_DATA_DIRS").is_some(), plain && !cfg!(windows) && name == "fish");
+                assert_eq!(env.get("VISUAL").and_then(Value::as_str), local.then_some("canopy edit"));
+                assert!(env.get("ZDOTDIR").is_none() && env.get("XDG_DATA_DIRS").is_none(), "no shell startup wrapper");
                 routes.lock().unwrap().replies.remove(&request["id"].as_u64().unwrap()).unwrap()
                     .send(Ok(json!({"address": "t1"}))).unwrap();
             }

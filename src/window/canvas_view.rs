@@ -3903,6 +3903,51 @@ impl AppWindow {
         }
     }
 
+    /// An agent that just started in a terminal reports through its SessionStart hook. Its first
+    /// finished turn is the check: by then SessionStart and UserPromptSubmit have both run, even
+    /// after a slow folder-trust prompt. Driven by core listings, so nothing ticks while agents idle.
+    pub(super) fn watch_integration(&mut self, previous: &HashMap<String, Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let turn = |record: &Value| record.get("turn").and_then(Value::as_u64).unwrap_or(0);
+        if self.person.agents_missing_integration_toast {
+            for (addr, record) in &self.live {
+                let Some(key) = live_agent_key(record) else { continue };
+                if previous.get(addr).and_then(live_agent_key) == Some(key) || self.integration_warned.contains(key)
+                    || crate::programs::hooks_expected(key).is_none() { continue; }
+                let seen = std::time::SystemTime::now() - INTEGRATION_SLACK;
+                self.integration_pending.insert(addr.clone(), (key.to_owned(), turn(record), seen));
+            }
+        } else {
+            self.integration_pending.clear();
+        }
+        let mut done = Vec::new();
+        for (addr, (key, start, seen)) in &self.integration_pending {
+            match self.live.get(addr) {
+                // Gone, or something else runs there now: nothing to say.
+                Some(record) if live_agent_key(record) == Some(key.as_str()) => {
+                    if turn(record) > *start { done.push((addr.clone(), Some((key.clone(), *seen)))); }
+                }
+                _ => done.push((addr.clone(), None)),
+            }
+        }
+        for (addr, check) in done {
+            self.integration_pending.remove(&addr);
+            if let Some((key, seen)) = check { self.check_integration(&addr, &key, seen, window, cx); }
+        }
+    }
+
+    fn check_integration(&mut self, addr: &str, key: &str, since: std::time::SystemTime, window: &mut Window, cx: &mut Context<Self>) {
+        if self.integration_warned.contains(key) { return; }
+        let Some(hint) = crate::programs::hooks_expected(key) else { return };
+        let reported = crate::wire::read_session(addr).ok().flatten().is_some_and(|s| s.program.0 == key)
+            && crate::wire::session_written(addr).is_some_and(|written| written >= since);
+        if reported { return; }
+        self.integration_warned.insert(key.to_owned());
+        let name = crate::programs::saved_program(&crate::programs::ProgramKey(key.into()))["name"].as_str().unwrap_or(key).to_owned();
+        let body = if hint.is_empty() { "Plan review, wiring and peer messages will not reach it. Start it in a new Canopy terminal.".to_owned() } else { hint };
+        self.toast(Toast { title: format!("{name} in {addr} started without Canopy's hooks"), body: Some(body),
+            level: Level::Warning, action: Some(("pane.focus".into(), json!({"pane":addr}))) }, window, cx);
+    }
+
     fn paused_agent<'a>(&self, pane: &'a canvas::Pane) -> Option<&'a canvas::SavedAgent> {
         let canvas::Kind::Terminal { agent: Some(agent), .. } = &pane.kind else { return None };
         (self.live.get(&pane.id).and_then(live_agent_key) != Some(agent.program.0.as_str())).then_some(agent)
@@ -6579,6 +6624,9 @@ fn icon_element(icon: &str, tint: bool, size: impl Into<gpui::Length> + std::mar
     }
 }
 
+/// The hook can run a moment before the core reports the agent in the foreground.
+const INTEGRATION_SLACK: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn live_agent_key(rec: &Value) -> Option<&str> {
     if rec["state"] != "live" || !crate::programs::agent_program(&rec["program"]) { return None; }
     rec["program"]["key"].as_str()
@@ -7237,6 +7285,41 @@ mod input_tests {
     const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
     const PLAN_COMMENT: &str = "window::canvas_view::input_tests::plan_comment_pointer_flow";
     const PLAN_EDIT: &str = "window::canvas_view::input_tests::plan_edit_source_flow";
+    const MISSING_HOOKS: &str = "window::canvas_view::input_tests::missing_hooks_warn_after_the_first_turn";
+
+    #[test]
+    fn missing_hooks_toast_waits_for_a_turn() { in_own_process(MISSING_HOOKS); }
+
+    #[gpui::test]
+    fn missing_hooks_warn_after_the_first_turn(cx: &mut TestAppContext) {
+        if !running_alone(MISSING_HOOKS) { return; }
+        let (view, cx) = panes(cx);
+        let claude = |turn: u64| json!({"state":"live","pid":1,"turn":turn,"program":{"key":"claude","agent":true}});
+        view.update_in(cx, |this, window, cx| {
+            // t2's SessionStart hook reported: its first turn passes quietly.
+            let before = this.live.clone();
+            this.live.insert("t2".into(), claude(0));
+            this.watch_integration(&before, window, cx);
+            let sessions = crate::mods::app_dir().join("sessions");
+            std::fs::create_dir_all(&sessions).unwrap();
+            std::fs::write(sessions.join("t2.json"), r#"{"program":"claude","session":"s1","cwd":"/tmp"}"#).unwrap();
+            let before = this.live.clone();
+            this.live.insert("t2".into(), claude(1));
+            this.watch_integration(&before, window, cx);
+            assert!(this.integration_warned.is_empty() && this.integration_pending.is_empty());
+
+            // t1 never reports. Before a turn (say, a folder-trust prompt) nothing is said.
+            let before = this.live.clone();
+            this.live.insert("t1".into(), claude(0));
+            this.watch_integration(&before, window, cx);
+            assert!(this.integration_pending.contains_key("t1") && this.integration_warned.is_empty());
+            let before = this.live.clone();
+            this.live.insert("t1".into(), claude(1));
+            this.watch_integration(&before, window, cx);
+            assert!(this.integration_warned.contains("claude"), "a finished turn without a report warns");
+            assert!(this.integration_pending.is_empty());
+        });
+    }
 
     #[test]
     fn file_panel_scrolls() { in_own_process(PANEL_WHEEL); }

@@ -120,6 +120,10 @@ This page is generated from the app's settings table, so it always matches the v
 | --- | --- | --- |
 | `open_plans` | `true` | Open supported agents' plan reviews in Canopy. |
 | `plan_approve` | `"manual"` | Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser. |
+| `integration` | `"auto"` | Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off. |
+| `integration_off_for` | `[]` | Agents (programs.json keys such as "codex") that get no Canopy skill or hooks while integration is auto. |
+| `missing_integration_toast` | `true` | Warn when an agent starts in a Canopy terminal without Canopy's hooks. |
+| `hook_trust` | `"review"` | review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking. |
 
 ## [app]
 

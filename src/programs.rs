@@ -49,6 +49,48 @@ pub enum UsageFormat {
     CodexRollout,
 }
 
+/// How a harness receives Canopy's hooks: the only per-harness code in the integration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HookFormat {
+    /// Written to the session bundle's `hooks/hooks.json`, loaded through `terminal_env`.
+    ClaudePlugin,
+    /// One `-c hooks.<Event>=<TOML>` per event on sessions Canopy starts.
+    CodexConfig,
+}
+
+/// config.toml's `[agents]` choices about putting Canopy into agent sessions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Integration {
+    pub off: bool,
+    pub off_for: Vec<String>,
+    pub bypass_trust: bool,
+}
+
+static INTEGRATION: std::sync::RwLock<Integration> = std::sync::RwLock::new(Integration { off: false, off_for: Vec::new(), bypass_trust: false });
+
+/// Called by whoever loaded config.toml: the window on each reload, a CLI before it launches an agent.
+pub fn set_integration(integration: Integration) {
+    *INTEGRATION.write().unwrap_or_else(|e| e.into_inner()) = integration;
+}
+
+fn integration() -> Integration { INTEGRATION.read().unwrap_or_else(|e| e.into_inner()).clone() }
+
+/// For an integrated agent whose sessions report through Canopy's hooks: what the person can do
+/// when they did not ("" when the entry has no `hooks_hint`). None for agents without hooks.
+pub fn hooks_expected(key: &str) -> Option<String> {
+    if !integration().allows(key) { return None; }
+    TABLE.with(|t| t.borrow().programs.get(key).filter(|e| e.hooks.is_some()).map(|e| e.hooks_hint.clone().unwrap_or_default()))
+}
+
+/// Whether programs.json has this key.
+pub fn is_program(key: &str) -> bool { TABLE.with(|t| t.borrow().programs.contains_key(key)) }
+
+impl Integration {
+    /// Whether Canopy puts its skill and hooks into this programs.json entry's sessions.
+    fn allows(&self, key: &str) -> bool { !self.off && !self.off_for.iter().any(|k| k == key) }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Usage {
     /// Log globs to read limits from; Claude has none, its status line reports them.
@@ -129,12 +171,35 @@ struct Entry {
     /// The agent's global skills folder (`~/` = home), where Canopy installs its skill.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     skills: Option<String>,
+    /// Arguments Canopy adds to sessions it starts itself (menu, `canopy spawn`, resume), never to
+    /// a command typed in a terminal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Released programs.json files declared Claude's hooks as `{"hooks": …}` here; read as `hooks`
+    /// with the `claude-plugin` format.
+    #[serde(default, skip_serializing)]
     session_plugin: Option<Value>,
+    /// Settings JSON for `--settings`, on sessions Canopy starts itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     launch_settings: Option<Value>,
+    /// Environment every local Canopy terminal gets while this agent's integration is on, so the
+    /// agent finds Canopy however it is started. `{plugin}` is the session bundle, `{env:NAME}`
+    /// the inherited value; empty `:` separators are dropped.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    terminal_env: BTreeMap<String, String>,
+    /// Canopy's hooks in the shared shape `{Event: [{matcher?, hooks: [{type, command, timeout?}]}]}`;
+    /// `{canopy}` is the app home's CLI link. `hook_format` says how this harness receives them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hooks: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hook_format: Option<HookFormat>,
+    /// Arguments that run the hooks without the harness's own trust review, added to sessions
+    /// Canopy starts when `[agents] hook_trust = "bypass"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    trust_bypass: Vec<String>,
+    /// What to do when this agent starts without Canopy's hooks, for the warning toast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hooks_hint: Option<String>,
     #[serde(default, deserialize_with = "usage_config", skip_serializing_if = "Option::is_none")]
     usage: Option<Usage>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -156,8 +221,14 @@ impl Entry {
         if !mine.resume.is_empty() { self.resume = mine.resume; }
         if !mine.continue_session.is_empty() { self.continue_session = mine.continue_session; }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
-        self.session_plugin = mine.session_plugin.or(self.session_plugin.take());
+        if let Some(hooks) = mine.hooks.or_else(|| mine.session_plugin.as_ref().and_then(|p| p.get("hooks").cloned())) {
+            self.hook_format = mine.hook_format.or(mine.session_plugin.is_some().then_some(HookFormat::ClaudePlugin)).or(self.hook_format);
+            self.hooks = Some(hooks);
+        }
         self.launch_settings = mine.launch_settings.or(self.launch_settings.take());
+        if !mine.terminal_env.is_empty() { self.terminal_env = mine.terminal_env; }
+        if !mine.trust_bypass.is_empty() { self.trust_bypass = mine.trust_bypass; }
+        self.hooks_hint = mine.hooks_hint.or(self.hooks_hint.take());
         self.usage = mine.usage.or(self.usage.take());
         if !mine.env.is_empty() { self.env = mine.env; }
         self.app = mine.app.or(self.app.take());
@@ -194,13 +265,16 @@ pub fn startable() -> Vec<Value> {
 
 /// Each startable agent's command (`run[0]`) and its skills folder, `~/` expanded against
 /// `$CANOPY_SKILL_HOME` when set (scripts/dev keeps the install in its scratch folder), else home.
+/// The bool says Canopy's skill does not belong there: integration is off for that agent, or the
+/// agent gets the skill from the session bundle instead (`claude-plugin` hooks).
 pub fn skill_folders() -> Vec<(String, std::path::PathBuf, bool)> {
     let home = std::env::var_os("CANOPY_SKILL_HOME").map(std::path::PathBuf::from).unwrap_or_else(crate::mods::home);
-    TABLE.with(|t| t.borrow().programs.values().filter_map(|e| {
+    let integration = integration();
+    TABLE.with(|t| t.borrow().programs.iter().filter_map(|(key, e)| {
         let command = e.run.first()?;
         let folder = e.skills.as_ref()?;
         let path = folder.strip_prefix("~/").map_or_else(|| std::path::PathBuf::from(folder), |rest| home.join(rest));
-        Some((command.clone(), path, e.session_plugin.is_some()))
+        Some((command.clone(), path, !integration.allows(key) || e.hook_format == Some(HookFormat::ClaudePlugin)))
     }).collect())
 }
 
@@ -231,8 +305,86 @@ pub fn saved_program(key: &ProgramKey) -> Value {
     })
 }
 
-pub fn session_plugin() -> Option<Value> {
-    TABLE.with(|t| t.borrow().programs.values().find_map(|e| e.session_plugin.as_ref()?.get("hooks").cloned()))
+/// The hooks for the session bundle's `hooks/hooks.json`, from the `claude-plugin` entry.
+#[cfg_attr(test, allow(dead_code))]
+pub fn plugin_hooks() -> Option<Value> {
+    TABLE.with(|t| t.borrow().programs.values()
+        .find(|e| e.hook_format == Some(HookFormat::ClaudePlugin))
+        .and_then(|e| e.hooks.as_ref().map(with_link)))
+}
+
+/// Hooks run the app home's CLI link: it survives updates, so a harness that trusts hooks by
+/// their text (Codex) keeps trusting them, and it always reaches this app (harness note G15).
+fn with_link(hooks: &Value) -> Value {
+    let link = shell_quote(&crate::mods::app_dir().join("bin/canopy").to_string_lossy(), false);
+    match hooks {
+        Value::String(s) => Value::String(s.replace("{canopy}", &link)),
+        Value::Array(a) => Value::Array(a.iter().map(with_link).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), with_link(v))).collect()),
+        other => other.clone(),
+    }
+}
+
+/// The harness's form of an entry's hooks as launch arguments; empty for formats that load otherwise.
+fn hook_args(e: &Entry) -> Vec<String> {
+    let Some(events) = e.hooks.as_ref().map(with_link) else { return Vec::new() };
+    match e.hook_format {
+        Some(HookFormat::CodexConfig) => events.as_object().into_iter().flatten()
+            .flat_map(|(event, hooks)| ["-c".to_owned(), format!("hooks.{event}={}", toml_inline(hooks))]).collect(),
+        Some(HookFormat::ClaudePlugin) | None => Vec::new(),
+    }
+}
+
+/// A JSON value as a TOML inline value, for `-c key=value`.
+fn toml_inline(value: &Value) -> String {
+    let join = |items: Vec<String>| items.join(",");
+    match value {
+        Value::Object(o) => format!("{{{}}}", join(o.iter().map(|(k, v)| {
+            let bare = !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            format!("{}={}", if bare { k.clone() } else { json!(k).to_string() }, toml_inline(v))
+        }).collect())),
+        Value::Array(a) => format!("[{}]", join(a.iter().map(toml_inline).collect())),
+        // A JSON string's escapes are valid in a TOML basic string.
+        Value::String(_) | Value::Number(_) | Value::Bool(_) => value.to_string(),
+        Value::Null => "\"\"".into(),
+    }
+}
+
+/// What every local Canopy terminal adds to its environment: `VISUAL` (an agent's plan editor opens
+/// in Canopy's dock; other files fall back to the user's editor) and each integrated agent's
+/// `terminal_env`. Nothing with `[agents] integration = "off"`.
+pub fn terminal_env() -> Vec<(String, String)> { terminal_env_with(&integration()) }
+
+fn terminal_env_with(integration: &Integration) -> Vec<(String, String)> {
+    if integration.off { return Vec::new(); }
+    let mut env = vec![("VISUAL".to_owned(), "canopy edit".to_owned())];
+    if let Ok(visual) = std::env::var("VISUAL") && !visual.trim().is_empty() && !visual.starts_with("canopy edit") {
+        env.push(("CANOPY_USER_VISUAL".into(), visual));
+    }
+    let plugin = crate::skill::session_bundle().to_string_lossy().into_owned();
+    TABLE.with(|t| for (key, e) in &t.borrow().programs {
+        if !integration.allows(key) { continue; }
+        env.extend(e.terminal_env.iter().map(|(name, value)| (name.clone(), env_value(value, &plugin))));
+    });
+    env
+}
+
+/// `{plugin}` and `{env:NAME}` in a `terminal_env` value; `:` around an empty inherited value goes.
+fn env_value(value: &str, plugin: &str) -> String {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let end = rest.find('}').map_or(rest.len(), |e| e + 1);
+        let token = &rest[..end];
+        if token == "{plugin}" { out.push_str(plugin); }
+        else if let Some(name) = env_source(token) { out.push_str(&std::env::var(name).unwrap_or_default()); }
+        else { out.push_str(token); }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out.split(':').filter(|part| !part.is_empty()).collect::<Vec<_>>().join(":")
 }
 
 pub fn session_note() -> String {
@@ -256,38 +408,43 @@ pub fn env_argv(mut argv: Vec<String>, env: Vec<(String, String)>) -> Vec<String
     wrapped
 }
 
-/// Add this program's Canopy launch arguments and return its per-session environment.
+/// For a session Canopy starts itself: adds the program's launch arguments (`flags`, argv-form
+/// hooks, `launch_settings`, the trust bypass when chosen) and returns the environment to start it
+/// with: `terminal_env()` (so it holds even where the core does not add it) and the entry's `env`.
+/// Never used on what a person types: that keeps every subcommand (`claude rc`) working as is.
 pub fn session_launch(argv: &mut Vec<String>, exe: &str) -> Vec<(String, String)> {
+    session_launch_with(argv, exe, &integration())
+}
+
+fn session_launch_with(argv: &mut Vec<String>, exe: &str, integration: &Integration) -> Vec<(String, String)> {
     let program = of(None, argv);
+    let mut env = terminal_env_with(integration);
     TABLE.with(|t| {
         let t = t.borrow();
-        let entry = t.programs.values().filter(|e| !e.run.is_empty() && argv.starts_with(&e.run))
-            .max_by_key(|e| e.run.len())
-            .or_else(|| program["key"].as_str().and_then(|key| t.programs.get(key)));
-        if let Some(e) = entry {
-            let note = t.note.as_deref().unwrap_or_default();
-            let plugin = crate::skill::session_bundle().to_string_lossy().into_owned();
-            let expand = |arg: &str| expand_flag(arg, exe, note).replace("{plugin}", &plugin);
-            if e.session_plugin.is_some() {
-                if !argv.windows(2).any(|w| w[0] == "--plugin-dir" && w[1] == plugin) {
-                    argv.extend(["--plugin-dir".into(), plugin.clone()]);
-                }
-            }
-            let flags: Vec<_> = e.flags.iter().map(|arg| expand(arg)).collect();
-            if flag_marker(&flags).is_some_and(|marker| !argv.contains(marker)) {
-                let at = if argv.starts_with(&e.run) { e.run.len() } else { usize::from(!argv.is_empty()) };
-                argv.splice(at..at, flags);
-            }
-            if let Some(settings) = &e.launch_settings && !argv.iter().any(|arg| arg == "--settings" || arg.starts_with("--settings=")) {
-                argv.extend(["--settings".into(), expand_flag(&settings.to_string(), exe, note)]);
-            }
-            return e.env.iter().map(|(key, value)| {
-                let value = env_source(value).map_or_else(|| expand(value), |source| std::env::var(source).unwrap_or_default());
-                (key.clone(), value)
-            }).collect();
+        let entry = t.programs.iter().filter(|(_, e)| !e.run.is_empty() && argv.starts_with(&e.run))
+            .max_by_key(|(_, e)| e.run.len())
+            .or_else(|| program["key"].as_str().and_then(|key| t.programs.get_key_value(key)));
+        let Some((key, e)) = entry else { return };
+        if !integration.allows(key) { return; }
+        let note = t.note.as_deref().unwrap_or_default();
+        let at = if argv.starts_with(&e.run) { e.run.len() } else { usize::from(!argv.is_empty()) };
+        let mut flags: Vec<_> = e.flags.iter().map(|arg| expand_flag(arg, exe, note)).collect();
+        flags.extend(hook_args(e));
+        if flag_marker(&flags).is_some_and(|marker| !argv.contains(marker)) {
+            argv.splice(at..at, flags);
         }
-        Vec::new()
-    })
+        if integration.bypass_trust && e.trust_bypass.first().is_some_and(|first| !argv.contains(first)) {
+            argv.splice(at..at, e.trust_bypass.iter().cloned());
+        }
+        if let Some(settings) = &e.launch_settings && !argv.iter().any(|arg| arg == "--settings" || arg.starts_with("--settings=")) {
+            argv.extend(["--settings".into(), expand_flag(&settings.to_string(), exe, note)]);
+        }
+        env.extend(e.env.iter().map(|(key, value)| {
+            let value = env_source(value).map_or_else(|| expand_flag(value, exe, note), |source| std::env::var(source).unwrap_or_default());
+            (key.clone(), value)
+        }));
+    });
+    env
 }
 
 pub fn shell_quote(word: &str, fish: bool) -> String {
@@ -332,79 +489,6 @@ fn expand_flag(arg: &str, exe: &str, note: &str) -> String {
         expand(&mut value, exe, note);
         value.to_string()
     } else { text(arg, exe, note) }
-}
-
-fn shell_files(table: &Table, exe: &str) -> [(&'static str, String); 2] {
-    let mut zsh = String::from("if [[ -n $CANOPY_USER_ZDOTDIR ]]; then\n  export ZDOTDIR=\"$CANOPY_USER_ZDOTDIR\"\nelse\n  unset ZDOTDIR\nfi\nunset CANOPY_USER_ZDOTDIR\n[[ ! -f ${ZDOTDIR:-$HOME}/.zshenv ]] || source \"${ZDOTDIR:-$HOME}/.zshenv\"\n");
-    let mut fish = String::from("if set -q CANOPY_USER_XDG_DATA_DIRS\n  set -gx XDG_DATA_DIRS $CANOPY_USER_XDG_DATA_DIRS\n  set -e CANOPY_USER_XDG_DATA_DIRS\nend\n");
-    for e in table.programs.values().filter(|e| !e.run.is_empty() && (!e.flags.is_empty() || e.session_plugin.is_some())) {
-        let name = &e.run[0];
-        if name.is_empty() || name.starts_with('-') || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)) { continue; }
-        // Only Canopy's flags: the menu's own launch arguments (`run[1..]`) are not what the person typed.
-        let plugin = crate::skill::session_bundle().to_string_lossy().into_owned();
-        let expand = |arg: &str| expand_flag(arg, exe, table.note.as_deref().unwrap_or_default()).replace("{plugin}", &plugin);
-        let flags: Vec<_> = e.flags.iter().map(|arg| expand(arg)).collect();
-        let plugin = e.session_plugin.as_ref().map(|_| crate::skill::session_bundle().to_string_lossy().into_owned());
-        let with_env = |fish| {
-            if e.env.is_empty() { return "command".to_owned(); }
-            let values = e.env.iter().map(|(key, value)| match env_source(value) {
-                Some(source) => {
-                    let inherited = if fish { format!("\"${source}\"") } else { format!("\"${{{source}-}}\"") };
-                    format!("{}{inherited}", shell_quote(&format!("{key}="), fish))
-                }
-                None => shell_quote(&format!("{key}={}", expand(value)), fish),
-            }).collect::<Vec<_>>().join(" ");
-            format!("command env {values}")
-        };
-        let zsh_command = with_env(false);
-        let settings = e.launch_settings.as_ref().map(|s| expand(&s.to_string()));
-        let words = |fish| flags.iter().map(|s| shell_quote(s, fish)).collect::<Vec<_>>().join(" ");
-        let command = shell_quote(name, false);
-        let plugin_zsh = plugin.as_ref().map(|p| format!("  if ! _canopy_contains_arg {} \"$@\"; then add+=( '--plugin-dir' {} ); fi\n", shell_quote(p, false), shell_quote(p, false))).unwrap_or_default();
-        let marker = flag_marker(&flags).map(|f| shell_quote(f, false));
-        let flags_zsh = marker.map(|marker| format!("  if ! _canopy_contains_arg {marker} \"$@\"; then add+=( {} ); fi\n", words(false))).unwrap_or_default();
-        let setting_line = settings.as_ref().map(|s| format!("  if ! _canopy_contains_arg '--settings' \"$@\"; then add+=( '--settings' {} ); fi\n", shell_quote(s, false))).unwrap_or_default();
-        zsh.push_str(&format!("function {command} {{\n  local -a add\n  _canopy_contains_arg() {{ local wanted=$1 arg; shift; for arg in \"$@\"; do [[ $arg == $wanted || $wanted == --settings && $arg == --settings=* ]] && return 0; done; return 1; }}\n{plugin_zsh}{flags_zsh}{setting_line}  {zsh_command} {command} \"$add[@]\" \"$@\"\n}}\n"));
-        let command = shell_quote(name, true);
-        let fish_command = with_env(true);
-        let plugin_fish = plugin.as_ref().map(|p| format!("  if not contains -- {} $argv; set -a add '--plugin-dir' {}; end\n", shell_quote(p, true), shell_quote(p, true))).unwrap_or_default();
-        let flags_fish = flag_marker(&flags).map(|marker| {
-            let check = if marker == "--settings" { "string match -qr '^--settings(=|$)' -- $argv".to_owned() } else { format!("contains -- {} $argv", shell_quote(marker, true)) };
-            format!("  if not {check}; set -a add {}; end\n", words(true))
-        }).unwrap_or_default();
-        let settings = settings.as_ref().map(|s| format!("  if not string match -qr '^--settings(=|$)' -- $argv; set -a add '--settings' {}; end\n", shell_quote(s, true))).unwrap_or_default();
-        fish.push_str(&format!("function {command}\n  set -l add\n{plugin_fish}{flags_fish}{settings}  {fish_command} {command} $add $argv\nend\n"));
-    }
-    [("zsh/.zshenv", zsh), ("fish/fish/vendor_conf.d/canopy.fish", fish)]
-}
-
-fn install_shell_files(table: &Table) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    for (name, text) in shell_files(table, &exe.to_string_lossy()) {
-        let path = crate::mods::app_dir().join("shell").join(name);
-        if std::fs::read_to_string(&path).ok().as_deref() == Some(&text) { continue; }
-        std::fs::create_dir_all(path.parent().unwrap()).and_then(|_| crate::persist::write_atomic(&path, text))
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    Ok(())
-}
-
-pub fn shell_env(shell: &str, env: &mut Value) {
-    let dir = crate::mods::app_dir().join("shell");
-    // shortcut: only local zsh/fish get typed-agent flags, add bash/Windows when their startup integration is needed.
-    if cfg!(windows) { return; }
-    match base(shell) {
-        "zsh" => {
-            env["ZDOTDIR"] = json!(dir.join("zsh"));
-            env["CANOPY_USER_ZDOTDIR"] = json!(std::env::var("ZDOTDIR").unwrap_or_default());
-        }
-        "fish" => {
-            let inherited = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-            env["XDG_DATA_DIRS"] = json!(format!("{}:{inherited}", dir.join("fish").display()));
-            env["CANOPY_USER_XDG_DATA_DIRS"] = json!(inherited);
-        }
-        _ => {}
-    }
 }
 
 #[derive(Clone)]
@@ -580,9 +664,11 @@ pub fn load() -> Result<(), String> {
         },
     };
     result?;
-    let installed = install_shell_files(&table);
+    // Releases before 0.1.11 wrapped agent commands in generated zsh/fish startup files here.
+    // Terminals now carry the integration in their environment; nothing reads this folder.
+    let _ = std::fs::remove_dir_all(crate::mods::app_dir().join("shell"));
     TABLE.with(|t| *t.borrow_mut() = table);
-    installed
+    Ok(())
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the
@@ -800,18 +886,24 @@ mod tests {
         let table = t();
         let note = table.note.as_deref().unwrap();
         assert!(note.contains("canopy spawn <program>") && note.contains("never your user's approval") && !note.contains("tell|ask"));
-        let hooks = &table.programs["claude"].session_plugin.as_ref().unwrap()["hooks"];
+        assert_eq!(table.programs["claude"].hook_format, Some(HookFormat::ClaudePlugin));
+        let hooks = table.programs["claude"].hooks.as_ref().unwrap();
         assert!(hooks["UserPromptSubmit"].to_string().contains("hook wire"));
         assert_eq!(hooks["PreToolUse"][0]["matcher"], "Bash");
         assert!(hooks["PreToolUse"].to_string().contains("hook work"));
         assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
         assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
         assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
-        let codex_flags = table.programs["codex"].flags.join(" ");
-        assert!(codex_flags.contains("hooks.Stop=") && codex_flags.contains("hook plan codex"));
-        assert!(codex_flags.contains("developer_instructions={note_json}"));
-        assert!(codex_flags.contains("hooks.SessionStart=") && codex_flags.contains("hooks.UserPromptSubmit="));
-        assert!(codex_flags.contains("hooks.PreToolUse=") && codex_flags.contains("hook work"));
+        let codex = &table.programs["codex"];
+        assert_eq!(codex.hook_format, Some(HookFormat::CodexConfig));
+        assert!(codex.flags.join(" ").contains("developer_instructions={note_json}"));
+        let codex_hooks = hook_args(codex).join(" ");
+        assert!(codex_hooks.contains("hooks.Stop=") && codex_hooks.contains("hook plan codex"));
+        assert!(codex_hooks.contains("hooks.SessionStart=") && codex_hooks.contains("hooks.UserPromptSubmit="));
+        assert!(codex_hooks.contains("hooks.PreToolUse=") && codex_hooks.contains("hook work"));
+        for entry in [&table.programs["claude"], codex] {
+            assert!(!entry.hooks.as_ref().unwrap().to_string().contains("\"canopy "), "hooks run the app home's CLI link, never a bare PATH lookup");
+        }
     }
 
     #[test]
@@ -826,80 +918,12 @@ mod tests {
         assert_eq!(expanded["encoded"][0], encoded);
         assert_eq!(expanded["command"], "'/a'\\''b' hook");
         let mut argv = vec!["claude".into(), "--settings".into(), "mine.json".into()];
-        session_launch(&mut argv, "/canopy");
-        assert!(argv.contains(&"--plugin-dir".into()));
-        assert!(argv.contains(&crate::skill::session_bundle().display().to_string()));
+        session_launch_with(&mut argv, "/canopy", &Integration::default());
+        assert!(!argv.contains(&"--plugin-dir".into()), "the plugin travels in the environment");
         assert_eq!(argv.iter().filter(|s| *s == "--settings").count(), 1);
         let with_session = argv.clone();
         session_launch(&mut argv, "/canopy");
         assert_eq!(argv, with_session);
-    }
-
-    #[test]
-    fn shell_integrations_restore_environment_quote_words_and_skip_existing_flags() {
-        let table: Table = serde_json::from_value(json!({"note":"a'b\\c\n\"$HOME\"", "programs":{
-            "test":{"run":["test-agent", "--local"],"flags":["--settings","{note}"]},
-            "bare":{"run":["bare"]}
-        }})).unwrap();
-        let files = shell_files(&table, "/a'b/canopy");
-        let zsh = &files[0].1;
-        let fish = &files[1].1;
-        assert_eq!(files[0].0, "zsh/.zshenv");
-        assert!(zsh.starts_with("if [[ -n $CANOPY_USER_ZDOTDIR ]]; then\n  export ZDOTDIR=\"$CANOPY_USER_ZDOTDIR\"\nelse\n  unset ZDOTDIR\nfi\nunset CANOPY_USER_ZDOTDIR\n"));
-        assert!(zsh.contains("source \"${ZDOTDIR:-$HOME}/.zshenv\"\nfunction 'test-agent' {"));
-        assert!(zsh.contains("_canopy_contains_arg()"));
-        assert!(zsh.contains("command 'test-agent' \"$add[@]\" \"$@\""));
-        assert_eq!(files[1].0, "fish/fish/vendor_conf.d/canopy.fish");
-        assert!(fish.starts_with("if set -q CANOPY_USER_XDG_DATA_DIRS\n  set -gx XDG_DATA_DIRS $CANOPY_USER_XDG_DATA_DIRS\n  set -e CANOPY_USER_XDG_DATA_DIRS\nend\n"));
-        assert!(fish.contains("function 'test-agent'\n  set -l add\n"));
-        assert!(fish.contains("command 'test-agent' $add $argv"));
-        assert!(!zsh.contains("function 'bare'"));
-        assert!(!fish.contains("function 'bare'"));
-        for (shell, text) in [("zsh", zsh), ("fish", fish)] {
-            use std::io::Write;
-            let child = std::process::Command::new(shell).arg("-n").stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn();
-            let mut child = match child {
-                Ok(child) => child,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => panic!("{shell}: {e}"),
-            };
-            child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
-            let out = child.wait_with_output().unwrap();
-            assert!(out.status.success(), "{shell}: {}", String::from_utf8_lossy(&out.stderr));
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn generated_zsh_keeps_user_startup_and_arguments() {
-        use std::os::unix::fs::PermissionsExt;
-        if std::process::Command::new("zsh").arg("--version").output().is_err() { return; }
-        let dir = std::env::temp_dir().join(format!("canopy-zsh-{}", std::process::id()));
-        let user = dir.join("user");
-        let integration = dir.join("integration");
-        let bin = dir.join("bin");
-        for path in [&user, &integration, &bin] { std::fs::create_dir_all(path).unwrap(); }
-        let note = "a'b\\c\n\"$HOME\" {note}";
-        let table: Table = serde_json::from_value(json!({"note":note,"programs":{
-            "test":{"run":["canopy-test-agent"],"flags":["--settings","{note}"]}
-        }})).unwrap();
-        std::fs::write(integration.join(".zshenv"), &shell_files(&table, "/canopy")[0].1).unwrap();
-        for (file, variable) in [(".zshenv", "ENV"), (".zprofile", "PROFILE"), (".zshrc", "RC"), (".zlogin", "LOGIN")] {
-            std::fs::write(user.join(file), format!("export CANOPY_TEST_{variable}=loaded\n")).unwrap();
-        }
-        let agent = bin.join("canopy-test-agent");
-        std::fs::write(&agent, "#!/bin/sh\nprintf '%s\\0' \"$@\"\n").unwrap();
-        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let out = std::process::Command::new("zsh").args(["-lic", "printf '%s\\0' \"$ZDOTDIR\" \"$CANOPY_TEST_ENV$CANOPY_TEST_PROFILE$CANOPY_TEST_RC$CANOPY_TEST_LOGIN\"; canopy-test-agent 'caller arg'; canopy-test-agent --settings mine; canopy-test-agent --settings=x"])
-            .env_clear().env("HOME", &user).env("ZDOTDIR", &integration).env("CANOPY_USER_ZDOTDIR", &user)
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display())).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let words: Vec<_> = out.stdout.split(|b| *b == 0).map(|b| String::from_utf8_lossy(b).into_owned()).collect();
-        assert_eq!(words, [user.display().to_string(), "loadedloadedloadedloaded".into(), "--settings".into(), note.into(), "caller arg".into(), "--settings".into(), "mine".into(), "--settings=x".into(), "".into()]);
-        let out = std::process::Command::new("zsh").args(["-c", "[[ ! -v ZDOTDIR && ! -v CANOPY_USER_ZDOTDIR && $CANOPY_TEST_ENV == loaded ]]"])
-            .env_clear().env("HOME", &user).env("ZDOTDIR", &integration).env("CANOPY_USER_ZDOTDIR", "").output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -922,7 +946,9 @@ mod tests {
         let mut argv = vec!["claude".into()];
         let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
         assert!(env.iter().any(|(key, value)| key == "VISUAL" && value == "canopy edit"));
-        assert_eq!(argv[1], "--plugin-dir");
+        let bundle = crate::skill::session_bundle().display().to_string();
+        assert!(env.iter().any(|(key, value)| key == "CLAUDE_CODE_PLUGIN_DIRS" && value.split(':').next() == Some(bundle.as_str())));
+        assert_eq!(argv[1], "--settings");
         let settings: Value = serde_json::from_str(argv.iter().skip_while(|arg| *arg != "--settings").nth(1).unwrap()).unwrap();
         assert_eq!(settings["statusLine"]["command"], format!("{} hook status", shell_quote("/tmp/a'b \"app\"", false)));
         let mut argv = vec!["codex".into()];
@@ -938,6 +964,41 @@ mod tests {
         session_launch(&mut with_user_override, "/tmp/canopy");
         assert!(with_user_override.iter().any(|arg| arg.contains("hooks.Stop=") && arg.contains("hook plan codex")));
         assert!(with_user_override.iter().any(|arg| arg == "hooks.Stop=[{hooks=[]}]"));
+    }
+
+    #[test]
+    fn integration_switches_and_the_trust_bypass() {
+        let off = Integration { off: true, ..Integration::default() };
+        let mut argv = vec!["codex".into()];
+        assert!(session_launch_with(&mut argv, "/c", &off).is_empty());
+        assert_eq!(argv, ["codex"], "integration off leaves the session alone");
+        let codex_off = Integration { off_for: vec!["codex".into()], ..Integration::default() };
+        session_launch_with(&mut argv, "/c", &codex_off);
+        assert_eq!(argv, ["codex"]);
+        assert!(!terminal_env_with(&Integration { off_for: vec!["claude".into()], ..Integration::default() }).iter().any(|(k, _)| k == "CLAUDE_CODE_PLUGIN_DIRS"));
+        let bypass = Integration { bypass_trust: true, ..Integration::default() };
+        let mut argv = vec!["codex".into(), "resume".into(), "abc".into()];
+        session_launch_with(&mut argv, "/c", &bypass);
+        session_launch_with(&mut argv, "/c", &bypass);
+        assert_eq!(argv[1], "--dangerously-bypass-hook-trust", "global flags go before the subcommand");
+        assert_eq!(argv.iter().filter(|a| *a == "--dangerously-bypass-hook-trust").count(), 1);
+        assert_eq!(&argv[argv.len() - 2..], ["resume", "abc"]);
+        let mut claude = vec!["claude".into()];
+        session_launch_with(&mut claude, "/c", &bypass);
+        assert!(!claude.contains(&"--dangerously-bypass-hook-trust".into()), "only agents that declare a bypass get one");
+    }
+
+    #[test]
+    fn codex_hooks_render_as_toml_and_env_values_expand() {
+        let hooks = json!({"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"'/a b/canopy' hook \"x\"","timeout":600}]}]});
+        let text = format!("hooks = {}", toml_inline(&hooks["PreToolUse"]));
+        let parsed: toml::Value = toml::from_str(&text).unwrap();
+        assert_eq!(parsed["hooks"][0]["matcher"].as_str(), Some("Bash"));
+        assert_eq!(parsed["hooks"][0]["hooks"][0]["command"].as_str(), Some("'/a b/canopy' hook \"x\""));
+        assert_eq!(parsed["hooks"][0]["hooks"][0]["timeout"].as_integer(), Some(600));
+        assert_eq!(env_value("{plugin}:{env:CANOPY_TEST_UNSET_VARIABLE}", "/p"), "/p");
+        assert_eq!(env_value("{plugin}:{env:HOME}", "/p"), format!("/p:{}", std::env::var("HOME").unwrap()));
+        assert_eq!(env_value("{other}", "/p"), "{other}");
     }
 
     #[test]

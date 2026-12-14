@@ -64,15 +64,16 @@ bind plain ctrl+letters programs rely on (ctrl+c, ctrl+d, ctrl+r, ...) unless as
 
 ## Agents in `programs.json`
 
-An agent entry's `run` is its command. `flags` are extra arguments,
-`env` supplies environment variables, and `skills` names its global
-skills folder. A `session_plugin` entry provides hooks for the plugin
-under the app home's `agents/canopy/`. Claude Code loads its skill from
-that plugin. Codex discovers the skill in `~/.agents/skills/canopy/`.
+An agent entry's `run` is its command. `skills` names its global skills
+folder. `terminal_env` sets variables in every local Canopy terminal, so the
+agent finds Canopy however it starts (`{plugin}` is the session bundle under
+the app home's `agents/canopy/`, `{env:NAME}` the inherited value). `hooks` is
+Canopy's hook table and `hook_format` says how the harness takes it:
+`claude-plugin` (the session bundle) or `codex-config` (`-c` arguments).
+`flags`, `launch_settings`, `env` and `trust_bypass` apply only to sessions
+Canopy starts itself, never to a typed command. Claude Code loads its skill
+from the plugin; Codex discovers it in `~/.agents/skills/canopy/`.
 `canopy skill remove` removes Canopy's marked skill files.
-
-Typed agents in plain local zsh and fish terminals get the same flags through
-generated shell functions; Canopy never edits the person's shell files.
 
 ## Instruction files
 

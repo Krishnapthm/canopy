@@ -752,6 +752,10 @@ successful reload.
 - `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
 - `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve in a Canopy plan review: `manual` (default), `accept_edits` or `auto`. Codex keeps its own chooser.
+- `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
+- `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
+- `agents.missing_integration_toast`: true (default) warns once per agent when it starts without reporting through Canopy's hooks.
+- `agents.hook_trust`: "review" (default) lets the agent ask the user to trust Canopy's hooks (Codex: `/hooks`). "bypass" passes the agent's trust-bypass flag to sessions Canopy starts; for Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking.
 - `canvas.random_pane_colors`: off (default) makes every new space gray, so its panes have no color until the user picks one. On gives each new space a random unused color that its panes inherit.
 - `canvas.space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal.size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
@@ -1472,25 +1476,22 @@ so embedded quotes and newlines stay valid.
 
 The note teaches `hc send`, `hc wait` and `hc read`, `canopy wire` for peers,
 and `canopy spawn` for helpers.
-Claude gets the Canopy session plugin. Codex gets
-`-c developer_instructions={note_json}` and per-launch hook overrides. Both
-harnesses get Wire hooks at session start and prompt submission, and a shell
-hook that redirects recognized service launches to `hc run`. Codex runs these
-hooks after the person trusts them in `/hooks`. The injected
-`developer_instructions` replaces that setting for Canopy-started Codex
-sessions only.
+Claude gets the Canopy session plugin through `CLAUDE_CODE_PLUGIN_DIRS`,
+which every local Canopy terminal sets, so any `claude` started there loads it.
+Codex gets `-c developer_instructions={note_json}` and its hooks as `-c
+hooks.<Event>=...` on sessions Canopy starts (menu, `canopy spawn`, resume).
+Both harnesses get Wire hooks at session start and prompt submission, and a
+shell hook that redirects recognized service launches to `hc run`. Codex runs
+these hooks after the person trusts them in `/hooks`, or without review when
+`agents.hook_trust = "bypass"`. The injected `developer_instructions` replaces
+that setting for Canopy-started Codex sessions only.
 
-Local menu launches receive the flags directly. In plain local zsh and fish
-terminals Canopy creates, typed agents receive the same flags through shell
-functions generated from `run` and `flags` under the app home's `shell/`.
-The function runs `command <run> <flags>` with the person's arguments. If
-those arguments already contain the first flag word (for example
-`--settings`), it passes them through without adding anything.
-The startup file restores the inherited `ZDOTDIR` or `XDG_DATA_DIRS` before
-children run; zsh sources the person's `.zshenv` and reads their remaining
-startup files normally. Canopy never edits the person's shell files.
-Remote terminals, bash, other shells and Windows have no typed-agent wrapper;
-remote and Windows menu launches also omit these flags.
+Canopy never adds arguments to a command the person types, so every
+subcommand (`claude rc`, `codex login`) runs unchanged. What reaches typed
+agents travels in the terminal's environment: `VISUAL=canopy edit` and each
+integrated entry's `terminal_env`. A typed `codex` therefore has the skill
+but not Canopy's hooks. Remote terminals get none of this; Windows menu
+launches omit the flags.
 
 ## Instruction files
 
