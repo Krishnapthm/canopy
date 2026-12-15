@@ -8,7 +8,8 @@
 # launcher entry and icon. macOS: Canopy.app into ~/Applications, keeping a
 # Developer ID signature intact (ad hoc for unsigned builds). The core, with
 # its own installer, into ~/.local/bin only if none is there yet; a core you
-# already have is left alone. Running this again updates the app.
+# already have is left alone. Running this again updates the app, or says it
+# is already the newest. `canopy update` runs this same script.
 # CANOPY_RELEASES_URL serves the app from elsewhere (tests, mirrors).
 set -eu
 
@@ -43,6 +44,23 @@ if [ "$os" = macos ] && [ "$arch" = x86_64 ]; then
 fi
 target="$os-$arch"
 
+# The installed app, if any, and the version it reports ("canopy 0.1.10").
+if [ "$os" = linux ]; then
+  data=${XDG_DATA_HOME:-$HOME/.local/share}
+  home="$data/canopy"
+  installed="$home/canopy"
+else
+  app="$HOME/Applications/Canopy.app"
+  installed="$app/Contents/MacOS/Canopy"
+fi
+version_of() { "$1" --version 2>/dev/null | sed -n 's/^canopy //p' | head -n 1; }
+updating=false
+old=
+if [ -e "$installed" ]; then
+  updating=true
+  [ -x "$installed" ] && old=$(version_of "$installed")
+fi
+
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
@@ -57,15 +75,25 @@ archive="canopy-$target.tar.gz"
 want=$(sed -n "s/^\([0-9a-f]\{64\}\)  $archive\$/\1/p" "$tmp/SHA256SUMS")
 [ -n "$want" ] || fail "no build for $target yet"
 
-say "Installing Canopy for $target..."
+if [ "$updating" = true ]; then say "Checking for a newer Canopy for $target..."; else say "Installing Canopy for $target..."; fi
 curl -fsSL "$releases/$archive" -o "$tmp/app.tar.gz" || fail "download failed"
 [ "$(sha256 "$tmp/app.tar.gz")" = "$want" ] || fail "download is damaged (checksum mismatch); try again"
 tar -xzf "$tmp/app.tar.gz" -C "$tmp"
+
+# The new app's own version, to say what changes (or that nothing does).
+if [ "$os" = linux ]; then new_exe="$tmp/canopy/canopy"; else new_exe="$tmp/Canopy.app/Contents/MacOS/Canopy"; fi
+new=
+[ -x "$new_exe" ] && new=$(version_of "$new_exe")
+if [ "$updating" = true ]; then
+  if [ -n "$new" ] && [ "$old" = "$new" ]; then
+    say "Canopy $old is already up to date."
+    exit 0
+  fi
+  say "Updating Canopy${old:+ $old} to ${new:-the newest version}..."
+fi
 mkdir -p "$bin"
 
 if [ "$os" = linux ]; then
-  data=${XDG_DATA_HOME:-$HOME/.local/share}
-  home="$data/canopy"
   mkdir -p "$data"
   rm -rf "$home.new"
   mv "$tmp/canopy" "$home.new"
@@ -93,7 +121,6 @@ EOF
     dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
 else
   apps="$HOME/Applications"
-  app="$apps/Canopy.app"
   mkdir -p "$apps"
   # Prepared in the temp folder, so Spotlight never indexes a half-made
   # bundle under a temporary name in Applications.
@@ -133,7 +160,11 @@ if [ ! -e "$bin/herdr-core" ] && ! command -v herdr-core >/dev/null 2>&1; then
   fi
 fi
 
-say "Canopy is installed. Open it from your apps, or run: canopy"
+if [ "$updating" = true ]; then
+  say "Canopy is updated${new:+ to $new}. Quit and reopen it to use the new version."
+else
+  say "Canopy is installed. Open it from your apps, or run: canopy"
+fi
 case ":$PATH:" in
   *":$bin:"*) ;;
   *) say "Add $bin to your PATH to use canopy and hc from a terminal." ;;

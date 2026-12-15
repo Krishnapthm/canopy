@@ -33,7 +33,8 @@ class DistributionTests(unittest.TestCase):
         path.chmod(0o755)
 
     def run_script(self, script, os_name, arch, *args):
-        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TEST_OS=os_name, TEST_ARCH=arch, CANOPY_RELEASES_URL="https://releases.example")
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TEST_OS=os_name, TEST_ARCH=arch, CANOPY_RELEASES_URL="https://releases.example",
+                   HOME=str(self.bin))  # an app installed on this machine must not count
         return subprocess.run(
             [str(ROOT / script), *args], cwd=ROOT, env=env,
             capture_output=True, text=True, check=False,
@@ -311,6 +312,57 @@ printf 'dev PATH added' >> "$3"''')
                 self.assertEqual(result.returncode, 97)
                 self.assertIn("unexpected build", result.stderr)
                 self.assertNotIn("Intel Macs", result.stderr)
+
+
+    def mirror_install(self, installed=None, release="0.2.0"):
+        """Runs install.sh for Linux against a file:// release mirror and the real curl.
+
+        `installed` is the version of the app already in place (None: a fresh install)."""
+        os.unlink(self.bin / "curl")
+        mirror = self.bin / "mirror"
+        source = self.bin / "source/canopy"
+        source.mkdir(parents=True)
+        app = source / "canopy"
+        app.write_text(f'#!/bin/sh\necho "canopy {release}"\n')
+        app.chmod(0o755)
+        (source / "canopy.svg").write_text("<svg/>")
+        mirror.mkdir()
+        archive = mirror / "canopy-linux-x86_64.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(source, arcname="canopy")
+        (mirror / "SHA256SUMS").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+        home = self.bin / "home"
+        (home / ".local/bin").mkdir(parents=True)
+        (home / ".local/bin/herdr-core").touch()
+        if installed:
+            old = home / ".local/share/canopy/canopy"
+            old.parent.mkdir(parents=True)
+            old.write_text(f'#!/bin/sh\necho "canopy {installed}"\n')
+            old.chmod(0o755)
+        env = dict(PATH=f"{self.bin}:/usr/bin:/bin", TEST_OS="Linux", TEST_ARCH="x86_64", HOME=str(home),
+                   XDG_DATA_HOME=str(home / ".local/share"), CANOPY_RELEASES_URL=f"file://{mirror}")
+        result = subprocess.run(["sh", str(ROOT / "distribution/install.sh")], env=env,
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result, (home / ".local/share/canopy/canopy").read_text()
+
+    def test_installer_says_installing_on_a_fresh_system(self):
+        result, _ = self.mirror_install()
+        self.assertIn("Installing Canopy for linux-x86_64", result.stdout)
+        self.assertIn("Canopy is installed.", result.stdout)
+        self.assertNotIn("Updating", result.stdout)
+
+    def test_installer_names_both_versions_when_updating(self):
+        result, app = self.mirror_install(installed="0.1.0")
+        self.assertIn("Updating Canopy 0.1.0 to 0.2.0", result.stdout)
+        self.assertIn("Quit and reopen it", result.stdout)
+        self.assertIn("canopy 0.2.0", app)
+
+    def test_installer_leaves_the_newest_version_alone(self):
+        result, app = self.mirror_install(installed="0.2.0")
+        self.assertIn("Canopy 0.2.0 is already up to date.", result.stdout)
+        self.assertNotIn("Quit and reopen", result.stdout)
+        self.assertIn("canopy 0.2.0", app)
 
 
 if __name__ == "__main__":
