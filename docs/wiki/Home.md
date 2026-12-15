@@ -16,7 +16,7 @@ Canopy is built around that workflow:
 - **Point instead of paste.** Select lines in a file, a region of an image, an element on a web page or a spot on a simulator screen, and quote it into an agent's prompt.
 - **Nothing dies with the window.** Your terminals run in [herdr-core](herdr-core), a small background program. Close Canopy, update it, or let it crash, and your agents keep working.
 
-Canopy runs the agent CLIs you already use, such as Claude Code and Codex, unchanged. It never sees your API keys, and the app itself sends no telemetry and checks for no updates.
+Canopy runs the agent CLIs you already use, such as Claude Code and Codex, unchanged. It never sees your API keys, and the app itself sends no telemetry. Its only request is one [update check](Updating) when it opens, which you can turn off.
 
 ## Where to start
 

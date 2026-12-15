@@ -55,6 +55,7 @@
 - [Commands](Commands)
 - [Files and Folders](Files-and-Folders)
 - [herdr-core](herdr-core)
+- [Updating](Updating)
 - [Labels](Labels)
 - [Glossary](Glossary)
 

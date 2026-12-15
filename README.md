@@ -22,7 +22,7 @@ curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/instal
 
 the installer also sets up herdr-core if you don't have it yet. open canopy from your apps or run `canopy`, then follow the [quick start](https://github.com/Krishnapthm/canopy/wiki/Quick-Start) to set up your first canvas.
 
-canopy never updates itself. to update, run the same command again.
+canopy tells you when a newer release exists (once, when it opens) and `canopy update` installs it. running the install command again does the same. never automatic: see [updating](https://github.com/Krishnapthm/canopy/wiki/Updating), including how to turn the check off.
 
 <details>
 <summary>uninstall</summary>
