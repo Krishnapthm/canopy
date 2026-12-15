@@ -46,7 +46,7 @@ Content search starts 300 ms after you stop typing. In a Git working tree it sea
 
 - On the canvas, file tabs appear in the top strip above the panel.
 - If two spaces have opened the same file, closing a linked pane in one space leaves the file tab in the other space.
-- Click a tab to select it. Hover for its full path. Click its X to close it.
+- Click a tab to select it. Hover for its name and folder. Click its X to close it.
 - Markdown and transcript previews accept text files up to 2 MiB. Word previews show the body text from up to 2 MiB of document XML.
 - Other text previews accept files up to 1 MiB and show the first 400,000 UTF-16 code units.
 - The tree loads at most 500 entries per folder and 5,000 entries in total.
@@ -54,7 +54,7 @@ Content search starts 300 ms after you stop typing. In a Git working tree it sea
 
 ## Copy, move, and rename files
 
-To rename the open file, click its name in the header. The name shows a light background on hover and a border while you edit it. Press Enter or click elsewhere to save, and Escape to cancel. A **File renamed** toast confirms it, and the tab follows the new name. Save an unsaved draft first.
+To rename the open file, click its name in the header. This works for every local file, including PDFs and images, which open as their own pane in the panel. A renamed PDF or image reopens under its new name, so wires it had are not kept. The name shows a light background on hover and a border while you edit it. Press Enter or click elsewhere to save, and Escape to cancel. A **File renamed** toast confirms it, and the tab follows the new name. Save an unsaved draft first.
 
 To open a file you copied, click the empty file area (**Select a file to preview it**) and paste. A file copied in Finder or another file manager opens, and so does a copied path, either absolute or relative to the space's folder.
 

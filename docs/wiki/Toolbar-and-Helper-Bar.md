@@ -49,5 +49,5 @@ Browser actions are in the [browser header](Browser-Pane#the-header). Sub-agent 
 
 ## Shortcut hints
 
-- Hover any toolbar, helper bar or terminal header button to see its name and its shortcut, when it has one. The tooltip sits centered just below the button, or just above it at the bottom of the window (the canvas toolbar), wherever your pointer entered it.
+- Hover any toolbar, helper bar or terminal header button to see its name and its shortcut, when it has one. The tooltip sits centered just below the button, or just above it at the bottom of the window (the canvas toolbar), wherever your pointer entered it. Tabs and space names add the folder or file path on a second line, with your home folder written as `~`.
 - Hold `Cmd` (`Ctrl` on Linux and Windows) for a moment to show every shortcut next to its button at once. See [Keys and Mouse](Keys-and-Mouse#show-keys).
