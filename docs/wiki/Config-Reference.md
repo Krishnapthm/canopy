@@ -147,6 +147,12 @@ This page is generated from the app's settings table, so it always matches the v
 | `pulse` | `true` | Slowly pulse the dot of a running command in the dropdown and the menu bar. |
 | `finish_toast` | `true` | Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts. |
 
+## [updates]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `check` | `true` | Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way. |
+
 ## [theme]
 
 | Key | Default | What it does |

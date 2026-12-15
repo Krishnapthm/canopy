@@ -673,6 +673,7 @@ The main ones:
   Remote machines and mobile access are paused. Local Simulator panes remain available.
 - Files: the branch button below the tree shows another local branch in the tree only, read-only. `files.branch_open {root, branch, path}` opens one file as it is on that branch without switching the checkout. `files.branch_switch {root, branch}` still switches the local checkout. Save Canopy editor drafts before switching.
 - Window: `window.minimize`, `window.maximize` (or back), `window.close`.
+- `app.update_check` toasts whether a newer release exists. `app.update {version?}` installs it for a copy install.sh made (any other copy opens the release page); only the person can run it, so agents never install Canopy.
 - `app.quit` exits Canopy while the core keeps terminals and agents running.
 - macOS also has `app.hide`, `app.hide_others`, and `app.show_all`.
 
@@ -786,6 +787,10 @@ sounds = { enabled = true }
   `quick_commands.running_dot` (default `both`) puts a small dot on the top bar's zap button and
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
+- `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release
+  exists and toasts it, with Update now (installs through install.sh, only for a copy it installed)
+  or View release. Nothing repeats and nothing is installed unasked. `false` stops the request;
+  Help > Check for Updates and `canopy update` still work. The wiki's Updating page has the rest.
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.

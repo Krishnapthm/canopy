@@ -10,6 +10,7 @@ mod floats;
 mod canvas_view;
 pub(crate) use canvas_view::browser::forget_browser_data_if_until_quit;
 mod ui;
+mod updates;
 mod movable;
 mod pane_drag;
 mod pane_size;
@@ -751,6 +752,10 @@ impl AppWindow {
             }, window, cx);
         }
         w.check_editors(window, cx);
+        #[cfg(not(test))]
+        if w.person.updates_check {
+            w.check_for_update(false, window, cx);
+        }
         install_layouts();
         let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
         // A layout whose mods are gone (Zen, T4, ADE after the update took
@@ -4028,6 +4033,8 @@ impl AppWindow {
                 });
                 self.write_person(|p| p.zoom = zoom, window, cx);
             }
+            "app.update_check" => self.check_for_update(true, window, cx),
+            "app.update" => if person { self.update_now(a, window, cx) } else { self.fail("only the person can update Canopy") },
             "app.quit" => cx.quit(),
             "window.close" | "window.minimize" | "window.maximize" => return self.window_command(name, window, cx),
             // Hiding apps is macOS's (bound natively there).

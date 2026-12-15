@@ -199,6 +199,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.zoom_out", &[], "Make everything smaller."),
     cmd("app.zoom_reset", &[], "Back to normal size."),
     cmd("app.menu", &[opt("group")], "Open the shared primary command menu, optionally a named group."),
+    cmd("app.update_check", &[], "Ask GitHub for the newest Canopy release and toast whether this one is current. Works whatever updates.check says."),
+    cmd("app.update", &[opt("version")], "Install the newest release with install.sh when this copy came from it, then toast to relaunch; any other copy opens the release page (version, from the update toast, names the page). Only the person can run it."),
     cmd("app.quit", &[], "Quit Canopy. Terminals keep running in the core."),
     cmd("app.hide", &[], "Hide the app (macOS)."),
     cmd("app.hide_others", &[], "Hide other apps (macOS)."),
