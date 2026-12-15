@@ -151,8 +151,7 @@ fn remove_bundle_files(dir: &Path) -> std::io::Result<bool> {
 /// On the window thread: installs for every installed agent with a skills folder, off-thread. Best effort, logged.
 #[cfg(not(test))]
 pub fn install_for_installed() -> std::io::Result<()> {
-    let plugin = crate::programs::session_plugin();
-    if let Some(hooks) = &plugin { install_bundle(&session_bundle(), hooks)?; }
+    if let Some(hooks) = crate::programs::plugin_hooks() { install_bundle(&session_bundle(), &hooks)?; }
     let folders = crate::programs::skill_folders();
     let list = crate::programs::startable();
     std::thread::spawn(move || {
@@ -162,9 +161,9 @@ pub fn install_for_installed() -> std::io::Result<()> {
             Err(e) => { tracing::warn!("Canopy skill: {e}"); return; }
         };
         let mut seen = std::collections::HashSet::new();
-        for (command, dir, session_plugin) in folders {
+        for (command, dir, not_here) in folders {
             if !found.contains(&command) || !seen.insert(dir.clone()) { continue; }
-            let update = if session_plugin { remove(&dir) } else { install(&dir) };
+            let update = if not_here { remove(&dir) } else { install(&dir) };
             match update {
                 Ok(true) => tracing::info!("updated Canopy skill: {}", dir.join("canopy/SKILL.md").display()),
                 Ok(false) => {}

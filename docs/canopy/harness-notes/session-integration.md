@@ -343,3 +343,41 @@ before the stub executable ran, and the denial told the model to retry in a
 wired terminal. The Codex fixture used its one-invocation hook trust override
 and Claude loaded the same handlers through session settings. Neither test
 used credentials or a paid model.
+
+## Environment-carried integration (2026-12-14)
+
+Probes used Claude Code **2.1.345** and Codex CLI **0.177.3** with scratch
+config homes, a dead loopback API address and no model turn.
+
+- **Claude Code 2.1.345, `CLAUDE_CODE_PLUGIN_DIRS`.** With only this variable
+  set to the session bundle (no `--plugin-dir`), `--print --output-format
+  stream-json --verbose --include-hook-events` listed `canopy@inline` in
+  `system/init.plugins` and `canopy:canopy` in its skills, and ran the
+  plugin's SessionStart and UserPromptSubmit hooks. Documented: "each loaded
+  the way a `--plugin-dir` flag loads it".
+  [Environment variables](https://code.claude.com/docs/en/env-vars)
+- **Claude Code 2.1.345, variable and flag together.** Setting the variable
+  and passing `--plugin-dir` for the same folder listed the plugin once and
+  ran each hook once.
+- **Claude Code 2.1.345, subcommands.** `claude --plugin-dir X --settings Y
+  remote-control` refuses to start ("`--settings` before `remote-control` is
+  not carried over"). With only the variable set, `claude remote-control
+  --help` runs. This is why Canopy no longer adds arguments to typed commands.
+- **Claude Code 2.1.345, plugin settings.** The plugin reference lists no
+  plugin-root `settings.json`, so the status line and the `canopy wire`
+  permission stay in `--settings` on sessions Canopy starts. The usage
+  feature installs its status line in the user's Claude settings separately.
+- **Codex CLI 0.177.3, `-c`.** Help now marks `-c` "Deprecated. Override a
+  legacy configuration key." `-c developer_instructions=...` still reached
+  `codex debug prompt-input`, and `-c hooks.Stop=[...]` parsed without error.
+  `--dangerously-bypass-hook-trust` is accepted as a root option ("Run enabled
+  hooks without requiring persisted hook trust for this invocation").
+- **Codex CLI 0.177.3, hook trust.** Docs: "new or changed hooks are marked
+  for review and skipped until trusted". The user's config held trusted
+  hashes for `/<session-flags>/config.toml` hooks, so a change in hook text
+  silently disables them again. Hook commands now run the app-home link
+  `<app home>/bin/canopy`, whose path does not change across updates.
+  [Codex hooks](https://learn.chatgpt.com/docs/hooks)
+- **Codex CLI 0.177.3, no environment hook.** Only `CODEX_HOME` relocates the
+  whole config; no variable adds hooks or config overrides. A typed `codex`
+  therefore gets the global skill but not Canopy's hooks.

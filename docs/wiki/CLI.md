@@ -15,6 +15,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
 | `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
 | `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
+| `canopy edit <file>` | The editor agents open (`$VISUAL`): Markdown in the Files panel, anything else in your editor. |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
@@ -44,4 +45,4 @@ canopy do canvas.arrange --layout row
 canopy do canvas.arrange '{"layout":"row"}'
 ```
 
-Agents that Canopy launches get Canopy as their `VISUAL` editor. For files outside plan review it opens your own editor: `VISUAL`, then `EDITOR`, then the first of `vi` and `nano` that is installed. `code` and `subl` get their wait flag so the agent waits until you close the file. When Canopy starts from the Dock, it reads `VISUAL` and `EDITOR` from your login shell.
+Every Canopy terminal sets `VISUAL=canopy edit`, so `canopy edit <file>` is the editor agents open there. An existing Markdown file outside the temp folder opens in the Files panel and the command waits for **Done** (see [Agent Setup](Agent-Setup#edit-a-plan-in-canopy)). Any other file opens in your own editor: the `VISUAL` you had before Canopy, then `EDITOR`, then the first of `vi` and `nano` that is installed. `code` and `subl` get their wait flag so the agent waits until you close the file. When Canopy starts from the Dock, it reads `VISUAL` and `EDITOR` from your login shell.

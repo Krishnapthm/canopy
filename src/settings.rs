@@ -500,6 +500,10 @@ person_settings! {
     browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
     plan_approve: PlanApprove = PlanApprove::Manual, "agents" => "Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser.";
+    agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
+    agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
+    agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
+    agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
     terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
@@ -536,6 +540,37 @@ person_settings! {
     theme: Option<crate::layout::ThemeChoice> = None, "theme" as "name" => "Theme name or light/dark names; unset follows the layout.";
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
+}
+
+/// Whether Canopy puts its skill and hooks into agent sessions (`[agents] integration`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Integration {
+    #[default]
+    Auto,
+    Off,
+}
+
+/// How an agent that reviews hooks before running them treats Canopy's (`[agents] hook_trust`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HookTrust {
+    /// The agent's own review, such as Codex's /hooks.
+    #[default]
+    Review,
+    /// Sessions Canopy starts get the agent's `trust_bypass` arguments.
+    Bypass,
+}
+
+impl Person {
+    /// What programs.rs needs from `[agents]` to launch sessions and fill terminal environments.
+    pub fn integration(&self) -> crate::programs::Integration {
+        crate::programs::Integration {
+            off: match self.agents_integration { Integration::Auto => false, Integration::Off => true },
+            off_for: self.agents_integration_off_for.clone(),
+            bypass_trust: match self.agents_hook_trust { HookTrust::Review => false, HookTrust::Bypass => true },
+        }
+    }
 }
 
 /// The permission mode an approved plan continues in. Claude only: Codex has no hook for it.

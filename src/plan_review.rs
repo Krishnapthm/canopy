@@ -35,8 +35,10 @@ pub struct Request {
 
 #[derive(Deserialize, Serialize)]
 pub struct EditRequest {
-    #[serde(default)]
-    pub(crate) claude_plan: bool,
+    /// An existing Markdown file outside the temp folder: any agent's plan. Other files, such as a
+    /// commit message or an agent's temporary prompt draft, stay in the person's own editor.
+    #[serde(default, alias = "claude_plan")]
+    pub(crate) plan: bool,
     pub(crate) terminal: AgentAddr,
     pub(crate) path: PathBuf,
 }
@@ -203,25 +205,13 @@ fn codex_reply(decision: Decision) -> Value {
 
 /// A Claude `/plan open` call has no pending ExitPlanMode review to bind against. Only
 /// route it into Canopy when its Markdown file is inside a configured Claude plan directory.
-fn is_claude_plan_path(path: &Path) -> bool {
-    let Ok(cwd) = std::env::current_dir() else { return false };
-    let home = crate::mods::home();
-    let config = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".claude"));
-    is_claude_plan_path_in(path, &cwd, &home, &config)
+fn is_plan_path(path: &Path) -> bool {
+    is_plan_path_in(path, &[std::env::temp_dir(), "/tmp".into()])
 }
 
-fn is_claude_plan_path_in(path: &Path, cwd: &Path, home: &Path, config: &Path) -> bool {
-    let Ok(path) = path.canonicalize() else { return false };
-    if !path.is_file() || path.extension().is_none_or(|ext| ext != "md") { return false; }
-    let mut dirs = vec![home.join(".claude/plans"), config.join("plans")];
-    for settings in [cwd.join(".claude/settings.json"), cwd.join(".claude/settings.local.json"), config.join("settings.json")] {
-        let Ok(bytes) = std::fs::read(settings) else { continue };
-        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else { continue };
-        if let Some(dir) = value["plansDirectory"].as_str().filter(|dir| !dir.trim().is_empty()) {
-            dirs.push(cwd.join(dir));
-        }
-    }
-    dirs.into_iter().filter_map(|dir| dir.canonicalize().ok()).any(|dir| path.starts_with(dir))
+fn is_plan_path_in(path: &Path, temp: &[PathBuf]) -> bool {
+    path.is_file() && path.extension().is_some_and(|ext| ext == "md")
+        && !temp.iter().filter_map(|dir| dir.canonicalize().ok()).any(|dir| path.starts_with(dir))
 }
 
 /// Codex's Stop hook has no approval action. Changes block in Plan Mode; Continue and Cancel
@@ -230,7 +220,7 @@ pub(crate) fn hook_codex() {
     let mut bytes = Vec::new();
     if std::io::stdin().take(512 * 1024).read_to_end(&mut bytes).is_err() { return; }
     let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else { return };
-    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
+    let Some(terminal) = calling_terminal() else { return };
     let Ok(Some(request)) = codex_request(&payload, &terminal) else { return };
     let call = crate::control::call_timeout(&json!({"do":"plan.review","args":request}), WAIT + Duration::from_secs(5));
     let Ok(response) = call else { return };
@@ -271,7 +261,7 @@ pub(crate) fn hook_claude() {
     let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
         return;
     };
-    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else {
+    let Some(terminal) = calling_terminal() else {
         return;
     };
     let Ok(Some(request)) = claude_request(&payload, &terminal) else {
@@ -295,6 +285,17 @@ pub(crate) fn hook_claude() {
     }
 }
 
+/// The terminal a hook or editor call came from, only when `HC_SOCKET` came with it. A Claude
+/// background session hosted by its daemon inherits a stale `HC_TERMINAL_ID` and neither
+/// `HC_SOCKET` nor `CANOPY_HOME`, so its calls would reach the default window, not this one.
+fn calling_terminal() -> Option<String> {
+    terminal_with_socket(std::env::var("HC_TERMINAL_ID").ok(), std::env::var_os("HC_SOCKET"))
+}
+
+fn terminal_with_socket(id: Option<String>, socket: Option<std::ffi::OsString>) -> Option<String> {
+    id.filter(|id| !id.is_empty()).filter(|_| socket.is_some_and(|s| !s.is_empty()))
+}
+
 /// Acts as a waiting editor only for the calling terminal's current plan.
 #[cfg(unix)]
 pub(crate) fn edit_cli(args: &[String]) -> i32 {
@@ -302,17 +303,19 @@ pub(crate) fn edit_cli(args: &[String]) -> i32 {
     let Some(path) = args.first() else {
         return 2;
     };
-    if let Ok(terminal) = std::env::var("HC_TERMINAL_ID")
+    if let Some(terminal) = calling_terminal()
         && let Ok(path) = Path::new(path).canonicalize()
-        && let Ok(reply) = crate::control::call_timeout(
-            &json!({"do":"plan.edit","args":EditRequest { claude_plan: is_claude_plan_path(&path), terminal: AgentAddr(terminal), path }}),
-            WAIT + Duration::from_secs(5),
-        )
+        && is_plan_path(&path)
     {
-        match reply["edit"].as_str() {
-            Some("saved") => return 0,
-            Some("cancel") => return 1,
-            _ => {}
+        // Claude shows its alternate screen while this waits; say what it is waiting for.
+        eprintln!("Editing in Canopy: press Done in the plan panel to return (Preview cancels).");
+        let request = json!({"do":"plan.edit","args":EditRequest { plan: true, terminal: AgentAddr(terminal), path }});
+        if let Ok(reply) = crate::control::call_timeout(&request, WAIT + Duration::from_secs(5)) {
+            match reply["edit"].as_str() {
+                Some("saved") => return 0,
+                Some("cancel") => return 1,
+                _ => {}
+            }
         }
     }
     let available = |name: &str| {
@@ -325,8 +328,10 @@ pub(crate) fn edit_cli(args: &[String]) -> i32 {
             })
         })
     };
+    // The person's own choice: VISUAL from before Canopy set it, then EDITOR (Canopy never sets it;
+    // CANOPY_USER_EDITOR is what releases before 0.1.11 saved).
     let visual = std::env::var("CANOPY_USER_VISUAL").ok();
-    let editor = std::env::var("CANOPY_USER_EDITOR").ok();
+    let editor = std::env::var("EDITOR").ok().or_else(|| std::env::var("CANOPY_USER_EDITOR").ok());
     let Some(editor) = choose_editor(visual.as_deref(), editor.as_deref(), available) else {
         eprintln!("canopy edit: no editor found");
         return 1;
@@ -342,7 +347,8 @@ pub(crate) fn edit_cli(args: &[String]) -> i32 {
 /// The editor `canopy edit` runs: $VISUAL, $EDITOR, then vi, then nano.
 /// GUI editors that return at once get their wait flag so the caller blocks until the file closes.
 fn choose_editor<'a>(visual: Option<&'a str>, editor: Option<&'a str>, has: impl Fn(&str) -> bool) -> Option<&'a str> {
-    let chosen = visual.filter(|s| !s.trim().is_empty()).or_else(|| editor.filter(|s| !s.trim().is_empty()))
+    let usable = |s: &&str| !s.trim().is_empty() && !s.trim_start().starts_with("canopy edit");
+    let chosen = visual.filter(usable).or_else(|| editor.filter(usable))
         .or_else(|| has("vi").then_some("vi"))
         .or_else(|| has("nano").then_some("nano"))?;
     Some(match chosen {
@@ -357,12 +363,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminal_needs_its_core_socket() {
+        let sock = Some("/tmp/c.sock".into());
+        assert_eq!(terminal_with_socket(Some("t2".into()), sock.clone()).as_deref(), Some("t2"));
+        assert_eq!(terminal_with_socket(Some("t5x".into()), None), None);
+        assert_eq!(terminal_with_socket(Some("t5x".into()), Some("".into())), None);
+        assert_eq!(terminal_with_socket(None, sock), None);
+    }
+
+    #[test]
     fn editor_fallback_order() {
         assert_eq!(choose_editor(Some("visual"), Some("editor"), |_| true), Some("visual"));
         assert_eq!(choose_editor(Some(""), Some("editor"), |_| true), Some("editor"));
         assert_eq!(choose_editor(None, None, |_| true), Some("vi"));
         assert_eq!(choose_editor(None, None, |s| s == "nano"), Some("nano"));
         assert_eq!(choose_editor(None, None, |_| false), None);
+        assert_eq!(choose_editor(Some("canopy edit"), Some("nano"), |_| true), Some("nano"), "never itself again");
         assert_eq!(choose_editor(Some("code"), None, |_| true), Some("code -w"), "a person's own code waits");
     }
 
@@ -451,29 +467,20 @@ mod tests {
     }
 
     #[test]
-    fn editor_accepts_only_existing_markdown_inside_claude_plan_directories() {
-        let root = std::env::temp_dir().join(format!("canopy-claude-plan-path-{}-{}", std::process::id(),
+    fn editor_takes_any_agents_markdown_but_not_temporary_drafts() {
+        let root = std::env::temp_dir().join(format!("canopy-plan-path-{}-{}", std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        let home = root.join("home");
-        let cwd = root.join("project");
-        let config = root.join("config");
-        let default_dir = home.join(".claude/plans");
-        let custom_dir = cwd.join("local-plans");
-        std::fs::create_dir_all(&default_dir).unwrap();
-        std::fs::create_dir_all(cwd.join(".claude")).unwrap();
-        std::fs::create_dir_all(&custom_dir).unwrap();
-        std::fs::create_dir_all(&config).unwrap();
-        let default_plan = default_dir.join("default.md");
-        let custom_plan = custom_dir.join("custom.md");
-        let other = cwd.join("README.md");
-        std::fs::write(&default_plan, "default").unwrap();
-        std::fs::write(&custom_plan, "custom").unwrap();
-        std::fs::write(&other, "not a plan").unwrap();
-        std::fs::write(cwd.join(".claude/settings.json"), r#"{"plansDirectory":"local-plans"}"#).unwrap();
-        assert!(is_claude_plan_path_in(&default_plan, &cwd, &home, &config));
-        assert!(is_claude_plan_path_in(&custom_plan, &cwd, &home, &config));
-        assert!(!is_claude_plan_path_in(&other, &cwd, &home, &config));
-        assert!(!is_claude_plan_path_in(&cwd.join("missing.md"), &cwd, &home, &config));
+        let (project, temp) = (root.join("project"), root.join("temp"));
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&temp).unwrap();
+        let [plan, notes, draft] = [project.join("plan.md"), project.join("COMMIT_EDITMSG"), temp.join("prompt.md")];
+        for file in [&plan, &notes, &draft] { std::fs::write(file, "text").unwrap(); }
+        let temps = [temp.clone()];
+        let plan = plan.canonicalize().unwrap();
+        assert!(is_plan_path_in(&plan, &temps), "any agent's Markdown plan opens in Canopy");
+        assert!(!is_plan_path_in(&notes.canonicalize().unwrap(), &temps), "a commit message stays in the person's editor");
+        assert!(!is_plan_path_in(&draft.canonicalize().unwrap(), &temps), "a temporary prompt draft stays in the person's editor");
+        assert!(!is_plan_path_in(&project.join("missing.md"), &temps));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

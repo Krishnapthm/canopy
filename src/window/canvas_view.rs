@@ -2312,14 +2312,16 @@ impl AppWindow {
         reply: std::sync::mpsc::Sender<Value>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(path) = request.path.to_str() else { return false; };
-        if !self.has_canvas() || !self.live.contains_key(&request.terminal.0)
-            || self.canvas_state.dirty.contains_key(path) || self.plan_editors.contains_key(path)
-            || self.plan_reviews.get(path).is_some_and(|review|
-                review.request.terminal != request.terminal || review.request.harness != crate::plan_review::Harness::Claude)
-        {
-            return false;
+    ) -> Result<(), &'static str> {
+        // A terminal this window does not show, or a path it cannot name, quietly keeps the terminal editor.
+        let Some(path) = request.path.to_str() else { return Err(""); };
+        if !self.live.contains_key(&request.terminal.0) { return Err(""); }
+        if !self.has_canvas() { return Err("Open a space first: plans open in its Files panel."); }
+        if self.canvas_state.dirty.contains_key(path) { return Err("The plan has unsaved changes in Canopy. Save or discard them, then edit again."); }
+        if self.plan_editors.contains_key(path) { return Err("The plan is already open for editing in Canopy."); }
+        if self.plan_reviews.get(path).is_some_and(|review|
+            review.request.terminal != request.terminal || review.request.harness != crate::plan_review::Harness::Claude) {
+            return Err("Another agent's review holds this plan in Canopy. Finish that review first.");
         }
         let tab = self.canvas_state.doc.panel.tabs.iter().find(|tab| matches!(tab,
             canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, opener: Some(terminal), .. }
@@ -2327,24 +2329,24 @@ impl AppWindow {
         if let Some(tab) = tab {
             let owner = self.canvas_state.panel_tab_space(&tab);
             self.canvas_state.show_dock_tab(tab, owner);
-        } else if request.claude_plan {
+        } else if request.plan {
             let terminal = request.terminal;
             if let Err(error) = self.open_plan_tab(path, Some(terminal.clone()), Some(terminal), window, cx) {
                 self.command_error("Open plan editor", &error, window, cx);
-                return false;
+                return Err("");
             }
         } else {
-            return false;
+            return Err("");
         }
         // Registered first, so the source editor opens with this wait's id and its Done reports back.
         self.plan_editors.insert(path.into(), super::PlanEditWait { id, reply });
         if let Err(error) = self.set_file_mode(path, FileMode::Source, None, window, cx) {
             self.plan_editors.remove(path);
             self.command_error("Open plan editor", &error, window, cx);
-            return false;
+            return Err("");
         }
         cx.notify();
-        true
+        Ok(())
     }
 
     fn decide_plan_review(
@@ -3940,6 +3942,51 @@ impl AppWindow {
             self.toast(Toast { title: "Could not read the saved session".into(), body: Some(error),
                 level: Level::Error, action: Some(("pane.focus".into(), json!({"pane":id}))) }, window, cx);
         }
+    }
+
+    /// An agent that just started in a terminal reports through its SessionStart hook. Its first
+    /// finished turn is the check: by then SessionStart and UserPromptSubmit have both run, even
+    /// after a slow folder-trust prompt. Driven by core listings, so nothing ticks while agents idle.
+    pub(super) fn watch_integration(&mut self, previous: &HashMap<String, Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let turn = |record: &Value| record.get("turn").and_then(Value::as_u64).unwrap_or(0);
+        if self.person.agents_missing_integration_toast {
+            for (addr, record) in &self.live {
+                let Some(key) = live_agent_key(record) else { continue };
+                if previous.get(addr).and_then(live_agent_key) == Some(key) || self.integration_warned.contains(key)
+                    || crate::programs::hooks_expected(key).is_none() { continue; }
+                let seen = std::time::SystemTime::now() - INTEGRATION_SLACK;
+                self.integration_pending.insert(addr.clone(), (key.to_owned(), turn(record), seen));
+            }
+        } else {
+            self.integration_pending.clear();
+        }
+        let mut done = Vec::new();
+        for (addr, (key, start, seen)) in &self.integration_pending {
+            match self.live.get(addr) {
+                // Gone, or something else runs there now: nothing to say.
+                Some(record) if live_agent_key(record) == Some(key.as_str()) => {
+                    if turn(record) > *start { done.push((addr.clone(), Some((key.clone(), *seen)))); }
+                }
+                _ => done.push((addr.clone(), None)),
+            }
+        }
+        for (addr, check) in done {
+            self.integration_pending.remove(&addr);
+            if let Some((key, seen)) = check { self.check_integration(&addr, &key, seen, window, cx); }
+        }
+    }
+
+    fn check_integration(&mut self, addr: &str, key: &str, since: std::time::SystemTime, window: &mut Window, cx: &mut Context<Self>) {
+        if self.integration_warned.contains(key) { return; }
+        let Some(hint) = crate::programs::hooks_expected(key) else { return };
+        let reported = crate::wire::read_session(addr).ok().flatten().is_some_and(|s| s.program.0 == key)
+            && crate::wire::session_written(addr).is_some_and(|written| written >= since);
+        if reported { return; }
+        self.integration_warned.insert(key.to_owned());
+        let name = crate::programs::saved_program(&crate::programs::ProgramKey(key.into()))["name"].as_str().unwrap_or(key).to_owned();
+        let body = if hint.is_empty() { "Plan review, wiring and peer messages will not reach it. Start it in a new Canopy terminal.".to_owned() } else { hint };
+        self.toast(Toast { title: format!("{name} in {addr} started without Canopy's hooks"), body: Some(body),
+            level: Level::Warning, action: Some(("pane.focus".into(), json!({"pane":addr}))) }, window, cx);
     }
 
     fn paused_agent<'a>(&self, pane: &'a canvas::Pane) -> Option<&'a canvas::SavedAgent> {
@@ -6644,6 +6691,9 @@ fn icon_element(icon: &str, tint: bool, size: impl Into<gpui::Length> + std::mar
     }
 }
 
+/// The hook can run a moment before the core reports the agent in the foreground.
+const INTEGRATION_SLACK: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn live_agent_key(rec: &Value) -> Option<&str> {
     if rec["state"] != "live" || !crate::programs::agent_program(&rec["program"]) { return None; }
     rec["program"]["key"].as_str()
@@ -7302,6 +7352,41 @@ mod input_tests {
     const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
     const PLAN_COMMENT: &str = "window::canvas_view::input_tests::plan_comment_pointer_flow";
     const PLAN_EDIT: &str = "window::canvas_view::input_tests::plan_edit_source_flow";
+    const MISSING_HOOKS: &str = "window::canvas_view::input_tests::missing_hooks_warn_after_the_first_turn";
+
+    #[test]
+    fn missing_hooks_toast_waits_for_a_turn() { in_own_process(MISSING_HOOKS); }
+
+    #[gpui::test]
+    fn missing_hooks_warn_after_the_first_turn(cx: &mut TestAppContext) {
+        if !running_alone(MISSING_HOOKS) { return; }
+        let (view, cx) = panes(cx);
+        let claude = |turn: u64| json!({"state":"live","pid":1,"turn":turn,"program":{"key":"claude","agent":true}});
+        view.update_in(cx, |this, window, cx| {
+            // t2's SessionStart hook reported: its first turn passes quietly.
+            let before = this.live.clone();
+            this.live.insert("t2".into(), claude(0));
+            this.watch_integration(&before, window, cx);
+            let sessions = crate::mods::app_dir().join("sessions");
+            std::fs::create_dir_all(&sessions).unwrap();
+            std::fs::write(sessions.join("t2.json"), r#"{"program":"claude","session":"s1","cwd":"/tmp"}"#).unwrap();
+            let before = this.live.clone();
+            this.live.insert("t2".into(), claude(1));
+            this.watch_integration(&before, window, cx);
+            assert!(this.integration_warned.is_empty() && this.integration_pending.is_empty());
+
+            // t1 never reports. Before a turn (say, a folder-trust prompt) nothing is said.
+            let before = this.live.clone();
+            this.live.insert("t1".into(), claude(0));
+            this.watch_integration(&before, window, cx);
+            assert!(this.integration_pending.contains_key("t1") && this.integration_warned.is_empty());
+            let before = this.live.clone();
+            this.live.insert("t1".into(), claude(1));
+            this.watch_integration(&before, window, cx);
+            assert!(this.integration_warned.contains("claude"), "a finished turn without a report warns");
+            assert!(this.integration_pending.is_empty());
+        });
+    }
 
     #[test]
     fn file_panel_scrolls() { in_own_process(PANEL_WHEEL); }
@@ -7325,9 +7410,9 @@ mod input_tests {
             this.listed_once = false;
             this.live.insert("t1".into(), json!({"state":"live","pid":1}));
             let request = crate::plan_review::EditRequest {
-                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), claude_plan: true,
+                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), plan: true,
             };
-            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(1), request, reply, window, cx));
+            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(1), request, reply, window, cx).is_ok());
             assert_eq!(this.canvas_state.shown_mode(&super::FileHost::Panel, file), super::FileMode::Source);
             assert_eq!(this.panel_viewer(file).1.props["plan_edit"], 1, "the source editor reports Done for this wait");
         });
@@ -7342,9 +7427,9 @@ mod input_tests {
         let (reply, answer) = std::sync::mpsc::channel();
         view.update_in(cx, |this, window, cx| {
             let request = crate::plan_review::EditRequest {
-                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), claude_plan: true,
+                terminal: crate::comments::AgentAddr("t1".into()), path: path.clone(), plan: true,
             };
-            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(2), request, reply, window, cx));
+            assert!(this.begin_plan_edit(crate::plan_review::ReviewId(2), request, reply, window, cx).is_ok());
             this.file_mode_command(&json!({"path":file,"mode":"preview"}), window, cx);
         });
         assert_eq!(answer.try_recv().unwrap()["edit"], "cancel", "Preview without Done cancels the waiting editor");

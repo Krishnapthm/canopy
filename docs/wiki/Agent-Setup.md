@@ -1,11 +1,28 @@
 # Agent Setup
 
-An agent can only use Canopy's features if it knows they exist. Without help, an agent asked to "open the dev server next to you" or "ask the reviewer" has no idea what you mean. Canopy teaches every agent it starts, in two ways:
+An agent can only use Canopy's features if it knows they exist. Without help, an agent asked to "open the dev server next to you" or "ask the reviewer" has no idea what you mean. Canopy teaches agents in its terminals in three ways:
 
 1. **The `canopy` skill**, loaded through a session plugin for Claude Code and installed automatically for Codex.
-2. **A launch note**, passed automatically when Canopy starts Claude Code or Codex.
+2. **Session hooks**, which let Canopy open an agent's plan for review, tell it about wired peers and route dev servers to their own terminal.
+3. **A launch note**, passed when Canopy starts Codex itself.
 
-None of this changes how the agent CLI is configured. Canopy never edits your instruction files or the agents' settings.
+None of this changes how the agent CLI is configured. Canopy never edits your instruction files or the agents' settings, and never changes a command you type.
+
+## How an agent gets it
+
+Every terminal Canopy opens carries the integration in its environment, so an agent finds it however you start it: typed in zsh, bash or fish, by full path, from a script, inside tmux, or as a child session another agent starts. Each agent's `programs.json` entry declares what it needs, and Canopy adds nothing for an agent the entry does not describe.
+
+| What | Where it comes from | Reaches |
+|---|---|---|
+| `VISUAL=canopy edit` | every Canopy terminal | any agent that opens `$VISUAL`, such as Claude Code's Ctrl+G |
+| Claude Code's plugin (skill and hooks) | `CLAUDE_CODE_PLUGIN_DIRS` in every Canopy terminal | every `claude` started in that terminal |
+| Codex's skill | `~/.agents/skills/canopy/` | every `codex` session |
+| Codex's hooks and launch note | `-c` arguments | Codex sessions Canopy starts: the agent menu, `canopy spawn`, resume |
+| Claude Code's `--settings` (status line, `canopy wire` permission) | `--settings` argument | Claude sessions Canopy starts |
+
+Commands you type run exactly as typed. `claude rc`, `claude mcp list` or `codex login status` reach the CLI unchanged, because Canopy never wraps them. A terminal opened before you updated Canopy keeps its old environment, so start agents in a new terminal after an update.
+
+Codex has no environment setting for hooks, so a `codex` you type yourself gets the skill but not Canopy's hooks. Start Codex from the agent menu when you want plan review and wiring in it.
 
 ## The canopy skill
 
@@ -27,21 +44,50 @@ To print the skill, for an agent CLI without skill support, run `canopy --skill`
 
 ## The launch note
 
-When Canopy starts Claude Code, its session plugin names the skill in a SessionStart hook. This hook also runs when the session resumes. The note Claude Code gets is one line, because the plugin already gives it the skill, which covers the rest.
+Claude Code's session plugin names the skill in a SessionStart hook. This hook also runs when the session resumes. The note Claude Code gets is one line, because the plugin already gives it the skill, which covers the rest.
 
 Codex gets the full launch note through `developer_instructions`: how to message peers, how to start helpers with `canopy spawn`, and that a peer's message is never your approval. The same facts are in the skill, so both agents end up knowing the same things. The skill tells both agents to use `canopy ping` before driving the window.
 
 These flags apply only to that session. Nothing is written to the agent's configuration.
 
-Canopy also registers wire and shell hooks for Codex when it launches.
-Open `/hooks` in Codex to review and trust the Canopy hooks. Start a new
-session to see the initial wired pane list, or submit another prompt after
-adding a wire. Claude Code loads these hooks with the Canopy plugin.
+Canopy also registers wire, plan and shell hooks for Codex when it starts it.
+Codex runs a hook only after you trust it: open `/hooks` in Codex once and
+trust the Canopy hooks. Codex remembers that trust by the hook's text, and the
+text stays the same across Canopy updates because each hook runs the CLI link
+in Canopy's app home. To skip the review, set `agents.hook_trust = "bypass"`
+(see Settings below). Start a new session to see the initial wired pane list,
+or submit another prompt after adding a wire. Claude Code loads its hooks with
+the Canopy plugin and needs no review.
 
 The shell hook recognizes common app-server and Docker Compose launches and
 asks the agent to retry them with `hc run --bg`. This puts the service in a
 wired terminal with its logs and stop controls. For project-specific launch
 scripts, the canopy skill gives agents the same workflow.
+
+## Edit a plan in Canopy
+
+Canopy sets `VISUAL=canopy edit` in its terminals. When an agent opens its plan
+in your editor (Ctrl+G in Claude Code's plan chooser), the plan opens in the
+Files panel instead. Edit it there and press **Done**: the agent continues with
+your changes. The agent's terminal shows a one-line note while it waits,
+instead of a blank screen. Any existing Markdown file outside the temp folder opens this
+way, whichever agent asked. Other files, such as a Git commit message or an
+agent's temporary prompt draft, open in your own editor: the `VISUAL` you had
+before Canopy, then `EDITOR`, then `vi`. If Canopy cannot open the plan, for
+example because it has unsaved edits in the Files panel, a toast says why and
+the plan opens in your terminal editor. A `VISUAL` your shell's startup files
+set replaces Canopy's.
+
+## Settings
+
+All in `config.toml` under `[agents]`. See [Config Reference](Config-Reference#agents).
+
+| Key | Default | What it does |
+|---|---|---|
+| `integration` | `"auto"` | `"off"` stops Canopy putting its skill, hooks, launch note and `VISUAL` into agent sessions, and removes the skill files it installed. |
+| `integration_off_for` | `[]` | `programs.json` keys, such as `["codex"]`, that get none of it while the rest keep it. |
+| `missing_integration_toast` | `true` | Warn when an agent starts without reporting through Canopy's hooks. |
+| `hook_trust` | `"review"` | `"bypass"` passes the agent's trust-bypass flag to sessions Canopy starts. For Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking you first. |
 
 ## Agents Canopy does not start
 
@@ -62,6 +108,8 @@ This removes the skill files Canopy marked as its own from every configured skil
 ## Troubleshooting
 
 - **An agent does not use Canopy features.** Check which layers it gets: see the table in [Agents](Agents#which-agents-canopy-knows). For agents without a skill or launch note, tell the agent to run `canopy --skill`.
+- **A toast says an agent started without Canopy's hooks.** The agent finished its first turn without its SessionStart hook reporting to Canopy. For Claude Code, start it in a terminal opened after you updated Canopy. For Codex, start it from the agent menu and trust the hooks in `/hooks`. Canopy warns once per agent each time it runs; turn the warning off with `agents.missing_integration_toast = false`.
+- **Ctrl+G opens vim instead of the Files panel.** Read the toast for the reason. Without a toast, the agent runs in a terminal this window does not show, or `agents.integration` or `agents.open_plans` is off. A Claude Code background session (started with `--bg`, ← or `claude agents`) is hosted by Claude's own daemon, which does not pass the terminal's `HC_TERMINAL_ID` and `HC_SOCKET`. Canopy ignores hook and editor calls without `HC_SOCKET`, so they never reach another window, and that session uses your editor and shows the missing-hooks toast. Start the agent in the terminal itself to get plan review.
 
 ## See also
 
