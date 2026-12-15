@@ -15,6 +15,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
 | `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
 | `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
+| `canopy edit <file>` | The editor agents open (`$VISUAL`): Markdown in the Files panel, anything else in your editor. |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
