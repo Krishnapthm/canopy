@@ -2,6 +2,25 @@
 
 Canopy is based on [herdr-app](https://github.com/herdrdev/herdr-app); its history up to the fork is in that repository.
 
+## [0.1.11] - 2026-12-15
+
+Agents find Canopy from any shell, and docked PDFs and images learn to rename.
+
+### New
+- **Agent integration travels in the terminal environment.** Every local Canopy terminal sets `VISUAL=canopy edit` and each integrated agent's `terminal_env`, and Claude Code loads the Canopy plugin from `CLAUDE_CODE_PLUGIN_DIRS`. It now works from bash, scripts, tmux, full paths and an agent's own child sessions, and `claude rc` starts again. (#156)
+- **Ctrl+G opens any agent's Markdown plan** in the Files panel, not only Claude's. A refusal shows a toast with its reason, and other files go to your own editor. `canopy edit <file>` is the command behind it. (#156)
+- **A toast when an agent's hooks are missing.** If an agent's first turn ends without its SessionStart hook reporting, Canopy shows one toast per agent per run with a jump action. (#156)
+- **New `[agents]` settings:** `integration` (`auto` or `off`), `integration_off_for`, `missing_integration_toast` and `hook_trust` (`review` or `bypass`, which passes Codex `--dangerously-bypass-hook-trust` on sessions Canopy starts). (#156)
+- **Rename docked PDFs and images** from their header with the same click-to-rename field as other files. The file is renamed on disk and the pane reopens under the new name, without its wires. (#155)
+- **Paths on hover** for space tabs, a space's name on the canvas, and file and docked PDF or image tabs. (#155)
+
+### Changed
+- **Typed commands run as typed.** `flags`, `launch_settings`, `env` and `trust_bypass` apply only to sessions Canopy starts from the menu, `canopy spawn` or resume. The generated zsh and fish `claude` and `codex` functions are gone, and their old `shell/` folder is removed on start. (#156)
+- **Agent hooks are one `hooks` table per agent** with a `hook_format` of `claude-plugin` or `codex-config`. Hook commands run `<app home>/bin/canopy`, so Codex's trust hash stays stable across updates. The old `session_plugin` key is still read. (#156)
+
+### Fixed
+- The docked PDF toolbar no longer folds into More at the default panel width. (#155)
+
 ## [0.1.10] - 2026-12-13
 
 Files and docked panes get a proper header, quick commands learn about spaces and failures, and Canopy uses about a fifth less memory.
