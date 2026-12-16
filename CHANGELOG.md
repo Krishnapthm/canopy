@@ -4,9 +4,11 @@ Canopy is based on [herdr-app](https://github.com/herdrdev/herdr-app); its histo
 
 ## [0.1.11] - 2026-12-15
 
-Agents find Canopy from any shell, and docked PDFs and images learn to rename.
+Canopy tells you when a newer version is out and can install it. Agents find Canopy from any shell, and docked PDFs and images learn to rename.
 
 ### New
+- **New version notice and `canopy update`.** At launch Canopy makes one background request to the GitHub releases page and shows a toast when a newer version exists. `canopy update` installs it with the release's `install.sh`, and `canopy update --check` only reports. Updating runs only on a copy installed by `install.sh`, and only when you ask. Help > Check for Updates does the same from the menu. Set `updates.check = false` in config.toml to stop the launch request. (#158)
+- **The installer says what it is doing:** installing, updating from one version to another, or already up to date, with a relaunch hint after an update. (#158)
 - **Agent integration travels in the terminal environment.** Every local Canopy terminal sets `VISUAL=canopy edit` and each integrated agent's `terminal_env`, and Claude Code loads the Canopy plugin from `CLAUDE_CODE_PLUGIN_DIRS`. It now works from bash, scripts, tmux, full paths and an agent's own child sessions, and `claude rc` starts again. (#156)
 - **Ctrl+G opens any agent's Markdown plan** in the Files panel, not only Claude's. A refusal shows a toast with its reason, and other files go to your own editor. `canopy edit <file>` is the command behind it. (#156)
 - **A toast when an agent's hooks are missing.** If an agent's first turn ends without its SessionStart hook reporting, Canopy shows one toast per agent per run with a jump action. (#156)
