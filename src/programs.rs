@@ -947,7 +947,11 @@ mod tests {
         let env = session_launch(&mut argv, "/tmp/a'b \"app\"");
         assert!(env.iter().any(|(key, value)| key == "VISUAL" && value == "canopy edit"));
         let bundle = crate::skill::session_bundle().display().to_string();
+        // The list is ':' separated and `canopy edit` is unix only, so a Windows drive letter is out of scope here.
+        #[cfg(unix)]
         assert!(env.iter().any(|(key, value)| key == "CLAUDE_CODE_PLUGIN_DIRS" && value.split(':').next() == Some(bundle.as_str())));
+        #[cfg(not(unix))]
+        let _ = bundle;
         assert_eq!(argv[1], "--settings");
         let settings: Value = serde_json::from_str(argv.iter().skip_while(|arg| *arg != "--settings").nth(1).unwrap()).unwrap();
         assert_eq!(settings["statusLine"]["command"], format!("{} hook status", shell_quote("/tmp/a'b \"app\"", false)));
