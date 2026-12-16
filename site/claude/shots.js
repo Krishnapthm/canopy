@@ -878,7 +878,7 @@
 
   // --- plan: you comment on an agent's plan, request changes, and it revises it ------------------------
   // The plan is a Markdown page in the Files panel beside the terminal that wrote it. You drag across two
-  // lines and type a note on each; saved, a note underlines its passage. Request changes sends both back and
+  // lines and type a note on each; saved, a note underlines and highlights its passage. Request changes sends both back and
   // the agent answers with a revised plan, whose changed lines flash green. A plan is read top to bottom, so
   // it has no outline.
   const PLAN = [
@@ -926,11 +926,18 @@
         </g>
         <rect x=".5" y=".5" width="${DW - 1}" height="${DH - 1}" rx="10" fill="none" stroke="#fff" stroke-opacity=".11"/>
       </svg>
-      <g data-cursor opacity="0"><path transform="scale(.55)" d="M0 0v30l8-8 5.5 12 4.5-2-5.5-12H24z" fill="#000" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></g>`);
+      <g data-cursor opacity="0">
+        <path data-arrow transform="scale(.55)" d="M0 0v30l8-8 5.5 12 4.5-2-5.5-12H24z" fill="#000" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+        <path data-beam opacity="0" d="M-3.5-9h7M0-9v18M-3.5 9h7" fill="none" stroke="#000" stroke-opacity=".7" stroke-width="3.6" stroke-linecap="round"/>
+        <path data-beam opacity="0" d="M-3.5-9h7M0-9v18M-3.5 9h7" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+      </g>`);
     const svg = el.firstElementChild, dock = svg.querySelector("[data-dock]");
     const $ = (sel) => dock.querySelector(sel);
     const docG = $("[data-doc]"), field = $("[data-field]"), fieldText = $("[data-field-text]"), fieldCaret = $("[data-field-caret]");
     const cursor = svg.querySelector("[data-cursor]");
+    const arrow = cursor.querySelector("[data-arrow]"), beams = cursor.querySelectorAll("[data-beam]");
+    // The pointer is an arrow, and the text caret (an I-beam) over text it selects.
+    const shape = (tl, t, text) => tl.set(arrow, { opacity: text ? 0 : 1 }, t).set(beams, { opacity: text ? 1 : 0 }, t);
     const claude = terminal(svg.querySelector("[data-term]"));
     const dot = svg.querySelector("[data-dot]");
     const fp = (x, y) => [DX + x, DY + TOP + 1 + y]; // a point in the page, in the frame
@@ -967,8 +974,9 @@
         const x = +text.getAttribute("x"), y = +text.getAttribute("y"), len = text.getComputedTextLength();
         marks.insertAdjacentHTML("beforeend", `<rect data-wash="${id}" x="${x - 4}" y="${y - 15}" width="${len + 8}" height="21" rx="4" fill="${BG.add}" opacity="0"/>
           <rect data-sel="${id}" x="${x - 3}" y="${y - 14}" width="0" height="19" rx="3" fill="${BG.sel}"/>
+          <rect data-hl="${id}" x="${x - 3}" y="${y - 14}" width="${len + 6}" height="19" rx="3" fill="${ACCENT}" fill-opacity=".2" opacity="0"/>
           <rect data-ul="${id}" x="${x}" y="${y + 3}" width="0" height="1.5" rx=".75" fill="${ACCENT}"/>`);
-        geo[id] = { x, y, len, text, sel: marks.querySelector(`[data-sel="${id}"]`), ul: marks.querySelector(`[data-ul="${id}"]`), wash: marks.querySelector(`[data-wash="${id}"]`) };
+        geo[id] = { x, y, len, text, sel: marks.querySelector(`[data-sel="${id}"]`), ul: marks.querySelector(`[data-ul="${id}"]`), hl: marks.querySelector(`[data-hl="${id}"]`), wash: marks.querySelector(`[data-wash="${id}"]`) };
       }
     }
     const writeField = (s) => {
@@ -990,7 +998,7 @@
         const len = g.text.getComputedTextLength();
         g.wash.setAttribute("width", len + 8);
         gsap.fromTo(g.wash, { opacity: 1 }, { opacity: 0, duration: 1.6, ease: "power2.out" });
-        gsap.to(g.ul, { opacity: 0, duration: .3 });
+        gsap.to([g.ul, g.hl], { opacity: 0, duration: .3 });
       }
     };
 
@@ -1002,6 +1010,8 @@
         claude.reset(PLAN_PRIOR);
         dot.setAttribute("class", "dot wait");
         gsap.set(field, { autoAlpha: 0 });
+        gsap.set(arrow, { opacity: 1 });
+        gsap.set(beams, { opacity: 0 });
         gsap.set(cursor, { opacity: 0, x: fp(DW - 90, 330)[0], y: fp(DW - 90, 330)[1] });
         gsap.set(change, { attr: { "fill-opacity": 0 } });
       }, (tl) => {
@@ -1011,8 +1021,11 @@
         // Drag across the line, then type the note; return saves it as an underline.
         for (const { id, note } of NOTES) {
           const g = geo[id], from = fp(g.x - 2, g.y - 5), to = fp(g.x + g.len, g.y - 5);
+          shape(tl, t, false);
           tl.to(cursor, { x: from[0], y: from[1], duration: .8, ease: "power2.inOut" }, t);
-          t += .95;
+          t += .85;
+          shape(tl, t, true);
+          t += .1;
           tl.to(cursor, { x: to[0], duration: .6, ease: "power1.inOut" }, t);
           tl.to(g.sel, { attr: { width: g.len + 6 }, duration: .6, ease: "power1.inOut" }, t);
           t += .8;
@@ -1023,11 +1036,13 @@
           t += .35 + end + .5;
           tl.to(field, { autoAlpha: 0, duration: .15 }, t);
           tl.to(g.sel, { opacity: 0, duration: .3 }, t);
+          tl.to(g.hl, { opacity: 1, duration: .3 }, t);
           tl.to(g.ul, { attr: { width: g.len }, duration: .4, ease: "power2.out" }, t);
           t += .8;
         }
         // Request changes.
         const b = buttons.changes;
+        shape(tl, t, false);
         tl.to(cursor, { x: DX + b.x + b.w / 2, y: DY + 14, duration: .8, ease: "power2.inOut" }, t);
         t += .9;
         tl.to(change, { attr: { "fill-opacity": .12 }, duration: .15 }, t - .1);
