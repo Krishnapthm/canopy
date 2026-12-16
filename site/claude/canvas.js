@@ -4,7 +4,8 @@ const app = stage.querySelector("[data-app]");
 const PAD = 16;
 const GAP = 24;
 const LINKS = [["t1", "browser"], ["t1", "sim"], ["subscription-agent", "subscriptions"],
-  ["subscription-agent", "subscription-review"], ["inventory", "inventory-tests"]];
+  ["subscription-agent", "subscription-review"], ["inventory", "inventory-tests"],
+  ["inventory", "inventory-plan"], ["inventory", "inventory-pdf"]];
 
 const groups = [...stage.querySelectorAll("[data-world]")].map((el) => ({
   el,
