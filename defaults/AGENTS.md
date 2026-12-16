@@ -598,7 +598,7 @@ The main ones:
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
 - Local files with absolute paths: `file.rename {from, to}`, `file.copy {from, to | into}`,
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
-  `file.trash {path}`, `file.reveal {path}`.
+  `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app).
   Pass `into` to copy or move into a folder using the first available name.
 - Tabs: `tab.new {name?, space?, folder?, argv?, task?}` (argv: an
   agent to run, task: its first message). Agents run in your interactive
@@ -667,7 +667,7 @@ The main ones:
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
-- App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
+- App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`, `app.open_config` (config.toml as a Source tab in the Files panel)
   (sections: `look`, `keyboard` on macOS, `shortcuts`, `alerts`; Shortcuts searches and edits shortcut overrides in config.toml, records one combination and resets defaults).
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`.
   Remote machines and mobile access are paused. Local Simulator panes remain available.

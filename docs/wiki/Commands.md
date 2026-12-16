@@ -1336,6 +1336,12 @@ Open the settings (section: look, keyboard, shortcuts, alerts).
 |---|---|
 | `section` | no |
 
+## `app.open_config`
+
+Open config.toml as a source tab in the Files panel.
+
+No arguments.
+
 ## `app.reset`
 
 The escape hatch: set the shown layout and keys aside, back to the default screen.
@@ -1516,6 +1522,14 @@ Create an empty local file.
 ## `file.trash`
 
 Move a local file or folder to the system trash.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+
+## `file.open`
+
+Open a local file in the system default app for its type.
 
 | Argument | Required |
 |---|---|

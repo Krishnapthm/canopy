@@ -3144,6 +3144,7 @@ impl AppWindow {
                 New => file_ops::new_file(required("path")?),
                 Trash => file_ops::trash(required("path")?),
                 Reveal => file_ops::reveal(required("path")?),
+                Open => file_ops::open(required("path")?),
             })();
             let moved = (matches!(operation, Move) && path("into").is_some()).then(|| args["from"].clone());
             (result, moved)
@@ -3151,7 +3152,7 @@ impl AppWindow {
         cx.spawn_in(window, async move |this, cx| {
             let (result, moved) = work.await;
             let _ = this.update_in(cx, |this, window, cx| match &result {
-                Ok(()) if !matches!(operation, Reveal) => {
+                Ok(()) if !matches!(operation, Reveal | Open) => {
                     mods::send_command("files", &json!({"name":"file_changed","args":{"moved":moved}}).to_string());
                 }
                 Ok(()) => {}
@@ -3434,6 +3435,8 @@ impl AppWindow {
             "file.new" => self.file_operation(crate::file_ops::Operation::New, a, window, cx),
             "file.trash" => self.file_operation(crate::file_ops::Operation::Trash, a, window, cx),
             "file.reveal" => self.file_operation(crate::file_ops::Operation::Reveal, a, window, cx),
+            "file.open" => self.file_operation(crate::file_ops::Operation::Open, a, window, cx),
+            "app.open_config" => self.open_preview(json!({"path": crate::config::path()}), person, window, cx),
             "preview.external" => self.open_in_preview(a, window, cx),
             "preview.open" => self.open_preview(a.clone(), person, window, cx),
             "canvas.hand" => {
