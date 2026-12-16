@@ -5,12 +5,15 @@
 //   fixes them.
 // - files: the docked Files panel. Open bag.tsx, checkout.tsx or index.tsx from the tree; hover the code
 //   to move the quote button, or drag across lines to select a range, click the button to quote them to an
-//   agent, with a note if you like. Each file has Git changes in the tree and in the gutter.
+//   agent, with a note if you like. Each file has Git changes in the tree and in the gutter. The three
+//   Markdown files open rendered: scroll, or use the outline bars in the gutter, to move between headings.
+// - plan: an agent's plan opens beside its terminal. You select two lines and comment on each, request
+//   changes, and the agent revises the plan.
 // The two stories are GSAP timelines, built fresh for every run so each starts from a clean slate. They
 // play only while their shot is on screen. Needs gsap and scenes.js.
 
 (() => {
-  const { esc, CH, ROW, BG, PIN, term, pane, wire, tx, harborCheckout, phone } = Scenes;
+  const { esc, CH, ROW, BG, PIN, ACCENT, term, pane, wire, tx, md, mdView, outline, activeAt, harborCheckout, phone } = Scenes;
   const NS = "http://www.w3.org/2000/svg";
   const W = 740, H = 560;
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -541,10 +544,55 @@
       ["}"],
     ] },
   };
+
+  // The Markdown files, as blocks for Scenes.md. Each has two or more headings, so each has an outline.
+  const DOCS = {
+    "README.md": [
+      ["h1", "Harbor"],
+      ["p", "A small coffee shop with a web store and an iPhone app.\nBags ship Monday from Portland."],
+      ["h2", "Getting started"],
+      ["p", "Install the packages and start the dev server."],
+      ["code", ["{green|❯} npm install", "{green|❯} npm run dev"]],
+      ["p", "The shop opens on `localhost:5173`."],
+      ["h2", "Project layout"],
+      ["ul", ["`src/routes` holds the shop pages", "`src/api` serves orders and promo codes", "`src/lib` has the bag, products and stock", "`ios` is the SwiftUI app"]],
+      ["h3", "Tests"],
+      ["p", "Run `npm test` for the unit tests and\n`npx playwright test` for the browser."],
+      ["h2", "Releasing"],
+      ["p", "Tag a release on main. The roaster hears about\nit before the next Monday batch."],
+      ["h3", "Rolling back"],
+      ["p", "Revert the tag and redeploy. Orders already\nplaced are never touched."],
+    ],
+    "promo-codes.md": [
+      ["h1", "Promo codes"],
+      ["p", "A shopper can apply one code in the bag.\nThe api validates it and returns the discount."],
+      ["h2", "Rules"],
+      ["ul", ["Codes are case-insensitive", "Every discount is capped at 10%", "Expired codes are rejected with a message"]],
+      ["h2", "The api"],
+      ["code", ["{kw|POST} {amber|/api/promo}", "{dim|body: code=KONA10}"]],
+      ["p", "A valid code answers with its discount.\nA rejected one answers with the reason."],
+      ["h3", "Responses"],
+      ["ul", ["`200` the code and its discount", "`409` the code expired or was used"]],
+      ["h2", "Tests"],
+      ["p", "Expired and rejected codes are covered in\n`src/lib/promo.test.ts`."],
+    ],
+    "shipping.md": [
+      ["h1", "Shipping"],
+      ["p", "Orders ship Monday from Portland."],
+      ["h2", "Rates"],
+      ["ul", ["Standard is $4.90 and arrives Monday", "Express is $12.00 and arrives Saturday", "Orders over $50 ship free"]],
+      ["h3", "Free shipping"],
+      ["p", "The bag counts discounts first, so a promo code\ncan take an order under the $50 line."],
+      ["h2", "Tracking"],
+      ["p", "A tracking link is emailed when the bag leaves\nthe roaster."],
+      ["h2", "Returns"],
+      ["p", "Unopened bags can be returned within 30 days."],
+    ],
+  };
   // The tree: depth, name, and "open"/"shut" for folders or "M" for a changed file.
   const TREE = [
-    [0, "harbor", "open"], [1, "ios", "shut"], [1, "src", "open"], [2, "api", "shut"], [2, "lib", "shut"], [2, "routes", "open"],
-    [3, "bag.tsx", "M"], [3, "checkout.tsx", "M"], [3, "index.tsx", "M"], [1, ".env"], [1, ".gitignore"], [1, "package.json"], [1, "README.md"],
+    [0, "harbor", "open"], [1, "ios", "shut"], [1, "docs", "open"], [2, "promo-codes.md"], [2, "shipping.md"], [1, "src", "open"], [2, "api", "shut"], [2, "lib", "shut"], [2, "routes", "open"],
+    [3, "bag.tsx", "M"], [3, "checkout.tsx", "M"], [3, "index.tsx", "M"], [1, "package.json"], [1, "README.md"],
   ];
   const AGENTS = [["#i-claude", "Claude Code", "wired"], ["#i-codex", "Codex", ""], ["#i-cursor", "Cursor", ""], ["#i-gemini", "Gemini CLI", ""], [null, "New agent with this", ""]];
 
@@ -558,13 +606,13 @@
     const tree = TREE.map(([depth, name, kind], i) => {
       const y = STRIP + 52 + i * ROW_H, x = ew + 14 + depth * 18, folder = kind === "open" || kind === "shut";
       const chevron = folder ? `<path d="${kind === "open" ? `M${x} ${y + 12}l4 4 4-4` : `M${x + 2} ${y + 10}l4 4-4 4`}" fill="none" stroke="#8d8d8d" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>` : "";
-      const hit = FILES[name] ? `<rect class="tree-hit" data-open="${name}" x="${ew + 6}" y="${y}" width="${tw - 12}" height="${ROW_H}" rx="7"/>` : "";
+      const hit = FILES[name] || DOCS[name] ? `<rect class="tree-hit" data-open="${name}" x="${ew + 6}" y="${y}" width="${tw - 12}" height="${ROW_H}" rx="7"/>` : "";
       return `${chevron}${folder ? folderIcon(x + 15, y + 6.5) : fileIcon(x + 15, y + 6.5)}
-        ${ui(x + 38, y + 18, name, folder || FILES[name] ? "" : "c-dim")}
+        ${ui(x + 38, y + 18, name, folder || FILES[name] || DOCS[name] ? "" : "c-dim")}
         ${kind === "M" ? ui(ew + tw - 16, y + 18, "M", "", ` text-anchor="end" style="fill:#4d8ef7"`) : ""}${hit}`;
     }).join("");
 
-    el.innerHTML = frame("The Files panel, docked: open bag.tsx, checkout.tsx or index.tsx from the tree, and hover a line to quote it to an agent",
+    el.innerHTML = frame("The Files panel, docked: open code or a Markdown file from the tree: hover a line of code to quote it to an agent, or scroll a Markdown file by its heading outline",
       `<svg data-dock x="16" y="16" width="${pw}" height="${ph}" viewBox="0 0 ${pw} ${ph}">
         <clipPath id="dock-clip"><rect width="${pw}" height="${ph}" rx="10"/></clipPath>
         <g clip-path="url(#dock-clip)"><rect width="${pw}" height="${ph}" fill="#0c0c0c"/>
@@ -599,7 +647,10 @@
     const rowY = (i) => TOP + i * ROW;
     const plain = (src) => [...src.replace(/\{[\w ]+\|([^}]*)\}/g, "$1")]; // a row's characters, without its markup
 
-    let tabbed = ["bag.tsx"], file = "bag.tsx", quoting = false;
+    let tabbed = ["bag.tsx", "README.md"], file = "README.md", quoting = false;
+    // A Markdown file's page: its blocks laid out, how far it can scroll, and the section in view.
+    const pos = { y: 0 };
+    let page = null, active = 0, scrollG = null, host = null, intro = null;
     let range = null, anchor = null; // the selected lines [first, last] as indices into the file, and where a drag began
     let comment = "", pick = 0;      // the quote menu: the note being typed, and the agent highlighted
 
@@ -620,6 +671,7 @@
     // The editor: the file's lines with their numbers and Git bars, or a hint when no file is open.
     function drawCode() {
       const f = FILES[file];
+      if (DOCS[file]) return drawPage();
       if (!f) {
         code.innerHTML = ui(ew / 2, ph / 2, "Open a file from the tree", "c-dim", ` text-anchor="middle"`);
         return;
@@ -631,6 +683,29 @@
           <text class="sv-mono c-dim" x="36" y="${y + 13}" text-anchor="end">${f.from + i}</text>${term([src], { x: 60, y, w: ew })}
           ${mark === "edit" ? `<rect class="caret" x="${60 + plain(src).length * CH + 1}" y="${y + 2}" width="1.6" height="14" fill="#ececec"/>` : ""}`;
       }).join("");
+    }
+    // A Markdown file: the rendered page beside its outline. The page scrolls under a fixed gutter.
+    function drawPage() {
+      const h = ph - STRIP - 1, view = mdView(DOCS[file], { w: ew, h });
+      page = { heads: view.doc.heads, max: Math.max(0, view.doc.h + 42 - h) };
+      code.innerHTML = `<g transform="translate(0 ${STRIP + 1})">${view.svg}</g>`;
+      scrollG = code.querySelector("[data-scroll]");
+      host = code.querySelector("[data-ol-host]");
+      pos.y = 0;
+      active = 0;
+    }
+    // Moves the page to `pos.y`, and the outline's accent to the section now in view.
+    function paintPage() {
+      scrollG.setAttribute("transform", `translate(0 ${-pos.y})`);
+      // At the bottom the last section is the one in view, even when it is too short to reach the top.
+      const now = page.max && pos.y >= page.max - 2 ? page.heads.length - 1 : activeAt(page.heads, pos.y);
+      if (now === active) return;
+      active = now;
+      host.innerHTML = outline(page.heads, now);
+    }
+    function scrollPage(y, duration = .55) {
+      intro?.kill();
+      gsap.to(pos, { y: Math.min(Math.max(y, 0), page.max), duration: calm ? 0 : duration, ease: "power3.out", overwrite: true, onUpdate: paintPage });
     }
     // Puts the quote button and its highlight on line `i` (an index into the file), or hides them.
     function hover(i, instant = false) {
@@ -654,6 +729,8 @@
 
     function show(name) {
       closeQuote();
+      intro?.kill();
+      gsap.killTweensOf(pos);
       if (name && !tabbed.includes(name)) tabbed.push(name);
       file = name;
       drawTabs();
@@ -735,6 +812,21 @@
     });
     editor.addEventListener("pointerup", () => { anchor = null; });
     editor.addEventListener("pointerleave", () => { if (!quoting && anchor === null && !multi()) hover(rest()); });
+    // The wheel scrolls a Markdown page until it reaches an end, then the page behind it scrolls again.
+    // Events that follow within 150ms of one it took stay with the panel, so a flick does not spill over.
+    let latch = 0;
+    editor.addEventListener("wheel", (e) => {
+      if (!DOCS[file] || e.ctrlKey || e.metaKey) return;
+      const next = Math.min(Math.max(pos.y + e.deltaY * (e.deltaMode === 1 ? 16 : 1), 0), page.max);
+      if (next === pos.y && e.timeStamp - latch > 150) return;
+      latch = e.timeStamp;
+      e.preventDefault();
+      e.stopPropagation(); // keep it from the page's Lenis handler
+      intro?.kill();
+      gsap.killTweensOf(pos);
+      pos.y = next;
+      paintPage();
+    }, { passive: false });
     pop.addEventListener("pointermove", (e) => {
       const item = e.target.closest("[data-item]");
       if (!item) return;
@@ -742,10 +834,11 @@
       gsap.to(pop.querySelector("[data-item-hl]"), { y: pick * 28, duration: .14, ease: "power3.out" });
     });
     dock.addEventListener("click", (e) => {
-      const target = e.target.closest("[data-close], [data-tab], [data-open], [data-plus], [data-item]");
+      const target = e.target.closest("[data-close], [data-tab], [data-open], [data-plus], [data-item], [data-head]");
       if (!target) return closeQuote();
-      const { close: closing, tab, open: name, item } = target.dataset;
-      if (closing) shut(closing);
+      const { close: closing, tab, open: name, item, head } = target.dataset;
+      if (head !== undefined) scrollPage(page.heads[+head].y - 12);
+      else if (closing) shut(closing);
       else if (tab) show(tab);
       else if (name) show(name);
       else if (item !== undefined) sendQuote();
@@ -764,11 +857,205 @@
       drawComment();
     });
 
-    show("bag.tsx");
+    show("README.md");
     document.fonts.ready.then(drawTabs); // tab widths are measured in Geist, which may still be loading
+    // The first time the panel is on screen, the README scrolls down a section and back, so the outline
+    // is seen to follow. Any touch, or opening another file, ends it.
+    if (!calm) {
+      const seen = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) return;
+        seen.disconnect();
+        if (file !== "README.md" || pos.y) return;
+        intro = gsap.timeline({ delay: .9 })
+          .to(pos, { y: () => Math.min(page.heads[2].y - 12, page.max), duration: 1.6, ease: "power2.inOut", onUpdate: paintPage })
+          .to(pos, { y: 0, duration: 1.3, ease: "power2.inOut", onUpdate: paintPage }, "+=1.2");
+      }, { threshold: .7 });
+      seen.observe(el);
+      dock.addEventListener("pointerdown", () => intro?.kill());
+    }
+  }
+
+
+  // --- plan: you comment on an agent's plan, request changes, and it revises it ------------------------
+  // The plan is a Markdown page in the Files panel beside the terminal that wrote it. You drag across two
+  // lines and type a note on each; saved, a note underlines its passage. Request changes sends both back and
+  // the agent answers with a revised plan, whose changed lines flash green. A plan is read top to bottom, so
+  // it has no outline.
+  const PLAN = [
+    ["h1", "Promo codes"],
+    ["p", "Add promo codes to the orders api and\nshow them on the bag page."],
+    ["h2", "Api"],
+    ["ul", ["Validate each code in `src/api/promo.ts`", "Return the code and discount from orders", { t: "Cap every discount at 10%", id: "cap" }]],
+    ["h2", "Bag page"],
+    ["ul", ["Show a promo row above the order total", { t: "Let codes stack, one per line", id: "stack" }]],
+    ["h2", "Tests"],
+    ["ul", ["Cover expired, stacked and rejected codes"]],
+  ];
+  // Each note, and the line it becomes once the agent revises the plan. Both lines stay on one row.
+  const NOTES = [
+    { id: "cap", note: "make it 15% for subscribers", revised: "Cap discounts at 15% for subscribers" },
+    { id: "stack", note: "one code per order, no stacking", revised: "Take one code per order, no stacking" },
+  ];
+  const PLAN_PRIOR = [
+    { t: "{dim|❯} plan the promo codes", bg: "umsg" },
+    "{@rec.green} {b|Read} src/api/orders.ts",
+    "  {@elbow.dim}  {dim|34 lines}",
+    "{@rec.green} {b|Read} src/lib/promo.ts",
+    "  {@elbow.dim}  {dim|58 lines}",
+    "{@rec} Plan is ready. Waiting for",
+    "  your review in Canopy.",
+  ];
+
+  function planShot(el) {
+    const a = { x: 16, y: 16, w: 320, h: 528 }, DX = 352, DY = 16, DW = 372, DH = 528, TOP = 36;
+    const FIELD = 264;
+    el.innerHTML = frame("An agent's plan open beside its terminal: you comment on two lines, request changes, and the agent revises the plan",
+      pane({ ...a, title: "Claude Code", sub: "promo codes", icon: "claude", body: liveTerm("claude") }) +
+      `<svg data-dock x="${DX}" y="${DY}" width="${DW}" height="${DH}" viewBox="0 0 ${DW} ${DH}">
+        <clipPath id="plan-clip"><rect width="${DW}" height="${DH}" rx="10"/></clipPath>
+        <g clip-path="url(#plan-clip)"><rect width="${DW}" height="${DH}" fill="#0c0c0c"/>
+          <text class="sv-ui c-dim" x="12" y="23">promo-plan.md</text>
+          <g data-buttons></g>
+          <rect y="${TOP}" width="${DW}" height="1" fill="#ffffff12"/>
+          <svg y="${TOP + 1}" width="${DW}" height="${DH - TOP - 1}" overflow="hidden"><g data-doc></g></svg>
+          <g data-field opacity="0" visibility="hidden">
+            <g filter="url(#pop-shadow)"><rect width="${FIELD}" height="34" rx="9" fill="#1b1b1b" stroke="#fff" stroke-opacity=".14"/></g>
+            <text class="sv-ui" data-field-text x="12" y="22" style="font-size:13px"></text>
+            <rect class="caret" data-field-caret x="12" y="9" width="1.6" height="16" fill="#ececf0"/>
+          </g>
+        </g>
+        <rect x=".5" y=".5" width="${DW - 1}" height="${DH - 1}" rx="10" fill="none" stroke="#fff" stroke-opacity=".11"/>
+      </svg>
+      <g data-cursor opacity="0"><path transform="scale(.55)" d="M0 0v30l8-8 5.5 12 4.5-2-5.5-12H24z" fill="#000" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></g>`);
+    const svg = el.firstElementChild, dock = svg.querySelector("[data-dock]");
+    const $ = (sel) => dock.querySelector(sel);
+    const docG = $("[data-doc]"), field = $("[data-field]"), fieldText = $("[data-field-text]"), fieldCaret = $("[data-field-caret]");
+    const cursor = svg.querySelector("[data-cursor]");
+    const claude = terminal(svg.querySelector("[data-term]"));
+    const dot = svg.querySelector("[data-dot]");
+    const fp = (x, y) => [DX + x, DY + TOP + 1 + y]; // a point in the page, in the frame
+    let geo = {}, change = null;
+
+    // The header's buttons, right to left, sized to their labels: Edit plan, Request changes, Approve.
+    function drawButtons() {
+      let x = DW - 12;
+      const out = {};
+      for (const [key, label, filled] of [["approve", "Approve", true], ["changes", "Request changes"], ["edit", "Edit plan"]]) {
+        const probe = $("[data-buttons]").appendChild(document.createElementNS(NS, "text"));
+        probe.setAttribute("class", "sv-ui");
+        probe.textContent = label;
+        const w = probe.getComputedTextLength() + 16;
+        probe.remove();
+        x -= w;
+        out[key] = { x, w };
+        $("[data-buttons]").insertAdjacentHTML("beforeend", `<rect data-btn="${key}" x="${x}" y="6" width="${w}" height="24" rx="6" fill="#fff" fill-opacity="${filled ? .12 : 0}"/>
+          <text class="sv-ui" x="${x + w / 2}" y="22" text-anchor="middle">${label}</text>`);
+        x -= 6;
+      }
+      change = $('[data-btn="changes"]');
+      return out;
+    }
+    // Lays the plan out and measures the two commented lines, with a selection, an underline and a
+    // "changed" wash behind or under each. Run at the start of every loop, so each run starts from the plan as proposed.
+    function drawPlan() {
+      const page = md(PLAN, { x: 24, y: 20, w: DW - 48 });
+      docG.innerHTML = `<g data-marks></g>${page.svg}`;
+      const marks = docG.querySelector("[data-marks]");
+      geo = {};
+      for (const { id } of NOTES) {
+        const text = docG.querySelector(`[data-id="${id}"] text`);
+        const x = +text.getAttribute("x"), y = +text.getAttribute("y"), len = text.getComputedTextLength();
+        marks.insertAdjacentHTML("beforeend", `<rect data-wash="${id}" x="${x - 4}" y="${y - 15}" width="${len + 8}" height="21" rx="4" fill="${BG.add}" opacity="0"/>
+          <rect data-sel="${id}" x="${x - 3}" y="${y - 14}" width="0" height="19" rx="3" fill="${BG.sel}"/>
+          <rect data-ul="${id}" x="${x}" y="${y + 3}" width="0" height="1.5" rx=".75" fill="${ACCENT}"/>`);
+        geo[id] = { x, y, len, text, sel: marks.querySelector(`[data-sel="${id}"]`), ul: marks.querySelector(`[data-ul="${id}"]`), wash: marks.querySelector(`[data-wash="${id}"]`) };
+      }
+    }
+    const writeField = (s) => {
+      fieldText.textContent = s || "Add a comment";
+      fieldText.classList.toggle("c-dim", !s);
+      fieldCaret.setAttribute("x", s ? 13 + fieldText.getComputedTextLength() : 12);
+    };
+    // The note's field opens just under its line.
+    const openField = (id) => {
+      const g = geo[id];
+      writeField("");
+      gsap.set(field, { x: Math.min(g.x - 12, DW - FIELD - 12), y: TOP + 1 + g.y + 9 });
+    };
+    // The agent's revision: the two lines change, their notes clear, and the changed lines flash green.
+    const revise = () => {
+      for (const { id, revised } of NOTES) {
+        const g = geo[id];
+        g.text.textContent = revised;
+        const len = g.text.getComputedTextLength();
+        g.wash.setAttribute("width", len + 8);
+        gsap.fromTo(g.wash, { opacity: 1 }, { opacity: 0, duration: 1.6, ease: "power2.out" });
+        gsap.to(g.ul, { opacity: 0, duration: .3 });
+      }
+    };
+
+    let buttons = null;
+    const start = () => {
+      buttons = drawButtons();
+      play(el, () => {
+        drawPlan();
+        claude.reset(PLAN_PRIOR);
+        dot.setAttribute("class", "dot wait");
+        gsap.set(field, { autoAlpha: 0 });
+        gsap.set(cursor, { opacity: 0, x: fp(DW - 90, 330)[0], y: fp(DW - 90, 330)[1] });
+        gsap.set(change, { attr: { "fill-opacity": 0 } });
+      }, (tl) => {
+        open(tl, [claude.feed, docG]);
+        let t = .9;
+        tl.to(cursor, { opacity: 1, duration: .25 }, t - .2);
+        // Drag across the line, then type the note; return saves it as an underline.
+        for (const { id, note } of NOTES) {
+          const g = geo[id], from = fp(g.x - 2, g.y - 5), to = fp(g.x + g.len, g.y - 5);
+          tl.to(cursor, { x: from[0], y: from[1], duration: .8, ease: "power2.inOut" }, t);
+          t += .95;
+          tl.to(cursor, { x: to[0], duration: .6, ease: "power1.inOut" }, t);
+          tl.to(g.sel, { attr: { width: g.len + 6 }, duration: .6, ease: "power1.inOut" }, t);
+          t += .8;
+          tl.call(openField, [id], t);
+          tl.to(field, { autoAlpha: 1, duration: .16 }, t);
+          const { out, end } = keystrokes(note);
+          for (const [n, at] of out) tl.call(writeField, [note.slice(0, n)], t + .35 + at);
+          t += .35 + end + .5;
+          tl.to(field, { autoAlpha: 0, duration: .15 }, t);
+          tl.to(g.sel, { opacity: 0, duration: .3 }, t);
+          tl.to(g.ul, { attr: { width: g.len }, duration: .4, ease: "power2.out" }, t);
+          t += .8;
+        }
+        // Request changes.
+        const b = buttons.changes;
+        tl.to(cursor, { x: DX + b.x + b.w / 2, y: DY + 14, duration: .8, ease: "power2.inOut" }, t);
+        t += .9;
+        tl.to(change, { attr: { "fill-opacity": .12 }, duration: .15 }, t - .1);
+        tl.to(change, { attr: { "fill-opacity": .28 }, duration: .08 }, t + .2).to(change, { attr: { "fill-opacity": .12 }, duration: .2 }, t + .28);
+        tl.to(cursor, { opacity: 0, duration: .3 }, t + .5);
+        t += .45;
+        tl.to(claude.outline, { attr: { "stroke-opacity": .6 }, duration: .15, ease: "power1.out" }, t);
+        tl.to(claude.outline, { attr: { "stroke-opacity": .11 }, duration: .8, ease: "power2.out" }, t + .15);
+        t = claude.say(tl, t, "", 0);
+        t = claude.trace(tl, t, ["{dim|⎿ from Canopy}", "  {dim|2 comments on the plan}"]);
+        t = claude.say(tl, t, "", 0);
+        t = claude.busy(tl, t, 1.4);
+        t = claude.say(tl, t, "{@rec.green} {b|Update}(promo-plan.md)", .3);
+        t = claude.say(tl, t, "  {@elbow.dim}  {dim|Changed} {b|2} {dim|lines}", .5);
+        tl.call(revise, null, t);
+        tl.to(change, { attr: { "fill-opacity": 0 }, duration: .3 }, t);
+        t = claude.say(tl, t + .2, "{@rec} Plan revised. Waiting for", 0);
+        t = claude.say(tl, t, "  your review.", .3);
+        t = claude.state(tl, t, "wait");
+        close(tl, t, [claude.feed, docG]);
+      });
+    };
+    // Text is measured, so the run waits for Geist.
+    Promise.all([document.fonts.load("13px Geist"), document.fonts.load("650 22px Geist")]).then(start);
   }
 
   wireShot(document.querySelector('[data-scene="wire"]'));
   simShot(document.querySelector('[data-scene="sim"]'));
   filesShot(document.querySelector('[data-scene="files"]'));
+  planShot(document.querySelector('[data-scene="plan"]'));
 })();

@@ -166,6 +166,16 @@ svg { display: block; }
 .c-amber { fill: #dca04a; }
 .c-shimmer { animation: pulse 2s ease-in-out infinite; }
 
+/* Markdown pages (scenes.js md): Geist body, `code` runs in the mono face. The outline in the gutter
+   lists every heading while the pointer is over its bars, and each bar or title is a click target. */
+.md { font-family: Geist, system-ui, sans-serif; font-weight: 400; fill: #d6d6d6; }
+.md-h { fill: #f2f2f2; letter-spacing: -0.02em; }
+.md-code { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: .92em; fill: #dca04a; }
+.ol [data-head] { cursor: pointer; }
+.ol-list { opacity: 0; visibility: hidden; transition: opacity 120ms ease, visibility 0s 120ms; }
+.ol:hover .ol-list { opacity: 1; visibility: visible; transition-delay: 150ms, 150ms; }
+@media (hover: hover) { .ol-list [data-head]:hover .ol-row { fill: #ffffff1f; } }
+
 /* State dots: grey and pulsing while working, orange when waiting on you, green when done. */
 .dot { fill: #5f5f5f; }
 .dot.work { fill: #a3a3a3; animation: pulse 1.6s ease-in-out infinite; }
