@@ -38,7 +38,7 @@ The tree shows the active space's folder. Click a space card on Home to make tha
 
 In a Git folder the filter searches every file and folder, not only the expanded ones, and puts the closest match first. Typing `window` lists the folder `src/window` before `src/window.rs`, then other names that start with `window`, then names that contain it, then paths that contain it elsewhere, such as `src/window/canvas_view.rs`. Shorter paths come first within each group. Click a folder in the results to clear the filter and open the tree down to it. Outside Git the filter narrows the folders already loaded.
 
-Use **Collapse all** beside the canvas filter to close every expanded folder and keep the root entries visible. Right-click a local row to copy its absolute or relative path, rename it, move it to the system trash, show it in the system file browser, or open a terminal in its folder. Moving to the trash asks for confirmation. Folder rows also let you create a file or subfolder.
+Use **Collapse all** beside the canvas filter to close every expanded folder and keep the root entries visible. Right-click a local row to copy its absolute or relative path, rename it (not `config.toml`, whose name Canopy needs), move it to the system trash, show it in the system file browser, or open a terminal in its folder. Moving to the trash asks for confirmation. Folder rows also let you create a file or subfolder.
 
 Choose **Copy** or **Cut** on a row, then **Paste** on a folder or any file inside it. If the name is taken, Canopy uses a name like `notes copy.txt` or `notes copy 2.txt`. A successful cut and paste clears that item from the Files clipboard.
 

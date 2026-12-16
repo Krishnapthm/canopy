@@ -652,7 +652,23 @@ export default class Settings extends View {
           (_e, cx) => this.change((q) => (q[key] = Math.max(min, Math.min(max, Math.round(((q[key] ?? s[key]) - 0.1) * 10) / 10))), cx),
           (_e, cx) => this.change((q) => (q[key] = Math.max(min, Math.min(max, Math.round(((q[key] ?? s[key]) + 0.1) * 10) / 10))), cx)),
       )))
-      .child(fontRow("ui_font", null, "Interface font", s.ui_font_family, DEFAULT_UI_FONT));
+      .child(fontRow("ui_font", null, "Interface font", s.ui_font_family, DEFAULT_UI_FONT))
+      .child(this.configFile(t));
+  }
+
+  // Edit config.toml by hand: in the Files panel, the system's default app or its folder.
+  configFile(t) {
+    const path = this.file();
+    return this.row(
+      t,
+      "Config file",
+      path,
+      h_flex()
+        .gap(8)
+        .child(this.button(t, "st-config-canopy", "Open in Canopy", () => run("app.open_config")))
+        .child(this.button(t, "st-config-default", "Open in default app", () => run("file.open", { path })))
+        .child(this.button(t, "st-config-reveal", window()?.platform === "macos" ? "Reveal in Finder" : "Show in folder", () => run("file.reveal", { path }))),
+    );
   }
 
   async loadShortcuts() {

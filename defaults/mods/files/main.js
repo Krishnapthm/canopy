@@ -2,7 +2,7 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle, Scrollbar } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "canopy";
+import { appHome, spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "canopy";
 
 const autoSave = () => shared("files.auto_save") !== false;
 
@@ -105,7 +105,7 @@ function addFileComment(path, text, start, end) {
   addPaneComment({ kind: "file", value: path }, { kind: "text", start, end, quote: text }, "");
 }
 
-/** @typedef {{kind: "file" | "dir", path: string, on?: string | null, canvas?: boolean}} TreeTarget */
+/** @typedef {{kind: "file" | "dir", path: string, on?: string | null, canvas?: boolean, fixedName?: boolean}} TreeTarget */
 /** @type {ReadonlyArray<{id: string, label: string, when: (target: TreeTarget, clip: unknown) => boolean} | null>} */
 const TREE_ACTIONS = [
   { id: "copy-path", label: "Copy path", when: () => true },
@@ -117,7 +117,7 @@ const TREE_ACTIONS = [
   null,
   { id: "new-file", label: "New file", when: t => t.kind === "dir" },
   { id: "new-folder", label: "New folder", when: t => t.kind === "dir" },
-  { id: "rename", label: "Rename", when: () => true },
+  { id: "rename", label: "Rename", when: t => !t.fixedName },
   { id: "trash", label: "Move to Trash", when: () => true },
   null,
   { id: "reveal", label: "Reveal in Finder", when: () => true },
@@ -738,7 +738,7 @@ export default class Files extends View {
     return h_flex().id(`file-${path}${line ? `:${line}` : ""}`).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).when((this.file === path || this.selected === `${this.root}/${path}`), el => el.bg(t.hover))
       .on_mouse_down("right", (_e, cx) => {
         // A branch view is read-only: only the copy actions, as on another machine.
-        const actions = menuItems({ kind, path: filePath, on: this.on || (viewing ? "branch" : null), canvas: Boolean(props()?.canvas) }, shared("files.clipboard"), window()?.platform)
+        const actions = menuItems({ kind, path: filePath, on: this.on || (viewing ? "branch" : null), canvas: Boolean(props()?.canvas), fixedName: filePath === `${appHome()}/config.toml` }, shared("files.clipboard"), window()?.platform)
           .map(item => item ? [item.label, "files.tree_action", { id: item.id, path: filePath, kind, treeId: this.treeId, context: this.context.key }] : ["", null, { label: true }]);
         cx.stop_propagation();
         openMenu({ tab: "primary", target: { items: actions } });
