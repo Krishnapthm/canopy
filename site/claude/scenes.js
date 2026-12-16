@@ -1,5 +1,6 @@
 // Every picture of canopy on index.html is drawn as SVG from one set of parts: a pane with its header
-// and state dot, terminal rows, a browser, an iPhone, the Harbor shop they show and wires. This file
+// and state dot, terminal rows, a browser, an iPhone, a Markdown page with its outline, a PDF, the
+// Harbor shop they show and wires. This file
 // draws the hero canvas; shots.js builds the three feature shots from the same parts, so the page
 // reads as one afternoon on one project. Text is real SVG text in the page's fonts (Geist, JetBrains
 // Mono, the system face for Harbor), so it stays sharp at any size.
@@ -86,6 +87,8 @@ const Scenes = (() => {
     codex: `<use href="#i-codex" x="12" y="8" width="14" height="14"/>`,
     globe: `<use class="sv-ic" href="#i-globe" x="12" y="8" width="14" height="14"/>`,
     folder: `<use class="sv-ic" href="#i-folder" x="12" y="8" width="14" height="14"/>`,
+    file: `<use class="sv-ic" href="#i-file" x="12" y="8" width="14" height="14"/>`,
+    pdf: `<use class="sv-ic" href="#i-pdf" x="12" y="8" width="14" height="14"/>`,
   };
   function pane({ x = 0, y = 0, w, h, title, sub = "", icon, dot = "idle", body }) {
     const clip = uid("pane");
@@ -99,6 +102,78 @@ const Scenes = (() => {
         ${dot ? `<circle data-dot class="dot ${dot}" cx="${w - 15}" cy="15" r="5"/>` : ""}</g>
     </svg>`;
   }
+
+  // --- Markdown, as the app renders it ----------------------------------------------------------------
+  // A page is a list of blocks: ["h1" | "h2" | "h3", text], ["p", text], ["ul", [item, ...]] and
+  // ["code", [row, ...]] (rows in the terminal markup above). An item is a string or { t, id }; "\n"
+  // breaks a line, and `code` and **bold** style a run. Lines are written pre-wrapped, so nothing is
+  // measured. md() returns the page's svg, its height and each heading's top, which the outline reads.
+  const HEADING = { h1: [22, 30, 650], h2: [16.5, 24, 620], h3: [14, 22, 620] }; // size, line height, weight
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, `<tspan class="md-code">$1</tspan>`)
+    .replace(/\*\*([^*]+)\*\*/g, `<tspan class="c-b">$1</tspan>`);
+  const mdLines = (src, x, base, size, extra = "") => src.split("\n").map((line, i) =>
+    `<text class="md${extra}" x="${x}" y="${base + i * 20}" font-size="${size}" xml:space="preserve">${inline(line)}</text>`).join("");
+
+  function md(blocks, { x = 0, y = 0, w }) {
+    let svg = "", top = y;
+    const heads = [];
+    blocks.forEach(([kind, body], i) => {
+      if (kind in HEADING) {
+        const [size, lh, weight] = HEADING[kind];
+        if (i) top += kind === "h1" ? 22 : 20;
+        heads.push({ level: +kind[1], title: body, y: top });
+        svg += `<text class="md md-h" x="${x}" y="${top + lh - 7}" font-size="${size}" font-weight="${weight}">${inline(body)}</text>`;
+        top += lh + 8;
+      } else if (kind === "p") {
+        svg += mdLines(body, x, top + 14, 13);
+        top += body.split("\n").length * 20 + 10;
+      } else if (kind === "ul") {
+        for (const item of body) {
+          const { t, id } = typeof item === "string" ? { t: item } : item;
+          svg += `<g${id ? ` data-id="${id}"` : ""}><circle cx="${x + 4}" cy="${top + 10}" r="2" fill="#8d8d8d"/>${mdLines(t, x + 18, top + 14, 13)}</g>`;
+          top += t.split("\n").length * 20 + 2;
+        }
+        top += 8;
+      } else {
+        const h = body.length * ROW + 16;
+        svg += `<rect x="${x}" y="${top}" width="${w}" height="${h}" rx="8" fill="#151515" stroke="#fff" stroke-opacity=".07"/>
+          <text class="sv-ui c-dim" x="${x + w - 12}" y="${top + 19}" text-anchor="end" font-size="11">Copy</text>${term(body, { x: x + 12, y: top + 8, w })}`;
+        top += h + 10;
+      }
+    });
+    return { svg, h: top - y, heads };
+  }
+
+  // The heading outline in a Markdown preview's left gutter: one short bar per heading, the section in
+  // view longer and in the accent colour, and a list of every title on hover (claude.css, .ol:hover).
+  // Level 3 and deeper are shorter and indented. Every bar and title carries data-head, its index.
+  const ACCENT = "#8fa8c8";
+  function outline(heads, active, { x = 10, y = 8 } = {}) {
+    const bars = heads.map((head, i) => {
+      const sub = head.level > 2, on = i === active, at = y + i * 8;
+      return `<rect data-head="${i}" x="${x - 4}" y="${at}" width="26" height="8" fill="transparent"/>
+        <rect x="${x + (sub ? 4 : 0)}" y="${at + 3}" width="${(sub ? 8 : 12) + (on ? 6 : 0)}" height="2" rx="1" fill="${on ? ACCENT : "#ededed"}" fill-opacity="${on ? 1 : .45}" pointer-events="none"/>`;
+    }).join("");
+    const lx = x + 18, ly = y - 4;
+    const list = heads.map((head, i) => {
+      const at = ly + 4 + i * 24, indent = 12 * Math.min(Math.max(head.level - 2, 0), 3);
+      return `<g data-head="${i}"><rect x="${lx + 4}" y="${at}" width="212" height="24" rx="6" class="ol-row" fill="${i === active ? "#ffffff14" : "transparent"}"/>
+        <text class="sv-ui" x="${lx + 14 + indent}" y="${at + 16}" font-size="12" style="fill:${i === active ? ACCENT : "#cfcfcf"}"><tspan class="c-dim">- </tspan>${esc(head.title)}</text></g>`;
+    }).join("");
+    return `<g class="ol">${bars}<g class="ol-list"><g filter="url(#pop-shadow)"><rect x="${lx}" y="${ly}" width="220" height="${heads.length * 24 + 8}" rx="9" fill="#1b1b1b" stroke="#fff" stroke-opacity=".14"/></g>${list}</g></g>`;
+  }
+
+  // A Markdown file's view, `w` x `h`: the page scrolled `scroll` px beside its outline gutter (only a
+  // document with two or more headings has one). `view` is the page's clip; shots.js scrolls its [data-scroll].
+  const GUTTER = 34;
+  function mdView(blocks, { w, h, active = 0, scroll = 0 }) {
+    const doc = md(blocks, { x: 20, y: 18, w: w - GUTTER - 44 });
+    return { doc, svg: `<svg x="${GUTTER}" width="${w - GUTTER}" height="${h}" overflow="hidden"><g data-scroll transform="translate(0 ${-scroll})">${doc.svg}</g></svg>
+      <g data-ol-host>${doc.heads.length > 1 ? outline(doc.heads, active) : ""}</g>` };
+  }
+  // The section in view: the last heading that has reached the top of the page.
+  const activeAt = (heads, scroll) => Math.max(0, heads.findLastIndex((head) => head.y <= scroll + 24));
 
   // --- wires --------------------------------------------------------------------------------------
   // A wire leaves the middle of one box's side and enters the facing side of the other, level at both
@@ -303,6 +378,39 @@ const Scenes = (() => {
     </svg>`;
   };
 
+  // --- a PDF -----------------------------------------------------------------------------------------
+  // Harbor's wholesale price sheet, a white page at fit-width in the PDF pane: one passage highlighted
+  // and its comment card, as canopy draws a note on a PDF.
+  const SHEET = [
+    ["Kona Sunrise", "Light roast", "250 g", "$18.00"],
+    ["Night Shift", "Dark roast", "500 g", "$22.00"],
+    ["Harbor Blend", "Medium roast", "250 g", "$16.00"],
+    ["Ridgeline Decaf", "Medium roast", "250 g", "$17.00"],
+  ];
+  const priceSheet = (w) => {
+    const px = 16, py = 14, pw = w - 32, m = 28, right = px + pw - m;
+    const row = (r, i) => {
+      const y = py + 150 + i * 26;
+      return `${i === 1 ? `<rect x="${px + 18}" y="${y - 17}" width="${pw - 36}" height="24" rx="3" fill="#f5c542" fill-opacity=".42"/>` : ""}
+        ${tx(px + m, y, r[0], { size: 12, weight: 600 })}${tx(px + m + 118, y, r[1], { size: 11.5, fill: GREY })}
+        ${tx(px + m + 220, y, r[2], { size: 11.5, fill: GREY })}${tx(right, y, r[3], { size: 12, weight: 550, anchor: "end" })}
+        <rect x="${px + m}" y="${y + 7}" width="${pw - 2 * m}" height=".7" fill="#e6e6eb"/>`;
+    };
+    const card = { x: px + pw - 202, y: py + 246 };
+    return `<rect x="${px}" y="${py}" width="${pw}" height="640" rx="3" fill="#fff"/>
+      ${tx(px + m, py + 40, "HARBOR COFFEE ROASTERS", { size: 8.5, weight: 600, fill: GREY, cls: "caps" })}
+      ${tx(px + m, py + 70, "Wholesale price sheet", { size: 22, weight: 700, cls: "tight" })}
+      ${tx(px + m, py + 91, "Winter 2026 · effective 1 December", { size: 11, fill: GREY })}
+      <rect x="${px + m}" y="${py + 106}" width="${pw - 2 * m}" height="1" fill="#17171a" fill-opacity=".85"/>
+      ${tx(px + m, py + 130, "Single origin and blends", { size: 10.5, weight: 650, fill: BLUE })}
+      ${SHEET.map(row).join("")}
+      ${tx(px + m, py + 290, "Terms", { size: 10.5, weight: 650, fill: BLUE })}
+      ${["Orders ship Monday from Portland. Free shipping", "over $50. Prices hold through 28 February."].map((l, i) => tx(px + m, py + 312 + i * 17, l, { size: 11, fill: GREY })).join("")}
+      <g filter="url(#pop-shadow)"><rect x="${card.x}" y="${card.y}" width="190" height="52" rx="10" fill="#1b1b1b" stroke="#fff" stroke-opacity=".14"/></g>
+      <text class="sv-ui" x="${card.x + 14}" y="${card.y + 22}" font-size="12">Sold out in the app.</text>
+      <text class="sv-ui c-dim" x="${card.x + 14}" y="${card.y + 40}" font-size="12">Hide this size in the shop.</text>`;
+  };
+
   // --- the session ----------------------------------------------------------------------------------
   // Harbor has checkout, subscriptions, and inventory work in flight on the same canvas.
   // The feature shots (shots.js) use the original checkout session.
@@ -337,8 +445,26 @@ const Scenes = (() => {
     "  {dim|└ Covers a valid code after a rejected one.}",
     "",
   ];
+  // The restock plan the inventory agent works from, open as a Markdown file pane.
+  const RESTOCK = [
+    ["h1", "Sold-out sizes"],
+    ["p", "Show when a roast has sold out, one bag size at a time."],
+    ["h2", "Rules"],
+    ["ul", [
+      "A size with no stock is disabled in the\nshop and in the bag",
+      "Other sizes of the same roast stay on sale",
+      "Restocking brings the size back at once",
+    ]],
+    ["h3", "Edge cases"],
+    ["p", "A bag already holding a sold-out size keeps it\nuntil checkout."],
+    ["h2", "Checks"],
+    ["code", ["{green|❯} npm test -- inventory", "{dim|3 passed}"]],
+  ];
   // The hero's panes, keyed by the ids in index.html. A device renders without pane chrome.
   const HERO = {
+    "inventory-plan": { title: "restock.md", sub: "docs", icon: "file", dot: null,
+      body: (w, h) => mdView(RESTOCK, { w, h }).svg },
+    "inventory-pdf": { title: "price-sheet.pdf", icon: "pdf", dot: null, body: (w) => priceSheet(w) },
     t1: { title: "Claude Code", sub: "checkout", icon: "claude", dot: "work",
       body: working(CHECKOUT, ["Testing iPhone checkout", "Checking the discount in Safari", "Comparing shipping totals"]) },
     codex: { title: "Codex", sub: "promo tests", icon: "codex", dot: "work",
@@ -443,5 +569,5 @@ const Scenes = (() => {
   }
 
   // The parts, for the feature shots in shots.js.
-  return { esc, uid, CH, ROW, HEAD, BG, PIN, row, term, pane, wirePath, wire, tx, harborCheckout, phone };
+  return { esc, uid, CH, ROW, HEAD, BG, PIN, ACCENT, row, term, pane, wirePath, wire, tx, md, mdView, outline, activeAt, harborCheckout, phone };
 })();

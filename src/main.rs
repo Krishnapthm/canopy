@@ -53,6 +53,7 @@ mod sound;
 mod spawn;
 mod sprites;
 mod terminal;
+mod update;
 mod vt;
 mod win32_keys;
 mod window;
@@ -83,6 +84,7 @@ Usage:
   canopy config                 Settings defaults and explanations
   canopy --skill                Agent Skill: driving the window, and where hc fits
   canopy skill remove           delete the skill Canopy installed for your agents
+  canopy update [--check]       install the newest release (--check: only say whether there is one)
   canopy --version
 
 The terminals run in herdr-core (`hc`), which keeps them alive when the
@@ -145,6 +147,7 @@ fn main() {
         std::process::exit(wire::spawn_cli(&args[2..]));
     }
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "skill") { std::process::exit(skill::cli(&args[2..])); }
     #[cfg(target_os = "macos")]
     macos_check::startup(&args);

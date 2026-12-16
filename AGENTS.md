@@ -15,7 +15,10 @@ Read AGENTS.local.md too when present.
   Build and checks). Never run a bare app binary.
 - Never leave an app or core you started running after a step, except the dev
   window.
-- No telemetry, update checks, feedback uploads or app-owned network requests.
+- No telemetry, feedback uploads or app-owned network requests, with one exception:
+  the update check (src/update.rs), a single request to github.com for the newest
+  release when the app starts, off with `updates.check = false`. It never repeats,
+  never sends anything but the request, and never installs unasked.
 - Every feature PR reports before and after memory and benchmark numbers.
 - No push, repo creation, publishing or release without the maintainer's instruction.
 - No em dashes. Commit as type(scope): description, lowercase, imperative,
