@@ -15,7 +15,9 @@ Use **Settings** > **Shortcuts** to [change shortcuts](Keys-and-Mouse).
 
 ## Edit config.toml
 
-Open `config.toml` in your [app home](Files-and-Folders) and set values under their sections. For example, to open a new terminal with 120 columns and 32 rows:
+Settings > **Look** ends with a **Config file** row that shows the file's path and three buttons. **Open in Canopy** opens it as an editable Source tab in the [Files panel](Files-Panel), with its folder in the tree beside it. **Open in default app** hands it to your system's app for `.toml` files, and **Reveal in Finder** (**Show in folder** on Linux) shows it in the file browser. The command palette has the same **Open in Canopy** as `app.open_config`. Canopy won't rename `config.toml` from the tree, because it only reads that exact name.
+
+Or open `config.toml` in your [app home](Files-and-Folders) yourself and set values under their sections. For example, to open a new terminal with 120 columns and 32 rows:
 
 ```toml
 [terminal]

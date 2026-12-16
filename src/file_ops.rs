@@ -14,6 +14,7 @@ pub enum Operation {
     New,
     Trash,
     Reveal,
+    Open,
 }
 
 fn absolute(path: &Path) -> Result<&Path, String> {
@@ -293,6 +294,18 @@ pub fn reveal(path: &Path) -> Result<(), String> {
         )
     } else {
         Err("Showing a file in its folder is not supported here".into())
+    }
+}
+
+/// Open a file in the system's default app for its type.
+pub fn open(path: &Path) -> Result<(), String> {
+    let path = absolute(path)?;
+    if cfg!(target_os = "macos") {
+        command_result(Command::new("open").arg(path), None)
+    } else if cfg!(target_os = "linux") {
+        command_result(Command::new("xdg-open").arg(path), None)
+    } else {
+        Err("Opening a file in its default app is not supported here".into())
     }
 }
 
