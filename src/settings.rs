@@ -514,6 +514,7 @@ person_settings! {
     quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
+    updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
     desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]

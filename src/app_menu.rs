@@ -35,6 +35,7 @@ pub fn groups(view: &View) -> Vec<(&'static str, Vec<Value>)> {
         ("Help", vec![
             json!(["Keyboard Shortcuts", "app.help", {}]),
             json!(["Welcome", "app.welcome", {}]),
+            json!(["Check for Updates", "app.update_check", {}]),
         ]),
     ]
 }

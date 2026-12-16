@@ -40,7 +40,8 @@ See [Agent Pane Commands](Agent-Pane-Commands#the-envelope) for the envelope.
 
 ## Network and telemetry
 
-Canopy sends no telemetry, checks for no updates and uploads no feedback.
+Canopy sends no telemetry and uploads no feedback.
+When it opens it asks github.com once whether a newer release exists, and sends nothing but that request. Set `updates.check = false` to stop it. See [Updating](Updating#what-is-sent).
 Programs and mods you run can make network requests.
 
 See [Browser Pane privacy](Browser-Pane#privacy) for requests from browser panes and [Open a local file](Browser-Pane#open-a-local-file) for what WebKit can read on disk.
