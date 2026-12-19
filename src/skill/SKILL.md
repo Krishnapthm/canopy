@@ -162,6 +162,10 @@ PDF quotes from a wired preview use `@path page N` followed by the selected text
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
 More: [references/panes-and-canvas.md](references/panes-and-canvas.md).
 
+## Draw a visual
+
+Mockups, diagrams and charts: follow the `canopy-visuals` skill (`canopy visual new <name> --from flow`).
+
 ## Make or change a mod, panel or pane kind
 
 Mods are small JavaScript programs in `~/.config/canopy/mods/<name>/` that the
