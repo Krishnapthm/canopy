@@ -498,6 +498,10 @@ person_settings! {
     browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
     browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
+    visuals_version_on: VisualVersionOn = VisualVersionOn::Turn, "visuals" => "When a visual's working copy is saved as a new version: turn (when an agent's turn ends, on canopy visual new and before a restore) or save (on every saved change to an open visual).";
+    visuals_keep: u32 = 50, "visuals" => "Versions kept per visual; the oldest are deleted after each new one (0 keeps all).";
+    visuals_gitignore: bool = true, "visuals" => "canopy visual new writes .canopy/visuals/.gitignore so visuals stay out of git. An existing one is left alone.";
+    visuals_kit: VisualKit = VisualKit::On, "visuals" => "on: new visuals link Canopy's style kit (.canopy/visuals/kit.css) and canopy visual check gives kit advice. off: each new page gets its own copy of the kit, free to change.";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
     plan_approve: PlanApprove = PlanApprove::Manual, "agents" => "Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser.";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
@@ -572,6 +576,26 @@ impl Person {
             bypass_trust: match self.agents_hook_trust { HookTrust::Review => false, HookTrust::Bypass => true },
         }
     }
+}
+
+/// When a visual's working copy becomes a new version (`[visuals] version_on`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualVersionOn {
+    /// When an agent's turn ends: one version per turn, however many edits it made.
+    #[default]
+    Turn,
+    /// On every saved change Canopy sees to an open visual.
+    Save,
+}
+
+/// Whether new visuals share Canopy's style kit (`[visuals] kit`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualKit {
+    #[default]
+    On,
+    Off,
 }
 
 /// The permission mode an approved plan continues in. Claude only: Codex has no hook for it.

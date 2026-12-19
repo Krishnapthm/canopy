@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Canopy visual starter: compare (options side by side, ending in a recommendation). Replace
+     every [[...]] slot with real content; `canopy visual check` lists any left. 2 to 4 options,
+     3 to 7 criteria that actually separate them. Badges carry a word, never color alone. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[[Decision]]: options compared</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  .table td:first-child { color: var(--muted); width: 22%; }
+  .table th.pick { color: var(--text); }
+  .table .pick { background: var(--sunken); }
+</style>
+</head>
+<body>
+<main class="page stack loose">
+  <header class="stack tight">
+    <span class="label">Decision</span>
+    <h1>[[The decision, as a question]]</h1>
+    <p class="lead">[[What constrains it: deadline, budget, team, existing code.]]</p>
+  </header>
+
+  <div class="panel flush">
+    <table class="table">
+      <thead>
+        <tr><th></th><th class="pick">[[Option A]] <span class="badge good">Recommended</span></th><th>[[Option B]]</th><th>[[Option C]]</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>[[Criterion]]</td><td class="pick">[[Fact, not adjective]]</td><td>[[Fact]]</td><td>[[Fact]]</td></tr>
+        <tr><td>[[Criterion]]</td><td class="pick"><span class="badge good"><span class="dot"></span>[[Strong]]</span></td><td><span class="badge warn"><span class="dot"></span>[[Weak]]</span></td><td><span class="badge"><span class="dot"></span>[[Neutral]]</span></td></tr>
+        <tr><td>[[Criterion]]</td><td class="pick">[[Fact]]</td><td>[[Fact]]</td><td>[[Fact]]</td></tr>
+        <tr><td>[[Cost or effort]]</td><td class="pick">[[2 days]]</td><td>[[1 week]]</td><td>[[3 weeks]]</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid" style="--cols: 2">
+    <section class="callout good stack tight">
+      <h3>Recommendation: [[Option A]]</h3>
+      <p>[[Why, in two sentences, tied to the constraints above.]]</p>
+    </section>
+    <section class="callout warn stack tight">
+      <h3>What we give up</h3>
+      <p>[[The cost of this choice and when we would revisit it.]]</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>
