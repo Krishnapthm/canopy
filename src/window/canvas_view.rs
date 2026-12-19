@@ -21,6 +21,7 @@ mod dock;
 mod pane_commands;
 mod wired_close;
 pub(super) mod browser;
+mod visuals;
 #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
 mod browser_cef;
 mod browser_mask;
@@ -3100,6 +3101,11 @@ impl AppWindow {
                 }
                 if file_view::is_browser_file(path) {
                     self.reload_html_previews(path);
+                }
+                if self.person.visuals_version_on == settings::VisualVersionOn::Save
+                    && crate::visual::Visual::parse(Path::new(path)).is_some_and(|v| v.at == crate::visual::Version::Working)
+                {
+                    self.snapshot_visuals(vec![Path::new(path).to_owned()], window, cx);
                 }
             }
         }

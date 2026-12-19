@@ -21,6 +21,9 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
         }
         canvas::Kind::Browser { source: Some(path), .. } => {
             actions.insert(0, file_view::mode_action(path, FileMode::Preview, Some(&pane.id)));
+            if crate::visual::Visual::parse(Path::new(path)).is_some() {
+                actions.insert(1, BarAction { icon: "icons/layers.svg".into(), label: "Versions".into(), command: "canvas.visual_versions".into(), args: json!({"pane":pane.id}) });
+            }
         }
         _ => {}
     }
