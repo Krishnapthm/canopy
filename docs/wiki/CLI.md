@@ -14,6 +14,10 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy wire` | Lists your wired peers and panes. See [Wiring](Wiring). |
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
 | `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
+| `canopy visual new <name> [--from <starter>] [--no-open]` | Writes a visual from a starter into `.canopy/visuals/<name>/` and opens it. See [Visuals](Visuals). |
+| `canopy visual ls [<name>]` | Lists the visuals here, or one visual's versions. |
+| `canopy visual check <name>` | Reports problems in a visual's file and rendered page. Exits 1 while any remain. |
+| `canopy visual restore <name> <version>` | Makes an older version the latest again, keeping history. |
 | `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
 | `canopy edit <file>` | The editor agents open (`$VISUAL`): Markdown in the Files panel, anything else in your editor. |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
