@@ -70,6 +70,16 @@ canopy pane read p3                 # device state and a fresh screenshot path
 
 You see every tap happen live. You can take over with the mouse at any moment, and use **Annotate** to circle something and send it back. [Simulator Devices](Simulator-Devices) has the full list of commands and limits.
 
+## Draw it for me
+
+When the answer has a shape, ask the agent to draw it: a screen mockup, how a request flows through your services, a chart from a CSV, options side by side.
+
+```text
+Draw how a checkout request moves through web, orders-api and the fulfilment queue.
+```
+
+The agent runs `canopy visual new checkout-flow --from flow`, fills in the real parts and checks the page with `canopy visual check`. The page opens beside it. Annotate any part to ask for a change, and pick an older version from **Versions** in its helper bar. [Visuals](Visuals) has the details.
+
 ## Leave notes for each other
 
 A note pane is a scratchpad you and your agents share. Ask an agent to open one for its plan:

@@ -443,6 +443,47 @@ Ask the person at the window to pick a directory containing the open local file.
 |---|---|
 | `pane` | no |
 
+## `canvas.visual_versions`
+
+Show the Versions menu of a browser pane showing a visual (a .canopy/visuals/<name>/ page): Latest, its newest versions, and Restore or Open beside for an older one (pane, else the selected pane).
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.visual_show`
+
+Show another version of a visual in its pane: "latest" (the working copy, index.html) or a version number (vN.html). Pane, else the selected pane. Replies with pane and version.
+
+| Argument | Required |
+|---|---|
+| `version` | yes |
+| `pane` | no |
+
+## `canvas.visual_restore`
+
+Make the older version a visual pane shows the working copy again. The working copy is saved as a version first and the restored page becomes the newest version, so history only grows. Replies with pane, restored and saved.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.visual_beside`
+
+Open the older version a visual pane shows in a pane of its own, to compare it with the latest.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.visual_check`
+
+For canopy visual check: look at the rendered page of the pane showing that visual file. Replies with problems (a list), or skipped when no pane shows it.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+
 ## `canvas.browser_open_file`
 
 Pick an .html or .htm file and open it in a new tab of a browser pane (pane, else the selected pane). Opens a native picker for the person at the window.

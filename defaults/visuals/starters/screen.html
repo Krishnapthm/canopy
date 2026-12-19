@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- Canopy visual starter: screen (an app or web page mockup). Replace every [[...]] slot with
+     real content; `canopy visual check` lists any left. Drop the parts the screen doesn't need:
+     a mockup shows one screen's job, not every component. For a phone, swap .window for
+     <div class="phone"><div class="screen">…</div></div>. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[[Screen name]] mockup</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  .shell { display: flex; min-height: 520px; }
+  .content { padding: var(--s-6); }
+  .notes li + li { margin-top: var(--s-2); }
+</style>
+</head>
+<body>
+<main class="page stack loose">
+  <header class="stack tight">
+    <span class="label">Mockup</span>
+    <h1>[[Screen name]]</h1>
+    <p class="lead">[[Who uses this screen and the one thing they come to do.]]</p>
+  </header>
+
+  <div class="window">
+    <div class="bar"><i></i><i></i><i></i></div>
+    <div class="body shell">
+      <nav class="sidebar">
+        <div class="on">[[Nav item, current]]</div>
+        <div>[[Nav item]]</div>
+        <div>[[Nav item]]</div>
+      </nav>
+      <section class="content grow stack loose">
+        <div class="row between">
+          <div class="stack tight">
+            <h2>[[Page heading]]</h2>
+            <p class="muted small">[[Supporting line]]</p>
+          </div>
+          <button class="btn primary" type="button">[[Primary action]]</button>
+        </div>
+
+        <div class="grid" style="--cols: 3">
+          <div class="panel stat"><span class="muted small">[[Metric]]</span><span class="value">[[1,284]]</span><span class="delta up small">[[+12% vs last week]]</span></div>
+          <div class="panel stat"><span class="muted small">[[Metric]]</span><span class="value">[[96.2%]]</span><span class="delta small muted">[[flat]]</span></div>
+          <div class="panel stat"><span class="muted small">[[Metric]]</span><span class="value">[[38 min]]</span><span class="delta down small">[[+4 min]]</span></div>
+        </div>
+
+        <div class="panel flush">
+          <table class="table">
+            <thead><tr><th>[[Column]]</th><th>[[Column]]</th><th>Status</th><th class="num">[[Amount]]</th></tr></thead>
+            <tbody>
+              <tr><td>[[Row]]</td><td class="muted">[[Detail]]</td><td><span class="badge good"><span class="dot"></span>[[Active]]</span></td><td class="num">[[$1,200]]</td></tr>
+              <tr><td>[[Row]]</td><td class="muted">[[Detail]]</td><td><span class="badge warn"><span class="dot"></span>[[Pending]]</span></td><td class="num">[[$860]]</td></tr>
+              <tr><td>[[Row]]</td><td class="muted">[[Detail]]</td><td><span class="badge"><span class="dot"></span>[[Draft]]</span></td><td class="num">[[$0]]</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="stack tight">
+    <h3>Design notes</h3>
+    <ul class="notes muted">
+      <li>[[Why the layout is this way, in one line.]]</li>
+      <li>[[An open question for the user.]]</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

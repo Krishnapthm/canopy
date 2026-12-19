@@ -31,6 +31,7 @@ mod skill;
 mod place;
 mod persist;
 mod usage;
+mod visual;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -79,6 +80,8 @@ Usage:
   canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
+  canopy visual new <name> [--from screen|flow|chart|compare|explainer|blank]  draw a visual in .canopy/visuals and open it
+  canopy visual ls [<name>] | check <name> | restore <name> <version>  list visuals or versions, check one, bring a version back
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
   canopy config                 Settings defaults and explanations
@@ -149,6 +152,7 @@ fn main() {
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "skill") { std::process::exit(skill::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "visual") { std::process::exit(visual::cli(&args[2..])); }
     #[cfg(target_os = "macos")]
     macos_check::startup(&args);
     #[cfg(windows)]

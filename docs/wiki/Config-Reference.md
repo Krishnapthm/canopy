@@ -114,6 +114,15 @@ This page is generated from the app's settings table, so it always matches the v
 | `keep_cookies` | unset | Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever. |
 | `open_links` | unset | Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser). |
 
+## [visuals]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `version_on` | `"turn"` | When a visual's working copy is saved as a new version: turn (when an agent's turn ends, on canopy visual new and before a restore) or save (on every saved change to an open visual). |
+| `keep` | `50` | Versions kept per visual; the oldest are deleted after each new one (0 keeps all). |
+| `gitignore` | `true` | canopy visual new writes .canopy/visuals/.gitignore so visuals stay out of git. An existing one is left alone. |
+| `kit` | `"on"` | on: new visuals link Canopy's style kit (.canopy/visuals/kit.css) and canopy visual check gives kit advice. off: each new page gets its own copy of the kit, free to change. |
+
 ## [agents]
 
 | Key | Default | What it does |
