@@ -63,3 +63,7 @@ Canopy marks each saved command's terminal with these labels. See [Quick Command
 - Keep state for one device on that device.
 
 See [Agents](Agents) for using agents in Canopy.
+
+## `canopy.notice=<json>`: an agent's notification
+
+Canopy's own label, written by an agent's hooks (`canopy hook notify`) and by `canopy notify`. The value is JSON: `{"kind": "question|permission|finished|usage|failed|note", "turn"?: number, "text"?: string, "at": milliseconds}`. Only a `note` carries `text`, shown as plain text. `at` makes two identical events distinct. Canopy shows one notification per terminal per turn and event; see [Notifications](Notifications). Other clients can ignore it.

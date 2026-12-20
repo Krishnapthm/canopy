@@ -37,6 +37,8 @@ The reason to run agents in Canopy is that you can stop watching them. herdr-cor
 
 Switch to your editor while an agent reviews a diff. If it finishes or needs your input while Canopy is in the background, the installed macOS app can show a desktop notification. Click the notification to jump to the agent. In Canopy, the alert appears as a clickable toast when the agent is out of view.
 
+Hooks and `canopy notify` make an alert say why: a question, a permission request, a usage limit, or a short note the agent wrote. See [Notifications](Notifications).
+
 Manage desktop notifications and sounds in [Settings > Alerts](Settings-and-Themes#alerts). Canopy asks macOS for permission on the first background alert. Its own sounds play according to your Canopy settings.
 
 An alert says whether the agent finished, asks a question, or needs permission when its current status reports that detail. A blocked agent that reports no reason shows **Needs you**. Canopy includes the current status message for a question, permission prompt, or completed turn when the agent sends one. Otherwise the alert shows where to find the pane. Once you see a done agent's pane, the agent goes back to idle.

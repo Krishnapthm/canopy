@@ -1063,6 +1063,12 @@ mod tests {
         assert!(codex_hooks.contains("hooks.Stop=") && codex_hooks.contains("hook plan codex"));
         assert!(codex_hooks.contains("hooks.SessionStart=") && codex_hooks.contains("hooks.UserPromptSubmit="));
         assert!(codex_hooks.contains("hooks.PreToolUse=") && codex_hooks.contains("hook work"));
+        // Notifications ride a second Stop entry and Codex's PermissionRequest; the plan hook stays.
+        assert!(codex_hooks.contains("hook notify finished") && codex_hooks.contains("hook plan codex"));
+        assert!(codex_hooks.contains("hooks.PermissionRequest=") && codex_hooks.contains("hook notify permission"));
+        assert_eq!(hooks["Notification"][0]["hooks"][0]["command"], "{canopy} hook notify claude-notification");
+        assert!(hooks["Stop"].to_string().contains("hook notify finished"));
+        assert!(hooks["StopFailure"].to_string().contains("hook notify claude-failure"));
         for entry in [&table.programs["claude"], codex] {
             assert!(!entry.hooks.as_ref().unwrap().to_string().contains("\"canopy "), "hooks run the app home's CLI link, never a bare PATH lookup");
         }
