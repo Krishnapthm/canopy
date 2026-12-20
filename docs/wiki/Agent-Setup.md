@@ -28,19 +28,17 @@ Codex has no environment setting for hooks, so a `codex` you type yourself gets 
 
 A skill is a set of instructions an agent loads when a task calls for it, discovered by its name and description. The `canopy` skill gives an agent the exact commands for the jobs people ask for most: showing a site in a browser pane and on the iOS simulator, opening files and notes, starting helpers, messaging wired peers, and writing a mod. Its `SKILL.md` stays short. Deeper detail sits in `references/` files that the agent opens only when the task needs them: `simulator.md`, `browser.md`, `panes-and-canvas.md`, `mods.md` (a step-by-step guide to writing a mod, with examples that pass `canopy check`) and `customize.md`. So a person who knows no Rust can still hand the skill to any coding agent and ask for a new pane or panel.
 
-A second skill, `canopy-visuals`, installs beside it with its own description, so an agent loads it when you ask it to mock up, diagram, chart or explain something visually. It teaches the [Visuals](Visuals) loop: pick a starter, fill it, run `canopy visual check`. Its references are `kit.md`, `charts.md` and `diagrams.md`. Both skills install, update and uninstall together, in the places below.
-
 Canopy prepares the skill on startup. Each harness discovers it from the location its `programs.json` entry selects.
 
 | Agent | Skill file |
 |---|---|
-| Claude Code | `canopy:canopy` and `canopy:canopy-visuals` in the plugin under the Canopy app home's `agents/canopy/` |
-| Codex | `~/.agents/skills/canopy/` and `~/.agents/skills/canopy-visuals/`, each `SKILL.md` and `references/` |
-| Others with a `skills` folder | `<skills>/canopy/` and `<skills>/canopy-visuals/`, each `SKILL.md` and `references/` |
+| Claude Code | `canopy:canopy` in the plugin under the Canopy app home's `agents/canopy/` |
+| Codex | `~/.agents/skills/canopy/SKILL.md` and `references/` |
+| Others with a `skills` folder | `<skills>/canopy/SKILL.md` and `references/` |
 
 Canopy marks each skill file it installs and checks that mark before updating or removing it. When the Claude Code plugin is ready, Canopy removes the older global Claude skill files it owns. If you provide an unmarked `SKILL.md`, Canopy leaves that folder alone.
 
-To print the skills, for an agent CLI without skill support, run `canopy --skill`. It prints each `SKILL.md` followed by its reference files, `canopy` first, then `canopy-visuals`.
+To print the skill, for an agent CLI without skill support, run `canopy --skill`. It prints `SKILL.md` followed by every reference file.
 
 `CANOPY_SKILL_HOME` replaces your home folder when Canopy works out these paths. It is useful for testing in a scratch folder. See [Files and Folders](Files-and-Folders) for other environment variables.
 

@@ -80,8 +80,7 @@ Usage:
   canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
-  canopy visual new <name> [--from screen|flow|chart|compare|explainer|blank]  draw a visual in .canopy/visuals and open it
-  canopy visual ls [<name>] | check <name> | restore <name> <version>  list visuals or versions, check one, bring a version back
+  canopy visual ls [<name>] | show <name> [<version>] | check <name> | restore <name> <version>  list, open, check or bring back what agents drew in .canopy/visuals
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
   canopy config                 Settings defaults and explanations
@@ -133,6 +132,7 @@ fn main() {
             Some("status") => usage::hook_status(),
             Some("work") => work_hook::run(),
             Some("idle") => wire::hook_idle(),
+            Some("visual") => visual::hook(),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
             Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
             action => subs::hook(action),

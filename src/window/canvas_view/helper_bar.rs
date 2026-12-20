@@ -125,6 +125,19 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             ("icons/link.svg", "Connect", "canvas.connect", json!({})),
             ("icons/x.svg", "Close", "canvas.close", json!({"pane":pane.id})),
         ].into_iter().map(|(icon, label, command, args)| BarAction { icon: icon.into(), label: label.into(), command: command.into(), args }).collect(),
+        canvas::Kind::Visual { path, .. } => {
+            let mut actions = vec![BarAction { icon: "icons/layers.svg".into(), label: "Versions".into(), command: "canvas.visual_versions".into(), args: json!({"pane":pane.id}) }];
+            // SVG and images take a comment on the whole drawing; a live page annotates like a browser.
+            if crate::visual::Format::of(Path::new(path)) != Some(crate::visual::Format::Html) {
+                actions.push(BarAction { icon: "icons/message-square-plus.svg".into(), label: "Comment on visual".into(), command: "canvas.pane_quote".into(), args: json!({}) });
+            }
+            actions.extend([
+                BarAction { icon: "icons/external-link.svg".into(), label: "Open outside Canopy".into(), command: "canvas.visual_open_outside".into(), args: json!({"pane":pane.id}) },
+                BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
+                BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
+            ]);
+            actions
+        }
         canvas::Kind::Browser { .. } | canvas::Kind::Sub { .. } => vec![],
     }
 }

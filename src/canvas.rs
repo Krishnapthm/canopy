@@ -345,6 +345,10 @@ pub enum Kind {
     Browser { tabs: Vec<Tab>, active: usize, home: String, viewport: Option<[f32; 2]>, source: Option<String> },
     /// An iOS Simulator's screen. udid: the simulator; empty until the person picks one.
     Sim { udid: String },
+    /// A visual (src/visual.rs): `path` is the version shown, `.canopy/visuals/<name>/index.<ext>`
+    /// or `v<n>.<ext>`. `page` is the web page an HTML visual goes live in; None for SVG and images,
+    /// and where the platform has no embedded web view.
+    Visual { path: String, page: Option<Tab> },
 }
 
 /// Whether a terminal pane shows its grid or only its pill.
@@ -419,6 +423,11 @@ enum Builtin {
         highlights: Vec<PdfMark>,
     },
     Sim { #[serde(default)] udid: String },
+    Visual {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<Tab>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -465,6 +474,12 @@ impl TryFrom<RawKind> for Kind {
             Builtin::Image { path } => Self::Image { path },
             Builtin::Pdf { path, highlights } => Self::Pdf { path, highlights },
             Builtin::Sim { udid } => Self::Sim { udid },
+            Builtin::Visual { path, page } => {
+                if page.is_some() && crate::visual::Format::of(Path::new(&path)) != Some(crate::visual::Format::Html) {
+                    return Err("only an HTML visual has a page".into());
+                }
+                Self::Visual { path, page }
+            }
         })
     }
 }
@@ -484,6 +499,7 @@ impl From<Kind> for RawKind {
             Kind::Image { path } => Builtin::Image { path },
             Kind::Pdf { path, highlights } => Builtin::Pdf { path, highlights },
             Kind::Sim { udid } => Builtin::Sim { udid },
+            Kind::Visual { path, page } => Builtin::Visual { path, page },
         };
         let mut value = serde_json::to_value(builtin).unwrap();
         Self { kind: value["kind"].as_str().unwrap().to_owned(), props: value["props"].take() }
@@ -498,6 +514,7 @@ pub const PANE_KINDS: &[(&str, &[&str])] = &[
     ("image", &["read", "shot", "close"]),
     ("pdf", &["read", "shot", "close"]),
     ("sim", &["read", "shot", "open", "tap", "swipe", "type", "press", "close"]),
+    ("visual", &["read", "shot", "close"]),
 ];
 
 /// One classification for file panes and Files tabs. Text is validated when read.
@@ -571,12 +588,12 @@ pub fn envelope(id: &str, kind: &str, attrs: &[(&str, &str)], text: &str) -> Str
 
 impl Pane {
     /// The kind's name as canvas.json saves it.
-    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::Sub { .. } => "sub", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser" } }
+    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::Sub { .. } => "sub", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser", Kind::Visual { .. } => "visual" } }
     /// The `canopy pane` verbs this pane answers (none for terminals and sub-agent cells).
     pub fn verbs(&self) -> &'static [&'static str] { if matches!(self.kind, Kind::Mod { .. }) { return MOD_VERBS; } PANE_KINDS.iter().find(|(k, _)| *k == self.kind_name()).map_or(&[], |(_, v)| v) }
 
     /// Drawn at its own saved rect: every kind but terminals and sub-agent cells.
-    pub fn boxed(&self) -> bool { matches!(self.kind, Kind::File { .. } | Kind::Mod { .. } | Kind::Image { .. } | Kind::Pdf { .. } | Kind::Sim { .. } | Kind::Browser { .. }) }
+    pub fn boxed(&self) -> bool { matches!(self.kind, Kind::File { .. } | Kind::Mod { .. } | Kind::Image { .. } | Kind::Pdf { .. } | Kind::Sim { .. } | Kind::Browser { .. } | Kind::Visual { .. }) }
     /// A mod pane's non-blank saved text (props.text): what closing it would delete.
     pub fn text(&self) -> Option<&str> {
         if let Kind::Mod { props, .. } = &self.kind { props.get("text")?.as_str().filter(|t| !t.trim().is_empty()) } else { None }
@@ -593,7 +610,7 @@ impl Pane {
     /// The source path for a text, image or PDF pane.
     pub fn path(&self) -> Option<&str> {
         match &self.kind {
-            Kind::File { path, .. } | Kind::Image { path } | Kind::Pdf { path, .. } => Some(path),
+            Kind::File { path, .. } | Kind::Image { path } | Kind::Pdf { path, .. } | Kind::Visual { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -602,10 +619,30 @@ impl Pane {
     pub fn file(&self) -> Option<&str> {
         if let Kind::File { path, .. } = &self.kind { Some(path) } else { None }
     }
-    /// The tab a browser pane shows.
+    /// The web pages a pane holds: a browser pane's tabs, or an HTML visual's one page.
+    /// Browser machinery (live views, stills, annotation) addresses pages through this.
+    pub fn tabs(&self) -> &[Tab] {
+        match &self.kind {
+            Kind::Browser { tabs, .. } => tabs,
+            Kind::Visual { page, .. } => page.as_slice(),
+            _ => &[],
+        }
+    }
+    /// Mutable [`Pane::tabs`], for titles a page reports.
+    pub fn tabs_mut(&mut self) -> &mut [Tab] {
+        match &mut self.kind {
+            Kind::Browser { tabs, .. } => tabs,
+            Kind::Visual { page, .. } => page.as_mut_slice(),
+            _ => &mut [],
+        }
+    }
+    /// The page a browser pane or HTML visual shows.
     pub fn active_tab(&self) -> Option<&Tab> {
-        let Kind::Browser { tabs, active, .. } = &self.kind else { return None };
-        Some(&tabs[(*active).min(tabs.len() - 1)])
+        match &self.kind {
+            Kind::Browser { tabs, active, .. } => Some(&tabs[(*active).min(tabs.len() - 1)]),
+            Kind::Visual { page, .. } => page.as_ref(),
+            _ => None,
+        }
     }
 
     /// The address a browser pane shows.

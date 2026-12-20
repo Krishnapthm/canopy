@@ -27,10 +27,8 @@ const GRAB_REQUESTS: [(&str, &str); 3] = [
     ("https://react-grab.com/open-file", "data:,"),
 ];
 
-/// What runs at document start in every browser pane: react-grab with its auto start
-/// off, then Canopy's picker (browser.js).
-/// Runs first in every visual page: keeps its script errors and failed loads for
-/// `canopy visual check` (VISUAL_CHECK reports them).
+/// Runs first in every HTML visual: keeps its script errors and failed loads, so a page that
+/// breaks never replaces the visual's last good still (visual_pane.rs).
 #[cfg(target_os = "macos")]
 const VISUAL_ERRORS: &str = r#"if (!window.__canopyErrors) {
   const errors = window.__canopyErrors = [];
@@ -43,56 +41,8 @@ const VISUAL_ERRORS: &str = r#"if (!window.__canopyErrors) {
   console.error = (...args) => { errors.push(args.map(String).join(' ')); original.apply(console, args); };
 }"#;
 
-/// `canopy visual check`'s look at the rendered page: what a reader would trip over. Returns a
-/// JSON array of problems, each naming the element and the fix.
-#[cfg(target_os = "macos")]
-const VISUAL_CHECK: &str = r#"JSON.stringify((() => {
-  const out = [];
-  const name = el => {
-    let s = el.tagName.toLowerCase();
-    if (el.id) return s + '#' + el.id;
-    if (el.classList.length) s += '.' + [...el.classList].slice(0, 2).join('.');
-    const text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30);
-    return text ? s + ' "' + text + '"' : s;
-  };
-  const root = document.documentElement, view = root.clientWidth;
-  if (root.scrollWidth > view + 1) out.push('the page scrolls sideways: it is ' + root.scrollWidth + 'px wide in a ' + view + 'px view; let wide parts wrap or shrink');
-  const rgb = c => (c.match(/[\d.]+/g) || []).map(Number);
-  const lum = ([r, g, b]) => { const f = v => (v /= 255) <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
-  const background = el => {
-    for (let e = el; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length >= 3 && (c.length < 4 || c[3] > .5)) return c; }
-    return matchMedia('(prefers-color-scheme: dark)').matches ? [0, 0, 0] : [255, 255, 255];
-  };
-  const runs = [], spills = [];
-  for (const el of document.body.querySelectorAll('*')) {
-    if (el instanceof SVGElement || ['SCRIPT', 'STYLE', 'TEMPLATE'].includes(el.tagName)) continue;
-    const box = el.getBoundingClientRect(), style = getComputedStyle(el);
-    if (!box.width || !box.height || style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
-    if (style.overflowX === 'visible' && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2) spills.push(el);
-    const own = [...el.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
-    if (!own.length) continue;
-    const size = parseFloat(style.fontSize);
-    if (size < 11) out.push(name(el) + ' text is ' + size + 'px; use 11px or more');
-    const fg = rgb(style.color);
-    if (fg.length >= 3) {
-      const [hi, lo] = [lum(fg), lum(background(el))].sort((a, b) => b - a), ratio = (hi + .05) / (lo + .05);
-      if (ratio < 3) out.push(name(el) + ' text contrast is ' + ratio.toFixed(1) + ':1; aim for 4.5:1');
-    }
-    for (const node of own) { const range = document.createRange(); range.selectNodeContents(node); runs.push([el, range.getBoundingClientRect()]); }
-  }
-  // A wide child makes every box around it spill too: name only the innermost.
-  for (const el of spills) if (!spills.some(other => other !== el && el.contains(other))) out.push(name(el) + ' spills ' + (el.scrollWidth - el.clientWidth) + 'px past its box');
-  for (let i = 0; i < runs.length && i < 400; i++) for (let j = i + 1; j < runs.length && j < 400; j++) {
-    const [a, ra] = runs[i], [b, rb] = runs[j];
-    if (a === b || a.contains(b) || b.contains(a)) continue;
-    const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
-    if (w > 4 && h > 4 && w * h > .2 * Math.min(ra.width * ra.height, rb.width * rb.height)) out.push(name(a) + ' overlaps ' + name(b));
-  }
-  for (const img of document.images) if (img.complete && !img.naturalWidth) out.push('image ' + img.getAttribute('src') + ' did not load');
-  for (const e of window.__canopyErrors || []) out.push('script error: ' + e);
-  return [...new Set(out)].slice(0, 25);
-})())"#;
-
+/// What runs at document start in every browser pane: react-grab with its auto start
+/// off, then Canopy's picker (browser.js).
 fn page_script() -> String {
     let mut grab = REACT_GRAB.to_owned();
     for (from, to) in GRAB_REQUESTS { grab = grab.replacen(from, to, 1); }
@@ -397,14 +347,12 @@ enum Ask {
     /// `canopy pane new browser` or `pane open`: `reply` (pane, url, ...) gains the page's
     /// title and final URL once it has loaded.
     Opened(Value, std::sync::mpsc::Sender<Value>),
-    /// `canopy visual check`: the rendered page's problems (see VISUAL_CHECK).
-    Check(std::sync::mpsc::Sender<Value>),
 }
 
 impl Ask {
     /// Where the answer goes.
     fn tx(self) -> std::sync::mpsc::Sender<Value> {
-        match self { Ask::Read(tx) | Ask::Shot(_, tx) | Ask::Opened(_, tx) | Ask::Check(tx) => tx }
+        match self { Ask::Read(tx) | Ask::Shot(_, tx) | Ask::Opened(_, tx) => tx }
     }
 }
 
@@ -421,6 +369,8 @@ pub(in crate::window) enum Event {
     Rested((u64, f32), Option<image::RgbaImage>),
     /// A resting page out of sight has media playing.
     Playing,
+    /// An HTML visual finished loading with these script errors (none: it drew).
+    Drew(Vec<String>),
 }
 
 fn tab_key(pane: &str, tab: &str) -> String {
@@ -438,7 +388,7 @@ fn link_target<'a>(last: Option<&str>, shown: impl IntoIterator<Item = &'a str>)
 }
 
 /// GPUI draws BGRA.
-fn render_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
+pub(super) fn render_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
     for px in rgba.pixels_mut() { px.0.swap(0, 2); }
     Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(rgba)]))
 }
@@ -574,9 +524,10 @@ impl AppWindow {
         let mut ids = HashSet::new();
         let mut keys = HashSet::new();
         for pane in &self.canvas_state.doc.panes {
-            if let canvas::Kind::Browser { tabs, .. } = &pane.kind {
+            // Browser panes, and HTML visuals' one page.
+            if !pane.tabs().is_empty() {
                 ids.insert(pane.id.clone());
-                keys.extend(tabs.iter().map(|tab| tab_key(&pane.id, &tab.id)));
+                keys.extend(pane.tabs().iter().map(|tab| tab_key(&pane.id, &tab.id)));
             }
         }
         let state = &mut self.canvas_state;
@@ -627,6 +578,16 @@ impl AppWindow {
         Some(tab_key(id, &pane.active_tab()?.id))
     }
 
+    /// Whether the pane's page has a web view (loaded or loading).
+    pub(super) fn page_has_view(&self, id: &str) -> bool {
+        self.active_page(id).is_some_and(Page::has_view)
+    }
+
+    /// The still a resting page shows, if it has one.
+    pub(super) fn page_still(&self, id: &str) -> Option<Arc<RenderImage>> {
+        self.active_page(id)?.shot.clone()
+    }
+
     fn active_page(&self, id: &str) -> Option<&Page> {
         self.canvas_state.browsers.pages.get(&self.page_key(id)?)
     }
@@ -634,8 +595,7 @@ impl AppWindow {
     fn tab_by_key(&self, key: &str) -> Option<&canvas::Tab> {
         let (id, tab) = key.split_once('/')?;
         let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id)?;
-        let canvas::Kind::Browser { tabs, .. } = &pane.kind else { return None };
-        tabs.iter().find(|t| t.id == tab)
+        pane.tabs().iter().find(|t| t.id == tab)
     }
 
     pub(super) fn browser_popped(&self, id: &str) -> bool {
@@ -645,7 +605,7 @@ impl AppWindow {
     /// The keys of every tab's page in a browser pane.
     fn pane_page_keys(&self, id: &str) -> Vec<String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id);
-        let tabs = match pane.map(|p| &p.kind) { Some(canvas::Kind::Browser { tabs, .. }) => tabs.as_slice(), _ => &[] };
+        let tabs = pane.map_or(&[][..], |p| p.tabs());
         tabs.iter().map(|t| tab_key(id, &t.id)).collect()
     }
 
@@ -1011,11 +971,6 @@ impl AppWindow {
         }
         // The pop-out shows the page at window size: viewport presets apply on the canvas only.
         if host == Host::Window { items.retain(|i| i.command.as_deref() != Some("canvas.browser_viewport") && i.label != "Viewport"); }
-        // A visual stays inside Canopy: no system browser, no link to copy; its folder is already readable.
-        if let Some(visual) = self.shown_visual(id) {
-            items.retain(|i| !matches!(i.command.as_deref(), Some("canvas.browser_external" | "canvas.browser_copy" | "canvas.browser_allow_folder")));
-            items.splice(0..0, super::visuals::version_items(id, &visual));
-        }
         self.show_browser_menu(id, host, items, window, cx);
     }
 
@@ -1165,8 +1120,7 @@ impl AppWindow {
                 let title: String = title.chars().filter(|c| !c.is_control()).take(300).collect();
                 page.title = title.clone();
                 if let Some(saved) = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id)
-                    && let canvas::Kind::Browser { tabs, .. } = &mut saved.kind
-                    && let Some(saved) = tabs.iter_mut().find(|t| t.id == tab)
+                    && let Some(saved) = saved.tabs_mut().iter_mut().find(|t| t.id == tab)
                     && saved.title != title
                 {
                     saved.title = title;
@@ -1226,6 +1180,22 @@ impl AppWindow {
                 }
                 cx.notify();
             }
+            Event::Drew(errors) => {
+                // A page that broke keeps the visual's last good still; one that drew replaces it.
+                let path = self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| match &p.kind {
+                    canvas::Kind::Visual { path, .. } => Some(path.clone()),
+                    _ => None,
+                });
+                let Some(path) = path else { return };
+                match errors.into_iter().next() {
+                    Some(error) => { self.canvas_state.visual_redraw.insert(path, super::visual_pane::Redraw::Kept(error)); }
+                    None => {
+                        self.canvas_state.visual_redraw.remove(&path);
+                        let resting = self.canvas_state.browsers.pages.get(&key).is_some_and(|p| p.live.is_none());
+                        if resting { self.rest_page(&key, cx); }
+                    }
+                }
+            }
             Event::Playing => {
                 if page.live.is_some() || std::mem::replace(&mut page.told, true) { return; }
                 let title = Some(page.title.clone()).filter(|t| !t.is_empty())
@@ -1273,6 +1243,22 @@ impl AppWindow {
         let waiting = std::mem::take(&mut page.waiting);
         let resting = page.live.is_none();
         self.note_browser_url(key, cx);
+        // An HTML visual first says whether its scripts broke (Event::Drew), so a broken page
+        // never replaces its last good still.
+        #[cfg(target_os = "macos")]
+        if self.canvas_state.doc.panes.iter().any(|p| key.split_once('/').is_some_and(|(id, _)| p.id == id) && matches!(p.kind, canvas::Kind::Visual { .. }))
+            && let (Some(raw), Some(tx)) = (self.raw_page(key), self.canvas_state.browsers.events.clone())
+        {
+            let owned = key.to_owned();
+            let _ = raw.raw().evaluate_script_with_callback("JSON.stringify(window.__canopyErrors || [])", move |result| {
+                // wry hands back the script's value as JSON: here a JSON string of JSON.
+                let errors = serde_json::from_str::<String>(&result).ok().and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()).unwrap_or_default();
+                let _ = tx.try_send((owned.clone(), view, Event::Drew(errors)));
+            });
+            for ask in waiting { self.answer_browser(key, ask); }
+            cx.notify();
+            return;
+        }
         // The host may have been measured since the view was made: read and snapshot at its size.
         if resting { self.rest_page(key, cx); }
         for ask in waiting { self.answer_browser(key, ask); }
@@ -1668,8 +1654,14 @@ impl AppWindow {
         {
             let Ok(url) = browser_target_url(path) else { return };
             for pane in &self.canvas_state.doc.panes {
-                let canvas::Kind::Browser { source: Some(source), tabs, .. } = &pane.kind else { continue };
-                if source != path { continue; }
+                // An HTML file's preview, or an HTML visual showing that file.
+                let shows = match &pane.kind {
+                    canvas::Kind::Browser { source: Some(source), .. } => source == path,
+                    canvas::Kind::Visual { path: shown, .. } => shown == path,
+                    _ => false,
+                };
+                if !shows { continue; }
+                let tabs = pane.tabs();
                 for tab in tabs.iter().filter(|tab| tab.url == url) {
                     if let Some(raw) = self.raw_page(&format!("{}/{}", pane.id, tab.id)) {
                         let _ = raw.raw().reload();
@@ -1708,30 +1700,6 @@ impl AppWindow {
         let tx = self.held_reply.take().unwrap();
         let ask = match shot { Some(path) => Ask::Shot(path, tx), None => Ask::Read(tx) };
         self.browser_ask(id, ask, window, cx)
-    }
-
-    /// The visual (src/visual.rs) a browser pane's active tab shows, if it shows one.
-    pub(super) fn shown_visual(&self, id: &str) -> Option<crate::visual::Visual> {
-        #[cfg(target_os = "macos")]
-        return self.browser_url(id).ok().filter(|url| url.starts_with("file:"))
-            .and_then(|url| file_path(url).ok()).and_then(|path| crate::visual::Visual::parse(&path));
-        #[cfg(not(target_os = "macos"))]
-        { let _ = id; None }
-    }
-
-    /// `canvas.visual_check {path}`: the rendered checks of the pane showing that visual file,
-    /// answered through the held control reply once its page has loaded.
-    pub(super) fn visual_check(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = a["path"].as_str().map(std::path::Path::new).filter(|p| p.is_absolute()) else {
-            return self.fail("path must be an absolute path to a visual's HTML file");
-        };
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-        let shown = self.canvas_state.doc.panes.iter()
-            .find(|pane| self.shown_visual(&pane.id).is_some_and(|v| v.file(v.at) == path))
-            .map(|pane| pane.id.clone());
-        let Some(id) = shown else { return self.answer(Ok(json!({"skipped": "no pane shows it"}))) };
-        let Some(tx) = self.held_reply.take() else { return self.fail("canvas.visual_check answers only to canopy visual check") };
-        if let Err(e) = self.browser_ask(&id, Ask::Check(tx.clone()), window, cx) { let _ = tx.send(json!({"error": e})); }
     }
 
     /// Answers now when the page is loaded, else when it finishes; makes the view if needed.
@@ -2086,7 +2054,8 @@ fn set_magnification(view: &wry::WebView, enabled: bool) {
 impl AppWindow {
     fn sync_browser_magnification(&mut self, id: &str) {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
-        let canvas::Kind::Browser { tabs, .. } = &pane.kind else { return };
+        let tabs = pane.tabs();
+        if tabs.is_empty() { return; }
         let magnifies = canophy::pinch_owner(&canophy::traits(&pane.kind), self.placement(id)) == canophy::Owner::Content;
         for tab in tabs {
             if let Some(native) = self.canvas_state.browsers.pages.get_mut(&tab_key(id, &tab.id)).and_then(|p| p.native.as_mut())
@@ -2662,18 +2631,6 @@ impl AppWindow {
                     let _ = tx.send(json!({"text": text}));
                 });
             }
-            Ask::Check(tx) => {
-                let tx = std::sync::Mutex::new(Some(tx));
-                let _ = raw.raw().evaluate_script_with_callback(VISUAL_CHECK, move |result| {
-                    let Some(tx) = tx.lock().unwrap().take() else { return };
-                    // wry hands back the script's value as JSON: here a JSON string of JSON.
-                    let problems = serde_json::from_str::<String>(&result).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
-                    let _ = tx.send(match problems {
-                        Some(list @ Value::Array(_)) => json!({"problems": list}),
-                        _ => json!({"skipped": "the page did not answer"}),
-                    });
-                });
-            }
             Ask::Shot(path, tx) => {
                 snapshot(raw.raw(), None, move |shot| {
                     let reply = match shot {
@@ -3202,7 +3159,8 @@ impl AppWindow {
         let state = &self.canvas_state;
         let mut refresh = Vec::new();
         for pane in &state.doc.panes {
-            let canvas::Kind::Browser { tabs, .. } = &pane.kind else { continue };
+            let tabs = pane.tabs();
+            if tabs.is_empty() { continue; }
             if !state.shows_pane(pane) || self.browser_popped(&pane.id) || state.annotations.contains_key(&pane.id) { continue; }
             let Some((_, scale)) = self.measured_host_frame(pane) else { continue };
             for tab in tabs {

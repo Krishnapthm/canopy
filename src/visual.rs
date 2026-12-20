@@ -1,31 +1,47 @@
-//! Canopy Visuals: HTML pages agents draw (mockups, diagrams, charts, explainers), kept with
-//! every version in `<project>/.canopy/visuals/<name>/`. `index.html` is the working copy agents
-//! edit with their own file tools; `v<n>.html` are snapshots Canopy takes when an agent's turn
-//! ends (or on every save, `[visuals] version_on = "save"`). An open visual is an ordinary HTML
-//! file pane: the browser pane gives it live reload, Source editing and Annotate.
-//! `canopy visual new|ls|check|restore` is the agents' side. docs/wiki/Visuals.md explains it.
+//! Canopy Visuals: anything an agent draws to show the user (a mockup, diagram, chart, 3D scene),
+//! kept with every version in `<project>/.canopy/visuals/<name>/`. Canopy only provides the drawing
+//! board: agents draw with their own skills and write one working file, `index.<ext>`. SVG and
+//! images render natively in a visual pane; HTML (three.js, live demos) shows a still and goes live
+//! when entered. `v<n>.<ext>` are versions Canopy keeps when an agent's turn ends (or on every save,
+//! `[visuals] version_on = "save"`). `drawn-by.json` names the agent session that drew it, so
+//! comments can reach it after that session ends. docs/wiki/Visuals.md explains it.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Where a project keeps its visuals, relative to the project folder.
 pub const DIR: &str = ".canopy/visuals";
-/// The shared style sheet every starter links. Canopy owns it and rewrites it.
-pub const KIT: &str = include_str!("../defaults/visuals/kit.css");
-const KIT_LINK: &str = r#"<link rel="stylesheet" href="../kit.css">"#;
-/// Starting pages for `canopy visual new --from <starter>`, in the order the skill lists them.
-pub const STARTERS: &[(&str, &str)] = &[
-    ("screen", include_str!("../defaults/visuals/starters/screen.html")),
-    ("flow", include_str!("../defaults/visuals/starters/flow.html")),
-    ("chart", include_str!("../defaults/visuals/starters/chart.html")),
-    ("compare", include_str!("../defaults/visuals/starters/compare.html")),
-    ("explainer", include_str!("../defaults/visuals/starters/explainer.html")),
-    ("blank", include_str!("../defaults/visuals/starters/blank.html")),
-];
+/// The agent session that last drew a visual: a [`crate::canvas::SavedAgent`] as JSON.
+pub const DRAWN_BY: &str = "drawn-by.json";
 
-const USAGE: &str = "usage: canopy visual new <name> [--from screen|flow|chart|compare|explainer|blank] [--no-open] | ls [<name>] | check <name> | restore <name> <version>";
+const USAGE: &str = "usage: canopy visual ls [<name>] | show <name> [<version>] | check <name> | restore <name> <version>";
+
+/// How a visual pane draws a working file. Its extension decides; the bytes are checked on load.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// Drawn natively; marked regions map to element ids.
+    Svg,
+    /// PNG, JPEG, WebP or GIF, drawn natively.
+    Raster,
+    /// A page: a still on the canvas, live (scripts, WebGL) once entered.
+    Html,
+}
+
+/// The extensions a working file may have, in the order `canopy visual` prefers them.
+pub const EXTENSIONS: &[&str] = &["svg", "png", "jpg", "jpeg", "webp", "gif", "html"];
+
+impl Format {
+    pub fn of(path: &Path) -> Option<Self> {
+        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "svg" => Some(Self::Svg),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" => Some(Self::Raster),
+            "html" => Some(Self::Html),
+            _ => None,
+        }
+    }
+}
 
 /// A visual's folder name: lowercase letters and digits in words joined by single dashes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +58,7 @@ impl Name {
     pub fn as_str(&self) -> &str { &self.0 }
 }
 
-/// Which file of a visual: the working copy or a numbered snapshot.
+/// Which file of a visual: the working copy or a numbered version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Version {
     Working,
@@ -50,17 +66,12 @@ pub enum Version {
 }
 
 impl Version {
-    pub fn file_name(self) -> String {
-        match self {
-            Version::Working => "index.html".into(),
-            Version::Snapshot(n) => format!("v{n}.html"),
-        }
-    }
-
-    /// `index.html` or `v<n>.html` with n written plainly (no sign, no leading zero).
+    /// `index.<ext>` or `v<n>.<ext>` with n written plainly (no sign, no leading zero), for a known extension.
     fn parse(file: &str) -> Option<Self> {
-        if file == "index.html" { return Some(Version::Working); }
-        let digits = file.strip_prefix('v')?.strip_suffix(".html")?;
+        let (stem, ext) = file.rsplit_once('.')?;
+        if !EXTENSIONS.contains(&ext) { return None; }
+        if stem == "index" { return Some(Version::Working); }
+        let digits = stem.strip_prefix('v')?;
         let n: u32 = digits.parse().ok()?;
         (n > 0 && n.to_string() == digits).then_some(Version::Snapshot(n))
     }
@@ -72,9 +83,16 @@ impl Version {
             Version::Snapshot(n) => format!("v{n}"),
         }
     }
+
+    /// `latest`, `v4` or `4`.
+    pub fn parse_label(label: &str) -> Option<Self> {
+        if label == "latest" { return Some(Version::Working); }
+        let n: u32 = label.strip_prefix('v').unwrap_or(label).parse().ok()?;
+        (n > 0).then_some(Version::Snapshot(n))
+    }
 }
 
-/// One visual file, recognized from its path: `<…>/.canopy/visuals/<name>/<index.html|v<n>.html>`.
+/// One visual file, recognized from its path: `<…>/.canopy/visuals/<name>/<index|v<n>>.<ext>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visual {
     /// The `.canopy/visuals` folder.
@@ -94,61 +112,106 @@ impl Visual {
 
     pub fn dir(&self) -> PathBuf { self.root.join(self.name.as_str()) }
 
-    pub fn file(&self, at: Version) -> PathBuf { self.dir().join(at.file_name()) }
+    /// The file showing version `at`, if it exists.
+    pub fn file(&self, at: Version) -> Option<PathBuf> { version_file(&self.dir(), at) }
 }
 
-/// A visual's snapshots, oldest first, with when each was taken.
-pub fn snapshots(dir: &Path) -> std::io::Result<Vec<(u32, SystemTime)>> {
+/// The file of version `at` of the visual in `dir`, if it exists.
+pub fn version_file(dir: &Path, at: Version) -> Option<PathBuf> {
+    match at {
+        Version::Working => working(dir),
+        Version::Snapshot(n) => snapshots(dir).ok()?.into_iter().find(|s| s.n == n).map(|s| s.path),
+    }
+}
+
+/// The working file: the most recently written `index.<ext>`, so switching format just works.
+pub fn working(dir: &Path) -> Option<PathBuf> {
+    EXTENSIONS.iter().map(|ext| dir.join(format!("index.{ext}")))
+        .filter_map(|path| Some((path.metadata().ok()?.modified().ok()?, path)))
+        .max_by_key(|(at, _)| *at).map(|(_, path)| path)
+}
+
+/// One kept version of a visual.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub n: u32,
+    pub path: PathBuf,
+    pub at: SystemTime,
+}
+
+/// A visual's versions, oldest first.
+pub fn snapshots(dir: &Path) -> std::io::Result<Vec<Snapshot>> {
     let mut list = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         if let Some(Version::Snapshot(n)) = entry.file_name().to_str().and_then(Version::parse) {
-            list.push((n, entry.metadata()?.modified()?));
+            list.push(Snapshot { n, path: entry.path(), at: entry.metadata()?.modified()? });
         }
     }
-    list.sort_by_key(|(n, _)| *n);
+    list.sort_by_key(|s| s.n);
     Ok(list)
 }
 
-/// Saves the working copy as the next snapshot when it differs from the newest one, then keeps
-/// only the newest `keep` snapshots (0 keeps all). Returns the new snapshot's number, if one was taken.
+fn extension(path: &Path) -> &str { path.extension().and_then(|e| e.to_str()).unwrap_or_default() }
+
+/// Saves the working file as the next version when it differs from the newest one, then keeps
+/// only the newest `keep` versions (0 keeps all). Returns the new version's number, if one was taken.
 pub fn snapshot(dir: &Path, keep: u32) -> std::io::Result<Option<u32>> {
-    let working = match std::fs::read(dir.join("index.html")) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
+    let Some(index) = working(dir) else { return Ok(None) };
+    let bytes = std::fs::read(&index)?;
     let list = snapshots(dir)?;
-    let last = list.last().map(|(n, _)| *n);
-    if let Some(n) = last && std::fs::read(dir.join(Version::Snapshot(n).file_name()))? == working {
+    if let Some(last) = list.last() && extension(&last.path) == extension(&index) && std::fs::read(&last.path)? == bytes {
         return Ok(None);
     }
-    let next = last.map_or(1, |n| n + 1);
-    crate::persist::write_atomic(&dir.join(Version::Snapshot(next).file_name()), &working)?;
+    let next = list.last().map_or(1, |s| s.n + 1);
+    crate::persist::write_atomic(&dir.join(format!("v{next}.{}", extension(&index))), &bytes)?;
     if keep > 0 {
         let excess = (list.len() + 1).saturating_sub(keep as usize);
-        for (n, _) in &list[..excess.min(list.len())] {
-            std::fs::remove_file(dir.join(Version::Snapshot(*n).file_name()))?;
+        for old in &list[..excess.min(list.len())] {
+            std::fs::remove_file(&old.path)?;
         }
     }
     Ok(Some(next))
 }
 
-/// Snapshots every visual under a `.canopy/visuals` folder. Returns one message per failure.
-pub fn snapshot_all(root: &Path, keep: u32) -> Vec<String> {
+/// Versions every visual under a `.canopy/visuals` folder. Returns the new versions as
+/// (visual folder, number) and one message per failure.
+pub fn snapshot_all(root: &Path, keep: u32) -> (Vec<(PathBuf, u32)>, Vec<String>) {
+    let (mut taken, mut errors) = (Vec::new(), Vec::new());
+    for dir in visual_dirs(root) {
+        match snapshot(&dir, keep) {
+            Ok(Some(n)) => taken.push((dir, n)),
+            Ok(None) => {}
+            Err(e) => errors.push(format!("{}: {e}", dir.display())),
+        }
+    }
+    (taken, errors)
+}
+
+/// The folders of the visuals under a `.canopy/visuals` folder that have a working file.
+pub fn visual_dirs(root: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
     entries.flatten()
-        .filter(|e| e.file_name().to_str().is_some_and(|n| Name::parse(n).is_ok()) && e.path().join("index.html").is_file())
-        .filter_map(|e| snapshot(&e.path(), keep).err().map(|err| format!("{}: {err}", e.path().display())))
+        .filter(|e| e.file_name().to_str().is_some_and(|n| Name::parse(n).is_ok()))
+        .map(|e| e.path()).filter(|dir| working(dir).is_some())
         .collect()
 }
 
-/// Makes snapshot `n` the working copy again. The working copy is saved first and the restored
-/// page becomes the newest snapshot, so history only grows. Returns that snapshot's number.
+/// Makes version `n` the working file again. The working file is saved first and the restored
+/// one becomes the newest version, so history only grows. Returns that version's number.
 pub fn restore(dir: &Path, n: u32, keep: u32) -> std::io::Result<Option<u32>> {
-    let bytes = std::fs::read(dir.join(Version::Snapshot(n).file_name()))?;
+    let from = snapshots(dir)?.into_iter().find(|s| s.n == n)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("no v{n}")))?;
+    let bytes = std::fs::read(&from.path)?;
     snapshot(dir, keep)?;
-    crate::persist::write_atomic(&dir.join("index.html"), &bytes)?;
+    // Another format's working file would win by date otherwise; it is saved as a version above.
+    for ext in EXTENSIONS.iter().filter(|ext| **ext != extension(&from.path)) {
+        match std::fs::remove_file(dir.join(format!("index.{ext}"))) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    crate::persist::write_atomic(&dir.join(format!("index.{}", extension(&from.path))), &bytes)?;
     snapshot(dir, keep)
 }
 
@@ -157,23 +220,82 @@ pub fn existing_root(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().map(|a| a.join(DIR)).find(|root| root.is_dir())
 }
 
-/// Where `new` puts visuals for `dir`: the nearest existing folder, else the git checkout's, else `dir`'s.
-fn root_for(dir: &Path) -> PathBuf {
-    existing_root(dir)
-        .or_else(|| dir.ancestors().find(|a| a.join(".git").exists()).map(|a| a.join(DIR)))
-        .unwrap_or_else(|| dir.join(DIR))
+/// Visuals changed after `since` under the `.canopy/visuals` folder nearest `cwd`, newest first.
+pub fn changed_since(cwd: &Path, since: SystemTime) -> Vec<PathBuf> {
+    let Some(root) = existing_root(cwd) else { return Vec::new() };
+    let mut changed: Vec<(SystemTime, PathBuf)> = visual_dirs(&root).into_iter()
+        .filter_map(|dir| Some((working(&dir)?.metadata().ok()?.modified().ok()?, dir)))
+        .filter(|(at, _)| *at > since).collect();
+    changed.sort_by_key(|a| std::cmp::Reverse(a.0));
+    changed.into_iter().map(|(_, dir)| dir).collect()
 }
 
-/// Writes kit.css when it is missing or differs from this Canopy's.
-fn write_kit(root: &Path) -> std::io::Result<()> {
-    let path = root.join("kit.css");
-    if std::fs::read(&path).is_ok_and(|old| old == KIT.as_bytes()) { return Ok(()); }
-    crate::persist::write_atomic(&path, KIT.as_bytes())
+/// The agent session that last drew the visual in `dir`.
+pub fn drawn_by(dir: &Path) -> Option<crate::canvas::SavedAgent> {
+    serde_json::from_slice(&std::fs::read(dir.join(DRAWN_BY)).ok()?).ok()
 }
 
-/// A starter's page: linking the kit, or with the kit inlined when `[visuals] kit = "off"`.
-fn starter_page(body: &str, kit: bool) -> String {
-    if kit { body.to_owned() } else { body.replacen(KIT_LINK, &format!("<style>\n{KIT}</style>"), 1) }
+/// Records the agent session drawing the visual in `dir`, when it changed.
+pub fn set_drawn_by(dir: &Path, agent: &crate::canvas::SavedAgent) -> std::io::Result<()> {
+    if drawn_by(dir).as_ref() == Some(agent) { return Ok(()); }
+    crate::persist::write_atomic(&dir.join(DRAWN_BY), serde_json::to_vec(agent).expect("agents serialize"))
+}
+
+/// Whether a working file is safe to show: an SVG parses, an image decodes its size. A page
+/// always is; the pane catches its script errors when it loads. The error says what to fix.
+pub fn check(path: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    match Format::of(path) {
+        Some(Format::Svg) => svg_tree(&bytes).map(|_| ()),
+        Some(Format::Raster) => image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format()
+            .map_err(|e| e.to_string())?.into_dimensions().map(|_| ())
+            .map_err(|e| format!("not a readable image: {e}")),
+        Some(Format::Html) => Ok(()),
+        None => Err(format!("{} is not a visual file: use one of {}", path.display(), EXTENSIONS.join(", "))),
+    }
+}
+
+/// Parses an SVG the way the pane draws it (fonts are not needed to find shapes).
+pub fn svg_tree(bytes: &[u8]) -> Result<usvg::Tree, String> {
+    usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| format!("the SVG does not parse: {e}"))
+}
+
+/// An SVG's drawn size in pixels.
+pub fn svg_size(bytes: &[u8]) -> Result<(u32, u32), String> {
+    let size = svg_tree(bytes)?.size();
+    Ok((size.width().ceil() as u32, size.height().ceil() as u32))
+}
+
+/// The ids of the innermost named SVG elements a region (x, y, w, h in SVG pixels) covers
+/// most of, at most `max`: what a comment on that region is about, without a screenshot.
+pub fn svg_ids_in(tree: &usvg::Tree, [x, y, w, h]: [f32; 4], max: usize) -> Vec<String> {
+    /// Pushes marked named elements; true when a marked shape has no name yet, so the nearest
+    /// named group above it stands for it.
+    fn walk(group: &usvg::Group, region: [f32; 4], out: &mut Vec<(f32, String)>) -> bool {
+        let mut unnamed = false;
+        for node in group.children() {
+            let b = node.abs_bounding_box();
+            let [x, y, w, h] = region;
+            let ix = (b.right().min(x + w) - b.left().max(x)).max(0.);
+            let iy = (b.bottom().min(y + h) - b.top().max(y)).max(0.);
+            let area = b.width() * b.height();
+            // Half the element inside the region: it is what was marked, not something it brushes.
+            let inside = area > 0. && ix * iy >= area / 2.;
+            let before = out.len();
+            let marked = match node {
+                usvg::Node::Group(g) => walk(g, region, out) || (inside && out.len() == before),
+                _ => inside,
+            };
+            if marked {
+                if node.id().is_empty() { unnamed = true } else { out.push((area, node.id().to_owned())) }
+            }
+        }
+        unnamed
+    }
+    let mut found = Vec::new();
+    walk(tree.root(), [x, y, w, h], &mut found);
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.into_iter().take(max).map(|(_, id)| id).collect()
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 d ago".
@@ -187,109 +309,6 @@ pub fn ago(when: SystemTime, now: SystemTime) -> String {
     }
 }
 
-/// The text of a page's `<title>`, if it has one.
-pub fn title(html: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    let start = lower.find("<title")?;
-    let open = start + lower[start..].find('>')? + 1;
-    let close = open + lower[open..].find("</title")?;
-    Some(html[open..close].trim().to_owned()).filter(|t| !t.is_empty())
-}
-
-/// Problems a reader of the file can see without rendering it, each with its fix. `kit` is
-/// `[visuals] kit`: kit-specific advice is left out when it is off.
-pub fn check_static(html: &str, kit: bool) -> Vec<String> {
-    let mut out = Vec::new();
-    // Comments are notes to the author (the starters explain their slots in one), not the page.
-    let html = &without_comments(html);
-    let lower = html.to_ascii_lowercase();
-    // A page's own scripts may hold arrays like [[0, 1]]; slots live in its markup and JSON data.
-    let markup = without_scripts(html);
-    let slots: Vec<&str> = markup.match_indices("[[").filter_map(|(i, _)| markup[i..].find("]]").map(|end| &markup[i..i + end + 2])).collect();
-    if let Some(first) = slots.first() {
-        out.push(format!("{} unfilled slot{} left, first {first}: replace every [[...]] with real content", slots.len(), if slots.len() == 1 { "" } else { "s" }));
-    }
-    if lower.contains("lorem ipsum") || html.contains("TODO") || html.contains("TBD") {
-        out.push("placeholder text (lorem ipsum, TODO or TBD): write the real content, or ask the user for it".into());
-    }
-    let mut blocked: Vec<String> = Vec::new();
-    for (i, _) in lower.match_indices("http") {
-        let rest = &lower[i..];
-        if !(rest.starts_with("http://") || rest.starts_with("https://")) { continue; }
-        // What the URL is the value of: `src="`, `url(`, `@import "`, `fetch('`, `from "`.
-        let before = lower[..i].trim_end_matches(['"', '\'', ' ']);
-        let tag = lower[..i].rfind('<').map(|b| &lower[b + 1..]).map(|t| t.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default()).unwrap_or_default();
-        // `from` and `@import` load only a quoted URL: "Logo from https://…" in prose loads nothing.
-        let quoted = lower[..i].ends_with(['"', '\'']);
-        let loads = ["src=", "url(", "fetch("].iter().any(|p| before.ends_with(p))
-            || (quoted && ["@import", "from"].iter().any(|p| before.ends_with(p)))
-            || (tag == "link" && before.ends_with("href="));
-        if loads {
-            let url: String = html[i..].chars().take_while(|c| !matches!(c, '"' | '\'' | ')' | ' ' | '>' | '\n')).collect();
-            if !blocked.contains(&url) { blocked.push(url); }
-        }
-    }
-    for url in blocked.iter().take(3) {
-        out.push(format!("loads {url}: Canopy blocks network requests, so save the file beside index.html and use a relative path, or inline it"));
-    }
-    if title(html).is_none() { out.push("no <title>: add one, it names the visual in Canopy".into()); }
-    if kit && !html.contains("../kit.css") {
-        out.push(format!("does not link the kit: add {KIT_LINK} in <head>, or set [visuals] kit = \"off\""));
-    }
-    let h1 = lower.matches("<h1").count();
-    if h1 > 1 { out.push(format!("{h1} <h1> headings: keep one, the visual's single main point")); }
-    if kit && lower.contains("font-family") {
-        out.push("sets font-family: the kit's type scale already pairs var(--sans), var(--serif) and var(--mono); drop the override".into());
-    }
-    // Pictographs and the color dingbats (✅ ❌ ✨), not typographic marks such as ✓ and ✕.
-    if let Some(emoji) = html.chars().find(|c| matches!(*c as u32, 0x1F300..=0x1FAFF | 0x2600..=0x26FF | 0x2705 | 0x274C | 0x2728)) {
-        out.push(format!("uses emoji ({emoji}) as decoration or icons: use a word or a small inline SVG"));
-    }
-    let colors = hard_coded_colors(&lower);
-    if kit && colors > 8 {
-        out.push(format!("{colors} hard-coded colors: use kit tokens such as var(--accent), var(--muted), var(--series-1) so light and dark both work"));
-    }
-    out
-}
-
-/// The page with its `<!-- -->` comments taken out.
-fn without_comments(html: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(start) = rest.find("<!--") {
-        out.push_str(&rest[..start]);
-        rest = rest[start..].find("-->").map_or("", |end| &rest[start + end + 3..]);
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The page without its scripts, keeping JSON data blocks (the chart starter's slots live there).
-fn without_scripts(html: &str) -> String {
-    let lower = html.to_ascii_lowercase();
-    let mut out = String::with_capacity(html.len());
-    let mut at = 0;
-    while let Some(start) = lower[at..].find("<script").map(|s| s + at) {
-        let open_end = lower[start..].find('>').map_or(lower.len(), |e| start + e + 1);
-        let end = lower[open_end..].find("</script").map_or(lower.len(), |e| open_end + e);
-        let data = lower[start..open_end].contains("application/json");
-        out.push_str(&html[at..if data { end } else { start }]);
-        at = end;
-    }
-    out.push_str(&html[at..]);
-    out
-}
-
-/// Counts `#rgb`/`#rrggbb`/`#rrggbbaa` literals and rgb()/hsl() calls.
-fn hard_coded_colors(lower: &str) -> usize {
-    let hex = lower.match_indices('#').filter(|(i, _)| {
-        let run = lower[i + 1..].bytes().take_while(u8::is_ascii_hexdigit).count();
-        let after = lower.as_bytes().get(i + 1 + run).copied().unwrap_or(b' ');
-        matches!(run, 3 | 6 | 8) && !after.is_ascii_alphanumeric() && after != b'-' && after != b'_'
-    }).count();
-    hex + lower.matches("rgb(").count() + lower.matches("rgba(").count() + lower.matches("hsl(").count()
-}
-
 /// The `[visuals]` settings, or their defaults when config.toml can't be read (the window
 /// toasts that problem itself).
 fn settings() -> crate::settings::Person {
@@ -301,6 +320,22 @@ fn settings() -> crate::settings::Person {
     })
 }
 
+/// `canopy hook visual`, after each tool an agent uses: when its folder has `.canopy/visuals`,
+/// tells the window, which opens what changed in a pane wired to that agent. Silent and quick
+/// otherwise, and never fails the tool: it reads only the payload's `cwd`, so every harness's
+/// payload works.
+pub fn hook() {
+    use std::io::Read;
+    let mut payload = String::new();
+    let _ = std::io::stdin().take(1 << 20).read_to_string(&mut payload);
+    let cwd = serde_json::from_str::<serde_json::Value>(&payload).ok()
+        .and_then(|v| v["cwd"].as_str().map(PathBuf::from))
+        .or_else(|| std::env::current_dir().ok());
+    let Some(cwd) = cwd.filter(|cwd| existing_root(cwd).is_some()) else { return };
+    let terminal = std::env::var("HC_TERMINAL_ID").unwrap_or_default();
+    let _ = crate::control::call(&json!({"do":"canvas.visual_seen","args":{"cwd":cwd,"terminal":terminal}}));
+}
+
 /// `canopy visual ...` from a shell; the exit code: 0 done, 1 problems found or the action
 /// failed, 2 usage or a missing visual.
 pub fn cli(args: &[String]) -> i32 {
@@ -310,10 +345,11 @@ pub fn cli(args: &[String]) -> i32 {
         Err(e) => { eprintln!("canopy visual: cannot read the current folder: {e}"); return 2; }
     };
     let result = match words.as_slice() {
-        ["new", name, rest @ ..] => new(&cwd, name, rest),
         ["ls"] => list(&cwd),
         ["ls", name] => versions(&cwd, name),
-        ["check", name] => return check(&cwd, name),
+        ["show", name] => show(&cwd, name, "latest"),
+        ["show", name, version] => show(&cwd, name, version),
+        ["check", name] => check_cli(&cwd, name),
         ["restore", name, version] => restore_cli(&cwd, name, version),
         _ => Err((USAGE.to_owned(), 2)),
     };
@@ -328,74 +364,27 @@ type Cli = Result<String, (String, i32)>;
 /// The visual named `name` under the nearest `.canopy/visuals`.
 fn find(cwd: &Path, name: &str) -> Result<Visual, (String, i32)> {
     let name = Name::parse(name).map_err(|e| (e, 2))?;
-    let root = existing_root(cwd).ok_or_else(|| (format!("no {DIR} folder in {} or above: make one with canopy visual new <name>", cwd.display()), 2))?;
+    let root = existing_root(cwd).ok_or_else(|| (format!("no {DIR} folder in {} or above: write {DIR}/<name>/index.svg (or .png, .html) to make one", cwd.display()), 2))?;
     let visual = Visual { root, name, at: Version::Working };
-    if !visual.file(Version::Working).is_file() {
+    if working(&visual.dir()).is_none() {
         return Err((format!("no visual {} in {}: canopy visual ls lists them", visual.name.as_str(), visual.root.display()), 2));
     }
     Ok(visual)
-}
-
-fn new(cwd: &Path, name: &str, rest: &[&str]) -> Cli {
-    let mut from = "blank";
-    let mut open = true;
-    let mut rest = rest.iter();
-    while let Some(word) = rest.next() {
-        match *word {
-            "--from" => from = rest.next().ok_or(("--from needs a starter".to_owned(), 2))?,
-            "--no-open" => open = false,
-            other => return Err((format!("unknown option {other}\n{USAGE}"), 2)),
-        }
-    }
-    let starter = STARTERS.iter().find(|(n, _)| *n == from).map(|(_, body)| *body)
-        .ok_or_else(|| (format!("no starter {from}: choose {}", STARTERS.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ")), 2))?;
-    let name = Name::parse(name).map_err(|e| (e, 2))?;
-    let person = settings();
-    let visual = Visual { root: root_for(cwd), name, at: Version::Working };
-    let index = visual.file(Version::Working);
-    if index.exists() {
-        return Err((format!("{} already exists: edit {} or pick another name", visual.name.as_str(), index.display()), 1));
-    }
-    let io = |e: std::io::Error| (format!("cannot write {}: {e}", visual.dir().display()), 1);
-    std::fs::create_dir_all(visual.dir()).map_err(io)?;
-    let ignore = visual.root.join(".gitignore");
-    if person.visuals_gitignore && !ignore.exists() { crate::persist::write_atomic(&ignore, b"*\n").map_err(io)?; }
-    let kit = person.visuals_kit == crate::settings::VisualKit::On;
-    if kit { write_kit(&visual.root).map_err(io)?; }
-    crate::persist::write_atomic(&index, starter_page(starter, kit).as_bytes()).map_err(io)?;
-    snapshot(&visual.dir(), person.visuals_keep).map_err(io)?;
-    let mut out = format!("{}: {} (v1, from {from})", visual.name.as_str(), index.display());
-    if open {
-        let mut args = json!({"kind":"file","path":index});
-        if let Ok(caller) = std::env::var("HC_TERMINAL_ID") && !caller.is_empty() { args["wire"] = json!(caller); }
-        match crate::control::call(&json!({"do":"canvas.pane_new","args":args})) {
-            Ok(reply) if reply["error"].is_null() => {
-                let pane = reply["pane"].as_str().unwrap_or_default();
-                out.push_str(&format!(", open in {pane}{}", if reply["wired"] == true { ", wired to you" } else { "" }));
-            }
-            Ok(reply) => out.push_str(&format!(". Not opened: {}", reply["error"].as_str().unwrap_or("the window refused"))),
-            Err(e) => out.push_str(&format!(". Not opened ({e}): canopy pane new file {}", index.display())),
-        }
-    }
-    out.push_str(&format!(".\nFill every [[slot]], then run canopy visual check {}", visual.name.as_str()));
-    Ok(out)
 }
 
 fn list(cwd: &Path) -> Cli {
     let Some(root) = existing_root(cwd) else { return Ok(format!("no visuals: no {DIR} folder in {} or above", cwd.display())) };
     let now = SystemTime::now();
     let mut rows: Vec<(SystemTime, String)> = Vec::new();
-    for entry in std::fs::read_dir(&root).map_err(|e| (format!("cannot read {}: {e}", root.display()), 1))?.flatten() {
-        let Some(name) = entry.file_name().to_str().and_then(|n| Name::parse(n).ok()) else { continue };
-        let index = entry.path().join("index.html");
-        let Ok(meta) = index.metadata() else { continue };
-        let changed = meta.modified().unwrap_or(now);
-        let latest = snapshots(&entry.path()).ok().and_then(|l| l.last().map(|(n, _)| *n)).map_or("no versions".into(), |n| format!("v{n}"));
-        let title = std::fs::read_to_string(&index).ok().and_then(|h| title(&h)).unwrap_or_default();
-        rows.push((changed, format!("{}\t{latest}\t{}\t{title}", name.as_str(), ago(changed, now))));
+    for dir in visual_dirs(&root) {
+        let Some(index) = working(&dir) else { continue };
+        let changed = index.metadata().and_then(|m| m.modified()).unwrap_or(now);
+        let latest = snapshots(&dir).ok().and_then(|l| l.last().map(|s| s.n)).map_or("no versions".into(), |n| format!("v{n}"));
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        rows.push((changed, format!("{name}\t{latest}\t{}\t{}", ago(changed, now), index.display())));
     }
     if rows.is_empty() { return Ok(format!("no visuals in {}", root.display())); }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     Ok(rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>().join("\n"))
 }
 
@@ -404,45 +393,44 @@ fn versions(cwd: &Path, name: &str) -> Cli {
     let dir = visual.dir();
     let list = snapshots(&dir).map_err(|e| (format!("cannot read {}: {e}", dir.display()), 1))?;
     let now = SystemTime::now();
-    let mut rows: Vec<String> = list.iter().rev().map(|(n, at)| format!("v{n}\t{}\t{}", ago(*at, now), dir.join(Version::Snapshot(*n).file_name()).display())).collect();
-    let newest = list.last().and_then(|(n, _)| std::fs::read(dir.join(Version::Snapshot(*n).file_name())).ok());
-    if newest != std::fs::read(visual.file(Version::Working)).ok() {
-        rows.insert(0, format!("latest\tchanged since the last version\t{}", visual.file(Version::Working).display()));
+    let mut rows: Vec<String> = list.iter().rev().map(|s| format!("v{}\t{}\t{}", s.n, ago(s.at, now), s.path.display())).collect();
+    let index = working(&dir).expect("find checked the working file");
+    let newest = list.last().and_then(|s| (extension(&s.path) == extension(&index)).then(|| std::fs::read(&s.path).ok()).flatten());
+    if newest != std::fs::read(&index).ok() {
+        rows.insert(0, format!("latest\tchanged since the last version\t{}", index.display()));
     }
     Ok(rows.join("\n"))
 }
 
+/// Opens (or reuses) the pane showing a visual, wired to the calling agent's terminal.
+fn show(cwd: &Path, name: &str, version: &str) -> Cli {
+    let visual = find(cwd, name)?;
+    let at = Version::parse_label(version).ok_or_else(|| (format!("{version} is not a version: use latest, v3 or 3"), 2))?;
+    let path = visual.file(at).ok_or_else(|| (format!("{} has no {}: canopy visual ls {} lists its versions", visual.name.as_str(), at.label(), visual.name.as_str()), 2))?;
+    let mut args = json!({"kind": "file", "path": path});
+    if let Ok(caller) = std::env::var("HC_TERMINAL_ID") && !caller.is_empty() { args["wire"] = json!(caller); }
+    let reply = crate::control::call(&json!({"do":"canvas.pane_new","args":args})).map_err(|e| (format!("Canopy is not reachable ({e})"), 1))?;
+    if let Some(error) = reply["error"].as_str() { return Err((error.to_owned(), 1)); }
+    let pane = reply["pane"].as_str().unwrap_or_default();
+    Ok(format!("{} {}: in {pane}{}", visual.name.as_str(), at.label(), if reply["wired"] == true { ", wired to you" } else { "" }))
+}
+
+fn check_cli(cwd: &Path, name: &str) -> Cli {
+    let visual = find(cwd, name)?;
+    let index = working(&visual.dir()).expect("find checked the working file");
+    check(&index).map_err(|e| (e, 1))?;
+    Ok(format!("{}: no problems", visual.name.as_str()))
+}
+
 fn restore_cli(cwd: &Path, name: &str, version: &str) -> Cli {
     let visual = find(cwd, name)?;
-    let n: u32 = version.trim_start_matches('v').parse().map_err(|_| (format!("{version} is not a version: use v3 or 3"), 2))?;
-    let dir = visual.dir();
-    if !dir.join(Version::Snapshot(n).file_name()).is_file() { return Err((format!("{} has no v{n}: canopy visual ls {} lists its versions", visual.name.as_str(), visual.name.as_str()), 2)); }
-    let saved = restore(&dir, n, settings().visuals_keep).map_err(|e| (format!("cannot restore v{n}: {e}"), 1))?;
+    let Some(Version::Snapshot(n)) = Version::parse_label(version) else { return Err((format!("{version} is not a version: use v3 or 3"), 2)) };
+    if visual.file(Version::Snapshot(n)).is_none() { return Err((format!("{} has no v{n}: canopy visual ls {} lists its versions", visual.name.as_str(), visual.name.as_str()), 2)); }
+    let saved = restore(&visual.dir(), n, settings().visuals_keep).map_err(|e| (format!("cannot restore v{n}: {e}"), 1))?;
     Ok(match saved {
         Some(m) => format!("{}: v{n} is the working copy again, saved as v{m}", visual.name.as_str()),
         None => format!("{}: v{n} is already the working copy", visual.name.as_str()),
     })
-}
-
-fn check(cwd: &Path, name: &str) -> i32 {
-    let visual = match find(cwd, name) { Ok(v) => v, Err((e, code)) => { eprintln!("canopy visual: {e}"); return code; } };
-    let index = visual.file(Version::Working);
-    let html = match std::fs::read_to_string(&index) { Ok(h) => h, Err(e) => { eprintln!("canopy visual: cannot read {}: {e}", index.display()); return 1; } };
-    let kit = settings().visuals_kit == crate::settings::VisualKit::On;
-    if kit && let Err(e) = write_kit(&visual.root) { eprintln!("canopy visual: cannot refresh kit.css: {e}"); }
-    let mut problems = check_static(&html, kit);
-    let rendered = match crate::control::call(&json!({"do":"canvas.visual_check","args":{"path":index}})) {
-        Ok(reply) => match (&reply["problems"], &reply["skipped"], &reply["error"]) {
-            (Value::Array(list), _, _) => { problems.extend(list.iter().filter_map(Value::as_str).map(str::to_owned)); None }
-            (_, Value::String(why), _) | (_, _, Value::String(why)) => Some(why.clone()),
-            _ => Some("the window gave no answer".into()),
-        },
-        Err(e) => Some(e),
-    };
-    if problems.is_empty() { println!("{}: no problems", visual.name.as_str()); }
-    for (i, p) in problems.iter().enumerate() { println!("{}. {p}", i + 1); }
-    if let Some(why) = rendered { println!("Rendered checks skipped: {why}. Open it with canopy pane new file {} and check again.", index.display()); }
-    i32::from(!problems.is_empty())
 }
 
 #[cfg(test)]
@@ -462,113 +450,85 @@ mod tests {
         fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
     }
 
+    /// Writes a file with a modified time `secs` after the epoch, so "newest" is deterministic.
+    fn write_at(path: &Path, body: &str, secs: u64) {
+        std::fs::write(path, body).unwrap();
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)).unwrap();
+    }
+
     #[test]
     fn parses_visual_paths_and_rejects_others() {
-        let v = Visual::parse(Path::new("/w/app/.canopy/visuals/pricing-page/v12.html")).unwrap();
+        let v = Visual::parse(Path::new("/w/app/.canopy/visuals/pricing-page/v12.svg")).unwrap();
         assert_eq!((v.root.as_path(), v.name.as_str(), v.at), (Path::new("/w/app/.canopy/visuals"), "pricing-page", Version::Snapshot(12)));
-        assert_eq!(v.file(Version::Working), Path::new("/w/app/.canopy/visuals/pricing-page/index.html"));
         assert_eq!(Visual::parse(Path::new("/w/.canopy/visuals/a/index.html")).unwrap().at, Version::Working);
-        for bad in ["/w/.canopy/visuals/a/v0.html", "/w/.canopy/visuals/a/v01.html", "/w/.canopy/visuals/a/other.html",
-                    "/w/visuals/a/index.html", "/w/.canopy/visuals/Bad/index.html", "/w/.canopy/visuals/a--b/index.html", "/w/.canopy/visuals/index.html"] {
+        for bad in ["/w/.canopy/visuals/a/v0.svg", "/w/.canopy/visuals/a/v01.png", "/w/.canopy/visuals/a/other.svg", "/w/.canopy/visuals/a/index.txt",
+                    "/w/visuals/a/index.svg", "/w/.canopy/visuals/Bad/index.svg", "/w/.canopy/visuals/a--b/index.svg", "/w/.canopy/visuals/index.svg"] {
             assert_eq!(Visual::parse(Path::new(bad)), None, "{bad}");
         }
-        assert!(Name::parse("q3-revenue").is_ok() && Name::parse("-a").is_err() && Name::parse("").is_err() && Name::parse("a b").is_err());
+        assert_eq!([Version::parse_label("latest"), Version::parse_label("v3"), Version::parse_label("3"), Version::parse_label("v0")],
+                   [Some(Version::Working), Some(Version::Snapshot(3)), Some(Version::Snapshot(3)), None]);
     }
 
     #[test]
-    fn snapshots_only_changes_numbers_them_and_prunes() {
+    fn versions_follow_the_newest_working_file_across_formats() {
         let dir = Temp::new();
         let d = dir.0.as_path();
-        assert_eq!(snapshot(d, 0).unwrap(), None, "no working copy yet");
-        std::fs::write(d.join("index.html"), "one").unwrap();
+        assert_eq!(snapshot(d, 0).unwrap(), None, "no working file yet");
+        write_at(&d.join("index.svg"), "one", 10);
         assert_eq!(snapshot(d, 0).unwrap(), Some(1));
         assert_eq!(snapshot(d, 0).unwrap(), None, "unchanged");
-        std::fs::write(d.join("index.html"), "two").unwrap();
+        write_at(&d.join("index.html"), "two", 20);
+        assert_eq!(working(d), Some(d.join("index.html")), "the newest index wins");
         assert_eq!(snapshot(d, 0).unwrap(), Some(2));
-        std::fs::write(d.join("index.html"), "three").unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("v2.html")).unwrap(), "two");
+        write_at(&d.join("index.html"), "three", 30);
         assert_eq!(snapshot(d, 2).unwrap(), Some(3));
-        let kept: Vec<u32> = snapshots(d).unwrap().into_iter().map(|(n, _)| n).collect();
-        assert_eq!(kept, [2, 3], "keep 2 prunes the oldest");
+        assert_eq!(snapshots(d).unwrap().iter().map(|s| s.n).collect::<Vec<_>>(), [2, 3], "keep 2 prunes the oldest");
+        // Restoring the HTML v2 keeps it the working file even though index.svg is still on disk.
         assert_eq!(restore(d, 2, 0).unwrap(), Some(4));
-        assert_eq!(std::fs::read_to_string(d.join("index.html")).unwrap(), "two");
-        assert_eq!(std::fs::read_to_string(d.join("v4.html")).unwrap(), "two");
-        std::fs::write(d.join("index.html"), "unsaved").unwrap();
-        assert_eq!(restore(d, 3, 0).unwrap(), Some(6), "the unsaved working copy becomes v5 first");
-        assert_eq!(std::fs::read_to_string(d.join("v5.html")).unwrap(), "unsaved");
+        assert_eq!(std::fs::read_to_string(working(d).unwrap()).unwrap(), "two");
+        assert!(restore(d, 1, 0).is_err(), "pruned versions are gone");
     }
 
     #[test]
-    fn new_writes_kit_starter_ignore_and_first_version() {
+    fn changed_since_lists_only_newer_visuals() {
         let dir = Temp::new();
-        std::fs::create_dir(dir.0.join(".git")).unwrap();
-        let sub = dir.0.join("src/deep");
-        std::fs::create_dir_all(&sub).unwrap();
-        let out = new(&sub, "flow-map", &["--from", "flow", "--no-open"]).unwrap();
         let root = dir.0.join(DIR);
-        assert!(out.starts_with("flow-map: "), "{out}");
-        assert_eq!(std::fs::read_to_string(root.join("kit.css")).unwrap(), KIT);
-        assert_eq!(std::fs::read_to_string(root.join(".gitignore")).unwrap(), "*\n");
-        assert_eq!(std::fs::read(root.join("flow-map/v1.html")).unwrap(), std::fs::read(root.join("flow-map/index.html")).unwrap());
-        assert!(new(&sub, "flow-map", &["--no-open"]).unwrap_err().0.contains("already exists"));
-        assert!(new(&sub, "x", &["--from", "nope", "--no-open"]).unwrap_err().0.starts_with("no starter nope"));
-        assert_eq!(existing_root(&sub), Some(root));
-    }
-
-    #[test]
-    fn every_starter_links_the_kit_and_fails_check_until_filled() {
-        for (name, body) in STARTERS {
-            assert!(body.contains(KIT_LINK), "{name} links ../kit.css");
-            let problems = check_static(body, true);
-            assert!(problems[0].contains("unfilled slot"), "{name}: {problems:?}");
-            assert_eq!(problems.len(), 1, "{name} has only slot problems: {problems:?}");
-            assert!(!starter_page(body, false).contains(KIT_LINK) && starter_page(body, false).contains("--series-1"));
-            // Filled in, a starter passes: its own comments and scripts trip nothing.
-            let mut filled = without_comments(body);
-            while let Some(start) = filled.find("[[") { let end = filled[start..].find("]]").unwrap() + start + 2; filled.replace_range(start..end, "Real"); }
-            assert_eq!(check_static(&filled, true), Vec::<String>::new(), "{name} filled in");
-            assert!(check_static(&starter_page(&filled, false), false).is_empty(), "{name} filled in, kit off");
+        for (name, secs) in [("old", 10), ("new", 30)] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            write_at(&root.join(name).join("index.svg"), "<svg/>", secs);
         }
+        let since = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(20);
+        assert_eq!(changed_since(&dir.0.join("deeper/folder"), since), [root.join("new")]);
     }
 
     #[test]
-    fn static_check_names_each_problem() {
-        let page = r#"<html><head><link rel="stylesheet" href="https://cdn.example/x.css"><script src="https://cdn.example/y.js"></script>
-            <style>body{font-family:Inter}</style></head><body><h1>A</h1><h1>B</h1><p>lorem ipsum 🚀</p>
-            <a href="https://example.com">fine: a link, not a load</a><svg xmlns="http://www.w3.org/2000/svg"></svg></body></html>"#;
-        let problems = check_static(page, true).join("\n");
-        for expected in ["loads https://cdn.example/x.css", "loads https://cdn.example/y.js", "no <title>", "does not link the kit",
-                         "2 <h1>", "font-family", "emoji (🚀)", "placeholder text"] {
-            assert!(problems.contains(expected), "missing {expected:?} in\n{problems}");
-        }
-        assert!(!problems.contains("example.com") && !problems.contains("w3.org"), "{problems}");
-        let kit_off = check_static(page, false).join("\n");
-        assert!(!kit_off.contains("kit") && !kit_off.contains("font-family"), "{kit_off}");
-        let colors = "<title>t</title><link rel=\"stylesheet\" href=\"../kit.css\"><style>a{color:#fff}b{color:#123456}i{color:#abc}u{color:#000}s{color:#111}q{color:#222}em{color:#333}dl{color:#444}dt{color:#555}#face-off{}</style>";
-        assert!(check_static(colors, true).join("\n").contains("9 hard-coded colors"));
+    fn drawn_by_round_trips() {
+        let dir = Temp::new();
+        let agent = crate::canvas::SavedAgent { program: crate::programs::ProgramKey("codex".into()), session: Some(crate::programs::SessionId("s1".into())) };
+        assert_eq!(drawn_by(&dir.0), None);
+        set_drawn_by(&dir.0, &agent).unwrap();
+        assert_eq!(drawn_by(&dir.0), Some(agent));
     }
 
     #[test]
-    fn mentions_marks_and_script_arrays_are_not_problems() {
-        let page = r#"<title>t</title><link rel="stylesheet" href="../kit.css"><img src="logo.png" alt="Logo from https://acme.com">
-            <td>✓</td><td>✕</td><script>const grid = [[0, 1], [1, 0]];</script><script type="application/json">{"a": "[[Jan]]"}</script>"#;
-        assert_eq!(check_static(page, true), ["1 unfilled slot left, first [[Jan]]: replace every [[...]] with real content"]);
-        assert!(check_static("<title>t</title><p>✅ done</p>", false)[0].contains("emoji (✅)"));
-        assert!(check_static("<title>t</title><style>@import url('https://fonts.example/a.css');</style>", false)[0].contains("loads https://fonts.example/a.css"));
-        assert!(check_static(r#"<title>t</title><script type="module">import x from "https://esm.example/x.js";</script>"#, false)[0].contains("loads https://esm.example/x.js"));
+    fn svg_checks_sizes_and_finds_marked_ids() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+            <g id="card"><rect id="cta" x="10" y="10" width="40" height="20" fill="#000"/><rect x="100" y="10" width="40" height="20" fill="#000"/></g>
+            <rect id="footer" x="0" y="80" width="200" height="20" fill="#000"/></svg>"##;
+        assert_eq!(svg_size(svg).unwrap(), (200, 100));
+        let tree = svg_tree(svg).unwrap();
+        assert_eq!(svg_ids_in(&tree, [0., 0., 60., 40.], 3), ["cta"], "the innermost named element, not its group");
+        assert_eq!(svg_ids_in(&tree, [90., 0., 60., 40.], 3), ["card"], "an unnamed shape falls back to its named group");
+        assert!(svg_ids_in(&tree, [0., 0., 200., 100.], 3).contains(&"footer".to_owned()));
+        assert!(svg_tree(b"<svg").is_err());
     }
 
     #[test]
-    fn comments_do_not_count() {
-        assert_eq!(without_comments("a<!-- [[x]] -->b<!--c-->d<!-- open"), "abd");
-        assert!(check_static("<title>t</title><link rel=\"stylesheet\" href=\"../kit.css\"><!-- fill every [[...]] -->", true).is_empty());
-    }
-
-    #[test]
-    fn ago_and_title() {
+    fn ago_reads_plainly() {
         let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         let at = |s| now - std::time::Duration::from_secs(s);
         assert_eq!([ago(at(5), now), ago(at(300), now), ago(at(7200), now), ago(at(200_000), now)], ["just now", "5 min ago", "2 h ago", "2 d ago"]);
-        assert_eq!(title("<TITLE> Pricing </title>").as_deref(), Some("Pricing"));
-        assert_eq!(title("<title></title>"), None);
     }
 }

@@ -4,42 +4,26 @@
 
 use std::path::{Path, PathBuf};
 
-/// Canopy's skills: each a folder name and its files, by path inside `<skills>/<name>/`.
-/// SKILL.md comes first: its mark says the folder is Canopy's. A harness loads SKILL.md by its
-/// description, and the agent opens a reference when SKILL.md sends it there.
-const SKILLS: &[(&str, &[(&str, &str)])] = &[
-    ("canopy", &[
-        ("SKILL.md", include_str!("skill/SKILL.md")),
-        ("references/simulator.md", include_str!("skill/references/simulator.md")),
-        ("references/browser.md", include_str!("skill/references/browser.md")),
-        ("references/panes-and-canvas.md", include_str!("skill/references/panes-and-canvas.md")),
-        ("references/mods.md", include_str!("skill/references/mods.md")),
-        ("references/customize.md", include_str!("skill/references/customize.md")),
-    ]),
-    // Its own folder and description, so harnesses load it for "mock this up" or "draw the flow".
-    ("canopy-visuals", &[
-        ("SKILL.md", include_str!("skill/visuals/SKILL.md")),
-        ("references/kit.md", include_str!("skill/visuals/references/kit.md")),
-        ("references/charts.md", include_str!("skill/visuals/references/charts.md")),
-        ("references/diagrams.md", include_str!("skill/visuals/references/diagrams.md")),
-    ]),
+/// The skill's files, by path inside `<skills>/canopy/`. SKILL.md comes first: its mark says
+/// the folder is Canopy's. A harness loads SKILL.md, and the agent opens a reference when
+/// SKILL.md sends it there.
+const FILES: &[(&str, &str)] = &[
+    ("SKILL.md", include_str!("skill/SKILL.md")),
+    ("references/simulator.md", include_str!("skill/references/simulator.md")),
+    ("references/browser.md", include_str!("skill/references/browser.md")),
+    ("references/panes-and-canvas.md", include_str!("skill/references/panes-and-canvas.md")),
+    ("references/mods.md", include_str!("skill/references/mods.md")),
+    ("references/customize.md", include_str!("skill/references/customize.md")),
 ];
 /// Identifies each file Canopy installed.
 const MARK: &str = "<!-- Installed by Canopy, rewritten on start. `canopy skill remove` deletes it. -->";
 
 fn text(body: &str) -> String { format!("{}\n\n{MARK}\n", body.trim_end()) }
 
-/// `canopy --skill`: each skill's SKILL.md, then its references under their paths, for harnesses without skills.
+/// `canopy --skill`: SKILL.md, then every reference under its path, for harnesses without skills.
 pub fn printed() -> String {
-    let mut out = String::new();
-    for (name, files) in SKILLS {
-        for (path, body) in *files {
-            // The first skill reads as it always has; later ones are named by their folder.
-            let label = if *name == SKILLS[0].0 { (*path).to_owned() } else { format!("{name}/{path}") };
-            if !out.is_empty() { out.push_str(&format!("\n\n<!-- {label} -->\n\n")); }
-            out.push_str(body.trim_end());
-        }
-    }
+    let mut out = FILES[0].1.trim_end().to_owned();
+    for (path, body) in &FILES[1..] { out.push_str(&format!("\n\n<!-- {path} -->\n\n{}", body.trim_end())); }
     out.push('\n');
     out
 }
@@ -75,24 +59,11 @@ fn skill_directory(path: &Path) -> std::io::Result<bool> {
     }
 }
 
-/// Installs every Canopy skill into a skills folder; whether any file was written.
-pub fn install(dir: &Path) -> std::io::Result<bool> {
-    let mut wrote = false;
-    for (name, files) in SKILLS { wrote |= install_skill(&dir.join(name), files)?; }
-    Ok(wrote)
-}
-
-/// Removes every Canopy skill from a skills folder; whether any was removed.
-pub fn remove(dir: &Path) -> std::io::Result<bool> {
-    let mut removed = false;
-    for (name, files) in SKILLS { removed |= remove_skill(&dir.join(name), files)?; }
-    Ok(removed)
-}
-
 /// Installs missing files and updates marked files. A foreign SKILL.md reserves the folder.
-fn install_skill(dir: &Path, files: &[(&str, &str)]) -> std::io::Result<bool> {
+pub fn install(dir: &Path) -> std::io::Result<bool> {
+    let dir = dir.join("canopy");
     if !skill_directory(&dir)? { return Ok(false); }
-    let (main, references) = files.split_first().unwrap();
+    let (main, references) = FILES.split_first().unwrap();
     let skill = installed_file(&dir.join(main.0))?;
     if matches!(skill, File::Foreign) { return Ok(false); }
     let mut wrote = false;
@@ -118,8 +89,9 @@ fn install_skill(dir: &Path, files: &[(&str, &str)]) -> std::io::Result<bool> {
 }
 
 /// Removes marked files, leaving SKILL.md until last so cleanup can be retried.
-fn remove_skill(dir: &Path, files: &[(&str, &str)]) -> std::io::Result<bool> {
-    let (main, references) = files.split_first().unwrap();
+pub fn remove(dir: &Path) -> std::io::Result<bool> {
+    let dir = dir.join("canopy");
+    let (main, references) = FILES.split_first().unwrap();
     let skill = dir.join(main.0);
     if !skill_directory(&dir)? || !matches!(installed_file(&skill)?, File::Owned(_)) {
         return Ok(false);
@@ -193,7 +165,7 @@ pub fn install_for_installed() -> std::io::Result<()> {
             if !found.contains(&command) || !seen.insert(dir.clone()) { continue; }
             let update = if not_here { remove(&dir) } else { install(&dir) };
             match update {
-                Ok(true) => tracing::info!("updated Canopy skills in {}", dir.display()),
+                Ok(true) => tracing::info!("updated Canopy skill: {}", dir.join("canopy/SKILL.md").display()),
                 Ok(false) => {}
                 Err(e) => tracing::warn!("Canopy skill: {}: {e}", dir.display()),
             }
@@ -216,13 +188,11 @@ pub fn cli(args: &[String]) -> i32 {
         .chain(std::iter::once(session_bundle().join("skills")));
     for dir in folders {
         if !seen.insert(dir.clone()) { continue; }
-        for (name, files) in SKILLS {
-            let path = dir.join(name).join("SKILL.md");
-            match remove_skill(&dir.join(name), files) {
-                Ok(true) => { println!("removed {}", path.display()); removed = true; }
-                Ok(false) => {}
-                Err(e) => { eprintln!("canopy skill: {}: {e}", path.display()); failed = true; }
-            }
+        let path = dir.join("canopy/SKILL.md");
+        match remove(&dir) {
+            Ok(true) => { println!("removed {}", path.display()); removed = true; }
+            Ok(false) => {}
+            Err(e) => { eprintln!("canopy skill: {}: {e}", path.display()); failed = true; }
         }
     }
     match remove_bundle_files(&session_bundle()) {
@@ -236,9 +206,6 @@ pub fn cli(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The canopy skill's files.
-    const FILES: &[(&str, &str)] = SKILLS[0].1;
 
     struct Temp(std::path::PathBuf);
     impl Temp {
@@ -258,9 +225,7 @@ mod tests {
         assert!(install(&dir.0).unwrap());
         let first = std::fs::read(dir.path()).unwrap();
         assert_eq!(first, text(FILES[0].1).as_bytes());
-        for (name, files) in SKILLS {
-            for (path, body) in *files { assert_eq!(std::fs::read_to_string(dir.0.join(name).join(path)).unwrap(), text(body)); }
-        }
+        for (path, body) in FILES { assert_eq!(std::fs::read_to_string(dir.0.join("canopy").join(path)).unwrap(), text(body)); }
         assert!(!install(&dir.0).unwrap());
         assert_eq!(std::fs::read(dir.path()).unwrap(), first);
     }
@@ -270,7 +235,7 @@ mod tests {
         let dir = Temp::new();
         let hooks = serde_json::json!({ "SessionStart": [] });
         install_bundle(&dir.0, &hooks).unwrap();
-        assert!(dir.0.join("skills/canopy/SKILL.md").is_file() && dir.0.join("skills/canopy-visuals/SKILL.md").is_file());
+        assert!(dir.0.join("skills/canopy/SKILL.md").is_file());
         let read = |path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.0.join(path)).unwrap()).unwrap();
         assert_eq!(read(".claude-plugin/plugin.json")["name"], "canopy");
         assert_eq!(read("hooks/hooks.json")["hooks"], hooks);
@@ -296,10 +261,8 @@ mod tests {
         let dir = Temp::new();
         std::fs::create_dir_all(dir.0.join("canopy")).unwrap();
         std::fs::write(dir.path(), "someone else's skill\n").unwrap();
-        assert!(install(&dir.0).unwrap(), "the other skills still install");
-        assert!(!dir.0.join("canopy/references").exists());
-        assert!(dir.0.join("canopy-visuals/SKILL.md").is_file());
-        assert!(remove(&dir.0).unwrap());
+        assert!(!install(&dir.0).unwrap());
+        assert!(!remove(&dir.0).unwrap());
         assert_eq!(std::fs::read(dir.path()).unwrap(), b"someone else's skill\n");
     }
 
@@ -309,7 +272,7 @@ mod tests {
         assert!(!remove(&dir.0).unwrap());
         install(&dir.0).unwrap();
         assert!(remove(&dir.0).unwrap());
-        assert!(!dir.0.join("canopy").exists() && !dir.0.join("canopy-visuals").exists(), "references/ and the skill folders go too");
+        assert!(!dir.0.join("canopy").exists(), "references/ and canopy/ go too");
         install(&dir.0).unwrap();
         let extra = dir.0.join("canopy/extra");
         std::fs::write(&extra, "keep").unwrap();
@@ -339,11 +302,9 @@ mod tests {
 
     #[test]
     fn skill_has_discoverable_frontmatter_and_links_every_reference() {
-        for (name, files) in SKILLS {
-            let skill = files[0].1;
-            assert!(skill.starts_with(&format!("---\nname: {name}\ndescription: ")), "{name}");
-            // A reference SKILL.md never names is one no agent opens; mods.md links customize.md itself.
-            for (path, _) in &files[1..] { assert!(skill.contains(&format!("]({path})")), "{name}/SKILL.md links {path}"); }
-        }
+        let skill = FILES[0].1;
+        assert!(skill.starts_with("---\nname: canopy\ndescription: "));
+        // A reference SKILL.md never names is one no agent opens; mods.md links customize.md itself.
+        for (path, _) in &FILES[1..] { assert!(skill.contains(&format!("]({path})")), "SKILL.md links {path}"); }
     }
 }

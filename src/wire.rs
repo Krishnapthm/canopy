@@ -169,12 +169,17 @@ impl Peer {
             return Peer { key: key.into(), name: kind.into(), rec: None, pane: Some((kind.into(), format!("{kind} - canopy pane {} {key}", pane.verbs().join("|")))) };
         }
         if let Some(pane) = doc.panes.iter().find(|p| p.id == key) {
+            if let crate::canvas::Kind::Visual { path, .. } = &pane.kind {
+                // A drawing board the agent can redraw: the file it shows says where.
+                return Peer { key: key.into(), name: "visual".into(), rec: None,
+                    pane: Some(("visual".into(), format!("wired visual {path} - redraw by rewriting its index file; canopy pane read|shot {key}"))) };
+            }
             let kind = match &pane.kind {
                 crate::canvas::Kind::Browser { .. } => Some("browser"),
                 crate::canvas::Kind::Sim { .. } => Some("simulator"),
                 crate::canvas::Kind::Terminal { .. } | crate::canvas::Kind::Sub { .. }
                 | crate::canvas::Kind::File { .. } | crate::canvas::Kind::Image { .. }
-                | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } => None,
+                | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } | crate::canvas::Kind::Visual { .. } => None,
             };
             if let Some(kind) = kind {
                 return Peer { key: key.into(), name: kind.into(), rec: None,

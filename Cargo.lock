@@ -1076,6 +1076,7 @@ dependencies = [
  "tracing-subscriber",
  "ttf-parser",
  "uds_windows",
+ "usvg",
  "windows-sys 0.61.2",
  "winresource",
  "zip",

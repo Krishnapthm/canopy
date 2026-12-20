@@ -127,7 +127,7 @@ impl AppWindow {
                 self.browser_opened(id, reply, window, cx)?;
                 Ok(true)
             }
-            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } => Ok(false),
+            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => Ok(false),
         }
     }
 
@@ -136,7 +136,7 @@ impl AppWindow {
         a["pane"].as_str().is_some_and(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.url().is_some()))
     }
 
-    fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
+    pub(super) fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let kind = a["kind"].as_str().unwrap_or_default();
         if kind == "plan" {
             let PlanArgs { path, opener, wire } = serde_json::from_value(json!({"path":a["path"],"opener":a["opener"],"wire":a["wire"]}))
@@ -349,6 +349,14 @@ impl AppWindow {
                 Ok(json!({"text":canvas::envelope(id, "image", &[("path", path), ("size", &format!("{w}x{h}"))], "")}))
             }
             canvas::Kind::Pdf { path, .. } => Ok(json!({"text":pdf::read_pdf(id, path)?})),
+            canvas::Kind::Visual { path, .. } => {
+                // What an agent needs to redraw it: the file it shows and the versions it has.
+                let visual = crate::visual::Visual::parse(std::path::Path::new(path)).ok_or_else(|| format!("{path} is not a visual"))?;
+                let working = crate::visual::working(&visual.dir()).map(|p| p.display().to_string()).unwrap_or_default();
+                let versions: Vec<String> = crate::visual::snapshots(&visual.dir()).unwrap_or_default().iter().map(|s| format!("v{}", s.n)).collect();
+                let text = format!("Redraw it by rewriting {working}. Versions: {}", if versions.is_empty() { "none yet".into() } else { versions.join(" ") });
+                Ok(json!({"text":canvas::envelope(id, "visual", &[("name", visual.name.as_str()), ("shows", &visual.at.label()), ("path", path)], &text)}))
+            }
             canvas::Kind::Mod { kind, props } => Ok(json!({"text":canvas::envelope(id, kind, &[], props.get("text").and_then(Value::as_str).unwrap_or(""))})),
             canvas::Kind::Sim { udid } => Ok(json!({"text":self.sim_read(id, udid, cx)})),
             canvas::Kind::Terminal { .. } => Err(format!("pane {id} is a terminal: read it with hc read {id}")),
