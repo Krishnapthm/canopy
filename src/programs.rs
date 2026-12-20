@@ -206,6 +206,143 @@ struct Entry {
     env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     app: Option<String>,
+    /// How the orchestrator's chat pane drives this agent without a terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    headless: Option<Headless>,
+}
+
+/// The wire format a headless agent speaks: one parser per format in `src/brain/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EventFormat {
+    /// `claude -p --output-format stream-json`: one JSON object per line.
+    ClaudeStreamJson,
+    /// `codex app-server`: JSON-RPC over stdio.
+    CodexAppServer,
+}
+
+/// How a headless agent asks the person for approval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApprovalTransport {
+    /// `can_use_tool` control requests on the same stdio pipes.
+    ControlStdio,
+    /// JSON-RPC requests from the server, answered by id.
+    ServerRequests,
+}
+
+/// One model the picker offers.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ModelChoice {
+    pub id: String,
+    pub name: String,
+}
+
+/// Where the model list comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "source", rename_all = "kebab-case")]
+pub enum ModelSource {
+    /// The list below, for a CLI that cannot list its own models.
+    Static { list: Vec<ModelChoice> },
+    /// Ask the running agent (Codex `model/list`).
+    Rpc,
+}
+
+/// A sandbox the agent enforces itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sandbox {
+    ReadOnly,
+}
+
+/// What keeps the orchestrator from editing: arguments for an agent that restricts by tool name,
+/// a sandbox mode for one that sandboxes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Restrict {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub argv: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<Sandbox>,
+}
+
+/// An agent's headless contract, parsed once from programs.json.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Headless {
+    pub format: EventFormat,
+    /// The command that starts the long-lived process.
+    pub argv: Vec<String>,
+    /// Added when a model is chosen; `{model}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model: Vec<String>,
+    /// Added when an effort is chosen; `{effort}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort: Vec<String>,
+    /// Added when a saved session is resumed; `{session}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resume: Vec<String>,
+    /// Added when extra instructions are given; `{instructions}` is replaced. Empty for an agent
+    /// that takes them over its protocol.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instructions: Vec<String>,
+    pub approval: ApprovalTransport,
+    pub models: ModelSource,
+    /// The effort names the picker lists; empty when the agent reports them per model.
+    #[serde(default)]
+    pub efforts: Vec<String>,
+    #[serde(default)]
+    pub restrict: Restrict,
+}
+
+/// What one headless process is started with. Empty text and `None` add nothing.
+#[derive(Clone, Debug, Default)]
+pub struct Launch<'a> {
+    pub model: &'a str,
+    pub effort: &'a str,
+    pub session: Option<&'a SessionId>,
+    /// Extra system prompt for the agent; goes in as one operand, never through a shell.
+    pub instructions: &'a str,
+}
+
+impl Headless {
+    /// The command line for one process. Values reach the agent as single operands, so a model,
+    /// effort or session that starts with `-` or holds a control character is refused.
+    pub fn command(&self, launch: &Launch) -> Result<Vec<String>, String> {
+        let operand = |name: &str, value: &str| {
+            if value.starts_with('-') || value.chars().any(char::is_control) {
+                Err(format!("{name} `{value}` is not a valid value"))
+            } else { Ok(()) }
+        };
+        let mut argv = self.argv.clone();
+        for (name, value, template) in [("model", launch.model, &self.model), ("effort", launch.effort, &self.effort)] {
+            if value.is_empty() { continue; }
+            operand(name, value)?;
+            argv.extend(template.iter().map(|arg| arg.replace(&format!("{{{name}}}"), value)));
+        }
+        if let Some(id) = launch.session {
+            if !id.is_operand() { return Err(format!("session `{}` is not a valid value", id.0)); }
+            argv.extend(self.resume.iter().map(|arg| arg.replace("{session}", &id.0)));
+        }
+        if !launch.instructions.is_empty() {
+            argv.extend(self.instructions.iter().map(|arg| arg.replace("{instructions}", launch.instructions)));
+        }
+        argv.extend(self.restrict.argv.iter().cloned());
+        Ok(argv)
+    }
+}
+
+/// The headless contract of an agent, when its programs.json entry has one.
+pub fn headless(key: &ProgramKey) -> Option<Headless> {
+    TABLE.with(|t| t.borrow().programs.get(&key.0).and_then(|e| e.headless.clone()))
+}
+
+/// Agents that have a headless contract, most picked first.
+pub fn headless_programs() -> Vec<ProgramKey> {
+    TABLE.with(|t| {
+        let table = t.borrow();
+        let mut keys: Vec<&String> = table.programs.iter().filter(|(_, e)| e.headless.is_some()).map(|(k, _)| k).collect();
+        keys.sort_by_key(|k| (AGENTS_FIRST.iter().position(|a| a == k).unwrap_or(usize::MAX), (*k).clone()));
+        keys.into_iter().map(|k| ProgramKey(k.clone())).collect()
+    })
 }
 
 impl Entry {
@@ -232,6 +369,7 @@ impl Entry {
         self.usage = mine.usage.or(self.usage.take());
         if !mine.env.is_empty() { self.env = mine.env; }
         self.app = mine.app.or(self.app.take());
+        self.headless = mine.headless.or(self.headless.take());
         self.skills = mine.skills.or(self.skills.take());
         if !mine.open.is_empty() {
             self.open = mine.open;
@@ -858,6 +996,30 @@ mod tests {
         let other = ProgramKey("pi".into());
         assert!(resume_argv(&other, Some(&session)).is_none());
         assert!(resume_argv(&other, None).is_none());
+    }
+
+    #[test]
+    fn headless_data_parses_and_builds_commands() {
+        let table = t();
+        let claude = table.programs["claude"].headless.clone().unwrap();
+        assert_eq!(claude.format, EventFormat::ClaudeStreamJson);
+        assert_eq!(claude.approval, ApprovalTransport::ControlStdio);
+        let argv = claude.command(&Launch { model: "opus", effort: "high", session: Some(&SessionId("abc".into())), instructions: "be brief" }).unwrap();
+        let at = |flag: &str| argv.iter().position(|a| a == flag).map(|i| argv[i + 1].as_str());
+        assert_eq!((at("--model"), at("--effort"), at("--resume")), (Some("opus"), Some("high"), Some("abc")));
+        assert!(at("--disallowedTools").unwrap().contains("Edit") && at("--disallowedTools").unwrap().contains("MultiEdit"));
+        assert_eq!(at("--permission-prompt-tool"), Some("stdio"));
+        assert_eq!(at("--append-system-prompt"), Some("be brief"));
+        let bare = claude.command(&Launch::default()).unwrap();
+        assert!(!bare.contains(&"--model".to_owned()) && !bare.contains(&"--resume".to_owned()));
+        assert!(claude.command(&Launch { model: "--dangerously-skip-permissions", ..Launch::default() }).is_err());
+        assert!(claude.command(&Launch { session: Some(&SessionId("-x".into())), ..Launch::default() }).is_err());
+        let codex = table.programs["codex"].headless.clone().unwrap();
+        assert_eq!(codex.format, EventFormat::CodexAppServer);
+        assert_eq!(codex.models, ModelSource::Rpc);
+        assert_eq!(codex.restrict.sandbox, Some(Sandbox::ReadOnly));
+        assert_eq!(codex.command(&Launch::default()).unwrap(), ["codex", "app-server"]);
+        assert!(table.programs["pi"].headless.is_none());
     }
 
     #[test]
