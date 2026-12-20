@@ -54,6 +54,7 @@ mod sound;
 mod spawn;
 mod sprites;
 mod terminal;
+mod thread;
 mod update;
 mod vt;
 mod win32_keys;
