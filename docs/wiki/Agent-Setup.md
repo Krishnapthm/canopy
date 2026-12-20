@@ -26,7 +26,7 @@ Codex has no environment setting for hooks, so a `codex` you type yourself gets 
 
 ## The canopy skill
 
-A skill is a set of instructions an agent loads when a task calls for it, discovered by its name and description. The `canopy` skill gives an agent the exact commands for the jobs people ask for most: showing a site in a browser pane and on the iOS simulator, opening files and notes, starting helpers, messaging wired peers, and writing a mod. Its `SKILL.md` stays short. Deeper detail sits in `references/` files that the agent opens only when the task needs them: `simulator.md`, `browser.md`, `panes-and-canvas.md`, `mods.md` (a step-by-step guide to writing a mod, with examples that pass `canopy check`) and `customize.md`. So a person who knows no Rust can still hand the skill to any coding agent and ask for a new pane or panel.
+A skill is a set of instructions an agent loads when a task calls for it, discovered by its name and description. The `canopy` skill gives an agent the exact commands for the jobs people ask for most: showing a site in a browser pane and on the iOS simulator, opening files and notes, starting helpers, messaging wired peers, and writing a mod. Its `SKILL.md` stays short. Deeper detail sits in `references/` files that the agent opens only when the task needs them: `simulator.md`, `browser.md`, `panes-and-canvas.md`, `mods.md` (a step-by-step guide to writing a mod, with examples that pass `canopy check`), `customize.md` and `notify.md` (when to send the person a short note). So a person who knows no Rust can still hand the skill to any coding agent and ask for a new pane or panel.
 
 Canopy prepares the skill on startup. Each harness discovers it from the location its `programs.json` entry selects.
 

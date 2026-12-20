@@ -132,15 +132,8 @@ Your harness's built-in sub-agent tool is still fine for your own quick lookups.
 
 ## Tell the person
 
-Canopy already notifies the person when you ask a question, need permission or finish a turn.
-When that is not enough, send one short note (15 words or fewer, plain text):
-
-```sh
-canopy notify "Login fix done, tests pass, 2 screenshots in the pane"
-```
-
-Send it only when you finished a task the person is waiting on, or you are blocked on them. Never
-for progress. A longer or empty note is refused; shorten it.
+Canopy notifies the person when you ask, need permission or finish. For a task they wait on,
+or when blocked on them, add a short note: see [references/notify.md](references/notify.md).
 
 ## Talk to wired peers
 
