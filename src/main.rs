@@ -150,6 +150,7 @@ fn main() {
     }
     if args.get(1).is_some_and(|s| s == "memory") {
         std::process::exit(memory::cli(&args[2..]));
+    }
     if args.get(1).is_some_and(|s| s == "notify") {
         std::process::exit(notice::cli(&args[2..]));
     }
