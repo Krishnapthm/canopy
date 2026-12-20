@@ -130,6 +130,11 @@ real agent in its own pane, wired to you, told to report back with
 `hc send <your terminal> "..."`. Do not start agent CLIs directly from your shell.
 Your harness's built-in sub-agent tool is still fine for your own quick lookups.
 
+## Tell the person
+
+Canopy notifies the person when you ask, need permission or finish. For a task they wait on,
+or when blocked on them, add a short note: see [references/notify.md](references/notify.md).
+
 ## Talk to wired peers
 
 A wire introduces two panes so their agents can find each other.

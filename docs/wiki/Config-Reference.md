@@ -131,7 +131,7 @@ This page is generated from the app's settings table, so it always matches the v
 | --- | --- | --- |
 | `zoom` | `1.0` | Whole app scale (0.5..3). |
 | `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
-| `desktop_notifications` | `true` | Show macOS notifications for agent alerts when Canopy is in the background. |
+| `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
 | `core` | unset | Core binary override, read at startup. |
 | `ui_font` | unset | Panel font where the layout leaves it unset. |
@@ -152,6 +152,20 @@ This page is generated from the app's settings table, so it always matches the v
 | Key | Default | What it does |
 | --- | --- | --- |
 | `check` | `true` | Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way. |
+
+## [notify]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `templated` | `true` | Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens. |
+| `written` | `true` | Show the short notes agents send with canopy notify. |
+| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
+| `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
+| `question` | `true` | Notify when an agent has a question for you. |
+| `permission` | `true` | Notify when an agent asks for your permission. |
+| `finished` | `true` | Notify when an agent finishes a turn while you are elsewhere. |
+| `usage` | `true` | Notify when an agent hits its usage limit. |
+| `failed` | `true` | Notify when an agent stops with an error. |
 
 ## [theme]
 
