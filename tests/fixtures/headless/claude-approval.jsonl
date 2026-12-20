@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req_1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git push origin main"},"tool_use_id":"toolu_09","permission_suggestions":[]}}
+{"type":"control_cancel_request","request_id":"req_1"}
