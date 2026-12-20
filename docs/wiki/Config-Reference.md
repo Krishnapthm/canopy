@@ -161,6 +161,20 @@ This page is generated from the app's settings table, so it always matches the v
 | `name` | unset | Theme name or light/dark names; unset follows the layout. |
 | `colors` | unset | Theme color overrides by name. |
 
+## [brain]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `active` | `"claude"` | The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn. |
+| `fallback` | `["codex"]` | Brains offered, in order, when the active one fails or hits its limit. |
+| `switch` | `"ask"` | When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it). |
+
+## [orchestrator]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
+
 ## Keys
 
 Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys you name and keeps every other shipped binding, so an update can still add new shortcuts for you. The default keys are listed on the [Keys and Mouse](Keys-and-Mouse) page, and Settings > Shortcuts edits this part of the file for you.
@@ -185,3 +199,32 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 | `"mod:<name>"` | while that mod has focus |
 
 An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.
+
+## Brain profiles
+
+`[brain]` (above) names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
+
+```toml
+[brain]
+active = "fast"
+fallback = ["claude", "codex"]
+
+[brains.fast]
+kind = "cli"
+program = "claude"
+model = "sonnet"
+effort = "low"
+```
+
+| Key | Values | What it does |
+| --- | --- | --- |
+| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` profiles are read and checked, and nothing runs them. |
+| `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
+| `model` | text | The model. Empty uses the CLI's default. The chat header lists the CLI's own models. |
+| `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
+| `api` | `"openai"`, `"anthropic"` | `api` profiles only: the wire format. |
+| `base_url` | URL | `api` profiles only: the endpoint. |
+| `context` | number | `api` profiles only: the context size in tokens. |
+| `key_env` | env var name | `api` profiles only: the environment variable that holds the key. Never the key itself. |
+
+A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [Brains](Brains).
