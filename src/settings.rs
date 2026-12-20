@@ -515,6 +515,14 @@ person_settings! {
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
+    memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
+    memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
+    memory_review: ReviewMode = ReviewMode::Ask, "memory" => "What happens to memory changes the tidy or a helper proposes: ask (list them in review.md for you to accept or reject), auto (apply and log them) or off (drop them).";
+    memory_tidy_model: String = String::new(), "memory" => "Model for the memory tidy. Empty uses the active brain's model; a cheaper model of the same provider is allowed.";
+    memory_profile_cap: u32 = 2000, "memory" => "Most characters in profile.md (200..20000). A longer write is refused: condense first.";
+    memory_project_cap: u32 = 3000, "memory" => "Most characters in one project card (200..20000). A longer write is refused: condense first.";
+    thread_compact_at: f32 = 0.7, "thread" => "Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat.";
+    thread_keep_turns: u32 = 20, "thread" => "Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat.";
     desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -541,6 +549,16 @@ person_settings! {
     theme: Option<crate::layout::ThemeChoice> = None, "theme" as "name" => "Theme name or light/dark names; unset follows the layout.";
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
+}
+
+/// What happens to a proposed memory change (`[memory] review`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewMode {
+    #[default]
+    Ask,
+    Auto,
+    Off,
 }
 
 /// Whether Canopy puts its skill and hooks into agent sessions (`[agents] integration`).
@@ -1013,6 +1031,12 @@ pub fn color_or_literal(v: &str) -> Hsla {
 }
 
 /// Reads config.toml (creating or migrating it first), or says why it can't be used.
+/// The settings as the file says, with no side effects: defaults when it is missing or broken.
+/// For CLI entry points that must not write config.toml (`canopy memory`, hooks).
+pub fn read_person() -> Person {
+    std::fs::read_to_string(path()).ok().and_then(|text| parse_person(&text).ok()).unwrap_or_default()
+}
+
 pub fn load_person() -> Result<Person, String> {
     crate::config::ensure();
     let text = std::fs::read_to_string(path()).map_err(|e| e.to_string())?;
@@ -1047,6 +1071,11 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (valid_color(&person.canvas_focus_border_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
         ((0.0..=1024.0).contains(&person.tile_gap), "tile.gap must be in 0..1024"),
+        ((100..=20000).contains(&person.memory_boot_budget), "memory.boot_budget must be in 100..20000"),
+        ((200..=20000).contains(&person.memory_profile_cap), "memory.profile_cap must be in 200..20000"),
+        ((200..=20000).contains(&person.memory_project_cap), "memory.project_cap must be in 200..20000"),
+        ((0.1..=0.95).contains(&person.thread_compact_at), "thread.compact_at must be in 0.1..0.95"),
+        ((1..=1000).contains(&person.thread_keep_turns), "thread.keep_turns must be in 1..1000"),
         ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
     ] {
