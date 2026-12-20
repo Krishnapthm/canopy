@@ -1,0 +1,558 @@
+//! `codex app-server`: JSON-RPC over stdio (no `jsonrpc` member, one message per line). Canopy
+//! initializes, starts or resumes a thread in a read-only sandbox, starts turns, and answers the
+//! server's approval requests from the chat pane. Facts and what is unverified:
+//! docs/canopy/harness-notes/headless.md.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde_json::{Value, json};
+
+use super::{ApprovalId, BrainCommand, BrainEvent, Fix, ModelInfo, Protocol, Step, TokenUsage, classify_failure, one_line};
+use crate::programs::{Sandbox, SessionId};
+
+/// What the thread starts with.
+#[derive(Clone, Debug)]
+pub struct Launch {
+    pub cwd: PathBuf,
+    pub model: String,
+    pub effort: String,
+    pub session: Option<SessionId>,
+    pub instructions: String,
+    pub sandbox: Option<Sandbox>,
+}
+
+/// What a response we are waiting for answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Request {
+    Initialize,
+    Thread,
+    Turn,
+    Other,
+}
+
+enum Kind {
+    Command,
+    FileChange,
+    /// The permissions the agent asked for, granted as asked on approval.
+    Permissions(Value),
+}
+
+struct Pending {
+    rpc_id: Value,
+    kind: Kind,
+}
+
+pub struct Codex {
+    launch: Launch,
+    next_id: u64,
+    requests: HashMap<u64, Request>,
+    thread: Option<String>,
+    turn: Option<String>,
+    /// A turn was started and has not completed.
+    active: bool,
+    /// Messages that wait for the thread, or for the running turn's id.
+    queued: Vec<String>,
+    pending: HashMap<ApprovalId, Pending>,
+    always: std::collections::HashSet<&'static str>,
+    usage: TokenUsage,
+    error_reported: bool,
+}
+
+impl Codex {
+    pub fn new(launch: Launch) -> Self {
+        Self {
+            launch, next_id: 0, requests: HashMap::new(), thread: None, turn: None, active: false,
+            queued: vec![], pending: HashMap::new(), always: Default::default(), usage: TokenUsage::default(), error_reported: false,
+        }
+    }
+
+    fn request(&mut self, method: &str, params: Value, kind: Request) -> String {
+        self.next_id += 1;
+        self.requests.insert(self.next_id, kind);
+        json!({"id": self.next_id, "method": method, "params": params}).to_string()
+    }
+
+    fn thread_params(&self) -> Value {
+        let l = &self.launch;
+        let mut params = json!({"cwd": l.cwd, "approvalPolicy": "on-request"});
+        if let Some(Sandbox::ReadOnly) = l.sandbox { params["sandbox"] = json!("read-only"); }
+        if !l.model.is_empty() { params["model"] = json!(l.model); }
+        if !l.instructions.is_empty() { params["developerInstructions"] = json!(l.instructions); }
+        params
+    }
+
+    fn start_thread(&mut self) -> String {
+        let mut params = self.thread_params();
+        match self.launch.session.clone() {
+            Some(session) => { params["threadId"] = json!(session.0); self.request("thread/resume", params, Request::Thread) }
+            None => self.request("thread/start", params, Request::Thread),
+        }
+    }
+
+    fn input(text: &str) -> Value { json!([{"type": "text", "text": text}]) }
+
+    fn start_turn(&mut self, text: &str) -> String {
+        let mut params = json!({"threadId": self.thread, "input": Self::input(text)});
+        if !self.launch.model.is_empty() { params["model"] = json!(self.launch.model); }
+        if !self.launch.effort.is_empty() { params["effort"] = json!(self.launch.effort); }
+        self.active = true;
+        self.request("turn/start", params, Request::Turn)
+    }
+
+    /// Sends `text` now when the thread is ready: as a steer into the running turn, or a new turn.
+    fn deliver(&mut self, text: String, step: &mut Step) {
+        if self.thread.is_none() || (self.active && self.turn.is_none()) {
+            self.queued.push(text);
+        } else if let (true, Some(turn)) = (self.active, self.turn.clone()) {
+            let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": Self::input(&text)});
+            step.writes.push(self.request("turn/steer", params, Request::Other));
+        } else {
+            step.writes.push(self.start_turn(&text));
+        }
+    }
+
+    fn flush(&mut self, step: &mut Step) {
+        for text in std::mem::take(&mut self.queued) { self.deliver(text, step); }
+    }
+
+    fn response(&mut self, value: &Value, step: &mut Step) {
+        let Some(kind) = value["id"].as_u64().and_then(|id| self.requests.remove(&id)) else { return };
+        if let Some(error) = value.get("error") {
+            let message = error["message"].as_str().unwrap_or("The brain rejected a request.").to_owned();
+            if kind == Request::Turn { self.active = false; }
+            step.events.push(BrainEvent::Error { fix: classify_failure(&message), message });
+            return;
+        }
+        let result = &value["result"];
+        match kind {
+            Request::Initialize => {
+                step.writes.push(json!({"method": "initialized"}).to_string());
+                step.writes.push(self.start_thread());
+            }
+            Request::Thread => {
+                if let Some(id) = result["thread"]["id"].as_str() {
+                    self.thread = Some(id.to_owned());
+                    step.events.push(BrainEvent::SessionStarted { session: SessionId(id.to_owned()) });
+                    self.flush(step);
+                }
+            }
+            Request::Turn => {
+                if let Some(id) = result["turn"]["id"].as_str() {
+                    self.turn.get_or_insert_with(|| id.to_owned());
+                    self.flush(step);
+                }
+            }
+            Request::Other => {}
+        }
+    }
+
+    fn server_request(&mut self, value: &Value, step: &mut Step) {
+        let rpc_id = value["id"].clone();
+        let params = &value["params"];
+        let (tool, detail, kind) = match value["method"].as_str() {
+            Some("item/commandExecution/requestApproval") => {
+                let command = params["command"].as_str().unwrap_or("a command");
+                let detail = match params["reason"].as_str() {
+                    Some(reason) if !reason.is_empty() => format!("{} ({})", one_line(command, 100), one_line(reason, 80)),
+                    _ => one_line(command, 120),
+                };
+                ("Bash", detail, Kind::Command)
+            }
+            Some("item/fileChange/requestApproval") =>
+                ("Edit", one_line(params["reason"].as_str().unwrap_or("Change files"), 120), Kind::FileChange),
+            Some("item/permissions/requestApproval") =>
+                ("Permissions", one_line(params["reason"].as_str().unwrap_or("More permissions"), 120), Kind::Permissions(params["permissions"].clone())),
+            Some("item/tool/requestUserInput") => { step.writes.push(json!({"id": rpc_id, "result": {"answers": {}}}).to_string()); return }
+            Some("mcpServer/elicitation/request") => { step.writes.push(json!({"id": rpc_id, "result": {"action": "decline"}}).to_string()); return }
+            method => {
+                let message = format!("Canopy does not handle {}.", method.unwrap_or("this request"));
+                step.writes.push(json!({"id": rpc_id, "error": {"code": -32601, "message": message}}).to_string());
+                return;
+            }
+        };
+        let id = ApprovalId(match &rpc_id { Value::String(s) => s.clone(), other => other.to_string() });
+        if self.always.contains(tool) {
+            step.writes.push(Self::decision(&rpc_id, &kind, true, true));
+            return;
+        }
+        step.events.push(BrainEvent::ApprovalRequest { id: id.clone(), tool: tool.to_owned(), detail });
+        self.pending.insert(id, Pending { rpc_id, kind });
+    }
+
+    fn decision(rpc_id: &Value, kind: &Kind, allow: bool, always: bool) -> String {
+        let result = match kind {
+            Kind::Command | Kind::FileChange => {
+                let decision = match (allow, always) { (true, true) => "acceptForSession", (true, false) => "accept", (false, _) => "decline" };
+                json!({"decision": decision})
+            }
+            Kind::Permissions(asked) => json!({
+                "permissions": if allow { asked.clone() } else { json!({}) },
+                "scope": if always { "session" } else { "turn" },
+            }),
+        };
+        json!({"id": rpc_id, "result": result}).to_string()
+    }
+
+    fn item_started(item: &Value, step: &mut Step) {
+        let event = match item["type"].as_str() {
+            Some("commandExecution") => Some(("Bash".to_owned(), one_line(item["command"].as_str().unwrap_or(""), 100))),
+            Some("fileChange") => {
+                let n = item["changes"].as_array().map_or(0, Vec::len);
+                Some(("Edit".to_owned(), format!("{n} file{}", if n == 1 { "" } else { "s" })))
+            }
+            Some("mcpToolCall") => Some((
+                format!("{}.{}", item["server"].as_str().unwrap_or("mcp"), item["tool"].as_str().unwrap_or("tool")), String::new())),
+            Some("webSearch") => Some(("WebSearch".to_owned(), one_line(item["query"].as_str().unwrap_or(""), 100))),
+            _ => None,
+        };
+        if let Some((name, summary)) = event { step.events.push(BrainEvent::ToolCall { name, summary }); }
+    }
+
+    fn item_completed(item: &Value, step: &mut Step) {
+        match item["type"].as_str() {
+            Some("agentMessage") => {
+                let text = item["text"].as_str().unwrap_or("");
+                if !text.trim().is_empty() { step.events.push(BrainEvent::Text(text.to_owned())); }
+            }
+            Some("commandExecution") => {
+                let code = item["exitCode"].as_i64();
+                let ok = item["status"] == "completed" && code.unwrap_or(0) == 0;
+                let out = one_line(item["aggregatedOutput"].as_str().unwrap_or(""), 120);
+                let summary = match (out.is_empty(), item["status"].as_str(), code) {
+                    (false, _, _) => out,
+                    (true, Some("declined"), _) => "declined".to_owned(),
+                    (true, _, Some(c)) if c != 0 => format!("exit code {c}"),
+                    (true, ..) => "done".to_owned(),
+                };
+                step.events.push(BrainEvent::ToolResult { ok, summary });
+            }
+            Some("fileChange") | Some("mcpToolCall") => {
+                let ok = item["status"] == "completed";
+                let summary = item["error"]["message"].as_str().map(|m| one_line(m, 120)).unwrap_or_else(|| item["status"].as_str().unwrap_or("done").to_owned());
+                step.events.push(BrainEvent::ToolResult { ok, summary });
+            }
+            _ => {}
+        }
+    }
+
+    fn limit_reset(snapshot: &Value) -> Option<u64> {
+        ["primary", "secondary"].iter().find_map(|w| snapshot[*w]["resetsAt"].as_u64())
+    }
+
+    /// An error from the server: a limit when its code says so.
+    fn failure(&mut self, error: &Value, step: &mut Step) {
+        if self.error_reported { return; }
+        self.error_reported = true;
+        let code = error["codexErrorInfo"].as_str().unwrap_or("");
+        if matches!(code, "usageLimitExceeded" | "rateLimitExceeded" | "sessionBudgetExceeded") || code.ends_with("SpendLimitExceeded") {
+            step.events.push(BrainEvent::LimitHit { reset: None });
+        } else {
+            let message = error["message"].as_str().unwrap_or("The turn failed.").to_owned();
+            let fix = if code == "unauthorized" { Fix::Login } else if code == "serverOverloaded" { Fix::Retry } else { classify_failure(&message) };
+            step.events.push(BrainEvent::Error { message, fix });
+        }
+    }
+
+    fn notification(&mut self, value: &Value, step: &mut Step) {
+        let params = &value["params"];
+        match value["method"].as_str() {
+            Some("turn/started") => {
+                self.active = true;
+                if let Some(id) = params["turn"]["id"].as_str() { self.turn = Some(id.to_owned()); }
+                self.flush(step);
+            }
+            Some("item/agentMessage/delta") => {
+                if let Some(text) = params["delta"].as_str() { step.events.push(BrainEvent::TextDelta(text.to_owned())); }
+            }
+            Some("item/started") => Self::item_started(&params["item"], step),
+            Some("item/completed") => Self::item_completed(&params["item"], step),
+            Some("thread/tokenUsage/updated") => {
+                let last = &params["tokenUsage"]["last"];
+                let count = |key: &str| last[key].as_u64().unwrap_or(0);
+                self.usage = TokenUsage {
+                    input: count("inputTokens"), output: count("outputTokens"),
+                    cache_read: count("cachedInputTokens"), cache_write: count("cacheWriteInputTokens"),
+                };
+            }
+            Some("account/rateLimits/updated") => {
+                let snapshot = &params["rateLimits"];
+                if !snapshot["rateLimitReachedType"].is_null() && !self.error_reported {
+                    self.error_reported = true;
+                    step.events.push(BrainEvent::LimitHit { reset: Self::limit_reset(snapshot) });
+                }
+            }
+            Some("error") => if params["willRetry"] != true { self.failure(&params["error"], step) },
+            Some("serverRequest/resolved") => {
+                let id = ApprovalId(match &params["requestId"] { Value::String(s) => s.clone(), other => other.to_string() });
+                if self.pending.remove(&id).is_some() { step.events.push(BrainEvent::ApprovalCancelled { id }); }
+            }
+            Some("turn/completed") => {
+                if params["turn"]["status"] == "failed" { self.failure(&params["turn"]["error"], step); }
+                step.events.push(BrainEvent::TurnDone { usage: std::mem::take(&mut self.usage), cost: None });
+                self.active = false;
+                self.turn = None;
+                self.error_reported = false;
+                self.flush(step);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Protocol for Codex {
+    fn init(&mut self) -> Step {
+        let params = json!({"clientInfo": {"name": "canopy", "title": "Canopy", "version": env!("CARGO_PKG_VERSION")}});
+        Step { events: vec![], writes: vec![self.request("initialize", params, Request::Initialize)] }
+    }
+
+    fn line(&mut self, line: &str) -> Step {
+        let mut step = Step::default();
+        let Ok(value) = serde_json::from_str::<Value>(line) else { return step };
+        match (value.get("method").is_some(), value.get("id").is_some()) {
+            (true, true) => self.server_request(&value, &mut step),
+            (true, false) => self.notification(&value, &mut step),
+            (false, true) => self.response(&value, &mut step),
+            (false, false) => {}
+        }
+        step
+    }
+
+    fn command(&mut self, command: BrainCommand) -> Step {
+        let mut step = Step::default();
+        match command {
+            BrainCommand::SendUser(text) | BrainCommand::Steer(text) => self.deliver(text, &mut step),
+            BrainCommand::Interrupt => {
+                if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) {
+                    step.writes.push(self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), Request::Other));
+                }
+            }
+            BrainCommand::Approve { id, allow, always } => {
+                if let Some(Pending { rpc_id, kind }) = self.pending.remove(&id) {
+                    if allow && always {
+                        match kind { Kind::Command => { self.always.insert("Bash"); } Kind::FileChange => { self.always.insert("Edit"); } Kind::Permissions(_) => { self.always.insert("Permissions"); } }
+                    }
+                    step.writes.push(Self::decision(&rpc_id, &kind, allow, always));
+                }
+            }
+        }
+        step
+    }
+
+    fn exited(&mut self, stderr: &str, success: bool) -> Vec<BrainEvent> {
+        let mut events = vec![];
+        if !success {
+            let message = if stderr.trim().is_empty() { "The brain stopped unexpectedly.".to_owned() } else { one_line(stderr.trim(), 300) };
+            events.push(BrainEvent::Error { fix: classify_failure(stderr), message });
+        }
+        if self.active { events.push(BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }); }
+        events
+    }
+}
+
+/// The models in a `model/list` result, hidden ones left out, the CLI's default flagged.
+pub fn parse_models(result: &Value) -> Vec<ModelInfo> {
+    result["data"].as_array().into_iter().flatten().filter(|m| m["hidden"] != true).filter_map(|m| {
+        let id = m["model"].as_str().or_else(|| m["id"].as_str())?.to_owned();
+        Some(ModelInfo {
+            name: m["displayName"].as_str().unwrap_or(&id).to_owned(),
+            efforts: m["supportedReasoningEfforts"].as_array().into_iter().flatten()
+                .filter_map(|e| e["reasoningEffort"].as_str().map(str::to_owned)).collect(),
+            default_effort: m["defaultReasoningEffort"].as_str().map(str::to_owned),
+            is_default: m["isDefault"] == true,
+            id,
+        })
+    }).collect()
+}
+
+/// Asks a short-lived `codex app-server` for its models. Blocks up to 20 seconds.
+pub fn list_models(argv: &[String], cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
+    let (program, args) = argv.split_first().ok_or("empty command")?;
+    let mut child = Command::new(program).args(args).current_dir(cwd)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().map_err(|e| format!("could not start: {e}"))?;
+    let (mut stdin, stdout) = (child.stdin.take().ok_or("no stdin")?, child.stdout.take().ok_or("no stdout")?);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
+            if value["id"] == 2 { let _ = tx.send(value); return; }
+        }
+    });
+    let init = json!({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "canopy", "version": env!("CARGO_PKG_VERSION")}}});
+    let lines = [init, json!({"method": "initialized"}), json!({"id": 2, "method": "model/list", "params": {"includeHidden": false}})];
+    let written = lines.iter().try_for_each(|l| writeln!(stdin, "{l}")).and_then(|_| stdin.flush());
+    let reply = written.map_err(|e| e.to_string())
+        .and_then(|_| rx.recv_timeout(std::time::Duration::from_secs(20)).map_err(|_| "the model list did not arrive".to_owned()));
+    let _ = child.kill();
+    let _ = child.wait();
+    let reply = reply?;
+    if let Some(error) = reply.get("error") { return Err(error["message"].as_str().unwrap_or("model/list failed").to_owned()); }
+    Ok(parse_models(&reply["result"]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::brain::fixture;
+
+    fn codex(session: Option<&str>) -> Codex {
+        Codex::new(Launch {
+            cwd: "/work/app".into(), model: String::new(), effort: "high".into(), session: session.map(|s| SessionId(s.into())),
+            instructions: "You orchestrate.".into(), sandbox: Some(Sandbox::ReadOnly),
+        })
+    }
+
+    fn sent(step: &Step) -> Vec<Value> { step.writes.iter().map(|w| serde_json::from_str(w).unwrap()).collect() }
+
+    /// Plays the handshake: initialize, thread, then the user's message.
+    fn ready(codex: &mut Codex, thread_reply: &str) -> Vec<Step> {
+        let init = codex.init();
+        assert_eq!(sent(&init)[0]["method"], "initialize");
+        assert!(sent(&init)[0].get("jsonrpc").is_none());
+        let after_init = codex.line(r#"{"id":1,"result":{"userAgent":"x"}}"#);
+        let after_thread = codex.line(thread_reply);
+        vec![after_init, after_thread]
+    }
+
+    #[test]
+    fn the_handshake_starts_a_read_only_thread_and_holds_the_first_message() {
+        let mut codex = codex(None);
+        assert!(codex.command(BrainCommand::SendUser("hello".into())).writes.is_empty(), "no thread yet, so it waits");
+        let steps = ready(&mut codex, r#"{"id":2,"result":{"thread":{"id":"th-1"}}}"#);
+        let writes = sent(&steps[0]);
+        assert_eq!(writes[0]["method"], "initialized");
+        assert_eq!(writes[1]["method"], "thread/start");
+        assert_eq!(writes[1]["params"]["sandbox"], "read-only");
+        assert_eq!(writes[1]["params"]["approvalPolicy"], "on-request");
+        assert_eq!(writes[1]["params"]["developerInstructions"], "You orchestrate.");
+        assert_eq!(steps[1].events, [BrainEvent::SessionStarted { session: SessionId("th-1".into()) }]);
+        let turn = &sent(&steps[1])[0];
+        assert_eq!((turn["method"].as_str(), turn["params"]["threadId"].as_str(), turn["params"]["effort"].as_str()), (Some("turn/start"), Some("th-1"), Some("high")));
+        assert_eq!(turn["params"]["input"][0]["text"], "hello");
+    }
+
+    #[test]
+    fn a_saved_session_is_resumed() {
+        let mut codex = codex(Some("th-9"));
+        let steps = ready(&mut codex, r#"{"id":2,"result":{"thread":{"id":"th-9"}}}"#);
+        let resume = &sent(&steps[0])[1];
+        assert_eq!((resume["method"].as_str(), resume["params"]["threadId"].as_str()), (Some("thread/resume"), Some("th-9")));
+    }
+
+    #[test]
+    fn a_turn_becomes_events() {
+        let mut codex = codex(None);
+        codex.init();
+        let events: Vec<_> = fixture("codex-turn.jsonl").lines().flat_map(|l| codex.line(l).events).collect();
+        // The fixture replays server output for a thread the protocol itself started.
+        assert_eq!(events[0], BrainEvent::SessionStarted { session: SessionId("019b0000-0000-7000-8000-000000000001".into()) }, "{events:?}");
+        assert_eq!(&events[1..3], [BrainEvent::TextDelta("Checking ".into()), BrainEvent::TextDelta("panes.".into())]);
+        assert_eq!(events[3], BrainEvent::ToolCall { name: "Bash".into(), summary: "canopy pane list".into() });
+        assert_eq!(events[4], BrainEvent::ToolResult { ok: true, summary: "t1 claude working".into() });
+        assert_eq!(events[5], BrainEvent::ToolResult { ok: false, summary: "exit code 1".into() });
+        assert_eq!(events[6], BrainEvent::Text("Checking panes.".into()));
+        assert_eq!(events[7], BrainEvent::TurnDone {
+            usage: TokenUsage { input: 900, output: 40, cache_read: 100, cache_write: 0 }, cost: None });
+        assert_eq!(events.len(), 8);
+    }
+
+    fn primed() -> Codex {
+        let mut codex = codex(None);
+        codex.init();
+        codex.line(r#"{"id":1,"result":{}}"#);
+        codex.line(r#"{"id":2,"result":{"thread":{"id":"th-1"}}}"#);
+        codex.command(BrainCommand::SendUser("go".into()));
+        codex.line(r#"{"id":3,"result":{"turn":{"id":"turn-1","items":[],"status":"inProgress"}}}"#);
+        codex
+    }
+
+    #[test]
+    fn approvals_round_trip() {
+        let mut codex = primed();
+        let lines: Vec<String> = fixture("codex-approval.jsonl").lines().map(str::to_owned).collect();
+        let first = codex.line(&lines[0]);
+        assert_eq!(first.events, [BrainEvent::ApprovalRequest {
+            id: ApprovalId("srv-1".into()), tool: "Bash".into(), detail: "git push origin main (Needs network)".into() }]);
+        let allow = codex.command(BrainCommand::Approve { id: ApprovalId("srv-1".into()), allow: true, always: false });
+        assert_eq!(sent(&allow)[0], json!({"id": "srv-1", "result": {"decision": "accept"}}));
+        let second = codex.line(&lines[1]);
+        assert!(matches!(&second.events[0], BrainEvent::ApprovalRequest { tool, .. } if tool == "Edit"));
+        let deny = codex.command(BrainCommand::Approve { id: ApprovalId("srv-2".into()), allow: false, always: false });
+        assert_eq!(sent(&deny)[0], json!({"id": "srv-2", "result": {"decision": "decline"}}));
+        // Always answers for the session, and the next request of that kind is answered at once.
+        let mut codex = primed();
+        codex.line(&lines[0]);
+        let always = codex.command(BrainCommand::Approve { id: ApprovalId("srv-1".into()), allow: true, always: true });
+        assert_eq!(sent(&always)[0]["result"]["decision"], "acceptForSession");
+        let again = codex.line(&lines[0].replace("srv-1", "srv-3"));
+        assert!(again.events.is_empty() && sent(&again)[0]["id"] == "srv-3");
+        // A request the server resolved elsewhere withdraws the card.
+        let mut codex = primed();
+        codex.line(&lines[0]);
+        assert_eq!(codex.line(&lines[2]).events, [BrainEvent::ApprovalCancelled { id: ApprovalId("srv-1".into()) }]);
+    }
+
+    #[test]
+    fn numeric_request_ids_keep_their_type_in_the_answer() {
+        let mut codex = primed();
+        codex.line(r#"{"id":77,"method":"item/fileChange/requestApproval","params":{"reason":"edit"}}"#);
+        let answer = codex.command(BrainCommand::Approve { id: ApprovalId("77".into()), allow: true, always: false });
+        assert_eq!(sent(&answer)[0]["id"], 77);
+    }
+
+    #[test]
+    fn interrupt_and_steer_use_the_running_turn() {
+        let mut codex = primed();
+        let stop = &sent(&codex.command(BrainCommand::Interrupt))[0];
+        assert_eq!((stop["method"].as_str(), stop["params"]["turnId"].as_str()), (Some("turn/interrupt"), Some("turn-1")));
+        let steer = &sent(&codex.command(BrainCommand::Steer("also".into())))[0];
+        assert_eq!((steer["method"].as_str(), steer["params"]["expectedTurnId"].as_str()), (Some("turn/steer"), Some("turn-1")));
+        // With no turn running, interrupt does nothing and a steer starts a turn.
+        let mut idle = codex_idle();
+        assert!(idle.command(BrainCommand::Interrupt).writes.is_empty());
+        assert_eq!(sent(&idle.command(BrainCommand::Steer("hi".into())))[0]["method"], "turn/start");
+    }
+
+    fn codex_idle() -> Codex {
+        let mut codex = codex(None);
+        codex.init();
+        codex.line(r#"{"id":1,"result":{}}"#);
+        codex.line(r#"{"id":2,"result":{"thread":{"id":"th-1"}}}"#);
+        codex
+    }
+
+    #[test]
+    fn a_usage_limit_is_a_limit_hit_once() {
+        let mut codex = primed();
+        let events: Vec<_> = fixture("codex-limit.jsonl").lines().flat_map(|l| codex.line(l).events).collect();
+        assert_eq!(events[0], BrainEvent::LimitHit { reset: None });
+        assert!(matches!(events[1], BrainEvent::TurnDone { .. }));
+        assert_eq!(events.len(), 2, "the failed turn does not add an error: {events:?}");
+        // A later turn can fail again.
+        codex.line(r#"{"method":"turn/started","params":{"turn":{"id":"turn-3"}}}"#);
+        let step = codex.line(r#"{"method":"error","params":{"willRetry":false,"error":{"message":"boom"}}}"#);
+        assert!(matches!(&step.events[0], BrainEvent::Error { message, .. } if message == "boom"));
+        assert!(codex.line(r#"{"method":"error","params":{"willRetry":true,"error":{"message":"again"}}}"#).events.is_empty());
+    }
+
+    #[test]
+    fn unhandled_server_requests_are_refused_not_left_hanging() {
+        let mut codex = primed();
+        let step = codex.line(r#"{"id":"x","method":"item/tool/call","params":{}}"#);
+        assert!(step.events.is_empty());
+        assert_eq!(sent(&step)[0]["error"]["code"], -32601);
+        assert_eq!(sent(&codex.line(r#"{"id":"y","method":"mcpServer/elicitation/request","params":{}}"#))[0]["result"]["action"], "decline");
+    }
+
+    #[test]
+    fn the_model_list_skips_hidden_models() {
+        let reply: Value = serde_json::from_str(&fixture("codex-models.json")).unwrap();
+        assert_eq!(parse_models(&reply["result"]), [ModelInfo {
+            id: "gpt-5.1-codex".into(), name: "GPT-5.1 Codex".into(), efforts: vec!["low".into(), "medium".into(), "high".into()],
+            default_effort: Some("medium".into()), is_default: true,
+        }]);
+    }
+}

@@ -757,6 +757,11 @@ successful reload.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
 - `agents.missing_integration_toast`: true (default) warns once per agent when it starts without reporting through Canopy's hooks.
 - `agents.hook_trust`: "review" (default) lets the agent ask the user to trust Canopy's hooks (Codex: `/hooks`). "bypass" passes the agent's trust-bypass flag to sessions Canopy starts; for Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking.
+- `brain.active`: the brain the orchestrator chat starts with (default `"claude"`): a `[brains.<name>]` profile, or a programs.json key that has a `headless` entry (`claude`, `codex`). A change applies on the next turn, no restart.
+- `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). It never lists the active brain twice.
+- `brain.switch`: what happens then. "ask" (default) offers the fallback in a toast, "auto" switches to the first fallback and says so, "off" only reports it.
+- `orchestrator.follow_space`: true (default) makes the chat pane follow the active space's project thread. Off keeps the project the person picked.
+- `[brains.<name>]` tables (not in Settings, hand-edited): `kind` is "cli" (default) or "api"; a cli profile has `program` (a programs.json key, default the profile's name), `model` and `effort` (empty means the CLI's own default). The api keys `api`, `base_url`, `context` and `key_env` are read and checked but nothing runs them; `key_env` names an environment variable, never the key. A wrong key or value is an error toast naming the profile.
 - `canvas.random_pane_colors`: off (default) makes every new space gray, so its panes have no color until the user picks one. On gives each new space a random unused color that its panes inherit.
 - `canvas.space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal.size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
@@ -884,6 +889,14 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   include functions in bash and zsh; fish checks find executables only. Installation
   checks are cached for up to a minute; changing the commands checks again.
   Invalid JSON is reported in `programs.error` (a valid file has no error).
+- `headless`: how the orchestrator's chat pane runs the agent without a terminal. It
+  needs `format` ("claude-stream-json" or "codex-app-server", one parser each), `argv`,
+  `approval` ("control-stdio" or "server-requests") and `models`; it may add `model`,
+  `effort`, `resume` and `instructions` (argument groups where `{model}`, `{effort}`,
+  `{session}` and `{instructions}` are replaced, added only when set), `efforts` (the
+  effort names to offer) and `restrict` (`argv` that keeps the orchestrator from editing,
+  or `sandbox`: "read-only"). `models` is `{"source": "static", "list": [{"id", "name"}]}`
+  or `{"source": "rpc"}` to ask the agent. Today `claude` and `codex` have one.
 - It follows what runs in the terminal now (lazygit, nvim), else what it
   started with.
 
