@@ -45,7 +45,7 @@ Guides tell the story and link to feature pages for each control.
 | Comments | Typed anchors, comment persistence, revisions, message formatting and prompt delivery, including mod access. | `src/comments.rs`, `src/mods.rs`, `defaults/canopy.d.ts`, `src/window/canvas_view.rs` |
 | Plan-Review | Automatic plan tabs, the review setting, approval and request changes. | `src/plan_review.rs`, `src/window/canvas_view.rs` |
 | File-and-Note-Panes, Images-and-PDFs, Browser-Pane, Simulator-Devices | Each pane kind: use, helper bar, limits. | their `canvas_view/*.rs` |
-| Visuals | Agent-drawn pages in `.canopy/visuals`: starters, the kit, `canopy visual`, checks, versions, the Versions menu, `[visuals]` settings. | `src/visual.rs`, `defaults/visuals/`, `src/skill/visuals/`, `canvas_view/visuals.rs` |
+| Visuals | Agent drawings in `.canopy/visuals`: the visual pane, formats, last good render, comments and resume, versions, `canopy visual`, the visual hook, `[visuals]` settings. | `src/visual.rs`, `canvas_view/visual_pane.rs` |
 | Files-Panel | The side panel: tree, previews, editing, the Changes pane, transcripts. | `defaults/mods/files`, `changes` |
 | Go-To-and-Palette | Go to and the command palette. | `defaults/mods/picker`, `defaults/frame/palette` |
 | Machines | Remote machine and mobile availability. | `src/hc.rs`, `src/window.rs` |

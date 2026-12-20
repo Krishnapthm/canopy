@@ -445,7 +445,7 @@ Ask the person at the window to pick a directory containing the open local file.
 
 ## `canvas.visual_versions`
 
-Show the Versions menu of a browser pane showing a visual (a .canopy/visuals/<name>/ page): Latest, its newest versions, and Restore or Open beside for an older one (pane, else the selected pane).
+Show the Versions menu of a visual pane (a .canopy/visuals/<name>/ drawing): Latest, its newest versions, and Restore for an older one (pane, else the selected pane).
 
 | Argument | Required |
 |---|---|
@@ -453,7 +453,7 @@ Show the Versions menu of a browser pane showing a visual (a .canopy/visuals/<na
 
 ## `canvas.visual_show`
 
-Show another version of a visual in its pane: "latest" (the working copy, index.html) or a version number (vN.html). Pane, else the selected pane. Replies with pane and version.
+Show another version of a visual in its pane: "latest" (the working file, index.<ext>), "v3" or a version number. Pane, else the selected pane. Replies with pane and version.
 
 | Argument | Required |
 |---|---|
@@ -462,27 +462,28 @@ Show another version of a visual in its pane: "latest" (the working copy, index.
 
 ## `canvas.visual_restore`
 
-Make the older version a visual pane shows the working copy again. The working copy is saved as a version first and the restored page becomes the newest version, so history only grows. Replies with pane, restored and saved.
+Make the older version a visual pane shows the working file again. The working file is saved as a version first and the restored one becomes the newest version, so history only grows. Replies with pane, restored and saved.
 
 | Argument | Required |
 |---|---|
 | `pane` | no |
 
-## `canvas.visual_beside`
+## `canvas.visual_open_outside`
 
-Open the older version a visual pane shows in a pane of its own, to compare it with the latest.
+Open the version a visual pane shows in the system's default app for its file (a browser for HTML). Replies with pane and path.
 
 | Argument | Required |
 |---|---|
 | `pane` | no |
 
-## `canvas.visual_check`
+## `canvas.visual_seen`
 
-For canopy visual check: look at the rendered page of the pane showing that visual file. Replies with problems (a list), or skipped when no pane shows it.
+For canopy hook visual: the agent in terminal just used a tool in cwd. Visuals changed under that folder's .canopy/visuals open in panes wired to it.
 
 | Argument | Required |
 |---|---|
-| `path` | yes |
+| `cwd` | yes |
+| `terminal` | no |
 
 ## `canvas.browser_open_file`
 

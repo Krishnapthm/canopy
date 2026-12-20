@@ -162,9 +162,10 @@ PDF quotes from a wired preview use `@path page N` followed by the selected text
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
 More: [references/panes-and-canvas.md](references/panes-and-canvas.md).
 
-## Draw a visual
+## Show something visually
 
-Mockups, diagrams and charts: follow the `canopy-visuals` skill (`canopy visual new <name> --from flow`).
+Draw it with your own skills into `.canopy/visuals/<name>/index.svg` (or .png; .html for 3D): Canopy
+shows it in a pane wired to you and sends comments back. [More](references/panes-and-canvas.md#visuals).
 
 ## Make or change a mod, panel or pane kind
 

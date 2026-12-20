@@ -118,10 +118,11 @@ This page is generated from the app's settings table, so it always matches the v
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `version_on` | `"turn"` | When a visual's working copy is saved as a new version: turn (when an agent's turn ends, on canopy visual new and before a restore) or save (on every saved change to an open visual). |
+| `version_on` | `"turn"` | When a visual's working file (index.svg, .png, .html and so on) is kept as a new version: turn (when an agent's turn ends, and before a restore) or save (on every saved change Canopy sees). |
 | `keep` | `50` | Versions kept per visual; the oldest are deleted after each new one (0 keeps all). |
-| `gitignore` | `true` | canopy visual new writes .canopy/visuals/.gitignore so visuals stay out of git. An existing one is left alone. |
-| `kit` | `"on"` | on: new visuals link Canopy's style kit (.canopy/visuals/kit.css) and canopy visual check gives kit advice. off: each new page gets its own copy of the kit, free to change. |
+| `gitignore` | `true` | Write .canopy/visuals/.gitignore when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone. |
+| `open_live` | `"pane"` | Where an HTML visual goes live when you enter it: pane (inside its pane; Linux has no embedded web view and uses the system browser) or external (the system browser). |
+| `new_version_toast` | `"away"` | Toast a visual's new version: away (only when its pane is not on screen), always or off. |
 
 ## [agents]
 

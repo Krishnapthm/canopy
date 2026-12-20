@@ -78,7 +78,7 @@ When the answer has a shape, ask the agent to draw it: a screen mockup, how a re
 Draw how a checkout request moves through web, orders-api and the fulfilment queue.
 ```
 
-The agent runs `canopy visual new checkout-flow --from flow`, fills in the real parts and checks the page with `canopy visual check`. The page opens beside it. Annotate any part to ask for a change, and pick an older version from **Versions** in its helper bar. [Visuals](Visuals) has the details.
+The agent draws it with its own skills and saves it as `.canopy/visuals/checkout-flow/index.svg`. A visual pane opens beside it at once. Mark any part to ask for a change, and pick an older version from **Versions** in its helper bar. [Visuals](Visuals) has the details.
 
 ## Leave notes for each other
 

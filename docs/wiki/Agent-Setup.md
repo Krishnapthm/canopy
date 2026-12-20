@@ -3,7 +3,7 @@
 An agent can only use Canopy's features if it knows they exist. Without help, an agent asked to "open the dev server next to you" or "ask the reviewer" has no idea what you mean. Canopy teaches agents in its terminals in three ways:
 
 1. **The `canopy` skill**, loaded through a session plugin for Claude Code and installed automatically for Codex.
-2. **Session hooks**, which let Canopy open an agent's plan for review, tell it about wired peers and route dev servers to their own terminal.
+2. **Session hooks**, which let Canopy open an agent's plan for review, tell it about wired peers, route dev servers to their own terminal and open the [visuals](Visuals) it draws.
 3. **A launch note**, passed when Canopy starts Codex itself.
 
 None of this changes how the agent CLI is configured. Canopy never edits your instruction files or the agents' settings, and never changes a command you type.
@@ -50,7 +50,7 @@ Codex gets the full launch note through `developer_instructions`: how to message
 
 These flags apply only to that session. Nothing is written to the agent's configuration.
 
-Canopy also registers wire, plan and shell hooks for Codex when it starts it.
+Canopy also registers wire, plan, shell and visual hooks for Codex when it starts it.
 Codex runs a hook only after you trust it: open `/hooks` in Codex once and
 trust the Canopy hooks. Codex remembers that trust by the hook's text, and the
 text stays the same across Canopy updates because each hook runs the CLI link

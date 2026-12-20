@@ -143,3 +143,27 @@ canopy do quick-commands.show '{"name":"compose up"}'            # show it to th
 - Treat `{"ok":true}` as receipt only. Check `hc ls --json` within a second
   for the terminal. If it is missing, starting failed and the person got a toast.
 - Use these commands while the main (canvas) layout is shown.
+
+## Visuals
+
+When a picture explains better than text (a mockup, diagram, chart, flow, 3D
+scene), draw it with your own design or visualization skills and write it to
+`.canopy/visuals/<name>/index.<ext>` in the project (`<name>`: lowercase words
+joined by dashes). Canopy is the drawing board: it opens the visual in a pane
+wired to you, refreshes it on every save, and keeps a version each turn.
+
+- `index.svg` (preferred) or `index.png|jpg|webp|gif` render natively. Give the
+  parts of an SVG `id`s: comments name them.
+- `index.html` is for what must run: interaction, animation, three.js. It shows
+  as a still and goes live when the person enters it. Keep assets beside it
+  and use relative paths; the network is blocked.
+- Change a visual by rewriting its index file; a different extension replaces it.
+- `canopy visual check <name>` says whether the file draws; a broken file never
+  replaces the last good one on screen.
+- `canopy visual ls [<name>]`, `show <name> [v3]`, `restore <name> v3`.
+
+Comments arrive as one message per send:
+`visual <name> v4 (@<file>)` then numbered lines such as
+`1. #cta [x,y,w,h]: make this secondary`, where `#id` is the SVG element or
+page selector and `[x,y,w,h]` is in the file's pixels. Revise the file; the
+person sees the new version at once.

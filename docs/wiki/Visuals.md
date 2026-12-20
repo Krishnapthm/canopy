@@ -1,147 +1,145 @@
 # Visuals
 
-A visual is a page an agent draws for you: a screen mockup, an architecture diagram, a chart,
-a comparison or a step-by-step explainer. It opens in a pane beside the agent, you point at
-the part you want changed, and the agent edits it. Canopy keeps every version, so you can say
-"go back to v2" or "like v3, but with the sidebar on the right". Visuals stay on your machine.
-Nothing about them is uploaded or shared, and the page itself cannot reach the network.
+A visual is anything an agent draws to show you something: a screen mockup, an architecture
+diagram, a chart, a flow, a three.js scene. It opens in its own pane beside the agent. You mark
+the part you want changed, send it, and the agent redraws it. Canopy keeps every version, so
+you can say "go back to v2" or "like v3, but with the sidebar on the right".
 
-Ask for one in plain words:
+Canopy is only the drawing board. It does not teach agents how to draw. Each agent uses its
+own design and visualization skills (whatever you have installed for Claude Code, Codex or any
+other agent) and writes the result to a file. Canopy shows that file, versions it and brings
+your comments back.
+
+Ask in plain words:
 
 ```text
 Mock up the billing settings screen we just discussed, with the failed-payment state.
 Draw how a checkout request moves through web, orders-api and the fulfilment queue.
-Chart signups per month from data/signups.csv and tell me what changed in March.
+Show the warehouse layout as a 3D scene I can rotate.
 ```
 
-Agents learn how from the `canopy-visuals` skill, which Canopy installs next to the `canopy`
-skill (see [Agent Setup](Agent-Setup)).
+## How it works
 
-## What the agent does
+The agent writes one file, `.canopy/visuals/<name>/index.<ext>`, in your project. The moment it
+does, a visual pane opens beside the agent and is wired to it, so `canopy wire` lists it among
+the agent's panes. Every later save shows up at once. When the agent's turn ends, Canopy keeps
+that file as a version.
 
-The agent starts from one of six starters, fills it with real content and checks it:
+| File | How the pane draws it |
+| --- | --- |
+| `index.svg` | natively; marked regions name the SVG elements under them |
+| `index.png`, `.jpg`, `.webp`, `.gif` | natively |
+| `index.html` | a still on the canvas; double-click to go live (scripts, animation, WebGL) |
 
-```sh
-canopy visual new checkout-flow --from flow
-# checkout-flow: /work/shop/.canopy/visuals/checkout-flow/index.html (v1, from flow), open in p7, wired to you.
-# Fill every [[slot]], then run canopy visual check checkout-flow
-canopy visual check checkout-flow
-# 1. 3 unfilled slots left, first [[External system]]: replace every [[...]] with real content
-# 2. div.node "orders-api" spills 38px past its box
-```
+SVG is the best fit for mockups and diagrams. HTML is for what has to run, such as a 3D model
+you rotate. Changing the extension (say from `index.svg` to `index.html`) switches the visual
+to the new file.
 
-| Starter | For |
-|---|---|
-| `screen` | A page or app screen in a browser window frame, or a phone frame. |
-| `flow` | Architecture, data flow or a process: boxes on a grid, with arrows drawn from `data-to`. |
-| `chart` | A bar or line chart drawn from a small JSON block, with headline numbers. |
-| `compare` | Options against criteria, ending in a recommendation. |
-| `explainer` | How something works, in clickable steps. |
-| `blank` | Anything else. |
+Agents learn this from a short section of the `canopy` skill and one sentence in their launch
+note (see [Agent Setup](Agent-Setup)). After each tool an agent uses, Canopy's hook checks the
+project's `.canopy/visuals` folder, so a new visual opens while the agent is still working.
+Agents without hooks get the same at the end of their turn.
 
-`canopy visual check` reads the file and the rendered page. From the file it reports unfilled
-`[[slots]]`, placeholder text, anything loaded from the network, a missing title, more than
-one `<h1>`, emoji used as icons, and font or color overrides that skip the kit. From the page
-it reports sideways scrolling, text spilling out of its box or overlapping other text, text
-under 11 px, contrast under 3:1, images that did not load, and script errors. It exits 1 while
-problems remain, so the agent fixes them before it tells you the visual is ready.
+## A redraw never shows a broken picture
+
+A new file replaces the old one on screen only once it draws. While a slow redraw is under way
+the pane says **Redrawing**. If the new SVG does not parse, an image does not decode or a page
+throws a script error, the pane keeps the last good version and says why, for example
+`Kept the last good version: the SVG does not parse`. The agent can run
+`canopy visual check <name>` to see the same reason.
 
 ## Point at what to change
 
-A visual pane is a [browser pane](Browser-Pane) showing the page, so everything there works
-here: click the page to use it, and use **Annotate** to select an element or region and
-type a note. The agent receives the page path, the element and your note, plus a marked-up
-screenshot:
+On an SVG or image, drag a box over the part you mean and type a comment. **Comment on visual**
+in the helper bar comments on the whole drawing. On a live HTML visual, annotate the page as in
+a [browser pane](Browser). Add as many comments as you like, then send them.
+
+The agent receives one short message, with no screenshot:
 
 ```text
-@file:///work/shop/.canopy/visuals/checkout-flow/v3.html #api
-Split this into orders-api and payments-api.
+visual billing v3 (@/work/shop/.canopy/visuals/billing/v3.svg)
+1. #retry-button [412,388,96,32]: make this the primary action
+2. #invoice-list [40,460,720,300]: show the last six months, not three
 ```
 
-The file name says which version you were looking at. Agents make the change in the latest.
+`#retry-button` is the SVG element's id (so agents should give the parts of an SVG ids) and the
+numbers are the region in the file's pixels. Comments belong to the visual, not one file. They
+survive switching versions, and each remembers the version it was made on.
 
-To edit the page yourself, switch the pane to **Source** in its helper bar.
+If the agent that drew the visual is gone (you closed its terminal, or it ended), sending
+resumes that agent's session with your comments as its first message, in a new terminal in the
+same space. When Canopy has no session to resume, or other agents are running, you choose who
+gets the comments.
 
 ## Versions
 
-Canopy saves the page as a new version each time an agent's turn ends and the page changed,
-so one request makes one version, however many edits the agent made. It also saves one when
-the visual is made and before a restore.
-
-Click **Versions** in the pane's helper bar (or open its **⋯** menu) to see **Latest** and the
-12 newest versions, with how long ago each was saved. Choose one to show it in the same pane.
-While an older version shows, the menu also has:
-
-- **Restore v*N***: makes it the latest again. The page you had is saved as a version first,
-  and the restored one becomes the newest, so history only grows.
-- **Open v*N* beside**: opens it in a pane of its own, to compare with the latest.
-
-Agents use the same history from the terminal:
+**Versions** in the helper bar lists **Latest** and the newest versions with their age. Pick one
+to see it in the same pane. On an older version, **Restore** makes it the latest again. Your
+current file is kept as a version first, so nothing is lost. From a terminal:
 
 ```sh
-canopy visual ls                      # every visual here: name, newest version, last change, title
-canopy visual ls checkout-flow        # its versions, newest first, with their paths
-canopy visual restore checkout-flow v2
+canopy visual ls                  # every visual here, newest first
+canopy visual ls billing          # its versions
+canopy visual show billing v2     # show v2 in its pane
+canopy visual restore billing v2  # make v2 the latest again
 ```
+
+**Open outside Canopy** opens the shown file in your default app: a browser for HTML, your
+image viewer for SVG and PNG. That is also how you export a visual.
 
 ## Where visuals live
 
-Each visual is a folder in your project, so agents can write it with their normal file tools,
-even sandboxed ones:
-
 ```text
-<project>/.canopy/visuals/
-  kit.css             the shared style kit, written by Canopy
-  .gitignore          keeps visuals out of git (see visuals.gitignore)
-  checkout-flow/
-    index.html        the latest, the file agents edit
-    v1.html v2.html   saved versions
+your-project/
+  .canopy/visuals/
+    .gitignore          # "*", written once, so visuals stay out of git
+    billing/
+      index.svg         # the file the agent edits
+      v1.svg v2.svg     # versions Canopy keeps
+      drawn-by.json     # the agent and session that drew it
 ```
 
-`canopy visual new` puts the folder in the nearest folder that already has `.canopy/visuals`,
-else at the root of the git checkout, else in the current folder. Delete a visual by deleting
-its folder.
-
-The kit gives every page the same tokens (colors that work in light and dark, a type scale,
-spacing) and a few parts (panels, buttons, tables, stats, diagram nodes, device frames).
-Canopy rewrites `kit.css` when an agent runs `canopy visual new` or `check`, so change a
-page's look in the page itself.
+Visuals are ordinary files in your project, so they outlive any agent session. Clearing an
+agent's context or deleting its session loses nothing: the next comment message names the file,
+so a fresh session can pick it up. Delete a visual's folder to remove it.
 
 ## Settings
 
-In `config.toml` (see [Config Reference](Config-Reference)):
+In `[visuals]` of config.toml (see the [Config Reference](Config-Reference)):
 
-```toml
-[visuals]
-version_on = "turn"   # or "save": a version on every saved change to an open visual
-keep = 50             # versions kept per visual; 0 keeps all
-gitignore = true      # canopy visual new writes .canopy/visuals/.gitignore
-kit = "on"            # "off": new pages carry their own copy of the kit, free to change
-```
+| Key | Default | What it does |
+| --- | --- | --- |
+| `version_on` | `"turn"` | When a version is kept: `"turn"` once when an agent's turn ends, `"save"` on every saved change. |
+| `keep` | `50` | Versions kept per visual. The oldest go first; `0` keeps all. |
+| `gitignore` | `true` | Write `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals. |
+| `open_live` | `"pane"` | Where an HTML visual goes live: `"pane"` inside its pane, `"external"` in the system browser. |
+| `new_version_toast` | `"away"` | Toast a new version: `"away"` only when its pane is off screen, `"always"` or `"off"`. |
+
+## HTML visuals on Linux
+
+Linux has no web view Canopy can embed, so an HTML visual's still is drawn by a browser you
+already have: Chromium, Chrome, Brave, Edge or Firefox, found on your `PATH`, run headless with
+network access blocked. Double-click opens the page in your system browser. Without any of
+these browsers the pane says so, and SVG and image visuals work as everywhere else.
 
 ## Limits and privacy
 
-- A visual page runs its own scripts, so explainers and toggles work. It can read files
-  under `.canopy/visuals/` and nothing else, and every network request it makes is blocked.
-- Its **⋯** menu has no **Open in** and **Copy link**: visuals stay in Canopy.
-- Visual panes show the page on macOS, where browser panes run. On Linux a visual opens as
-  Source, rendered checks are skipped and versions work through `canopy visual ls` and
-  `restore`.
-- With `version_on = "save"`, Canopy sees saves only for visuals open in a pane.
+- Visuals never leave your machine. A live HTML visual cannot reach the network, so it must
+  keep its scripts, models and textures beside `index.html` and load them by relative path.
+- Only the index file is versioned. Assets beside it are shared by every version.
+- The Versions menu lists the 12 newest; `canopy visual ls <name>` lists all.
 
 ## Troubleshooting
 
-**The page shows no styles.** The page must link `../kit.css`, and the kit is written on
-`canopy visual new` and `check`. Run `canopy visual check <name>` to rewrite it.
-
-**`Rendered checks skipped: no pane shows it`.** Open the visual with
-`canopy pane new file .canopy/visuals/<name>/index.html`, then check again.
-
-**No new version after the agent's change.** Versions are saved when the agent's turn ends,
-and only when the page changed. With `version_on = "save"`, the visual must be open in a pane.
+- **A visual did not open.** The agent must write to `.canopy/visuals/<name>/index.<ext>`, with
+  `<name>` in lowercase words joined by dashes. Run `canopy visual ls` in the project to see what
+  Canopy finds.
+- **The pane says it kept the last good version.** The new file does not draw. The reason is in
+  the pane, and `canopy visual check <name>` prints it for the agent.
+- **An HTML visual stays on "Drawing…" on Linux.** No supported browser is on your `PATH`.
 
 ## See also
 
-- [Let Agents Show You](Let-Agents-Show-You): the other ways agents put things on the canvas.
-- [Browser Pane](Browser-Pane): Annotate, Source and the pane's menu.
-- [Comments](Comments): how notes reach an agent.
+- [Let Agents Show You](Let-Agents-Show-You), for panes agents open to show their work
+- [Images and PDFs](Images-and-PDFs), for commenting on images you open yourself
+- [Agent Setup](Agent-Setup), for the skill, note and hooks agents get
