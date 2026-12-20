@@ -18,6 +18,7 @@ use file_view::{FileHost, FileMode};
 use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
+mod orchestrator;
 mod pane_commands;
 mod wired_close;
 pub(super) mod browser;
@@ -5528,6 +5529,9 @@ impl AppWindow {
                 .id(SharedString::from(format!("canvas-name-{addr}")));
             let pill_badge = is_synced.then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("accent"))
                 .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("accent")).child("SYNC"));
+            // The one orchestrator wears a badge like SYNC: same pill, in the done color.
+            let orchestrator_badge = (self.orchestrator().as_deref() == Some(addr.as_str())).then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("done"))
+                .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("done")).child("ORCHESTRATOR"));
             pill = pill.child(match tab_id {
                 Some(id) => name_box.on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     let editing = this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| *t == Rename::Tab(id.clone()));
@@ -5538,7 +5542,7 @@ impl AppWindow {
                 })).into_any_element(),
                 None => name_box.into_any_element(),
             }).when(expanded && editing.is_none(), |d| d.child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail)))
-                .children(pill_badge);
+                .children(pill_badge).children(orchestrator_badge);
             let status_visible = !expanded || self.person.pane_header_show_status;
             if status_visible && (expanded || agent) && status == "working" {
                 pill = pill.child(

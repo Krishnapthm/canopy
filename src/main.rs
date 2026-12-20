@@ -40,6 +40,7 @@ mod macos_check;
 mod mods;
 mod mod_files;
 mod process_cwd;
+mod orch_cli;
 mod runtime;
 mod subs;
 mod tier;
@@ -79,6 +80,12 @@ Usage:
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
   canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  reuse wired panes; --fresh or --place panel|canvas|pinned opens a separate pane
   canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
+  canopy pane list [--group <name>] [--lines <n>]  every pane: kind, name, project, group, status, wired peers, recent output
+  canopy group set <pane> <name> | group tile <name>  put a pane in a group (empty name clears); tile one group
+  canopy orchestrator set <terminal> | clear  the person picks the one orchestrator agent
+  canopy agent stop <terminal>  end an agent you spawned (the orchestrator: any)
+  canopy config get <key> | config set <key> <value>  read or write one config.toml setting (the orchestrator)
+  canopy send <terminal> <text> | wait <terminal> | read <terminal>  message, wait on or read an agent, tier-checked (raw hc is not)
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
@@ -147,6 +154,11 @@ fn main() {
     }
     if args.get(1).is_some_and(|s| s == "spawn") {
         std::process::exit(wire::spawn_cli(&args[2..]));
+    }
+    if matches!(args.get(1).map(String::as_str), Some("group" | "orchestrator" | "agent" | "send" | "wait" | "read"))
+        || (args.get(1).is_some_and(|s| s == "config") && args.len() > 2)
+    {
+        std::process::exit(orch_cli::cli(&args[1..]));
     }
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
