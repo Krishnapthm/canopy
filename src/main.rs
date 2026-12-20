@@ -18,6 +18,7 @@ mod canvas;
 mod layout;
 mod layout_sync;
 mod links;
+mod memory;
 mod menu;
 mod model;
 mod mirror;
@@ -81,6 +82,7 @@ Usage:
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
+  canopy memory list|search|read|edit|forget|remember|review|promote|boot  the local memory files
   canopy config                 Settings defaults and explanations
   canopy --skill                Agent Skill: driving the window, and where hc fits
   canopy skill remove           delete the skill Canopy installed for your agents
@@ -142,6 +144,9 @@ fn main() {
     }
     if args.get(1).is_some_and(|s| s == "wire") {
         std::process::exit(wire::cli(&args[2..]));
+    }
+    if args.get(1).is_some_and(|s| s == "memory") {
+        std::process::exit(memory::cli(&args[2..]));
     }
     if args.get(1).is_some_and(|s| s == "spawn") {
         std::process::exit(wire::spawn_cli(&args[2..]));
