@@ -114,11 +114,11 @@ impl Store {
         match p {
             Proposal::Noop => Ok(()),
             Proposal::Add { file, text } => match Target::parse(file)? {
-                Target::Card(card) => self.remember(match &card { Card::Profile => None, Card::Project(s) => Some(s) }, text, now).map(|_| ()),
+                Target::Card(card) => self.remember(match &card { Card::Profile => None, Card::Project(s) => Some(s) }, text).map(|_| ()),
                 Target::Note(topic) => self.add_note(&topic, NoteKind::Fact, source, text, now),
             },
             Proposal::Update { file, old, text } => match Target::parse(file)? {
-                Target::Card(card) => self.update_line(&card, old, text, now).map(|_| ()),
+                Target::Card(card) => self.update_line(&card, old, text).map(|_| ()),
                 Target::Note(topic) => self.update_note_line(&topic, old, text, now),
             },
             Proposal::Supersede { file, old, by } => match Target::parse(file)? {

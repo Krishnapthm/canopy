@@ -145,7 +145,7 @@ pub fn run(store: &Store, role: &Role, verb: Verb, edit: &dyn Fn(&std::path::Pat
             }
             Role::Person | Role::Orchestrator => {
                 let project = slug(&project)?;
-                let added = store.remember(project.as_ref(), &text, now).map_err(|e| e.to_string())?;
+                let added = store.remember(project.as_ref(), &text).map_err(|e| e.to_string())?;
                 let file = project.map_or("profile.md".to_owned(), |p| format!("projects/{p}.md"));
                 Ok(if added { format!("Saved to {file}\n") } else { format!("Already in {file}\n") })
             }

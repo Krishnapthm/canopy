@@ -49,17 +49,17 @@ fn redaction_removes_keys_and_numbers_but_keeps_ordinary_text() {
 #[test]
 fn remember_redacts_refuses_over_cap_and_keeps_history_out_of_the_cap() {
     let (s, _d) = store("cap");
-    assert!(s.remember(None, "Prefers short answers. token sk-abcdefghijklmnopqrstuvwx", today()).unwrap());
-    assert!(!s.remember(None, "Prefers short answers. token sk-abcdefghijklmnopqrstuvwx", today()).unwrap());
+    assert!(s.remember(None, "Prefers short answers. token sk-abcdefghijklmnopqrstuvwx").unwrap());
+    assert!(!s.remember(None, "Prefers short answers. token sk-abcdefghijklmnopqrstuvwx").unwrap());
     assert_eq!(s.read(&s.profile_path()), "- Prefers short answers. token [redacted]\n");
-    let err = s.remember(None, &"word ".repeat(60), today()).unwrap_err();
+    let err = s.remember(None, &"word ".repeat(60)).unwrap_err();
     assert!(matches!(err, MemoryError::OverCap { cap: 200, .. }), "{err:?}");
     let msg = err.to_string();
     assert!(msg.contains("profile.md") && msg.contains("200") && msg.contains("condense first"), "{msg}");
     // The refused write left the file as it was.
     assert_eq!(s.read(&s.profile_path()), "- Prefers short answers. token [redacted]\n");
     // History is outside the cap.
-    for i in 0..30 { s.remember(None, &format!("line {i}"), today()).ok(); }
+    for i in 0..30 { s.remember(None, &format!("line {i}")).ok(); }
     let before = s.card_text(&Card::Profile).chars().count();
     assert!(before <= 200);
     s.supersede_line(&Card::Profile, "line 3", today()).unwrap();
@@ -71,13 +71,13 @@ fn remember_redacts_refuses_over_cap_and_keeps_history_out_of_the_cap() {
 fn project_cards_start_with_a_heading_and_update_in_place() {
     let (s, _d) = store("card");
     let p = slug("canopy");
-    s.remember(Some(&p), "Epic 162 in progress", today()).unwrap();
+    s.remember(Some(&p), "Epic 162 in progress").unwrap();
     assert_eq!(s.read(&s.project_path(&p)), "# canopy\n\n- Epic 162 in progress\n");
-    s.update_line(&Card::Project(p.clone()), "Epic 162", "Epic 162 merged", today()).unwrap();
+    s.update_line(&Card::Project(p.clone()), "Epic 162", "Epic 162 merged").unwrap();
     assert_eq!(s.read(&s.project_path(&p)), "# canopy\n\n- Epic 162 merged\n");
     s.supersede_line(&Card::Project(p.clone()), "merged", today()).unwrap();
     assert_eq!(s.read(&s.project_path(&p)), "# canopy\n\n## History\n- superseded 2026-12-20: Epic 162 merged\n");
-    assert!(matches!(s.update_line(&Card::Project(p), "nope", "x", today()), Err(MemoryError::Invalid(_))));
+    assert!(matches!(s.update_line(&Card::Project(p), "nope", "x"), Err(MemoryError::Invalid(_))));
 }
 
 #[test]
@@ -102,13 +102,13 @@ fn notes_keep_frontmatter_and_supersede_without_deleting() {
 fn a_forgotten_fact_never_comes_back() {
     let (s, _d) = store("forget");
     let p = slug("canopy");
-    s.remember(None, "Lives in Berlin", today()).unwrap();
+    s.remember(None, "Lives in Berlin").unwrap();
     s.add_note(&NoteTopic::parse("home").unwrap(), NoteKind::Fact, "user", "Lives in Berlin, flat 4", today()).unwrap();
     let changed = s.forget_text("lives in berlin", today()).unwrap();
     assert_eq!(changed, ["profile.md", "notes/home.md"]);
     assert!(!s.read(&s.profile_path()).contains("Berlin"));
     assert!(s.read(&s.forgotten_path()).contains("- 2026-12-20: lives in berlin"));
-    assert_eq!(s.remember(Some(&p), "The user lives in Berlin!", today()), Err(MemoryError::Forgotten));
+    assert_eq!(s.remember(Some(&p), "The user lives in Berlin!"), Err(MemoryError::Forgotten));
     assert_eq!(s.add_note(&NoteTopic::parse("x").unwrap(), NoteKind::Fact, "tidy", "lives in Berlin", today()), Err(MemoryError::Forgotten));
     // A tidy proposal for it is dropped in every mode, and nothing is queued or written.
     let json = r#"[{"op":"ADD","file":"notes/city.md","text":"User lives in Berlin"},{"op":"NOOP"}]"#;
@@ -172,7 +172,7 @@ fn l0_trims_lowest_priority_first_and_never_passes_the_budget() {
     let (s, _d) = store("trim");
     fixture(&s);
     let p = slug("canopy");
-    for i in 0..12 { s.remember(Some(&p), &format!("Card fact number {i} with some words"), today()).unwrap(); }
+    for i in 0..12 { s.remember(Some(&p), &format!("Card fact number {i} with some words")).unwrap(); }
     let how = tokens(&format!("# Canopy memory\n\n## How memory works\n{}\n", super::boot::HOW));
     let mut lines_before = 0;
     let mut saw_trim = false;

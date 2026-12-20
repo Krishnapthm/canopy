@@ -343,7 +343,7 @@ impl Store {
 
     /// Saves one line to the profile (no project) or a project card. Redacted first; refused over the cap
     /// or when it matches a tombstone. Ok(false) when the same line is already there.
-    pub fn remember(&self, project: Option<&ProjectSlug>, text: &str, now: NaiveDateTime) -> Res<bool> {
+    pub fn remember(&self, project: Option<&ProjectSlug>, text: &str) -> Res<bool> {
         let line = one_line(&redact(text));
         if line.is_empty() { return Err(MemoryError::Invalid("nothing to remember".into())); }
         if self.is_forgotten(&line) { return Err(MemoryError::Forgotten); }
@@ -359,7 +359,7 @@ impl Store {
     }
 
     /// Replaces the first line containing `old` with `new` (a line of its own text).
-    pub fn update_line(&self, card: &Card, old: &str, new: &str, now: NaiveDateTime) -> Res<bool> {
+    pub fn update_line(&self, card: &Card, old: &str, new: &str) -> Res<bool> {
         let line = one_line(&redact(new));
         if self.is_forgotten(&line) { return Err(MemoryError::Forgotten); }
         self.edit_card(card, |above, _| {
