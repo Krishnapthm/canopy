@@ -5,7 +5,7 @@
 //! terminal is a mod. Commands (commands.rs) are the one way to change
 //! anything: keys, mods, menus and agents all run them.
 
-use crate::{canophy, canvas, hc::Core};
+use crate::{canophy, canvas, hc::Core, notice};
 mod floats;
 mod canvas_view;
 pub(crate) use canvas_view::browser::forget_browser_data_if_until_quit;
@@ -484,6 +484,9 @@ pub struct AppWindow {
     written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
     written_seen: HashMap<String, u64>,
+    /// Per terminal: what was last notified this turn (docs/wiki/Notifications.md), and the last `canopy.notice` label read.
+    notices: HashMap<String, notice::Pane>,
+    notice_labels: HashMap<String, String>,
     /// Agents the person is looking at, and the turn they were shared as seen at.
     looked: HashMap<String, u64>,
     watched: Watched,
@@ -624,6 +627,8 @@ impl AppWindow {
             plan_editors: HashMap::new(),
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
+            notices: HashMap::new(),
+            notice_labels: HashMap::new(),
             looked: HashMap::new(),
             watched: Watched::default(),
             live: HashMap::new(),
@@ -2382,7 +2387,17 @@ impl AppWindow {
         let visible: HashSet<String> = self.visible_addresses().into_iter().collect();
         let mut alerts = Vec::new();
         let mut glows = Vec::new();
+        let mut notices = Vec::new();
         for (addr, rec) in &self.live {
+            if let Some(label) = rec.pointer("/labels/canopy.notice").and_then(Value::as_str)
+                && self.notice_labels.get(addr).map(String::as_str) != Some(label)
+            {
+                self.notice_labels.insert(addr.clone(), label.to_owned());
+                if let Some(notice) = notice::Notice::parse(label).filter(|_| rec["parent"].as_str().is_none_or(str::is_empty)) {
+                    let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
+                    notices.push((addr.clone(), notice, turn, visible.contains(addr) && self.window_active));
+                }
+            }
             let word = rec.get("status").and_then(Value::as_str).map(str::to_owned);
             let app = rec.get("report").and_then(|r| r.get("app")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
             let looking = visible.contains(addr) && self.window_active;
@@ -2401,9 +2416,15 @@ impl AppWindow {
             changed |= self.model.set_turn(addr, turn, label.max(self.written_seen.get(addr).copied()));
         }
         self.written_seen.retain(|a, _| self.live.contains_key(a));
+        self.notices.retain(|a, _| self.live.contains_key(a));
+        self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
         // Changes already made before Canopy started aren't news.
         if self.listed_once {
+            // A typed notice first: it replaces the generic alert for the same turn.
+            for (addr, notice, turn, looking) in notices {
+                self.notice(&addr, notice, turn, looking, window, cx);
+            }
             for (addr, alert, looking) in alerts {
                 self.alert(&addr, alert, looking, window, cx);
             }
@@ -2433,6 +2454,11 @@ impl AppWindow {
     /// Tells the person an agent needs them or finished: Canopy's sounds, and a
     /// clickable toast or macOS notification unless they're looking at that agent.
     fn alert(&mut self, addr: &str, alert: model::Alert, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let turn = self.live.get(addr).and_then(|r| r.get("turn")).and_then(Value::as_u64).unwrap_or(0);
+        let event = notice::Event::Generic { needs_you: alert == model::Alert::Blocked };
+        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, notice::now_ms(), &settings::get().notify);
+        if decision == notice::Decision::Drop { return; }
+        self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, notice::now_ms());
         if settings::get().sounds.enabled {
             crate::sound::play(if alert == model::Alert::Blocked { "blocked" } else { "done" });
         }
@@ -2464,13 +2490,62 @@ impl AppWindow {
             "title": title, "body": detail.or(place), "level": level,
             "action": { "name": "agent.focus", "args": { "terminal": addr } },
         });
+        self.deliver(addr, notification, window, cx);
+    }
+
+    /// Where a notification goes: a macOS banner or a Linux `notify-send` while Canopy is in
+    /// the background (`desktop_notifications`), else a toast whose action jumps to the pane.
+    fn deliver(&mut self, addr: &str, notification: Value, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         if settings::get().desktop_notifications
             && crate::notify_mac::post(addr, &notification, cx)
         {
             return;
         }
+        #[cfg(not(target_os = "macos"))]
+        if settings::get().desktop_notifications && !self.window_active
+            && notice::notify_send(notification["title"].as_str().unwrap_or_default(), notification["body"].as_str().unwrap_or_default())
+        {
+            return;
+        }
+        let _ = addr;
         self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": notification }), window, cx);
+    }
+
+    /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
+    /// notification unless the person is looking at that agent (docs/wiki/Notifications.md).
+    fn notice(&mut self, addr: &str, notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.pane_of(addr).is_none() { return; }
+        let event = notice::Event::Notice(notice.clone());
+        let now = notice::now_ms();
+        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, &settings::get().notify);
+        if decision == notice::Decision::Drop { return; }
+        self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, now);
+        let needs_you = !matches!(notice.kind, notice::Kind::Finished | notice::Kind::Note);
+        if decision == notice::Decision::Show && settings::get().sounds.enabled {
+            crate::sound::play(if needs_you { "blocked" } else { "done" });
+        }
+        if let Some(ctx) = self.model.pane_of(&self.root_agent(addr)).and_then(|p| self.model.tab_of(&p)).map(|c| c.id.clone())
+            && needs_you && self.model.unsettle(&ctx)
+        {
+            self.save();
+            self.publish(cx);
+        }
+        if looking { return; }
+        let name = self.live.get(addr)
+            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
+            .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
+            .unwrap_or_else(|| "An agent".into());
+        let place = self.model.pane_of(addr).and_then(|pane| {
+            let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
+            Some(format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)))
+        });
+        let (title, level, body) = notice::copy(&notice, &name, place.as_deref());
+        let notification = json!({
+            "title": title, "body": body, "level": level,
+            "action": { "name": "agent.focus", "args": { "terminal": addr } },
+        });
+        self.deliver(addr, notification, window, cx);
     }
 
     #[cfg(target_os = "macos")]

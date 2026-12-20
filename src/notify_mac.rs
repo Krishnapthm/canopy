@@ -7,7 +7,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{ClassType, MainThreadMarker, define_class};
 use objc2_app_kit::NSApplication;
-use objc2_foundation::{NSBundle, NSDictionary, NSError, NSString, NSUUID, ns_string};
+use objc2_foundation::{NSBundle, NSDictionary, NSError, NSString, ns_string};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNErrorCode, UNErrorDomain, UNMutableNotificationContent,
     UNNotification, UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
@@ -134,6 +134,8 @@ pub(crate) fn post(address: &str, fallback: &Value, cx: &gpui::App) -> bool {
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(fallback["title"].as_str().unwrap_or_default()));
     content.setBody(&NSString::from_str(fallback["body"].as_str().unwrap_or_default()));
+    // One identifier per pane: a typed notice replaces the generic alert of the same turn.
+    let identifier = NSString::from_str(&format!("canopy.alert.{address}"));
     let address = NSString::from_str(address);
     let toast_level = NSString::from_str(fallback["level"].as_str().unwrap_or_default());
     let info = NSDictionary::from_slices(
@@ -153,7 +155,7 @@ pub(crate) fn post(address: &str, fallback: &Value, cx: &gpui::App) -> bool {
             return;
         }
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-            &NSUUID::new().UUIDString(),
+            &identifier,
             &content,
             None,
         );
