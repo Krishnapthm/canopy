@@ -39,6 +39,7 @@
 - [Quotes](Quotes)
 - [Comments](Comments)
 - [Plan Review](Plan-Review)
+- [Orchestrator](Orchestrator)
 - [Agent Setup](Agent-Setup)
 - [Agent Pane Commands](Agent-Pane-Commands)
 

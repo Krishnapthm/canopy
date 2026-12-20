@@ -14,6 +14,12 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy wire` | Lists your wired peers and panes. See [Wiring](Wiring). |
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
 | `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
+| `canopy pane list [--group <name>] [--lines <n>]` | Lists every pane with its status and recent output. See [Orchestrator](Orchestrator). |
+| `canopy group set <pane> <name>` / `canopy group tile <name>` | Puts a pane in a group (empty name clears), or tiles one group. See [Orchestrator](Orchestrator#groups). |
+| `canopy orchestrator set <terminal>` / `canopy orchestrator clear` | You pick the one orchestrator agent. |
+| `canopy agent stop <terminal>` | Ends an agent you started (the orchestrator: any). |
+| `canopy config get <key>` / `canopy config set <key> <value>` | Reads or writes one `config.toml` setting. The orchestrator and you only. |
+| `canopy send <terminal> <text>` / `canopy wait <terminal>` / `canopy read <terminal>` | Messages, waits on or reads an agent after a permission check, then runs the matching `hc` command. |
 | `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
 | `canopy edit <file>` | The editor agents open (`$VISUAL`): Markdown in the Files panel, anything else in your editor. |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
