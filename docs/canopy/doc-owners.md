@@ -39,6 +39,7 @@ Guides tell the story and link to feature pages for each control.
 | Quick-Commands | Saved commands, the top-right pill and dropdown, headless command terminals, quick-commands.json. | `defaults/mods/quick-commands`, `src/quick_command.rs` |
 | Terminals | Terminal panes: expand, enter, rename, pop out, text zoom, restored shells. | `src/window/canvas_view*` |
 | Agents | Starting agents, agent states and notifications, the status bar's agent chips, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/workspace-status` |
+| Notifications | Typed hook notifications, `canopy notify` notes, one-per-event rules, `[notify]` settings, desktop banners. | `src/notice.rs`, `defaults/programs.json` |
 | Sub-Agents | Helper and in-process sub-agent panes, the spawn task sentence, clearing. | `src/wire.rs`, `src/subs.rs` |
 | Wiring | Drawing and removing wires, `canopy wire`, `hc` messaging commands, the wire hook. | `src/wire.rs`, `wire_view.rs` |
 | Quotes | The quote menu and quote formats. | `defaults/mods/quote`, `canvas_view.rs` `format_quote` |

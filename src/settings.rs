@@ -515,7 +515,7 @@ person_settings! {
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
-    desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
+    desktop_notifications: bool = true, "app" => "Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background.";
     notify_templated: bool = true, "notify" => "Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens.";
     notify_written: bool = true, "notify" => "Show the short notes agents send with canopy notify.";
     notify_max_words: u8 = 15, "notify" => "Most words a canopy notify note may have (1..50); a longer one is refused.";

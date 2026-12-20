@@ -11,6 +11,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy status` | Prints what the window shows and any errors as JSON. |
 | `canopy shot [file.png]` | Saves the last window frame as a PNG and prints its path. The default is `canopy-shot.png`. |
 | `canopy hook <event>` | Used by agent session hooks. |
+| `canopy notify "<text>"` | Sends a short note (15 words or fewer) from the calling agent to the person. See [Notifications](Notifications). |
 | `canopy wire` | Lists your wired peers and panes. See [Wiring](Wiring). |
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
 | `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
