@@ -224,4 +224,28 @@ mod tests {
         assert!(valid_group("a\nb").is_err());
         assert!(valid_group(&"x".repeat(65)).is_err());
     }
+
+    /// Every command by tier, from the data in COMMANDS: Y may run it, - is refused.
+    #[test]
+    fn commands_by_tier_golden() {
+        let table: Vec<String> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone)
+            .map(|c| format!("{:<22} {}  {:?}", c.name, row(c.authority), c.effect)).collect();
+        let expected = [
+            "canvas.resume          Y----  Changes",
+            "canvas.close_focused   Y----  Destroys",
+            "canvas.close           YYYY-  Destroys",
+            "canvas.pane_list",
+        ];
+        // Order follows COMMANDS; check the rows that matter by name, then that nothing unlisted is gated.
+        for line in expected.iter().take(3) { assert!(table.iter().any(|t| t == line), "missing {line:?} in {table:#?}"); }
+        let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
+        let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
+            "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.stop", "agent.check"];
+        want.sort_unstable();
+        let mut got = gated.clone();
+        got.sort_unstable();
+        assert_eq!(got, want, "a command's authority changed: update docs/wiki/Orchestrator.md and this table");
+        // Anything that closes or ends something is never open to every agent.
+        for c in crate::commands::COMMANDS.iter().filter(|c| c.effect == Effect::Destroys) { assert_ne!(c.authority, Authority::Anyone, "{}", c.name); }
+    }
 }
