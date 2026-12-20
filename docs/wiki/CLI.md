@@ -17,6 +17,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
 | `canopy edit <file>` | The editor agents open (`$VISUAL`): Markdown in the Files panel, anything else in your editor. |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
+| `canopy memory <verb>` | Reads and edits the local memory files: `list`, `search <terms>`, `read <file>`, `edit <file>`, `forget <text-or-file>`, `remember [--project <name>] <text>`, `review [accept\|reject <n>]`, `promote <scratch file>`, `boot [--project <name>]`. Needs no open window. See [Memory](Memory). |
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
 | `canopy skill remove` | Removes the skill Canopy installed. See [Agent Setup](Agent-Setup). |

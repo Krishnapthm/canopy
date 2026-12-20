@@ -36,6 +36,7 @@
 - [Agents](Agents)
 - [Sub-Agents](Sub-Agents)
 - [Wiring](Wiring)
+- [Memory](Memory)
 - [Quotes](Quotes)
 - [Comments](Comments)
 - [Plan Review](Plan-Review)

@@ -41,6 +41,7 @@ Guides tell the story and link to feature pages for each control.
 | Agents | Starting agents, agent states and notifications, the status bar's agent chips, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/workspace-status` |
 | Sub-Agents | Helper and in-process sub-agent panes, the spawn task sentence, clearing. | `src/wire.rs`, `src/subs.rs` |
 | Wiring | Drawing and removing wires, `canopy wire`, `hc` messaging commands, the wire hook. | `src/wire.rs`, `wire_view.rs` |
+| Memory | The orchestrator's memory folder, its caps, L0 and L1 loading, redaction, forgetting, helper scratch, tidy and review, `canopy memory`, the `memory.*` and `thread.*` settings. | `src/memory.rs`, `src/memory/` |
 | Quotes | The quote menu and quote formats. | `defaults/mods/quote`, `canvas_view.rs` `format_quote` |
 | Comments | Typed anchors, comment persistence, revisions, message formatting and prompt delivery, including mod access. | `src/comments.rs`, `src/mods.rs`, `defaults/canopy.d.ts`, `src/window/canvas_view.rs` |
 | Plan-Review | Automatic plan tabs, the review setting, approval and request changes. | `src/plan_review.rs`, `src/window/canvas_view.rs` |
