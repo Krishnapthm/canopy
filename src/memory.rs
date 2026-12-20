@@ -6,14 +6,20 @@
 //!
 //! Token estimate: characters / 4, rounded up. No tokenizer, one rule everywhere.
 
+// The chat (#168) calls the journal, tidy and boot functions; until it lands they are only tested.
+#![allow(dead_code)]
+
 mod boot;
 mod cli;
 mod search;
 mod tidy;
 
+#[allow(unused_imports)]
 pub use boot::{scaled_budget, tokens};
 pub use cli::{boot_note, cli};
+#[allow(unused_imports)]
 pub use search::Hit;
+#[allow(unused_imports)]
 pub use tidy::{Applied, Proposal, ReviewItem, apply_proposals, parse_proposals};
 
 use chrono::{Local, NaiveDate, NaiveDateTime};
