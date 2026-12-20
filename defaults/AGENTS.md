@@ -814,6 +814,13 @@ sounds = { enabled = true }
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.
+- `notify.templated` / `notify.written` (default `true`): the typed hook notifications (a
+  question, a permission request, a finished turn, a usage limit, a failure) and the notes
+  agents send with `canopy notify`. `notify.question`, `notify.permission`, `notify.finished`,
+  `notify.usage` and `notify.failed` (default `true`) switch single events. `notify.max_words`
+  (default 15, 1..50) is the note limit and `notify.min_interval` (default 30, seconds, 0..3600) spaces a pane's
+  finished notifications and notes; something that needs the person is never held back.
+  Banners still need `app.desktop_notifications` (macOS, and Linux through `notify-send`).
 - `app.core`: the herdr-core binary to use, when it isn't where Canopy looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
   cargo). Read at start.
@@ -1304,6 +1311,11 @@ message with a request to report back with `hc send <your terminal> "..."`
 when it is done or stuck; wait for helpers with `hc wait --children any` and
 message one with `hc send`. Do not start agent CLIs directly from your
 shell. Your built-in sub-agent tool is still fine for your own quick lookups.
+Typed notifications ("Claude Code has a question", "Codex finished") are automatic: Canopy's
+hooks report them for Claude Code and Codex at no token cost. To tell the person something
+yourself, run `canopy notify "<text>"` (at most `notify.max_words`, 15 by default; it refuses
+longer or empty text). Send one only when you finished a task the person is waiting on, or
+you are blocked on them. Never for progress. It replaces the automatic "finished" for that turn.
 Your core terminal is `$HC_TERMINAL_ID`; this text is the `canopy` skill (`canopy --skill` prints it for harnesses without skills). Canopy gives agents this short note through per-session
 flags, without editing harness configuration, and puts `canopy` on every
 terminal's PATH (`<app home>/bin`). When a shell profile puts another install
