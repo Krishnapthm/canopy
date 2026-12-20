@@ -48,6 +48,7 @@ mod quick_command;
 mod remote_shell;
 mod settings;
 mod setup;
+mod notice;
 #[cfg(target_os = "macos")]
 mod notify_mac;
 mod sound;
@@ -73,12 +74,13 @@ Usage:
   canopy commands               every command, its arguments, what it does
   canopy status                 what the window shows, and any errors
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
-  canopy hook sub-start|sub-stop|session-end|wire|work|idle|plan claude  report a session hook (JSON on stdin, best effort)
+  canopy hook sub-start|sub-stop|session-end|wire|work|idle|notify|plan claude  report a session hook (JSON on stdin, best effort)
   canopy wire                   who you are, and the peers and panes wired to you
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
   canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  reuse wired panes; --fresh or --place panel|canvas|pinned opens a separate pane
   canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
+  canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
@@ -132,6 +134,7 @@ fn main() {
             Some("status") => usage::hook_status(),
             Some("work") => work_hook::run(),
             Some("idle") => wire::hook_idle(),
+            Some("notify") => notice::hook(args.get(3).map(String::as_str)),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
             Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
             action => subs::hook(action),
@@ -147,6 +150,8 @@ fn main() {
     }
     if args.get(1).is_some_and(|s| s == "memory") {
         std::process::exit(memory::cli(&args[2..]));
+    if args.get(1).is_some_and(|s| s == "notify") {
+        std::process::exit(notice::cli(&args[2..]));
     }
     if args.get(1).is_some_and(|s| s == "spawn") {
         std::process::exit(wire::spawn_cli(&args[2..]));

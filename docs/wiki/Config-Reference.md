@@ -131,7 +131,7 @@ This page is generated from the app's settings table, so it always matches the v
 | --- | --- | --- |
 | `zoom` | `1.0` | Whole app scale (0.5..3). |
 | `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
-| `desktop_notifications` | `true` | Show macOS notifications for agent alerts when Canopy is in the background. |
+| `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
 | `core` | unset | Core binary override, read at startup. |
 | `ui_font` | unset | Panel font where the layout leaves it unset. |
@@ -152,6 +152,38 @@ This page is generated from the app's settings table, so it always matches the v
 | Key | Default | What it does |
 | --- | --- | --- |
 | `check` | `true` | Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way. |
+
+## [memory]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written. |
+| `boot_budget` | `1500` | Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first. |
+| `review` | `"ask"` | What happens to memory changes the tidy or a helper proposes: ask (list them in review.md for you to accept or reject), auto (apply and log them) or off (drop them). |
+| `tidy_model` | `""` | Model for the memory tidy. Empty uses the active brain's model; a cheaper model of the same provider is allowed. |
+| `profile_cap` | `2000` | Most characters in profile.md (200..20000). A longer write is refused: condense first. |
+| `project_cap` | `3000` | Most characters in one project card (200..20000). A longer write is refused: condense first. |
+
+## [thread]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `compact_at` | `0.7` | Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat. |
+| `keep_turns` | `20` | Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat. |
+
+## [notify]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `templated` | `true` | Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens. |
+| `written` | `true` | Show the short notes agents send with canopy notify. |
+| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
+| `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
+| `question` | `true` | Notify when an agent has a question for you. |
+| `permission` | `true` | Notify when an agent asks for your permission. |
+| `finished` | `true` | Notify when an agent finishes a turn while you are elsewhere. |
+| `usage` | `true` | Notify when an agent hits its usage limit. |
+| `failed` | `true` | Notify when an agent stops with an error. |
 
 ## [theme]
 

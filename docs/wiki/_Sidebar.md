@@ -35,6 +35,7 @@
 
 - [Agents](Agents)
 - [Sub-Agents](Sub-Agents)
+- [Notifications](Notifications)
 - [Wiring](Wiring)
 - [Memory](Memory)
 - [Quotes](Quotes)
