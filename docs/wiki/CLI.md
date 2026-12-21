@@ -21,7 +21,9 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy agent stop <terminal>` | Ends an agent you started (the orchestrator: any). |
 | `canopy config get <key>` / `canopy config set <key> <value>` | Reads or writes one `config.toml` setting. The orchestrator and you only. |
 | `canopy send <terminal> <text>` / `canopy wait <terminal>` / `canopy read <terminal>` | Messages, waits on or reads an agent after a permission check, then runs the matching `hc` command. |
-| `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
+| `canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]\|browser[:<url>]] [-- <message>]` | Starts a helper agent, with its own leased device when `--device` is given. See [Sub-Agents](Sub-Agents) and [Verification](Verification). |
+| `canopy pane lease <pane>` / `canopy pane release <pane>` | Holds a simulator or browser pane so other agents cannot drive it, and gives it back. See [Verification](Verification). |
+| `canopy verify report --check <name> --pass [--shot <png>]... [--steps "<repro>"]` | A helper reports a check with evidence to the orchestrator chat; `--fail` instead of `--pass` reports a failure. See [Verification](Verification). |
 | `canopy edit <file>` | The editor agents open (`$VISUAL`): Markdown in the Files panel, anything else in your editor. |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
 | `canopy memory <verb>` | Reads and edits the local memory files: `list`, `search <terms>`, `read <file>`, `edit <file>`, `forget <text-or-file>`, `remember [--project <name>] <text>`, `review [accept\|reject <n>]`, `promote <scratch file>`, `boot [--project <name>]`. Needs no open window. See [Memory](Memory). |

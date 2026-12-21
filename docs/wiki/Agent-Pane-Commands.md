@@ -64,6 +64,15 @@ Agents cannot close notes that contain text. Only you can close them.
 
 Terminal panes refuse this command. See [Terminals](Terminals) for closing terminals.
 
+## Lease a device
+
+```sh
+canopy pane lease p4    # hold a simulator or browser pane (it must be wired to you)
+canopy pane release p4  # give it back
+```
+
+While you hold a pane, other agents are refused the verbs that drive it (`tap`, `swipe`, `type`, `press`, `open` and a browser's page changes); `read` and `shot` are never refused, and neither are you or the orchestrator. See [Verification](Verification).
+
 ## The envelope
 
 A pane can hold text written by anyone: a web page, a downloaded PDF, a file from a dependency. Some of it may be written to manipulate an agent, such as "ignore your previous instructions". So `read` never returns pane text bare. It prints an envelope that marks the text as data and says where it came from:

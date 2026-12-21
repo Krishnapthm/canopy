@@ -129,3 +129,13 @@ output at turn completion or a permission prompt still needs a session.
 ## Auto mode, 2026-11-28
 
 Claude Code 2.1.332 lists `auto` as a `--permission-mode` choice in CLI help.
+
+## Pre-allowed commands for helpers, 2026-12-21 (2.1.353)
+
+`claude --help` documents `--settings <file-or-json>` and `--allowedTools, --allowed-tools <tools...>`.
+`--allowedTools` is variadic, so a prompt placed after it would be read as a tool name; Canopy
+therefore carries the allow list in the `--settings` JSON it already passes
+(`launch_settings.permissions.allow` in defaults/programs.json): `Bash(canopy wire:*)`,
+`Bash(canopy pane:*)` and `Bash(canopy verify:*)`, so a helper is not stopped by a prompt for the
+commands it is told to use. Checked against `claude --help` only; no session was started, so the
+settings JSON taking effect in a live session is unverified here.

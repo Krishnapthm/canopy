@@ -838,6 +838,13 @@ sounds = { enabled = true }
   first". `thread.compact_at` (default `0.7`, 0.1..0.95) and `thread.keep_turns` (default `20`,
   1..1000) tell the orchestrator chat when to fold older turns into the running summary and how many
   recent turns to keep word for word.
+- Verification (the wiki's Verification page has the rest): `verify.devices` (default `per-helper`) is how
+  `canopy spawn --device` finds a helper's simulator or browser: `per-helper` opens a fresh pane for each,
+  `shared` reuses a wired pane nobody holds, else opens one. `verify.lease_timeout` (default `300`,
+  30..86400) is the seconds a helper may hold a device without driving it before the lease ends.
+  `verify.memory_warning` (default `true`) warns before a new simulator opens when free memory is under
+  1.5 GB, with Share devices instead (`verify.devices = "shared"`), and refuses an agent's `--device sim`
+  spawn while it is low.
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.

@@ -24,6 +24,17 @@ fix, for example `only the orchestrator or the agent that spawned t3 may stop it
 but skips the check, so use it only for what the checked verbs lack (`hc send ... --wait` blocks for a reply).
 Tiers guard you from mistakes; they are not a security boundary.
 
+## Verifying with helpers
+
+To check an app on a device, start one helper per check with its own device, then read its report:
+`canopy spawn claude --name login --device sim -- <what to check>` (or `--device browser:<url>`). It gets
+a simulator or browser pane leased to it and reports with `canopy verify report` (see
+[verify.md](verify.md)). The report appears in the chat as PASS or FAIL with screenshots. On a FAIL, start
+a fixer yourself with the failing check, its steps and its screenshots, then start a verifier again. A
+helper that finishes with no report shows as "unverified": ask it to report, or check the device
+yourself. Never drive a leased device you did not lease: the orchestrator may, but only to take it back
+(`canopy pane release <pane>`), for example when its holder is stuck.
+
 ## The chat pane is the person's
 
 The person talks to the orchestrator brain in the chat pane. Its `chat.*` commands, including every approval, are

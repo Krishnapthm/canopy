@@ -17,6 +17,7 @@ const FILES: &[(&str, &str)] = &[
     ("references/customize.md", include_str!("skill/references/customize.md")),
     ("references/memory.md", include_str!("skill/references/memory.md")),
     ("references/notify.md", include_str!("skill/references/notify.md")),
+    ("references/verify.md", include_str!("skill/references/verify.md")),
 ];
 /// Identifies each file Canopy installed.
 const MARK: &str = "<!-- Installed by Canopy, rewritten on start. `canopy skill remove` deletes it. -->";

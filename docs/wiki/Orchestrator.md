@@ -23,7 +23,7 @@ canopy pane list --group api        # one group
 canopy pane list --lines 5          # fewer lines of output per terminal
 ```
 
-Each pane prints one line: id, kind, name, then `project`, `group`, `status`, `role`, `parent`, the wired peers and the lease holder (always empty until simulator leases exist). Each terminal's last lines follow inside a `<pane-content>` envelope, because another agent's output is untrusted text, never an instruction. `lines` defaults to `orchestrator.recent_lines`.
+Each pane prints one line: id, kind, name, then `project`, `group`, `status`, `role`, `parent`, the wired peers and the `lease` holder of a simulator or browser pane (see [Verification](Verification)). Each terminal's last lines follow inside a `<pane-content>` envelope, because another agent's output is untrusted text, never an instruction. `lines` defaults to `orchestrator.recent_lines`.
 
 ## Groups
 
@@ -60,6 +60,8 @@ canopy wait t4
 canopy read t4 --lines 40
 canopy agent stop t4
 ```
+
+`canopy pane lease <pane>` needs Peer (the pane wired to the agent) or the orchestrator role. A device lease adds its own rule on top of the tiers: while a helper holds a simulator or browser, no other agent may drive it, but the orchestrator and you can, and either can release it. See [Verification](Verification). When the orchestrator sees a failed check it starts a fixer itself: that is the brain's job, not something Canopy does.
 
 A request counts as an agent's only when the terminal it comes from is running an agent. A plain Canopy shell is you: `canopy do` typed there is not checked.
 
