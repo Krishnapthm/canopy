@@ -519,6 +519,9 @@ person_settings! {
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
     orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet.";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
+    verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";
+    verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
+    verify_memory_warning: bool = true, "verify" as "memory_warning" => "Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
     memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
     memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
@@ -1147,6 +1150,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
         ((0..=200).contains(&person.orchestrator_recent_lines), "orchestrator.recent_lines must be in 0..200"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
+        ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
@@ -1626,6 +1630,16 @@ mod tests {
         assert_eq!(person.browser_open_links, OpenLinks::Default);
         assert!(parse_person("[browser]\nkeep_cookies = \"session\"\n").is_err());
         assert!(parse_person("[browser]\nopen_links = \"external\"\n").is_err());
+    }
+
+    #[test]
+    fn verify_settings_validate() {
+        let defaults = parse_person("").unwrap();
+        assert_eq!((defaults.verify_devices, defaults.verify_lease_timeout, defaults.verify_memory_warning), (crate::lease::Devices::PerHelper, 300, true));
+        assert_eq!(parse_person("[verify]\ndevices = \"shared\"\nlease_timeout = 30").unwrap().verify_devices, crate::lease::Devices::Shared);
+        assert!(parse_person("[verify]\ndevices = \"pooled\"").is_err());
+        assert!(parse_person("[verify]\nlease_timeout = 29").unwrap_err().contains("verify.lease_timeout"));
+        assert!(parse_person("[verify]\nlease_timeout = 86401").is_err());
     }
 
     #[test]

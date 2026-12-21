@@ -1053,7 +1053,9 @@ mod tests {
         assert!(hooks["UserPromptSubmit"].to_string().contains("hook wire"));
         assert_eq!(hooks["PreToolUse"][0]["matcher"], "Bash");
         assert!(hooks["PreToolUse"].to_string().contains("hook work"));
-        assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
+        // A helper must never be stopped by a permission prompt for the commands it is told to use.
+        let allowed = table.programs["claude"].launch_settings.as_ref().unwrap().to_string();
+        assert!(["wire", "pane", "verify"].iter().all(|verb| allowed.contains(&format!("Bash(canopy {verb}:*)"))));
         assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
         assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
         let codex = &table.programs["codex"];

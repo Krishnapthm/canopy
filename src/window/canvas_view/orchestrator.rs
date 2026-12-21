@@ -133,8 +133,7 @@ impl AppWindow {
                 "status": if terminal { self.model.status(&pane.id) } else { None },
                 "role": if terminal { self.label_of(&pane.id, ROLE) } else { None },
                 "parent": parent, "peers": crate::wire::neighbors(&edges, &pane.id),
-                // Filled in by the simulator and browser lease (phase 5).
-                "lease": Value::Null,
+                "lease": self.leases.holder(&pane.id),
             }));
         }
         let core = self.core.clone();

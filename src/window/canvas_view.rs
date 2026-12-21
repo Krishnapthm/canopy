@@ -19,6 +19,7 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod orchestrator;
+mod verify;
 mod pane_commands;
 mod wired_close;
 pub(super) mod browser;

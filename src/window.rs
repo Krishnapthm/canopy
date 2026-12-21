@@ -478,6 +478,15 @@ pub struct AppWindow {
     /// The control socket caller of the command running now. A command that answers later
     /// (a browser pane's read or shot) takes it and sends its reply when ready.
     held_reply: Option<std::sync::mpsc::Sender<Value>>,
+    /// The terminal that sent the control request running now (None: the person). Commands that
+    /// act as their caller read it: leases and reports.
+    control_caller: Option<String>,
+    /// Who holds each simulator and browser pane (src/lease.rs), and the one clock that ends idle
+    /// leases: it runs only while a lease exists.
+    leases: crate::lease::Leases,
+    lease_clock: Option<Task<()>>,
+    /// Helpers started with `--device`, and whether each reported (src/verify.rs).
+    device_helpers: crate::verify::Helpers,
     /// A plan-review hook stays blocked until the person decides in the rendered plan tab.
     plan_reviews: HashMap<String, PlanReviewWait>,
     plan_editors: HashMap<String, PlanEditWait>,
@@ -626,6 +635,10 @@ impl AppWindow {
             person: settings::Person::default(),
             reply: None,
             held_reply: None,
+            control_caller: None,
+            leases: Default::default(),
+            lease_clock: None,
+            device_helpers: Default::default(),
             plan_reviews: HashMap::new(),
             plan_editors: HashMap::new(),
             written_where: HashMap::new(),
@@ -2372,6 +2385,7 @@ impl AppWindow {
         if terminals_changed {
             self.refresh_snapshot_mods(cx);
         }
+        self.sync_verify(window, cx);
     }
 
     /// Every tick, with or without news from the core: where the terminals go
@@ -3412,6 +3426,7 @@ impl AppWindow {
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
+            "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.memory" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
@@ -4605,12 +4620,16 @@ impl AppWindow {
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             let args = cmd.get("args").cloned().unwrap_or(Value::Null);
             // An agent's request names its terminal; no caller is the person at the window.
-            if let Some(caller) = cmd.get("caller").and_then(Value::as_str).filter(|c| !c.is_empty())
+            let caller = cmd.get("caller").and_then(Value::as_str).filter(|c| !c.is_empty());
+            if let Some(caller) = caller
                 && let Some(refused) = self.gate(caller, name, &args, window, cx)
             {
                 return refused;
             }
-            return self.run_as(name, args, false, window, cx);
+            self.control_caller = caller.map(str::to_owned);
+            let reply = self.lease_gate(name, &args, window, cx).unwrap_or_else(|| self.run_as(name, args, false, window, cx));
+            self.control_caller = None;
+            return reply;
         }
         if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
             return match crate::control::save_shot(window, std::path::Path::new(path)) {

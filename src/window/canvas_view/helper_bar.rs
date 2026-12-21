@@ -196,6 +196,11 @@ impl AppWindow {
             let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
             actions.insert(at, BarAction { icon: "icons/crown.svg".into(), label: label.into(), command: command.into(), args });
         }
+        // Who holds a simulator or browser, and the way to take it back.
+        if let Some(holder) = self.leases.holder(&pane.id) {
+            actions.insert(0, BarAction { icon: "icons/lock.svg".into(), label: format!("Held by {}: Release", self.pill_name(holder)).into(),
+                command: "canvas.pane_release".into(), args: json!({"pane": pane.id}) });
+        }
         if let canvas::Kind::Pdf { path, highlights } = &pane.kind {
             let target = crate::comments::Target::Pdf(Path::new(path).to_owned());
             if !highlights.is_empty() || self.canvas_state.comment_sets.get(&target).is_some_and(|set| !set.comments.is_empty()) {

@@ -34,6 +34,8 @@ mod skill;
 mod place;
 mod persist;
 mod usage;
+mod lease;
+mod verify;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -94,8 +96,10 @@ Usage:
   canopy wait <terminal>        wait on an agent, tier-checked
   canopy read <terminal> [--lines <n>]  read an agent's output, tier-checked
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
+  canopy pane lease <pane> | release <pane>  hold a simulator or browser pane so no other agent drives it; give it back
+  canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps \"<repro>\"]  report a check with evidence to the chat
   canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
-  canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
+  canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]|browser[:<url>]] [-- <message>]  start an agent beside this one, wired to it (--device: and leasing it a device)
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
   canopy memory list|search|read|edit|forget|remember|review|promote|boot  the local memory files (remember and boot take --project <name>)
@@ -177,6 +181,7 @@ fn main() {
         std::process::exit(orch_cli::cli(&args[1..]));
     }
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "verify") { std::process::exit(verify::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "skill") { std::process::exit(skill::cli(&args[2..])); }
     #[cfg(target_os = "macos")]
