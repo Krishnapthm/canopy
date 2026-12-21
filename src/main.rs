@@ -3,6 +3,8 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod bench;
+mod brain;
+mod chat;
 mod app_menu;
 mod commands;
 mod config;
@@ -57,6 +59,7 @@ mod sound;
 mod spawn;
 mod sprites;
 mod terminal;
+mod thread;
 mod update;
 mod vt;
 mod win32_keys;
@@ -263,6 +266,7 @@ fn main() {
                     if let Some(w) = w.downcast::<window::AppWindow>() {
                         let _ = w.update(cx, |this, window, cx| {
                             this.drain_documents(window, cx);
+                            this.stop_chat();
                             #[cfg(target_os = "macos")]
                             if start_tile && this.has_live_terminals() {
                                 start_tile = false;

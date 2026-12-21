@@ -23,3 +23,8 @@ instead of raw `hc send|wait|read`. Canopy checks you may act on that terminal: 
 fix, for example `only the orchestrator or the agent that spawned t3 may stop it`. Raw `hc` still works
 but skips the check, so use it only for what the checked verbs lack (`hc send ... --wait` blocks for a reply).
 Tiers guard you from mistakes; they are not a security boundary.
+
+## The chat pane is the person's
+
+The person talks to the orchestrator brain in the chat pane. Its `chat.*` commands, including every approval, are
+the person's alone: an agent cannot run them, so never try to approve your own request.

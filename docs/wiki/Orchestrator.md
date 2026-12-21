@@ -50,7 +50,7 @@ A command from a Canopy terminal carries the terminal's id. Canopy decides what 
 | Peer | an agent, on panes wired to it | message, read, group and close them |
 | Observer | any agent | list panes |
 
-A refusal says which rule applied and what to do: `only the orchestrator or the agent that spawned t3 may stop it`. It reaches the agent as an error and you see a warning toast naming the agent, with a jump to it. Commands that act on you (for example `orchestrator.set` or resuming a session) are yours only.
+A refusal says which rule applied and what to do: `only the orchestrator or the agent that spawned t3 may stop it`. It reaches the agent as an error and you see a warning toast naming the agent, with a jump to it. Commands that act on you (for example `orchestrator.set`, resuming a session or anything in the chat pane) are yours only.
 
 Tiers guard agents from their own mistakes. They are not a security boundary: any process on your computer can talk to Canopy's socket, and raw `hc send|wait|read` goes straight to the core and skips every check. The skill teaches `canopy send|wait|read <terminal>`, which ask the window first and then run the same `hc` command.
 
@@ -62,6 +62,18 @@ canopy agent stop t4
 ```
 
 A request counts as an agent's only when the terminal it comes from is running an agent. A plain Canopy shell is you: `canopy do` typed there is not checked.
+
+## The chat pane
+
+The chat pane is where you talk to the orchestrator: one conversation per project that runs Canopy for you. Open it from the helper bar or with `canopy pane new mod:chat`. The header shows the project, the brain, its model and its effort. Type, press Enter, and the brain answers as text. Code fences show in a monospace block; nothing the brain writes is ever run or drawn as markup.
+
+- **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
+- **Brains.** The brain, model and effort pickers list only agents that are installed and have a `headless` entry in `programs.json`, plus your `[brains.*]` profiles. See [Brains](Brains). Switching applies to the next turn, so stop a running turn first. If a brain fails or reaches its limit, a toast follows `[brain] switch`: offer the fallback, switch to it, or only report.
+- **Approvals.** When the brain wants to run something outside its allowed tools, the chat shows an approval card with Allow, Deny and Always allow. Only you can answer: `chat.approve` is a command agents cannot run.
+- **Steering.** A message sent while a turn runs is added to that turn. **Stop** interrupts it.
+- **Open in terminal.** The terminal button opens a terminal that resumes the thread's brain session with the agent's own resume command, so you can read or continue the same conversation in the CLI. It needs a saved session, so send a message first. An agent whose `programs.json` entry has no resume command shows a toast saying so.
+
+The brain's process starts on the first message of a thread and ends when you leave the thread, change the brain, model or effort, or quit Canopy; nothing runs while the chat is idle. A thread resumes by the CLI's saved session id. What you see and what is saved come from the same place: every event the brain emits is both drawn in the pane and appended to the thread's transcript, so the record needs no hook in the agent.
 
 ## Ask before it acts
 
@@ -92,10 +104,12 @@ The value is checked like the file at start. An unknown key or a bad value is re
 | `orchestrator.confirm` | `destructive` | `destructive`, `always` or `never`. |
 | `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
 | `orchestrator.max_helpers` | `4` | Most helpers the orchestrator keeps running. Read by the helper phase; nothing enforces it yet. |
-| `orchestrator.follow_space` | `true` | The orchestrator chat follows your space. Read by the chat phase; nothing uses it yet. |
+| `orchestrator.follow_space` | `true` | The chat pane follows your active space's project thread. Off: it stays on the project you pick. |
 
 See [Config Reference](Config-Reference) for every setting.
 
 ## How it works
+
+The chat pane is a mod that only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`) and pushes `state`, `history`, `entry`, `delta` and `turn` events back to the pane.
 
 The window receives each request on its control socket. A request with a `caller` is checked by `src/tier.rs`, a pure function of three facts the window gathers: whether the caller is the orchestrator, whether the target is the caller or a transitive child by the core's `parent`, and whether the target is wired to it. Each command declares its required authority in `src/commands.rs`. The runtime calls (run, kill, list, read, send, label, events) go through the `Runtime` trait in `src/runtime.rs`, implemented today by herdr-core.

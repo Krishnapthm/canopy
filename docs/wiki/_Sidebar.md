@@ -39,6 +39,7 @@
 - [Wiring](Wiring)
 - [Quotes](Quotes)
 - [Comments](Comments)
+- [Brains](Brains)
 - [Plan Review](Plan-Review)
 - [Orchestrator](Orchestrator)
 - [Agent Setup](Agent-Setup)

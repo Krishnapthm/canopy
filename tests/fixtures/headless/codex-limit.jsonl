@@ -1,0 +1,2 @@
+{"method":"error","params":{"threadId":"019b0000-0000-7000-8000-000000000001","turnId":"turn-2","willRetry":false,"error":{"message":"You hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}}
+{"method":"turn/completed","params":{"threadId":"019b0000-0000-7000-8000-000000000001","turn":{"id":"turn-2","items":[],"status":"failed","error":{"message":"You hit your usage limit.","codexErrorInfo":"usageLimitExceeded"}}}}

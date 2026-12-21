@@ -1,0 +1,7 @@
+{ "place": "none", "title": "Orchestrator", "pane": { "label": "Orchestrator", "icon": "mods/chat/chat.svg", "dock": true, "scroll": true, "size": [460, 680], "min": [340, 320],
+  "actions": [
+    { "icon": "icons/square.svg", "label": "Stop the turn", "command": "chat.stop" },
+    { "icon": "icons/bot.svg", "label": "Switch brain", "command": "chat.brain" },
+    { "icon": "icons/square-terminal.svg", "label": "Open in terminal", "command": "chat.terminal" },
+    { "icon": "icons/message-square-plus.svg", "label": "New thread", "command": "chat.new_thread" }
+  ] } }

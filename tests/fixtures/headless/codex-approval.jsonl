@@ -1,0 +1,3 @@
+{"id":"srv-1","method":"item/commandExecution/requestApproval","params":{"threadId":"019b0000-0000-7000-8000-000000000001","turnId":"turn-1","itemId":"item-4","startedAtMs":1766240005000,"command":"git push origin main","cwd":"/work/app","reason":"Needs network"}}
+{"id":"srv-2","method":"item/fileChange/requestApproval","params":{"threadId":"019b0000-0000-7000-8000-000000000001","turnId":"turn-1","itemId":"item-5","startedAtMs":1766240006000,"reason":"Write src/main.rs"}}
+{"method":"serverRequest/resolved","params":{"threadId":"019b0000-0000-7000-8000-000000000001","requestId":"srv-1"}}
