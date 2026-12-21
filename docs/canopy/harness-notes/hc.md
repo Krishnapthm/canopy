@@ -72,3 +72,8 @@ terminal and an attached client typing through `hc attach`:
 
 So Quick commands' rerun (`hc send` into the idle shell) never joins a half-typed line;
 it waits for it.
+
+## send argument form, 2026-12-21 (hc 0.1.23)
+
+- `hc send [OPTIONS] <TERMINAL> <TEXT>`; options are `--force`, `--json`, `--if idle|working`, `--wait`, `--timeout`. No `--` is needed.
+- `hc send t1 -- <text>` and `hc send -- t1 <text>` both parse (checked against a missing terminal: not_found, not a usage error), and text starting with `-` only parses after `--`. Canopy keeps the `--` so a message like `-v is wrong` is not read as a flag.
