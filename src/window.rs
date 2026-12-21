@@ -7744,6 +7744,13 @@ export default class SystemToast extends View {
     }
 
     #[test]
+    fn a_plain_shell_is_not_an_agent_caller() {
+        let rec = |status: &str, shell: bool, agent: bool| serde_json::json!({ "status": status, "program": { "shell": shell, "agent": agent } });
+        assert!(!super::canvas_view::is_agent(&rec("", true, false)), "a shell the person types in");
+        assert!(super::canvas_view::is_agent(&rec("idle", false, true)), "an agent");
+    }
+
+    #[test]
     fn busy_is_an_agent_working_or_a_program_in_front_of_the_shell() {
         let rec = |status: &str, shell: bool, agent: bool| {
             serde_json::json!({ "status": status, "program": { "shell": shell, "agent": agent } })

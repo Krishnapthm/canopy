@@ -4391,7 +4391,7 @@ impl AppWindow {
                 }).collect();
                 let started = Instant::now();
                 let mut opened = false;
-                let agent = |app: &Self| app.live.get(&addr).is_some_and(|rec| canvas_agent(rec) || crate::programs::agent_program(&rec["program"]));
+                let agent = |app: &Self| app.live.get(&addr).is_some_and(is_agent);
                 // An agent asking for approval would take the Enter as its answer.
                 let asking = |app: &Self| app.live.get(&addr).is_some_and(|rec| rec["status"] == "blocked");
                 const ASKING: &str = "The agent is waiting for an approval: answer it, then send again";
@@ -6702,6 +6702,10 @@ fn live_agent_key(rec: &Value) -> Option<&str> {
     if rec["state"] != "live" || !crate::programs::agent_program(&rec["program"]) { return None; }
     rec["program"]["key"].as_str()
 }
+
+/// Whether a core record is an agent: its program is one, or it reports an agent status. A plain
+/// shell is not, though it also has `$HC_TERMINAL_ID`.
+pub(super) fn is_agent(rec: &Value) -> bool { canvas_agent(rec) || crate::programs::agent_program(&rec["program"]) }
 
 fn canvas_agent(rec: &Value) -> bool {
     rec["program"]["agent"] == true

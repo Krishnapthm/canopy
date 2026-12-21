@@ -61,7 +61,7 @@ canopy read t4 --lines 40
 canopy agent stop t4
 ```
 
-A Canopy terminal that is a plain shell counts as an agent here too: `canopy do` typed in it is checked like an agent's.
+A request counts as an agent's only when the terminal it comes from is running an agent. A plain Canopy shell is you: `canopy do` typed there is not checked.
 
 ## Ask before it acts
 

@@ -59,6 +59,8 @@ impl AppWindow {
     /// reply says which rule) or the person was asked first.
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
         if !self.person.orchestrator_enabled { return None; }
+        // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
+        if !self.live.get(caller).is_some_and(is_agent) { return None; }
         let command = crate::commands::find(name.split_once(':').map_or(name, |(n, _)| n))?;
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
