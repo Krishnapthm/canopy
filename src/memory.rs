@@ -54,10 +54,6 @@ impl From<std::io::Error> for MemoryError {
 
 type Res<T> = Result<T, MemoryError>;
 
-fn slug_ok(s: &str) -> bool {
-    (1..=64).contains(&s.len()) && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-}
-
 macro_rules! name_type {
     ($(#[$doc:meta])* $name:ident, $what:literal) => {
         $(#[$doc])*
@@ -67,7 +63,7 @@ macro_rules! name_type {
             /// Lowercased and checked: letters, digits, `-` and `_`, 1 to 64 long.
             pub fn parse(s: &str) -> Res<Self> {
                 let s = s.trim().to_lowercase();
-                if slug_ok(&s) { Ok(Self(s)) } else { Err(MemoryError::Invalid(format!("{:?} is not a valid {}: use lowercase letters, digits, - and _ (1 to 64)", s, $what))) }
+                if crate::thread::valid_slug(&s) { Ok(Self(s)) } else { Err(MemoryError::Invalid(format!("{:?} is not a valid {}: use lowercase letters, digits, - and _ (1 to 64)", s, $what))) }
             }
             pub fn as_str(&self) -> &str { &self.0 }
         }
@@ -76,9 +72,7 @@ macro_rules! name_type {
         }
     };
 }
-name_type!(
-    /// A project card's name (`projects/<slug>.md`).
-    ProjectSlug, "project name");
+use crate::thread::ProjectSlug;
 name_type!(
     /// A note's name (`notes/<topic>.md`).
     NoteTopic, "note topic");
@@ -116,7 +110,7 @@ impl Target {
         let (dir, file) = rel.split_once('/').ok_or_else(bad)?;
         let stem = file.strip_suffix(".md").ok_or_else(bad)?;
         match dir {
-            "projects" => Ok(Target::Card(Card::Project(ProjectSlug::parse(stem)?))),
+            "projects" => Ok(Target::Card(Card::Project(ProjectSlug::parse(stem).map_err(MemoryError::Invalid)?))),
             "notes" => Ok(Target::Note(NoteTopic::parse(stem)?)),
             _ => Err(bad()),
         }
@@ -213,7 +207,7 @@ impl Store {
     pub fn note_path(&self, topic: &NoteTopic) -> PathBuf { self.root.join("notes").join(format!("{topic}.md")) }
     pub fn scratch_dir(&self, helper: &HelperId) -> PathBuf { self.root.join("scratch").join(helper.as_str()) }
     pub fn journal_path(&self, date: &str) -> PathBuf { self.root.join("journal").join(format!("{date}.md")) }
-    /// Reserved for the chat threads (transcripts and running summaries); this module only searches it.
+    /// Where the chat threads live (see `thread::default_root`); this module only searches them.
     pub fn threads_dir(&self, project: &ProjectSlug) -> PathBuf { self.root.join("threads").join(project.as_str()) }
     pub fn forgotten_path(&self) -> PathBuf { self.root.join("forgotten.md") }
     pub fn review_path(&self) -> PathBuf { self.root.join("review.md") }

@@ -45,12 +45,28 @@ impl ProjectSlug {
         Self(format!("{}-{:08x}", if name.is_empty() { "folder" } else { &name }, hash & 0xffff_ffff))
     }
 
+    /// A name typed or read from a memory path: trimmed, lowercased and checked (letters, digits,
+    /// `-` and `_`, 1 to 64, no leading `-`), so it is safe as a file name.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let s = s.trim().to_lowercase();
+        if valid_slug(&s) { Ok(Self(s)) } else { Err(format!("{s:?} is not a valid project name: use lowercase letters, digits, - and _ (1 to 64)")) }
+    }
+
     pub fn as_str(&self) -> &str { &self.0 }
 
     /// Whether a name read from disk is one a slug can have (no path tricks).
     fn is_safe(name: &str) -> bool {
         !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
     }
+}
+
+impl std::fmt::Display for ProjectSlug {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.0) }
+}
+
+/// The one rule for a name used as a file name: memory cards, notes and project slugs share it.
+pub fn valid_slug(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 /// A thread's name on disk. A project's own conversation is [`ThreadId::main`].
@@ -350,6 +366,16 @@ mod tests {
         assert!(ProjectSlug::from_folder(Path::new("/")).as_str().starts_with("folder-"));
         assert!(ProjectSlug::from_folder(Path::new("/w/../../etc")).as_str().find('/').is_none());
         assert_ne!(ProjectSlug::general(), a);
+    }
+
+    #[test]
+    fn parse_is_the_one_slug_rule_for_threads_and_memory() {
+        assert_eq!(ProjectSlug::parse(" Canopy_2 ").unwrap().as_str(), "canopy_2");
+        for bad in ["", "-x", "a/b", "../x", "a b", &"a".repeat(65)] { assert!(ProjectSlug::parse(bad).is_err(), "{bad}"); }
+        // Every slug the app makes itself passes the same rule.
+        for slug in [ProjectSlug::general(), ProjectSlug::from_folder(Path::new("/w/My App")), ProjectSlug::from_folder(Path::new("/"))] {
+            assert_eq!(ProjectSlug::parse(slug.as_str()).unwrap(), slug);
+        }
     }
 
     fn fnv(s: &str) -> u32 {
