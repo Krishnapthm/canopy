@@ -86,7 +86,9 @@ Usage:
   canopy orchestrator set <terminal> | clear  the person picks the one orchestrator agent
   canopy agent stop <terminal>  end an agent you spawned (the orchestrator: any)
   canopy config get <key> | config set <key> <value>  read or write one config.toml setting (the orchestrator)
-  canopy send <terminal> <text> | wait <terminal> | read <terminal>  message, wait on or read an agent, tier-checked (raw hc is not)
+  canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not)
+  canopy wait <terminal>        wait on an agent, tier-checked
+  canopy read <terminal> [--lines <n>]  read an agent's output, tier-checked
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
   canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
