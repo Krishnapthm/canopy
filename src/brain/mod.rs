@@ -17,9 +17,6 @@
 //! every thread blocks on a pipe or channel. `Brain::shutdown` (or drop) ends the process, and
 //! the next [`start`] resumes the thread by its vendor session id.
 
-// The chat pane is the only caller; until it lands most of this is unused.
-#![allow(dead_code)]
-
 pub mod claude;
 pub mod codex;
 pub mod profile;

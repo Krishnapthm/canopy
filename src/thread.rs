@@ -12,7 +12,7 @@
 //!
 //! Nothing here runs a timer or keeps a file open: each call reads or appends and returns.
 
-#![allow(dead_code)] // The chat pane is the only caller; until it lands this is unused.
+#![allow(dead_code)] // The summary, the listing and last_turns are for the memory phase (#177).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -210,6 +210,10 @@ impl Store {
         let mut map = self.status.lock().unwrap_or_else(|e| e.into_inner());
         if status == Status::Idle { map.remove(&(thread.project.clone(), thread.id.clone())); }
         else { map.insert((thread.project.clone(), thread.id.clone()), status); }
+    }
+
+    pub fn status(&self, thread: &Thread) -> Status {
+        self.status.lock().unwrap_or_else(|e| e.into_inner()).get(&(thread.project.clone(), thread.id.clone())).copied().unwrap_or_default()
     }
 
     /// Every thread on disk, the most recently used first.

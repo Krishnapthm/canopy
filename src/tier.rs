@@ -240,7 +240,8 @@ mod tests {
         for line in expected.iter().take(3) { assert!(table.iter().any(|t| t == line), "missing {line:?} in {table:#?}"); }
         let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
         let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
-            "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.stop", "agent.check"];
+            "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.stop", "agent.check",
+            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal"];
         want.sort_unstable();
         let mut got = gated.clone();
         got.sort_unstable();

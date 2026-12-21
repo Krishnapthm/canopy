@@ -125,6 +125,12 @@ impl Profiles {
         Ok(Self(map))
     }
 
+    /// The `[brains]` tables of config.toml on disk. No file: no profiles.
+    pub fn load() -> Result<Self, String> {
+        let Ok(text) = std::fs::read_to_string(crate::config::path()) else { return Ok(Self::default()) };
+        Self::from_root(&crate::config::parse(&text)?)
+    }
+
     /// The named profile: its table, else the agent of that name run with its defaults.
     pub fn get(&self, name: &str) -> Profile {
         self.0.get(name).cloned().unwrap_or_else(|| Profile::Cli(CliProfile {

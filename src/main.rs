@@ -4,6 +4,7 @@
 
 mod bench;
 mod brain;
+mod chat;
 mod app_menu;
 mod commands;
 mod config;
@@ -265,6 +266,7 @@ fn main() {
                     if let Some(w) = w.downcast::<window::AppWindow>() {
                         let _ = w.update(cx, |this, window, cx| {
                             this.drain_documents(window, cx);
+                            this.stop_chat();
                             #[cfg(target_os = "macos")]
                             if start_tile && this.has_live_terminals() {
                                 start_tile = false;

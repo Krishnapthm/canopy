@@ -7,6 +7,7 @@
 
 use crate::{canophy, canvas, hc::Core, notice};
 mod floats;
+mod chat_pane;
 mod canvas_view;
 pub(crate) use canvas_view::browser::forget_browser_data_if_until_quit;
 mod ui;
@@ -545,6 +546,8 @@ pub struct AppWindow {
     wake: async_channel::Sender<()>,
     /// Closes toasts when their time is up; runs only while a toast has a deadline.
     toast_clock: Option<Task<()>>,
+    /// The orchestrator chat's thread and brain (src/chat.rs; glue in window/chat_pane.rs).
+    chat: crate::chat::Chat,
     /// The window just came to front: repos are looked at again once (`track_folders`).
     folders_stale: bool,
     /// Wakes housekeeping on every redraw request (anything that changed what shows).
@@ -669,6 +672,7 @@ impl AppWindow {
             file_events,
             wake: wake_tx,
             toast_clock: None,
+            chat: crate::chat::Chat::new(crate::thread::Store::new(crate::thread::default_root()), true),
             folders_stale: false,
             _wake_on_notify: None,
             focus: cx.focus_handle(),
@@ -1053,6 +1057,7 @@ impl AppWindow {
     }
 
     fn reload_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = (self.watched.settings, self.watched.programs);
         // What starting did to the config (moved in from settings.json and keys.json), once.
         if let Some((body, level)) = crate::config::take_note() {
             self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"Settings now live in config.toml", "body":body, "level":level,
@@ -1128,6 +1133,8 @@ impl AppWindow {
             self.watched.programs = p_time;
             self.publish(cx);
         }
+        // Brain profiles name agents from programs.json, so both files are loaded by now.
+        if before != (self.watched.settings, self.watched.programs) { self.chat_config_changed(window, cx); }
     }
 
     /// Makes `name` the shown layout (its file, or its default if missing or
@@ -1630,6 +1637,7 @@ impl AppWindow {
     /// Creates what's visible, drops what isn't, publishes state, saves, focuses.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_active_dock();
+        self.chat_follow_space(window, cx);
         // The picker finds open file tabs by this; set_shared is a no-op when unchanged.
         let doc = &self.canvas_state.doc;
         let files: Vec<_> = doc.panel.tabs.iter().filter_map(|tab| {
@@ -3405,6 +3413,9 @@ impl AppWindow {
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" => {
+                if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
+            }
             "canvas.undo" => self.undo_canvas(window, cx),
             "canvas.equalize" => self.equalize_panes(window, cx),
             "canvas.sync" => self.toggle_sync(window, cx),
