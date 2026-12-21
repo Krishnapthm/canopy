@@ -263,8 +263,10 @@ pub fn hook_idle() {}
 /// The argv `canopy spawn` runs: the program's `run` from programs.json, Canopy's flags, the
 /// model, then the first message with one sentence telling the child to report to `parent`
 /// (the terminal that spawned it) with `hc send` (nothing is added without a first message).
-fn spawn_argv(run: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
-    let mut argv = run.to_vec();
+fn spawn_argv(run: &[String], device_flags: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
+    // Device flags go first: `--allowedTools` takes many values, and the options session_launch
+    // adds after them (`--settings`) end the list before the prompt.
+    let mut argv = [run, device_flags].concat();
     let env = crate::programs::session_launch(&mut argv, exe);
     argv = crate::programs::env_argv(argv, env);
     if let Some(m) = model {
@@ -302,6 +304,8 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
         let keys: Vec<&str> = known.iter().filter_map(|p| p["key"].as_str()).collect();
         return fail(format!("'{program}' is not an agent Canopy knows: {}", keys.join(", ")));
     };
+    // Only a device helper gets the agent's `device_flags` (pre-allowed pane and verify commands).
+    let device_flags: Vec<String> = if device.is_some() { serde_json::from_value(run["device_flags"].clone()).unwrap_or_default() } else { Vec::new() };
     let run: Vec<String> = serde_json::from_value(run["run"].clone()).unwrap_or_default();
     let me = Me::new()?;
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "canopy".into());
@@ -315,7 +319,7 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
         device_pane = Some(reply["pane"].as_str().ok_or_else(|| (2, "the window opened no device pane".to_owned()))?.to_owned());
     }
     let prompt = match &device_pane { Some(pane) => Some(crate::verify::start_message(prompt.as_deref(), pane)), None => prompt };
-    let argv = spawn_argv(&run, model.as_deref(), prompt.as_deref(), &me.rec.addr, &exe);
+    let argv = spawn_argv(&run, &device_flags, model.as_deref(), prompt.as_deref(), &me.rec.addr, &exe);
     // `hc run` from inside a core terminal makes the caller the parent. `hc()` runs it from the
     // home folder, so the child's folder is passed: the one the caller works in.
     let mut hc_args = vec!["run".to_owned(), "--bg".into(), "--name".into(), name.clone()];
@@ -609,7 +613,7 @@ mod tests {
     #[test]
     fn spawn_runs_the_program_with_flags_model_and_task() {
         let run = vec!["claude".to_owned()];
-        let argv = spawn_argv(&run, Some("haiku"), Some("review src/x.rs"), "t7", "/c");
+        let argv = spawn_argv(&run, &[], Some("haiku"), Some("review src/x.rs"), "t7", "/c");
         let program = argv.iter().position(|arg| arg == "claude").unwrap();
         if cfg!(unix) {
             assert_eq!(argv[0], "env");
@@ -620,8 +624,18 @@ mod tests {
         assert_eq!(argv[argv.len() - 3..argv.len() - 1], ["--model", "haiku"]);
         let task = argv.last().unwrap();
         assert!(task.starts_with("review src/x.rs\n\n") && task.contains("hc send t7 "), "{task}");
-        let pi = spawn_argv(&["pi".to_owned()], None, None, "t7", "/c");
+        let pi = spawn_argv(&["pi".to_owned()], &[], None, None, "t7", "/c");
         assert_eq!(pi.last().map(String::as_str), Some("pi"), "no task, nothing appended");
+    }
+
+    #[test]
+    fn device_flags_never_swallow_the_task() {
+        let device = ["--allowedTools".to_owned(), "Bash(canopy pane:*)".to_owned()];
+        let argv = spawn_argv(&["claude".to_owned()], &device, None, Some("check login"), "t7", "/c");
+        let at = argv.iter().position(|arg| arg == "--allowedTools").unwrap();
+        assert_eq!(argv[at + 1], "Bash(canopy pane:*)");
+        assert!(argv[at + 2].starts_with("--"), "an option ends the many-valued list before the task: {argv:?}");
+        assert!(!spawn_argv(&["claude".to_owned()], &[], None, None, "t7", "/c").contains(&"--allowedTools".to_owned()), "no device, no extra allows");
     }
 
     #[test]

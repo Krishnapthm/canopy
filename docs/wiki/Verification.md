@@ -65,7 +65,7 @@ A booted simulator takes well over a gigabyte. With `verify.memory_warning` on (
 
 ## Limits
 
-- Claude Code helpers start with `canopy pane`, `canopy wire` and `canopy verify` pre-allowed, so a permission prompt does not stop them. Codex has no flag for that: its helpers may ask you first.
+- A Claude Code helper started with `canopy spawn --device` has `canopy pane` and `canopy verify` pre-allowed, so a permission prompt does not stop it. Claude sessions you start yourself still ask. Codex has no flag for that: its helpers may ask you first.
 - Leases and the tier rules guard agents from their own mistakes, not from hostile ones: raw `xcrun simctl` ignores both, which is why the helper's message says to use only Canopy for the device.
 - Browser panes have no click, type or eval verb yet, so a browser device is driven by loading pages.
 
