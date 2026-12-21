@@ -93,6 +93,21 @@ impl Rec {
     }
 }
 
+/// What the core says about a terminal that Canopy's memory needs: its `canopy.role` and
+/// `canopy.project` labels and whether an agent runs in it.
+pub struct TerminalInfo {
+    pub role: Option<String>,
+    pub project: Option<String>,
+    pub agent: bool,
+}
+
+/// The core's record of a terminal; None when the core cannot be reached or the terminal is finished.
+pub fn terminal_info(addr: &str) -> Option<TerminalInfo> {
+    let rec = Rec::get(addr)?;
+    let label = |k: &str| rec.raw["labels"][k].as_str().filter(|v| !v.is_empty()).map(str::to_owned);
+    Some(TerminalInfo { role: label("canopy.role"), project: label("canopy.project"), agent: rec.agent })
+}
+
 // ---- `canopy wire` ------------------------------------------------------------------
 
 type Failed = (i32, String);
@@ -429,7 +444,9 @@ pub fn hook(program: Option<&str>) {
         Err(error) => eprintln!("Canopy could not save the session: {error}"),
     }
     let fresh = matches!(event, WireEvent::SessionStart);
-    let session_note = fresh.then(crate::programs::session_note);
+    // The orchestrator's memory (L0) rides along once, at session start. Other terminals get nothing.
+    let memory_note = if fresh && std::env::var_os("HC_SOCKET").is_some_and(|s| Path::new(&s).exists()) { crate::memory::boot_note(&terminal, None) } else { None };
+    let session_note = fresh.then(crate::programs::session_note).map(|note| match memory_note { Some(m) => format!("{note}\n\n{m}"), None => note });
     let Ok(doc) = load_doc() else {
         if let Some(note) = session_note {
             println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": note}}));

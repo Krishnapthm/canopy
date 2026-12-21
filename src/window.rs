@@ -3413,8 +3413,11 @@ impl AppWindow {
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
-            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" => {
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.memory" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
+            }
+            "memory.refresh" | "memory.forget" | "memory.review" => {
+                if person { self.memory_command(name, a, window, cx) } else { self.fail("only the person can change memory here") }
             }
             "canvas.undo" => self.undo_canvas(window, cx),
             "canvas.equalize" => self.equalize_panes(window, cx),

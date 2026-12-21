@@ -26,6 +26,7 @@ Paths below are relative to the app home.
 | `comments/` | Saved comment sets and their image stills. See [Comments](Comments). |
 | `shared.json` | State shared between mods. |
 | `data/<name>/` | A mod's saved data. |
+| `memory/` | The orchestrator's memory: profile, project cards, notes, journal. Plain Markdown, safe to edit. See [Memory](Memory). |
 | `view.json` | This screen's focus, zoom and recent spaces. |
 | `windows.json` | Positions of mod windows and which ones stay open. |
 | `browser/<pane>.png` | The last browser pane snapshot, kept between runs. |

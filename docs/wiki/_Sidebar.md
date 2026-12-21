@@ -37,6 +37,7 @@
 - [Sub-Agents](Sub-Agents)
 - [Notifications](Notifications)
 - [Wiring](Wiring)
+- [Memory](Memory)
 - [Quotes](Quotes)
 - [Comments](Comments)
 - [Brains](Brains)

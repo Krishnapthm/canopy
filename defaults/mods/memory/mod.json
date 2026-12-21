@@ -1,0 +1,1 @@
+{ "place": "none", "title": "Memory", "pane": { "label": "Memory", "icon": "icons/layers.svg", "dock": true, "scroll": true, "size": [420, 560], "min": [300, 240] } }

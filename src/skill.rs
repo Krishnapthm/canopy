@@ -15,6 +15,7 @@ const FILES: &[(&str, &str)] = &[
     ("references/mods.md", include_str!("skill/references/mods.md")),
     ("references/orchestrator.md", include_str!("skill/references/orchestrator.md")),
     ("references/customize.md", include_str!("skill/references/customize.md")),
+    ("references/memory.md", include_str!("skill/references/memory.md")),
     ("references/notify.md", include_str!("skill/references/notify.md")),
 ];
 /// Identifies each file Canopy installed.

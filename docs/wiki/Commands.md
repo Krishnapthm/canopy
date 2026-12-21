@@ -358,6 +358,35 @@ Open a terminal that resumes the chat thread's brain session. Only the person ca
 
 No arguments.
 
+## `chat.memory`
+
+Open the Memory tab of the Files panel. Only the person can run it.
+
+No arguments.
+
+## `memory.refresh`
+
+Send the Memory pane the files and review items of the memory folder. Only the person can run it.
+
+No arguments.
+
+## `memory.forget`
+
+Forget a memory file (a path like notes/x.md relative to the memory folder): its lines are tombstoned in forgotten.md, then it is deleted, as `canopy memory forget` does. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `file` | yes |
+
+## `memory.review`
+
+Accept or reject item n of the memory review list: action is accept or reject, as `canopy memory review accept|reject <n>` does. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `action` | yes |
+| `n` | yes |
+
 ## `group.set`
 
 Put a pane in the named group, or take it out with an empty name. A terminal keeps its group as the core label canopy.group; another pane keeps it in canvas.json. Replies with pane and group.

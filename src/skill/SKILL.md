@@ -164,7 +164,7 @@ An open file preview updates when you save or atomically replace the file.
 A quote the person sends arrives in your prompt as `@path:start-end` with the lines.
 PDF quotes from a wired preview use `@path page N` followed by the selected text.
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
-More: [references/panes-and-canvas.md](references/panes-and-canvas.md).
+More: [references/panes-and-canvas.md](references/panes-and-canvas.md). To save or look up what the person told you to remember, use `canopy memory` ([references/memory.md](references/memory.md)).
 
 ## Make or change a mod, panel or pane kind
 

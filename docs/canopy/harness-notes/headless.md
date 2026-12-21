@@ -178,6 +178,13 @@ tells the client a request no longer needs an answer. `acceptForSession` is
 It runs one prompt to the end and has no approval channel for the client (the
 plan's reason). `codex app-server` has one.
 
+## Context window and one-shot turns (memory phase)
+
+- Codex's `thread/tokenUsage/updated` carries `modelContextWindow` and `inputTokens` that already includes
+  `cachedInputTokens` (fixture `codex-turn.jsonl`). Canopy subtracts the cached part from `input`.
+- Memory jobs (tidy, thread summaries) run `brain::oneshot`: the same headless command with the read-only
+  restrictions, a fresh session, no role and none of Canopy's hook env, one `SendUser`, every approval denied.
+
 ## What is not verified
 
 - Exact Claude `system/init`, `assistant`, `rate_limit_event` and `control_request`
@@ -187,5 +194,7 @@ plan's reason). `codex app-server` has one.
 - Codex permission-profile approval grants and user-input replies.
 - Codex `thread/resume` when the rollout file moved.
 - Live behaviour of `--permission-prompt-tool stdio` on 2.1.353.
+- That Claude's `result` event carries `modelUsage.<model>.contextWindow` (read for compaction; missing
+  means Canopy assumes 200,000 tokens), and what `usage` sums over a turn with several tool calls.
 
 Re-record the fixtures from a paid session when the maintainer allows one.

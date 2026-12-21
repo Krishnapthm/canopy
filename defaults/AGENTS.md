@@ -615,8 +615,13 @@ The main ones:
   can run, so an agent cannot answer its own approvals: `chat.hello` (the pane opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?}`, `chat.model {model?}`, `chat.effort {effort?}`, `chat.project {slug | follow: true}`,
-  `chat.new_thread` and `chat.terminal` (a terminal that resumes the thread's brain session). The pane is the mod
-  `mod:chat`; the brain's events are the thread's record.
+  `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session) and `chat.memory`
+  (selects the Memory tab of the Files panel). The pane is the mod `mod:chat`; the brain's events are the
+  thread's record. The Memory tab is the dockable mod `mod:memory`: it asks the app for its list with
+  `memory.refresh` (answered through its `nextCommand` as `{name: "index", args}`), forgets a file with
+  `memory.forget {file}` and answers a review item with `memory.review {action, n}`; all three are the person's
+  only and run the code behind `canopy memory`. When a turn ends the chat appends a journal line, may fold
+  old turns into the thread's summary (`thread.compact_at`, `thread.keep_turns`) and may run the memory tidy.
 - Local files with absolute paths: `file.rename {from, to}`, `file.copy {from, to | into}`,
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
   `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app).
@@ -822,6 +827,17 @@ sounds = { enabled = true }
   exists and toasts it, with Update now (installs through install.sh, only for a copy it installed)
   or View release. Nothing repeats and nothing is installed unasked. `false` stops the request;
   Help > Check for Updates and `canopy update` still work. The wiki's Updating page has the rest.
+- Memory (the wiki's Memory page has the rest): `memory.enabled` (default `true`) turns the folder
+  `memory/` in the app home on or off. `memory.boot_budget` (default `1500`, 100..20000) is the token
+  budget (characters / 4) of what the orchestrator reads at session start; the least important part is
+  cut first. `memory.review` (default `ask`) is what happens to changes the tidy proposes: `ask` lists
+  them in `review.md` (`canopy memory review accept|reject <n>`), `auto` applies and logs them, `off`
+  drops them. `memory.tidy_model` (default empty) is the model the tidy uses; empty means the active
+  brain's. `memory.profile_cap` (default `2000`) and `memory.project_cap` (default `3000`) are the
+  most characters in `profile.md` and in one project card; a longer write is refused with "condense
+  first". `thread.compact_at` (default `0.7`, 0.1..0.95) and `thread.keep_turns` (default `20`,
+  1..1000) tell the orchestrator chat when to fold older turns into the running summary and how many
+  recent turns to keep word for word.
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.
