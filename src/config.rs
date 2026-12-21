@@ -276,14 +276,13 @@ effort = "low"
 
 | Key | Values | What it does |
 | --- | --- | --- |
-| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` profiles are read and checked, and nothing runs them. |
+| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` talks to a model endpoint over HTTP with Canopy's own loop. |
 | `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
-| `model` | text | The model. Empty uses the CLI's default. The chat header lists the CLI's own models. |
+| `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
-| `api` | `"openai"`, `"anthropic"` | `api` profiles only: the wire format. |
-| `base_url` | URL | `api` profiles only: the endpoint. |
-| `context` | number | `api` profiles only: the context size in tokens. |
-| `key_env` | env var name | `api` profiles only: the environment variable that holds the key. Never the key itself. |
+| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [Brains](Brains#api-brains). |
+
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the brain menu in the chat pane: it goes to your system keychain.
 
 A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [Brains](Brains).
 "#;
