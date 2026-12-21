@@ -8,6 +8,8 @@ apply and Canopy's hooks still run. Canopy never sees or stores a credential.
 
 ## Pick a brain
 
+You can also pick in the chat pane's header: the brain, model and effort pickers show only brains whose agent is installed. A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
+
 ```toml
 [brain]
 active = "claude"
@@ -76,6 +78,8 @@ threads/<project>-<hash>/main.jsonl        what was said and done
 threads/<project>-<hash>/main.summary.md   the running summary
 threads/<project>-<hash>/main.meta.json    session ids and the brain last used
 ```
+
+Which thread the chat shows follows your active space, unless you turned `orchestrator.follow_space` off or pinned a project in the pane (see [Orchestrator](Orchestrator#the-chat-pane)). The transcript is written from the brain's own events as they arrive, one line per message, tool call and approval. **Open in terminal** in the chat pane starts the agent's own resume command on the thread's saved session id.
 
 Quit and reopen Canopy and a thread resumes by its session id. A brain's
 process runs only while a turn is in flight or a session is open, and

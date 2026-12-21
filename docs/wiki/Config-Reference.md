@@ -155,7 +155,7 @@ This page is generated from the app's settings table, so it always matches the v
 | `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never. The dialog offers Always allow. |
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
 | `max_helpers` | `4` | Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet. |
-| `follow_space` | `true` | The orchestrator chat follows the space you are in. Read by the chat pane phase; nothing uses it yet. |
+| `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
 
 ## [updates]
 
@@ -192,12 +192,6 @@ This page is generated from the app's settings table, so it always matches the v
 | `active` | `"claude"` | The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn. |
 | `fallback` | `["codex"]` | Brains offered, in order, when the active one fails or hits its limit. |
 | `switch` | `"ask"` | When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it). |
-
-## [orchestrator]
-
-| Key | Default | What it does |
-| --- | --- | --- |
-| `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
 
 ## Keys
 

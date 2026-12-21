@@ -284,6 +284,80 @@ List every pane on the canvas: id, kind, name, project, group, status, role, par
 | `group` | no |
 | `lines` | no |
 
+## `chat.hello`
+
+The orchestrator chat pane opened: send it the chat's state and the thread's history. Only the person can run it.
+
+No arguments.
+
+## `chat.send`
+
+Send a message to the orchestrator chat's brain. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `text` | yes |
+
+## `chat.stop`
+
+Interrupt the chat's running turn. Only the person can run it.
+
+No arguments.
+
+## `chat.approve`
+
+Answer a tool approval the brain is waiting on (id): decision is allow, deny or always. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+| `decision` | yes |
+
+## `chat.brain`
+
+Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. Applies to the next turn. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `name` | no |
+
+## `chat.model`
+
+Pick the brain's model; empty is the CLI's default. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `model` | no |
+
+## `chat.effort`
+
+Pick the brain's effort; empty is the CLI's default. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `effort` | no |
+
+## `chat.project`
+
+Show the chat thread of the project slug, or with follow: true follow the active space again. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `slug` | no |
+| `follow` | no |
+
+## `chat.new_thread`
+
+Start a new, empty chat thread in the current project. Only the person can run it.
+
+No arguments.
+
+## `chat.terminal`
+
+Open a terminal that resumes the chat thread's brain session. Only the person can run it.
+
+No arguments.
+
 ## `group.set`
 
 Put a pane in the named group, or take it out with an empty name. A terminal keeps its group as the core label canopy.group; another pane keeps it in canvas.json. Replies with pane and group.
