@@ -10,11 +10,11 @@ use serde_json::Value;
 use crate::programs::{self, ProgramKey};
 use crate::settings::Person;
 
-/// The wire format of an `api` profile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// The wire format of an `api` profile. Never configured: it follows from the URL
+/// ([`ApiProfile::wire`]), so one field takes Anthropic, OpenAI and a local server alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApiWire {
-    /// OpenAI-compatible chat completions (Ollama, LM Studio, llama.cpp, vLLM, OpenRouter).
+    /// OpenAI-compatible chat completions (OpenAI, Ollama, LM Studio, llama.cpp, vLLM, OpenRouter).
     Openai,
     /// Anthropic Messages.
     Anthropic,
@@ -29,15 +29,60 @@ pub struct CliProfile {
     pub effort: String,
 }
 
-/// Read and checked; no loop runs it yet.
+/// One model endpoint: `[brains.<name>] kind = "api"`, `base_url`, `model`. The key, when the
+/// endpoint wants one, lives in the system keychain under the profile's name (src/secret.rs).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiProfile {
-    pub wire: ApiWire,
     pub base_url: String,
     pub model: String,
-    pub context: Option<u32>,
-    /// The environment variable that holds the key.
-    pub key_env: String,
+}
+
+impl ApiProfile {
+    /// The host of `base_url`, lowercase, without port or credentials.
+    fn host(&self) -> String {
+        let rest = self.base_url.split_once("://").map_or(self.base_url.as_str(), |(_, r)| r);
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let host = authority.rsplit('@').next().unwrap_or_default();
+        let host = match host.strip_prefix('[') { Some(v6) => v6.split(']').next().unwrap_or_default(), None => host.split(':').next().unwrap_or_default() };
+        host.to_ascii_lowercase()
+    }
+
+    /// Anthropic's own host speaks Messages; every other URL speaks OpenAI chat completions.
+    pub fn wire(&self) -> ApiWire {
+        let host = self.host();
+        if host == "anthropic.com" || host.ends_with(".anthropic.com") { ApiWire::Anthropic } else { ApiWire::Openai }
+    }
+
+    /// The path after the host, without a trailing slash.
+    fn path(&self) -> &str {
+        let rest = self.base_url.split_once("://").map_or(self.base_url.as_str(), |(_, r)| r);
+        let from = rest.find('/').map_or("", |i| &rest[i..]);
+        from.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/')
+    }
+
+    /// The endpoint a request goes to. A base without a path gets `/v1`; one with a path (an
+    /// Ollama `/v1`, an OpenRouter `/api/v1`) is taken as the API root.
+    pub fn url(&self) -> String {
+        let root = self.base_url.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
+        let (versioned, tail) = match self.wire() {
+            ApiWire::Anthropic => (self.path().ends_with("/v1"), "messages"),
+            ApiWire::Openai => (!self.path().is_empty(), "chat/completions"),
+        };
+        if versioned { format!("{root}/{tail}") } else { format!("{root}/v1/{tail}") }
+    }
+
+    /// Whether the endpoint is on this machine, where no key is needed.
+    pub fn is_local(&self) -> bool {
+        let host = self.host();
+        host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
+    }
+
+    /// The model's context window in tokens.
+    // shortcut: one assumed size per wire, because /v1/chat/completions does not report it and local
+    // models differ; upgrade to a lookup when a provider's model list reports it.
+    pub fn window(&self) -> u64 {
+        match self.wire() { ApiWire::Anthropic => 200_000, ApiWire::Openai => 128_000 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,10 +107,7 @@ struct Raw {
     program: Option<String>,
     model: Option<String>,
     effort: Option<String>,
-    api: Option<ApiWire>,
     base_url: Option<String>,
-    context: Option<u32>,
-    key_env: Option<String>,
 }
 
 /// Every `[brains.<name>]` table, validated.
@@ -80,9 +122,7 @@ fn profile(name: &str, raw: Raw) -> Result<Profile, String> {
     let at = |problem: &str| format!("config.toml: brains.{name}: {problem}");
     match raw.kind {
         Kind::Cli => {
-            if raw.api.is_some() || raw.base_url.is_some() || raw.context.is_some() || raw.key_env.is_some() {
-                return Err(at("api, base_url, context and key_env belong to kind = \"api\""));
-            }
+            if raw.base_url.is_some() { return Err(at("base_url belongs to kind = \"api\"")); }
             Ok(Profile::Cli(CliProfile {
                 program: ProgramKey(raw.program.filter(|p| !p.is_empty()).unwrap_or_else(|| name.to_owned())),
                 model: raw.model.unwrap_or_default(),
@@ -93,17 +133,10 @@ fn profile(name: &str, raw: Raw) -> Result<Profile, String> {
             if raw.program.is_some() || raw.effort.is_some() {
                 return Err(at("program and effort belong to kind = \"cli\""));
             }
-            let wire = raw.api.ok_or_else(|| at("api is required: \"openai\" or \"anthropic\""))?;
             let base_url = raw.base_url.filter(|u| u.starts_with("http://") || u.starts_with("https://"))
                 .ok_or_else(|| at("base_url must be an http:// or https:// URL"))?;
             let model = raw.model.filter(|m| !m.is_empty()).ok_or_else(|| at("model is required"))?;
-            let key_env = raw.key_env.unwrap_or_default();
-            let env_name = key_env.bytes().enumerate().all(|(i, c)| c.is_ascii_uppercase() || c == b'_' || (i > 0 && c.is_ascii_digit()));
-            if !key_env.is_empty() && (!env_name || key_env.len() > 64) {
-                return Err(at("key_env is the NAME of an environment variable such as OPENAI_API_KEY, never the key itself"));
-            }
-            if raw.context == Some(0) { return Err(at("context must be above 0")); }
-            Ok(Profile::Api(ApiProfile { wire, base_url, model, context: raw.context, key_env }))
+            Ok(Profile::Api(ApiProfile { base_url, model }))
         }
     }
 }
@@ -198,12 +231,12 @@ mod tests {
     fn cli_and_api_profiles_parse() {
         let text = "[brains.fast]\nprogram = \"claude\"\nmodel = \"sonnet\"\neffort = \"low\"\n\
                     [brains.claude]\n\
-                    [brains.qwen]\nkind = \"api\"\napi = \"openai\"\nbase_url = \"http://localhost:11434/v1\"\nmodel = \"qwen3-coder:30b\"\ncontext = 32768\nkey_env = \"OPENAI_API_KEY\"\n";
+                    [brains.qwen]\nkind = \"api\"\nbase_url = \"http://localhost:11434/v1\"\nmodel = \"qwen3-coder:30b\"\n";
         let all = profiles(text).unwrap();
         assert_eq!(all.defined().collect::<Vec<_>>(), ["claude", "fast", "qwen"]);
         assert_eq!(all.get("fast"), Profile::Cli(CliProfile { program: ProgramKey("claude".into()), model: "sonnet".into(), effort: "low".into() }));
         assert_eq!(all.get("claude"), Profile::Cli(CliProfile { program: ProgramKey("claude".into()), model: String::new(), effort: String::new() }));
-        assert!(matches!(all.get("qwen"), Profile::Api(ApiProfile { wire: ApiWire::Openai, context: Some(32768), .. })));
+        assert_eq!(all.get("qwen"), Profile::Api(ApiProfile { base_url: "http://localhost:11434/v1".into(), model: "qwen3-coder:30b".into() }));
     }
 
     #[test]
@@ -211,17 +244,53 @@ mod tests {
         for (text, needle) in [
             ("[brains.x]\nmodle = \"a\"\n", "brains.x: unknown field `modle`"),
             ("[brains.x]\nkind = \"web\"\n", "brains.x"),
-            ("[brains.x]\napi = \"openai\"\n", "brains.x: api, base_url"),
+            ("[brains.x]\nbase_url = \"http://h\"\n", "brains.x: base_url belongs"),
+            ("[brains.x]\nkind = \"api\"\nkey_env = \"K\"\n", "unknown field `key_env`"),
             ("[brains.x]\nkind = \"api\"\nprogram = \"claude\"\n", "brains.x: program and effort belong"),
-            ("[brains.x]\nkind = \"api\"\napi = \"openai\"\nmodel = \"m\"\n", "base_url must be"),
-            ("[brains.x]\nkind = \"api\"\napi = \"openai\"\nbase_url = \"http://h\"\n", "model is required"),
-            ("[brains.x]\nkind = \"api\"\napi = \"openai\"\nbase_url = \"http://h\"\nmodel = \"m\"\nkey_env = \"sk-abc123\"\n", "never the key itself"),
+            ("[brains.x]\nkind = \"api\"\nmodel = \"m\"\n", "base_url must be"),
+            ("[brains.x]\nkind = \"api\"\nbase_url = \"http://h\"\n", "model is required"),
             ("[brains.\"a b\"]\n", "letters, digits"),
             ("brains = 3\n", "`brains` must hold"),
         ] {
             let err = profiles(text).unwrap_err();
             assert!(err.starts_with("config.toml: ") && err.contains(needle), "{text:?} -> {err}");
         }
+    }
+
+    fn api(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m".into() } }
+
+    #[test]
+    fn the_wire_and_url_follow_from_the_base_url() {
+        for (base, wire, url) in [
+            ("https://api.anthropic.com", ApiWire::Anthropic, "https://api.anthropic.com/v1/messages"),
+            ("https://api.anthropic.com/", ApiWire::Anthropic, "https://api.anthropic.com/v1/messages"),
+            ("https://api.anthropic.com/v1", ApiWire::Anthropic, "https://api.anthropic.com/v1/messages"),
+            ("https://API.Anthropic.com:443/v1/", ApiWire::Anthropic, "https://API.Anthropic.com:443/v1/messages"),
+            ("https://api.openai.com", ApiWire::Openai, "https://api.openai.com/v1/chat/completions"),
+            ("https://api.openai.com/v1", ApiWire::Openai, "https://api.openai.com/v1/chat/completions"),
+            ("http://localhost:11434/v1", ApiWire::Openai, "http://localhost:11434/v1/chat/completions"),
+            ("http://localhost:11434/v1/", ApiWire::Openai, "http://localhost:11434/v1/chat/completions"),
+            ("http://localhost:1234", ApiWire::Openai, "http://localhost:1234/v1/chat/completions"),
+            ("http://127.0.0.1:8080/", ApiWire::Openai, "http://127.0.0.1:8080/v1/chat/completions"),
+            ("https://openrouter.ai/api/v1", ApiWire::Openai, "https://openrouter.ai/api/v1/chat/completions"),
+            // A host that only contains the name is not Anthropic.
+            ("https://anthropic.com.example.org/v1", ApiWire::Openai, "https://anthropic.com.example.org/v1/chat/completions"),
+            ("http://notanthropic.com", ApiWire::Openai, "http://notanthropic.com/v1/chat/completions"),
+        ] {
+            let p = api(base);
+            assert_eq!((p.wire(), p.url().as_str()), (wire, url), "{base}");
+        }
+    }
+
+    #[test]
+    fn local_endpoints_need_no_key_and_each_wire_has_a_window() {
+        for local in ["http://localhost:11434/v1", "http://127.0.0.1:1234", "http://[::1]:8080/v1", "http://user:pw@localhost/v1"] {
+            assert!(api(local).is_local(), "{local}");
+        }
+        for cloud in ["https://api.openai.com", "https://api.anthropic.com", "http://192.168.1.5:8000/v1", "https://localhost.example.com"] {
+            assert!(!api(cloud).is_local(), "{cloud}");
+        }
+        assert_eq!((api("https://api.anthropic.com").window(), api("http://localhost:11434/v1").window()), (200_000, 128_000));
     }
 
     #[test]

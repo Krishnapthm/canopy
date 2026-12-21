@@ -1,6 +1,6 @@
 // Modified for Canopy.
 // A text prompt. Enter saves, Esc cancels. props: title, value, hint, command {name, args};
-// optional label (default "Name"), field (the argument the text goes in, default "name")
+// secret: true masks what is typed (a key); optional label (default "Name"), field (the argument the text goes in, default "name")
 // and submit (the button, default "Save").
 import { View, div } from "gpui-kit";
 import { v_flex, InputState } from "gpui-base";
@@ -10,6 +10,7 @@ export default class Prompt extends View {
   init(_props, cx) {
     this.text = props()?.value ?? "";
     this.input = InputState.new({ value: this.text });
+    if (props()?.secret) this.input.set_masked(true);
     if (this.text) this.input.set_selected_range({ start: 0, end: this.text.length });
     this.input.on("change", (_e, cx) => { this.text = this.input.value(); cx.notify(); });
     this.input.on("submit", () => this.submit());

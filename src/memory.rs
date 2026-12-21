@@ -14,7 +14,7 @@ mod tidy;
 pub use boot::scaled_budget;
 #[cfg(test)]
 use boot::tokens;
-pub use cli::{boot_note, cli, run_as_person};
+pub use cli::{boot_note, chat_boot, cli, run_as_orchestrator, run_as_person};
 #[allow(unused_imports)]
 pub use search::Hit;
 #[allow(unused_imports)]

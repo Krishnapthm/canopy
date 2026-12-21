@@ -89,6 +89,8 @@ impl AppWindow {
                     Err(e) => self.fail(e),
                 }
             }
+            "chat.api_key" => self.chat_api_key(text("key"), &profiles, window, cx),
+            "chat.api_key_remove" => self.chat_api_key_remove(&profiles, window, cx),
             "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles); self.chat_housekeeping(window, cx); }
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
@@ -101,6 +103,41 @@ impl AppWindow {
                 Err(e) => self.chat_toast("Cannot open the thread in a terminal", e, Level::Error, Some(open_chat()), window, cx),
             },
             other => self.fail(format!("{other} is not a chat command")),
+        }
+    }
+
+    /// The API brain in use, or a toast that says there is none.
+    fn chat_api_brain(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        match self.chat.resolve(profiles, &self.person) {
+            Ok(r) if r.api.is_some() => Some(r.name),
+            _ => {
+                self.chat_toast("This brain needs no API key", "Only a brain with kind = \"api\" has one. Pick one in the brain menu.".into(), Level::Info, Some(open_chat()), window, cx);
+                None
+            }
+        }
+    }
+
+    /// Without a key, asks for it (masked); with one, stores it in the system keychain. The key
+    /// is never logged, shown or written by Canopy: it goes from the prompt to the keychain.
+    fn chat_api_key(&mut self, key: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.chat_api_brain(profiles, window, cx) else { return };
+        let Some(key) = key else {
+            let spec = json!({ "mod": "prompt", "kind": "dialog", "width": 420, "props": {
+                "title": format!("API key for {name}"), "label": "Key", "field": "key", "value": "", "submit": "Save", "secret": true,
+                "hint": "Kept in your system keychain, never in config.toml", "command": { "name": "chat.api_key", "args": {} } } });
+            return self.open_overlay(mods::new_overlay_id(), spec, window, cx);
+        };
+        match crate::secret::set(&name, key) {
+            Ok(()) => self.chat_toast("API key saved", format!("Stored in your system keychain for {name}. Send your message again."), Level::Success, Some(open_chat()), window, cx),
+            Err(e) => self.chat_toast("Could not save the API key", e, Level::Error, Some(open_chat()), window, cx),
+        }
+    }
+
+    fn chat_api_key_remove(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.chat_api_brain(profiles, window, cx) else { return };
+        match crate::secret::remove(&name) {
+            Ok(()) => self.chat_toast("API key removed", format!("The key for {name} is gone from your system keychain."), Level::Info, Some(open_chat()), window, cx),
+            Err(e) => self.chat_toast("Could not remove the API key", e, Level::Error, Some(open_chat()), window, cx),
         }
     }
 
@@ -135,7 +172,7 @@ impl AppWindow {
                 this.chat_push_state(&profiles);
                 // The brain in use may differ from the one asked for (not installed): its models come next.
                 let listed = this.chat.listing.as_ref().and_then(|l| l.models_for.clone());
-                if this.chat.resolve(&profiles, &this.person).is_ok_and(|r| listed.as_ref() != Some(&r.program)) {
+                if this.chat.resolve(&profiles, &this.person).is_ok_and(|r| r.api.is_none() && listed.as_ref() != Some(&r.program)) {
                     this.chat_refresh(window, cx);
                 }
             });
@@ -168,9 +205,9 @@ impl AppWindow {
             self.chat.listing = Some(chat::Listing { installed, ..Default::default() });
         }
         let spec = self.chat.spec(profiles, &self.person)?;
-        let name = self.chat.resolve(profiles, &self.person)?.name;
-        let (process, events) = brain::start(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
-        let generation = self.chat.attach(process, name, spec.program);
+        let resolved = self.chat.resolve(profiles, &self.person)?;
+        let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
+        let generation = self.chat.attach(process, resolved.name, resolved.program);
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 if this.update_in(cx, |this, window, cx| this.chat_event(generation, Some(event), window, cx)).is_err() { return; }
@@ -205,6 +242,7 @@ impl AppWindow {
         if let Some((message, fix)) = mapped.problem { self.chat_problem(&message, fix, &profiles, window, cx); }
         if let Some(usage) = mapped.done {
             self.chat_compact(usage, &profiles, window, cx);
+            self.chat_overflowed(&profiles, window, cx);
             self.chat_housekeeping(window, cx);
         }
     }
@@ -219,16 +257,51 @@ impl AppWindow {
         };
         let prompt = job.prompt();
         cx.spawn_in(window, async move |this, cx| {
-            let reply = cx.background_executor().spawn(async move { brain::oneshot(&spec, &prompt) }).await;
+            let reply = cx.background_executor().spawn(async move { brain::oneshot_any(&spec, &prompt) }).await;
             let _ = this.update_in(cx, |this, window, cx| this.chat_compacted(job, reply, window, cx));
         }).detach();
     }
 
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Err(e) = self.chat.finish_compaction(job, reply) {
-            self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
+        let resend = self.chat.overflow_resend();
+        match self.chat.finish_compaction(job, reply) {
+            Ok(()) => if let (Some(ask), Ok(profiles)) = (resend, Profiles::load()) { return self.chat_resend(&ask, &profiles, window, cx); },
+            Err(e) => {
+                self.chat.overflow_cancel();
+                self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
+            }
         }
         self.chat_housekeeping(window, cx);
+    }
+
+    /// The thread was too long for the model: its older turns are folded, so the same message goes again, once.
+    fn chat_resend(&mut self, ask: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(e) = self.chat_start(profiles, window, cx) {
+            self.chat.overflow_cancel();
+            return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
+        }
+        let (command, events) = self.chat.resend(ask);
+        self.chat.command(command);
+        self.chat_send(events);
+        self.chat_push_state(profiles);
+    }
+
+    /// A turn ended for length: fold the older turns now, whatever `thread.compact_at` says.
+    fn chat_overflowed(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let job = match self.chat.overflow_fold(&self.person) {
+            None => return,
+            Some(Ok(job)) => job,
+            Some(Err(e)) => return self.chat_toast("The message does not fit", e, Level::Error, Some(open_chat()), window, cx),
+        };
+        let spec = match self.chat.job_spec(profiles, &self.person, "") {
+            Ok(spec) => spec,
+            Err(e) => return self.chat_compacted(job, Err(e), window, cx),
+        };
+        let prompt = job.prompt();
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = cx.background_executor().spawn(async move { brain::oneshot_any(&spec, &prompt) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.chat_compacted(job, reply, window, cx));
+        }).detach();
     }
 
     /// Memory upkeep that waits for a quiet moment: notes a thread end, and starts the tidy when
@@ -250,7 +323,7 @@ impl AppWindow {
         };
         let prompt = store.tidy_prompt(memory::now(), Some(&self.chat.current().slug));
         cx.spawn_in(window, async move |this, cx| {
-            let reply = cx.background_executor().spawn(async move { brain::oneshot(&spec, &prompt) }).await;
+            let reply = cx.background_executor().spawn(async move { brain::oneshot_any(&spec, &prompt) }).await;
             let _ = this.update_in(cx, |this, window, cx| this.chat_tidied(reply, review, window, cx));
         }).detach();
     }
@@ -280,8 +353,18 @@ impl AppWindow {
         let title = match fix {
             Fix::Login => "The brain needs you to sign in",
             Fix::Install => "The brain's CLI is missing",
-            Fix::Retry | Fix::None | Fix::SwitchBrain => "The brain stopped",
+            Fix::KeyMissing => "No API key set",
+            Fix::KeyRefused => "The API key was refused",
+            Fix::Config => "The brain's endpoint needs attention",
+            Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => "The brain stopped",
         };
+        // A key problem is fixed in place: the toast opens the prompt for it, whatever fallback exists.
+        if matches!(fix, Fix::KeyMissing | Fix::KeyRefused) {
+            return self.chat_toast(title, message.to_owned(), Level::Error, Some(("chat.api_key".into(), json!({}))), window, cx);
+        }
+        if fix == Fix::Config {
+            return self.chat_toast(title, message.to_owned(), Level::Error, Some(open_config()), window, cx);
+        }
         let current = self.chat.resolve(profiles, &self.person).map(|r| r.name).unwrap_or_default();
         let next = chat::fallback(&self.person, &self.chat.offered(profiles, &self.person), &current);
         match (self.person.brain_switch, next) {

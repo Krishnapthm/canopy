@@ -30,11 +30,11 @@ impl Command {
     }
 }
 
-const fn req(name: &'static str) -> Arg {
+pub(crate) const fn req(name: &'static str) -> Arg {
     Arg { name, required: true }
 }
 
-const fn opt(name: &'static str) -> Arg {
+pub(crate) const fn opt(name: &'static str) -> Arg {
     Arg { name, required: false }
 }
 
@@ -90,6 +90,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("chat.project", &[opt("slug"), opt("follow")], "Show the chat thread of the project slug, or with follow: true follow the active space again. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.new_thread", &[], "Start a new, empty chat thread in the current project. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.terminal", &[], "Open a terminal that resumes the chat thread's brain session. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.api_key", &[opt("key")], "Store the API key of the chat's api brain in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.api_key_remove", &[], "Delete the api brain's key from the system keychain. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.memory", &[], "Open the Memory tab of the Files panel. Only the person can run it.").with(Authority::User, Effect::Harmless),
     cmd("memory.refresh", &[], "Send the Memory pane the files and review items of the memory folder. Only the person can run it.").with(Authority::User, Effect::Harmless),
     cmd("memory.forget", &[req("file")], "Forget a memory file (a path like notes/x.md relative to the memory folder): its lines are tombstoned in forgotten.md, then it is deleted, as `canopy memory forget` does. Only the person can run it.").with(Authority::User, Effect::Destroys),

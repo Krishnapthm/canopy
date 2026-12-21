@@ -110,7 +110,11 @@ export default class Chat extends View {
   picker(s, t) {
     const rows = {
       project: [{ id: "follow", label: "Follow the active space", on: s.follow }, ...(s.threads ?? []).map(p => ({ id: p.slug, label: p.name, status: p.status, on: !s.follow && p.slug === s.project?.slug }))],
-      brain: (s.brains ?? []).map(b => ({ id: b.name, label: b.label, icon: b, on: b.name === s.brain?.name, note: b.kind === "api" ? b.model : null })),
+      brain: [
+        ...(s.brains ?? []).map(b => ({ id: b.name, label: b.label, icon: b, on: b.name === s.brain?.name, note: b.kind === "api" ? b.model : null })),
+        // The key of the api brain in use lives in the system keychain, never in config.toml.
+        ...(s.brain?.kind === "api" ? [{ id: "@key", label: "Set API key…" }, { id: "@key-remove", label: "Remove API key" }] : []),
+      ],
       model: ["", ...(s.models ?? [])].map(m => ({ id: m, label: m || "CLI default", on: m === (s.model ?? "") })),
       effort: ["", ...(s.efforts ?? [])].map(m => ({ id: m, label: m || "CLI default", on: m === (s.effort ?? "") })),
     }[this.menu] ?? [];
@@ -118,6 +122,8 @@ export default class Chat extends View {
       const m = this.menu;
       this.menu = null;
       if (m === "project") run("chat.project", r.id === "follow" ? { follow: true } : { slug: r.id });
+      else if (r.id === "@key") run("chat.api_key", {});
+      else if (r.id === "@key-remove") run("chat.api_key_remove", {});
       else if (m === "brain") run("chat.brain", { name: r.id });
       else if (m === "model") run("chat.model", { model: r.id });
       else run("chat.effort", { effort: r.id });

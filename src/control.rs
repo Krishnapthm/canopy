@@ -191,6 +191,12 @@ pub fn client(args: &[String]) -> i32 {
             .is_some_and(|reply| reply["live"] == true)
         { 0 } else { 3 };
     }
+    // The tools an API brain's model sees, for scripts/orchestrator-eval.ts.
+    if args == ["commands", "--tools"] {
+        let tools: Vec<Value> = crate::brain::tools::definitions().into_iter().map(|t| json!({"name": t.name, "description": t.description, "schema": t.schema})).collect();
+        println!("{}", serde_json::to_string_pretty(&tools).unwrap());
+        return 0;
+    }
     if args == ["commands"] {
         println!("{}", serde_json::to_string_pretty(&crate::commands::listing()).unwrap());
         return 0;
