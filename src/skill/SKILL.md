@@ -18,7 +18,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 
 ## Ground rules
 
-- Run `canopy ping` once before using the window. If it exits 3, tell the person Canopy is unreachable and continue the task normally.
+- Run `canopy ping` once before using the window. If it exits 3, tell the person Canopy is unreachable and continue the task normally. If it also printed "not running inside terminal", the session inherited another terminal's environment (a Claude background session): say so, since `canopy`, `hc` and tools like `gh` may be pointed at the wrong place.
 - Inspect before acting: `canopy ls` (spaces, tabs, terminals, pane ids),
   `canopy status` (layout, focus, errors), `canopy commands` (every app command
   with its arguments). Use ids from these, never guesses.
