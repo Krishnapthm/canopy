@@ -221,7 +221,7 @@ impl Store {
 
 /// Where the last `n` turns begin in `entries`: the index of the `n`th-latest user message, or 0
 /// when there are fewer turns. `n == 0` keeps nothing (the end).
-fn turns_start(entries: &[Stamped], n: usize) -> usize {
+pub fn turns_start(entries: &[Stamped], n: usize) -> usize {
     if n == 0 { return entries.len(); }
     let starts: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| matches!(e.entry, Entry::User { .. })).map(|(i, _)| i).collect();
     starts.len().checked_sub(n).map_or(0, |i| starts[i])

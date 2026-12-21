@@ -5,6 +5,7 @@
 mod bench;
 mod brain;
 mod chat;
+mod handoff;
 mod app_menu;
 mod commands;
 mod config;

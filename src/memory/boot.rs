@@ -4,7 +4,6 @@ use super::{Card, ProjectSlug, Store};
 use chrono::NaiveDate;
 
 /// Tokens as this module counts them: characters / 4, rounded up.
-#[cfg(test)]
 pub fn tokens(text: &str) -> usize { text.chars().count().div_ceil(4) }
 
 /// The three lines every L0 packet ends its header with.
