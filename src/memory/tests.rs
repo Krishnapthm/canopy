@@ -122,7 +122,7 @@ fn a_forgotten_fact_never_comes_back() {
     s.add_note(&NoteTopic::parse("old").unwrap(), NoteKind::Fact, "user", "the staging server is box-9.", today()).unwrap();
     s.forget_file("notes/old.md", today()).unwrap();
     assert!(!s.note_path(&NoteTopic::parse("old").unwrap()).exists());
-    assert!(s.is_forgotten("staging server is box-9"));
+    assert!(s.is_forgotten("note: the staging server is box-9, still."));
 }
 
 #[test]
