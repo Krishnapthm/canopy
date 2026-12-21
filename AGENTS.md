@@ -15,10 +15,14 @@ Read AGENTS.local.md too when present.
   Build and checks). Never run a bare app binary.
 - Never leave an app or core you started running after a step, except the dev
   window.
-- No telemetry, feedback uploads or app-owned network requests, with one exception:
-  the update check (src/update.rs), a single request to github.com for the newest
+- No telemetry, feedback uploads or app-owned network requests, with two exceptions.
+  First, the update check (src/update.rs): a single request to github.com for the newest
   release when the app starts, off with `updates.check = false`. It never repeats,
-  never sends anything but the request, and never installs unasked.
+  never sends anything but the request, and never installs unasked. Second, the model
+  endpoint the user wrote as `base_url` in a `[brains.<name>]` `kind = "api"` table
+  (src/brain/api.rs): requests go only to that URL, only while a turn runs, through
+  the system `curl`, and its key lives only in the system keychain (src/secret.rs),
+  never in config.toml, argv, logs or Canopy's files.
 - Every feature PR reports before and after memory and benchmark numbers.
 - No push, repo creation, publishing or release without the maintainer's instruction.
 - No em dashes. Commit as type(scope): description, lowercase, imperative,

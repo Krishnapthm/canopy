@@ -386,6 +386,20 @@ Open a terminal that resumes the chat thread's brain session. Only the person ca
 
 No arguments.
 
+## `chat.api_key`
+
+Store the API key of the chat's api brain in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `key` | no |
+
+## `chat.api_key_remove`
+
+Delete the api brain's key from the system keychain. Only the person can run it.
+
+No arguments.
+
 ## `chat.memory`
 
 Open the Memory tab of the Files panel. Only the person can run it.
