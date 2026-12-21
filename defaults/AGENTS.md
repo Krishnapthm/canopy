@@ -596,6 +596,15 @@ The main ones:
   `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`.
   On the canvas, `space.select`, `space.next` and `space.prev` enter the space (like opening its card on Home), not just mark it active.
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
+- Device leases and reports (see `docs/wiki/Verification.md`): `canvas.pane_lease {pane}` and
+  `canvas.pane_release {pane}` (a simulator or browser pane has at most one agent holder, kept in memory; while it
+  is held, every other agent is refused `canvas.sim_input`, `canvas.sim_home`, `canvas.sim_shutdown`, `canvas.pane_open`
+  and the browser tab, back, forward, reload, home and viewport commands, with an error naming the holder; `read` and
+  `shot` never need it; the person and the orchestrator are never refused and may release any lease; a lease ends on
+  release, when the holder's terminal exits, or after `verify.lease_timeout` seconds without it driving the pane) and
+  `verify.report {check, pass, shots?, steps?}` (a helper's check, with the absolute paths of saved screenshots as
+  evidence, appended to the chat thread). `canvas.pane_new` takes `device: true` for `canopy spawn --device`. CLI:
+  `canopy pane lease|release <pane>`, `canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps "<repro>"]`.
 - Orchestrator control (see `docs/wiki/Orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
   id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
   `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
@@ -838,6 +847,13 @@ sounds = { enabled = true }
   first". `thread.compact_at` (default `0.7`, 0.1..0.95) and `thread.keep_turns` (default `20`,
   1..1000) tell the orchestrator chat when to fold older turns into the running summary and how many
   recent turns to keep word for word.
+- Verification (the wiki's Verification page has the rest): `verify.devices` (default `per-helper`) is how
+  `canopy spawn --device` finds a helper's simulator or browser: `per-helper` opens a fresh pane for each,
+  `shared` reuses a wired pane nobody holds, else opens one. `verify.lease_timeout` (default `300`,
+  30..86400) is the seconds a helper may hold a device without driving it before the lease ends.
+  `verify.memory_warning` (default `true`) warns before a new simulator opens when free memory is under
+  1.5 GB, with Share devices instead (`verify.devices = "shared"`), and refuses an agent's `--device sim`
+  spawn while it is low.
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.

@@ -179,15 +179,17 @@ export default class Chat extends View {
             .child(ui.button(`${id}-always`, "Always allow", "secondary").on_click(() => run("chat.approve", { id: e.id, decision: "always" })))
             .child(ui.button(`${id}-allow`, "Allow", "primary").on_click(() => run("chat.approve", { id: e.id, decision: "allow" })))));
       }
-      case "report": {
-        const ok = (e.checks ?? []).every(c => c.ok);
-        return this.card(id, t, ok ? t.done : t.red)
-          .child(h_flex().gap(6).items_center().child(div().font_semibold().child(ok ? "Verified" : "Verification failed")).child(div().text_color(t.dim).child(e.by ?? "")))
-          .children((e.checks ?? []).map((c, j) => this.chip(`${id}-c${j}`, c.ok ? "✓" : "✕", c.name, c.note, t, c.ok ? t.done : t.red)))
-          .when(!!(e.shots?.length), el => el.child(h_flex().gap(6).children(e.shots.map((p, j) =>
-            image(p).h(140).rounded(ui.size.radiusSm)))))
-          .when(!e.evidence, el => el.child(div().text_color(t.blocked).text_size(ui.size.small).child("No evidence attached: unverified")));
-      }
+      case "verify":
+        // A helper's report: plain text only. A screenshot path opens as an image pane.
+        return this.card(id, t, e.ok ? t.done : t.red)
+          .child(h_flex().gap(6).items_center()
+            .child(div().font_semibold().text_color(e.ok ? t.done : t.red).child(e.ok ? "PASS" : "FAIL"))
+            .child(div().min_w(0).truncate().child(e.check ?? "")))
+          .when(!!e.steps, el => el.child(div().text_size(ui.size.small).text_color(t.dim).child(e.steps)))
+          .children((e.shots ?? []).map((p, j) => h_flex().id(`${id}-s${j}`).gap(6).items_center().text_size(ui.size.small).text_color(t.accent ?? t.foreground)
+            .cursor_pointer().hover(s => s.bg(t.hover)).on_click(() => run("canvas.pane_new", { kind: "file", path: p }))
+            .child(div().truncate().child(p))))
+          .when(!(e.shots?.length), el => el.child(div().text_color(t.blocked).text_size(ui.size.small).child("No screenshot attached: no evidence")));
       case "error":
         return this.card(id, t, t.red).child(div().text_color(t.red).font_medium().child(e.message ?? "Something went wrong"))
           .when(!!e.fix, el => el.child(div().text_color(t.dim).child(e.fix)))

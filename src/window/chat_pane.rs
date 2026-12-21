@@ -16,7 +16,7 @@ fn open_config() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": 
 impl AppWindow {
     /// Sends `{name, args}` events to every shown chat pane. A closed pane misses them: it asks
     /// for the state and history again when it opens.
-    fn chat_send(&self, events: Vec<Value>) {
+    pub(in crate::window) fn chat_send(&self, events: Vec<Value>) {
         for event in events { mods::send_command("chat", &event.to_string()); }
     }
 

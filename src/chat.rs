@@ -102,8 +102,8 @@ pub fn entry_json(entry: &Entry, n: usize) -> Value {
             "kind": "approval", "id": format!("h{n}"), "tool": tool, "detail": detail,
             "state": if *decision == Decision::Denied { "denied" } else { "allowed" } }),
         Entry::Helper { pane, name, .. } => json!({ "kind": "helper", "terminal": pane, "name": name }),
-        Entry::Verification { summary, ok, evidence } => json!({
-            "kind": "report", "checks": [{ "ok": ok, "name": summary }], "shots": evidence, "evidence": !evidence.is_empty() }),
+        Entry::Verification { summary, ok, evidence, steps } => json!({ "kind": "verify", "check": summary, "ok": ok, "shots": evidence, "steps": steps }),
+        Entry::Unverified { helper } => json!({ "kind": "notice", "text": format!("unverified: {helper} finished without evidence") }),
         Entry::Switched { from, to } => json!({ "kind": "notice", "text": format!("Brain changed from {from} to {to}") }),
     }
 }
@@ -515,6 +515,13 @@ impl Chat {
         self.running = true;
         self.failed = false;
         (command, vec![entry_push(entry_json(&entry, 0)), push("turn", json!({ "running": true }))])
+    }
+
+    /// A line the window adds to the thread: a helper's report, or the note that a helper
+    /// finished without one. Returns the pane events that show it.
+    pub fn add(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
+        self.thread().and_then(|t| t.append(entry.clone())).map_err(|e| format!("could not save to the chat thread: {e}"))?;
+        Ok(vec![entry_push(entry_json(&entry, 0))])
     }
 
     pub fn command(&self, command: BrainCommand) {

@@ -87,7 +87,7 @@ canopy pane read p4                               # use the simulator pane ID pr
   opens another page on the same device.
 
 More: [references/browser.md](references/browser.md),
-[references/simulator.md](references/simulator.md).
+[references/simulator.md](references/simulator.md), [references/verify.md](references/verify.md) (device leases, reports).
 
 ## Plans and comments
 

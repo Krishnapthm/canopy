@@ -175,6 +175,10 @@ struct Entry {
     /// a command typed in a terminal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<String>,
+    /// Arguments added only to a helper started with `canopy spawn --device`, so it can drive and
+    /// report on its device without permission prompts (sessions you start keep asking).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    device_flags: Vec<String>,
     /// Released programs.json files declared Claude's hooks as `{"hooks": …}` here; read as `hooks`
     /// with the `claude-plugin` format.
     #[serde(default, skip_serializing)]
@@ -358,6 +362,7 @@ impl Entry {
         if !mine.resume.is_empty() { self.resume = mine.resume; }
         if !mine.continue_session.is_empty() { self.continue_session = mine.continue_session; }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
+        if !mine.device_flags.is_empty() { self.device_flags = mine.device_flags; }
         if let Some(hooks) = mine.hooks.or_else(|| mine.session_plugin.as_ref().and_then(|p| p.get("hooks").cloned())) {
             self.hook_format = mine.hook_format.or(mine.session_plugin.is_some().then_some(HookFormat::ClaudePlugin)).or(self.hook_format);
             self.hooks = Some(hooks);
@@ -384,7 +389,7 @@ impl Entry {
 const AGENTS_FIRST: &[&str] = &["claude", "codex", "pi", "opencode", "cursor", "copilot", "amp", "gemini", "grok"];
 
 /// Every agent the table can start (entries with `run`), most picked first:
-/// `{ key, name, icon, tint, tile, color, run }`.
+/// `{ key, name, icon, tint, tile, color, run, device_flags }`.
 pub fn startable() -> Vec<Value> {
     TABLE.with(|t| {
         let t = t.borrow();
@@ -395,6 +400,7 @@ pub fn startable() -> Vec<Value> {
                 let e = &t.programs[k];
                 let mut v = shown(k, e, None, false, true);
                 v["run"] = json!(e.run);
+                v["device_flags"] = json!(e.device_flags);
                 v
             })
             .collect()
@@ -1053,7 +1059,10 @@ mod tests {
         assert!(hooks["UserPromptSubmit"].to_string().contains("hook wire"));
         assert_eq!(hooks["PreToolUse"][0]["matcher"], "Bash");
         assert!(hooks["PreToolUse"].to_string().contains("hook work"));
-        assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
+        // A helper must never be stopped by a permission prompt for the commands it is told to use.
+        let allowed = table.programs["claude"].launch_settings.as_ref().unwrap().to_string();
+        assert!(allowed.contains("Bash(canopy wire:*)") && !allowed.contains("canopy pane"), "only device helpers skip prompts for pane and verify");
+        assert!(["pane", "verify"].iter().all(|verb| table.programs["claude"].device_flags.join(" ").contains(&format!("Bash(canopy {verb}:*)"))));
         assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
         assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
         let codex = &table.programs["codex"];

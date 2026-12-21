@@ -109,8 +109,11 @@ pub enum Entry {
     Approval { tool: String, detail: String, decision: Decision },
     /// A helper the orchestrator started: its pane, name and task.
     Helper { pane: String, name: String, task: String },
-    /// A verification report from a helper, with evidence (file paths of screenshots).
-    Verification { summary: String, ok: bool, evidence: Vec<String> },
+    /// A verification report from a helper: the check, the verdict, evidence (file paths of
+    /// screenshots) and the steps to reproduce.
+    Verification { summary: String, ok: bool, evidence: Vec<String>, #[serde(default, skip_serializing_if = "Option::is_none")] steps: Option<String> },
+    /// A helper started with a device finished without reporting a check.
+    Unverified { helper: String },
     /// The brain changed; a handoff packet started the new one.
     Switched { from: String, to: String },
 }
@@ -124,10 +127,11 @@ impl Entry {
         };
         match &mut self {
             Entry::User { text } | Entry::Assistant { text, .. } => cap(text),
-            Entry::Tool { summary, .. } | Entry::Verification { summary, .. } => cap(summary),
+            Entry::Tool { summary, .. } => cap(summary),
+            Entry::Verification { summary, steps, .. } => { cap(summary); if let Some(s) = steps { cap(s); } }
             Entry::Approval { detail, .. } => cap(detail),
             Entry::Helper { task, .. } => cap(task),
-            Entry::Switched { .. } => {}
+            Entry::Switched { .. } | Entry::Unverified { .. } => {}
         }
         self
     }
@@ -232,6 +236,7 @@ pub fn transcript_text(entries: &[Stamped], max: usize) -> String {
         Entry::Approval { tool, detail, decision } => format!("[approval {decision:?} for {tool}: {detail}]"),
         Entry::Helper { name, task, .. } => format!("[started helper {name}: {task}]"),
         Entry::Verification { summary, ok, .. } => format!("[verification {}: {summary}]", if *ok { "passed" } else { "failed" }),
+        Entry::Unverified { helper } => format!("[unverified: {helper} finished without evidence]"),
         Entry::Switched { .. } => return None,
     })).collect();
     let text = lines.join("\n");
@@ -370,7 +375,7 @@ mod tests {
         thread.append(Entry::Assistant { text: "two panes".into(), brain: "claude".into() }).unwrap();
         thread.append(Entry::Approval { tool: "Bash".into(), detail: "git push".into(), decision: Decision::Denied }).unwrap();
         thread.append(Entry::Helper { pane: "t3".into(), name: "fixer".into(), task: "fix it".into() }).unwrap();
-        thread.append(Entry::Verification { summary: "ok".into(), ok: true, evidence: vec!["/tmp/a.png".into()] }).unwrap();
+        thread.append(Entry::Verification { summary: "ok".into(), ok: true, evidence: vec!["/tmp/a.png".into()], steps: None }).unwrap();
         let entries = thread.entries();
         assert_eq!(entries.len(), 6);
         assert!(matches!(&entries[0].entry, Entry::User { text } if text == "hi"));
