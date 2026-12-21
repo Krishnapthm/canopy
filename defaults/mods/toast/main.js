@@ -67,6 +67,9 @@ export default class Toast extends View {
               .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(command); this.copied = true; cx.notify(); })
               .child(this.copied ? "Copied" : "Copy")))),
       )
+      // Extra buttons a toast may carry (`actions`: [{label, name, args}]): each runs, then closes the toast.
+      .when(Boolean(p.actions?.length), (el) => el.child(h_flex().flex_none().gap(2).items_center()
+        .children(p.actions.map((a, i) => button(`toast-act-${i}`, a.label, () => { run(a.name, a.args ?? {}); closeOverlay(p.overlay); })))))
       .when(expandable, (el) => el.child(h_flex().flex_none().gap(2).items_center()
         .when(open && Boolean(p.action?.name), (row) => row.child(button("toast-jump", p.action.label ?? "Go to", jump)))
         .when(open, (row) => row.child(button("toast-copy", this.copied ? "Copied" : "Copy", (cx) => {

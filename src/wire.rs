@@ -274,20 +274,22 @@ fn spawn_argv(run: &[String], model: Option<&str>, prompt: Option<&str>, parent:
     argv
 }
 
-/// `canopy spawn <program> --name <n> [--model <m>] [-- <prompt>]`: starts another agent as a
-/// real terminal beside the caller, wired to it (the core records the caller as its parent).
+/// `canopy spawn <program> --name <n> [--model <m>] [--device <spec>] [-- <prompt>]`: starts another
+/// agent as a real terminal beside the caller, wired to it (the core records the caller as its
+/// parent). With `--device` it first opens a simulator or browser pane for it (see src/verify.rs).
 fn spawn(args: &[String]) -> Result<String, Failed> {
-    const USAGE: &str = "usage: canopy spawn <program> --name <name> [--model <model>] [-- <first message>]";
+    const USAGE: &str = "usage: canopy spawn <program> --name <name> [--model <model>] [--device sim[:<udid>]|browser[:<url>]] [-- <first message>]";
     let (head, prompt) = match args.iter().position(|a| a == "--") {
         Some(i) => (&args[..i], Some(args[i + 1..].join(" ")).filter(|p| !p.trim().is_empty())),
         None => (args, None),
     };
-    let (mut program, mut name, mut model) = (None, None, None);
+    let (mut program, mut name, mut model, mut device) = (None, None, None, None);
     let mut words = head.iter();
     while let Some(w) = words.next() {
         match w.as_str() {
             "--name" => name = words.next().cloned(),
             "--model" => model = words.next().cloned(),
+            "--device" => device = Some(crate::verify::DeviceSpec::parse(words.next().ok_or_else(|| (2, "--device needs sim[:<udid>] or browser[:<url>]".to_owned()))?).map_err(|e| (2, e))?),
             _ if program.is_none() && !w.starts_with('-') => program = Some(w.clone()),
             _ => return fail(format!("unexpected '{w}'\n{USAGE}")),
         }
@@ -303,6 +305,16 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     let run: Vec<String> = serde_json::from_value(run["run"].clone()).unwrap_or_default();
     let me = Me::new()?;
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "canopy".into());
+    // A device opens first, so the helper's message can name its pane; the app wires it to the
+    // helper and leases it when the helper's terminal shows up (label canopy.device).
+    let mut device_pane = None;
+    if let Some(spec) = &device {
+        let shared = crate::settings::load_person().is_ok_and(|p| p.verify_devices == crate::lease::Devices::Shared);
+        let reply = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, shared)})).map_err(|e| (2, e))?;
+        if let Some(error) = reply["error"].as_str() { return fail(error); }
+        device_pane = Some(reply["pane"].as_str().ok_or_else(|| (2, "the window opened no device pane".to_owned()))?.to_owned());
+    }
+    let prompt = match &device_pane { Some(pane) => Some(crate::verify::start_message(prompt.as_deref(), pane)), None => prompt };
     let argv = spawn_argv(&run, model.as_deref(), prompt.as_deref(), &me.rec.addr, &exe);
     // `hc run` from inside a core terminal makes the caller the parent. `hc()` runs it from the
     // home folder, so the child's folder is passed: the one the caller works in.
@@ -314,11 +326,15 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     if let Some(space) = me.rec.raw["labels"]["herdr.space"].as_str().filter(|v| !v.is_empty()) {
         hc_args.extend(["--label".into(), format!("herdr.space={space}")]);
     }
+    if let Some(pane) = &device_pane {
+        hc_args.extend(["--label".into(), format!("{}={pane}", crate::verify::DEVICE_LABEL)]);
+    }
     hc_args.push("--".into());
     hc_args.extend(argv);
     let refs: Vec<&str> = hc_args.iter().map(String::as_str).collect();
     match hc(&refs, Duration::from_secs(30)) {
-        Ok((0, ..)) => Ok(format!("started {name}, wired to you. It reports back with hc send; wait for it with hc wait --children any, and find its address with canopy wire")),
+        Ok((0, ..)) => Ok(format!("started {name}{}, wired to you. It reports back with hc send; wait for it with hc wait --children any, and find its address with canopy wire",
+            device_pane.map(|p| format!(" with device {p} (leased to it, wired to you)")).unwrap_or_default())),
         Ok((_, _, err)) => fail(hc_message(&err)),
         Err(e) => fail(e),
     }
