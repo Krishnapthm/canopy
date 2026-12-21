@@ -98,7 +98,7 @@ Usage:
   canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
-  canopy memory list|search|read|edit|forget|remember|review|promote|boot  the local memory files
+  canopy memory list|search|read|edit|forget|remember|review|promote|boot  the local memory files (remember and boot take --project <name>)
   canopy config                 Settings defaults and explanations
   canopy --skill                Agent Skill: driving the window, and where hc fits
   canopy skill remove           delete the skill Canopy installed for your agents

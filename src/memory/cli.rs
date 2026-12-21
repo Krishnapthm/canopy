@@ -191,6 +191,14 @@ fn open_editor(path: &std::path::Path) -> Result<(), String> {
     if status.success() { Ok(()) } else { Err(format!("{program} exited with {status}")) }
 }
 
+/// A verb as the person, for the app's own buttons (the Memory pane): what the command prints,
+/// or why it refused. The same code as `canopy memory forget` and `review accept`.
+pub fn run_as_person(args: &[&str]) -> Result<String, String> {
+    let store = Store::open().ok_or("memory is off ([memory] enabled = false in config.toml)")?;
+    let verb = parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())?;
+    run(&store, &Role::Person, verb, &|_| Err("edit memory files in a file pane".into()))
+}
+
 /// `canopy memory ...`; the exit code: 0 done, 1 refused, 2 usage.
 pub fn cli(args: &[String]) -> i32 {
     let verb = match parse(args) { Ok(v) => v, Err(e) => { eprintln!("canopy memory: {e}"); return 2; } };

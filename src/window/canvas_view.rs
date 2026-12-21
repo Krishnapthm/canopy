@@ -2255,6 +2255,18 @@ impl AppWindow {
         }
         slots
     }
+    /// Selects the Files panel tab of a dockable mod pane kind (`mod:changes`), or docks a new one.
+    pub(in crate::window) fn show_dock(&mut self, kind: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.canvas_state;
+        // The strip's own ownership rules, so a pane with no explicit space is found too.
+        let open = state.panel_tabs()
+            .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
+            .cloned();
+        match open {
+            Some(tab) => self.select_panel_tab(Some(tab), window, cx),
+            None => self.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
+        }
+    }
     /// Starts a pending review and selects the matching plan tab in the dock.
     pub(super) fn begin_plan_review(
         &mut self,
@@ -5901,17 +5913,7 @@ impl AppWindow {
         tabs = control()
             .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
                 .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let state = &this.canvas_state;
-                    // The strip's own ownership rules, so a pane with no explicit space is found too.
-                    let open = state.panel_tabs()
-                        .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
-                        .cloned();
-                    match open {
-                        Some(tab) => this.select_panel_tab(Some(tab), window, cx),
-                        None => this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
-                    }
-                }))))
+                .on_click(cx.listener(move |this, _, window, cx| this.show_dock(&kind, window, cx)))))
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
