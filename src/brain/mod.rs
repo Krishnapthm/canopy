@@ -17,13 +17,15 @@
 //! every thread blocks on a pipe or channel. `Brain::shutdown` (or drop) ends the process, and
 //! the next [`start`] resumes the thread by its vendor session id.
 
+pub mod api;
 pub mod claude;
 pub mod codex;
 pub mod profile;
+pub mod tools;
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -72,6 +74,14 @@ pub enum Fix {
     Retry,
     /// Switch to another brain.
     SwitchBrain,
+    /// An API brain has no key, and its endpoint wants one: set it in the keychain.
+    KeyMissing,
+    /// The endpoint refused the API key: set a new one.
+    KeyRefused,
+    /// The thread outgrew the model's window: fold the older turns into the summary and send again.
+    Compact,
+    /// Something in config.toml is wrong (a URL, a model name): open it.
+    Config,
 }
 
 /// What a brain tells the chat pane. The same events whatever CLI is behind it.
@@ -149,7 +159,7 @@ pub struct BrainSpec {
     pub env: Vec<(String, String)>,
 }
 
-enum Input {
+pub(crate) enum Input {
     Line(String),
     Command(BrainCommand),
     Closed { stderr: String, success: bool },
@@ -159,11 +169,16 @@ enum Input {
 /// A running brain process. Dropping it ends the process.
 pub struct Brain {
     input: Sender<Input>,
-    child: Arc<Mutex<Child>>,
+    /// Ends whatever the brain runs (the process, or the request in flight).
+    kill: Arc<dyn Fn() + Send + Sync>,
     stopping: Arc<AtomicBool>,
 }
 
 impl Brain {
+    pub(crate) fn new(input: Sender<Input>, kill: Arc<dyn Fn() + Send + Sync>, stopping: Arc<AtomicBool>) -> Self {
+        Self { input, kill, stopping }
+    }
+
     /// Hands a command to the brain. Ignored once the process has ended.
     pub fn send(&self, command: BrainCommand) {
         let _ = self.input.try_send(Input::Command(command));
@@ -173,9 +188,7 @@ impl Brain {
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         let _ = self.input.try_send(Input::Stop);
-        if let Ok(mut child) = self.child.lock() {
-            let _ = child.kill();
-        }
+        (self.kill)();
     }
 }
 
@@ -284,7 +297,37 @@ pub fn spawn(argv: &[String], cwd: &std::path::Path, env: &[(String, String)], m
             }
         }
     });
-    Ok((Brain { input, child, stopping }, outbox))
+    let kill = {
+        let child = child.clone();
+        Arc::new(move || { if let Ok(mut child) = child.lock() { let _ = child.kill(); } })
+    };
+    Ok((Brain { input, kill, stopping }, outbox))
+}
+
+/// What to start: an agent CLI, or Canopy's own loop on a model endpoint.
+#[derive(Clone, Debug)]
+pub enum Start {
+    Cli(BrainSpec),
+    Api(api::ApiSpec),
+}
+
+/// Starts whichever brain `spec` describes. Err: the event to show as a toast (nothing started).
+pub fn start_any(spec: &Start) -> Result<(Brain, Receiver<BrainEvent>), BrainEvent> {
+    match spec {
+        Start::Cli(spec) => start(spec),
+        Start::Api(spec) => Ok(api::start(spec.clone())),
+    }
+}
+
+/// [`oneshot`] for either kind of brain. An API brain's memory job gets no tools and no history.
+pub fn oneshot_any(spec: &Start, prompt: &str) -> Result<String, String> {
+    match spec {
+        Start::Cli(spec) => oneshot(spec, prompt),
+        Start::Api(spec) => {
+            let (brain, events) = api::start(api::ApiSpec { history: vec![], tools: false, ..spec.clone() });
+            one_turn(brain, &events, prompt, JOB_LIMIT)
+        }
+    }
 }
 
 /// Runs one turn of `prompt` in a fresh, read-only session and returns the reply. For memory jobs
