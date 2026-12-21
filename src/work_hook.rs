@@ -112,12 +112,14 @@ fn reply(input: Hook) -> Option<serde_json::Value> {
     }}))
 }
 
-/// Called only for harness shell tools. No subprocess or permission is granted here.
+/// Called only for harness shell tools. No permission is granted here. The terminal is proven
+/// (one core call) only for a service launch, so ordinary commands cost nothing extra.
 pub(crate) fn run() {
-    if !std::env::var("HC_TERMINAL_ID").is_ok_and(|id| !id.is_empty()) { return; }
     let mut input = Vec::new();
     if std::io::stdin().take(512 * 1024).read_to_end(&mut input).is_err() { return; }
-    if let Ok(input) = serde_json::from_slice(&input) && let Some(response) = reply(input) {
+    if let Ok(input) = serde_json::from_slice(&input) && let Some(response) = reply(input)
+        && crate::caller::trusted().is_some()
+    {
         println!("{response}");
     }
 }

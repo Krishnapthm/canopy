@@ -174,8 +174,8 @@ pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, Stri
 /// The client side; returns the process exit code.
 pub fn client(args: &[String]) -> i32 {
     if args == ["ping"] {
-        return if std::env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty())
-            .and_then(|id| call(&json!({ "ping": id })).ok())
+        return if crate::caller::trusted()
+            .and_then(|caller| call(&json!({ "ping": caller.id })).ok())
             .is_some_and(|reply| reply["live"] == true)
         { 0 } else { 3 };
     }

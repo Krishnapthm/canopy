@@ -45,9 +45,20 @@ pub fn all(doc: &Document, parent_of: impl Fn(&str) -> Option<String>) -> Vec<Wi
 
 /// The configured core (`crate::core_bin::path()`) with these arguments: its exit code, output
 /// and error text. Every core call of the CLI entry points goes through here.
+/// A proven caller's calls go to its terminal's own core (`crate::caller`).
 pub(crate) fn hc<S: AsRef<str>>(args: &[S], limit: Duration) -> Result<(i32, String, String), String> {
-    let args: Vec<String> = args.iter().map(|a| a.as_ref().to_owned()).collect();
-    crate::mods::run_blocking(&crate::core_bin::path().to_string_lossy(), &args, None, limit)
+    hc_at(crate::caller::socket(), args, limit)
+}
+
+/// `hc` against the core at `socket`; None keeps the inherited environment's core.
+pub(crate) fn hc_at<S: AsRef<str>>(socket: Option<&std::ffi::OsStr>, args: &[S], limit: Duration) -> Result<(i32, String, String), String> {
+    let program = crate::core_bin::path().to_string_lossy().into_owned();
+    let mut cmd = crate::spawn::command(&program);
+    cmd.args(args.iter().map(AsRef::as_ref)).current_dir(crate::mods::home());
+    if let Some(socket) = socket {
+        cmd.env("HC_SOCKET", socket);
+    }
+    crate::mods::run_command(cmd, &program, limit)
 }
 
 /// The message in an `hc` error (`{"error":{"message":...}}` on stderr), else the text.
@@ -119,7 +130,7 @@ struct Me {
 
 impl Me {
     fn new() -> Result<Me, Failed> {
-        let addr = std::env::var("HC_TERMINAL_ID").ok().filter(|s| !s.is_empty()).map_or_else(|| fail("run this inside a Canopy terminal ($HC_TERMINAL_ID is not set)"), Ok)?;
+        let addr = crate::caller::current().map_or_else(|reason| fail(reason), |caller| Ok(caller.id.clone()))?;
         let rec = Rec::get(&addr).map_or_else(|| fail(format!("cannot read terminal {addr} from the core")), Ok)?;
         let doc = load_doc()?;
         let key = addr.clone();
@@ -404,7 +415,8 @@ impl SessionHook {
 /// Session hook (`SessionStart`, `UserPromptSubmit`): tells the agent its drawn peers when they
 /// changed since this terminal was last told, and says nothing otherwise. Best effort.
 pub fn hook(program: Option<&str>) {
-    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
+    let Some(caller) = crate::caller::trusted() else { return };
+    let terminal = caller.id.clone();
     let Some(told_file) = told_path(&terminal) else { return };
     let mut bytes = Vec::new();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -420,7 +432,7 @@ pub fn hook(program: Option<&str>) {
     let Ok(payload) = serde_json::from_slice::<SessionHook>(&bytes) else { return; };
     let event = payload.hook_event_name;
     match payload.capture(&crate::mods::app_dir(), &terminal, program) {
-        Ok(true) if std::env::var_os("HC_SOCKET").is_some_and(|s| Path::new(&s).exists()) => {
+        Ok(true) => {
             // A foreground update can arrive before SessionStart. Wake the same listing path again.
             let revision = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             let _ = hc(&["label".into(), terminal.clone(), format!("canopy.session-revision={}", revision.as_nanos())], Duration::from_millis(800));

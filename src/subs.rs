@@ -53,12 +53,12 @@ fn payload(bytes: &[u8], stop: bool) -> Option<(String, Hook)> {
 /// Publishes lifecycle labels to the hook terminal's existing core socket.
 pub fn hook(action: Option<&str>) {
     let stop = match action { Some("sub-start") => false, Some("sub-stop") => true, Some("session-end") => false, _ => return };
-    let Ok(terminal) = std::env::var("HC_TERMINAL_ID") else { return };
+    // Only a proven terminal: an inherited id would label, or end, another terminal's session.
+    let Some(caller) = crate::caller::trusted() else { return };
+    let terminal = caller.id.clone();
     if action == Some("session-end") {
         crate::wire::end_session(&terminal);
     }
-    // A hook must never fall back to a different core or start one without its terminal's socket.
-    if terminal.is_empty() || std::env::var_os("HC_SOCKET").is_none_or(|s| s.is_empty() || !std::path::Path::new(&s).exists()) { return; }
     if action == Some("session-end") {
         let args = vec!["get".into(), terminal.clone(), "--json".into()];
         let Ok((0, output, _)) = crate::wire::hc(&args, Duration::from_millis(800)) else { return };

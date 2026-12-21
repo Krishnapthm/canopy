@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod bench;
+mod caller;
 mod app_menu;
 mod commands;
 mod config;
