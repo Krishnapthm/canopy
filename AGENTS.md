@@ -32,7 +32,12 @@ Read AGENTS.local.md too when present.
 - Agent features stay agent agnostic. Reuse programs.json/detect manifests.
   Vendor-specific code belongs in a small capability function only when data
   cannot express it. Use CLI files, editor integration, flags and hooks, never
-  vendor APIs or credentials.
+  vendor APIs or credentials. One purpose-built exception: the orchestrator's
+  chat pane runs the real, unmodified CLI in its headless JSON mode
+  (`claude -p` stream-json, `codex app-server`) with Canopy's hooks, so the
+  person's own login applies. Each such contract is data in programs.json
+  (`headless`), with one event parser per wire format. Helpers stay real
+  terminal panes. Canopy never reads or forwards the CLI's credentials.
 - Preserve released data and APIs unless the task explicitly changes them.
 - Keep defaults/AGENTS.md and src/skill/ (SKILL.md and its references) current with agent-facing behavior.
   The generated .d.ts files describe the full mod API.

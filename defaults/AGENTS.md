@@ -596,6 +596,27 @@ The main ones:
   `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`.
   On the canvas, `space.select`, `space.next` and `space.prev` enter the space (like opening its card on Home), not just mark it active.
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
+- Orchestrator control (see `docs/wiki/Orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
+  id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
+  `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
+  group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view
+  of one group), `orchestrator.set {terminal}` and `orchestrator.clear` (only the person), `orchestrator.run
+  {command, args?, dont_ask?}` (what the confirm dialog runs; only the person), `config.get {key}` and
+  `config.set {key, value}` (the orchestrator only; `section.name` keys, validated like the file), `agent.stop
+  {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
+  may send, wait or read). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
+  checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
+  peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
+  from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
+  CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
+  `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
+  `hc send|wait|read`).
+- The orchestrator chat pane (see `docs/wiki/Orchestrator.md`) runs on `chat.*` commands that only the person
+  can run, so an agent cannot answer its own approvals: `chat.hello` (the pane opened: it gets the state and
+  history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
+  {name?}`, `chat.model {model?}`, `chat.effort {effort?}`, `chat.project {slug | follow: true}`,
+  `chat.new_thread` and `chat.terminal` (a terminal that resumes the thread's brain session). The pane is the mod
+  `mod:chat`; the brain's events are the thread's record.
 - Local files with absolute paths: `file.rename {from, to}`, `file.copy {from, to | into}`,
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
   `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app).
@@ -757,6 +778,11 @@ successful reload.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
 - `agents.missing_integration_toast`: true (default) warns once per agent when it starts without reporting through Canopy's hooks.
 - `agents.hook_trust`: "review" (default) lets the agent ask the user to trust Canopy's hooks (Codex: `/hooks`). "bypass" passes the agent's trust-bypass flag to sessions Canopy starts; for Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking.
+- `brain.active`: the brain the orchestrator chat starts with (default `"claude"`): a `[brains.<name>]` profile, or a programs.json key that has a `headless` entry (`claude`, `codex`). A change applies on the next turn, no restart.
+- `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). It never lists the active brain twice.
+- `brain.switch`: what happens then. "ask" (default) offers the fallback in a toast, "auto" switches to the first fallback and says so, "off" only reports it.
+- `orchestrator.follow_space`: true (default) makes the chat pane follow the active space's project thread. Off keeps the project the person picked.
+- `[brains.<name>]` tables (not in Settings, hand-edited): `kind` is "cli" (default) or "api"; a cli profile has `program` (a programs.json key, default the profile's name), `model` and `effort` (empty means the CLI's own default). The api keys `api`, `base_url`, `context` and `key_env` are read and checked but nothing runs them; `key_env` names an environment variable, never the key. A wrong key or value is an error toast naming the profile.
 - `canvas.random_pane_colors`: off (default) makes every new space gray, so its panes have no color until the user picks one. On gives each new space a random unused color that its panes inherit.
 - `canvas.space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal.size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
@@ -787,6 +813,11 @@ sounds = { enabled = true }
   `quick_commands.running_dot` (default `both`) puts a small dot on the top bar's zap button and
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
+- `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents keep unchecked commands and no one can be made orchestrator.
+- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first, with an "Always allow" choice), `"always"` (every change it makes asks) or `"never"`.
+- `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
+- `orchestrator.max_helpers` (default 4, 1..32): most helpers an orchestrator keeps running; read by the helper phase, nothing enforces it yet.
+- `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). Off keeps the project picked in the chat pane.
 - `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release
   exists and toasts it, with Update now (installs through install.sh, only for a copy it installed)
   or View release. Nothing repeats and nothing is installed unasked. `false` stops the request;
@@ -902,6 +933,14 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   include functions in bash and zsh; fish checks find executables only. Installation
   checks are cached for up to a minute; changing the commands checks again.
   Invalid JSON is reported in `programs.error` (a valid file has no error).
+- `headless`: how the orchestrator's chat pane runs the agent without a terminal. It
+  needs `format` ("claude-stream-json" or "codex-app-server", one parser each), `argv`,
+  `approval` ("control-stdio" or "server-requests") and `models`; it may add `model`,
+  `effort`, `resume` and `instructions` (argument groups where `{model}`, `{effort}`,
+  `{session}` and `{instructions}` are replaced, added only when set), `efforts` (the
+  effort names to offer) and `restrict` (`argv` that keeps the orchestrator from editing,
+  or `sandbox`: "read-only"). `models` is `{"source": "static", "list": [{"id", "name"}]}`
+  or `{"source": "rpc"}` to ask the agent. Today `claude` and `codex` have one.
 - It follows what runs in the terminal now (lazygit, nvim), else what it
   started with.
 

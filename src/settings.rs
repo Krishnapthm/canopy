@@ -514,6 +514,11 @@ person_settings! {
     quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
+    orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents keep today's unchecked commands and the role cannot be set.";
+    orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never. The dialog offers Always allow.";
+    orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
+    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet.";
+    orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
     memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
     memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
@@ -558,6 +563,22 @@ person_settings! {
     theme: Option<crate::layout::ThemeChoice> = None, "theme" as "name" => "Theme name or light/dark names; unset follows the layout.";
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
+    brain_active: String = "claude".into(), "brain" as "active" => "The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn.";
+    brain_fallback: Vec<String> = vec!["codex".into()], "brain" as "fallback" => "Brains offered, in order, when the active one fails or hits its limit.";
+    brain_switch: BrainSwitch = BrainSwitch::Ask, "brain" as "switch" => "When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it).";
+}
+
+/// What the chat pane does when the active brain fails or reaches its limit (`[brain] switch`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrainSwitch {
+    /// Offer the fallback brains and wait for the person.
+    #[default]
+    Ask,
+    /// Switch to the first fallback and tell the person.
+    Auto,
+    /// Only report the failure.
+    Off,
 }
 
 /// What happens to a proposed memory change (`[memory] review`).
@@ -1088,7 +1109,10 @@ pub fn load_person() -> Result<Person, String> {
 }
 
 fn parse_person(text: &str) -> Result<Person, String> {
-    person_from(crate::config::settings(&crate::config::parse(text)?))
+    let root = crate::config::parse(text)?;
+    let person = person_from(crate::config::settings(&root))?;
+    crate::brain::profile::Profiles::from_root(&root)?.check(&person)?;
+    Ok(person)
 }
 
 /// `Person` from its flat JSON (config.toml's sections already flattened), checked.
@@ -1121,6 +1145,8 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0.1..=0.95).contains(&person.thread_compact_at), "thread.compact_at must be in 0.1..0.95"),
         ((1..=1000).contains(&person.thread_keep_turns), "thread.keep_turns must be in 1..1000"),
         ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
+        ((0..=200).contains(&person.orchestrator_recent_lines), "orchestrator.recent_lines must be in 0..200"),
+        ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
@@ -1188,6 +1214,29 @@ fn distance(a: &str, b: &str) -> usize {
         }
     }
     *row.last().unwrap()
+}
+
+/// One setting's value as `canopy config get` shows it: the value now, from the file and the defaults.
+pub fn get_setting(key: &str) -> Result<serde_json::Value, String> {
+    let spec = find_spec(key)?;
+    let person = serde_json::to_value(load_person()?).map_err(|e| e.to_string())?;
+    Ok(person.get(spec.key).cloned().unwrap_or(serde_json::Value::Null))
+}
+
+/// Changes one setting in config.toml, checked against the same parser the app starts with, so a
+/// bad value is refused and the file is left alone.
+pub fn set_setting(key: &str, value: &serde_json::Value) -> Result<(), String> {
+    let spec = find_spec(key)?;
+    let text = crate::config::read_or_template(&path())?;
+    let next = crate::config::with_setting(&text, spec.key, value)?;
+    parse_person(&next).map_err(|e| format!("{} does not accept {value}: {e}", spec.dotted()))?;
+    crate::persist::write_atomic(&path(), next).map_err(|e| e.to_string())
+}
+
+/// A setting by its `section.name` or its field name, else an error that lists the sections.
+fn find_spec(key: &str) -> Result<&'static Spec, String> {
+    SPECS.iter().find(|s| s.dotted() == key || s.key == key)
+        .ok_or_else(|| format!("no setting {key:?}: use section.name as in config.toml (canopy config lists them), for example orchestrator.confirm"))
 }
 
 /// Disables terminal-close prompts, leaving the rest of the file (and its comments) alone.

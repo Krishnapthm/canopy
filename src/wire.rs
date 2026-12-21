@@ -51,7 +51,7 @@ pub(crate) fn hc<S: AsRef<str>>(args: &[S], limit: Duration) -> Result<(i32, Str
 }
 
 /// The message in an `hc` error (`{"error":{"message":...}}` on stderr), else the text.
-fn hc_message(err: &str) -> String {
+pub(crate) fn hc_message(err: &str) -> String {
     serde_json::from_str::<Value>(err.trim()).ok().and_then(|v| v["error"]["message"].as_str().map(str::to_owned)).unwrap_or_else(|| err.trim().to_owned())
 }
 

@@ -10,7 +10,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: canopy pane new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
+const USAGE: &str = "usage: canopy pane list [--group <name>] [--lines <n>] | new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
 
 /// The app command and its arguments for `canopy pane <args>`; `caller` is
 /// `$HC_TERMINAL_ID`, which identifies the terminal to wire to by default.
@@ -68,6 +68,7 @@ fn plain_request(words: &[&str]) -> Result<(&'static str, Value), String> {
             Ok(("canvas.pane_new", a))
         }
         ["devices"] => Ok(("canvas.sim_devices", json!({}))),
+        ["list", rest @ ..] => Ok(("canvas.pane_list", crate::orch_cli::pane_list_request(rest)?)),
         ["read", pane] => Ok(("canvas.pane_read", json!({"pane":pane}))),
         ["shot", pane] => Ok(("canvas.pane_shot", json!({"pane":pane}))),
         ["shot", pane, file] => {
@@ -135,6 +136,7 @@ fn answer(name: &str, args: &Value, reply: &Value) -> String {
             let wired = wired(reply["wired"] == true);
             format!("{pane}: {path}{wired}. Read it with canopy pane read {pane}")
         }
+        "canvas.pane_list" => crate::orch_cli::pane_list(reply),
         "canvas.pane_read" => reply["text"].as_str().unwrap_or_default().to_owned(),
         "canvas.pane_shot" => reply["path"].as_str().unwrap_or_default().to_owned(),
         "canvas.close" => format!("closed {}", args["pane"].as_str().unwrap_or_default()),

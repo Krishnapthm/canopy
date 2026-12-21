@@ -868,6 +868,10 @@ pub struct Document {
     /// Each place's last camera while another is shown: a space id, or "" for Home.
     #[serde(default)]
     pub cameras: std::collections::HashMap<String, Camera>,
+    /// Orchestrator groups of panes that have no core terminal (files, browsers, mods), by pane id.
+    /// A terminal's group is its core label `canopy.group` instead, so every client sees it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
 }
 impl Default for Document {
     fn default() -> Self {
@@ -887,6 +891,7 @@ impl Default for Document {
             wires: vec![],
             room: None,
             cameras: Default::default(),
+            groups: Default::default(),
         }
     }
 }

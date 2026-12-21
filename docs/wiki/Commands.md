@@ -275,6 +275,164 @@ A pane's text inside a <pane-content> envelope that marks it as untrusted, cut a
 |---|---|
 | `pane` | yes |
 
+## `canvas.pane_list`
+
+List every pane on the canvas: id, kind, name, project, group, status, role, parent, wired peers, lease holder and, for each terminal, its last lines (lines, default orchestrator.recent_lines) inside a <pane-content> envelope that marks them untrusted. group keeps one group's panes. Any agent may run it.
+
+| Argument | Required |
+|---|---|
+| `group` | no |
+| `lines` | no |
+
+## `chat.hello`
+
+The orchestrator chat pane opened: send it the chat's state and the thread's history. Only the person can run it.
+
+No arguments.
+
+## `chat.send`
+
+Send a message to the orchestrator chat's brain. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `text` | yes |
+
+## `chat.stop`
+
+Interrupt the chat's running turn. Only the person can run it.
+
+No arguments.
+
+## `chat.approve`
+
+Answer a tool approval the brain is waiting on (id): decision is allow, deny or always. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+| `decision` | yes |
+
+## `chat.brain`
+
+Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. Applies to the next turn. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `name` | no |
+
+## `chat.model`
+
+Pick the brain's model; empty is the CLI's default. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `model` | no |
+
+## `chat.effort`
+
+Pick the brain's effort; empty is the CLI's default. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `effort` | no |
+
+## `chat.project`
+
+Show the chat thread of the project slug, or with follow: true follow the active space again. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `slug` | no |
+| `follow` | no |
+
+## `chat.new_thread`
+
+Start a new, empty chat thread in the current project. Only the person can run it.
+
+No arguments.
+
+## `chat.terminal`
+
+Open a terminal that resumes the chat thread's brain session. Only the person can run it.
+
+No arguments.
+
+## `group.set`
+
+Put a pane in the named group, or take it out with an empty name. A terminal keeps its group as the core label canopy.group; another pane keeps it in canvas.json. Replies with pane and group.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `name` | no |
+
+## `group.tile`
+
+Turn on tile view for the panes in a group only (two or more terminals or agents). Leaves tile view first when it is already on.
+
+| Argument | Required |
+|---|---|
+| `name` | yes |
+
+## `orchestrator.set`
+
+Make a terminal the one orchestrator (core label canopy.role=orchestrator); the previous one loses the role. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+
+## `orchestrator.clear`
+
+Take the orchestrator role away. Only the person can run it.
+
+No arguments.
+
+## `orchestrator.run`
+
+What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also sets orchestrator.confirm to never. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `command` | yes |
+| `args` | no |
+| `dont_ask` | no |
+
+## `config.get`
+
+Read one config.toml setting by its section.name (for example orchestrator.confirm). Replies with key and value. Only the orchestrator may run it.
+
+| Argument | Required |
+|---|---|
+| `key` | yes |
+
+## `config.set`
+
+Write one config.toml setting, checked like the file is at start (an unknown key or a bad value is refused and nothing is written). Only the orchestrator may run it.
+
+| Argument | Required |
+|---|---|
+| `key` | yes |
+| `value` | yes |
+
+## `agent.stop`
+
+End an agent's terminal and the helpers it started. The orchestrator or the agent that spawned it may; an orchestrator's stop asks the person per orchestrator.confirm.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+
+## `agent.check`
+
+Ask whether the caller may send to, wait for or read a terminal (verb: send, wait or read). Replies with ok or the refusal. `canopy send|wait|read` call it first.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+| `verb` | yes |
+
 ## `canvas.pane_shot`
 
 Save a pane as drawn on screen to a PNG (default: <temp>/canopy/<pane>.png); refuses when it is off screen. Replies with path.

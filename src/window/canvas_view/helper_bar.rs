@@ -186,6 +186,16 @@ impl AppWindow {
                 args: json!({"pane":pane.id}),
             });
         }
+        // A running agent can be made the orchestrator; the one that is can give the role up.
+        if let Some(addr) = pane.terminal() && self.live.get(addr).is_some_and(canvas_agent) && self.person.orchestrator_enabled {
+            let (label, command, args) = if self.orchestrator().as_deref() == Some(addr) {
+                ("Clear orchestrator", "orchestrator.clear", json!({}))
+            } else {
+                ("Make orchestrator", "orchestrator.set", json!({"terminal":addr}))
+            };
+            let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
+            actions.insert(at, BarAction { icon: "icons/crown.svg".into(), label: label.into(), command: command.into(), args });
+        }
         if let canvas::Kind::Pdf { path, highlights } = &pane.kind {
             let target = crate::comments::Target::Pdf(Path::new(path).to_owned());
             if !highlights.is_empty() || self.canvas_state.comment_sets.get(&target).is_some_and(|set| !set.comments.is_empty()) {
