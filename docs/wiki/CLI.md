@@ -7,7 +7,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy` | Opens the window, or brings the running window to the front. |
 | `canopy ls` | Prints the open window's spaces, tabs and terminals as JSON. |
 | `canopy do <command> [args]` | Runs an app command. See [Commands](Commands). |
-| `canopy commands` | Prints app commands, their arguments and descriptions as JSON, without an open window. |
+| `canopy commands` | Prints app commands, their arguments and descriptions as JSON, without an open window. `--tools` prints the tool list an [API brain](Brains#api-brains) gives its model. |
 | `canopy status` | Prints what the window shows and any errors as JSON. |
 | `canopy shot [file.png]` | Saves the last window frame as a PNG and prints its path. The default is `canopy-shot.png`. |
 | `canopy hook <event>` | Used by agent session hooks. |

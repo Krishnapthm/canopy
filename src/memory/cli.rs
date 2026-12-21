@@ -193,10 +193,16 @@ fn open_editor(path: &std::path::Path) -> Result<(), String> {
 
 /// A verb as the person, for the app's own buttons (the Memory pane): what the command prints,
 /// or why it refused. The same code as `canopy memory forget` and `review accept`.
-pub fn run_as_person(args: &[&str]) -> Result<String, String> {
+pub fn run_as_person(args: &[&str]) -> Result<String, String> { run_args(&Role::Person, args) }
+
+/// A verb as the orchestrator, for an API brain's tools: the same code as `canopy memory` in the
+/// orchestrator's terminal.
+pub fn run_as_orchestrator(args: &[&str]) -> Result<String, String> { run_args(&Role::Orchestrator, args) }
+
+fn run_args(role: &Role, args: &[&str]) -> Result<String, String> {
     let store = Store::open().ok_or("memory is off ([memory] enabled = false in config.toml)")?;
     let verb = parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())?;
-    run(&store, &Role::Person, verb, &|_| Err("edit memory files in a file pane".into()))
+    run(&store, role, verb, &|_| Err("edit memory files in a file pane".into()))
 }
 
 /// `canopy memory ...`; the exit code: 0 done, 1 refused, 2 usage.
@@ -210,6 +216,14 @@ pub fn cli(args: &[String]) -> i32 {
         Ok(out) => { print!("{out}"); 0 }
         Err(e) => { eprintln!("canopy memory: {e}"); 1 }
     }
+}
+
+/// The L0 text for an API brain's system prompt (no terminal to ask): None when memory is off.
+pub fn chat_boot(project: Option<&ProjectSlug>, context_tokens: u32) -> Option<String> {
+    let person = crate::settings::read_person();
+    if !person.memory_enabled { return None; }
+    let store = Store::new(Store::default_root(), super::Limits::from_person(&person));
+    Some(store.boot_packet(project, now().date(), super::scaled_budget(person.memory_boot_budget, Some(context_tokens))))
 }
 
 /// The L0 text for a session start in this terminal: only for the orchestrator, only when memory

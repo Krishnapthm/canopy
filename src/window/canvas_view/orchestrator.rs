@@ -4,6 +4,7 @@
 //! facts from the window and carries out the commands. See docs/wiki/Orchestrator.md.
 use super::*;
 use crate::runtime::Runtime;
+use crate::brain::tools::CHAT_CALLER;
 use crate::tier::{self, Facts};
 
 /// The core label holding the orchestrator role.
@@ -49,31 +50,37 @@ impl AppWindow {
     fn facts_for(&self, caller: &str, target: Option<&str>) -> Facts {
         let edges = || crate::wire::all(&self.canvas_state.doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
         Facts {
-            caller_is_orchestrator: self.orchestrator().as_deref() == Some(caller),
+            caller_is_orchestrator: caller == CHAT_CALLER || self.orchestrator().as_deref() == Some(caller),
             target_is_own: target.is_some_and(|t| self.descends(t, caller)),
             target_is_wired: target.is_some_and(|t| crate::wire::neighbors(&edges(), caller).iter().any(|n| n == t)),
         }
     }
 
+    /// How a request's caller is named in toasts and dialogs.
+    fn caller_name(&self, caller: &str) -> String {
+        if caller == CHAT_CALLER { "The chat orchestrator".into() } else { self.pill_name(caller) }
+    }
+
     /// Checks a request that names a caller. `None`: run it. `Some(reply)`: it was refused (the
     /// reply says which rule) or the person was asked first.
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
-        if !self.person.orchestrator_enabled { return None; }
+        // The chat's own API orchestrator has no terminal to fall back on: its tiers always apply.
+        if !self.person.orchestrator_enabled && caller != CHAT_CALLER { return None; }
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
-        if !self.live.get(caller).is_some_and(is_agent) { return None; }
+        if caller != CHAT_CALLER && !self.live.get(caller).is_some_and(is_agent) { return None; }
         let command = crate::commands::find(name.split_once(':').map_or(name, |(n, _)| n))?;
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
         let target = targets.first().map(String::as_str);
         if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
-            let who = self.pill_name(caller);
+            let who = self.caller_name(caller);
             self.toast(Toast { title: format!("{who} was refused {}", command.name), body: Some(error.clone()), level: Level::Warning,
-                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
+                action: Some(if caller == CHAT_CALLER { ("canvas.pane_new".into(), json!({"kind": "mod:chat"})) } else { ("agent.focus".into(), json!({"terminal": caller})) }) }, window, cx);
             return Some(json!({"error": error}));
         }
         if tier::needs_confirm(self.person.orchestrator_confirm, tier, command.effect) {
-            let who = self.pill_name(caller);
+            let who = self.caller_name(caller);
             let what = if targets.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, targets.join(", ")) };
             self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
                 "title": format!("Let {who} run {}?", command.name),
