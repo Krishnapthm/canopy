@@ -42,6 +42,21 @@ pub struct TokenUsage {
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
+    /// The model's context window in tokens, when the CLI says (0: it did not).
+    pub window: u64,
+}
+
+/// Assumed when the CLI does not report the window: the common size, so compaction still works.
+const DEFAULT_WINDOW: u64 = 200_000;
+
+impl TokenUsage {
+    /// The share of the context window the prompt filled (0.0 to 1.0 and above). For a turn with
+    /// many tool calls Claude Code reports the whole turn's sum, which overstates it, so
+    /// compaction may come a little early, never late.
+    pub fn context_share(&self) -> f32 {
+        let window = if self.window == 0 { DEFAULT_WINDOW } else { self.window };
+        (self.input + self.cache_read + self.cache_write) as f32 / window as f32
+    }
 }
 
 /// What the person can do about an error, for the toast's action.
@@ -272,6 +287,46 @@ pub fn spawn(argv: &[String], cwd: &std::path::Path, env: &[(String, String)], m
     Ok((Brain { input, child, stopping }, outbox))
 }
 
+/// Runs one turn of `prompt` in a fresh, read-only session and returns the reply. For memory jobs
+/// (tidy, thread summaries): nothing is shown, and any approval the brain asks for is denied.
+/// Blocks until the turn ends, so call it off the UI thread.
+pub fn oneshot(spec: &BrainSpec, prompt: &str) -> Result<String, String> {
+    let (brain, events) = start(&BrainSpec { session: None, ..spec.clone() }).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
+    one_turn(brain, &events, prompt, JOB_LIMIT)
+}
+
+/// A memory job that has not answered by now is stopped, so a hung CLI cannot hold a tidy or a
+/// summary (and the messages waiting on it) forever.
+const JOB_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+fn one_turn(brain: Brain, events: &Receiver<BrainEvent>, prompt: &str, limit: std::time::Duration) -> Result<String, String> {
+    let brain = Arc::new(brain);
+    // The watchdog sleeps on a channel that closes when the turn is over; it lives only as long as the job.
+    let (finished, waiting) = std::sync::mpsc::channel::<()>();
+    let watchdog = brain.clone();
+    std::thread::spawn(move || if waiting.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) { watchdog.shutdown(); });
+    let reply = one_turn_inner(&brain, events, prompt);
+    drop(finished);
+    reply
+}
+
+fn one_turn_inner(brain: &Brain, events: &Receiver<BrainEvent>, prompt: &str) -> Result<String, String> {
+    brain.send(BrainCommand::SendUser(prompt.to_owned()));
+    let mut reply = vec![];
+    while let Ok(event) = events.recv_blocking() {
+        match event {
+            BrainEvent::Text(text) => reply.push(text),
+            BrainEvent::ApprovalRequest { id, .. } => brain.send(BrainCommand::Approve { id, allow: false, always: false }),
+            BrainEvent::Error { message, .. } => return Err(message),
+            BrainEvent::LimitHit { .. } => return Err("the plan's usage limit is used up".into()),
+            BrainEvent::TurnDone { .. } => return Ok(reply.join("\n")),
+            BrainEvent::SessionStarted { .. } | BrainEvent::TextDelta(_) | BrainEvent::ToolCall { .. }
+                | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } => {}
+        }
+    }
+    Err("the brain ended before it answered".into())
+}
+
 /// One model for the picker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelInfo {
@@ -355,6 +410,30 @@ mod tests {
         assert!(matches!(seen.first(), Some(BrainEvent::SessionStarted { .. })), "{seen:?}");
         assert!(matches!(seen.last(), Some(BrainEvent::TurnDone { .. })), "a clean exit adds no error: {seen:?}");
         drop(brain);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_oneshot_turn_returns_the_reply_text_and_a_crash_is_an_error() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/headless/claude-turn.jsonl");
+        let argv = vec!["sh".to_owned(), "-c".to_owned(), format!("cat '{}'", path.display())];
+        let (brain, events) = spawn(&argv, std::path::Path::new("."), &[], Box::new(claude::Claude::default())).unwrap();
+        let secs = std::time::Duration::from_secs(30);
+        assert_eq!(one_turn(brain, &events, "tidy", secs).unwrap(), "Let me look.\nTwo panes are open.");
+        let argv = vec!["sh".to_owned(), "-c".to_owned(), "echo 'Please run /login' >&2; exit 1".to_owned()];
+        let (brain, events) = spawn(&argv, std::path::Path::new("."), &[], Box::new(claude::Claude::default())).unwrap();
+        assert!(one_turn(brain, &events, "tidy", secs).unwrap_err().contains("/login"));
+        // A CLI that never answers is stopped at the limit.
+        let (brain, events) = spawn(&["sh".into(), "-c".into(), "sleep 30".into()], std::path::Path::new("."), &[], Box::new(claude::Claude::default())).unwrap();
+        let err = one_turn(brain, &events, "tidy", std::time::Duration::from_millis(200)).unwrap_err();
+        assert!(err.contains("ended before it answered"), "{err}");
+    }
+
+    #[test]
+    fn context_share_uses_the_reported_window_else_a_default() {
+        let u = TokenUsage { input: 50_000, cache_read: 50_000, cache_write: 0, output: 9, window: 0 };
+        assert!((u.context_share() - 0.5).abs() < 1e-6);
+        assert!((TokenUsage { window: 400_000, ..u }.context_share() - 0.25).abs() < 1e-6);
     }
 
     #[cfg(unix)]

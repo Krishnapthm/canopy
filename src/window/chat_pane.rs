@@ -5,6 +5,7 @@
 use super::*;
 use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::Profiles};
 use crate::chat;
+use crate::memory;
 use crate::settings::BrainSwitch;
 use crate::thread::{Decision, Project};
 
@@ -47,6 +48,9 @@ impl AppWindow {
                 if self.chat.listing.is_some() { self.chat_push_state(&profiles); }
                 self.chat_refresh(window, cx);
             }
+            "chat.memory" => if self.has_canvas() { self.show_dock("mod:memory", window, cx) } else {
+                self.chat_toast("Memory opens in the Canvas layout", "The Memory tab lives in the Files panel of the canvas.".into(), Level::Info, None, window, cx)
+            },
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
                 self.chat_message(body, &profiles, window, cx);
@@ -80,12 +84,12 @@ impl AppWindow {
                 let follow = a.get("follow").and_then(Value::as_bool) == Some(true);
                 if !follow && text("slug").is_none() { return self.fail("chat.project needs slug or follow: true"); }
                 match self.chat.pick_project(if follow { None } else { text("slug") }) {
-                    Ok(true) => self.chat_push_thread(&profiles),
+                    Ok(true) => { self.chat_push_thread(&profiles); self.chat_housekeeping(window, cx); }
                     Ok(false) => self.chat_push_state(&profiles),
                     Err(e) => self.fail(e),
                 }
             }
-            "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles); }
+            "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles); self.chat_housekeeping(window, cx); }
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
                     let mut args = json!({"argv": argv, "name": "Orchestrator"});
@@ -140,6 +144,10 @@ impl AppWindow {
 
     /// The person's message: starts the brain when the thread has none, then sends it.
     fn chat_message(&mut self, text: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat.compacting() {
+            return self.chat_toast("The thread is being summarized", "Its older turns are being folded into a summary. Send your message again in a moment.".into(), Level::Info, Some(open_chat()), window, cx);
+        }
+        self.chat.note_send_day(&memory::day(memory::now()));
         if !self.chat.is_live()
             && let Err(e) = self.chat_start(profiles, window, cx)
         {
@@ -179,15 +187,91 @@ impl AppWindow {
         let Some(event) = event else {
             let ended = self.chat.detach(generation);
             if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended); self.chat_push_state(&profiles); }
-            return;
+            return self.chat_housekeeping(window, cx);
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let Some(mapped) = self.chat.on_event(generation, event, now) else { return };
         self.chat_send(mapped.push);
         if mapped.done.is_none() && mapped.problem.is_none() { return; }
+        // The journal does not depend on config.toml reading well.
+        if let Some(line) = &mapped.journal
+            && self.person.memory_enabled
+            && let Err(e) = memory::journal_append(&line.project, &line.brain, &line.ask, &line.outcome)
+        {
+            self.chat_toast("Could not write the memory journal", e, Level::Error, None, window, cx);
+        }
         let Ok(profiles) = Profiles::load() else { return };
         if mapped.done.is_some() { self.chat_push_state(&profiles); }
         if let Some((message, fix)) = mapped.problem { self.chat_problem(&message, fix, &profiles, window, cx); }
+        if let Some(usage) = mapped.done {
+            self.chat_compact(usage, &profiles, window, cx);
+            self.chat_housekeeping(window, cx);
+        }
+    }
+
+    /// A turn filled the context past `thread.compact_at`: one headless turn folds the older turns
+    /// into the thread's summary, and the next message starts a new session from it.
+    fn chat_compact(&mut self, usage: brain::TokenUsage, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(job) = self.chat.start_compaction(usage, &self.person) else { return };
+        let spec = match self.chat.job_spec(profiles, &self.person, "") {
+            Ok(spec) => spec,
+            Err(e) => return self.chat_compacted(job, Err(e), window, cx),
+        };
+        let prompt = job.prompt();
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = cx.background_executor().spawn(async move { brain::oneshot(&spec, &prompt) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.chat_compacted(job, reply, window, cx));
+        }).detach();
+    }
+
+    fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(e) = self.chat.finish_compaction(job, reply) {
+            self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
+        }
+        self.chat_housekeeping(window, cx);
+    }
+
+    /// Memory upkeep that waits for a quiet moment: notes a thread end, and starts the tidy when
+    /// one is wanted and due (see `Chat::next_tidy`). Called when a turn, a thread or a process ends.
+    fn chat_housekeeping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ended = self.chat.take_ended();
+        let Some(store) = memory::Store::open() else { return };
+        if ended && let Err(e) = store.note_thread_end() {
+            self.chat_toast("Could not note the end of the thread in memory", e.to_string(), Level::Error, None, window, cx);
+        }
+        let review = self.person.memory_review;
+        // With review off a tidy's proposals are dropped, so do not spend a turn on one.
+        let due = || review != crate::settings::ReviewMode::Off && store.tidy_due(memory::now());
+        if !self.chat.next_tidy(due) { return; }
+        let spec = Profiles::load().and_then(|p| self.chat.job_spec(&p, &self.person, &self.person.memory_tidy_model));
+        let spec = match spec {
+            Ok(spec) => spec,
+            Err(e) => return self.chat_tidied(Err(e), review, window, cx),
+        };
+        let prompt = store.tidy_prompt(memory::now(), Some(&self.chat.current().slug));
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = cx.background_executor().spawn(async move { brain::oneshot(&spec, &prompt) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.chat_tidied(reply, review, window, cx));
+        }).detach();
+    }
+
+    /// The tidy's reply: proposals are applied or queued per `memory.review`. A failed tidy is
+    /// toasted and counts as run for the day, so it does not repeat at every turn.
+    fn chat_tidied(&mut self, reply: Result<String, String>, review: crate::settings::ReviewMode, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat.tidy_finished();
+        let Some(store) = memory::Store::open() else { return };
+        let now = memory::now();
+        let result = reply.and_then(|text| memory::apply_proposals(&store, &text, review, "tidy", now));
+        if let Err(e) = store.tidy_done(now) { tracing::warn!("memory tidy state: {e}"); }
+        match result {
+            Ok(done) if !done.queued.is_empty() => {
+                let body = format!("{} change{} to review: {}", done.queued.len(), if done.queued.len() == 1 { "" } else { "s" }, done.queued.join("; "));
+                self.chat_toast("Memory tidy has suggestions", body, Level::Info, Some(("chat.memory".into(), json!({}))), window, cx);
+            }
+            Ok(_) => {}
+            Err(e) => self.chat_toast("The memory tidy failed", e, Level::Warning, Some(open_chat()), window, cx),
+        }
+        self.chat_housekeeping(window, cx);
     }
 
     /// A brain failure as a toast. With a fallback brain it offers the switch (`[brain] switch =
@@ -238,6 +322,22 @@ impl AppWindow {
         if !problems.is_empty() {
             self.chat_toast("A brain profile cannot run", problems.join("\n"), Level::Warning, Some(open_config()), window, cx);
         }
+    }
+
+    /// One command of the Memory pane (defaults/mods/memory): it asks for the index, forgets a file
+    /// or answers a review item, and then gets the fresh index. Edits made elsewhere reach it when
+    /// its own folder watch asks again.
+    pub(in crate::window) fn memory_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let text = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default();
+        let done = match name {
+            "memory.forget" => memory::run_as_person(&["forget", text("file")]),
+            "memory.review" => memory::run_as_person(&["review", text("action"), &a["n"].as_u64().unwrap_or(0).to_string()]),
+            _ => Ok(String::new()),
+        };
+        if let Err(e) = done { self.chat_toast("Memory was not changed", e, Level::Error, None, window, cx); }
+        // The folder must exist for the pane to watch it.
+        let index = memory::Store::open().map_or_else(|| json!({"enabled": false}), |s| { let _ = std::fs::create_dir_all(s.root()); s.index() });
+        mods::send_command("memory", &json!({"name": "index", "args": index}).to_string());
     }
 
     /// The app is quitting: end the brain process.

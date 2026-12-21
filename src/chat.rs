@@ -18,7 +18,7 @@ use crate::brain::profile::{CliProfile, Profile, Profiles};
 use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, Fix, ModelInfo, TokenUsage};
 use crate::programs::{self, ProgramKey, SessionId};
 use crate::settings::{BrainSwitch, Person};
-use crate::thread::{Decision, Entry, Project, ProjectSlug, Status, Store, Thread, ThreadId};
+use crate::thread::{Decision, Entry, Project, ProjectSlug, Stamped, Status, Store, Thread, ThreadId, transcript_text};
 
 /// The orchestrator's role, added to the brain's system prompt. How to drive Canopy is the
 /// skill's job (`canopy --skill`), so this only points at it.
@@ -121,6 +121,44 @@ pub struct Mapped {
     pub done: Option<TokenUsage>,
     /// Something to toast, and what the person can do about it.
     pub problem: Option<(String, Fix)>,
+    /// The turn ended: the line for the memory journal (set by [`Chat::on_event`]).
+    pub journal: Option<JournalLine>,
+}
+
+/// One finished turn, for `memory::journal_append`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JournalLine {
+    pub project: ProjectSlug,
+    pub brain: String,
+    pub ask: String,
+    pub outcome: String,
+}
+
+/// A summary of older turns being written: what to fold, and where the fold ends.
+pub struct Compaction {
+    thread: Thread,
+    fold: Vec<Stamped>,
+    upto: usize,
+    summary: String,
+}
+
+impl Compaction {
+    /// The instruction for the brain: the summary so far and the turns to add to it.
+    pub fn prompt(&self) -> String {
+        format!("You keep the running summary of a conversation between a person and an orchestrator that drives a Canopy canvas \
+of terminals and agents. Update the summary with the new turns. Keep decisions, facts about the work, open tasks, \
+helper panes and how they ended, and what the person prefers. Drop chit-chat and tool noise. Stay under 400 words. \
+Reply with only the new summary text.\n\n## Summary so far\n{}\n\n## New turns\n{}",
+            if self.summary.trim().is_empty() { "(none yet)" } else { self.summary.trim() }, transcript_text(&self.fold, 60_000))
+    }
+}
+
+/// What a fresh session of a thread with a summary needs to carry on: the summary and the turns
+/// after it, as text for the system prompt. Empty when the thread has no summary.
+pub fn resume_context(thread: &Thread) -> String {
+    let summary = thread.summary();
+    if summary.trim().is_empty() { return String::new(); }
+    format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(&thread.since_fold(), 20_000))
 }
 
 /// The mapping state of one turn: the tool call waiting for its result and open approvals.
@@ -230,13 +268,24 @@ pub struct Chat {
     /// Counts brain starts, so the events of an ended process are ignored.
     generation: u64,
     live: Option<Live>,
+    /// The message that started the running turn, and the one line its reply came to (the journal).
+    ask: String,
+    outcome: String,
+    /// A thread ended since the glue last looked: memory notes it and a tidy may be due.
+    ended: bool,
+    /// The day of the latest send, so the first send of a day asks for a tidy.
+    sent_day: Option<String>,
+    tidy_wanted: bool,
+    tidy_running: bool,
+    compacting: bool,
 }
 
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
         Self { store, follow, pick: Project::general(), active: Project::general(), spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, turn: Turn::default(), running: false, failed: false,
-            usage: String::new(), generation: 0, live: None }
+            usage: String::new(), generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
+            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -263,11 +312,19 @@ impl Chat {
         let was = self.thread().ok();
         change(self);
         if self.current() == &before.0 && self.thread_id == before.1 { return false; }
-        if let Some(t) = was { self.store.set_status(&t, Status::Idle); }
+        if let Some(t) = was {
+            self.store.set_status(&t, Status::Idle);
+            if !t.entries().is_empty() { self.thread_ended(); }
+        }
         if self.current() != &before.0 { self.thread_id = ThreadId::main(); }
         self.reset();
         true
     }
+
+    fn thread_ended(&mut self) { self.ended = true; self.tidy_wanted = true; }
+
+    /// Whether a thread ended since the last call (reset by it), so memory can note it.
+    pub fn take_ended(&mut self) -> bool { std::mem::take(&mut self.ended) }
 
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
     pub fn set_spaces(&mut self, spaces: Vec<(Project, String)>, active: Project) -> bool {
@@ -366,8 +423,61 @@ impl Chat {
         let r = self.resolve(profiles, person)?;
         let thread = self.thread().map_err(|e| format!("cannot open the thread: {e}"))?;
         let cwd = self.current().folder.clone().filter(|f| f.is_dir()).unwrap_or_else(crate::mods::home);
-        Ok(BrainSpec { session: thread.session(&r.program), program: r.program, model: r.model, effort: r.effort,
-            cwd, instructions: ROLE.to_owned(), env: programs::terminal_env() })
+        let session = thread.session(&r.program);
+        // A fresh session of a summarized thread starts from the summary and the turns after it.
+        let instructions = if session.is_none() { format!("{ROLE}{}", resume_context(&thread)) } else { ROLE.to_owned() };
+        Ok(BrainSpec { session, program: r.program, model: r.model, effort: r.effort, cwd, instructions, env: programs::terminal_env() })
+    }
+
+    /// A one-off brain for a memory job (tidy, summary): the brain in use, `model` in place of its
+    /// own when not empty, no role, no hooks, a fresh session.
+    pub fn job_spec(&self, profiles: &Profiles, person: &Person, model: &str) -> Result<BrainSpec, String> {
+        let r = self.resolve(profiles, person)?;
+        Ok(BrainSpec { session: None, program: r.program, model: if model.is_empty() { r.model } else { model.to_owned() }, effort: r.effort,
+            cwd: crate::mods::home(), instructions: String::new(), env: vec![] })
+    }
+
+    // ---- memory jobs --------------------------------------------------------------------
+
+    /// The first send of a day asks for a tidy (it runs once no turn does).
+    pub fn note_send_day(&mut self, day: &str) {
+        if self.sent_day.as_deref() != Some(day) { self.sent_day = Some(day.to_owned()); self.tidy_wanted = true; }
+    }
+
+    /// Whether to start a tidy now. Never during a turn or a summary, one at a time; a wanted tidy
+    /// waits for the next call. `due` is asked only when everything else allows it.
+    pub fn next_tidy(&mut self, due: impl FnOnce() -> bool) -> bool {
+        if !self.tidy_wanted || self.running || self.tidy_running || self.compacting { return false; }
+        self.tidy_wanted = false;
+        self.tidy_running = due();
+        self.tidy_running
+    }
+
+    pub fn tidy_finished(&mut self) { self.tidy_running = false; }
+
+    /// When the turn that just ended filled the brain's context past `thread.compact_at`: the
+    /// older turns to fold into the summary, keeping the last `thread.keep_turns`.
+    pub fn start_compaction(&mut self, usage: TokenUsage, person: &Person) -> Option<Compaction> {
+        if self.compacting || self.running || usage.context_share() < person.thread_compact_at { return None; }
+        let thread = self.thread().ok()?;
+        let (fold, upto) = thread.to_fold(person.thread_keep_turns as usize)?;
+        self.compacting = true;
+        Some(Compaction { summary: thread.summary(), thread, fold, upto })
+    }
+
+    pub fn compacting(&self) -> bool { self.compacting }
+
+    /// The brain answered (or failed): save the summary and start the next session from it.
+    pub fn finish_compaction(&mut self, job: Compaction, reply: Result<String, String>) -> Result<(), String> {
+        self.compacting = false;
+        let summary = reply?;
+        if summary.trim().is_empty() { return Err("the brain wrote an empty summary".into()); }
+        let io = |e: std::io::Error| format!("could not save the summary: {e}");
+        job.thread.set_summary(summary.trim(), job.upto).map_err(io)?;
+        job.thread.clear_sessions().map_err(io)?;
+        // The running process still holds the old, long session: end it. The next message starts anew.
+        if self.thread().is_ok_and(|t| t == job.thread) { self.live = None; self.generation += 1; }
+        Ok(())
     }
 
     /// Takes the started process. Events of an earlier process carry an older generation.
@@ -385,6 +495,7 @@ impl Chat {
     pub fn detach(&mut self, generation: u64) -> Vec<Value> {
         if generation != self.generation { return vec![]; }
         self.live = None;
+        self.thread_ended();
         std::mem::take(&mut self.running).then(|| push("turn", json!({ "running": false }))).into_iter().collect()
     }
 
@@ -400,6 +511,7 @@ impl Chat {
             let _ = t.set_last_brain(brain);
             self.store.set_status(&t, Status::Working);
         }
+        if !self.running { self.ask = text.to_owned(); self.outcome.clear(); }
         self.running = true;
         self.failed = false;
         (command, vec![entry_push(entry_json(&entry, 0)), push("turn", json!({ "running": true }))])
@@ -426,7 +538,14 @@ impl Chat {
                 else { None };
             if let Some(s) = status { self.store.set_status(&t, s); }
         }
-        if let Some(u) = m.done { self.running = false; self.usage = usage_text(u); }
+        for e in &m.record { if let Entry::Assistant { text, .. } = e { self.outcome = brain::one_line(text, 160); } }
+        if let Some((message, _)) = &m.problem { self.outcome = format!("failed: {}", brain::one_line(message, 120)); }
+        if let Some(u) = m.done {
+            self.running = false;
+            self.usage = usage_text(u);
+            let outcome = if self.outcome.is_empty() { "no reply".to_owned() } else { self.outcome.clone() };
+            m.journal = Some(JournalLine { project: self.current().slug.clone(), brain: live.name.clone(), ask: self.ask.clone(), outcome });
+        }
         Some(m)
     }
 }
@@ -644,5 +763,108 @@ mod tests {
         assert!(!chat.running);
         chat.shutdown();
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn turn_with_reply(chat: &mut Chat, generation: u64, ask: &str, reply: &str, usage: TokenUsage) -> Mapped {
+        chat.send(ask, "claude");
+        chat.on_event(generation, BrainEvent::Text(reply.into()), 0).unwrap();
+        chat.on_event(generation, BrainEvent::TurnDone { usage, cost: None }, 0).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn live_chat(name: &str) -> (Chat, PathBuf, u64) {
+        let (mut chat, dir) = chat(name);
+        let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
+        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()));
+        (chat, dir, generation)
+    }
+
+    /// A turn that ends yields one journal line: the first ask of the turn (steering does not
+    /// replace it), the last reply cut to a line, and a failure as the outcome.
+    #[cfg(unix)]
+    #[test]
+    fn a_finished_turn_yields_a_journal_line() {
+        let (mut chat, dir, generation) = live_chat("journal");
+        chat.send("fix the login page", "claude");
+        chat.send("and the tests", "claude");
+        chat.on_event(generation, BrainEvent::Text("Done.\nSecond line.".into()), 0).unwrap();
+        let mid = chat.on_event(generation, BrainEvent::ToolCall { name: "Bash".into(), summary: "ls".into() }, 0).unwrap();
+        assert!(mid.journal.is_none(), "only the end of a turn journals");
+        let m = chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
+        assert_eq!(m.journal, Some(JournalLine { project: ProjectSlug::general(), brain: "claude".into(), ask: "fix the login page".into(), outcome: "Done.".into() }));
+        chat.send("again", "claude");
+        chat.on_event(generation, BrainEvent::Error { message: "boom".into(), fix: Fix::Retry }, 0).unwrap();
+        let m = chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
+        let line = m.journal.unwrap();
+        assert_eq!((line.ask.as_str(), line.outcome.as_str()), ("again", "failed: boom"));
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A thread end, a new day or an unfinished tidy ask for one; it starts only between turns, once.
+    #[test]
+    fn a_tidy_starts_between_turns_one_at_a_time() {
+        let (mut chat, dir) = chat("tidy");
+        assert!(!chat.next_tidy(|| panic!("nothing asked for a tidy")));
+        chat.note_send_day("2026-12-21");
+        chat.note_send_day("2026-12-21");
+        chat.running = true;
+        assert!(!chat.next_tidy(|| panic!("never asked during a turn")), "queued while a turn runs");
+        chat.running = false;
+        assert!(chat.next_tidy(|| true), "the queued tidy starts when the turn ends");
+        // One at a time: a second request waits for the first to finish.
+        chat.note_send_day("2026-12-22");
+        assert!(!chat.next_tidy(|| panic!("one tidy at a time")));
+        chat.tidy_finished();
+        assert!(chat.next_tidy(|| true));
+        chat.tidy_finished();
+        // Not due (memory says so): the request is spent without a run.
+        chat.note_send_day("2026-12-23");
+        assert!(!chat.next_tidy(|| false) && !chat.next_tidy(|| panic!("asked once")));
+        // A thread ending (here: moving to another project) asks for one, and tells memory.
+        let (a, b) = (Project::folder(std::path::Path::new("/work/a")), Project::folder(std::path::Path::new("/work/b")));
+        let spaces = vec![(a.clone(), "a".to_owned()), (b.clone(), "b".to_owned())];
+        chat.set_spaces(spaces.clone(), a);
+        chat.send("hello", "claude");
+        chat.running = false;
+        assert!(!chat.take_ended(), "an empty thread's leaving ended nothing");
+        chat.set_spaces(spaces, b);
+        assert!(chat.take_ended() && !chat.take_ended());
+        assert!(chat.next_tidy(|| true));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Past `compact_at` the older turns are folded (the last `keep_turns` stay), once; the next
+    /// session starts from the summary and the kept turns.
+    #[cfg(unix)]
+    #[test]
+    fn a_full_context_folds_older_turns_and_restarts_from_the_summary() {
+        let (mut chat, dir, generation) = live_chat("compact");
+        let person = Person { thread_keep_turns: 2, thread_compact_at: 0.7, ..Person::default() };
+        let (low, high) = (TokenUsage { input: 100_000, window: 200_000, ..Default::default() }, TokenUsage { input: 150_000, window: 200_000, ..Default::default() });
+        for n in 1..=4 { turn_with_reply(&mut chat, generation, &format!("q{n}"), &format!("a{n}"), low); }
+        assert!(chat.start_compaction(low, &person).is_none(), "half full is not full enough");
+        let job = chat.start_compaction(high, &person).unwrap();
+        assert!(chat.compacting() && chat.start_compaction(high, &person).is_none(), "one at a time");
+        let prompt = job.prompt();
+        assert!(prompt.contains("(none yet)") && prompt.contains("User: q1") && prompt.contains("a2") && !prompt.contains("q3"), "{prompt}");
+        chat.thread().unwrap().set_session(&ProgramKey("claude".into()), &SessionId("old".into())).unwrap();
+        assert!(chat.finish_compaction(job, Ok("Fixed things 1 and 2.".into())).is_ok());
+        let thread = chat.thread().unwrap();
+        assert_eq!(thread.summary(), "Fixed things 1 and 2.");
+        assert!(thread.session(&ProgramKey("claude".into())).is_none() && !chat.is_live(), "the next turn starts a new session");
+        let context = resume_context(&thread);
+        assert!(context.contains("Fixed things 1 and 2.") && context.contains("User: q3") && context.contains("a4") && !context.contains("q2"), "{context}");
+        assert!(chat.start_compaction(high, &person).is_none(), "nothing left to fold: both turns are kept");
+        // A failed summary leaves the thread as it was and lets the next turn try again.
+        let (mut chat2, dir2, g2) = live_chat("compact-fail");
+        for n in 1..=3 { turn_with_reply(&mut chat2, g2, &format!("q{n}"), "a", low); }
+        let job = chat2.start_compaction(high, &person).unwrap();
+        assert!(chat2.finish_compaction(job, Err("offline".into())).is_err() && !chat2.compacting() && chat2.is_live());
+        assert!(chat2.thread().unwrap().summary().is_empty());
+        chat.shutdown();
+        chat2.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+        std::fs::remove_dir_all(dir2).ok();
     }
 }

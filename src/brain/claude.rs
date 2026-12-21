@@ -98,6 +98,7 @@ impl Claude {
             usage: TokenUsage {
                 input: count("input_tokens"), output: count("output_tokens"),
                 cache_read: count("cache_read_input_tokens"), cache_write: count("cache_creation_input_tokens"),
+                window: value["modelUsage"].as_object().into_iter().flat_map(|m| m.values()).filter_map(|m| m["contextWindow"].as_u64()).max().unwrap_or(0),
             },
             cost: value["total_cost_usd"].as_f64(),
         });
@@ -243,7 +244,7 @@ mod tests {
         assert_eq!(events[6], BrainEvent::ToolResult { ok: false, summary: "No such pane".into() });
         assert_eq!(events[7], BrainEvent::Text("Two panes are open.".into()));
         assert_eq!(events[8], BrainEvent::TurnDone {
-            usage: TokenUsage { input: 1200, output: 85, cache_read: 4000, cache_write: 300 }, cost: Some(0.0123) });
+            usage: TokenUsage { input: 1200, output: 85, cache_read: 4000, cache_write: 300, window: 0 }, cost: Some(0.0123) });
         assert_eq!(events.len(), 9, "{events:?}");
     }
 

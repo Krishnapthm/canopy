@@ -273,8 +273,10 @@ impl Codex {
                 let last = &params["tokenUsage"]["last"];
                 let count = |key: &str| last[key].as_u64().unwrap_or(0);
                 self.usage = TokenUsage {
-                    input: count("inputTokens"), output: count("outputTokens"),
+                    // inputTokens counts the cached ones too.
+                    input: count("inputTokens").saturating_sub(count("cachedInputTokens")), output: count("outputTokens"),
                     cache_read: count("cachedInputTokens"), cache_write: count("cacheWriteInputTokens"),
+                    window: params["tokenUsage"]["modelContextWindow"].as_u64().unwrap_or(0),
                 };
             }
             Some("account/rateLimits/updated") => {
@@ -455,7 +457,7 @@ mod tests {
         assert_eq!(events[5], BrainEvent::ToolResult { ok: false, summary: "exit code 1".into() });
         assert_eq!(events[6], BrainEvent::Text("Checking panes.".into()));
         assert_eq!(events[7], BrainEvent::TurnDone {
-            usage: TokenUsage { input: 900, output: 40, cache_read: 100, cache_write: 0 }, cost: None });
+            usage: TokenUsage { input: 800, output: 40, cache_read: 100, cache_write: 0, window: 200000 }, cost: None });
         assert_eq!(events.len(), 8);
     }
 

@@ -12,8 +12,6 @@
 //!
 //! Nothing here runs a timer or keeps a file open: each call reads or appends and returns.
 
-#![allow(dead_code)] // The summary, the listing and last_turns are for the memory phase (#177).
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -53,11 +51,6 @@ impl ProjectSlug {
     }
 
     pub fn as_str(&self) -> &str { &self.0 }
-
-    /// Whether a name read from disk is one a slug can have (no path tricks).
-    fn is_safe(name: &str) -> bool {
-        !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-    }
 }
 
 impl std::fmt::Display for ProjectSlug {
@@ -79,8 +72,6 @@ impl ThreadId {
 
     /// A new id for an extra thread of a project.
     pub fn fresh() -> Self { Self(format!("t{}", crate::model::now_ms())) }
-
-    pub fn as_str(&self) -> &str { &self.0 }
 }
 
 /// Which project a thread belongs to.
@@ -162,6 +153,9 @@ pub struct Meta {
     /// The brain (profile name) that took the latest turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_brain: Option<String>,
+    /// How many transcript entries the running summary already covers.
+    #[serde(default)]
+    pub folded: usize,
     #[serde(default)]
     pub created: u64,
     #[serde(default)]
@@ -182,19 +176,6 @@ pub enum Status {
     Failed,
 }
 
-/// One thread in a listing.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Info {
-    pub project: ProjectSlug,
-    pub id: ThreadId,
-    pub folder: Option<PathBuf>,
-    pub status: Status,
-    pub updated: u64,
-    pub last_brain: Option<String>,
-    /// The first line of the latest user message.
-    pub preview: String,
-}
-
 /// The thread folder: where threads live and what state they have.
 pub struct Store {
     root: PathBuf,
@@ -208,6 +189,7 @@ impl Store {
     pub fn new(root: PathBuf) -> Self { Self { root, status: Default::default() } }
 
     /// The project's own thread, created empty when it is new.
+    #[cfg(test)]
     pub fn main(&self, project: &Project) -> std::io::Result<Thread> { self.open(project, &ThreadId::main()) }
 
     /// A thread of a project, created empty when it is new.
@@ -231,36 +213,31 @@ impl Store {
     pub fn status(&self, thread: &Thread) -> Status {
         self.status.lock().unwrap_or_else(|e| e.into_inner()).get(&(thread.project.clone(), thread.id.clone())).copied().unwrap_or_default()
     }
+}
 
-    /// Every thread on disk, the most recently used first.
-    pub fn list(&self) -> Vec<Info> {
-        let status = self.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let mut found = vec![];
-        let Ok(projects) = std::fs::read_dir(&self.root) else { return found };
-        for project in projects.flatten() {
-            let slug = project.file_name().to_string_lossy().into_owned();
-            if !ProjectSlug::is_safe(&slug) { continue; }
-            let slug = ProjectSlug(slug);
-            let Ok(files) = std::fs::read_dir(project.path()) else { continue };
-            for file in files.flatten() {
-                let name = file.file_name().to_string_lossy().into_owned();
-                let Some(id) = name.strip_suffix(".meta.json").filter(|id| ProjectSlug::is_safe(id)) else { continue };
-                let thread = Thread { project: slug.clone(), id: ThreadId(id.to_owned()), dir: project.path() };
-                let meta = thread.meta();
-                found.push(Info {
-                    status: status.get(&(slug.clone(), thread.id.clone())).copied().unwrap_or_default(),
-                    updated: meta.updated,
-                    last_brain: meta.last_brain.clone(),
-                    folder: meta.folder.clone(),
-                    preview: thread.last_user_text().map(|t| crate::brain::one_line(&t, 80)).unwrap_or_default(),
-                    project: slug.clone(),
-                    id: thread.id,
-                });
-            }
-        }
-        found.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.project.cmp(&b.project)).then_with(|| a.id.cmp(&b.id)));
-        found
-    }
+/// Where the last `n` turns begin in `entries`: the index of the `n`th-latest user message, or 0
+/// when there are fewer turns. `n == 0` keeps nothing (the end).
+fn turns_start(entries: &[Stamped], n: usize) -> usize {
+    if n == 0 { return entries.len(); }
+    let starts: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| matches!(e.entry, Entry::User { .. })).map(|(i, _)| i).collect();
+    starts.len().checked_sub(n).map_or(0, |i| starts[i])
+}
+
+/// Entries as plain text for a model to read, newest last, cut from the front to `max` characters.
+pub fn transcript_text(entries: &[Stamped], max: usize) -> String {
+    let lines: Vec<String> = entries.iter().filter_map(|e| Some(match &e.entry {
+        Entry::User { text } => format!("User: {text}"),
+        Entry::Assistant { text, brain } => format!("Orchestrator ({brain}): {text}"),
+        Entry::Tool { name, summary, .. } => format!("[{name}: {summary}]"),
+        Entry::Approval { tool, detail, decision } => format!("[approval {decision:?} for {tool}: {detail}]"),
+        Entry::Helper { name, task, .. } => format!("[started helper {name}: {task}]"),
+        Entry::Verification { summary, ok, .. } => format!("[verification {}: {summary}]", if *ok { "passed" } else { "failed" }),
+        Entry::Switched { .. } => return None,
+    })).collect();
+    let text = lines.join("\n");
+    let skip = text.len().saturating_sub(max);
+    let at = (skip..=text.len()).find(|i| text.is_char_boundary(*i)).unwrap_or(text.len());
+    text[at..].to_owned()
 }
 
 /// One thread's files. Cheap to hold and to clone; every call goes to disk.
@@ -290,17 +267,20 @@ impl Thread {
             .lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
     }
 
-    /// The entries of the last `n` turns: from the `n`th-latest user message to the end.
-    pub fn last_turns(&self, n: usize) -> Vec<Stamped> {
-        if n == 0 { return vec![]; }
+    /// What a compaction folds into the summary when `keep` turns stay word for word: the entries
+    /// the summary does not cover yet and that come before the kept turns, and the new fold
+    /// point. `None` when there is nothing to fold (fewer than `keep` turns, or already folded).
+    pub fn to_fold(&self, keep: usize) -> Option<(Vec<Stamped>, usize)> {
         let entries = self.entries();
-        let starts: Vec<usize> = entries.iter().enumerate().filter(|(_, e)| matches!(e.entry, Entry::User { .. })).map(|(i, _)| i).collect();
-        let from = starts.len().checked_sub(n).map_or(0, |i| starts[i]);
-        entries[from..].to_vec()
+        let (from, upto) = (self.meta().folded, turns_start(&entries, keep));
+        (upto > from).then(|| (entries[from..upto].to_vec(), upto))
     }
 
-    fn last_user_text(&self) -> Option<String> {
-        self.entries().into_iter().rev().find_map(|e| match e.entry { Entry::User { text } => Some(text), _ => None })
+    /// The entries after the summary's fold point: what a fresh session needs next to it.
+    pub fn since_fold(&self) -> Vec<Stamped> {
+        let entries = self.entries();
+        let from = self.meta().folded.min(entries.len());
+        entries[from..].to_vec()
     }
 
     pub fn meta(&self) -> Meta {
@@ -328,10 +308,8 @@ impl Thread {
         self.touch(|m| { m.sessions.insert(program.0.clone(), session.0.clone()); })
     }
 
-    /// Forgets a session the CLI no longer has, so the next start begins a new one.
-    pub fn clear_session(&self, program: &ProgramKey) -> std::io::Result<()> {
-        self.touch(|m| { m.sessions.remove(&program.0); })
-    }
+    /// Forgets every saved session: the next start of any agent begins fresh (after a compaction).
+    pub fn clear_sessions(&self) -> std::io::Result<()> { self.touch(|m| m.sessions.clear()) }
 
     pub fn set_last_brain(&self, brain: &str) -> std::io::Result<()> {
         self.touch(|m| m.last_brain = Some(brain.to_owned()))
@@ -340,9 +318,10 @@ impl Thread {
     /// The running summary, empty before the first one.
     pub fn summary(&self) -> String { std::fs::read_to_string(self.path("summary.md")).unwrap_or_default() }
 
-    pub fn set_summary(&self, text: &str) -> std::io::Result<()> {
+    /// Saves the running summary, which now covers the first `folded` entries.
+    pub fn set_summary(&self, text: &str, folded: usize) -> std::io::Result<()> {
         crate::persist::write_atomic(&self.path("summary.md"), text)?;
-        self.touch(|_| {})
+        self.touch(|m| m.folded = folded)
     }
 }
 
@@ -360,7 +339,7 @@ mod tests {
     fn slugs_are_stable_safe_and_tell_same_named_folders_apart() {
         let a = ProjectSlug::from_folder(Path::new("/work/My App"));
         assert_eq!(a, ProjectSlug::from_folder(Path::new("/work/My App")));
-        assert!(a.as_str().starts_with("my-app-") && ProjectSlug::is_safe(a.as_str()), "{a:?}");
+        assert!(a.as_str().starts_with("my-app-") && valid_slug(a.as_str()), "{a:?}");
         assert_ne!(a, ProjectSlug::from_folder(Path::new("/other/My App")));
         assert_eq!(ProjectSlug::from_folder(Path::new("/work/app")).as_str(), format!("app-{:08x}", fnv("/work/app")));
         assert!(ProjectSlug::from_folder(Path::new("/")).as_str().starts_with("folder-"));
@@ -403,23 +382,14 @@ mod tests {
     }
 
     #[test]
-    fn last_turns_starts_at_a_user_message_and_skips_torn_lines() {
-        let (store, dir) = store("turns");
+    fn a_torn_last_line_is_skipped_and_appending_carries_on() {
+        let (store, dir) = store("torn");
         let thread = store.main(&Project::general()).unwrap();
-        for n in 1..=3 {
-            thread.append(Entry::User { text: format!("q{n}") }).unwrap();
-            thread.append(Entry::Assistant { text: format!("a{n}"), brain: "claude".into() }).unwrap();
-        }
-        let texts = |n| thread.last_turns(n).iter().map(|e| match &e.entry {
-            Entry::User { text } | Entry::Assistant { text, .. } => text.clone(), _ => String::new() }).collect::<Vec<_>>();
-        assert_eq!(texts(1), ["q3", "a3"]);
-        assert_eq!(texts(2), ["q2", "a2", "q3", "a3"]);
-        assert_eq!(texts(9).len(), 6);
-        assert!(texts(0).is_empty());
-        // A crash mid-write leaves half a line; reading skips it and appending carries on.
+        thread.append(Entry::User { text: "q1".into() }).unwrap();
+        // A crash mid-write leaves half a line; reading skips it.
         let file = dir.join("general").join("main.jsonl");
         std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(b"{\"ts\":1,\"kind\":\"us").unwrap();
-        assert_eq!(thread.entries().len(), 6);
+        assert_eq!(thread.entries().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -442,34 +412,49 @@ mod tests {
         assert_eq!(again.meta().folder.as_deref(), Some(Path::new("/work/a")));
         assert_eq!(tb.session(&claude), Some(SessionId("s-b".into())));
         assert!(tb.entries().is_empty() && tb.session(&codex).is_none());
-        again.clear_session(&codex).unwrap();
-        assert!(again.session(&codex).is_none() && again.session(&claude).is_some());
+        again.clear_sessions().unwrap();
+        assert!(again.session(&codex).is_none() && again.session(&claude).is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn summaries_are_rewritten_and_listing_shows_status() {
-        let (store, dir) = store("list");
+    fn the_summary_is_rewritten() {
+        let (store, dir) = store("summary");
         let a = store.main(&Project::folder(Path::new("/work/a"))).unwrap();
-        let general = store.main(&Project::general()).unwrap();
         assert_eq!(a.summary(), "");
-        a.set_summary("Working on the login page.").unwrap();
-        a.set_summary("Login page done.").unwrap();
-        assert_eq!(a.summary(), "Login page done.");
-        general.append(Entry::User { text: "what is running?\nand why".into() }).unwrap();
-        a.append(Entry::User { text: "fix login".into() }).unwrap();
+        a.set_summary("Working on the login page.", 0).unwrap();
+        a.set_summary("Login page done.", 4).unwrap();
+        assert_eq!((a.summary().as_str(), a.meta().folded), ("Login page done.", 4));
         store.set_status(&a, Status::Working);
-        let list = store.list();
-        assert_eq!(list.len(), 2);
-        let info = |p: &ProjectSlug| list.iter().find(|i| &i.project == p).unwrap();
-        assert_eq!(info(&a.project).status, Status::Working);
-        assert_eq!(info(&a.project).preview, "fix login");
-        assert_eq!(info(&general.project).status, Status::Idle);
-        assert_eq!(info(&general.project).preview, "what is running?");
-        assert_eq!(info(&general.project).folder, None);
-        store.set_status(&a, Status::Idle);
-        assert_eq!(Store::new(dir.clone()).list().iter().map(|i| i.status).collect::<Vec<_>>(), [Status::Idle, Status::Idle]);
-        assert!(Store::new(dir.join("missing")).list().is_empty());
+        assert_eq!(store.status(&a), Status::Working);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Five turns, keep two: the first three fold; the next fold starts where the last ended.
+    #[test]
+    fn folding_keeps_the_last_turns_and_never_folds_twice() {
+        let (store, dir) = store("fold");
+        let t = store.main(&Project::general()).unwrap();
+        let turn = |n: usize| {
+            t.append(Entry::User { text: format!("q{n}") }).unwrap();
+            t.append(Entry::Tool { name: "Bash".into(), summary: "ls".into(), ok: Some(true) }).unwrap();
+            t.append(Entry::Assistant { text: format!("a{n}"), brain: "claude".into() }).unwrap();
+        };
+        (1..=2).for_each(turn);
+        assert!(t.to_fold(2).is_none(), "only two turns, both kept");
+        (3..=5).for_each(turn);
+        let (fold, upto) = t.to_fold(2).unwrap();
+        assert_eq!((fold.len(), upto), (9, 9));
+        assert!(transcript_text(&fold, 1000).ends_with("Orchestrator (claude): a3"));
+        t.set_summary("did 1 to 3", upto).unwrap();
+        assert!(t.to_fold(2).is_none());
+        assert_eq!(t.since_fold().len(), 6);
+        turn(6);
+        let (fold, upto) = t.to_fold(2).unwrap();
+        assert_eq!((fold.len(), upto), (3, 12), "only the turn that left the kept window");
+        // The transcript itself is never cut.
+        assert_eq!(t.entries().len(), 18);
+        assert_eq!(transcript_text(&fold, 10).len(), 10);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

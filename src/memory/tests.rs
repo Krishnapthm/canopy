@@ -122,6 +122,7 @@ fn a_forgotten_fact_never_comes_back() {
     s.add_note(&NoteTopic::parse("old").unwrap(), NoteKind::Fact, "user", "the staging server is box-9.", today()).unwrap();
     s.forget_file("notes/old.md", today()).unwrap();
     assert!(!s.note_path(&NoteTopic::parse("old").unwrap()).exists());
+    assert!(s.forget_file("forgotten.md", today()).is_err() && s.forgotten_path().exists(), "the tombstone list is never deleted by forgetting");
     assert!(s.is_forgotten("note: the staging server is box-9, still."));
 }
 
@@ -365,6 +366,22 @@ fn list_shows_files_and_hides_nothing_shared() {
     let out = run(&s, &Role::Person, Verb::List, &no_editor).unwrap();
     assert!(out.contains("profile.md  ") && out.contains("projects/canopy.md") && out.contains("journal/2026-12-20.md"));
     assert!(s.safe_path("../x").is_err() && s.safe_path("/etc/passwd").is_err());
+}
+
+/// The Memory pane's list: grouped files, working folders left out, review items numbered for `review accept <n>`.
+#[test]
+fn the_pane_index_groups_files_and_numbers_review_items() {
+    let (s, _d) = store("index");
+    assert_eq!(s.index()["groups"], serde_json::json!([]));
+    fixture(&s);
+    s.write(&s.root().join("threads/general/main.jsonl"), "{}\n").unwrap();
+    s.write(&s.root().join("scratch/t1/notes.md"), "- x\n").unwrap();
+    s.queue(vec![ReviewItem { proposal: Proposal::Add { file: "notes/x.md".into(), text: "a".into() }, source: "tidy".into(), date: "2026-12-20".into() }]).unwrap();
+    let index = s.index();
+    let titles: Vec<&str> = index["groups"].as_array().unwrap().iter().map(|g| g["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Profile", "Projects", "Journal"]);
+    assert!(!index.to_string().contains("threads/") && !index.to_string().contains("scratch/"));
+    assert_eq!((index["review"][0]["n"].as_u64(), index["review"][0]["source"].as_str()), (Some(1), Some("tidy")));
 }
 
 #[test]

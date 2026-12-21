@@ -6,17 +6,15 @@
 //!
 //! Token estimate: characters / 4, rounded up. No tokenizer, one rule everywhere.
 
-// The chat (#168) calls the journal, tidy and boot functions; until it lands they are only tested.
-#![allow(dead_code)]
-
 mod boot;
 mod cli;
 mod search;
 mod tidy;
 
-#[allow(unused_imports)]
-pub use boot::{scaled_budget, tokens};
-pub use cli::{boot_note, cli};
+pub use boot::scaled_budget;
+#[cfg(test)]
+use boot::tokens;
+pub use cli::{boot_note, cli, run_as_person};
 #[allow(unused_imports)]
 pub use search::Hit;
 #[allow(unused_imports)]
@@ -182,7 +180,7 @@ impl Limits {
 }
 
 pub fn now() -> NaiveDateTime { Local::now().naive_local() }
-fn day(now: NaiveDateTime) -> String { now.format("%Y-%m-%d").to_string() }
+pub fn day(now: NaiveDateTime) -> String { now.format("%Y-%m-%d").to_string() }
 
 /// The memory folder and its limits. Cheap to build; every method reads the disk.
 #[derive(Clone, Debug)]
@@ -201,13 +199,13 @@ impl Store {
     }
 
     pub fn root(&self) -> &Path { &self.root }
-    pub fn limits(&self) -> Limits { self.limits }
     pub fn profile_path(&self) -> PathBuf { self.root.join("profile.md") }
     pub fn project_path(&self, slug: &ProjectSlug) -> PathBuf { self.root.join("projects").join(format!("{slug}.md")) }
     pub fn note_path(&self, topic: &NoteTopic) -> PathBuf { self.root.join("notes").join(format!("{topic}.md")) }
     pub fn scratch_dir(&self, helper: &HelperId) -> PathBuf { self.root.join("scratch").join(helper.as_str()) }
     pub fn journal_path(&self, date: &str) -> PathBuf { self.root.join("journal").join(format!("{date}.md")) }
-    /// Where the chat threads live (see `thread::default_root`); this module only searches them.
+    /// Where the chat threads live: the folder `thread::default_root` writes (this module only searches it).
+    #[cfg(test)]
     pub fn threads_dir(&self, project: &ProjectSlug) -> PathBuf { self.root.join("threads").join(project.as_str()) }
     pub fn forgotten_path(&self) -> PathBuf { self.root.join("forgotten.md") }
     pub fn review_path(&self) -> PathBuf { self.root.join("review.md") }
@@ -266,6 +264,8 @@ impl Store {
 
     /// Forgets a whole file: tombstones its lines (up to 20 of 8 characters or more), then deletes it.
     pub fn forget_file(&self, rel: &str, now: NaiveDateTime) -> Res<()> {
+        // Deleting the tombstones would bring every forgotten fact back.
+        if rel == "forgotten.md" { return Err(MemoryError::Invalid("forgotten.md is the list of what was forgotten: edit it by hand to remove a tombstone".into())); }
         let path = self.safe_path(rel)?;
         let text = std::fs::read_to_string(&path).map_err(|_| MemoryError::Invalid(format!("{rel} is not a memory file")))?;
         let body = Note::parse(&text, "").body;
@@ -311,6 +311,28 @@ impl Store {
         let mut out: Vec<(String, u64)> = files.iter().map(|p| (self.rel(p), std::fs::metadata(p).map_or(0, |m| m.len()))).collect();
         out.sort();
         out
+    }
+
+    /// What the Memory pane lists, as JSON: the files in groups (threads and scratch are working
+    /// files, not memory; journals show the last 14 days) and the review items numbered as `review accept <n>` takes them.
+    pub fn index(&self) -> serde_json::Value {
+        let files = self.list();
+        let group = |title: &str, keep: &dyn Fn(&str) -> bool, newest_first: bool| {
+            let mut rows: Vec<serde_json::Value> = files.iter().filter(|(rel, _)| keep(rel)).map(|(rel, bytes)| serde_json::json!({"rel": rel, "bytes": bytes})).collect();
+            if newest_first { rows.reverse(); rows.truncate(14); }
+            serde_json::json!({"title": title, "files": rows})
+        };
+        let other = |rel: &str| !rel.contains('/') && rel != "profile.md" && rel != "review.md";
+        let groups: Vec<serde_json::Value> = vec![
+            group("Profile", &|r| r == "profile.md", false),
+            group("Projects", &|r| r.starts_with("projects/"), false),
+            group("Notes", &|r| r.starts_with("notes/"), false),
+            group("Journal", &|r| r.starts_with("journal/"), true),
+            group("Other", &other, false),
+        ].into_iter().filter(|g| !g["files"].as_array().is_some_and(Vec::is_empty)).collect();
+        let review: Vec<serde_json::Value> = self.review_items().iter().enumerate()
+            .map(|(i, it)| serde_json::json!({"n": i + 1, "summary": it.summary(), "source": it.source, "date": it.date})).collect();
+        serde_json::json!({"enabled": true, "root": self.root, "groups": groups, "review": review})
     }
 
     // ---- cards (profile and projects) --------------------------------------------------
