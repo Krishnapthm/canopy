@@ -22,6 +22,10 @@ A browser accepts a web address, a local `file:` URL or an absolute file path. T
 
 See [Browser Pane](Browser-Pane) for browser targets and [Simulator Devices](Simulator-Devices) for `tap`, `swipe`, `type` and `press`.
 
+## List every pane
+
+`canopy pane list` shows every pane on the canvas, not only the ones wired to you: id, kind, name, project, group, status, wired peers and, for each terminal, its last lines in the envelope below. `--group <name>` keeps one group and `--lines <n>` sets how many lines each terminal shows (default `orchestrator.recent_lines`). Any agent may run it. [Orchestrator](Orchestrator) covers groups and permissions.
+
 ## Read a pane
 
 ```sh

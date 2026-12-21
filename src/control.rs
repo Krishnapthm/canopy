@@ -95,7 +95,7 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         }
         Ok(cmd) => {
             // A shot, a page loading, or a simulator booting or listing can take a while.
-            let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "canvas.sim_shutdown" | "canvas.sim_devices"));
+            let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "canvas.sim_shutdown" | "canvas.sim_devices"));
             let timeout = Duration::from_secs(if slow { 30 } else { 5 });
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();
             let _ = tx.send_blocking(Request::Control { cmd, reply: reply_tx });
@@ -157,7 +157,19 @@ fn raise_running_at(path: &std::path::Path) -> bool {
 
 /// Sends one command to the window and reads its reply.
 pub fn call(cmd: &Value) -> Result<Value, String> {
-    call_timeout(cmd, Duration::from_secs(35))
+    call_timeout(&with_caller(cmd, std::env::var("HC_TERMINAL_ID").ok().as_deref()), Duration::from_secs(35))
+}
+
+/// A `do` request from a Canopy terminal says which one, so the window can check its tier. No
+/// terminal (a script, the person's shell outside Canopy) sends none and is the person.
+pub(crate) fn with_caller(cmd: &Value, caller: Option<&str>) -> Value {
+    let mut cmd = cmd.clone();
+    if let (Some(caller), Some(map)) = (caller.filter(|c| !c.is_empty()), cmd.as_object_mut())
+        && map.contains_key("do")
+    {
+        map.insert("caller".into(), json!(caller));
+    }
+    cmd
 }
 
 pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, String> {
@@ -279,6 +291,14 @@ fn fail(message: &str) -> i32 {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_from_a_terminal_name_their_caller() {
+        let cmd = json!({"do":"agent.stop","args":{"terminal":"t3"}});
+        assert_eq!(with_caller(&cmd, Some("t1"))["caller"], "t1");
+        assert!(with_caller(&cmd, None).get("caller").is_none() && with_caller(&cmd, Some("")).get("caller").is_none());
+        assert!(with_caller(&json!({"ls":true}), Some("t1")).get("caller").is_none());
+    }
 
     #[test]
     fn a_second_launch_raises_the_running_window() {

@@ -596,6 +596,21 @@ The main ones:
   `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`.
   On the canvas, `space.select`, `space.next` and `space.prev` enter the space (like opening its card on Home), not just mark it active.
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
+- Orchestrator control (see `docs/wiki/Orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
+  id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
+  `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
+  group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view
+  of one group), `orchestrator.set {terminal}` and `orchestrator.clear` (only the person), `orchestrator.run
+  {command, args?, dont_ask?}` (what the confirm dialog runs; only the person), `config.get {key}` and
+  `config.set {key, value}` (the orchestrator only; `section.name` keys, validated like the file), `agent.stop
+  {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
+  may send, wait or read). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
+  checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
+  peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
+  from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
+  CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
+  `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
+  `hc send|wait|read`).
 - Local files with absolute paths: `file.rename {from, to}`, `file.copy {from, to | into}`,
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
   `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app).
@@ -792,6 +807,11 @@ sounds = { enabled = true }
   `quick_commands.running_dot` (default `both`) puts a small dot on the top bar's zap button and
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
+- `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents keep unchecked commands and no one can be made orchestrator.
+- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first, with an "Always allow" choice), `"always"` (every change it makes asks) or `"never"`.
+- `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
+- `orchestrator.max_helpers` (default 4, 1..32): most helpers an orchestrator keeps running; read by the helper phase, nothing enforces it yet.
+- `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in; read by the chat phase, nothing uses it yet.
 - `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release
   exists and toasts it, with Update now (installs through install.sh, only for a copy it installed)
   or View release. Nothing repeats and nothing is installed unasked. `false` stops the request;

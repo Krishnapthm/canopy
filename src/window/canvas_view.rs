@@ -18,6 +18,7 @@ use file_view::{FileHost, FileMode};
 use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
+mod orchestrator;
 mod pane_commands;
 mod wired_close;
 pub(super) mod browser;
@@ -4390,7 +4391,7 @@ impl AppWindow {
                 }).collect();
                 let started = Instant::now();
                 let mut opened = false;
-                let agent = |app: &Self| app.live.get(&addr).is_some_and(|rec| canvas_agent(rec) || crate::programs::agent_program(&rec["program"]));
+                let agent = |app: &Self| app.live.get(&addr).is_some_and(is_agent);
                 // An agent asking for approval would take the Enter as its answer.
                 let asking = |app: &Self| app.live.get(&addr).is_some_and(|rec| rec["status"] == "blocked");
                 const ASKING: &str = "The agent is waiting for an approval: answer it, then send again";
@@ -5528,6 +5529,9 @@ impl AppWindow {
                 .id(SharedString::from(format!("canvas-name-{addr}")));
             let pill_badge = is_synced.then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("accent"))
                 .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("accent")).child("SYNC"));
+            // The one orchestrator wears a badge like SYNC: same pill, in the done color.
+            let orchestrator_badge = (self.orchestrator().as_deref() == Some(addr.as_str())).then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("done"))
+                .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("done")).child("ORCHESTRATOR"));
             pill = pill.child(match tab_id {
                 Some(id) => name_box.on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     let editing = this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| *t == Rename::Tab(id.clone()));
@@ -5538,7 +5542,7 @@ impl AppWindow {
                 })).into_any_element(),
                 None => name_box.into_any_element(),
             }).when(expanded && editing.is_none(), |d| d.child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail)))
-                .children(pill_badge);
+                .children(pill_badge).children(orchestrator_badge);
             let status_visible = !expanded || self.person.pane_header_show_status;
             if status_visible && (expanded || agent) && status == "working" {
                 pill = pill.child(
@@ -6698,6 +6702,10 @@ fn live_agent_key(rec: &Value) -> Option<&str> {
     if rec["state"] != "live" || !crate::programs::agent_program(&rec["program"]) { return None; }
     rec["program"]["key"].as_str()
 }
+
+/// Whether a core record is an agent: its program is one, or it reports an agent status. A plain
+/// shell is not, though it also has `$HC_TERMINAL_ID`.
+pub(super) fn is_agent(rec: &Value) -> bool { canvas_agent(rec) || crate::programs::agent_program(&rec["program"]) }
 
 fn canvas_agent(rec: &Value) -> bool {
     rec["program"]["agent"] == true
