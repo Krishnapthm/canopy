@@ -27,6 +27,7 @@ mod mirror;
 mod mirror_sync;
 mod panes;
 mod plan_review;
+mod secret;
 mod sim;
 #[cfg(target_os = "macos")]
 mod sim_live;
@@ -79,7 +80,7 @@ Usage:
   canopy ls                     spaces, their tabs and terminals, in the open window
   canopy ping                   report whether this terminal can reach its Canopy window by exit code
   canopy do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
-  canopy commands               every command, its arguments, what it does
+  canopy commands [--tools]     every command, its arguments, what it does (--tools: what an API brain's model is given)
   canopy status                 what the window shows, and any errors
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
   canopy hook sub-start|sub-stop|session-end|wire|work|idle|notify|plan claude  report a session hook (JSON on stdin, best effort)
