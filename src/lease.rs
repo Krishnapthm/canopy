@@ -47,6 +47,11 @@ pub struct Leases {
 }
 
 impl Leases {
+    /// Every held lease as (pane, holder terminal).
+    pub fn held(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.held.iter().map(|(p, (h, _))| (p.as_str(), h.as_str()))
+    }
+
     pub fn holder(&self, pane: &str) -> Option<&str> {
         self.held.get(pane).map(|(h, _)| h.as_str())
     }

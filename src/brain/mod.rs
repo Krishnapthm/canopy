@@ -49,7 +49,7 @@ pub struct TokenUsage {
 }
 
 /// Assumed when the CLI does not report the window: the common size, so compaction still works.
-const DEFAULT_WINDOW: u64 = 200_000;
+pub const DEFAULT_WINDOW: u64 = 200_000;
 
 impl TokenUsage {
     /// The share of the context window the prompt filled (0.0 to 1.0 and above). For a turn with
@@ -408,7 +408,10 @@ pub fn one_line(text: &str, max: usize) -> String {
 /// What a failure message asks of the person, from the CLI's own words.
 pub fn classify_failure(text: &str) -> Fix {
     let text = text.to_lowercase();
-    if ["log in", "login", "not logged", "authenticat", "unauthorized", "401", "invalid api key", "sign in"].iter().any(|w| text.contains(w)) {
+    // A plan or credit limit, not a passing rate limit: another brain can carry on.
+    if ["usage limit", "limit reached", "quota", "out of credits", "credit balance"].iter().any(|w| text.contains(w)) {
+        Fix::SwitchBrain
+    } else if ["log in", "login", "not logged", "authenticat", "unauthorized", "401", "invalid api key", "sign in"].iter().any(|w| text.contains(w)) {
         Fix::Login
     } else if ["not found", "no such file"].iter().any(|w| text.contains(w)) {
         Fix::Install
@@ -439,6 +442,8 @@ mod tests {
         assert_eq!(classify_failure("Please run /login"), Fix::Login);
         assert_eq!(classify_failure("Invalid API key"), Fix::Login);
         assert_eq!(classify_failure("overloaded"), Fix::Retry);
+        assert_eq!(classify_failure("You exceeded your current quota"), Fix::SwitchBrain);
+        assert_eq!(classify_failure("Claude usage limit reached"), Fix::SwitchBrain);
     }
 
     /// A process that replays the claude fixture shows the plumbing end to end.
