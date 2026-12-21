@@ -623,7 +623,8 @@ The main ones:
 - The orchestrator chat pane (see `docs/wiki/Orchestrator.md`) runs on `chat.*` commands that only the person
   can run, so an agent cannot answer its own approvals: `chat.hello` (the pane opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
-  {name?}`, `chat.model {model?}`, `chat.effort {effort?}`, `chat.project {slug | follow: true}`,
+  {name?}`, `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
+  `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
   `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.memory`
   (selects the Memory tab of the Files panel), `chat.api_key {key?}` (stores the api brain's key in the system
   keychain; without `key` it opens a masked prompt) and `chat.api_key_remove`. The pane is the mod `mod:chat`; the brain's events are the
@@ -795,7 +796,7 @@ successful reload.
 - `agents.hook_trust`: "review" (default) lets the agent ask the user to trust Canopy's hooks (Codex: `/hooks`). "bypass" passes the agent's trust-bypass flag to sessions Canopy starts; for Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking.
 - `brain.active`: the brain the orchestrator chat starts with (default `"claude"`): a `[brains.<name>]` profile, or a programs.json key that has a `headless` entry (`claude`, `codex`). A change applies on the next turn, no restart.
 - `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). It never lists the active brain twice.
-- `brain.switch`: what happens then. "ask" (default) offers the fallback in a toast, "auto" switches to the first fallback and says so, "off" only reports it.
+- `brain.switch`: what happens then. "ask" (default) offers the fallback in a toast, "auto" switches to the first fallback and says so, "off" only reports it. A limit counts when the CLI reports one or when the agent's own usage files show the 5-hour or weekly limit at 100%. The new brain starts from a handoff packet (memory, summary, latest turns, open work); a switch asked for during a turn waits for the turn to end.
 - `orchestrator.follow_space`: true (default) makes the chat pane follow the active space's project thread. Off keeps the project the person picked.
 - `[brains.<name>]` tables (not in Settings, hand-edited): `kind` is "cli" (default) or "api"; a cli profile has `program` (a programs.json key, default the profile's name), `model` and `effort` (empty means the CLI's own default). An api profile has only `base_url` and `model` (both required): Canopy runs its own tool loop on that endpoint through the system `curl`. The same `base_url` takes a cloud URL (`https://api.anthropic.com`, `https://api.openai.com`) or a local one (`http://localhost:11434/v1` for Ollama); a host ending in `anthropic.com` speaks Anthropic Messages and any other URL OpenAI chat completions. An API key is optional, never in config.toml: the person sets it in the chat pane's brain menu (it goes to the system keychain, service `canopy`, account the profile's name). A wrong key or value is an error toast naming the profile.
 - `canvas.random_pane_colors`: off (default) makes every new space gray, so its panes have no color until the user picks one. On gives each new space a random unused color that its panes inherit.

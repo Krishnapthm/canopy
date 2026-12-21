@@ -24,6 +24,38 @@ offer, in order, when the active one fails or reaches its usage limit.
 `auto` switches to the first fallback and tells you, `off` only reports the
 problem. A change applies on the next turn, with no restart.
 
+## Switch brains mid-thread
+
+You can change the brain in the middle of a conversation, for example when
+the first one hits its limit. The thread stays: the new brain is not a stranger.
+The first time a thread's next turn runs on a different brain than the turn
+before, Canopy gives the new brain a handoff packet as its first instructions
+and the thread shows one line, "Handed over from claude to codex". The packet
+holds, in this order:
+
+1. Canopy's memory for the project, the same short boot packet a brain
+   always starts with (see [Memory](Memory)).
+2. The thread's running summary.
+3. The last turns word for word. As many as fit in a quarter of the new brain's
+   context window are kept, and the oldest are dropped first.
+4. The open work: helpers the orchestrator started that still run (name,
+   terminal, state), the device leases they hold, and approvals the old brain
+   was waiting on. A section with nothing in it is left out.
+5. The line "You are taking over this thread from Claude. Continue; do not
+   restart finished work."
+
+The helpers listed are the ones started through the chat's own `spawn` tool, which is
+how an API brain starts them. A helper a CLI brain starts from its own shell is
+not tracked, so it is not in the list.
+
+### Switching during a turn
+
+A brain, model or effort change made while a turn runs does not interrupt it. It
+waits, and a toast says "Switching to codex after this turn". It applies when
+the turn ends. Choose **Apply now** on the toast to stop the turn and switch at
+once. If you ask for another change before the turn ends, the new one replaces
+the waiting one.
+
 Only agents that can run headless are brains: `claude` and `codex`. Each
 shows its own models and effort names, taken from the CLI itself where it
 can list them (Codex) and from `programs.json` where it cannot (Claude).
@@ -168,7 +200,15 @@ nothing runs while a thread is idle.
 
 ## Limits
 
-When a brain reports its usage limit, Canopy shows when it resets and offers
-the fallback, following `[brain] switch`. The facts about each CLI's headless
-mode, with the versions they were checked against, are in
-`docs/canopy/harness-notes/headless.md`.
+Canopy notices a used-up plan in two ways. A turn can fail with the CLI's own
+limit message (or a quota error from an API brain), and when a turn ends
+cleanly Canopy also reads the usage files the agent already keeps on disk. If
+the 5-hour or weekly limit is at 100% and has not reset, that counts as a
+limit too. The check runs only when a turn ends, writes nothing, and says
+so once per brain, so it does not repeat.
+
+Either way, Canopy shows when the limit resets and follows `[brain] switch`:
+`ask` offers the next fallback in a toast, `auto` switches to it (after the
+turn, like any switch) and tells you, `off` only reports. With no other brain
+installed, it only reports. The facts about each CLI's headless mode, with the
+versions they were checked against, are in `docs/canopy/harness-notes/headless.md`.

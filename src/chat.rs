@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::brain::profile::{ApiProfile, CliProfile, Profile, Profiles};
-use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, Fix, ModelInfo, Start, TokenUsage, api};
+use crate::handoff::{Handoff, OpenWork};
+use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
 use crate::programs::{self, ProgramKey, SessionId};
 use crate::settings::{BrainSwitch, Person};
 use crate::thread::{Decision, Entry, Project, ProjectSlug, Stamped, Status, Store, Thread, ThreadId, transcript_text};
@@ -84,6 +85,29 @@ pub fn fallback(person: &Person, offered: &[String], current: &str) -> Option<St
     person.brain_fallback.iter().find(|n| n.as_str() != current && offered.contains(n)).cloned()
 }
 
+/// What a brain failing for its plan's limit leads to, by `[brain] switch`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SwitchPlan {
+    /// Only tell the person (`switch = "off"`, or no fallback is installed).
+    Report,
+    /// Offer the switch to this brain in the toast (`"ask"`).
+    Ask(String),
+    /// Switch to this brain and tell the person (`"auto"`).
+    Auto(String),
+}
+
+pub fn plan_switch(person: &Person, offered: &[String], current: &str) -> SwitchPlan {
+    let next = fallback(person, offered, current);
+    match person.brain_switch {
+        BrainSwitch::Off => SwitchPlan::Report,
+        BrainSwitch::Ask => next.map_or(SwitchPlan::Report, SwitchPlan::Ask),
+        BrainSwitch::Auto => next.map_or(SwitchPlan::Report, SwitchPlan::Auto),
+    }
+}
+
+/// The text of a limit problem found in the plan's usage reading rather than a failed turn.
+pub fn plan_limit_message(brain: &str) -> String { format!("The {brain} plan's usage limit is used up.") }
+
 fn push(name: &str, args: Value) -> Value { json!({ "name": name, "args": args }) }
 fn entry_push(entry: Value) -> Value { push("entry", json!({ "entry": entry })) }
 
@@ -110,7 +134,7 @@ pub fn entry_json(entry: &Entry, n: usize) -> Value {
         Entry::Helper { pane, name, .. } => json!({ "kind": "helper", "terminal": pane, "name": name }),
         Entry::Verification { summary, ok, evidence, steps } => json!({ "kind": "verify", "check": summary, "ok": ok, "shots": evidence, "steps": steps }),
         Entry::Unverified { helper } => json!({ "kind": "notice", "text": format!("unverified: {helper} finished without evidence") }),
-        Entry::Switched { from, to } => json!({ "kind": "notice", "text": format!("Brain changed from {from} to {to}") }),
+        Entry::Switched { from, to } => json!({ "kind": "notice", "text": format!("Handed over from {from} to {to}") }),
     }
 }
 
@@ -235,6 +259,27 @@ impl Turn {
     }
 }
 
+/// A change of the brain, its model or its effort. One made during a turn waits for the turn to end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Switch {
+    Brain(String),
+    Model(String),
+    Effort(String),
+}
+
+impl Switch {
+    /// What the person is switching to, for the toast.
+    pub fn target(&self) -> &str { match self { Switch::Brain(s) | Switch::Model(s) | Switch::Effort(s) => s } }
+}
+
+/// What became of a [`Switch`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Requested {
+    Applied,
+    /// A turn is running: it applies when the turn ends, or on [`Chat::apply_now`].
+    Queued,
+}
+
 /// A brain process of the current thread.
 struct Live {
     brain: Brain,
@@ -288,6 +333,12 @@ pub struct Chat {
     tidy_running: bool,
     compacting: bool,
     overflow: Overflow,
+    /// The change asked for during a turn; a later one replaces it.
+    queued: Option<Switch>,
+    /// Approvals the previous brain left open when the brain changed, for the handoff packet.
+    dropped_approvals: Vec<(String, String)>,
+    /// The brain whose plan limit was already reported from its usage reading, so it is said once.
+    limit_told: Option<String>,
 }
 
 /// What the chat does when the model says the thread outgrew its window: fold the older turns
@@ -307,7 +358,8 @@ impl Chat {
         Self { store, follow, pick: Project::general(), active: Project::general(), spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, turn: Turn::default(), running: false, failed: false,
             usage: String::new(), generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
-            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None }
+            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None,
+            queued: None, dropped_approvals: vec![], limit_told: None }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -323,6 +375,7 @@ impl Chat {
         self.turn = Turn::default();
         self.running = false;
         self.failed = false;
+        self.queued = None;
         self.usage.clear();
         self.generation += 1;
     }
@@ -393,39 +446,59 @@ impl Chat {
         Ok(Resolved { name, program, api: None, model: self.model.clone().unwrap_or(model), effort: self.effort.clone().unwrap_or(effort) })
     }
 
-    /// The brain was changed in the pane. Applies to the next turn, so a turn in flight is refused.
-    pub fn set_brain(&mut self, name: &str, force: bool) -> Result<Vec<Value>, String> {
-        if self.running && !force { return Err("Stop the turn before switching the brain".into()); }
-        let from = self.brain.clone();
-        self.brain = Some(name.to_owned());
-        self.model = None;
-        self.effort = None;
-        self.listing = self.listing.take().map(|l| Listing { models: vec![], models_for: None, ..l });
-        let mut out = vec![];
-        if let (Some(from), Ok(t)) = (from, self.thread()) && from != name {
-            let entry = Entry::Switched { from, to: name.to_owned() };
-            let _ = t.append(entry.clone());
-            out.push(entry_push(entry_json(&entry, 0)));
-        }
+    /// The pane changed the brain, model or effort. During a turn it waits for the turn to end
+    /// (a later change replaces it); otherwise it applies to the next turn.
+    pub fn request(&mut self, switch: Switch) -> Requested {
+        if !self.running { self.apply(switch); return Requested::Applied; }
+        self.queued = Some(switch);
+        Requested::Queued
+    }
+
+    /// The queued change, once its turn has ended. Not while an overflowed message waits to go again.
+    pub fn take_queued(&mut self) -> Option<Switch> {
+        if self.running || matches!(self.overflow, Overflow::Folding(_)) { return None; }
+        let switch = self.queued.take()?;
+        self.apply(switch.clone());
+        Some(switch)
+    }
+
+    /// The queued change, applied now: the caller has told the brain to stop. `None` when none waits.
+    pub fn apply_now(&mut self) -> Option<Switch> {
+        let switch = self.queued.take()?;
+        self.apply_in_flight(switch.clone());
+        Some(switch)
+    }
+
+    fn apply_in_flight(&mut self, switch: Switch) {
+        self.dropped_approvals = self.turn.approvals.values().cloned().collect();
         self.reset();
-        Ok(out)
+        self.apply(switch);
     }
 
-    pub fn set_model(&mut self, model: &str) -> Result<(), String> {
-        if self.running { return Err("Stop the turn before changing the model".into()); }
-        self.model = Some(model.to_owned());
-        self.live = None;
-        self.generation += 1;
-        Ok(())
+    fn apply(&mut self, switch: Switch) {
+        match switch {
+            Switch::Brain(name) => {
+                self.brain = Some(name);
+                self.model = None;
+                self.effort = None;
+                self.listing = self.listing.take().map(|l| Listing { models: vec![], models_for: None, ..l });
+                self.limit_told = None;
+                self.reset();
+            }
+            Switch::Model(model) => { self.model = Some(model); self.live = None; self.generation += 1; }
+            Switch::Effort(effort) => { self.effort = Some(effort); self.live = None; self.generation += 1; }
+        }
     }
 
-    pub fn set_effort(&mut self, effort: &str) -> Result<(), String> {
-        if self.running { return Err("Stop the turn before changing the effort".into()); }
-        self.effort = Some(effort.to_owned());
-        self.live = None;
-        self.generation += 1;
-        Ok(())
+    /// Whether the plan limit of `brain` is news: true once per brain until the brain changes.
+    pub fn note_limit(&mut self, brain: &str) -> bool {
+        if self.limit_told.as_deref() == Some(brain) { return false; }
+        self.limit_told = Some(brain.to_owned());
+        true
     }
+
+    /// The turn that ended had a problem.
+    pub fn failed(&self) -> bool { self.failed }
 
     /// The agent of the brain asked for (the pane's pick, else `[brain] active`), installed or not.
     pub fn wanted_program(&self, profiles: &Profiles, person: &Person) -> Option<ProgramKey> {
@@ -443,32 +516,59 @@ impl Chat {
         offered.get((at + 1) % offered.len()).cloned().filter(|n| *n != now)
     }
 
-    /// What to start for the next turn.
-    pub fn spec(&self, profiles: &Profiles, person: &Person) -> Result<Start, String> {
+    /// What to start for the next turn. `work` is what is still open in the thread, for the
+    /// handoff packet when the brain differs from the one that took the last turn.
+    pub fn spec(&self, profiles: &Profiles, person: &Person, mut work: OpenWork) -> Result<Start, String> {
         let r = self.resolve(profiles, person)?;
         let thread = self.thread().map_err(|e| format!("cannot open the thread: {e}"))?;
         let cwd = self.current().folder.clone().filter(|f| f.is_dir()).unwrap_or_else(crate::mods::home);
+        work.approvals.extend(self.dropped_approvals.iter().cloned());
+        let from = thread.meta().last_brain.filter(|b| *b != r.name).map(|b| brain_label(&b, profiles));
         if let Some(profile) = r.api {
-            return Ok(Start::Api(self.api_spec(r.name, profile, &thread, cwd)));
+            return Ok(Start::Api(self.api_spec(r.name, profile, &thread, cwd, from.map(|f| (f, work)))));
         }
         let session = thread.session(&r.program);
-        // A fresh session of a summarized thread starts from the summary and the turns after it.
-        let instructions = if session.is_none() { format!("{ROLE}{}", resume_context(&thread)) } else { ROLE.to_owned() };
+        let instructions = match from {
+            // A new brain starts from the packet: the summary and the turns are in it.
+            Some(from) => format!("{ROLE}\n\n{}", self.packet(&thread, &from, &work, DEFAULT_WINDOW as usize, true)),
+            // A fresh session of a summarized thread starts from the summary and the turns after it.
+            None if session.is_none() => format!("{ROLE}{}", resume_context(&thread)),
+            None => ROLE.to_owned(),
+        };
         Ok(Start::Cli(BrainSpec { session, program: r.program, model: r.model, effort: r.effort, cwd, instructions, env: programs::terminal_env() }))
     }
 
-    /// An API brain keeps no session of its own: each start gets the role, the memory boot packet,
-    /// the thread's summary and the turns since it, so a restart or a compaction loses nothing.
-    fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, cwd: PathBuf) -> api::ApiSpec {
-        let mut system = API_ROLE.to_owned();
-        if let Some(boot) = crate::memory::chat_boot(Some(&self.current().slug), profile.window() as u32) { system.push_str(&format!("\n\n{boot}")); }
+    /// The handoff packet of `thread` for a brain of `window` tokens that takes over from `from`.
+    /// `turns` false leaves the latest turns out (an API brain is sent them as history).
+    fn packet(&self, thread: &Thread, from: &str, work: &OpenWork, window: usize, turns: bool) -> String {
+        let boot = crate::memory::chat_boot(Some(&self.current().slug), window as u32).unwrap_or_default();
         let summary = thread.summary();
-        if !summary.trim().is_empty() { system.push_str(&format!("\n\n## Earlier in this conversation (a summary)\n{}", summary.trim())); }
         let mut entries = thread.since_fold();
         // A message being sent again after a fold is not in the history twice.
+        self.pop_resent(&mut entries);
+        Handoff { boot: &boot, summary: &summary, entries: &entries, work, from }.packet(window, turns)
+    }
+
+    fn pop_resent(&self, entries: &mut Vec<Stamped>) {
         if let Overflow::Folding(ask) = &self.overflow
             && matches!(entries.last().map(|e| &e.entry), Some(Entry::User { text }) if text == ask)
         { entries.pop(); }
+    }
+
+    /// An API brain keeps no session of its own: each start gets the role, the memory boot packet,
+    /// the thread's summary and the turns since it, so a restart or a compaction loses nothing. After
+    /// a brain change the boot packet and summary come in the handoff packet, with the open work.
+    fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, cwd: PathBuf, handoff: Option<(String, OpenWork)>) -> api::ApiSpec {
+        let mut system = API_ROLE.to_owned();
+        if let Some((from, work)) = handoff {
+            system.push_str(&format!("\n\n{}", self.packet(thread, &from, &work, profile.window() as usize, false)));
+        } else {
+            if let Some(boot) = crate::memory::chat_boot(Some(&self.current().slug), profile.window() as u32) { system.push_str(&format!("\n\n{boot}")); }
+            let summary = thread.summary();
+            if !summary.trim().is_empty() { system.push_str(&format!("\n\n## Earlier in this conversation (a summary)\n{}", summary.trim())); }
+        }
+        let mut entries = thread.since_fold();
+        self.pop_resent(&mut entries);
         api::ApiSpec { name, profile, system, history: api::history(&entries), tools: true, cwd }
     }
 
@@ -585,16 +685,34 @@ impl Chat {
     pub fn send(&mut self, text: &str, brain: &str) -> (BrainCommand, Vec<Value>) {
         let command = if self.running { BrainCommand::Steer(text.to_owned()) } else { BrainCommand::SendUser(text.to_owned()) };
         let entry = Entry::User { text: text.to_owned() };
+        let mut events = vec![];
         if let Ok(t) = self.thread() {
+            // The brain differs from the one that took the last turn: `spec` gave it the handoff packet.
+            if let Some(from) = t.meta().last_brain.filter(|b| b != brain) {
+                let handed = Entry::Switched { from, to: brain.to_owned() };
+                let _ = t.append(handed.clone());
+                events.push(entry_push(entry_json(&handed, 0)));
+            }
             let _ = t.append(entry.clone());
             let _ = t.set_last_brain(brain);
             self.store.set_status(&t, Status::Working);
         }
+        self.dropped_approvals.clear();
         if !self.running { self.ask = text.to_owned(); self.outcome.clear(); }
         self.overflow = Overflow::None;
         self.running = true;
         self.failed = false;
-        (command, vec![entry_push(entry_json(&entry, 0)), push("turn", json!({ "running": true }))])
+        events.extend([entry_push(entry_json(&entry, 0)), push("turn", json!({ "running": true }))]);
+        (command, events)
+    }
+
+    /// The helpers the chat started in this thread, as (terminal, name), oldest first.
+    pub fn helpers(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = vec![];
+        for e in self.thread().map(|t| t.entries()).unwrap_or_default() {
+            if let Entry::Helper { pane, name, .. } = e.entry && !out.iter().any(|(p, _)| *p == pane) { out.push((pane, name)); }
+        }
+        out
     }
 
     /// A line the window adds to the thread: a helper's report, or the note that a helper
@@ -656,13 +774,21 @@ fn status_name(s: Status) -> &'static str {
     match s { Status::Idle => "idle", Status::Working => "working", Status::Waiting => "blocked", Status::Failed => "error" }
 }
 
+/// The brain as the person reads it: an agent's own name, else the profile name.
+pub fn brain_label(name: &str, profiles: &Profiles) -> String {
+    match profiles.get(name) {
+        Profile::Cli(cli) if name == cli.program.0 => programs::saved_program(&cli.program)["name"].as_str().unwrap_or(name).to_owned(),
+        Profile::Cli(_) | Profile::Api(_) => name.to_owned(),
+    }
+}
+
 fn brain_json(name: &str, profiles: &Profiles) -> Value {
     let cli = match profiles.get(name) {
         Profile::Cli(cli) => cli,
         Profile::Api(api) => return json!({ "name": name, "label": name, "kind": "api", "model": api.model, "local": api.is_local() }),
     };
     let saved = programs::saved_program(&cli.program);
-    let label = if name == cli.program.0 { saved["name"].as_str().unwrap_or(name).to_owned() } else { name.to_owned() };
+    let label = brain_label(name, profiles);
     json!({ "name": name, "label": label, "kind": "cli", "icon": saved["icon"], "tint": saved["tint"] })
 }
 
@@ -982,7 +1108,7 @@ mod tests {
         let r = chat.resolve(&all, &person).unwrap();
         assert_eq!((r.name.as_str(), r.model.as_str(), r.api.as_ref().map(|a| a.url())), ("local", "qwen3", Some("http://localhost:11434/v1/chat/completions".into())));
         // The pane's model pick wins, and the brain has no session to resume in a terminal.
-        chat.set_model("other").unwrap();
+        assert_eq!(chat.request(Switch::Model("other".into())), Requested::Applied);
         assert_eq!(chat.resolve(&all, &person).unwrap().api.unwrap().model, "other");
         assert!(chat.terminal(&all, &person).unwrap_err().contains("no terminal session"));
         assert_eq!(brain_json("local", &all)["kind"], "api");
@@ -1017,6 +1143,58 @@ mod tests {
         assert!(message.contains("still too long") && fix == Fix::None, "{message}");
         assert!(chat.overflow_resend().is_none());
         chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn person_with(switch: BrainSwitch) -> Person { Person { brain_switch: switch, brain_fallback: vec!["codex".into()], ..Person::default() } }
+
+    /// A limit, from a failed turn or a plan reading, leads where `[brain] switch` says.
+    #[test]
+    fn a_limit_leads_to_ask_auto_or_a_report_by_the_switch_setting() {
+        let offered = vec!["claude".to_owned(), "codex".to_owned()];
+        assert_eq!(plan_switch(&person_with(BrainSwitch::Ask), &offered, "claude"), SwitchPlan::Ask("codex".into()));
+        assert_eq!(plan_switch(&person_with(BrainSwitch::Auto), &offered, "claude"), SwitchPlan::Auto("codex".into()));
+        assert_eq!(plan_switch(&person_with(BrainSwitch::Off), &offered, "claude"), SwitchPlan::Report);
+        // No fallback installed, or already on it: only a report.
+        assert_eq!(plan_switch(&person_with(BrainSwitch::Auto), &["claude".to_owned()], "claude"), SwitchPlan::Report);
+        assert_eq!(plan_switch(&person_with(BrainSwitch::Auto), &offered, "codex"), SwitchPlan::Report);
+        // Both ways in end as the same problem: the event, and the failure text.
+        let from_event = Turn::default().map(BrainEvent::LimitHit { reset: None }, "claude", 0).problem.unwrap().1;
+        assert_eq!((from_event, brain::classify_failure("Claude usage limit reached")), (Fix::SwitchBrain, Fix::SwitchBrain));
+    }
+
+    /// A change made during a turn waits for the turn; a second one replaces it; Apply now takes it at once.
+    #[cfg(unix)]
+    #[test]
+    fn a_switch_during_a_turn_waits_for_the_turn_to_end() {
+        let (mut idle, idle_dir) = chat("idle-switch");
+        assert_eq!(idle.request(Switch::Model("a".into())), Requested::Applied, "idle: no wait");
+        let (mut chat, dir, generation) = live_chat("queued-switch");
+        chat.send("go", "claude");
+        assert_eq!(chat.request(Switch::Brain("codex".into())), Requested::Queued);
+        assert_eq!(chat.request(Switch::Model("m".into())), Requested::Queued, "the later change replaces the first");
+        assert!(chat.take_queued().is_none() && chat.is_live(), "the turn is still running");
+        chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
+        assert_eq!(chat.take_queued(), Some(Switch::Model("m".into())));
+        assert!(!chat.is_live(), "the next message starts the new brain");
+        assert!(chat.take_queued().is_none());
+        // Apply now: the turn is cut and the change is made without waiting.
+        chat.send("again", "claude");
+        assert_eq!(chat.request(Switch::Effort("high".into())), Requested::Queued);
+        assert_eq!(chat.apply_now(), Some(Switch::Effort("high".into())));
+        assert!(!chat.running && chat.take_queued().is_none() && chat.apply_now().is_none());
+        std::fs::remove_dir_all(dir).ok();
+        std::fs::remove_dir_all(idle_dir).ok();
+    }
+
+    /// The first message to a different brain than the last turn's leaves one handoff line, once.
+    #[test]
+    fn a_message_to_a_new_brain_records_the_handover_once() {
+        let (mut chat, dir) = chat("handover");
+        let notices = |events: &[Value]| events.iter().filter(|e| e["args"]["entry"]["kind"] == "notice").map(|e| e["args"]["entry"]["text"].clone()).collect::<Vec<_>>();
+        assert!(notices(&chat.send("hi", "claude").1).is_empty(), "a new thread has no previous brain");
+        assert_eq!(notices(&chat.send("again", "codex").1), [json!("Handed over from claude to codex")]);
+        assert!(notices(&chat.send("more", "codex").1).is_empty());
         std::fs::remove_dir_all(dir).ok();
     }
 }

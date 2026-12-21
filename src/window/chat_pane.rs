@@ -4,9 +4,9 @@
 //! brain's channel and exists only while a process does.
 use super::*;
 use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::Profiles};
-use crate::chat;
+use crate::chat::{self, Requested, Switch, SwitchPlan};
+use crate::handoff::{Helper, OpenWork};
 use crate::memory;
-use crate::settings::BrainSwitch;
 use crate::thread::{Decision, Project};
 
 /// Opens the chat pane (a toast's jump target).
@@ -70,16 +70,18 @@ impl AppWindow {
             }
             "chat.brain" => {
                 let Some(next) = text("name").map(str::to_owned).or_else(|| self.chat.next_brain(&profiles, &self.person)) else { return self.fail("no other brain is installed") };
-                self.chat_switch_brain(&next, false, &profiles, window, cx);
+                self.chat_request(Switch::Brain(next), &profiles, window, cx);
             }
-            "chat.model" => match self.chat.set_model(text("model").unwrap_or_default()) {
-                Ok(()) => self.chat_push_state(&profiles),
-                Err(e) => self.fail(e),
-            },
-            "chat.effort" => match self.chat.set_effort(text("effort").unwrap_or_default()) {
-                Ok(()) => self.chat_push_state(&profiles),
-                Err(e) => self.fail(e),
-            },
+            "chat.model" => self.chat_request(Switch::Model(text("model").unwrap_or_default().to_owned()), &profiles, window, cx),
+            "chat.effort" => self.chat_request(Switch::Effort(text("effort").unwrap_or_default().to_owned()), &profiles, window, cx),
+            // The toast's "Apply now": stop the turn and make the waiting change.
+            "chat.apply_now" => {
+                self.chat.command(BrainCommand::Interrupt);
+                match self.chat.apply_now() {
+                    Some(switch) => self.chat_switched(&switch, &profiles, window, cx),
+                    None => self.fail("no switch is waiting"),
+                }
+            }
             "chat.project" => {
                 let follow = a.get("follow").and_then(Value::as_bool) == Some(true);
                 if !follow && text("slug").is_none() { return self.fail("chat.project needs slug or follow: true"); }
@@ -141,19 +143,49 @@ impl AppWindow {
         }
     }
 
-    /// Switches the brain: a notice in the thread, then the new brain's models are listed.
-    fn chat_switch_brain(&mut self, name: &str, force: bool, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.chat.offered(profiles, &self.person).iter().any(|n| n == name) {
+    /// The pane asked for a new brain, model or effort. During a turn it waits for the turn to
+    /// end; the toast says so and can apply it at once.
+    fn chat_request(&mut self, switch: Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        if let Switch::Brain(name) = &switch && !self.chat.offered(profiles, &self.person).contains(name) {
             return self.fail(format!("{name} is not an installed brain"));
         }
-        match self.chat.set_brain(name, force) {
-            Ok(events) => {
-                self.chat_send(events);
-                self.chat_push_state(profiles);
-                self.chat_refresh(window, cx);
-            }
-            Err(e) => self.fail(e),
+        match self.chat.request(switch.clone()) {
+            Requested::Applied => self.chat_switched(&switch, profiles, window, cx),
+            Requested::Queued => self.chat_toast(&format!("Switching to {} after this turn", switch.target()),
+                "The turn in progress finishes first. Apply now stops it.".into(), Level::Info, Some(("chat.apply_now".into(), json!({}))), window, cx),
         }
+    }
+
+    /// A switch took effect: the pane shows it, and a new brain's models are listed.
+    fn chat_switched(&mut self, switch: &Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_push_state(profiles);
+        if matches!(switch, Switch::Brain(_)) { self.chat_refresh(window, cx); }
+    }
+
+    /// A helper the chat's brain started with the `spawn` tool: a line in the thread, so a later
+    /// handoff knows it is there. Helpers a CLI brain starts through its shell carry no caller
+    /// and are not tracked.
+    pub(in crate::window) fn chat_note_helper(&mut self, caller: Option<&str>, command: &str, args: &Value, reply: &Value) {
+        if caller != Some(crate::brain::tools::CHAT_CALLER) || command != "tab.new" { return; }
+        let Some(terminal) = reply["terminal"].as_str() else { return };
+        let text = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
+        let entry = crate::thread::Entry::Helper { pane: terminal.to_owned(), name: text("name").unwrap_or(terminal).to_owned(), task: text("task").unwrap_or_default().to_owned() };
+        match self.chat.add(entry) {
+            Ok(events) => self.chat_send(events),
+            Err(e) => tracing::warn!("{e}"),
+        }
+    }
+
+    /// What is still open in the current thread, for the handoff packet: the helpers the chat
+    /// started that still run, and the device leases they hold.
+    fn chat_open_work(&self) -> OpenWork {
+        let helpers: Vec<Helper> = self.chat.helpers().into_iter()
+            .filter(|(terminal, _)| self.live.get(terminal).is_some_and(|r| r["state"] != "finished"))
+            .map(|(terminal, name)| Helper { state: self.model.status(&terminal).unwrap_or("running").to_owned(), name, terminal }).collect();
+        let mut leases: Vec<(String, String)> = self.leases.held()
+            .filter(|(_, holder)| helpers.iter().any(|h| h.terminal == *holder)).map(|(p, h)| (p.to_owned(), h.to_owned())).collect();
+        leases.sort();
+        OpenWork { helpers, leases, approvals: vec![] }
     }
 
     /// Lists the installed brains and the current brain's models off the UI thread, then tells the pane.
@@ -204,7 +236,7 @@ impl AppWindow {
             let installed = mods::installed_cached(None, chat::agent_commands().into_values().collect(), crate::programs::installed)?;
             self.chat.listing = Some(chat::Listing { installed, ..Default::default() });
         }
-        let spec = self.chat.spec(profiles, &self.person)?;
+        let spec = self.chat.spec(profiles, &self.person, self.chat_open_work())?;
         let resolved = self.chat.resolve(profiles, &self.person)?;
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
         let generation = self.chat.attach(process, resolved.name, resolved.program);
@@ -224,6 +256,7 @@ impl AppWindow {
         let Some(event) = event else {
             let ended = self.chat.detach(generation);
             if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended); self.chat_push_state(&profiles); }
+            self.chat_apply_queued(window, cx);
             return self.chat_housekeeping(window, cx);
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -243,8 +276,32 @@ impl AppWindow {
         if let Some(usage) = mapped.done {
             self.chat_compact(usage, &profiles, window, cx);
             self.chat_overflowed(&profiles, window, cx);
+            self.chat_apply_queued(window, cx);
+            self.chat_check_plan(&profiles, window, cx);
             self.chat_housekeeping(window, cx);
         }
+    }
+
+    /// The turn ended: a brain, model or effort change made during it takes effect now.
+    fn chat_apply_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(switch), Ok(profiles)) = (self.chat.take_queued(), Profiles::load()) else { return };
+        self.chat_switched(&switch, &profiles, window, cx);
+    }
+
+    /// A turn ended without a problem: has the brain's plan used up its 5-hour or weekly limit?
+    /// The check reads the agent's own usage files, so it runs off the UI thread and only here,
+    /// at a turn's end. A hit takes the same path as a limit error.
+    fn chat_check_plan(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(r) = self.chat.resolve(profiles, &self.person) else { return };
+        if self.chat.failed() || r.api.is_some() { return; }
+        cx.spawn_in(window, async move |this, cx| {
+            let agent = r.program.0.clone();
+            if !cx.background_executor().spawn(async move { crate::usage::agent_exhausted(&agent) }).await { return; }
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Ok(profiles) = Profiles::load() else { return };
+                if this.chat.note_limit(&r.name) { this.chat_problem(&chat::plan_limit_message(&chat::brain_label(&r.name, &profiles)), Fix::SwitchBrain, &profiles, window, cx); }
+            });
+        }).detach();
     }
 
     /// A turn filled the context past `thread.compact_at`: one headless turn folds the older turns
@@ -366,20 +423,19 @@ impl AppWindow {
             return self.chat_toast(title, message.to_owned(), Level::Error, Some(open_config()), window, cx);
         }
         let current = self.chat.resolve(profiles, &self.person).map(|r| r.name).unwrap_or_default();
-        let next = chat::fallback(&self.person, &self.chat.offered(profiles, &self.person), &current);
-        match (self.person.brain_switch, next) {
-            (BrainSwitch::Auto, Some(next)) => {
-                self.chat_toast(title, format!("{message} Switched to {next}: send your message again."), Level::Warning, Some(open_chat()), window, cx);
-                if let Ok(events) = self.chat.set_brain(&next, true) {
-                    self.chat_send(events);
-                    self.chat_push_state(profiles);
-                    self.chat_refresh(window, cx);
+        match chat::plan_switch(&self.person, &self.chat.offered(profiles, &self.person), &current) {
+            SwitchPlan::Auto(next) => match self.chat.request(Switch::Brain(next.clone())) {
+                Requested::Applied => {
+                    self.chat_toast(title, format!("{message} Switched to {next}: send your message again."), Level::Warning, Some(open_chat()), window, cx);
+                    self.chat_switched(&Switch::Brain(next), profiles, window, cx);
                 }
-            }
-            (BrainSwitch::Ask, Some(next)) => {
+                Requested::Queued => self.chat_toast(&format!("Switching to {next} after this turn"), format!("{message} The turn in progress finishes first."),
+                    Level::Warning, Some(("chat.apply_now".into(), json!({}))), window, cx),
+            },
+            SwitchPlan::Ask(next) => {
                 self.chat_toast(title, format!("{message} Click to switch to {next}."), Level::Warning, Some(("chat.brain".into(), json!({"name": next}))), window, cx);
             }
-            _ => self.chat_toast(title, message.to_owned(), Level::Error, Some(open_chat()), window, cx),
+            SwitchPlan::Report => self.chat_toast(title, message.to_owned(), Level::Error, Some(open_chat()), window, cx),
         }
     }
 

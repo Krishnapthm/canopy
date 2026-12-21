@@ -343,7 +343,7 @@ Answer a tool approval the brain is waiting on (id): decision is allow, deny or 
 
 ## `chat.brain`
 
-Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. Applies to the next turn. Only the person can run it.
+Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -383,6 +383,12 @@ No arguments.
 ## `chat.terminal`
 
 Open a terminal that resumes the chat thread's brain session. Only the person can run it.
+
+No arguments.
+
+## `chat.apply_now`
+
+Stop the chat's running turn and make the brain, model or effort change that waits for it to end. Only the person can run it.
 
 No arguments.
 
