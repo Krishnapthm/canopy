@@ -48,7 +48,7 @@ canopy memory list
 
 A save that would pass a cap is refused, with the numbers: `profile.md would be 2140 characters, over its 2000 cap: condense first`. Merge or supersede some lines, then save again.
 
-Canopy appends the journal line for each turn itself, with no model call.
+Canopy appends the journal line for each chat turn itself, with no model call: when a turn in the chat pane ends it writes the time, the brain, the project, your first message of the turn and the first line of the brain's last reply. A turn that failed says `failed:` and the reason. If the line cannot be written, a toast says so.
 
 ### What is never saved
 
@@ -59,9 +59,21 @@ Every write is cleaned first. These become `[redacted]`:
 
 Dates, times and issue numbers stay. Hand edits in an editor are yours and are not cleaned.
 
+## The Memory tab
+
+Open memory from the chat pane's helper bar (**Open memory**) or the **Memory** button in the top strip beside Changes. It docks as a tab in the [Files panel](Files-Panel) and lists what memory holds: the review list first, then the profile, project cards, notes and the last 14 days of journals.
+
+- Click a file to open it in a file pane, where you can read and edit it. Edits made in any editor, by you or by an agent, show up in the list on their own: the tab watches the folder, so nothing polls.
+- Right-click a file, or click its **...** button, for **Open** and **Forget**. Forget does what `canopy memory forget <file>` does: it writes tombstones for the file's lines to `forgotten.md`, then deletes the file.
+- Each review item shows the proposed change with **Accept** and **Reject**, the same as `canopy memory review accept|reject <n>`.
+
+If something is refused (a cap, say), a toast says why and the item stays. With `memory.enabled = false` the tab says memory is off.
+
 ## Forgetting
 
 `canopy memory forget "lives in Berlin"` writes a tombstone to `forgotten.md` and removes every line with that text from the profile, the project cards and the notes. Journals and threads are history and stay. `canopy memory forget notes/old.md` tombstones the file's lines and deletes it.
+
+`forgotten.md` itself cannot be forgotten, since that would bring everything back; edit it by hand to remove a tombstone.
 
 After that, a save or a tidy proposal that contains the text is dropped, so a forgotten fact does not come back.
 
@@ -73,7 +85,9 @@ Canopy decides who is calling from the terminal's `canopy.role` label in the cor
 
 ## Tidy
 
-The tidy keeps memory small: it links related notes, merges duplicates and supersedes lines that are out of date, which moves them under `## History` with the date instead of deleting them. It runs on your chosen brain (or the cheaper `memory.tidy_model` of the same provider), at the first session of a new day and after a thread ends. There is no timer.
+The tidy keeps memory small: it links related notes, merges duplicates and supersedes lines that are out of date, which moves them under `## History` with the date instead of deleting them. It runs on your chosen brain (or the cheaper `memory.tidy_model` of the same provider), at the first message of a new day and after a thread ends: when you switch to another thread or project, start a new thread, or the brain's process ends. There is no timer.
+
+A tidy never runs during one of your turns: if one is wanted while a turn runs, it waits until the turn ends. Only one runs at a time, and it only runs when something is due and there is something to tidy. With `memory.review = off` it does not run at all, since its proposals would be dropped. The tidy is one headless turn with no tools, so it does not appear in the chat. A tidy or a summary that has not answered after 10 minutes is stopped. When it leaves items for you to review, a toast says how many and opens the Memory tab. If it fails, a toast says why and it is not tried again until tomorrow or the next thread end.
 
 The brain replies with proposals: `ADD`, `UPDATE`, `SUPERSEDE` or `NOOP`. `memory.review` decides what happens to them:
 
@@ -84,6 +98,12 @@ The brain replies with proposals: `ADD`, `UPDATE`, `SUPERSEDE` or `NOOP`. `memor
 | `off` | Proposals are dropped. |
 
 Caps, redaction and tombstones apply to proposals like any other write.
+
+## Long threads
+
+A thread's brain keeps its whole conversation in its context, which fills up. When a turn ends with the prompt past `thread.compact_at` of the brain's context window, Canopy folds all but the last `thread.keep_turns` turns into the thread's running summary (`threads/<project>/<thread>.summary.md`) with one headless brain turn, ends the brain's process and forgets its session. Your next message starts a new session whose instructions carry the summary and the kept turns. The transcript is never cut: the pane still shows every turn.
+
+While the summary is being written, a message you send is held back with a toast, because the old session is about to end. If the summary fails, a toast says why, nothing changes, and the next turn that ends over the limit tries again. The window size comes from the CLI (Codex reports it; if a CLI does not, Canopy assumes 200,000 tokens), and Claude Code reports a turn's total, which can read high after many tool calls, so a fold may come a little early.
 
 ## Review
 

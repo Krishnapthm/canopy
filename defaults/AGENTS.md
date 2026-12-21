@@ -615,8 +615,13 @@ The main ones:
   can run, so an agent cannot answer its own approvals: `chat.hello` (the pane opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?}`, `chat.model {model?}`, `chat.effort {effort?}`, `chat.project {slug | follow: true}`,
-  `chat.new_thread` and `chat.terminal` (a terminal that resumes the thread's brain session). The pane is the mod
-  `mod:chat`; the brain's events are the thread's record.
+  `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session) and `chat.memory`
+  (selects the Memory tab of the Files panel). The pane is the mod `mod:chat`; the brain's events are the
+  thread's record. The Memory tab is the dockable mod `mod:memory`: it asks the app for its list with
+  `memory.refresh` (answered through its `nextCommand` as `{name: "index", args}`), forgets a file with
+  `memory.forget {file}` and answers a review item with `memory.review {action, n}`; all three are the person's
+  only and run the code behind `canopy memory`. When a turn ends the chat appends a journal line, may fold
+  old turns into the thread's summary (`thread.compact_at`, `thread.keep_turns`) and may run the memory tidy.
 - Local files with absolute paths: `file.rename {from, to}`, `file.copy {from, to | into}`,
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
   `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app).
