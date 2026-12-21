@@ -185,7 +185,7 @@ export default class Chat extends View {
           .child(h_flex().gap(6).items_center().child(div().font_semibold().child(ok ? "Verified" : "Verification failed")).child(div().text_color(t.dim).child(e.by ?? "")))
           .children((e.checks ?? []).map((c, j) => this.chip(`${id}-c${j}`, c.ok ? "✓" : "✕", c.name, c.note, t, c.ok ? t.done : t.red)))
           .when(!!(e.shots?.length), el => el.child(h_flex().gap(6).children(e.shots.map((p, j) =>
-            image(p).h(140).rounded(ui.size.radiusSm))))))
+            image(p).h(140).rounded(ui.size.radiusSm)))))
           .when(!e.evidence, el => el.child(div().text_color(t.blocked).text_size(ui.size.small).child("No evidence attached: unverified")));
       }
       case "error":
