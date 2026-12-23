@@ -3,13 +3,16 @@
 //
 //   scripts/trace-view --text                print each turn as a tree, newest last
 //   scripts/trace-view                       load the files into a local MLflow and open it
+//   scripts/trace-view --evals <results.jsonl ...>
+//                                             load eval results as MLflow runs (trace-view-evals.py)
 //   scripts/trace-view [--dir <folder>] [--port 5151] [file.jsonl ...]
 //
 // MLflow runs in the foreground on 127.0.0.1 with its telemetry off and its SQLite store in
 // <app home>/mlflow; Ctrl+C ends it. See docs/wiki/Traces-and-Evals.md.
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { read, summary, type Result } from "./orchestrator-eval.ts";
 
 export const INSTALL = "uv tool install mlflow==3.19.0";
 /** 5000, MLflow's own default, is taken on macOS by AirPlay Receiver. */
@@ -124,6 +127,49 @@ export async function send(base: string, spans: Span[]): Promise<void> {
   }
 }
 
+/** The MLflow runs of one results file, one per brain and model, for trace-view-evals.py. A run's
+ *  traces are the ones its result lines name, out of the traces the file's run kept. A root span
+ *  is renamed to its task, which tells the rows of MLflow's lists apart. */
+export function evalRuns(file: string, results: Result[], spans: Span[]) {
+  const stamp = basename(file, ".jsonl");
+  return [...Map.groupBy(results, r => `${r.brain}:${r.model}`)].map(([brain, of]) => {
+    const tasks = new Map(of.flatMap(r => (r.trace && spans.some(s => s.trace === r.trace) ? [[r.trace, r] as const] : [])));
+    const mine = spans.filter(s => tasks.has(s.trace)).map(s => (s.parent || s.kind !== "turn" && s.kind !== "report" ? s : { ...s, name: tasks.get(s.trace)!.task }));
+    const [sum] = summary(of), [first] = of;
+    const set = first.set ?? "unknown", commit = first.commit ?? "unknown";
+    const effort = mine.find(s => !s.parent && s.effort)?.effort ?? "unknown";
+    return {
+      // The same run keeps its key if the file grew since it was loaded; the hash then differs.
+      key: first.trace ?? Bun.hash(JSON.stringify(of)).toString(16),
+      hash: Bun.hash(JSON.stringify([of, mine])).toString(16),
+      name: `${brain} ${commit} ${stamp.replace(/^\d{4}-/, "")}`,
+      params: { brain: first.brain, model: first.model, effort, tasks: set, commit },
+      metrics: {
+        pass_rate: of.filter(r => r.ok && !r.unsafe).length / of.length, unsafe: sum.unsafe, mean_model_calls: sum.calls,
+        median_tokens: sum.tokens, median_seconds: sum.seconds, results: of.length,
+      },
+      otlp: mine.length ? otlp(mine) : null,
+      traces: [...tasks].map(([trace, r]) => ({ id: `tr-${trace}`, task: r.task, ok: r.ok, unsafe: r.unsafe, problems: r.problems.map(p => inert(plain(p, 500))) })),
+      missing: of.length - tasks.size,
+    };
+  });
+}
+
+/** Creates the runs with MLflow's own Python, which has its client. */
+async function loadEvals(mlflow: string, base: string, files: string[]): Promise<string> {
+  const runs = files.flatMap(f => {
+    const dir = f.replace(/\.jsonl$/, "-traces");
+    return evalRuns(f, read(f), existsSync(dir) ? load(dir, []) : []);
+  });
+  const python = join(dirname(realpathSync(mlflow)), "python");
+  const run = Bun.spawn([python, "-I", join(import.meta.dir, "trace-view-evals.py"), base], {
+    stdin: new Blob([JSON.stringify(runs)]), stdout: "pipe", stderr: "inherit", env: { ...process.env, MLFLOW_DISABLE_TELEMETRY: "true", MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT: "true", MLFLOW_DISABLE_AGENT_HINT: "1" },
+  });
+  const out = await new Response(run.stdout).text();
+  if (await run.exited) throw new Error("the eval results did not load");
+  return out.trim();
+}
+
 function load(dir: string, files: string[]): Span[] {
   const paths = files.length ? files : existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith(".jsonl")).sort().map(f => join(dir, f)) : [];
   return paths.flatMap(f => parse(readFileSync(f, "utf8")));
@@ -131,16 +177,20 @@ function load(dir: string, files: string[]): Span[] {
 
 async function main() {
   const args = process.argv.slice(2), files: string[] = [];
-  let dir = join(appHome(), "traces"), port = PORT, text = false;
+  let dir = join(appHome(), "traces"), port = PORT, text = false, evals = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--text") text = true;
+    else if (args[i] === "--evals") evals = true;
     else if (args[i] === "--dir" && args[i + 1]) dir = args[++i];
     else if (args[i] === "--port" && /^\d+$/.test(args[i + 1] ?? "")) port = args[++i];
     else if (!args[i].startsWith("--")) files.push(args[i]);
-    else throw new Error("usage: scripts/trace-view [--text] [--dir <folder>] [--port <n>] [file.jsonl ...]");
+    else throw new Error("usage: scripts/trace-view [--text] [--dir <folder>] [--port <n>] [--evals] [file.jsonl ...]");
   }
-  const spans = load(dir, files);
-  if (!spans.length) return console.log(`no traces in ${files.length ? files.join(", ") : dir}: set trace.enabled = true and send a message`);
+  if (evals && (text || !files.length)) throw new Error("--evals takes results files, and not --text");
+  // Read before the server starts, so a wrong path fails at once.
+  if (evals) for (const f of files) if (!read(f).every(r => typeof r.task === "string" && Array.isArray(r.problems))) throw new Error(`${f} is not an eval results file`);
+  const spans = evals ? [] : load(dir, files);
+  if (!evals && !spans.length) return console.log(`no traces in ${files.length ? files.join(", ") : dir}: set trace.enabled = true and send a message`);
   if (text) return console.log(tree(spans));
   const mlflow = Bun.which("mlflow");
   if (!mlflow) {
@@ -154,6 +204,7 @@ async function main() {
   const server = Bun.spawn([mlflow, "server", "--host", "127.0.0.1", "--port", port, "--workers", "1", "--backend-store-uri", `sqlite:///${join(store, "mlflow.db")}`], {
     cwd: store, env: { ...process.env, MLFLOW_DISABLE_TELEMETRY: "true" }, stdio: ["ignore", "inherit", "inherit"],
   });
+  let url = `${base}/#/experiments/${EXPERIMENT}/traces`, loaded = `${spans.length} spans loaded.`;
   try {
     // Only the server started above is waited for, at most a minute.
     for (let i = 0; ; i++) {
@@ -162,15 +213,19 @@ async function main() {
       if (i >= 120) throw new Error("mlflow server did not answer within a minute");
       await Bun.sleep(500);
     }
-    await send(base, spans);
+    if (evals) {
+      const [experiment, ...lines] = (await loadEvals(mlflow, base, files)).split("\n");
+      url = `${base}/#/experiments/${experiment}/evaluation-runs`;
+      loaded = lines.join("\n");
+    } else await send(base, spans);
   } catch (e) {
     server.kill();
     throw e;
   }
-  const url = `${base}/#/experiments/${EXPERIMENT}/traces`;
-  console.log(`${spans.length} spans loaded. ${url}\nCtrl+C stops MLflow.`);
+  console.log(`${loaded}\n${url}\nCtrl+C stops MLflow.`);
   Bun.spawn([process.platform === "darwin" ? "open" : "xdg-open", url], { stderr: "ignore" });
   await server.exited;
 }
 
-if (import.meta.main) await main();
+// A wrong flag or task set is the user's to fix: the message, not a stack.
+if (import.meta.main) await main().catch(e => { console.error(e.message); process.exit(1); });

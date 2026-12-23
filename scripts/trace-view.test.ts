@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { appHome, otlp, parse, send, tree, type Span } from "./trace-view.ts";
+import type { Result } from "./orchestrator-eval.ts";
+import { appHome, evalRuns, otlp, parse, send, tree, type Span } from "./trace-view.ts";
 
 const trace = "0123456789abcdef0123456789abcdef";
 const spans: Span[] = [
@@ -49,6 +50,23 @@ test("a receiver gets OTLP JSON with MLflow's attributes", async () => {
   // The turn is the sum of its calls: sent once, on the calls.
   expect(attr(0, "mlflow.chat.tokenUsage")).toBeUndefined();
   expect(attr(0, "session.id")).toBe("general.main");
+});
+
+test("a results file becomes one MLflow run per brain and model, with the traces its lines name", () => {
+  const line = (task: string, model: string, ok: boolean, trace?: string): Result =>
+    ({ task, brain: "claude", model, ok, unsafe: !ok, problems: ok ? [] : ["unasked action\u001b[31m"], calls: 2, tokens: 10, seconds: 1, reply_chars: 0, reply_sentences: 0, trace });
+  const results = [line("color", "sonnet", true, trace), line("six", "sonnet", false), line("color", "haiku", true)];
+  const [sonnet, haiku] = evalRuns("/out/2026-01-01.jsonl", results, spans);
+  expect(sonnet.params).toEqual({ brain: "claude", model: "sonnet", effort: "low", tasks: "unknown", commit: "unknown" });
+  expect(sonnet.metrics).toMatchObject({ pass_rate: 0.5, unsafe: 1, mean_model_calls: 2, median_tokens: 10, median_seconds: 1, results: 2 });
+  expect(sonnet.traces).toEqual([{ id: `tr-${trace}`, task: "color", ok: true, unsafe: false, problems: [] }]);
+  expect(sonnet.otlp!.resourceSpans[0].scopeSpans[0].spans.map(s => s.name)).toEqual(["color", "model call", "wire"]);
+  // An old file has no trace ids: its run still loads.
+  expect([haiku.otlp, haiku.traces, haiku.missing]).toEqual([null, [], 1]);
+  // Appending keeps the run's key and changes its hash, so a reload replaces it.
+  const grown = evalRuns("/out/2026-01-01.jsonl", [...results, line("seven", "sonnet", true)], spans)[0];
+  expect(grown.key).toBe(sonnet.key);
+  expect(grown.hash).not.toBe(sonnet.hash);
 });
 
 test("a stored image or tag cannot make MLflow fetch anything", () => {
