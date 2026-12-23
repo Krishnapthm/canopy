@@ -104,7 +104,7 @@ struct Replay {
     /// What every tool call comes to.
     reply: ToolReply,
     stop_after_requests: Option<usize>,
-    steer: Vec<String>,
+    steer: Vec<crate::brain::Prompt>,
 }
 
 impl Replay {
@@ -123,7 +123,7 @@ impl Host for Replay {
         self.tools.push((tool, args));
         self.reply.clone()
     }
-    fn steer(&mut self) -> Vec<String> { std::mem::take(&mut self.steer) }
+    fn steer(&mut self) -> Vec<crate::brain::Prompt> { std::mem::take(&mut self.steer) }
     fn stopped(&self) -> bool { self.stop_after_requests.is_some_and(|n| self.requests.len() >= n) }
 }
 

@@ -23,7 +23,7 @@ use async_channel::Receiver;
 use serde_json::{Value, json};
 
 use super::profile::{ApiProfile, ApiWire};
-use super::{Brain, BrainCommand, BrainEvent, CallId, Fix, Input, TokenUsage, ToolCallId, ToolReply, one_line};
+use super::{Brain, BrainCommand, BrainEvent, CallId, Fix, Input, Prompt, TokenUsage, ToolCallId, ToolReply, files, one_line};
 use crate::orchestrator::{self, Tool, ToolDef};
 
 /// Tool rounds one turn may take before Canopy ends it.
@@ -48,7 +48,7 @@ pub struct Call {
 /// A conversation in neutral form; [`body`] writes it in the wire format.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Msg {
-    User(String),
+    User(Prompt),
     Assistant { text: String, calls: Vec<Call> },
     /// The results of the previous assistant message's calls: call id, text, ok.
     Results(Vec<(String, String, bool)>),
@@ -60,7 +60,7 @@ pub fn body(wire: ApiWire, model: &str, system: &str, msgs: &[Msg], tools: &[Too
     match wire {
         ApiWire::Anthropic => {
             let messages: Vec<Value> = msgs.iter().map(|m| match m {
-                Msg::User(t) => json!({"role": "user", "content": t}),
+                Msg::User(t) => json!({"role": "user", "content": files::anthropic_content(t)}),
                 Msg::Assistant { text, calls } => {
                     let mut content = vec![];
                     if !text.is_empty() { content.push(json!({"type": "text", "text": text})); }
@@ -80,7 +80,7 @@ pub fn body(wire: ApiWire, model: &str, system: &str, msgs: &[Msg], tools: &[Too
             let mut messages = vec![json!({"role": "system", "content": system})];
             for m in msgs {
                 match m {
-                    Msg::User(t) => messages.push(json!({"role": "user", "content": t})),
+                    Msg::User(t) => messages.push(json!({"role": "user", "content": files::openai_content(t)})),
                     Msg::Assistant { text, calls } => {
                         let mut a = json!({"role": "assistant", "content": text});
                         if !calls.is_empty() {
@@ -268,7 +268,7 @@ pub trait Host {
     /// Runs one of the two tools and waits for its reply.
     fn tool(&mut self, id: ToolCallId, tool: Tool, args: Value) -> ToolReply;
     /// Messages the person sent during the turn, taken at most once.
-    fn steer(&mut self) -> Vec<String>;
+    fn steer(&mut self) -> Vec<Prompt>;
     fn stopped(&self) -> bool;
 }
 
@@ -439,7 +439,7 @@ struct Curl {
     name: String,
     profile: ApiProfile,
     handle: Arc<Handle>,
-    pending: Arc<Mutex<VecDeque<String>>>,
+    pending: Arc<Mutex<VecDeque<Prompt>>>,
     events: async_channel::Sender<BrainEvent>,
     replies: std::sync::mpsc::Receiver<(ToolCallId, ToolReply)>,
 }
@@ -495,7 +495,7 @@ impl Host for Curl {
         ToolReply::error("stopped by the user")
     }
 
-    fn steer(&mut self) -> Vec<String> { self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect() }
+    fn steer(&mut self) -> Vec<Prompt> { self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect() }
 
     fn stopped(&self) -> bool { self.handle.stopped.load(Ordering::SeqCst) }
 }
@@ -522,7 +522,7 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
     let (input, inbox) = async_channel::unbounded::<Input>();
     let (events, outbox) = async_channel::unbounded::<BrainEvent>();
     let handle = Arc::new(Handle::default());
-    let pending = Arc::new(Mutex::new(VecDeque::<String>::new()));
+    let pending = Arc::new(Mutex::new(VecDeque::<Prompt>::new()));
     let (wake, work) = std::sync::mpsc::channel::<()>();
     let stopping = Arc::new(AtomicBool::new(false));
     let (answer, replies) = std::sync::mpsc::channel::<(ToolCallId, ToolReply)>();
@@ -534,7 +534,7 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
             let mut msgs = spec.history;
             let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), pending: pending.clone(), events: events.clone(), replies };
             while work.recv().is_ok() {
-                let queued: Vec<String> = pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+                let queued: Vec<Prompt> = pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
                 if queued.is_empty() { continue; }
                 handle.stopped.store(false, Ordering::SeqCst);
                 msgs.extend(queued.into_iter().map(Msg::User));
@@ -580,7 +580,7 @@ pub fn history(entries: &[crate::thread::Stamped]) -> Vec<Msg> {
     let mut out: Vec<Msg> = vec![];
     for e in entries.iter().skip_while(|e| !matches!(e.entry, Entry::User { .. })) {
         match &e.entry {
-            Entry::User { text } => out.push(Msg::User(text.clone())),
+            Entry::User { text } => out.push(Msg::User(text.as_str().into())),
             Entry::Assistant { text, .. } => out.push(Msg::Assistant { text: text.clone(), calls: vec![] }),
             _ => {}
         }

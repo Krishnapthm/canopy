@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Protocol, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Prompt, Protocol, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, files, one_line};
 use crate::orchestrator::{self, SERVER, Tool};
 use crate::programs::SessionId;
 
@@ -41,7 +41,7 @@ pub struct Claude {
     /// The CLI has asked for the tool list, so a message can go out.
     listed: bool,
     /// Messages that wait for that.
-    held: Vec<String>,
+    held: Vec<Prompt>,
     /// The `look` and `act` calls that wait for a reply, with the id of their JSON-RPC request.
     calls: HashMap<ToolCallId, Value>,
     /// The `tool_use` ids of those two tools: the chat draws the canvas and one line, not chips.
@@ -53,13 +53,13 @@ pub struct Claude {
 impl Claude {
     pub fn new(tools: bool) -> Self { Self { tools, ..Self::default() } }
 
-    fn send_user(&mut self, text: String, step: &mut Step) {
-        if self.tools && !self.listed { self.held.push(text); } else { step.writes.push(Self::user_line(&text)); }
+    fn send_user(&mut self, prompt: Prompt, step: &mut Step) {
+        if self.tools && !self.listed { self.held.push(prompt); } else { step.writes.push(Self::user_line(&prompt)); }
     }
 
     fn ready(&mut self, step: &mut Step) {
         self.listed = true;
-        step.writes.extend(std::mem::take(&mut self.held).iter().map(|t| Self::user_line(t)));
+        step.writes.extend(std::mem::take(&mut self.held).iter().map(Self::user_line));
     }
 
     /// The answer to one JSON-RPC request of our in-process MCP server.
@@ -102,8 +102,8 @@ impl Claude {
         if message["method"] == "tools/list" { self.ready(step); }
     }
 
-    fn user_line(text: &str) -> String {
-        json!({"type": "user", "message": {"role": "user", "content": text}}).to_string()
+    fn user_line(prompt: &Prompt) -> String {
+        json!({"type": "user", "message": {"role": "user", "content": files::anthropic_content(prompt)}}).to_string()
     }
 
     fn answer(request_id: &str, body: Value) -> String {
@@ -436,6 +436,7 @@ fn parse_models(result: &Value) -> Vec<ModelInfo> {
         let family = m["displayName"].as_str().unwrap_or(&id);
         let full = m["description"].as_str().and_then(|d| d.split(" \u{b7} ").next()).filter(|name| name.starts_with(family));
         Some(ModelInfo {
+            text_only: false,
             name: one_line(full.unwrap_or(family), 80),
             efforts: m["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect(),
             default_effort: None,
@@ -448,6 +449,7 @@ fn parse_models(result: &Value) -> Vec<ModelInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::brain::Prompt;
     use crate::brain::fixture;
 
     fn run(name: &str, protocol: &mut Claude) -> Vec<BrainEvent> {
@@ -665,5 +667,13 @@ mod tests {
         assert_eq!(claude.line(&event(json!({"type": "message_delta", "usage": {"output_tokens": 42}}))).events,
             [BrainEvent::ModelCall(TokenUsage { input: 3, output: 42, cache_read: 900, cache_write: 0, window: 0, turn_total: 0 })]);
     }
-}
 
+    #[test]
+    fn attached_files_go_as_content_blocks() {
+        let files = vec![super::files::Part::Image { mime: "image/png", data: vec![1, 2, 3], path: None }];
+        let line = Claude::default().command(BrainCommand::SendUser(Prompt { text: "look".into(), files })).writes.remove(0);
+        let content = serde_json::from_str::<Value>(&line).unwrap()["message"]["content"].clone();
+        assert_eq!(content[0], json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AQID"}}));
+        assert_eq!(content[1], json!({"type": "text", "text": "look"}));
+    }
+}

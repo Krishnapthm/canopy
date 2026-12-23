@@ -129,7 +129,7 @@ fn api_models(name: &str, profile: &ApiProfile, list: bool, fetch: impl FnOnce()
         fetch().and_then(|body| parse_models(&body, profile.host() == "api.openai.com"))
             .unwrap_or_else(|e| { tracing::warn!("no model list for {name}: {e}"); vec![] })
     } else { vec![] };
-    let info = |id: String, name: String| ModelInfo { id, name, efforts: vec![], default_effort: None, is_default: false };
+    let info = |id: String, name: String| ModelInfo { id, name, efforts: vec![], default_effort: None, is_default: false, text_only: false };
     let configured = listed.iter().find(|(id, _)| *id == profile.model).map_or_else(|| profile.model.clone(), |(_, name)| name.clone());
     let mut models = vec![info(profile.model.clone(), configured)];
     for (id, name) in listed {
@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn notes_come_from_the_agents_entry_and_an_api_has_none() {
         let profiles = Profiles::from_root(&crate::config::parse("[brains.a]\nkind = \"api\"\nbase_url = \"https://api.anthropic.com\"\nmodel = \"m\"\n").unwrap()).unwrap();
-        let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: false };
+        let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: false, text_only: false };
         let found = Found { access: Access::Ready, models: vec![model("claude-fable-5-2"), model("opus")] };
         let notes = |brain: &str| group(brain, &profiles, &found).models.into_iter().map(|m| m.note.map(|n| n.text)).collect::<Vec<_>>();
         assert_eq!(notes("claude"), [Some("Requires usage credits".to_owned()), None]);
@@ -281,7 +281,7 @@ mod tests {
         let empty = Found::without_models(Access::SignedOut);
         let labels: Vec<String> = ["claude", "codex", "a", "o", "local"].iter().map(|n| group(n, &profiles, &empty).label).collect();
         assert_eq!(labels, ["Claude Code", "Codex", "Claude API", "OpenAI API", "local"]);
-        let model = |id: &str| ModelInfo { id: id.into(), name: id.to_uppercase(), efforts: vec![], default_effort: None, is_default: false };
+        let model = |id: &str| ModelInfo { id: id.into(), name: id.to_uppercase(), efforts: vec![], default_effort: None, is_default: false, text_only: false };
         let found = Found { access: Access::Ready, models: vec![model("opus"), model("sonnet")] };
         assert_eq!(serde_json::to_value(group("fast", &profiles, &found)).unwrap(), serde_json::json!({
             "brain": "fast", "label": "fast", "kind": "cli", "icon": "icons/claude.svg", "tint": false, "access": "ready",

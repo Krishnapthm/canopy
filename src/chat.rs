@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::brain::catalog::{self, Found, ModelGroup, Probe};
-use crate::brain::profile::{ApiProfile, CliProfile, Profile, Profiles};
+use crate::brain::files::Accepts;
+use crate::brain::profile::{ApiProfile, ApiWire, CliProfile, Profile, Profiles};
 use crate::handoff::{Handoff, OpenWork};
 use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, CallId, PlanState, Question, ToolCallId, ToolReply, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
 use crate::orchestrator::{self, Check, HelperReport, Need, Reverse, Scene, Tool};
@@ -560,6 +561,8 @@ pub struct Chat {
     tidy_wanted: bool,
     tidy_running: bool,
     compacting: bool,
+    /// A message's files are being read.
+    pub loading: bool,
     overflow: Overflow,
     /// The change asked for during a turn; a later one replaces it.
     queued: Option<Switch>,
@@ -615,7 +618,7 @@ impl Chat {
         Self { store, follow, pick: Project::general(), active: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
-            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None,
+            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
             warmed: false, reported: BTreeMap::new() }
@@ -992,7 +995,7 @@ impl Chat {
         self.running = true;
         self.failed = false;
         self.trace.begin(&self.trace_thread(), "turn", ask);
-        (BrainCommand::SendUser(ask.to_owned()), vec![push("turn", json!({ "running": true }))])
+        (BrainCommand::SendUser(ask.into()), vec![push("turn", json!({ "running": true }))])
     }
 
     /// The brain answered (or failed): save the summary and start the next session from it.
@@ -1056,7 +1059,7 @@ impl Chat {
             let framed = format!("{}\n\n{text}", scene.snapshot(self.scene.as_ref(), &self.reports));
             self.scene = Some(scene);
             self.reports.clear();
-            if self.running { BrainCommand::Steer(framed) } else { BrainCommand::SendUser(framed) }
+            if self.running { BrainCommand::Steer(framed.into()) } else { BrainCommand::SendUser(framed.into()) }
         });
         self.report_turn = false;
         if answered.is_some() { self.trace.waiting(false); }
@@ -1091,7 +1094,7 @@ impl Chat {
     }
 
     /// The name of the current thread's trace files.
-    fn trace_thread(&self) -> String { format!("{}.{}", self.current().slug.as_str(), self.thread_id.as_str()) }
+    pub fn trace_thread(&self) -> String { format!("{}.{}", self.current().slug.as_str(), self.thread_id.as_str()) }
 
     /// The thread of the space the turn went to, until the chat follows it there.
     fn there(&self) -> Option<Thread> {
@@ -1282,7 +1285,7 @@ impl Chat {
         self.ask = line;
         self.outcome.clear();
         events.push(push("turn", json!({ "running": true })));
-        (Some(BrainCommand::SendUser(report.message())), events)
+        (Some(BrainCommand::SendUser(report.message().into())), events)
     }
 
     pub fn command(&self, command: BrainCommand) {
@@ -1493,6 +1496,21 @@ impl Chat {
         if let Some(model) = self.model_of(r) { return model.efforts.clone(); }
         programs::headless(&r.program).map(|h| h.efforts).unwrap_or_default()
     }
+
+    /// What the brain in use can be shown besides text. Codex has no document input, and only
+    /// OpenAI's own API is known to take a PDF in chat completions.
+    pub fn accepts(&self, profiles: &Profiles, person: &Person) -> Result<Accepts, String> {
+        let r = self.resolve(profiles, person)?;
+        let images = self.model_of(&r).is_none_or(|m| !m.text_only);
+        let pdf = match &r.api {
+            Some(api) => api.wire() == ApiWire::Anthropic || api.host() == "api.openai.com",
+            None => programs::headless(&r.program).is_some_and(|h| h.format == EventFormat::ClaudeStreamJson),
+        };
+        Ok(Accepts { images, pdf })
+    }
+
+    /// A question card waits for an answer, which takes text only.
+    pub fn question_waiting(&self) -> bool { self.turn.question.is_some() }
 
     /// The listed model `r` runs, once the listing has it.
     fn model_of(&self, r: &Resolved) -> Option<&ModelInfo> {
@@ -2097,6 +2115,17 @@ mod tests {
     }
 
     #[test]
+    fn what_a_brain_can_be_shown_depends_on_its_wire_and_model() {
+        let person = Person::default();
+        let all = profiles("[brains.fast]\nprogram = \"codex\"\n[brains.local]\nkind = \"api\"\nbase_url = \"http://localhost:11434/v1\"\nmodel = \"qwen3\"\n[brains.work]\nkind = \"api\"\nbase_url = \"https://api.anthropic.com\"\nmodel = \"opus\"\n");
+        let (mut chat, dir) = chat("accepts");
+        chat.listing = Some(Listing { installed: vec!["codex".into()], ..Default::default() });
+        let mut accepts = |brain: &str| { chat.brain = Some(brain.into()); let a = chat.accepts(&all, &person).unwrap(); (a.images, a.pdf) };
+        assert_eq!([accepts("fast"), accepts("local"), accepts("work")], [(true, false), (true, false), (true, true)]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn an_effort_stands_until_the_models_levels_are_known() {
         let person = Person::default();
         let fast = profiles("[brains.fast]\nprogram = \"codex\"\neffort = \"high\"\n");
@@ -2105,7 +2134,7 @@ mod tests {
         chat.model = Some("m".into());
         chat.listing = Some(Listing { installed: vec!["codex".into()], ..Default::default() });
         assert_eq!(chat.resolve(&fast, &person).unwrap().effort, "high");
-        let model = |efforts: &[&str]| ModelInfo { id: "m".into(), name: "M".into(), efforts: efforts.iter().map(|e| (*e).into()).collect(), default_effort: None, is_default: false };
+        let model = |efforts: &[&str]| ModelInfo { id: "m".into(), name: "M".into(), efforts: efforts.iter().map(|e| (*e).into()).collect(), default_effort: None, is_default: false, text_only: false };
         for (efforts, kept) in [(&["high"][..], "high"), (&["low"][..], ""), (&[][..], "")] {
             chat.listing.as_mut().unwrap().found.insert("fast".into(), Found { access: catalog::Access::Ready, models: vec![model(efforts)] });
             assert_eq!(chat.resolve(&fast, &person).unwrap().effort, kept, "{efforts:?}");

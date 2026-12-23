@@ -709,7 +709,7 @@ mod tests {
             let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
             this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
             // Picks stay within the brain in use, which looks into no CLI again.
-            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: ["low", "medium", "high"].map(Into::into).into(), default_effort: None, is_default: id == "opus" };
+            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: ["low", "medium", "high"].map(Into::into).into(), default_effort: None, is_default: id == "opus", text_only: false };
             let found = Found { access: Access::Ready, models: ["opus", "sonnet", "fable"].map(model).into() };
             this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into()], found: [("claude".to_owned(), found)].into() });
             this.pane_new(&json!({"kind":"chat"}), true, window, cx).unwrap();
