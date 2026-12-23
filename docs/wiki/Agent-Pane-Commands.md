@@ -22,6 +22,10 @@ A browser accepts a web address, a local `file:` URL or an absolute file path. T
 
 See [Browser Pane](Browser-Pane) for browser targets and [Simulator Devices](Simulator-Devices) for `tap`, `swipe`, `type` and `press`.
 
+## List every pane
+
+`canopy pane list` shows every pane on the canvas, not only the ones wired to you: id, kind, name, project, group, status, wired peers and, for each terminal, its last lines in the envelope below. `--group <name>` keeps one group and `--lines <n>` sets how many lines each terminal shows (default `orchestrator.recent_lines`). Any agent may run it. [Orchestrator](Orchestrator) covers groups and permissions.
+
 ## Read a pane
 
 ```sh
@@ -59,6 +63,15 @@ canopy pane close p1  # close a file pane and print "closed p1"
 Agents cannot close notes that contain text. Only you can close them.
 
 Terminal panes refuse this command. See [Terminals](Terminals) for closing terminals.
+
+## Lease a device
+
+```sh
+canopy pane lease p4    # hold a simulator or browser pane (it must be wired to you)
+canopy pane release p4  # give it back
+```
+
+While you hold a pane, other agents are refused the verbs that drive it (`tap`, `swipe`, `type`, `press`, `open` and a browser's page changes); `read` and `shot` are never refused, and neither are you or the orchestrator. See [Verification](Verification).
 
 ## The envelope
 

@@ -1,6 +1,6 @@
 # Modified for Canopy.
 [workspace]
-members = ["crates/ghostty-sys"]
+members = ["crates/ai-elements", "crates/ghostty-sys"]
 exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/taffy", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext", "vendor/gpui-pdf"]
 resolver = "2"
 
@@ -24,6 +24,7 @@ path = "src/main.rs"
 cef-prototype = []
 
 [dependencies]
+ai-elements = { path = "crates/ai-elements" }
 ghostty-sys = { path = "crates/ghostty-sys" }
 gpui = { package = "gpui-pre", version = "=0.3.8", features = ["render-to-image"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
@@ -77,12 +78,15 @@ skrifa = "=0.44.0"
 swash = "=0.2.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The system keychain for API brains (src/secret.rs). Both are already locked through gpui; MIT/Apache-2.0.
+zbus = "5.19"
 gpui_linux = { package = "gpui-pre-linux", version = "=0.3.8", features = ["render-to-image"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
 gpui-wry = { path = "vendor/gpui-kit/crates/webview", features = ["inspector"] }
 # Browser panes (src/window/canvas_view/browser.rs): wry builds the WKWebView; objc2 takes its snapshot.
 # All already come in through gpui-wry's lb-wry, so they add no crates.

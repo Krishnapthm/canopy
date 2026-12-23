@@ -344,6 +344,7 @@ impl AppWindow {
         let (icon, title) = match &pane.kind {
             canvas::Kind::Browser { .. } => ("icons/globe.svg".into(), self.browser_title(pane).0),
             canvas::Kind::Sim { .. } => ("icons/smartphone.svg".into(), self.sim_title(pane, cx).0),
+            canvas::Kind::Chat => ("icons/chat.svg".into(), "Orchestrator".into()),
             canvas::Kind::Mod { .. } => match self.mod_pane_hint(pane) {
                 Some(hint) => (hint.icon.clone().into(), hint.label.clone()),
                 None => return ("icons/x.svg".into(), id.to_owned(), None),
@@ -377,6 +378,7 @@ impl AppWindow {
         let (chrome, body, title) = match &pane.kind {
             canvas::Kind::Browser { .. } => (Some(self.browser_navigation(id, browser::Host::Pane, cx)), self.browser_body(pane, layout, cx), self.browser_title(pane).0),
             canvas::Kind::Sim { .. } => (None, self.sim_card_body(pane, layout, cx), self.sim_title(pane, cx).0),
+            canvas::Kind::Chat => (None, self.chat_body(), "Orchestrator".into()),
             canvas::Kind::Mod { .. } => {
                 let label = self.mod_pane_hint(pane)?.label.clone();
                 (None, div().size_full().text_size(px(settings::ui_font_size())).child(self.render_slot(&format!("pane:{id}"), cx)).into_any_element(), label)

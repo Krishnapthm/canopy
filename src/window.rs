@@ -5,8 +5,10 @@
 //! terminal is a mod. Commands (commands.rs) are the one way to change
 //! anything: keys, mods, menus and agents all run them.
 
-use crate::{canophy, canvas, hc::Core};
+use crate::{canophy, canvas, hc::Core, notice};
 mod floats;
+mod chat_pane;
+mod chat_view;
 mod canvas_view;
 pub(crate) use canvas_view::browser::forget_browser_data_if_until_quit;
 mod ui;
@@ -264,7 +266,7 @@ fn missing_mods(name: &str) -> Vec<String> {
     walk(&layout, &mut used);
     used.sort();
     used.dedup();
-    used.retain(|m| !m.starts_with("frame-") && !mods::mods_dir().join(m).is_dir());
+    used.retain(|m| m != "chat" && !m.starts_with("frame-") && !mods::mods_dir().join(m).is_dir());
     used
 }
 
@@ -350,7 +352,12 @@ impl Level {
 fn toast_json(t: &Toast) -> Value {
     let mut note = json!({"title": t.title, "level": t.level.name()});
     if let Some(body) = &t.body { note["body"] = json!(body); }
-    if let Some((name, args)) = &t.action { note["action"] = json!({"name": name, "args": args}); }
+    if let Some((name, args)) = &t.action {
+        note["action"] = json!({"name": name, "args": args});
+        // The jump button says "Go to" unless the command has a better word.
+        if name == "chat.api_key" { note["action"]["label"] = json!("Set API key"); }
+        if name == "chat.apply_now" { note["action"]["label"] = json!("Apply now"); }
+    }
     json!({"kind": "toast", "notification": note})
 }
 
@@ -477,6 +484,15 @@ pub struct AppWindow {
     /// The control socket caller of the command running now. A command that answers later
     /// (a browser pane's read or shot) takes it and sends its reply when ready.
     held_reply: Option<std::sync::mpsc::Sender<Value>>,
+    /// The terminal that sent the control request running now (None: the person). Commands that
+    /// act as their caller read it: leases and reports.
+    control_caller: Option<String>,
+    /// Who holds each simulator and browser pane (src/lease.rs), and the one clock that ends idle
+    /// leases: it runs only while a lease exists.
+    leases: crate::lease::Leases,
+    lease_clock: Option<Task<()>>,
+    /// Helpers started with `--device`, and whether each reported (src/verify.rs).
+    device_helpers: crate::verify::Helpers,
     /// A plan-review hook stays blocked until the person decides in the rendered plan tab.
     plan_reviews: HashMap<String, PlanReviewWait>,
     plan_editors: HashMap<String, PlanEditWait>,
@@ -484,6 +500,9 @@ pub struct AppWindow {
     written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
     written_seen: HashMap<String, u64>,
+    /// Per terminal: what was last notified this turn (docs/wiki/Notifications.md), and the last `canopy.notice` label read.
+    notices: HashMap<String, notice::Pane>,
+    notice_labels: HashMap<String, String>,
     /// Agents the person is looking at, and the turn they were shared as seen at.
     looked: HashMap<String, u64>,
     watched: Watched,
@@ -542,6 +561,10 @@ pub struct AppWindow {
     wake: async_channel::Sender<()>,
     /// Closes toasts when their time is up; runs only while a toast has a deadline.
     toast_clock: Option<Task<()>>,
+    /// The orchestrator chat's thread and brain (src/chat.rs; glue in window/chat_pane.rs).
+    chat: crate::chat::Chat,
+    /// The chat pane's view, while a chat pane is open (window/chat_view.rs).
+    chat_view: Option<chat_pane::ChatSlot>,
     /// The window just came to front: repos are looked at again once (`track_folders`).
     folders_stale: bool,
     /// Wakes housekeeping on every redraw request (anything that changed what shows).
@@ -620,10 +643,16 @@ impl AppWindow {
             person: settings::Person::default(),
             reply: None,
             held_reply: None,
+            control_caller: None,
+            leases: Default::default(),
+            lease_clock: None,
+            device_helpers: Default::default(),
             plan_reviews: HashMap::new(),
             plan_editors: HashMap::new(),
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
+            notices: HashMap::new(),
+            notice_labels: HashMap::new(),
             looked: HashMap::new(),
             watched: Watched::default(),
             live: HashMap::new(),
@@ -664,6 +693,8 @@ impl AppWindow {
             file_events,
             wake: wake_tx,
             toast_clock: None,
+            chat: crate::chat::Chat::new(crate::thread::Store::new(crate::thread::default_root()), true),
+            chat_view: None,
             folders_stale: false,
             _wake_on_notify: None,
             focus: cx.focus_handle(),
@@ -1048,6 +1079,7 @@ impl AppWindow {
     }
 
     fn reload_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = (self.watched.settings, self.watched.programs);
         // What starting did to the config (moved in from settings.json and keys.json), once.
         if let Some((body, level)) = crate::config::take_note() {
             self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":"Settings now live in config.toml", "body":body, "level":level,
@@ -1123,6 +1155,8 @@ impl AppWindow {
             self.watched.programs = p_time;
             self.publish(cx);
         }
+        // Brain profiles name agents from programs.json, so both files are loaded by now.
+        if before != (self.watched.settings, self.watched.programs) { self.chat_config_changed(window, cx); }
     }
 
     /// Makes `name` the shown layout (its file, or its default if missing or
@@ -1319,8 +1353,12 @@ impl AppWindow {
 
     /// What installing layouts kept of the person's own, as toasts.
     fn show_layout_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for clone in mods::take_sync_notes() {
-            let n = json!({ "title": format!("Your edits are in {clone}"), "body": "Canopy's own layouts and mods can't be changed: clone one to make it yours.", "level": "info", "timeout": 12000 });
+        for note in mods::take_sync_notes() {
+            let (title, body) = match note {
+                mods::SyncNote::Edited(clone) => (format!("Your edits are in {clone}"), "Canopy's own layouts and mods can't be changed: clone one to make it yours.".to_owned()),
+                mods::SyncNote::Native(name) => (format!("Canopy draws the {name} pane itself now"), format!("Your edited mods/{name} folder is kept but no longer loaded.")),
+            };
+            let n = json!({ "title": title, "body": body, "level": "info", "timeout": 12000 });
             self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": n }), window, cx);
         }
     }
@@ -1625,6 +1663,7 @@ impl AppWindow {
     /// Creates what's visible, drops what isn't, publishes state, saves, focuses.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_active_dock();
+        self.chat_follow_space(window, cx);
         // The picker finds open file tabs by this; set_shared is a no-op when unchanged.
         let doc = &self.canvas_state.doc;
         let files: Vec<_> = doc.panel.tabs.iter().filter_map(|tab| {
@@ -1919,6 +1958,8 @@ impl AppWindow {
 
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
         let mut copy = Copy { inst, id: 0, root: None, _watch: None, error: None };
+        // The app draws the chat itself (`render_slot`).
+        if copy.inst.name == "chat" { return copy; }
         let (Some(runtime), Some(folder)) = (&self.runtime, self.folders.get(&copy.inst.name)) else {
             copy.error = Some(format!("no mod folder ~/.config/canopy/mods/{}", copy.inst.name));
             return copy;
@@ -2359,6 +2400,7 @@ impl AppWindow {
         if terminals_changed {
             self.refresh_snapshot_mods(cx);
         }
+        self.sync_verify(window, cx);
     }
 
     /// Every tick, with or without news from the core: where the terminals go
@@ -2383,7 +2425,17 @@ impl AppWindow {
         let mut alerts = Vec::new();
         let mut glows = Vec::new();
         let mut turned = Vec::new();
+        let mut notices = Vec::new();
         for (addr, rec) in &self.live {
+            if let Some(label) = rec.pointer("/labels/canopy.notice").and_then(Value::as_str)
+                && self.notice_labels.get(addr).map(String::as_str) != Some(label)
+            {
+                self.notice_labels.insert(addr.clone(), label.to_owned());
+                if let Some(notice) = notice::Notice::parse(label).filter(|_| rec["parent"].as_str().is_none_or(str::is_empty)) {
+                    let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
+                    notices.push((addr.clone(), notice, turn, visible.contains(addr) && self.window_active));
+                }
+            }
             let word = rec.get("status").and_then(Value::as_str).map(str::to_owned);
             let app = rec.get("report").and_then(|r| r.get("app")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
             let looking = visible.contains(addr) && self.window_active;
@@ -2415,9 +2467,15 @@ impl AppWindow {
                 self.snapshot_visuals(turned.into_iter().map(|(cwd, _)| cwd).collect(), window, cx);
             }
         }
+        self.notices.retain(|a, _| self.live.contains_key(a));
+        self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
         // Changes already made before Canopy started aren't news.
         if self.listed_once {
+            // A typed notice first: it replaces the generic alert for the same turn.
+            for (addr, notice, turn, looking) in notices {
+                self.notice(&addr, notice, turn, looking, window, cx);
+            }
             for (addr, alert, looking) in alerts {
                 self.alert(&addr, alert, looking, window, cx);
             }
@@ -2475,6 +2533,11 @@ impl AppWindow {
     /// Tells the person an agent needs them or finished: Canopy's sounds, and a
     /// clickable toast or macOS notification unless they're looking at that agent.
     fn alert(&mut self, addr: &str, alert: model::Alert, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let turn = self.live.get(addr).and_then(|r| r.get("turn")).and_then(Value::as_u64).unwrap_or(0);
+        let event = notice::Event::Generic { needs_you: alert == model::Alert::Blocked };
+        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, notice::now_ms(), &settings::get().notify);
+        if decision == notice::Decision::Drop { return; }
+        self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, notice::now_ms());
         if settings::get().sounds.enabled {
             crate::sound::play(if alert == model::Alert::Blocked { "blocked" } else { "done" });
         }
@@ -2506,13 +2569,62 @@ impl AppWindow {
             "title": title, "body": detail.or(place), "level": level,
             "action": { "name": "agent.focus", "args": { "terminal": addr } },
         });
+        self.deliver(addr, notification, window, cx);
+    }
+
+    /// Where a notification goes: a macOS banner or a Linux `notify-send` while Canopy is in
+    /// the background (`desktop_notifications`), else a toast whose action jumps to the pane.
+    fn deliver(&mut self, addr: &str, notification: Value, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         if settings::get().desktop_notifications
             && crate::notify_mac::post(addr, &notification, cx)
         {
             return;
         }
+        #[cfg(not(target_os = "macos"))]
+        if settings::get().desktop_notifications && !self.window_active
+            && notice::notify_send(notification["title"].as_str().unwrap_or_default(), notification["body"].as_str().unwrap_or_default())
+        {
+            return;
+        }
+        let _ = addr;
         self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": notification }), window, cx);
+    }
+
+    /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
+    /// notification unless the person is looking at that agent (docs/wiki/Notifications.md).
+    fn notice(&mut self, addr: &str, notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.pane_of(addr).is_none() { return; }
+        let event = notice::Event::Notice(notice.clone());
+        let now = notice::now_ms();
+        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, &settings::get().notify);
+        if decision == notice::Decision::Drop { return; }
+        self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, now);
+        let needs_you = !matches!(notice.kind, notice::Kind::Finished | notice::Kind::Note);
+        if decision == notice::Decision::Show && settings::get().sounds.enabled {
+            crate::sound::play(if needs_you { "blocked" } else { "done" });
+        }
+        if let Some(ctx) = self.model.pane_of(&self.root_agent(addr)).and_then(|p| self.model.tab_of(&p)).map(|c| c.id.clone())
+            && needs_you && self.model.unsettle(&ctx)
+        {
+            self.save();
+            self.publish(cx);
+        }
+        if looking { return; }
+        let name = self.live.get(addr)
+            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
+            .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
+            .unwrap_or_else(|| "An agent".into());
+        let place = self.model.pane_of(addr).and_then(|pane| {
+            let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
+            Some(format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)))
+        });
+        let (title, level, body) = notice::copy(&notice, &name, place.as_deref());
+        let notification = json!({
+            "title": title, "body": body, "level": level,
+            "action": { "name": "agent.focus", "args": { "terminal": addr } },
+        });
+        self.deliver(addr, notification, window, cx);
     }
 
     #[cfg(target_os = "macos")]
@@ -3371,6 +3483,14 @@ impl AppWindow {
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
+            "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
+            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" => {
+                if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
+            }
+            "memory.refresh" | "memory.forget" | "memory.review" => {
+                if person { self.memory_command(name, a, window, cx) } else { self.fail("only the person can change memory here") }
+            }
             "canvas.undo" => self.undo_canvas(window, cx),
             "canvas.equalize" => self.equalize_panes(window, cx),
             "canvas.sync" => self.toggle_sync(window, cx),
@@ -4557,7 +4677,18 @@ impl AppWindow {
         }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             let args = cmd.get("args").cloned().unwrap_or(Value::Null);
-            return self.run_as(name, args, false, window, cx);
+            // An agent's request names its terminal; no caller is the person at the window.
+            let caller = cmd.get("caller").and_then(Value::as_str).filter(|c| !c.is_empty());
+            if let Some(caller) = caller
+                && let Some(refused) = self.gate(caller, name, &args, window, cx)
+            {
+                return refused;
+            }
+            self.control_caller = caller.map(str::to_owned);
+            let reply = self.lease_gate(name, &args, window, cx).unwrap_or_else(|| self.run_as(name, args.clone(), false, window, cx));
+            self.control_caller = None;
+            self.chat_note_helper(caller, name, &args, &reply, cx);
+            return reply;
         }
         if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
             return match crate::control::save_shot(window, std::path::Path::new(path)) {
@@ -5020,6 +5151,8 @@ impl AppWindow {
         // keyboard is its own (an editor, a board), like a terminal's.
         let in_pane = self.model.tab_of(slot).is_some();
         match self.copies.get(slot) {
+            // A layout block from when the chat was a mod.
+            Some(Copy { inst, .. }) if inst.name == "chat" => self.chat_body(),
             Some(Copy { root: Some(root), inst, .. }) => div()
                 .size_full()
                 .key_context(format!("Mod mod = {}", inst.name).as_str())
@@ -5666,6 +5799,7 @@ impl Render for AppWindow {
         if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);
         self.sync_panes(cx);
+        self.sync_chat(window, cx);
         // Keys on the canvas itself are commands (Space pans), not typing, so the pointer stays.
         cx.set_cursor_hide_mode(if self.focus.is_focused(window) { gpui::CursorHideMode::Never } else { gpui::CursorHideMode::OnTyping });
         crate::bench::count(&crate::bench::WINDOW);
@@ -6503,6 +6637,16 @@ mod tests {
     /// shipped ones run programs on threads of their own, which the test
     /// executor refuses.
     pub(super) fn open_window<'a>(cx: &'a mut gpui::TestAppContext, mod_name: &str, main_js: &str, layout: serde_json::Value) -> (gpui::Entity<super::AppWindow>, &'a mut gpui::VisualTestContext) {
+        write_test_home(mod_name, main_js, layout);
+        cx.update(crate::mods::init);
+        let requests = crate::mods::install_policy();
+        let (view, cx) = cx.add_window_view(|window, cx| super::AppWindow::new(crate::hc::offline(), requests, window, cx));
+        assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
+        (view, cx)
+    }
+
+    /// The home and the shared values [`open_window`] starts from.
+    pub(super) fn write_test_home(mod_name: &str, main_js: &str, layout: serde_json::Value) {
         use serde_json::json;
         let home = crate::mods::app_dir();
         crate::mods::write_workspace().unwrap();
@@ -6512,13 +6656,8 @@ mod tests {
         std::fs::write(folder.join("main.js"), main_js).unwrap();
         std::fs::create_dir_all(home.join("layouts")).unwrap();
         std::fs::write(home.join("layouts/test.json"), layout.to_string()).unwrap();
-        cx.update(crate::mods::init);
-        let requests = crate::mods::install_policy();
         crate::mods::set_shared("layout".into(), json!("test"));
         crate::mods::set_shared("frame.welcomed".into(), json!("test"));
-        let (view, cx) = cx.add_window_view(|window, cx| super::AppWindow::new(crate::hc::offline(), requests, window, cx));
-        assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
-        (view, cx)
     }
 
     #[test]
@@ -7702,6 +7841,13 @@ export default class SystemToast extends View {
         assert!(!recheck(Some(&checked(false, true)), "/src", true, false), "one started");
         assert!(recheck(Some(&checked(false, true)), "/src", false, true), "a repo, the window just came forward");
         assert!(!recheck(Some(&checked(false, false)), "/src", false, true), "not a repo: the window alone does not ask again");
+    }
+
+    #[test]
+    fn a_plain_shell_is_not_an_agent_caller() {
+        let rec = |status: &str, shell: bool, agent: bool| serde_json::json!({ "status": status, "program": { "shell": shell, "agent": agent } });
+        assert!(!super::canvas_view::is_agent(&rec("", true, false)), "a shell the person types in");
+        assert!(super::canvas_view::is_agent(&rec("idle", false, true)), "an agent");
     }
 
     #[test]

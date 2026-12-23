@@ -7,6 +7,8 @@ use canvas::SpaceId;
 use gpui::AnimationExt as _;
 use std::path::Path;
 
+#[cfg(test)]
+mod chat_pictures;
 mod wire_view;
 mod keyboard;
 mod tile;
@@ -18,6 +20,8 @@ use file_view::{FileHost, FileMode};
 use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
+mod orchestrator;
+mod verify;
 mod pane_commands;
 mod wired_close;
 pub(super) mod browser;
@@ -330,7 +334,7 @@ impl State {
         self.file.as_ref().and_then(canvas::PanelTab::file)
     }
 
-    fn active_panel_pane(&self) -> Option<&str> {
+    pub(super) fn active_panel_pane(&self) -> Option<&str> {
         self.file.as_ref().and_then(canvas::PanelTab::pane).map(String::as_str)
     }
 
@@ -731,7 +735,7 @@ impl AppWindow {
     fn canvas_members(&self) -> Vec<Option<String>> {
         self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
-                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return c.space.clone(),
+                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return c.space.clone(),
                 canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return c.space.clone(),
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
@@ -1205,7 +1209,7 @@ impl AppWindow {
             .iter()
             .map(|i| {
                 doc.panes.get(*i)
-                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => None })
+                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => None })
                     .and_then(|p| indices.iter().position(|j| ids[*j] == p))
             })
             .collect();
@@ -2267,6 +2271,18 @@ impl AppWindow {
         }
         slots
     }
+    /// Selects the Files panel tab of a dockable mod pane kind (`mod:changes`), or docks a new one.
+    pub(in crate::window) fn show_dock(&mut self, kind: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.canvas_state;
+        // The strip's own ownership rules, so a pane with no explicit space is found too.
+        let open = state.panel_tabs()
+            .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
+            .cloned();
+        match open {
+            Some(tab) => self.select_panel_tab(Some(tab), window, cx),
+            None => self.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
+        }
+    }
     /// Starts a pending review and selects the matching plan tab in the dock.
     pub(super) fn begin_plan_review(
         &mut self,
@@ -2740,7 +2756,7 @@ impl AppWindow {
                     });
                 }
                 canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. }
-                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } => {}
+                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => {}
             }
         }
         if let Some(id) = state.active_panel_pane()
@@ -2872,13 +2888,12 @@ impl AppWindow {
         let kind_name = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).map_or(kind_name, |pane| pane.kind_name().into());
         Ok((id, path, kind_name))
     }
-    /// Adds a mod pane at `point` without arranging the canvas around it (the caller decides:
+    /// Adds a mod or chat pane at `point` without arranging the canvas around it (the caller decides:
     /// a docked one never shows there); its mod copy receives the pane id.
-    fn add_mod_pane(&mut self, kind: String, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
+    fn add_app_pane(&mut self, kind: canvas::Kind, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
         let z = doc.panes.iter().map(|p| p.z).max().unwrap_or(0) + 1;
-        let kind = canvas::Kind::Mod { kind, props: serde_json::Map::new() };
         let rect = canophy::WorldRect::at(point.into(), canophy::traits(&kind).default);
         doc.panes.push(canvas::Pane { id: id.clone(), kind, rect, z, space, color: None, pinned: None });
         self.canvas_changed(cx);
@@ -2899,7 +2914,7 @@ impl AppWindow {
             canvas::Kind::File { path, role: canvas::FileRole::Plan } => Some(path.clone()),
             canvas::Kind::File { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. }
             | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. }
-            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } => None,
+            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => None,
         })).collect();
         let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
             .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
@@ -2959,7 +2974,7 @@ impl AppWindow {
         let paths: HashSet<_> = state.doc.panes.iter().filter_map(|pane| match &pane.kind {
             canvas::Kind::Browser { source, .. } => source.as_deref(),
             canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } | canvas::Kind::Visual { .. } => pane.path(),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } => None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => None,
         }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
             .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
         state.file_watches.retain(|path, _| paths.contains(path));
@@ -4324,7 +4339,7 @@ impl AppWindow {
         // The core says where a cell lives (None: Home); one it does not know yet keeps its last space.
         let members: Vec<_> = self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
-                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return None,
+                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return None,
                 canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return None,
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
@@ -4448,7 +4463,7 @@ impl AppWindow {
                 }).collect();
                 let started = Instant::now();
                 let mut opened = false;
-                let agent = |app: &Self| app.live.get(&addr).is_some_and(|rec| canvas_agent(rec) || crate::programs::agent_program(&rec["program"]));
+                let agent = |app: &Self| app.live.get(&addr).is_some_and(is_agent);
                 // An agent asking for approval would take the Enter as its answer.
                 let asking = |app: &Self| app.live.get(&addr).is_some_and(|rec| rec["status"] == "blocked");
                 const ASKING: &str = "The agent is waiting for an approval: answer it, then send again";
@@ -5459,6 +5474,7 @@ impl AppWindow {
                     };
                     self.pane_card(card, icon, title, String::new(), None, body, cam(card), cx)
                 }
+                canvas::Kind::Chat => self.pane_card(card, "icons/chat.svg".into(), "Orchestrator".into(), String::new(), None, self.chat_body(), cam(card), cx),
                 canvas::Kind::Sim { .. } => {
                     drawn_sims.push(card.id.clone());
                     let (title, detail) = self.sim_title(card, cx);
@@ -5591,6 +5607,9 @@ impl AppWindow {
                 .id(SharedString::from(format!("canvas-name-{addr}")));
             let pill_badge = is_synced.then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("accent"))
                 .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("accent")).child("SYNC"));
+            // The one orchestrator wears a badge like SYNC: same pill, in the done color.
+            let orchestrator_badge = (self.orchestrator().as_deref() == Some(addr.as_str())).then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("done"))
+                .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("done")).child("ORCHESTRATOR"));
             pill = pill.child(match tab_id {
                 Some(id) => name_box.on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     let editing = this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| *t == Rename::Tab(id.clone()));
@@ -5601,7 +5620,7 @@ impl AppWindow {
                 })).into_any_element(),
                 None => name_box.into_any_element(),
             }).when(expanded && editing.is_none(), |d| d.child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail)))
-                .children(pill_badge);
+                .children(pill_badge).children(orchestrator_badge);
             let status_visible = !expanded || self.person.pane_header_show_status;
             if status_visible && (expanded || agent) && status == "working" {
                 pill = pill.child(
@@ -5957,22 +5976,19 @@ impl AppWindow {
             let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
             shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
         }).collect();
-        tabs = control()
+        // The chat's button stands between Changes and Memory, where its mod's did.
+        let mut dockable = dockable;
+        dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
+        dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
+        // Buttons that open the dock stay at the window's right edge; the rest stay with the canvas.
+        let dock_tools = control()
             .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
                 .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let state = &this.canvas_state;
-                    // The strip's own ownership rules, so a pane with no explicit space is found too.
-                    let open = state.panel_tabs()
-                        .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
-                        .cloned();
-                    match open {
-                        Some(tab) => this.select_panel_tab(Some(tab), window, cx),
-                        None => this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
-                    }
-                }))))
+                .on_click(cx.listener(move |this, _, window, cx| this.show_dock(&kind, window, cx)))))
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
+            .child(tabs);
+        let canvas_tools = control()
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
                 panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
                     .relative().aria_label("Usage").tooltip(usage_tooltip)
@@ -6014,8 +6030,11 @@ impl AppWindow {
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c(if state.locked() { "foreground" } else { "muted-foreground" }), c("hover"))
             .when(state.locked(), |d| d.bg(c("selected")))
             .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
-            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
-            .child(tabs);
+            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))));
+        // Panel closed, the dock buttons end the strip; panel open, they end the panel header.
+        let panel_open = state.file.is_some() || state.files;
+        let mut dock_tools = Some(dock_tools);
+        let canvas_tools = if panel_open { canvas_tools } else { canvas_tools.children(dock_tools.take()) };
         let bar = self.window_drag(div().relative().flex().flex_none().items_center().justify_between().w_full().h(px(BAR))
             .child(canvas(|bounds, _, cx| {
                 if cx.try_global::<StripBottom>().map(|b| b.0) != Some(bounds.bottom()) {
@@ -6030,7 +6049,7 @@ impl AppWindow {
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let mut bar = bar;
         if !expanded {
-            bar = bar.child(crumbs.child(div().flex_1().h_full())).child(tabs.flex_none().px(px(8.)));
+            bar = bar.child(crumbs.child(div().flex_1().h_full())).child(canvas_tools.flex_none().px(px(8.)));
         }
         let mut row = div().flex_1().min_h_0().w_full().flex();
         if !expanded {
@@ -6186,7 +6205,8 @@ impl AppWindow {
                     })))
                 .child(panel_button("canvas-panel-close", "mods/pane/close.svg", c("muted-foreground"), c("hover"))
                     .aria_label("Close panel").tooltip(strip_tooltip("Close panel".into(), Some("panel.close")))
-                    .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx)))));
+                    .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx))))
+                .children(dock_tools.take().filter(|_| !expanded)));
             let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
             // The Files tree column, beside a file or a docked PDF or image.
             let tree_column = |cx: &mut Context<Self>| div().w(px(TREE_WIDTH)).h_full().flex_none().border_l_1()
@@ -6761,6 +6781,10 @@ fn live_agent_key(rec: &Value) -> Option<&str> {
     if rec["state"] != "live" || !crate::programs::agent_program(&rec["program"]) { return None; }
     rec["program"]["key"].as_str()
 }
+
+/// Whether a core record is an agent: its program is one, or it reports an agent status. A plain
+/// shell is not, though it also has `$HC_TERMINAL_ID`.
+pub(super) fn is_agent(rec: &Value) -> bool { canvas_agent(rec) || crate::programs::agent_program(&rec["program"]) }
 
 fn canvas_agent(rec: &Value) -> bool {
     rec["program"]["agent"] == true

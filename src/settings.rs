@@ -519,8 +519,44 @@ person_settings! {
     quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
+    orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents keep today's unchecked commands and the role cannot be set.";
+    orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never. The dialog offers Always allow.";
+    orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
+    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet.";
+    orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
+    orchestrator_side: Side = Side::Right, "orchestrator" as "side" => "The window edge the orchestrator stands at: right or left.";
+    orchestrator_width: f32 = 420.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
+    orchestrator_notify: NotifyWhen = NotifyWhen::Away, "orchestrator" as "notify" => "When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never.";
+    orchestrator_inherit: Inherit = Inherit::None, "orchestrator" as "inherit" => "What the orchestrator's agent loads besides Canopy's own tools: none, project (the project's instructions and settings) or all (your personal MCP servers, plugins and skills too). More of it makes every step slower and use more tokens.";
+    chat_trace: Fold = Fold::Collapsed, "chat" => "The steps of a turn in the orchestrator chat: collapsed (one line you can open), expanded or hidden. Failures and approvals always show.";
+    chat_reasoning: Fold = Fold::Collapsed, "chat" => "The model's reasoning in the orchestrator chat: collapsed, expanded or hidden.";
+    trace_enabled: bool = false, "trace" => "Write a local trace file of each orchestrator turn: its model calls and tool calls with their time, tokens and errors. Canopy never sends it anywhere.";
+    trace_content: bool = false, "trace" => "Also save the text of messages and tool calls in the trace files.";
+    trace_keep_days: u32 = 14, "trace" => "Days a trace file is kept (1..365).";
+    chat_markdown: bool = true, "chat" => "Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text.";
+    verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";
+    verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
+    verify_memory_warning: bool = true, "verify" as "memory_warning" => "Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
-    desktop_notifications: bool = true, "app" => "Show macOS notifications for agent alerts when Canopy is in the background.";
+    memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
+    memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
+    memory_boot: MemoryBoot = MemoryBoot::Index, "memory" => "What the orchestrator reads of its memory at session start: index (the profile and one line per note; it looks up the rest when needed) or full (the project card and the latest journal too).";
+    memory_review: ReviewMode = ReviewMode::Ask, "memory" => "What happens to memory changes the tidy or a helper proposes: ask (list them in review.md for you to accept or reject), auto (apply and log them) or off (drop them).";
+    memory_tidy_model: String = String::new(), "memory" => "Model for the memory tidy. Empty uses the active brain's model; a cheaper model of the same provider is allowed.";
+    memory_profile_cap: u32 = 2000, "memory" => "Most characters in profile.md (200..20000). A longer write is refused: condense first.";
+    memory_project_cap: u32 = 3000, "memory" => "Most characters in one project card (200..20000). A longer write is refused: condense first.";
+    thread_compact_at: f32 = 0.7, "thread" => "Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat.";
+    thread_keep_turns: u32 = 20, "thread" => "Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat.";
+    desktop_notifications: bool = true, "app" => "Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background.";
+    notify_templated: bool = true, "notify" => "Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens.";
+    notify_written: bool = true, "notify" => "Show the short notes agents send with canopy notify.";
+    notify_max_words: u8 = 15, "notify" => "Most words a canopy notify note may have (1..50); a longer one is refused.";
+    notify_min_interval: u32 = 30, "notify" => "Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats.";
+    notify_question: bool = true, "notify" => "Notify when an agent has a question for you.";
+    notify_permission: bool = true, "notify" => "Notify when an agent asks for your permission.";
+    notify_finished: bool = true, "notify" => "Notify when an agent finishes a turn while you are elsewhere.";
+    notify_usage: bool = true, "notify" => "Notify when an agent hits its usage limit.";
+    notify_failed: bool = true, "notify" => "Notify when an agent stops with an error.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]
     core: Option<String> = None, "app" => "Core binary override, read at startup.";
@@ -546,6 +582,83 @@ person_settings! {
     theme: Option<crate::layout::ThemeChoice> = None, "theme" as "name" => "Theme name or light/dark names; unset follows the layout.";
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
+    brain_active: String = "claude".into(), "brain" as "active" => "The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn.";
+    brain_fallback: Vec<String> = vec!["codex".into()], "brain" as "fallback" => "Brains offered, in order, when the active one fails or hits its limit.";
+    brain_switch: BrainSwitch = BrainSwitch::Ask, "brain" as "switch" => "When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it).";
+    brain_models_last: Vec<String> = vec!["fable".into()], "brain" as "models_last" => "Models listed at the bottom of the chat's model menu, below every brain's: any whose id or name contains one of these words. The default keeps Fable last, as it runs on usage credits only. [] keeps the lists' own order.";
+    brain_list_models: bool = true, "brain" as "list_models" => "Ask each API brain's endpoint (the base_url you configured) for its models when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's model.";
+}
+
+/// What the chat pane does when the active brain fails or reaches its limit (`[brain] switch`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrainSwitch {
+    /// Offer the fallback brains and wait for the person.
+    #[default]
+    Ask,
+    /// Switch to the first fallback and tell the person.
+    Auto,
+    /// Only report the failure.
+    Off,
+}
+
+/// The window edge the orchestrator stands at (`[orchestrator] side`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    #[default]
+    Right,
+    Left,
+}
+
+/// When the orchestrator notifies (`[orchestrator] notify`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotifyWhen {
+    /// Only while the person is not looking at the chat.
+    #[default]
+    Away,
+    Always,
+    Never,
+}
+
+/// What the orchestrator's agent CLI loads of the person's own setup (`[orchestrator] inherit`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Inherit {
+    #[default]
+    None,
+    Project,
+    All,
+}
+
+/// How a part of the chat that is not the answer shows (`[chat] trace` and `reasoning`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fold {
+    #[default]
+    Collapsed,
+    Expanded,
+    Hidden,
+}
+
+/// What is loaded of the memory at session start (`[memory] boot`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryBoot {
+    #[default]
+    Index,
+    Full,
+}
+
+/// What happens to a proposed memory change (`[memory] review`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewMode {
+    #[default]
+    Ask,
+    Auto,
+    Off,
 }
 
 /// Whether Canopy puts its skill and hooks into agent sessions (`[agents] integration`).
@@ -844,6 +957,39 @@ pub struct Settings {
     pub option_as_alt: OptionAsAlt,
     pub sounds: Sounds,
     pub desktop_notifications: bool,
+    #[serde(skip)]
+    pub notify: Notify,
+}
+
+/// How notifications are shaped (`[notify]`), read where an event arrives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notify {
+    pub templated: bool,
+    pub written: bool,
+    pub max_words: usize,
+    pub min_interval_ms: u64,
+    pub question: bool,
+    pub permission: bool,
+    pub finished: bool,
+    pub usage: bool,
+    pub failed: bool,
+}
+
+impl Default for Notify {
+    fn default() -> Self {
+        Notify { templated: true, written: true, max_words: 15, min_interval_ms: 30_000, question: true, permission: true, finished: true, usage: true, failed: true }
+    }
+}
+
+impl Notify {
+    pub fn of(person: &Person) -> Notify {
+        Notify {
+            templated: person.notify_templated, written: person.notify_written,
+            max_words: person.notify_max_words as usize, min_interval_ms: u64::from(person.notify_min_interval) * 1000,
+            question: person.notify_question, permission: person.notify_permission, finished: person.notify_finished,
+            usage: person.notify_usage, failed: person.notify_failed,
+        }
+    }
 }
 
 /// Attention sounds: when an agent needs you, and when one finished while you
@@ -903,6 +1049,7 @@ impl Default for Settings {
             option_as_alt: OptionAsAlt::Auto,
             sounds: Sounds::default(),
             desktop_notifications: true,
+            notify: Notify::default(),
         }
     }
 }
@@ -954,6 +1101,7 @@ impl Settings {
             terminal_opacity: look.terminal_opacity.unwrap_or(1.0).clamp(0.0, 1.0),
             sounds: person.sounds.clone(),
             desktop_notifications: person.desktop_notifications,
+            notify: Notify::of(person),
             clipboard_write: person.clipboard_write,
             minimum_contrast: person.minimum_contrast,
             option_as_alt: person.option_as_alt,
@@ -1051,6 +1199,12 @@ pub fn color_or_literal(v: &str) -> Hsla {
 }
 
 /// Reads config.toml (creating or migrating it first), or says why it can't be used.
+/// The settings as the file says, with no side effects: defaults when it is missing or broken.
+/// For CLI entry points that must not write config.toml (`canopy memory`, hooks).
+pub fn read_person() -> Person {
+    std::fs::read_to_string(path()).ok().and_then(|text| parse_person(&text).ok()).unwrap_or_default()
+}
+
 pub fn load_person() -> Result<Person, String> {
     crate::config::ensure();
     let text = std::fs::read_to_string(path()).map_err(|e| e.to_string())?;
@@ -1058,7 +1212,10 @@ pub fn load_person() -> Result<Person, String> {
 }
 
 fn parse_person(text: &str) -> Result<Person, String> {
-    person_from(crate::config::settings(&crate::config::parse(text)?))
+    let root = crate::config::parse(text)?;
+    let person = person_from(crate::config::settings(&root))?;
+    crate::brain::profile::Profiles::from_root(&root)?.check(&person)?;
+    Ok(person)
 }
 
 /// `Person` from its flat JSON (config.toml's sections already flattened), checked.
@@ -1085,7 +1242,19 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (valid_color(&person.canvas_focus_border_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
         ((0.0..=1024.0).contains(&person.tile_gap), "tile.gap must be in 0..1024"),
+        ((100..=20000).contains(&person.memory_boot_budget), "memory.boot_budget must be in 100..20000"),
+        ((200..=20000).contains(&person.memory_profile_cap), "memory.profile_cap must be in 200..20000"),
+        ((200..=20000).contains(&person.memory_project_cap), "memory.project_cap must be in 200..20000"),
+        ((0.1..=0.95).contains(&person.thread_compact_at), "thread.compact_at must be in 0.1..0.95"),
+        ((1..=1000).contains(&person.thread_keep_turns), "thread.keep_turns must be in 1..1000"),
         ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
+        ((0..=200).contains(&person.orchestrator_recent_lines), "orchestrator.recent_lines must be in 0..200"),
+        ((320.0..=900.0).contains(&person.orchestrator_width), "orchestrator.width must be in 320..900"),
+        ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
+        ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
+        ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
+        ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
+        ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
     ] {
         if !valid { return Err(format!("config.toml: {problem}")); }
@@ -1151,6 +1320,29 @@ fn distance(a: &str, b: &str) -> usize {
         }
     }
     *row.last().unwrap()
+}
+
+/// One setting's value as `canopy config get` shows it: the value now, from the file and the defaults.
+pub fn get_setting(key: &str) -> Result<serde_json::Value, String> {
+    let spec = find_spec(key)?;
+    let person = serde_json::to_value(load_person()?).map_err(|e| e.to_string())?;
+    Ok(person.get(spec.key).cloned().unwrap_or(serde_json::Value::Null))
+}
+
+/// Changes one setting in config.toml, checked against the same parser the app starts with, so a
+/// bad value is refused and the file is left alone.
+pub fn set_setting(key: &str, value: &serde_json::Value) -> Result<(), String> {
+    let spec = find_spec(key)?;
+    let text = crate::config::read_or_template(&path())?;
+    let next = crate::config::with_setting(&text, spec.key, value)?;
+    parse_person(&next).map_err(|e| format!("{} does not accept {value}: {e}", spec.dotted()))?;
+    crate::persist::write_atomic(&path(), next).map_err(|e| e.to_string())
+}
+
+/// A setting by its `section.name` or its field name, else an error that lists the sections.
+fn find_spec(key: &str) -> Result<&'static Spec, String> {
+    SPECS.iter().find(|s| s.dotted() == key || s.key == key)
+        .ok_or_else(|| format!("no setting {key:?}: use section.name as in config.toml (canopy config lists them), for example orchestrator.confirm"))
 }
 
 /// Disables terminal-close prompts, leaving the rest of the file (and its comments) alone.
@@ -1304,6 +1496,10 @@ pub const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/GeistMono-Variable.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Italic-Variable.ttf"),
     GEIST_FONT,
+    // The weights and slant the interface asks for: Geist.ttf holds Regular only.
+    include_bytes!("../assets/fonts/Geist-Medium.ttf"),
+    include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Geist-Italic.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Italic-Variable.ttf"),
     SYMBOLS_FONT_FILE,
@@ -1540,6 +1736,16 @@ mod tests {
         assert_eq!(person.browser_open_links, OpenLinks::Default);
         assert!(parse_person("[browser]\nkeep_cookies = \"session\"\n").is_err());
         assert!(parse_person("[browser]\nopen_links = \"external\"\n").is_err());
+    }
+
+    #[test]
+    fn verify_settings_validate() {
+        let defaults = parse_person("").unwrap();
+        assert_eq!((defaults.verify_devices, defaults.verify_lease_timeout, defaults.verify_memory_warning), (crate::lease::Devices::PerHelper, 300, true));
+        assert_eq!(parse_person("[verify]\ndevices = \"shared\"\nlease_timeout = 30").unwrap().verify_devices, crate::lease::Devices::Shared);
+        assert!(parse_person("[verify]\ndevices = \"pooled\"").is_err());
+        assert!(parse_person("[verify]\nlease_timeout = 29").unwrap_err().contains("verify.lease_timeout"));
+        assert!(parse_person("[verify]\nlease_timeout = 86401").is_err());
     }
 
     #[test]

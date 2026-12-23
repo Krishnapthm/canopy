@@ -36,10 +36,15 @@
 
 - [Agents](Agents)
 - [Sub-Agents](Sub-Agents)
+- [Notifications](Notifications)
 - [Wiring](Wiring)
+- [Memory](Memory)
 - [Quotes](Quotes)
 - [Comments](Comments)
+- [Brains](Brains)
 - [Plan Review](Plan-Review)
+- [Orchestrator](Orchestrator)
+- [Verification](Verification)
 - [Agent Setup](Agent-Setup)
 - [Agent Pane Commands](Agent-Pane-Commands)
 

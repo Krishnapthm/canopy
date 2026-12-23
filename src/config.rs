@@ -47,7 +47,7 @@ pub fn settings(root: &Value) -> Map<String, Value> {
     SPECS.iter().filter_map(|s| Some((s.key.to_owned(), section(root, s.section)?.get(&s.name())?.clone()))).collect()
 }
 
-/// Dotted names of the entries no setting reads (`[keys]` has its own reader).
+/// Dotted names of the entries no setting reads (`[keys]` and `[brains]` have their own readers).
 pub fn unknown(root: &Value) -> Vec<String> {
     let mut found = vec![];
     if let Some(table) = root.as_object() { walk(table, "", &mut found); }
@@ -57,7 +57,7 @@ pub fn unknown(root: &Value) -> Vec<String> {
 
 fn walk(table: &Map<String, Value>, path: &str, found: &mut Vec<String>) {
     for (key, value) in table {
-        if path.is_empty() && key == "keys" { continue; }
+        if path.is_empty() && (key == "keys" || key == "brains") { continue; }
         if SPECS.iter().any(|s| s.section == path && s.name() == *key) { continue; }
         let dotted = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
         let holds = SPECS.iter().any(|s| s.section == dotted || s.section.starts_with(&format!("{dotted}.")));
@@ -172,6 +172,17 @@ const KEYS_HELP: &str = r#"
 # "cmd-shift-d" = ""
 "#;
 
+const BRAINS_HELP: &str = r#"
+# Brain profiles. [brain] picks the active one; a [brains.<name>] table defines a profile.
+# Without a table, an agent key from programs.json (claude, codex) is a profile of that name.
+#
+# [brains.fast]
+# kind = "cli"          # cli runs an installed agent CLI headless
+# program = "claude"    # the programs.json key
+# model = "sonnet"      # empty: the CLI's default
+# effort = "low"        # empty: the CLI's default
+"#;
+
 /// The file a fresh install gets: every section, every setting with its help and default,
 /// commented out, so the defaults can change in later versions.
 pub fn template() -> String {
@@ -190,6 +201,7 @@ pub fn template() -> String {
         }
     }
     out.push_str(KEYS_HELP);
+    out.push_str(BRAINS_HELP);
     out
 }
 
@@ -244,6 +256,37 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.
 "#;
 
+#[cfg(test)]
+const REFERENCE_BRAINS: &str = r#"
+## Brain profiles
+
+`[brain]` (above) names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
+
+```toml
+[brain]
+active = "fast"
+fallback = ["claude", "codex"]
+
+[brains.fast]
+kind = "cli"
+program = "claude"
+model = "sonnet"
+effort = "low"
+```
+
+| Key | Values | What it does |
+| --- | --- | --- |
+| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` talks to a model endpoint over HTTP with Canopy's own loop. |
+| `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
+| `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
+| `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
+| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [Brains](Brains#api-brains). |
+
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat pane: it goes to your system keychain.
+
+A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [Brains](Brains).
+"#;
+
 /// docs/wiki/Config-Reference.md: every setting by section, with its default and meaning.
 #[cfg(test)]
 pub fn reference() -> String {
@@ -260,6 +303,7 @@ pub fn reference() -> String {
         }
     }
     out.push_str(REFERENCE_KEYS);
+    out.push_str(REFERENCE_BRAINS);
     out
 }
 

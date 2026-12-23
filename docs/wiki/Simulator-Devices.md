@@ -33,6 +33,10 @@ These commands wait until the device is ready, then print its name, iOS version 
 
 `--url` takes any `http://` or `https://` address or an app link such as `myapp://settings`. The simulator cannot read the Mac's files: serve a local folder over loopback first, for example `python3 -m http.server 8000 -b 127.0.0.1`. The reply means the device accepted the address. Simulators report no page-load event, so read the pane to see the page. A newer open or device selection cancels an earlier open that is still waiting. An iOS command already in progress can finish on its original device before Canopy starts the next request.
 
+## Lease a device to one agent
+
+Two agents driving one simulator undo each other's taps. An agent can hold a simulator with `canopy pane lease p3`: while it does, other agents are refused `tap`, `swipe`, `type`, `press` and `open` on it (with a message naming the holder), and `read` and `shot` still work. You and the orchestrator are never refused. The helper bar of a held simulator shows a lock button (`Held by <name>: Release`) that takes it back. A helper started with `canopy spawn --device sim` gets its own device already leased. [Verification](Verification) has the rules, the timeout and the low-memory warning shown before a new simulator opens.
+
 ## Use the device
 
 - Click to tap. Drag to swipe. Scroll with two fingers on a trackpad.

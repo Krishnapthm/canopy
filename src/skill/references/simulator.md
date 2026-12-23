@@ -67,6 +67,13 @@ its `points` attribute. Tap and type only when a URL or app link cannot do the
 job. Install and launch apps with Xcode's tools (`xcodebuild`,
 `xcrun simctl install booted <App.app>`, `xcrun simctl launch booted <bundle id>`).
 
+## Leases
+
+A simulator may be leased to one agent (`canopy pane lease p4`, `canopy pane release p4`). While it is, tap, swipe, type, press
+and open are refused for every other agent, and the error names the holder; read and shot still work.
+Drive a device only through `canopy pane`, never `xcrun simctl` (it skips the lease), and see
+[verify.md](verify.md) for `--device` helpers and `canopy verify report`.
+
 ## Stop it
 
 - `canopy pane close p4` removes the pane and leaves the device running.

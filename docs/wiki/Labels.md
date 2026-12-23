@@ -44,6 +44,14 @@ Each client chooses how long a done row stays in place while you look at it.
 - In Canopy mods, use `terminal.pin {terminal, pinned}` and read `pinned` from `agents()`.
   Do not write the label directly from a mod.
 
+## `canopy.role=orchestrator`: the orchestrator
+
+Exactly one terminal carries it. Canopy moves it when you pick another orchestrator. See [Orchestrator](Orchestrator). Clients that do not know it can ignore it.
+
+## `canopy.group=<name>`: a group
+
+A terminal's group, a short single-line name. An empty value removes it. `canopy pane list --group <name>` and `canopy group tile <name>` read it.
+
 ## `canopy.command=<id>`: quick commands
 
 Canopy marks each saved command's terminal with these labels. See [Quick Commands](Quick-Commands#how-it-works) for what each holds.
@@ -63,3 +71,7 @@ Canopy marks each saved command's terminal with these labels. See [Quick Command
 - Keep state for one device on that device.
 
 See [Agents](Agents) for using agents in Canopy.
+
+## `canopy.notice=<json>`: an agent's notification
+
+Canopy's own label, written by an agent's hooks (`canopy hook notify`) and by `canopy notify`. The value is JSON: `{"kind": "question|permission|finished|usage|failed|note", "turn"?: number, "text"?: string, "at": milliseconds}`. Only a `note` carries `text`, shown as plain text. `at` makes two identical events distinct. Canopy shows one notification per terminal per turn and event; see [Notifications](Notifications). Other clients can ignore it.

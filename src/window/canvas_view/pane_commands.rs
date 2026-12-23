@@ -21,9 +21,10 @@ fn same_browser_address(a: &str, b: &str) -> bool {
         || b.strip_suffix('/').is_some_and(|host| host == a && root(a))
 }
 
-fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>) -> Result<Option<&'a canvas::Pane>, String> {
+/// The pane wired to `caller` that a reused open should use, ignoring panes `skip` names (leased ones).
+fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
     let neighbors = crate::wire::neighbors(&doc.wires, &caller.0);
-    let candidates: Vec<_> = doc.panes.iter().filter(|pane| neighbors.contains(&pane.id)).filter_map(|pane| {
+    let candidates: Vec<_> = doc.panes.iter().filter(|pane| neighbors.contains(&pane.id) && !skip(&pane.id)).filter_map(|pane| {
         let priority = match (&target, &pane.kind) {
             (ReuseTarget::Browser(url), canvas::Kind::Browser { tabs, .. }) => u8::from(tabs.iter().any(|tab| same_browser_address(&tab.url, url))),
             (ReuseTarget::Sim(None | Some(crate::sim::Target::Booted)), canvas::Kind::Sim { udid }) => u8::from(!udid.is_empty()),
@@ -127,7 +128,7 @@ impl AppWindow {
                 self.browser_opened(id, reply, window, cx)?;
                 Ok(true)
             }
-            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => Ok(false),
+            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => Ok(false),
         }
     }
 
@@ -137,7 +138,8 @@ impl AppWindow {
     }
 
     pub(super) fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
-        let kind = a["kind"].as_str().unwrap_or_default();
+        // "mod:chat" was the chat's kind while it was a mod.
+        let kind = match a["kind"].as_str().unwrap_or_default() { "mod:chat" => "chat", kind => kind };
         if kind == "plan" {
             let PlanArgs { path, opener, wire } = serde_json::from_value(json!({"path":a["path"],"opener":a["opener"],"wire":a["wire"]}))
                 .map_err(|_| "canvas.pane_new: plan needs an absolute path and an optional terminal opener")?;
@@ -145,17 +147,32 @@ impl AppWindow {
         }
         let mut kinds = vec!["file".to_owned(), "browser".to_owned()];
         if crate::sim::available() { kinds.push("sim".to_owned()); }
+        kinds.push("chat".to_owned());
         kinds.extend(self.folders.iter().filter(|(_, f)| f.hint.pane.is_some()).map(|(id, _)| format!("mod:{id}")));
         if !kinds.iter().any(|k| k == kind) {
             return Err(format!("canvas.pane_new: kind must be one of: {}", kinds.join(", ")));
         }
         use super::dock::Home;
-        let dockable = matches!(kind, "browser" | "sim") || crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock);
+        let dockable = matches!(kind, "browser" | "sim" | "chat") || crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock);
         let home = Home::parse(a, dockable)?;
         let wire: Option<crate::comments::AgentAddr> = serde_json::from_value(a["wire"].clone())
             .map_err(|_| "canvas.pane_new: wire must be a terminal address")?;
         let reuse: Option<bool> = serde_json::from_value(a["reuse"].clone())
             .map_err(|_| "canvas.pane_new: reuse must be a boolean")?;
+        // One chat per place: opening it again shows the one that is there.
+        if kind == "chat" && let Some(id) = self.chat_pane_here() {
+            let wired = wire.as_ref().is_some_and(|t| self.canvas_state.doc.connect(&id, &t.0));
+            if wired { self.canvas_changed(cx); }
+            let docked = self.canvas_state.doc.docked(&id);
+            if person {
+                if docked { self.select_panel_tab(Some(canvas::PanelTab::Pane(id.clone())), window, cx); }
+                else { self.canvas_state.selected = vec![id.clone()]; self.show_full_size(&id, window, cx); }
+                cx.notify();
+            }
+            let mut reply = json!({"pane":id,"kind":"chat","wired":wired});
+            if docked { reply["docked"] = json!(true); }
+            return Ok(reply);
+        }
         let doc = &self.canvas_state.doc;
         let (point, space) = if let Some(crate::comments::AgentAddr(t)) = &wire {
             let pane = doc.panes.iter().find(|p| &p.id == t && p.terminal().is_some()).ok_or_else(|| format!("{t} is not a terminal pane on the canvas"))?;
@@ -193,8 +210,11 @@ impl AppWindow {
             if let Some(crate::sim::Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) { return Err("The simulator is shutting down".into()); }
             (target, sim_url)
         } else { (None, None) };
+        // A helper's device is never one another helper holds.
+        let device = a["device"] == true;
+        let leased = |id: &str| device && self.leases.holder(id).is_some();
         if !person && reuse == Some(true) && let Some(caller) = &wire {
-            if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url))? {
+            if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url), &leased)? {
                 let id = pane.id.clone();
                 let mut reply = json!({"pane":id,"kind":"browser","url":url,"wired":true,"reused":true});
                 if !url.is_empty() && !pane.url().is_some_and(|current| same_browser_address(current, url)) {
@@ -215,7 +235,7 @@ impl AppWindow {
                 }
                 return Ok(reply);
             }
-            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()))? {
+            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()), &leased)? {
                 let id = pane.id.clone();
                 let udid = pane.sim().filter(|udid| !udid.is_empty()).map(str::to_owned);
                 if let Some(target) = target {
@@ -245,9 +265,12 @@ impl AppWindow {
                 }
             }
         } else if kind == "sim" {
+            // A new simulator is the memory-hungry thing: look first, and refuse a helper's.
+            self.memory_gate(device, window, cx)?;
             (self.add_sim_pane(target, sim_url, point, space, window, cx), None, kind.to_owned())
         } else {
-            (self.add_mod_pane(kind.to_owned(), point, space, cx), None, kind.to_owned())
+            let drawn = if kind == "chat" { canvas::Kind::Chat } else { canvas::Kind::Mod { kind: kind.to_owned(), props: Default::default() } };
+            (self.add_app_pane(drawn, point, space, cx), None, kind.to_owned())
         };
         if let Some(before) = before { self.canvas_state.step(canophy::Intent::Restore(before)); }
         match home {
@@ -267,9 +290,17 @@ impl AppWindow {
         Ok(reply)
     }
 
+    /// The chat pane on the canvas here, or docked among the panel's tabs.
+    fn chat_pane_here(&self) -> Option<String> {
+        let state = &self.canvas_state;
+        state.doc.panes.iter().find(|p| p.kind == canvas::Kind::Chat
+            && if state.doc.docked(&p.id) { state.panel_tabs().any(|t| t.pane_id() == Some(&p.id)) } else { state.doc.shown(p) })
+            .map(|p| p.id.clone())
+    }
+
     /// Docks a dockable pane (`Traits::dockable`) in the Files panel, or (`dock` false) puts it
     /// back on the canvas; None toggles. Returns whether it is docked.
-    fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
+    pub(super) fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         if !canophy::traits(&pane.kind).dockable {
             return Err(format!("pane {id} is a {}: only browser, sim and dockable mod panes dock", pane.kind_name()));
@@ -358,6 +389,8 @@ impl AppWindow {
                 Ok(json!({"text":canvas::envelope(id, "visual", &[("name", visual.name.as_str()), ("shows", &visual.at.label()), ("path", path)], &text)}))
             }
             canvas::Kind::Mod { kind, props } => Ok(json!({"text":canvas::envelope(id, kind, &[], props.get("text").and_then(Value::as_str).unwrap_or(""))})),
+            // The conversation is the person's: it is not read through panes.
+            canvas::Kind::Chat => Ok(json!({"text":canvas::envelope(id, "chat", &[], "")})),
             canvas::Kind::Sim { udid } => Ok(json!({"text":self.sim_read(id, udid, cx)})),
             canvas::Kind::Terminal { .. } => Err(format!("pane {id} is a terminal: read it with hc read {id}")),
             canvas::Kind::Sub { parent, .. } => Err(format!("pane {id} is a sub-agent cell: read its parent with hc read {parent}")),
@@ -452,12 +485,16 @@ mod tests {
         add("p3", canvas::Kind::Sim { udid: "my-device".into() });
         add("p4", canvas::Kind::Sim { udid: String::new() });
         let caller = AgentAddr("t1".into());
-        let resolve = |target| wired_pane(&doc, &caller, target).map(|p| p.map(|p| p.id.as_str()));
+        let resolve = |target| wired_pane(&doc, &caller, target, &|_| false).map(|p| p.map(|p| p.id.as_str()));
         assert_eq!(resolve(ReuseTarget::Browser("http://localhost:3000")).unwrap(), Some("p1"));
         assert!(resolve(ReuseTarget::Browser("https://example.test/")).is_err());
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Booted))).unwrap(), Some("p3"));
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Udid("other-device".into())))).unwrap(), Some("p4"));
-        assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None)).unwrap().is_none());
+        assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None), &|_| false).unwrap().is_none());
+        // A shared device skips panes another helper holds: p3 is leased, so the empty p4 is taken.
+        let free = wired_pane(&doc, &caller, ReuseTarget::Sim(Some(&Target::Booted)), &|id| id == "p3").unwrap().map(|p| p.id.as_str());
+        assert_eq!(free, Some("p4"));
+        assert!(wired_pane(&doc, &caller, ReuseTarget::Sim(None), &|id| id == "p3" || id == "p4").unwrap().is_none());
     }
 
     const TEST: &str = "window::canvas_view::pane_commands::tests::pane_commands_headless";
@@ -481,7 +518,7 @@ mod tests {
                 stamp: std::time::UNIX_EPOCH,
             });
             this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
-            assert_eq!(this.pane_new(&json!({"kind":"mod:nope"}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, {}mod:changes, mod:note", if crate::sim::available() { "sim, " } else { "" }));
+            assert_eq!(this.pane_new(&json!({"kind":"mod:nope"}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, {}chat, mod:changes, mod:memory, mod:note", if crate::sim::available() { "sim, " } else { "" }));
             let reply = this.pane_new(&json!({"kind":"mod:note","wire":"t1"}), false, window, cx).unwrap();
             assert_eq!(reply, json!({"pane":"p1","kind":"mod:note","wired":true}));
             assert_eq!(crate::wire::neighbors(&this.canvas_state.doc.wires, "t1"), ["p1"]);
@@ -533,6 +570,277 @@ mod tests {
         });
     }
 
+    const CHAT_TEST: &str = "window::canvas_view::pane_commands::tests::the_chat_pane_headless";
+
+    #[test]
+    fn the_chat_pane_takes_events_on_the_canvas_and_in_the_dock() { in_own_process(CHAT_TEST); }
+
+    #[gpui::test]
+    fn the_chat_pane_headless(cx: &mut TestAppContext) {
+        use crate::brain::profile::Profiles;
+        use crate::window::chat_pane::ChatSlot;
+        use crate::window::chat_view::{ApprovalState, ChatPane, Entry, project_picks};
+        use gpui::{AppContext as _, px, size};
+        if !running_alone(CHAT_TEST) { return; }
+        let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        let (chat, id) = view.update_in(cx, |this, window, cx| {
+            // The view is in place before the pane, so no `chat.hello` looks for installed CLIs.
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+            let reply = this.pane_new(&json!({"kind":"mod:chat","place":"canvas"}), false, window, cx).unwrap();
+            assert_eq!(reply["kind"], "chat");
+            let id = reply["pane"].as_str().unwrap().to_owned();
+            // Opening it again shows the same one.
+            assert_eq!(this.pane_new(&json!({"kind":"chat"}), false, window, cx).unwrap()["pane"], reply["pane"]);
+            assert_eq!(this.canvas_state.doc.panes.iter().filter(|p| p.kind == canvas::Kind::Chat).count(), 1);
+            let profiles = Profiles::default();
+            this.chat_push_state(&profiles, cx);
+            this.chat_note_helper(Some(crate::brain::tools::CHAT_CALLER), "tab.new", &json!({"name":"reviewer"}), &json!({"terminal":"t7"}), cx);
+            this.chat_send(vec![
+                json!({"name":"entry","args":{"entry":{"kind":"user","text":"Fix **it**"}}}),
+                json!({"name":"entry","args":{"entry":{"kind":"approval","id":"a1","tool":"Bash","detail":"git push","state":"pending"}}}),
+            ], cx);
+            (chat, id)
+        });
+        chat.read_with(cx, |chat, _| {
+            assert!(matches!(&chat.transcript.entries[..], [Entry::Helper { .. }, Entry::User { .. }, Entry::Approval { state: ApprovalState::Pending, .. }]));
+            let state = chat.state.as_ref().expect("the state reached the view");
+            assert!(project_picks(state).iter().any(|p| p.command == "chat.project" && p.on));
+        });
+        for width in [280., 460., 900.] {
+            view.update_in(cx, |this, window, cx| {
+                let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+                pane.rect = [0., 0., width, 600.].into();
+                this.canvas_state.selected = vec![id.clone()];
+                this.show_full_size(&id, window, cx);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            // The pane measures itself, so its layout for a new width comes a frame later.
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let bounds = |cx: &mut gpui::VisualTestContext, name: &'static str| cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not drawn at {width}"));
+            let (header, composer) = (bounds(cx, "chat-header"), bounds(cx, "chat-composer"));
+            for name in ["prompt-submit", "confirm-allow", "confirm-deny", "confirm-always"] {
+                let part = bounds(cx, name);
+                assert!(part.left() >= composer.left() && part.right() <= composer.right(), "{name} fits at {width}: {part:?} in {composer:?}");
+            }
+            assert!(header.bottom() <= composer.top());
+        }
+        view.update_in(cx, |this, window, cx| {
+            assert_eq!(this.pane_dock(&id, Some(true), window, cx), Ok(true));
+            assert_eq!(this.docked_tab(&id, cx).1, "Orchestrator");
+            this.select_panel_tab(Some(canvas::PanelTab::Pane(id.clone())), window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("chat-composer").is_some(), "drawn in the dock");
+        assert_eq!(view.read_with(cx, |this, _| this.chat_view.as_ref().map(|s| s.view.entity_id())), Some(chat.entity_id()), "the same view");
+        view.update_in(cx, |this, window, cx| {
+            this.close_canvas_cell(&json!({"panes":[id]}), window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |this, _| this.chat_view.is_none()), "closing the pane drops the view");
+    }
+
+    #[cfg(unix)]
+    const SEND_TEST: &str = "window::canvas_view::pane_commands::tests::a_sent_message_headless";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sent_message_reaches_the_agent_and_a_refused_one_stays_in_the_input() { in_own_process(SEND_TEST); }
+
+    /// The whole way: typed text, Enter, an agent process (a script that plays a recorded turn)
+    /// and its answer in the thread.
+    #[cfg(unix)]
+    #[gpui::test]
+    fn a_sent_message_headless(cx: &mut TestAppContext) {
+        use crate::window::chat_pane::ChatSlot;
+        use crate::window::chat_view::{ChatPane, Entry};
+        use gpui::{AppContext as _, px, size};
+        if !running_alone(SEND_TEST) { return; }
+        let home = crate::mods::app_dir();
+        std::fs::create_dir_all(&home).unwrap();
+        let (got, turn) = (home.join("got"), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/headless/claude-turn.jsonl"));
+        let bin = home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        // Never the real CLI, which would run a paid turn: the stand-in comes first on this process's own PATH.
+        // SAFETY: the test has this process to itself and no other thread reads the environment yet.
+        unsafe { std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display())); }
+        assert_eq!(std::process::Command::new("sh").args(["-c", "command -v claude"]).output().unwrap().stdout, format!("{}\n", bin.join("claude").display()).into_bytes());
+        let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
+        cx.executor().allow_parking();
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        let chat = view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+            this.chat.listing = Some(crate::chat::Listing::default());
+            this.pane_new(&json!({"kind":"chat","place":"canvas"}), true, window, cx).unwrap();
+            chat
+        });
+        let send = |cx: &mut gpui::VisualTestContext, text: &str| {
+            chat.update_in(cx, |chat, window, cx| chat.prompt.update(cx, |prompt, cx| { prompt.set_text(text.to_owned(), window, cx); prompt.focus(window, cx); }));
+            cx.run_until_parked();
+            cx.simulate_keystrokes("enter");
+            cx.run_until_parked();
+        };
+        let draft = |cx: &mut gpui::VisualTestContext| chat.read_with(cx, |chat, cx| chat.prompt.read(cx).text(cx).to_string());
+
+        send(cx, "nobody is here");
+        assert_eq!(draft(cx), "nobody is here", "no agent is installed, so the message is not lost");
+        assert_eq!(chat.read_with(cx, |chat, _| chat.transcript.entries.len()), 0);
+
+        view.update(cx, |this, _| this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into()], ..Default::default() }));
+        send(cx, "what is open?");
+        assert_eq!(draft(cx), "", "an accepted message leaves the input");
+        let answered = |cx: &mut gpui::VisualTestContext| chat.read_with(cx, |chat, _| !chat.transcript.running
+            && matches!(chat.transcript.entries.last(), Some(Entry::Assistant { text }) if text == "Two panes are open."));
+        for _ in 0..200 {
+            if answered(cx) { break; }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            cx.run_until_parked();
+        }
+        assert!(answered(cx), "{:?}", chat.read_with(cx, |chat, _| chat.transcript.entries.clone()));
+        chat.read_with(cx, |chat, _| {
+            assert_eq!(chat.transcript.entries[0], Entry::User { text: "what is open?".into() });
+            assert!(chat.transcript.entries.iter().any(|e| matches!(e, Entry::Tool { name, ok: Some(true), .. } if name == "Bash")));
+        });
+        let line: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&got).unwrap().lines().next().unwrap()).unwrap();
+        assert_eq!(line["message"]["content"], "what is open?");
+    }
+
+    const MENU_TEST: &str = "window::canvas_view::pane_commands::tests::the_model_menu_headless";
+
+    #[test]
+    fn the_model_menu_picks_by_keyboard_and_stays_in_its_pane() { in_own_process(MENU_TEST); }
+
+    /// The model button, its menu and the context card, on a listing made up here: no process runs.
+    #[gpui::test]
+    fn the_model_menu_headless(cx: &mut TestAppContext) {
+        use crate::brain::ModelInfo;
+        use crate::brain::catalog::{Access, Found};
+        use crate::window::chat_pane::ChatSlot;
+        use crate::window::chat_view::ChatPane;
+        use gpui::{AppContext as _, Focusable as _, Modifiers, px, size};
+        if !running_alone(MENU_TEST) { return; }
+        let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        let (chat, id) = view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+            // Picks stay within the brain in use, which looks into no CLI again.
+            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: id == "opus" };
+            let found = Found { access: Access::Ready, models: ["opus", "sonnet", "fable"].map(model).into() };
+            this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into()], found: [("claude".to_owned(), found)].into() });
+            let id = this.pane_new(&json!({"kind":"chat","place":"canvas"}), true, window, cx).unwrap()["pane"].as_str().unwrap().to_owned();
+            this.chat_push_state(&crate::brain::profile::Profiles::default(), cx);
+            (chat, id)
+        });
+        let settle = |cx: &mut gpui::VisualTestContext| for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, _| window.refresh());
+        };
+        let bounds = |cx: &mut gpui::VisualTestContext, name: &'static str| cx.debug_bounds(name);
+        let click = |cx: &mut gpui::VisualTestContext, name: &'static str| {
+            let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not drawn")).center();
+            cx.simulate_click(at, Modifiers::default());
+            settle(cx);
+        };
+        let keys = |cx: &mut gpui::VisualTestContext, keys: &str| for key in keys.split_whitespace() {
+            cx.simulate_keystrokes(key);
+            settle(cx);
+        };
+        let picked = |cx: &mut gpui::VisualTestContext| chat.read_with(cx, |chat, _| chat.state.as_ref().map(|s| (s.model.clone(), s.effort.clone())).unwrap());
+        for (width, beside) in [(560., true), (280., false), (900., true)] {
+            view.update_in(cx, |this, window, cx| {
+                let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+                pane.rect = [0., 0., width, 600.].into();
+                this.canvas_state.selected = vec![id.clone()];
+                this.show_full_size(&id, window, cx);
+                cx.notify();
+            });
+            settle(cx);
+            let inside = |cx: &mut gpui::VisualTestContext, name: &'static str| {
+                let (part, header, composer) = (cx.debug_bounds(name).unwrap(), cx.debug_bounds("chat-header").unwrap(), cx.debug_bounds("chat-composer").unwrap());
+                assert!(part.left() >= header.left() && part.right() <= header.right() && part.top() >= header.top() && part.bottom() <= composer.bottom(),
+                    "{name} leaves the pane at {width}: {part:?}");
+            };
+            click(cx, "model-trigger");
+            inside(cx, "menu");
+            // The second row, by its digit.
+            keys(cx, "2");
+            assert_eq!(bounds(cx, "menu"), None);
+            assert_eq!(picked(cx).0, "sonnet");
+            // Three models, then Effort.
+            click(cx, "model-trigger");
+            keys(cx, "down down down down right");
+            assert_eq!((bounds(cx, "submenu").is_some(), bounds(cx, "menu-back").is_some()), (beside, !beside), "at {width}");
+            inside(cx, if beside { "submenu" } else { "menu" });
+            keys(cx, "left");
+            assert_eq!((bounds(cx, "submenu"), bounds(cx, "menu-back")), (None, None));
+            assert!(bounds(cx, "menu").is_some(), "Left goes back one level");
+            // Default effort, Low, Medium, High.
+            keys(cx, "enter home down down down enter");
+            assert_eq!(bounds(cx, "menu"), None);
+            assert_eq!(picked(cx), ("sonnet".to_owned(), "high".to_owned()), "at {width}");
+            click(cx, "model-trigger");
+            keys(cx, "down down down down right enter");
+            assert_eq!(picked(cx).1, "high", "the efforts open on the one in use at {width}");
+            click(cx, "model-trigger");
+            keys(cx, "down enter");
+            assert_eq!(picked(cx).0, "opus", "Enter picks the highlighted row at {width}");
+            click(cx, "model-trigger");
+            keys(cx, "down down down down right escape");
+            assert!(bounds(cx, "menu").is_some(), "Escape goes back one level");
+            keys(cx, "escape");
+            assert_eq!(bounds(cx, "menu"), None);
+            let focused = chat.update_in(cx, |chat, window, cx| chat.prompt.focus_handle(cx).is_focused(window));
+            assert!(focused, "Escape gives the input its focus back");
+            // The pointer: a hover opens the efforts beside the menu, a press opens them in its place.
+            click(cx, "model-trigger");
+            let effort = bounds(cx, "menu-Effort").unwrap().center();
+            cx.simulate_mouse_move(effort, None, Modifiers::default());
+            settle(cx);
+            if beside {
+                let over = bounds(cx, "submenu").expect("opened by hover").center();
+                cx.simulate_mouse_move(over, None, Modifiers::default());
+                settle(cx);
+                cx.simulate_click(over, Modifiers::default());
+                settle(cx);
+                assert!(bounds(cx, "menu").is_none() || bounds(cx, "submenu").is_some(), "a press in the submenu is not one outside");
+                if bounds(cx, "menu").is_some() { keys(cx, "escape escape"); }
+            } else {
+                assert_eq!(bounds(cx, "menu-back"), None, "a hover does not swap the rows under the pointer");
+                click(cx, "menu-Effort");
+                click(cx, "menu-back");
+                assert!(bounds(cx, "menu-Effort").is_some());
+                keys(cx, "escape");
+            }
+            assert_eq!(bounds(cx, "menu"), None);
+            click(cx, "model-trigger");
+            click(cx, "chat-header");
+            assert_eq!(bounds(cx, "menu"), None, "a press outside closes it");
+        }
+        chat.update(cx, |chat, cx| {
+            let mut state = chat.state.clone().unwrap();
+            state.usage = Some(crate::brain::TokenUsage { input: 10, output: 1, cache_read: 0, cache_write: 0, window: 100, turn_total: 11 });
+            chat.set_state(state, cx);
+        });
+        settle(cx);
+        let trigger = bounds(cx, "chat-context").unwrap();
+        cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
+        settle(cx);
+        assert!(bounds(cx, "context-card").unwrap().bottom() <= trigger.top(), "the context card opens upwards");
+    }
+
     #[gpui::test]
     fn pane_commands_headless(cx: &mut TestAppContext) {
         if !running_alone(TEST) { return; }
@@ -543,7 +851,7 @@ export default class extends View { render() { return div(); } }
         view.update_in(cx, |this, window, cx| {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md");
             this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
-            assert_eq!(this.pane_new(&json!({"kind":"video","path":path}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, {}mod:changes, mod:note", if crate::sim::available() { "sim, " } else { "" }));
+            assert_eq!(this.pane_new(&json!({"kind":"video","path":path}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, {}chat, mod:changes, mod:memory, mod:note", if crate::sim::available() { "sim, " } else { "" }));
             let overlay_count = this.overlays.len();
             assert_eq!(this.run_as("canvas.pane_new", json!({"kind":"browser","place":"canvas"}), true, window, cx), json!({"pane":"p1","kind":"browser","wired":false,"url":""}));
             assert_eq!(this.run_as("canvas.pane_open", json!({"pane":"p1"}), true, window, cx), json!({"asked":"url"}));

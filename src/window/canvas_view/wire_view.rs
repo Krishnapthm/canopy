@@ -74,7 +74,7 @@ impl AppWindow {
                 && state.subs.get(parent).is_some_and(|subs| subs.iter().any(|item| &item.id == sub)))
                 .then_some(card.rect.array()),
             canvas::Kind::Image { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. }
-            | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => return Some(card.rect.array()),
+            | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => return Some(card.rect.array()),
             canvas::Kind::Terminal { .. } => {}
         }
         if !canvas::view_allows(&state.doc.view, self.live.get(&card.id).is_some_and(canvas_agent)) { return None; }

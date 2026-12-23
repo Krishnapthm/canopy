@@ -215,6 +215,10 @@ Browser panes are built for local development, and they keep to themselves:
 
 See [Security and Privacy](Security-and-Privacy) for the app as a whole.
 
+## Lease a browser to one agent
+
+An agent can hold a browser pane with `canopy pane lease p2`. While it does, other agents are refused the commands that change the page (`canopy pane open`, new, closed and selected tabs, back, forward, reload, home and viewport changes); `read` and `shot` still work, and you and the orchestrator are never refused. Click the lock button (`Held by <name>: Release`) on the pane's helper bar to take it back. `canopy spawn --device browser[:<url>]` gives a helper its own browser, already leased to it. See [Verification](Verification).
+
 ## Troubleshooting
 
 - **The page is blank or did not load.** Check that the server is running, then click **Reload**.

@@ -339,6 +339,9 @@ pub enum Kind {
     Image { path: String },
     /// A PDF; highlights live here, never in the file.
     Pdf { path: String, highlights: Vec<PdfMark> },
+    /// The orchestrator chat (window/chat_view.rs). Saved as "chat"; "mod:chat", its name while
+    /// it was a mod, still loads.
+    Chat,
     /// A pane drawn by a mod. kind: "mod:<mod name>"; props: what the mod saved with canvas.pane_set.
     Mod { kind: String, props: serde_json::Map<String, serde_json::Value> },
     /// Web pages in one pane. Home and the optional fixed CSS viewport belong to the pane.
@@ -440,6 +443,7 @@ struct RawKind {
 impl TryFrom<RawKind> for Kind {
     type Error = String;
     fn try_from(RawKind { kind, props }: RawKind) -> Result<Self, String> {
+        if matches!(kind.as_str(), "chat" | "mod:chat") { return Ok(Self::Chat); }
         if let Some(name) = kind.strip_prefix("mod:") {
             if !crate::mods::valid_name(name) { return Err(format!("invalid mod pane kind {kind}")); }
             let props = match props {
@@ -488,6 +492,7 @@ impl From<Kind> for RawKind {
     fn from(kind: Kind) -> Self {
         let builtin = match kind {
             Kind::Mod { kind, props } => return Self { kind, props: serde_json::Value::Object(props) },
+            Kind::Chat => return Self { kind: "chat".into(), props: serde_json::json!({}) },
             Kind::Terminal { size, view, agent } => Builtin::Terminal { size: Some(size), view: Some(view), agent },
             Kind::Sub { parent, sub } => Builtin::Sub { parent, sub },
             Kind::File { path, role } => Builtin::File { path, role },
@@ -510,6 +515,7 @@ impl From<Kind> for RawKind {
 /// `canvas.pane_new` creates image and pdf panes through kind `file`, by extension.
 pub const PANE_KINDS: &[(&str, &[&str])] = &[
     ("file", &["read", "shot", "close"]),
+    ("chat", &["read", "shot", "close"]),
     ("browser", &["read", "shot", "open", "close"]),
     ("image", &["read", "shot", "close"]),
     ("pdf", &["read", "shot", "close"]),
@@ -588,12 +594,12 @@ pub fn envelope(id: &str, kind: &str, attrs: &[(&str, &str)], text: &str) -> Str
 
 impl Pane {
     /// The kind's name as canvas.json saves it.
-    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::Sub { .. } => "sub", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser", Kind::Visual { .. } => "visual" } }
+    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::Sub { .. } => "sub", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser", Kind::Visual { .. } => "visual", Kind::Chat => "chat" } }
     /// The `canopy pane` verbs this pane answers (none for terminals and sub-agent cells).
     pub fn verbs(&self) -> &'static [&'static str] { if matches!(self.kind, Kind::Mod { .. }) { return MOD_VERBS; } PANE_KINDS.iter().find(|(k, _)| *k == self.kind_name()).map_or(&[], |(_, v)| v) }
 
     /// Drawn at its own saved rect: every kind but terminals and sub-agent cells.
-    pub fn boxed(&self) -> bool { matches!(self.kind, Kind::File { .. } | Kind::Mod { .. } | Kind::Image { .. } | Kind::Pdf { .. } | Kind::Sim { .. } | Kind::Browser { .. } | Kind::Visual { .. }) }
+    pub fn boxed(&self) -> bool { matches!(self.kind, Kind::File { .. } | Kind::Mod { .. } | Kind::Image { .. } | Kind::Pdf { .. } | Kind::Sim { .. } | Kind::Browser { .. } | Kind::Visual { .. } | Kind::Chat) }
     /// A mod pane's non-blank saved text (props.text): what closing it would delete.
     pub fn text(&self) -> Option<&str> {
         if let Kind::Mod { props, .. } = &self.kind { props.get("text")?.as_str().filter(|t| !t.trim().is_empty()) } else { None }
@@ -905,6 +911,10 @@ pub struct Document {
     /// Each place's last camera while another is shown: a space id, or "" for Home.
     #[serde(default)]
     pub cameras: std::collections::HashMap<String, Camera>,
+    /// Orchestrator groups of panes that have no core terminal (files, browsers, mods), by pane id.
+    /// A terminal's group is its core label `canopy.group` instead, so every client sees it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
 }
 impl Default for Document {
     fn default() -> Self {
@@ -924,6 +934,7 @@ impl Default for Document {
             wires: vec![],
             room: None,
             cameras: Default::default(),
+            groups: Default::default(),
         }
     }
 }
@@ -1352,6 +1363,16 @@ mod tests {
         saved["props"]["url"] = "http://b".into();
         assert_eq!(serde_json::to_value(&pane).unwrap(), saved);
         assert_eq!(serde_json::from_value::<Pane>(saved).unwrap().kind, pane.kind);
+    }
+
+    #[test]
+    fn chat_panes_round_trip_and_the_mod_kind_still_loads() {
+        for kind in ["chat", "mod:chat"] {
+            let pane: Pane = serde_json::from_value(serde_json::json!({"id":"p1","kind":kind,"props":{},"rect":[0.,0.,460.,680.],"z":1})).unwrap();
+            assert_eq!(pane.kind, Kind::Chat);
+            assert_eq!(serde_json::to_value(&pane).unwrap()["kind"], "chat");
+            assert_eq!(serde_json::from_value::<Kind>(serde_json::json!({"kind":kind})).unwrap(), Kind::Chat);
+        }
     }
 
     #[test]

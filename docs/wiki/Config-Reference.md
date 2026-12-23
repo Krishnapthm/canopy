@@ -141,7 +141,7 @@ This page is generated from the app's settings table, so it always matches the v
 | --- | --- | --- |
 | `zoom` | `1.0` | Whole app scale (0.5..3). |
 | `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
-| `desktop_notifications` | `true` | Show macOS notifications for agent alerts when Canopy is in the background. |
+| `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
 | `core` | unset | Core binary override, read at startup. |
 | `ui_font` | unset | Panel font where the layout leaves it unset. |
@@ -157,11 +157,82 @@ This page is generated from the app's settings table, so it always matches the v
 | `pulse` | `true` | Slowly pulse the dot of a running command in the dropdown and the menu bar. |
 | `finish_toast` | `true` | Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts. |
 
+## [orchestrator]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents keep today's unchecked commands and the role cannot be set. |
+| `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never. The dialog offers Always allow. |
+| `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
+| `max_helpers` | `4` | Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet. |
+| `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
+| `side` | `"right"` | The window edge the orchestrator stands at: right or left. |
+| `width` | `420.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
+| `notify` | `"away"` | When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never. |
+| `inherit` | `"none"` | What the orchestrator's agent loads besides Canopy's own tools: none, project (the project's instructions and settings) or all (your personal MCP servers, plugins and skills too). More of it makes every step slower and use more tokens. |
+
+## [chat]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `trace` | `"collapsed"` | The steps of a turn in the orchestrator chat: collapsed (one line you can open), expanded or hidden. Failures and approvals always show. |
+| `reasoning` | `"collapsed"` | The model's reasoning in the orchestrator chat: collapsed, expanded or hidden. |
+| `markdown` | `true` | Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text. |
+
+## [trace]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Write a local trace file of each orchestrator turn: its model calls and tool calls with their time, tokens and errors. Canopy never sends it anywhere. |
+| `content` | `false` | Also save the text of messages and tool calls in the trace files. |
+| `keep_days` | `14` | Days a trace file is kept (1..365). |
+
+## [verify]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `devices` | `"per-helper"` | How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one). |
+| `lease_timeout` | `300` | Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400). |
+| `memory_warning` | `true` | Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused. |
+
 ## [updates]
 
 | Key | Default | What it does |
 | --- | --- | --- |
 | `check` | `true` | Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way. |
+
+## [memory]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written. |
+| `boot_budget` | `1500` | Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first. |
+| `boot` | `"index"` | What the orchestrator reads of its memory at session start: index (the profile and one line per note; it looks up the rest when needed) or full (the project card and the latest journal too). |
+| `review` | `"ask"` | What happens to memory changes the tidy or a helper proposes: ask (list them in review.md for you to accept or reject), auto (apply and log them) or off (drop them). |
+| `tidy_model` | `""` | Model for the memory tidy. Empty uses the active brain's model; a cheaper model of the same provider is allowed. |
+| `profile_cap` | `2000` | Most characters in profile.md (200..20000). A longer write is refused: condense first. |
+| `project_cap` | `3000` | Most characters in one project card (200..20000). A longer write is refused: condense first. |
+
+## [thread]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `compact_at` | `0.7` | Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat. |
+| `keep_turns` | `20` | Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat. |
+
+## [notify]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `templated` | `true` | Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens. |
+| `written` | `true` | Show the short notes agents send with canopy notify. |
+| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
+| `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
+| `question` | `true` | Notify when an agent has a question for you. |
+| `permission` | `true` | Notify when an agent asks for your permission. |
+| `finished` | `true` | Notify when an agent finishes a turn while you are elsewhere. |
+| `usage` | `true` | Notify when an agent hits its usage limit. |
+| `failed` | `true` | Notify when an agent stops with an error. |
 
 ## [theme]
 
@@ -170,6 +241,16 @@ This page is generated from the app's settings table, so it always matches the v
 | `appearance` | unset | Follow system appearance, or force light or dark. |
 | `name` | unset | Theme name or light/dark names; unset follows the layout. |
 | `colors` | unset | Theme color overrides by name. |
+
+## [brain]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `active` | `"claude"` | The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn. |
+| `fallback` | `["codex"]` | Brains offered, in order, when the active one fails or hits its limit. |
+| `switch` | `"ask"` | When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it). |
+| `models_last` | `["fable"]` | Models listed at the bottom of the chat's model menu, below every brain's: any whose id or name contains one of these words. The default keeps Fable last, as it runs on usage credits only. [] keeps the lists' own order. |
+| `list_models` | `true` | Ask each API brain's endpoint (the base_url you configured) for its models when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's model. |
 
 ## Keys
 
@@ -195,3 +276,31 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 | `"mod:<name>"` | while that mod has focus |
 
 An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.
+
+## Brain profiles
+
+`[brain]` (above) names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
+
+```toml
+[brain]
+active = "fast"
+fallback = ["claude", "codex"]
+
+[brains.fast]
+kind = "cli"
+program = "claude"
+model = "sonnet"
+effort = "low"
+```
+
+| Key | Values | What it does |
+| --- | --- | --- |
+| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` talks to a model endpoint over HTTP with Canopy's own loop. |
+| `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
+| `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
+| `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
+| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [Brains](Brains#api-brains). |
+
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat pane: it goes to your system keychain.
+
+A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [Brains](Brains).

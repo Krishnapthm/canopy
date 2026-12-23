@@ -1,0 +1,138 @@
+//! `canopy group|orchestrator|agent|config get|config set|send|wait|read`: the orchestrator verbs.
+//! The first group are sugar over app commands on the control socket; `send`, `wait` and `read`
+//! first ask the window whether the caller may (`agent.check`), then run the core's `hc` command.
+//! The check guards agents from mistakes. It is not a security boundary: raw `hc` skips it.
+//! docs/wiki/Orchestrator.md explains them.
+
+use serde_json::{Value, json};
+use std::time::Duration;
+
+const USAGE: &str = "usage: canopy group set <pane> <name> | group tile <name> | orchestrator set <terminal> | orchestrator clear | agent stop <terminal> | config get <key> | config set <key> <value> | send <terminal> <text> | wait <terminal> [hc wait flags] | read <terminal> [hc read flags]";
+
+/// The app command and its arguments for a control verb.
+pub(crate) fn request(args: &[String]) -> Result<(&'static str, Value), String> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["group", "set", pane, name @ ..] if name.len() <= 1 => Ok(("group.set", json!({"pane": pane, "name": name.first().unwrap_or(&"")}))),
+        ["group", "tile", name] => Ok(("group.tile", json!({"name": name}))),
+        ["orchestrator", "set", terminal] => Ok(("orchestrator.set", json!({"terminal": terminal}))),
+        ["orchestrator", "clear"] => Ok(("orchestrator.clear", json!({}))),
+        ["agent", "stop", terminal] => Ok(("agent.stop", json!({"terminal": terminal}))),
+        ["config", "get", key] => Ok(("config.get", json!({"key": key}))),
+        // A value that parses as JSON is JSON (true, 20, ["a"]), else text.
+        ["config", "set", key, value] => Ok(("config.set", json!({"key": key, "value": serde_json::from_str::<Value>(value).unwrap_or_else(|_| json!(value))}))),
+        _ => Err(USAGE.into()),
+    }
+}
+
+/// What a successful verb prints.
+pub(crate) fn answer(name: &str, reply: &Value) -> String {
+    match name {
+        "group.set" => match reply["group"].as_str() {
+            Some(g) => format!("{} is in group {g}", reply["pane"].as_str().unwrap_or_default()),
+            None => format!("{} is in no group", reply["pane"].as_str().unwrap_or_default()),
+        },
+        "group.tile" => format!("tiling group {}: {}", reply["group"].as_str().unwrap_or_default(), reply["panes"].as_array().map(|p| p.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()),
+        "orchestrator.set" | "orchestrator.clear" => match reply["orchestrator"].as_str() {
+            Some(t) => format!("{t} is the orchestrator"),
+            None => "no orchestrator".into(),
+        },
+        "agent.stop" => format!("stopped {}", reply["stopped"].as_str().unwrap_or_default()),
+        "config.get" | "config.set" => format!("{} = {}", reply["key"].as_str().unwrap_or_default(), reply["value"]),
+        _ => "ok".into(),
+    }
+}
+
+/// The lines `canopy pane list` prints: one per pane, then each terminal's recent output.
+pub(crate) fn pane_list(reply: &Value) -> String {
+    let mut out = String::new();
+    let text = |v: &Value| v.as_str().map(str::to_owned);
+    for p in reply["panes"].as_array().into_iter().flatten() {
+        let peers = p["peers"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")).unwrap_or_default();
+        let fields = [("project", text(&p["project"])), ("group", text(&p["group"])), ("status", text(&p["status"])),
+            ("role", text(&p["role"])), ("parent", text(&p["parent"])), ("lease", text(&p["lease"]))];
+        let fields: String = fields.into_iter().filter_map(|(k, v)| v.map(|v| format!(" {k}={v}"))).collect();
+        let peers = if peers.is_empty() { String::new() } else { format!(" wired={peers}") };
+        out.push_str(&format!("{}\t{}\t{:?}{fields}{peers}\n", p["pane"].as_str().unwrap_or_default(), p["kind"].as_str().unwrap_or_default(), p["name"].as_str().unwrap_or_default()));
+        if let Some(recent) = p["recent"].as_str() { out.push_str(recent); out.push('\n'); }
+    }
+    if out.is_empty() { "no panes".into() } else { out.trim_end().to_owned() }
+}
+
+/// The `canopy pane list [--group g] [--lines n]` request.
+pub(crate) fn pane_list_request(rest: &[&str]) -> Result<Value, String> {
+    let mut a = json!({});
+    let mut it = rest.iter();
+    while let Some(flag) = it.next() {
+        let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
+        match *flag {
+            "--group" => a["group"] = json!(value),
+            "--lines" => a["lines"] = json!(value.parse::<u64>().map_err(|_| format!("{value} is not a whole number of lines"))?),
+            other => return Err(format!("unknown flag {other}: canopy pane list [--group <name>] [--lines <n>]")),
+        }
+    }
+    Ok(a)
+}
+
+/// `canopy <verb> ...`; the exit code: 2 for usage or no window, 1 when refused.
+pub fn cli(args: &[String]) -> i32 {
+    let fail = |message: &str, code| { eprintln!("canopy {}: {message}", args.first().map_or("", String::as_str)); code };
+    if let [verb, terminal, rest @ ..] = args && matches!(verb.as_str(), "send" | "wait" | "read") {
+        return checked_hc(verb, terminal, rest, &fail);
+    }
+    let (name, a) = match request(args) { Ok(r) => r, Err(e) => return fail(&e, 2) };
+    let reply = match crate::control::call(&json!({"do": name, "args": a})) { Ok(r) => r, Err(e) => return fail(&e, 2) };
+    if let Some(e) = reply["error"].as_str() { return fail(e, 1); }
+    println!("{}", answer(name, &reply));
+    0
+}
+
+/// `canopy send|wait|read <terminal> ...`: the window checks the caller, then `hc` runs.
+fn checked_hc(verb: &str, terminal: &str, rest: &[String], fail: &dyn Fn(&str, i32) -> i32) -> i32 {
+    if verb == "send" && rest.is_empty() { return fail("usage: canopy send <terminal> <text>", 2); }
+    let reply = match crate::control::call(&json!({"do": "agent.check", "args": {"terminal": terminal, "verb": verb}})) {
+        Ok(r) => r,
+        Err(e) => return fail(&e, 2),
+    };
+    if let Some(e) = reply["error"].as_str() { return fail(e, 1); }
+    if verb == "send" {
+        return match crate::runtime::send_cli(terminal, &rest.join(" ")) { Ok(()) => 0, Err(e) => fail(&e, 1) };
+    }
+    let mut hc: Vec<String> = vec![verb.into(), terminal.into()];
+    hc.extend(rest.iter().cloned());
+    // `wait` blocks until the peer answers, so it gets a day.
+    let limit = Duration::from_secs(if verb == "wait" { 86_400 } else { 30 });
+    match crate::wire::hc(&hc, limit) {
+        Ok((0, out, _)) => { print!("{out}"); 0 }
+        Ok((code, out, err)) => { print!("{out}"); fail(&crate::wire::hc_message(&err), code.max(1)) }
+        Err(e) => fail(&e, 2),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(args: &[&str]) -> Result<(&'static str, Value), String> { request(&args.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()) }
+
+    #[test]
+    fn verbs_map_to_commands() {
+        assert_eq!(req(&["group", "set", "t1", "api"]).unwrap(), ("group.set", json!({"pane":"t1","name":"api"})));
+        assert_eq!(req(&["group", "set", "t1"]).unwrap(), ("group.set", json!({"pane":"t1","name":""})));
+        assert_eq!(req(&["group", "tile", "api"]).unwrap(), ("group.tile", json!({"name":"api"})));
+        assert_eq!(req(&["orchestrator", "clear"]).unwrap().0, "orchestrator.clear");
+        assert_eq!(req(&["agent", "stop", "t3"]).unwrap(), ("agent.stop", json!({"terminal":"t3"})));
+        assert_eq!(req(&["config", "set", "orchestrator.confirm", "always"]).unwrap().1["value"], "always");
+        assert_eq!(req(&["config", "set", "orchestrator.recent_lines", "30"]).unwrap().1["value"], 30);
+        assert!(req(&["group"]).is_err());
+    }
+
+    #[test]
+    fn pane_list_flags_and_output() {
+        assert_eq!(pane_list_request(&["--group", "api", "--lines", "5"]).unwrap(), json!({"group":"api","lines":5}));
+        assert!(pane_list_request(&["--lines", "x"]).is_err() && pane_list_request(&["--bogus", "1"]).is_err());
+        let reply = json!({"panes":[{"pane":"t1","kind":"terminal","name":"api","status":"idle","group":"g","peers":["t2"],"recent":"<pane-content>"}]});
+        assert_eq!(pane_list(&reply), "t1\tterminal\t\"api\" group=g status=idle wired=t2\n<pane-content>");
+        assert_eq!(pane_list(&json!({"panes":[]})), "no panes");
+    }
+}
