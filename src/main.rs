@@ -56,6 +56,8 @@ mod runtime;
 mod subs;
 mod tier;
 mod trace;
+#[cfg(test)]
+mod eval;
 mod work_hook;
 mod programs;
 mod quick_command;
