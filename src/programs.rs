@@ -248,8 +248,9 @@ pub struct ModelChoice {
 pub enum ModelSource {
     /// The list below, for a CLI that cannot list its own models.
     Static { list: Vec<ModelChoice> },
-    /// Ask the running agent (Codex `model/list`).
-    Rpc,
+    /// Ask the agent (Codex `model/list`, Claude Code's `initialize`), started with `args` added
+    /// so that the question runs no hooks and leaves no session.
+    Rpc { #[serde(default)] args: Vec<String> },
 }
 
 /// A sandbox the agent enforces itself.
@@ -269,12 +270,33 @@ pub struct Restrict {
     pub sandbox: Option<Sandbox>,
 }
 
+/// How much a [`Note`] asks for attention, which also picks its icon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tone {
+    #[default] Plain,
+    Info,
+    Warning,
+}
+
+/// What the model menu says beside a model or an effort, where the CLI's own list does not.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    pub text: String,
+    #[serde(default)]
+    pub tone: Tone,
+}
+
 /// An agent's headless contract, parsed once from programs.json.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Headless {
     pub format: EventFormat,
     /// The command that starts the long-lived process.
     pub argv: Vec<String>,
+    /// A command that exits 0 when the agent is signed in and costs nothing. Empty: assume it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auth: Vec<String>,
     /// Added when a model is chosen; `{model}` is replaced.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model: Vec<String>,
@@ -293,6 +315,12 @@ pub struct Headless {
     /// The effort names the picker lists; empty when the agent reports them per model.
     #[serde(default)]
     pub efforts: Vec<String>,
+    /// Notes beside models: each is shown by a model whose id or name contains its key, in any case.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_notes: BTreeMap<String, Note>,
+    /// Notes beside effort names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub effort_notes: BTreeMap<String, Note>,
     #[serde(default)]
     pub restrict: Restrict,
 }
@@ -339,13 +367,14 @@ pub fn headless(key: &ProgramKey) -> Option<Headless> {
     TABLE.with(|t| t.borrow().programs.get(&key.0).and_then(|e| e.headless.clone()))
 }
 
-/// Agents that have a headless contract, most picked first.
+/// Agents that have a headless contract, by display name: the chat favors no agent. The person's
+/// `brain.active`, fallbacks and `[brains.*]` come before these (`chat::brain_list`).
 pub fn headless_programs() -> Vec<ProgramKey> {
     TABLE.with(|t| {
         let table = t.borrow();
-        let mut keys: Vec<&String> = table.programs.iter().filter(|(_, e)| e.headless.is_some()).map(|(k, _)| k).collect();
-        keys.sort_by_key(|k| (AGENTS_FIRST.iter().position(|a| a == k).unwrap_or(usize::MAX), (*k).clone()));
-        keys.into_iter().map(|k| ProgramKey(k.clone())).collect()
+        let mut keys: Vec<(&String, &Entry)> = table.programs.iter().filter(|(_, e)| e.headless.is_some()).collect();
+        keys.sort_by_cached_key(|(k, e)| (e.name.as_deref().unwrap_or(k).to_lowercase(), (*k).clone()));
+        keys.into_iter().map(|(k, _)| ProgramKey(k.clone())).collect()
     })
 }
 
@@ -1005,6 +1034,13 @@ mod tests {
     }
 
     #[test]
+    fn the_chats_agents_come_in_the_order_of_their_names() {
+        assert_eq!(headless_programs().iter().map(|k| k.0.as_str()).collect::<Vec<_>>(), ["claude", "codex"], "Claude Code, Codex");
+        TABLE.with(|t| t.borrow_mut().programs.get_mut("codex").unwrap().name = Some("a codex".into()));
+        assert_eq!(headless_programs().iter().map(|k| k.0.as_str()).collect::<Vec<_>>(), ["codex", "claude"], "no agent is favored");
+    }
+
+    #[test]
     fn headless_data_parses_and_builds_commands() {
         let table = t();
         let claude = table.programs["claude"].headless.clone().unwrap();
@@ -1022,7 +1058,7 @@ mod tests {
         assert!(claude.command(&Launch { session: Some(&SessionId("-x".into())), ..Launch::default() }).is_err());
         let codex = table.programs["codex"].headless.clone().unwrap();
         assert_eq!(codex.format, EventFormat::CodexAppServer);
-        assert_eq!(codex.models, ModelSource::Rpc);
+        assert_eq!(codex.models, ModelSource::Rpc { args: vec![] });
         assert_eq!(codex.restrict.sandbox, Some(Sandbox::ReadOnly));
         assert_eq!(codex.command(&Launch::default()).unwrap(), ["codex", "app-server"]);
         assert!(table.programs["pi"].headless.is_none());

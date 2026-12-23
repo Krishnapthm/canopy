@@ -7,6 +7,8 @@ use canvas::SpaceId;
 use gpui::AnimationExt as _;
 use std::path::Path;
 
+#[cfg(test)]
+mod chat_pictures;
 mod wire_view;
 mod keyboard;
 mod tile;
@@ -323,7 +325,7 @@ impl State {
         self.file.as_ref().and_then(canvas::PanelTab::file)
     }
 
-    fn active_panel_pane(&self) -> Option<&str> {
+    pub(super) fn active_panel_pane(&self) -> Option<&str> {
         self.file.as_ref().and_then(canvas::PanelTab::pane).map(String::as_str)
     }
 
@@ -720,7 +722,7 @@ impl AppWindow {
     fn canvas_members(&self) -> Vec<Option<String>> {
         self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
-                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return c.space.clone(),
+                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return c.space.clone(),
                 canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => return c.space.clone(),
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
@@ -1194,7 +1196,7 @@ impl AppWindow {
             .iter()
             .map(|i| {
                 doc.panes.get(*i)
-                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => None })
+                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Chat => None })
                     .and_then(|p| indices.iter().position(|j| ids[*j] == p))
             })
             .collect();
@@ -2741,7 +2743,7 @@ impl AppWindow {
                     });
                 }
                 canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. }
-                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } => {}
+                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => {}
             }
         }
         if let Some(id) = state.active_panel_pane()
@@ -2865,13 +2867,12 @@ impl AppWindow {
         let kind_name = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).map_or(kind_name, |pane| pane.kind_name().into());
         Ok((id, path, kind_name))
     }
-    /// Adds a mod pane at `point` without arranging the canvas around it (the caller decides:
+    /// Adds a mod or chat pane at `point` without arranging the canvas around it (the caller decides:
     /// a docked one never shows there); its mod copy receives the pane id.
-    fn add_mod_pane(&mut self, kind: String, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
+    fn add_app_pane(&mut self, kind: canvas::Kind, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
         let z = doc.panes.iter().map(|p| p.z).max().unwrap_or(0) + 1;
-        let kind = canvas::Kind::Mod { kind, props: serde_json::Map::new() };
         let rect = canophy::WorldRect::at(point.into(), canophy::traits(&kind).default);
         doc.panes.push(canvas::Pane { id: id.clone(), kind, rect, z, space, color: None, pinned: None });
         self.canvas_changed(cx);
@@ -2891,7 +2892,7 @@ impl AppWindow {
             canvas::Kind::File { path, role: canvas::FileRole::Plan } => Some(path.clone()),
             canvas::Kind::File { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. }
             | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. }
-            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } => None,
+            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => None,
         })).collect();
         let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
             .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
@@ -2951,7 +2952,7 @@ impl AppWindow {
         let paths: HashSet<_> = state.doc.panes.iter().filter_map(|pane| match &pane.kind {
             canvas::Kind::Browser { source, .. } => source.as_deref(),
             canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } => pane.path(),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } => None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => None,
         }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
             .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
         state.file_watches.retain(|path, _| paths.contains(path));
@@ -4280,7 +4281,7 @@ impl AppWindow {
         // The core says where a cell lives (None: Home); one it does not know yet keeps its last space.
         let members: Vec<_> = self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
-                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return None,
+                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return None,
                 canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => return None,
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
@@ -5410,6 +5411,7 @@ impl AppWindow {
                     };
                     self.pane_card(card, icon, title, String::new(), None, body, cam(card), cx)
                 }
+                canvas::Kind::Chat => self.pane_card(card, "icons/chat.svg".into(), "Orchestrator".into(), String::new(), None, self.chat_body(), cam(card), cx),
                 canvas::Kind::Sim { .. } => {
                     drawn_sims.push(card.id.clone());
                     let (title, detail) = self.sim_title(card, cx);
@@ -5911,6 +5913,10 @@ impl AppWindow {
             let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
             shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
         }).collect();
+        // The chat's button stands between Changes and Memory, where its mod's did.
+        let mut dockable = dockable;
+        dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
+        dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
         tabs = control()
             .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
                 .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))

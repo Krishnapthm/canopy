@@ -1,33 +1,78 @@
-//! Window glue for the orchestrator chat (controller in src/chat.rs, pane in defaults/mods/chat).
+//! Window glue for the orchestrator chat (controller in src/chat.rs, view in chat_view.rs).
 //! It runs the `chat.*` commands, starts the brain process on a thread's first message, carries
-//! its events to the pane and raises the toasts. Nothing here polls: the event loop awaits the
+//! its events to the pane's view and raises the toasts. Nothing here polls: the event loop awaits the
 //! brain's channel and exists only while a process does.
 use super::*;
-use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::Profiles};
+use super::chat_view::ChatPane;
+use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::{Profile, Profiles}};
 use crate::chat::{self, Requested, Switch, SwitchPlan};
 use crate::handoff::{Helper, OpenWork};
 use crate::memory;
 use crate::thread::{Decision, Project};
 
 /// Opens the chat pane (a toast's jump target).
-fn open_chat() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "mod:chat"})) }
+fn open_chat() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "chat"})) }
 fn open_config() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "file", "path": crate::config::path()})) }
 
 impl AppWindow {
-    /// Sends `{name, args}` events to every shown chat pane. A closed pane misses them: it asks
-    /// for the state and history again when it opens.
-    pub(in crate::window) fn chat_send(&self, events: Vec<Value>) {
-        for event in events { mods::send_command("chat", &event.to_string()); }
+    /// Whether a chat pane is drawn now: on the canvas, as the Files panel's tab, or as a
+    /// `chat` block of the layout.
+    fn chat_shown(&self) -> bool {
+        let block = self.chrome.walk().iter().any(|n| matches!(n.content(), Some(Content::Mod { name, .. }) if name == "chat"));
+        let doc = &self.canvas_state.doc;
+        block || self.has_canvas() && (doc.panes.iter().any(|p| p.kind == canvas::Kind::Chat && doc.shown(p) && !doc.docked(&p.id))
+            || self.canvas_state.active_panel_pane().is_some_and(|id| doc.panes.iter().any(|p| p.id == id && p.kind == canvas::Kind::Chat)))
     }
 
-    fn chat_push_state(&self, profiles: &Profiles) {
-        self.chat_send(vec![json!({"name": "state", "args": self.chat.state(profiles, &self.person)})]);
+    /// Before a frame: creates the chat's view when a chat pane comes into sight, loads it again
+    /// when it missed events while hidden, and drops it once no chat pane is left.
+    pub(in crate::window) fn sync_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.chat_shown() {
+            if self.chat_view.is_some() && !self.canvas_state.doc.panes.iter().any(|p| p.kind == canvas::Kind::Chat) { self.chat_view = None; }
+            return;
+        }
+        match &mut self.chat_view {
+            Some(slot) if !slot.stale => return,
+            Some(slot) => slot.stale = false,
+            None => {
+                let (app, markdown) = (cx.weak_entity(), self.person.chat_markdown);
+                let view = cx.new(|cx| ChatPane::new(app, markdown, window, cx));
+                self.chat_view = Some(ChatSlot { view, stale: false });
+            }
+        }
+        cx.defer_in(window, |this, window, cx| this.run("chat.hello", json!({}), window, cx));
+    }
+
+    /// The pane's body, the same view wherever it is drawn.
+    pub(in crate::window) fn chat_body(&self) -> AnyElement {
+        div().size_full().children(self.chat_view.as_ref().map(|slot| slot.view.clone())).into_any_element()
+    }
+
+    /// The view, when it is on screen; a hidden one is marked to load again instead.
+    fn chat_listener(&mut self) -> Option<Entity<ChatPane>> {
+        let shown = self.chat_shown();
+        let slot = self.chat_view.as_mut()?;
+        slot.stale |= !shown;
+        shown.then(|| slot.view.clone())
+    }
+
+    /// Hands `{name, args}` events to the pane's view. With no pane on screen nothing is done.
+    pub(in crate::window) fn chat_send(&mut self, events: Vec<Value>, cx: &mut Context<Self>) {
+        if events.is_empty() { return; }
+        let Some(view) = self.chat_listener() else { return };
+        if let Err(error) = view.update(cx, |view, cx| view.apply(events, cx)) { self.fail(error); }
+    }
+
+    pub(in crate::window) fn chat_push_state(&mut self, profiles: &Profiles, cx: &mut Context<Self>) {
+        let Some(view) = self.chat_listener() else { return };
+        let state = self.chat.state(profiles, &self.person);
+        view.update(cx, |view, cx| view.set_state(state, cx));
     }
 
     /// Replaces the pane's view of the thread: history, then state.
-    fn chat_push_thread(&self, profiles: &Profiles) {
-        self.chat_send(vec![self.chat.history()]);
-        self.chat_push_state(profiles);
+    fn chat_push_thread(&mut self, profiles: &Profiles, cx: &mut Context<Self>) {
+        self.chat_send(vec![self.chat.history()], cx);
+        self.chat_push_state(profiles, cx);
     }
 
     fn chat_toast(&mut self, title: &str, body: String, level: Level, action: Option<(String, Value)>, window: &mut Window, cx: &mut Context<Self>) {
@@ -44,8 +89,8 @@ impl AppWindow {
         match name {
             "chat.hello" => {
                 self.chat_follow_space(window, cx);
-                self.chat_send(vec![self.chat.history()]);
-                if self.chat.listing.is_some() { self.chat_push_state(&profiles); }
+                self.chat_send(vec![self.chat.history()], cx);
+                if self.chat.listing.is_some() { self.chat_push_state(&profiles, cx); }
                 self.chat_refresh(window, cx);
             }
             "chat.memory" => if self.has_canvas() { self.show_dock("mod:memory", window, cx) } else {
@@ -64,13 +109,14 @@ impl AppWindow {
                     _ => return self.fail("chat.approve decision is allow, deny or always"),
                 };
                 match self.chat.approve(text("id").unwrap_or_default(), decision) {
-                    Ok((command, entry)) => { self.chat.command(command); self.chat_send(vec![entry]); self.chat_push_state(&profiles); }
+                    Ok((command, entry)) => { self.chat.command(command); self.chat_send(vec![entry], cx); self.chat_push_state(&profiles, cx); }
                     Err(e) => self.fail(e),
                 }
             }
             "chat.brain" => {
                 let Some(next) = text("name").map(str::to_owned).or_else(|| self.chat.next_brain(&profiles, &self.person)) else { return self.fail("no other brain is installed") };
-                self.chat_request(Switch::Brain(next), &profiles, window, cx);
+                let switch = self.chat.choice(next, text("model"), &profiles, &self.person);
+                self.chat_request(switch, &profiles, window, cx);
             }
             "chat.model" => self.chat_request(Switch::Model(text("model").unwrap_or_default().to_owned()), &profiles, window, cx),
             "chat.effort" => self.chat_request(Switch::Effort(text("effort").unwrap_or_default().to_owned()), &profiles, window, cx),
@@ -86,14 +132,14 @@ impl AppWindow {
                 let follow = a.get("follow").and_then(Value::as_bool) == Some(true);
                 if !follow && text("slug").is_none() { return self.fail("chat.project needs slug or follow: true"); }
                 match self.chat.pick_project(if follow { None } else { text("slug") }) {
-                    Ok(true) => { self.chat_push_thread(&profiles); self.chat_housekeeping(window, cx); }
-                    Ok(false) => self.chat_push_state(&profiles),
+                    Ok(true) => { self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); }
+                    Ok(false) => self.chat_push_state(&profiles, cx),
                     Err(e) => self.fail(e),
                 }
             }
-            "chat.api_key" => self.chat_api_key(text("key"), &profiles, window, cx),
-            "chat.api_key_remove" => self.chat_api_key_remove(&profiles, window, cx),
-            "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles); self.chat_housekeeping(window, cx); }
+            "chat.api_key" => self.chat_api_key(text("name"), text("key"), &profiles, window, cx),
+            "chat.api_key_remove" => self.chat_api_key_remove(text("name"), &profiles, window, cx),
+            "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); }
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
                     let mut args = json!({"argv": argv, "name": "Orchestrator"});
@@ -108,37 +154,44 @@ impl AppWindow {
         }
     }
 
-    /// The API brain in use, or a toast that says there is none.
-    fn chat_api_brain(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
-        match self.chat.resolve(profiles, &self.person) {
-            Ok(r) if r.api.is_some() => Some(r.name),
-            _ => {
-                self.chat_toast("This brain needs no API key", "Only a brain with kind = \"api\" has one. Pick one in the brain menu.".into(), Level::Info, Some(open_chat()), window, cx);
-                None
-            }
+    /// The API profile `name`, else the one in use, or a toast that says there is none.
+    fn chat_api_brain(&mut self, name: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        let found = match name {
+            Some(name) => matches!(profiles.get(name), Profile::Api(_)).then(|| name.to_owned()),
+            None => self.chat.resolve(profiles, &self.person).ok().filter(|r| r.api.is_some()).map(|r| r.name),
+        };
+        if found.is_none() {
+            self.chat_toast("This brain needs no API key", "Only a brain with kind = \"api\" has one. Pick one in the model picker.".into(), Level::Info, Some(open_chat()), window, cx);
         }
+        found
     }
 
     /// Without a key, asks for it (masked); with one, stores it in the system keychain. The key
     /// is never logged, shown or written by Canopy: it goes from the prompt to the keychain.
-    fn chat_api_key(&mut self, key: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.chat_api_brain(profiles, window, cx) else { return };
+    fn chat_api_key(&mut self, name: Option<&str>, key: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.chat_api_brain(name, profiles, window, cx) else { return };
         let Some(key) = key else {
             let spec = json!({ "mod": "prompt", "kind": "dialog", "width": 420, "props": {
                 "title": format!("API key for {name}"), "label": "Key", "field": "key", "value": "", "submit": "Save", "secret": true,
-                "hint": "Kept in your system keychain, never in config.toml", "command": { "name": "chat.api_key", "args": {} } } });
+                "hint": "Kept in your system keychain, never in config.toml", "command": { "name": "chat.api_key", "args": { "name": name } } } });
             return self.open_overlay(mods::new_overlay_id(), spec, window, cx);
         };
         match crate::secret::set(&name, key) {
-            Ok(()) => self.chat_toast("API key saved", format!("Stored in your system keychain for {name}. Send your message again."), Level::Success, Some(open_chat()), window, cx),
+            Ok(()) => {
+                self.chat_toast("API key saved", format!("Stored in your system keychain for {name}. Send your message again."), Level::Success, Some(open_chat()), window, cx);
+                self.chat_refresh(window, cx);
+            }
             Err(e) => self.chat_toast("Could not save the API key", e, Level::Error, Some(open_chat()), window, cx),
         }
     }
 
-    fn chat_api_key_remove(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.chat_api_brain(profiles, window, cx) else { return };
+    fn chat_api_key_remove(&mut self, name: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.chat_api_brain(name, profiles, window, cx) else { return };
         match crate::secret::remove(&name) {
-            Ok(()) => self.chat_toast("API key removed", format!("The key for {name} is gone from your system keychain."), Level::Info, Some(open_chat()), window, cx),
+            Ok(()) => {
+                self.chat_toast("API key removed", format!("The key for {name} is gone from your system keychain."), Level::Info, Some(open_chat()), window, cx);
+                self.chat_refresh(window, cx);
+            }
             Err(e) => self.chat_toast("Could not remove the API key", e, Level::Error, Some(open_chat()), window, cx),
         }
     }
@@ -146,7 +199,7 @@ impl AppWindow {
     /// The pane asked for a new brain, model or effort. During a turn it waits for the turn to
     /// end; the toast says so and can apply it at once.
     fn chat_request(&mut self, switch: Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        if let Switch::Brain(name) = &switch && !self.chat.offered(profiles, &self.person).contains(name) {
+        if let Some(name) = switch.brain() && !self.chat.offered(profiles, &self.person).iter().any(|n| n == name) {
             return self.fail(format!("{name} is not an installed brain"));
         }
         match self.chat.request(switch.clone()) {
@@ -156,22 +209,22 @@ impl AppWindow {
         }
     }
 
-    /// A switch took effect: the pane shows it, and a new brain's models are listed.
+    /// A switch took effect: the pane shows it, and a new brain is looked into again.
     fn chat_switched(&mut self, switch: &Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        self.chat_push_state(profiles);
-        if matches!(switch, Switch::Brain(_)) { self.chat_refresh(window, cx); }
+        self.chat_push_state(profiles, cx);
+        if switch.brain().is_some() { self.chat_refresh(window, cx); }
     }
 
     /// A helper the chat's brain started with the `spawn` tool: a line in the thread, so a later
     /// handoff knows it is there. Helpers a CLI brain starts through its shell carry no caller
     /// and are not tracked.
-    pub(in crate::window) fn chat_note_helper(&mut self, caller: Option<&str>, command: &str, args: &Value, reply: &Value) {
+    pub(in crate::window) fn chat_note_helper(&mut self, caller: Option<&str>, command: &str, args: &Value, reply: &Value, cx: &mut Context<Self>) {
         if caller != Some(crate::brain::tools::CHAT_CALLER) || command != "tab.new" { return; }
         let Some(terminal) = reply["terminal"].as_str() else { return };
         let text = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
         let entry = crate::thread::Entry::Helper { pane: terminal.to_owned(), name: text("name").unwrap_or(terminal).to_owned(), task: text("task").unwrap_or_default().to_owned() };
         match self.chat.add(entry) {
-            Ok(events) => self.chat_send(events),
+            Ok(events) => self.chat_send(events, cx),
             Err(e) => tracing::warn!("{e}"),
         }
     }
@@ -188,25 +241,21 @@ impl AppWindow {
         OpenWork { helpers, leases, approvals: vec![] }
     }
 
-    /// Lists the installed brains and the current brain's models off the UI thread, then tells the pane.
+    /// Looks into the installed brains (sign-in, keys, models) off the UI thread, then tells the pane.
     fn chat_refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(profiles) = Profiles::load() else { return };
-        let program = self.chat.wanted_program(&profiles, &self.person);
-        let (commands, cwd) = (chat::agent_commands(), self.chat.current().folder.clone().unwrap_or_else(mods::home));
+        let cwd = self.chat.current().folder.clone().unwrap_or_else(mods::home);
+        let request = chat::listing_request(&profiles, &self.person, cwd);
+        let asked = self.chat.asks_listing();
         cx.spawn_in(window, async move |this, cx| {
-            let (checked, listing) = cx.background_executor().spawn(async move { chat::load_listing(&commands, program, &cwd) }).await;
+            let (checked, listing) = cx.background_executor().spawn(async move { chat::load_listing(request) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.chat.listing = Some(listing);
+                if !this.chat.listed(asked, listing) { return; }
                 if let Err(e) = checked {
                     this.chat_toast("Could not check which agents are installed", e, Level::Error, Some(open_chat()), window, cx);
                 }
                 let Ok(profiles) = Profiles::load() else { return };
-                this.chat_push_state(&profiles);
-                // The brain in use may differ from the one asked for (not installed): its models come next.
-                let listed = this.chat.listing.as_ref().and_then(|l| l.models_for.clone());
-                if this.chat.resolve(&profiles, &this.person).is_ok_and(|r| r.api.is_none() && listed.as_ref() != Some(&r.program)) {
-                    this.chat_refresh(window, cx);
-                }
+                this.chat_push_state(&profiles, cx);
             });
         }).detach();
     }
@@ -225,8 +274,8 @@ impl AppWindow {
         let Ok(brain) = self.chat.resolve(profiles, &self.person) else { return };
         let (command, events) = self.chat.send(text, &brain.name);
         self.chat.command(command);
-        self.chat_send(events);
-        self.chat_push_state(profiles);
+        self.chat_send(events, cx);
+        self.chat_push_state(profiles, cx);
     }
 
     /// Starts the brain for the current thread, resuming its saved session, and its event loop.
@@ -255,13 +304,13 @@ impl AppWindow {
         // config.toml is read only for the events that need it: a reply streams many deltas.
         let Some(event) = event else {
             let ended = self.chat.detach(generation);
-            if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended); self.chat_push_state(&profiles); }
+            if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended, cx); self.chat_push_state(&profiles, cx); }
             self.chat_apply_queued(window, cx);
             return self.chat_housekeeping(window, cx);
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let Some(mapped) = self.chat.on_event(generation, event, now) else { return };
-        self.chat_send(mapped.push);
+        self.chat_send(mapped.push, cx);
         if mapped.done.is_none() && mapped.problem.is_none() { return; }
         // The journal does not depend on config.toml reading well.
         if let Some(line) = &mapped.journal
@@ -271,7 +320,7 @@ impl AppWindow {
             self.chat_toast("Could not write the memory journal", e, Level::Error, None, window, cx);
         }
         let Ok(profiles) = Profiles::load() else { return };
-        if mapped.done.is_some() { self.chat_push_state(&profiles); }
+        if mapped.done.is_some() { self.chat_push_state(&profiles, cx); }
         if let Some((message, fix)) = mapped.problem { self.chat_problem(&message, fix, &profiles, window, cx); }
         if let Some(usage) = mapped.done {
             self.chat_compact(usage, &profiles, window, cx);
@@ -339,8 +388,8 @@ impl AppWindow {
         }
         let (command, events) = self.chat.resend(ask);
         self.chat.command(command);
-        self.chat_send(events);
-        self.chat_push_state(profiles);
+        self.chat_send(events, cx);
+        self.chat_push_state(profiles, cx);
     }
 
     /// A turn ended for length: fold the older turns now, whatever `thread.compact_at` says.
@@ -440,7 +489,7 @@ impl AppWindow {
     }
 
     /// Follows the active space: its folder's thread, or the general one at Home.
-    pub(in crate::window) fn chat_follow_space(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+    pub(in crate::window) fn chat_follow_space(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let local = |s: &model::Space| (s.machine.is_none() && !s.folder.is_empty()).then(|| (Project::folder(std::path::Path::new(&s.folder)), self.model.space_name(s, &home())));
         let spaces: Vec<_> = self.model.spaces.iter().filter_map(local).collect();
         let shown = if self.has_canvas() { self.canvas_state.doc.room.as_deref().and_then(|r| self.model.space(r)) } else { self.model.active_space() };
@@ -448,15 +497,16 @@ impl AppWindow {
         if self.chat.set_spaces(spaces, active)
             && let Ok(profiles) = Profiles::load()
         {
-            self.chat_push_thread(&profiles);
+            self.chat_push_thread(&profiles, cx);
         }
     }
 
     /// config.toml or programs.json changed: follow_space, and brain profiles that name an agent that cannot run.
     pub(in crate::window) fn chat_config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A broken file was already reported by the settings loader.
+        if let Some(slot) = &self.chat_view { let markdown = self.person.chat_markdown; slot.view.update(cx, |view, cx| view.set_markdown(markdown, cx)); }
         let Ok(profiles) = Profiles::load() else { return };
-        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles); }
+        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); }
         let problems = profiles.program_problems(&self.person);
         if !problems.is_empty() {
             self.chat_toast("A brain profile cannot run", problems.join("\n"), Level::Warning, Some(open_config()), window, cx);
@@ -481,4 +531,10 @@ impl AppWindow {
 
     /// The app is quitting: end the brain process.
     pub fn stop_chat(&mut self) { self.chat.shutdown(); }
+}
+
+/// The chat pane's view. `stale`: it was hidden and missed events.
+pub(in crate::window) struct ChatSlot {
+    pub(in crate::window) view: Entity<ChatPane>,
+    pub(in crate::window) stale: bool,
 }

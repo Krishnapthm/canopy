@@ -176,6 +176,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ai-elements"
+version = "0.0.0"
+dependencies = [
+ "gpui-base",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "gpui-pre-wgpu",
+ "image",
+]
+
+[[package]]
 name = "aligned"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1027,6 +1038,7 @@ dependencies = [
 name = "canopy"
 version = "0.1.11"
 dependencies = [
+ "ai-elements",
  "anyhow",
  "async-channel",
  "base64",

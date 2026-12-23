@@ -187,7 +187,7 @@ Open a sticky note on the canvas. The optional point is in world coordinates.
 
 ## `canvas.pane_new`
 
-Open a file, browser, sim (on a Mac with Xcode), plan preview, or mod:<name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device: true marks a pane opened for `canopy spawn --device`: with reuse it takes only a wired pane nobody has leased, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
+Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window), or mod:<name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims, the chat and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device: true marks a pane opened for `canopy spawn --device`: with reuse it takes only a wired pane nobody has leased, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
 
 | Argument | Required |
 |---|---|
@@ -235,7 +235,7 @@ Send one pane comment by id, or the full target set when id is omitted, to a run
 
 ## `canvas.pane_dock`
 
-Dock a browser, sim or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in the Files panel, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
+Dock a browser, sim, chat or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in the Files panel, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
 
 | Argument | Required |
 |---|---|
@@ -343,11 +343,12 @@ Answer a tool approval the brain is waiting on (id): decision is allow, deny or 
 
 ## `chat.brain`
 
-Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.
+Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. model picks one of its models in the same switch. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.
 
 | Argument | Required |
 |---|---|
 | `name` | no |
+| `model` | no |
 
 ## `chat.model`
 
@@ -394,17 +395,20 @@ No arguments.
 
 ## `chat.api_key`
 
-Store the API key of the chat's api brain in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.
+Store the API key of the api brain name (default: the chat's) in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.
 
 | Argument | Required |
 |---|---|
+| `name` | no |
 | `key` | no |
 
 ## `chat.api_key_remove`
 
-Delete the api brain's key from the system keychain. Only the person can run it.
+Delete the key of the api brain name (default: the chat's) from the system keychain. Only the person can run it.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `name` | no |
 
 ## `chat.memory`
 

@@ -225,7 +225,7 @@ fn overflows(detail: &str) -> bool {
 /// The toast a failure becomes: what happened and what to do (`name` is the profile).
 pub fn explain(f: &Failure, name: &str, p: &ApiProfile) -> (String, Fix) {
     match f {
-        Failure::NoKey => (format!("No API key set for brains.{name}. Choose Set API key in the brain menu: it is stored in your system keychain."), Fix::KeyMissing),
+        Failure::NoKey => (format!("No API key set for brains.{name}. Choose Set API key in the + menu: it is stored in your system keychain."), Fix::KeyMissing),
         Failure::Http { detail, .. } if overflows(detail) => ("The thread no longer fits the model's context window. Canopy folds the older turns into a summary and tries once more.".into(), Fix::Compact),
         Failure::Http { status: status @ (401 | 403), detail } => (format!("{} refused the API key (HTTP {status}): {detail}", p.url()), Fix::KeyRefused),
         Failure::Http { status: 404, detail } => (format!("The endpoint does not know the model `{}` or the URL is wrong ({detail}). Check model and base_url in [brains.{name}].", p.model), Fix::Config),
@@ -338,9 +338,13 @@ fn curl_args(body_file: &Path) -> Vec<String> {
 
 /// The curl config written to its stdin: the URL, the headers and the key.
 fn config(profile: &ApiProfile, key: Option<&str>) -> String {
+    config_for(profile.wire(), &profile.url(), "text/event-stream", key)
+}
+
+fn config_for(wire: ApiWire, url: &str, accept: &str, key: Option<&str>) -> String {
     let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r");
-    let mut c = format!("url = \"{}\"\nheader = \"content-type: application/json\"\nheader = \"accept: text/event-stream\"\n", q(&profile.url()));
-    match (profile.wire(), key) {
+    let mut c = format!("url = \"{}\"\nheader = \"content-type: application/json\"\nheader = \"accept: {accept}\"\n", q(url));
+    match (wire, key) {
         (ApiWire::Anthropic, key) => {
             c.push_str("header = \"anthropic-version: 2023-06-01\"\n");
             if let Some(k) = key { c.push_str(&format!("header = \"x-api-key: {}\"\n", q(k))); }
@@ -349,6 +353,21 @@ fn config(profile: &ApiProfile, key: Option<&str>) -> String {
         (ApiWire::Openai, None) => {}
     }
     c
+}
+
+/// The body of one `GET <root>/models`, the key in curl's config as for a request. Given 10 seconds.
+pub(super) fn get_models(profile: &ApiProfile, key: Option<&str>) -> Result<String, String> {
+    let mut child = crate::spawn::command("curl")
+        .args(["-sS", "--fail-with-body", "--max-time", "10", "--max-filesize", "4000000", "--proto", "=http,https", "-K", "-"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("cannot run curl: {e}"))?;
+    // A failed write shows as curl's own error below.
+    if let Some(mut stdin) = child.stdin.take() { let _ = stdin.write_all(config_for(profile.wire(), &profile.models_url(), "application/json", key).as_bytes()); }
+    let done = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
+    let body = String::from_utf8_lossy(&done.stdout).into_owned();
+    if done.status.success() { return Ok(body); }
+    let detail = if body.trim().is_empty() { one_line(&String::from_utf8_lossy(&done.stderr), 160) } else { error_detail(&body) };
+    Err(format!("{}: {detail}", done.status))
 }
 
 /// The request body on disk, readable by its owner only; gone when dropped.

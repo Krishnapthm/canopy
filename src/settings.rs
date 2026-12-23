@@ -519,6 +519,7 @@ person_settings! {
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
     orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet.";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
+    chat_markdown: bool = true, "chat" => "Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text.";
     verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
     verify_memory_warning: bool = true, "verify" as "memory_warning" => "Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused.";
@@ -569,6 +570,8 @@ person_settings! {
     brain_active: String = "claude".into(), "brain" as "active" => "The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn.";
     brain_fallback: Vec<String> = vec!["codex".into()], "brain" as "fallback" => "Brains offered, in order, when the active one fails or hits its limit.";
     brain_switch: BrainSwitch = BrainSwitch::Ask, "brain" as "switch" => "When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it).";
+    brain_models_last: Vec<String> = vec!["fable".into()], "brain" as "models_last" => "Models listed at the bottom of the chat's model menu, below every brain's: any whose id or name contains one of these words. The default keeps Fable last, as it runs on usage credits only. [] keeps the lists' own order.";
+    brain_list_models: bool = true, "brain" as "list_models" => "Ask each API brain's endpoint (the base_url you configured) for its models when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's model.";
 }
 
 /// What the chat pane does when the active brain fails or reaches its limit (`[brain] switch`).
@@ -1394,6 +1397,10 @@ pub const BUNDLED_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/GeistMono-Variable.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Italic-Variable.ttf"),
     GEIST_FONT,
+    // The weights and slant the interface asks for: Geist.ttf holds Regular only.
+    include_bytes!("../assets/fonts/Geist-Medium.ttf"),
+    include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Geist-Italic.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMono-Italic-Variable.ttf"),
     SYMBOLS_FONT_FILE,

@@ -39,7 +39,7 @@ pub struct ApiProfile {
 
 impl ApiProfile {
     /// The host of `base_url`, lowercase, without port or credentials.
-    fn host(&self) -> String {
+    pub(super) fn host(&self) -> String {
         let rest = self.base_url.split_once("://").map_or(self.base_url.as_str(), |(_, r)| r);
         let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         let host = authority.rsplit('@').next().unwrap_or_default();
@@ -63,10 +63,20 @@ impl ApiProfile {
     /// The endpoint a request goes to. A base without a path gets `/v1`; one with a path (an
     /// Ollama `/v1`, an OpenRouter `/api/v1`) is taken as the API root.
     pub fn url(&self) -> String {
+        self.endpoint(match self.wire() { ApiWire::Anthropic => "messages", ApiWire::Openai => "chat/completions" })
+    }
+
+    /// The endpoint that lists the models. Anthropic pages its list, so ask for all of it.
+    pub fn models_url(&self) -> String {
+        let url = self.endpoint("models");
+        match self.wire() { ApiWire::Anthropic => format!("{url}?limit=1000"), ApiWire::Openai => url }
+    }
+
+    fn endpoint(&self, tail: &str) -> String {
         let root = self.base_url.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
-        let (versioned, tail) = match self.wire() {
-            ApiWire::Anthropic => (self.path().ends_with("/v1"), "messages"),
-            ApiWire::Openai => (!self.path().is_empty(), "chat/completions"),
+        let versioned = match self.wire() {
+            ApiWire::Anthropic => self.path().ends_with("/v1"),
+            ApiWire::Openai => !self.path().is_empty(),
         };
         if versioned { format!("{root}/{tail}") } else { format!("{root}/v1/{tail}") }
     }

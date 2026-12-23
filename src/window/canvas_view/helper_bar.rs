@@ -28,9 +28,9 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
         let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
         actions.insert(at, BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
     }
-    // Sims and dockable mod panes move between the canvas and the panel from their bar; a browser
+    // Sims, the chat and dockable mod panes move between the canvas and the panel from their bar; a browser
     // does it from its own menu.
-    if matches!(pane.kind, canvas::Kind::Sim { .. } | canvas::Kind::Mod { .. }) && canophy::traits(&pane.kind).dockable {
+    if matches!(pane.kind, canvas::Kind::Sim { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat) && canophy::traits(&pane.kind).dockable {
         let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
         let dock = |icon: &str, label: &str, docked: bool| BarAction { icon: icon.to_owned().into(), label: label.to_owned().into(), command: "canvas.pane_dock".into(), args: json!({"docked":docked}) };
         let extra = if docked {
@@ -105,6 +105,15 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ]).collect(),
+        canvas::Kind::Chat => [
+            ("icons/square.svg", "Stop the turn", "chat.stop"),
+            ("icons/bot.svg", "Switch brain", "chat.brain"),
+            ("icons/square-terminal.svg", "Open in terminal", "chat.terminal"),
+            ("icons/message-square-plus.svg", "New thread", "chat.new_thread"),
+            ("icons/layers.svg", "Open memory", "chat.memory"),
+            ("icons/link.svg", "Connect", "canvas.connect"),
+            ("icons/x.svg", "Close", "canvas.close"),
+        ].into_iter().map(|(icon, label, command)| BarAction { icon: icon.into(), label: label.into(), command: command.into(), args: json!({}) }).collect(),
         canvas::Kind::Sim { udid } if udid.is_empty() => vec![
             BarAction { icon: "icons/smartphone.svg".into(), label: "Choose simulator".into(), command: "canvas.sim_device".into(), args: json!({}) },
             BarAction { icon: "icons/external-link.svg".into(), label: "Open in Device Hub".into(), command: "canvas.sim_hub".into(), args: json!({}) },
@@ -341,6 +350,8 @@ mod helper_bar_tests {
         pane.kind = serde_json::from_value(json!({"kind":"browser","props":{"url":"http://localhost:3000","home":"http://localhost:3000"}})).unwrap();
         assert!(commands(&pane).is_empty());
         assert!(pane_actions(&pane, None, true, None).is_empty());
+        pane.kind = canvas::Kind::Chat;
+        assert_eq!(commands(&pane), ["chat.stop", "chat.brain", "chat.terminal", "chat.new_thread", "chat.memory", "canvas.pane_pin", "canvas.pane_dock", "canvas.connect", "canvas.close"]);
         pane.kind = canvas::Kind::Sim { udid: String::new() };
         assert_eq!(commands(&pane), ["canvas.sim_device", "canvas.sim_hub", "canvas.pane_pin", "canvas.pane_dock", "canvas.connect", "canvas.close"]);
         // Pinned, the same button unpins it.

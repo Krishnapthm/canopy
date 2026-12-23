@@ -99,6 +99,23 @@ on stdin ends the current turn without killing the process. The `interrupt`
 subtype string is in the bundle. If the process does not answer, Canopy kills it
 and the next turn resumes by session id.
 
+### Model list (verified, Claude Code 2.1.356)
+
+`{"type":"control_request","request_id":"..","request":{"subtype":"initialize"}}`
+as the first line is answered within a second and without a turn. The
+answer's `response.models` lists `value` (what `--model` takes), `resolvedModel`,
+`displayName` (the family, "Opus"), `description` (starts with the full name:
+"Opus 5.6 · For complex work ..") and `supportedEffortLevels`. The entry
+`default` repeats another model. A `SessionStart` hook runs even for this
+question; `--settings '{"disableAllHooks":true}'` prevents it. No session file
+was written. A recorded answer: `tests/fixtures/headless/claude-models.json`.
+
+The chat's notes beside efforts ("Recommended" on medium, "5× or more usage" on max) and
+"Requires usage credits" on Fable are not from the CLI: its model list says none of it. They
+come from the Claude app's own model menu as the maintainer showed it, and live in the `claude`
+entry of `defaults/programs.json` (`effort_notes`, `model_notes`). Check them when the app or
+the CLI changes.
+
 ### No edit tools
 
 - `--disallowedTools` takes "comma or space-separated tool names to deny" with
@@ -177,6 +194,18 @@ tells the client a request no longer needs an answer. `acceptForSession` is
 
 It runs one prompt to the end and has no approval channel for the client (the
 plan's reason). `codex app-server` has one.
+
+## Sign-in checks
+
+The `auth` command of a `headless` entry. Verified with Claude Code 2.1.356 and codex-cli 0.180.0 on Linux,
+with a throwaway `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`; neither command sends a model request.
+
+- `claude auth status` prints JSON (`loggedIn`, `authMethod`, ...). Signed out: exit 1,
+  `"loggedIn": false`, `"authMethod": "none"`. With `ANTHROPIC_API_KEY` set (a dummy value): exit 0,
+  `"authMethod": "api_key"`, so the key is not checked against the server.
+- `codex login status` prints `Not logged in` and exits 1 when signed out. After
+  `codex login --with-api-key` (a dummy key) it prints `API key configured` and exits 0, again without
+  checking the key. `OPENAI_API_KEY` or `CODEX_API_KEY` in the environment alone does not count: exit 1.
 
 ## Context window and one-shot turns (memory phase)
 

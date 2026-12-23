@@ -10,7 +10,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: canopy pane list [--group <name>] [--lines <n>] | new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
+const USAGE: &str = "usage: canopy pane list [--group <name>] [--lines <n>] | new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new chat [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
 
 /// The app command and its arguments for `canopy pane <args>`; `caller` is
 /// `$HC_TERMINAL_ID`, which identifies the terminal to wire to by default.
@@ -54,7 +54,7 @@ fn plain_request(words: &[&str]) -> Result<(&'static str, Value), String> {
         if target.starts_with("./") || target.starts_with("../") { absolute(target) } else { Ok(target.to_owned()) }
     };
     match words {
-        ["new", kind] if kind.starts_with("mod:") => {
+        ["new", kind] if *kind == "chat" || kind.starts_with("mod:") => {
             Ok(("canvas.pane_new", json!({"kind":kind})))
         }
         ["new", "sim", rest @ ..] if matches!(rest, [] | [_]) => {
