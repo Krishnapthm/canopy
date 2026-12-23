@@ -140,6 +140,8 @@ impl ConversationState {
 /// Draws entry `index` of a thread whose pane is `width` wide.
 type Entry = Rc<dyn Fn(usize, Width, &mut Window, &mut App) -> AnyElement>;
 
+type Joined = Rc<dyn Fn(usize, &App) -> bool>;
+
 /// The thread itself: fills the space it is given.
 #[derive(IntoElement)]
 pub struct Conversation {
@@ -147,13 +149,17 @@ pub struct Conversation {
     state: Entity<ConversationState>,
     entry: Entry,
     empty: Option<AnyElement>,
+    joined: Joined,
 }
 
 impl Conversation {
     pub fn new(id: impl Into<ElementId>, state: &Entity<ConversationState>,
         entry: impl Fn(usize, Width, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
-        Self { id: id.into(), state: state.clone(), entry: Rc::new(entry), empty: None }
+        Self { id: id.into(), state: state.clone(), entry: Rc::new(entry), empty: None, joined: Rc::new(|_, _| false) }
     }
+    /// Entries that are a further part of the message above them (a tool call, its reply) sit 8 px
+    /// under it, the gap inside a `MessageContent`, instead of a message's 32.
+    pub fn joined(mut self, joined: impl Fn(usize, &App) -> bool + 'static) -> Self { self.joined = Rc::new(joined); self }
     /// What a thread without entries shows.
     pub fn empty(mut self, element: impl IntoElement) -> Self { self.empty = Some(element.into_any_element()); self }
 }
@@ -165,7 +171,7 @@ impl RenderOnce for Conversation {
         let root = div().id(self.id).role(gpui::Role::Log).relative().flex_1().size_full().min_h_0().min_w_0().overflow_hidden();
         if count == 0 { return root.children(self.empty); }
 
-        let rows = list(scroll.clone(), entry_row(self.entry, count, width)).size_full();
+        let rows = list(scroll.clone(), entry_row(self.entry, self.joined, count, width)).size_full();
         let (follow, wheel) = (self.state.clone(), self.state.clone());
         let (press, release, release_out) = (self.state.clone(), self.state.clone(), self.state.clone());
         root.on_scroll_wheel(move |event, window, cx| {
@@ -196,12 +202,12 @@ impl RenderOnce for Conversation {
     }
 }
 
-fn entry_row(entry: Entry, count: usize, width: Width) -> impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static {
+fn entry_row(entry: Entry, joined: Joined, count: usize, width: Width) -> impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static {
     move |index, window, cx| {
         let child = entry(index, width, window, cx);
         // `p-4` around the thread and `gap-8` between entries, inside each row so heights include them.
         let column = div().w_full().min_w_0().when(width == Width::Wide, |d| d.max_w(u(768.)).mx_auto()).child(child);
-        div().w_full().px(u(16. + GUTTER)).pt(u(if index == 0 { 16. } else { 32. })).when(index + 1 == count, |d| d.pb(u(16.)))
+        div().w_full().px(u(16. + GUTTER)).pt(u(if index == 0 { 16. } else if joined(index, cx) { 8. } else { 32. })).when(index + 1 == count, |d| d.pb(u(16.)))
             .child(column).into_any_element()
     }
 }

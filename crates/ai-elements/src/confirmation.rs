@@ -90,12 +90,13 @@ impl RenderOnce for Confirmation {
             div().flex().flex_wrap().max_w_full().items_center().justify_end().self_end().gap(u(8.)).children(actions.into_iter().map(move |(key, label, variant)| {
                 let handler = match &*key { APPROVE => approve.clone(), REJECT => reject.clone(), _ => None };
                 let (any, name) = (any.clone(), key.clone());
-                Button::new(ElementId::NamedChild(Box::new(id.clone()).into(), key)).variant(variant).size(ButtonSize::Sm)
+                let selector = key.clone();
+                div().flex_none().debug_selector(move || format!("confirm-{selector}")).child(Button::new(ElementId::NamedChild(Box::new(id.clone()).into(), key)).variant(variant).size(ButtonSize::Sm)
                     .on_click(move |_, window, cx| {
                         if let Some(f) = &handler { f(window, cx); }
                         if let Some(f) = &any { f(&name, window, cx); }
                     })
-                    .child(label)
+                    .child(label))
             }))
         });
         div().id(self.id).role(Role::Alert).w_full().min_w_0().flex().flex_col().gap(u(8.)).px(u(16.)).py(u(12.))

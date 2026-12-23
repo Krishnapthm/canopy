@@ -18,6 +18,7 @@
 //! the next [`start`] resumes the thread by its vendor session id.
 
 pub mod api;
+pub mod catalog;
 pub mod claude;
 pub mod codex;
 pub mod profile;
@@ -30,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_channel::{Receiver, Sender};
+use serde_json::Value;
 
 use crate::programs::{self, EventFormat, Launch, ModelSource, ProgramKey, SessionId};
 
@@ -382,19 +384,44 @@ pub struct ModelInfo {
     pub is_default: bool,
 }
 
-/// The models and effort names to offer for `program`, from the CLI where it can list them and
+/// The models and effort names to offer for an agent, from the CLI where it can list them and
 /// from programs.json otherwise. May start a short-lived process, so call it off the UI thread.
-pub fn models(program: &ProgramKey, cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
-    let headless = programs::headless(program).ok_or_else(|| format!("{} cannot run as a brain", program.0))?;
-    match headless.models {
-        ModelSource::Static { list } => Ok(list.into_iter().map(|m| ModelInfo {
-            id: m.id, name: m.name, efforts: headless.efforts.clone(), default_effort: None, is_default: false,
+pub fn models(headless: &programs::Headless, cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
+    match &headless.models {
+        ModelSource::Static { list } => Ok(list.iter().map(|m| ModelInfo {
+            id: m.id.clone(), name: m.name.clone(), efforts: headless.efforts.clone(), default_effort: None, is_default: false,
         }).collect()),
-        ModelSource::Rpc => match headless.format {
-            EventFormat::CodexAppServer => codex::list_models(&headless.argv, cwd),
-            EventFormat::ClaudeStreamJson => Err("this CLI has no model list".into()),
-        },
+        ModelSource::Rpc { args } => {
+            let argv = [headless.argv.as_slice(), args].concat();
+            match headless.format {
+                EventFormat::CodexAppServer => codex::list_models(&argv, cwd),
+                EventFormat::ClaudeStreamJson => claude::list_models(&argv, cwd),
+            }
+        }
     }
+}
+
+/// Starts an agent, writes `lines` and returns its first line that `is_reply` accepts, then ends
+/// it. No turn runs, so it costs no tokens.
+fn ask(argv: &[String], cwd: &std::path::Path, lines: &[Value], is_reply: fn(&Value) -> bool) -> Result<Value, String> {
+    let (program, args) = argv.split_first().ok_or("empty command")?;
+    let mut child = Command::new(program).args(args).current_dir(cwd)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().map_err(|e| format!("could not start: {e}"))?;
+    let (mut stdin, stdout) = (child.stdin.take().ok_or("no stdin")?, child.stdout.take().ok_or("no stdout")?);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
+            if is_reply(&value) { let _ = tx.send(value); return; }
+        }
+    });
+    let written = lines.iter().try_for_each(|l| writeln!(stdin, "{l}")).and_then(|_| stdin.flush());
+    let reply = written.map_err(|e| e.to_string())
+        .and_then(|_| rx.recv_timeout(std::time::Duration::from_secs(20)).map_err(|_| "the model list did not arrive".to_owned()));
+    let _ = child.kill();
+    let _ = child.wait();
+    reply
 }
 
 /// One line for a chip or card: the first line of `text`, at most `max` characters.

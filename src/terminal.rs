@@ -1465,6 +1465,11 @@ fn image_file(item: &ClipboardItem) -> Option<std::path::PathBuf> {
         ClipboardEntry::Image(i) => Some(i),
         _ => None,
     })?;
+    save_image(image)
+}
+
+/// A pasted image as a file of its own, in the temporary folder.
+pub(crate) fn save_image(image: &gpui::Image) -> Option<std::path::PathBuf> {
     let (format, bytes) = paste_image_bytes(image.format, &image.bytes)?;
     let ext = match format {
         ImageFormat::Jpeg => "jpg",

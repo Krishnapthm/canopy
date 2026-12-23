@@ -6594,6 +6594,16 @@ mod tests {
     /// shipped ones run programs on threads of their own, which the test
     /// executor refuses.
     pub(super) fn open_window<'a>(cx: &'a mut gpui::TestAppContext, mod_name: &str, main_js: &str, layout: serde_json::Value) -> (gpui::Entity<super::AppWindow>, &'a mut gpui::VisualTestContext) {
+        write_test_home(mod_name, main_js, layout);
+        cx.update(crate::mods::init);
+        let requests = crate::mods::install_policy();
+        let (view, cx) = cx.add_window_view(|window, cx| super::AppWindow::new(crate::hc::offline(), requests, window, cx));
+        assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
+        (view, cx)
+    }
+
+    /// The home and the shared values [`open_window`] starts from.
+    pub(super) fn write_test_home(mod_name: &str, main_js: &str, layout: serde_json::Value) {
         use serde_json::json;
         let home = crate::mods::app_dir();
         crate::mods::write_workspace().unwrap();
@@ -6603,13 +6613,8 @@ mod tests {
         std::fs::write(folder.join("main.js"), main_js).unwrap();
         std::fs::create_dir_all(home.join("layouts")).unwrap();
         std::fs::write(home.join("layouts/test.json"), layout.to_string()).unwrap();
-        cx.update(crate::mods::init);
-        let requests = crate::mods::install_policy();
         crate::mods::set_shared("layout".into(), json!("test"));
         crate::mods::set_shared("frame.welcomed".into(), json!("test"));
-        let (view, cx) = cx.add_window_view(|window, cx| super::AppWindow::new(crate::hc::offline(), requests, window, cx));
-        assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
-        (view, cx)
     }
 
     #[test]

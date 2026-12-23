@@ -248,8 +248,9 @@ pub struct ModelChoice {
 pub enum ModelSource {
     /// The list below, for a CLI that cannot list its own models.
     Static { list: Vec<ModelChoice> },
-    /// Ask the running agent (Codex `model/list`).
-    Rpc,
+    /// Ask the agent (Codex `model/list`, Claude Code's `initialize`), started with `args` added
+    /// so that the question runs no hooks and leaves no session.
+    Rpc { #[serde(default)] args: Vec<String> },
 }
 
 /// A sandbox the agent enforces itself.
@@ -275,6 +276,9 @@ pub struct Headless {
     pub format: EventFormat,
     /// The command that starts the long-lived process.
     pub argv: Vec<String>,
+    /// A command that exits 0 when the agent is signed in and costs nothing. Empty: assume it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auth: Vec<String>,
     /// Added when a model is chosen; `{model}` is replaced.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model: Vec<String>,
@@ -1022,7 +1026,7 @@ mod tests {
         assert!(claude.command(&Launch { session: Some(&SessionId("-x".into())), ..Launch::default() }).is_err());
         let codex = table.programs["codex"].headless.clone().unwrap();
         assert_eq!(codex.format, EventFormat::CodexAppServer);
-        assert_eq!(codex.models, ModelSource::Rpc);
+        assert_eq!(codex.models, ModelSource::Rpc { args: vec![] });
         assert_eq!(codex.restrict.sandbox, Some(Sandbox::ReadOnly));
         assert_eq!(codex.command(&Launch::default()).unwrap(), ["codex", "app-server"]);
         assert!(table.programs["pi"].headless.is_none());

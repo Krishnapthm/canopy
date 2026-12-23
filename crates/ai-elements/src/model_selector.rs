@@ -112,8 +112,13 @@ impl ModelSelector {
     pub fn trigger(&self, width: Width) -> ModelTrigger {
         let current = self.selected.as_ref().and_then(|(group, model)| {
             let group = self.groups.iter().find(|g| g.id == *group)?;
-            let model = group.models.iter().find(|m| m.id == *model)?;
-            Some((group.logo.clone(), model.name.clone(), group.label.clone()))
+            // A model the group does not list goes by its id, and no model at all by the group.
+            let name = match group.models.iter().find(|m| m.id == *model) {
+                Some(model) => model.name.clone(),
+                None if model.is_empty() => return Some((group.logo.clone(), group.label.clone(), None)),
+                None => model.clone(),
+            };
+            Some((group.logo.clone(), name, Some(group.label.clone())))
         });
         ModelTrigger { selector: self.this.clone(), focus: self.trigger.clone(), current, width }
     }
@@ -170,7 +175,8 @@ impl Render for ModelSelector {
 pub struct ModelTrigger {
     selector: WeakEntity<ModelSelector>,
     focus: FocusHandle,
-    current: Option<(Option<Logo>, SharedString, SharedString)>,
+    /// Logo, model and group.
+    current: Option<(Option<Logo>, SharedString, Option<SharedString>)>,
     width: Width,
 }
 
@@ -186,7 +192,7 @@ impl RenderOnce for ModelTrigger {
         let (selector, focus) = (self.selector.clone(), self.focus.clone());
         gpui_base::Button::new(("model-trigger", self.selector.entity_id()))
             .track_focus(&self.focus)
-            .accessibility_label(self.current.as_ref().map_or_else(|| "Select model".into(), |(_, name, group)| SharedString::from(format!("Model: {name}, {group}"))))
+            .accessibility_label(self.current.as_ref().map_or_else(|| "Select model".into(), |(_, name, group)| SharedString::from(match group { Some(group) => format!("Model: {name}, {group}"), None => format!("Model: {name}") })))
             .debug_selector(|| "model-trigger".into())
             .flex().items_center().gap(u(6.)).h(u(32.)).px(u(10.)).min_w_0().overflow_hidden().rounded(u(RADIUS_MD))
             .border_1().border_color(gpui::transparent_black())
@@ -203,7 +209,7 @@ impl RenderOnce for ModelTrigger {
                 None => b.child("Select model"),
                 Some((logo, name, group)) => b.children(logo)
                     .child(div().min_w_0().truncate().child(name))
-                    .when(self.width > Width::Compact, |b| {
+                    .when_some(group.filter(|_| self.width > Width::Compact), |b, group| {
                         b.child(div().flex_none().text_color(t.muted_foreground).child("\u{b7}"))
                             .child(div().min_w_0().truncate().text_color(t.muted_foreground).child(group))
                     }),

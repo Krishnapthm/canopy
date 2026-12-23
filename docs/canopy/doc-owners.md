@@ -52,7 +52,7 @@ Guides tell the story and link to feature pages for each control.
 | Go-To-and-Palette | Go to and the command palette. | `defaults/mods/picker`, `defaults/frame/palette` |
 | Machines | Remote machine and mobile availability. | `src/hc.rs`, `src/window.rs` |
 | Verification | `canopy spawn --device`, device leases and their rules, `canopy pane lease` and `release`, `canopy verify report`, the unverified rule, the low-memory warning, the `verify.*` settings. | `src/lease.rs`, `src/verify.rs`, `canvas_view/verify.rs` |
-| Orchestrator | The orchestrator role, `canopy pane list`, groups, permission tiers, `canopy send`, `wait` and `read` checks, `config get/set`, `orchestrator.confirm`. | `src/tier.rs`, `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs` |
+| Orchestrator | The orchestrator role, `canopy pane list`, groups, permission tiers, `canopy send`, `wait` and `read` checks, `config get/set`, `orchestrator.confirm`, the chat pane and its model picker. | `src/tier.rs`, `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |
 | Agent-Setup | The `canopy` skill, the launch note and `canopy --skill`. | `src/skill.rs` |
 | Agent-Pane-Commands | `canopy pane` verbs and the envelope. | `src/panes.rs`, `pane_commands.rs` |
 

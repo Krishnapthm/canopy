@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, Protocol, Step, TokenUsage, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, ModelInfo, Protocol, Step, TokenUsage, classify_failure, one_line};
 use crate::programs::SessionId;
 
 struct Pending {
@@ -223,6 +223,33 @@ pub fn summarize(tool: &str, input: &Value) -> String {
     one_line(&text.unwrap_or_default(), 100)
 }
 
+/// The models Claude Code offers this account, from its answer to `initialize`.
+pub fn list_models(argv: &[String], cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
+    let init = json!({"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}});
+    let reply = super::ask(argv, cwd, &[init], |v| v["type"] == "control_response")?;
+    let models = parse_models(&reply["response"]["response"]);
+    if models.is_empty() { Err("this version of the CLI lists no models".into()) } else { Ok(models) }
+}
+
+/// `displayName` is only the family ("Opus"); the description opens with the full name
+/// ("Opus 5.6 \u{b7} For complex work"). The `default` entry repeats another model, so it only marks that one.
+fn parse_models(result: &Value) -> Vec<ModelInfo> {
+    let all = || result["models"].as_array().into_iter().flatten();
+    let default = all().find(|m| m["value"] == "default").and_then(|m| m["resolvedModel"].as_str());
+    all().filter(|m| m["value"] != "default").filter_map(|m| {
+        let id = m["value"].as_str()?.to_owned();
+        let family = m["displayName"].as_str().unwrap_or(&id);
+        let full = m["description"].as_str().and_then(|d| d.split(" \u{b7} ").next()).filter(|name| name.starts_with(family));
+        Some(ModelInfo {
+            name: one_line(full.unwrap_or(family), 80),
+            efforts: m["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect(),
+            default_effort: None,
+            is_default: default.is_some() && m["resolvedModel"].as_str() == default,
+            id,
+        })
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +257,18 @@ mod tests {
 
     fn run(name: &str, protocol: &mut Claude) -> Vec<BrainEvent> {
         fixture(name).lines().flat_map(|l| protocol.line(l).events).collect()
+    }
+
+    /// Recorded from Claude Code 2.1.356, trimmed to the fields read.
+    #[test]
+    fn models_get_their_full_names_and_the_default_is_marked() {
+        let reply: Value = serde_json::from_str(&fixture("claude-models.json")).unwrap();
+        let models = parse_models(&reply);
+        let names: Vec<_> = models.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.is_default)).collect();
+        assert_eq!(names, [("opus", "Opus 5.6", true), ("fable", "Fable 5.2", false), ("sonnet", "Sonnet 5.6", false), ("haiku", "Haiku 5.5", false)]);
+        assert_eq!(models[0].efforts, ["low", "medium", "high", "xhigh", "max"]);
+        let odd = json!({"models": [{"value": "custom", "displayName": "Mine", "description": "No name here"}]});
+        assert_eq!(parse_models(&odd)[0].name, "Mine");
     }
 
     #[test]

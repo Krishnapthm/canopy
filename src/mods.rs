@@ -1403,6 +1403,20 @@ pub fn apply_theme(cx: &mut App) {
         }
         Err(e) => tracing::error!("theme did not map onto mod tokens: {e}"),
     }
+    chat_tokens().set(cx);
+}
+
+/// The theme as the chat's components read it (shadcn's names).
+fn chat_tokens() -> ai_elements::Tokens {
+    let c = crate::settings::color_or_literal;
+    let s = crate::settings::get();
+    ai_elements::Tokens {
+        dark: s.dark, background: c("background"), foreground: c("foreground"), popover: c("popover"), popover_foreground: c("foreground"),
+        primary: c("solid"), primary_foreground: c("solid_foreground"), secondary: c("raised"), secondary_foreground: c("foreground"),
+        muted: c("raised"), muted_foreground: c("muted"), accent: c("hover"), accent_foreground: c("foreground"),
+        destructive: c("blocked"), border: c("border"), input: c("input"), ring: c("ring"), selection: c("selection"),
+        font_sans: s.ui_font_family.clone().into(), font_mono: s.font_family.clone().into(),
+    }
 }
 
 fn capabilities() -> Capabilities {

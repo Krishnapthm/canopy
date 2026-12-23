@@ -9,7 +9,7 @@ of those CLIs. A brain can also be a model endpoint you configure, see [API brai
 
 ## Pick a brain
 
-You can also pick in the chat pane's header: the brain, model and effort pickers show only brains whose agent is installed. A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
+You can also pick in the chat pane's input: the model picker lists every brain whose agent is installed, with its models, and the effort picker sits beside it. A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
 
 ```toml
 [brain]
@@ -23,6 +23,40 @@ offer, in order, when the active one fails or reaches its usage limit.
 `switch` says what Canopy does then: `ask` shows a toast with the fallback,
 `auto` switches to the first fallback and tells you, `off` only reports the
 problem. A change applies on the next turn, with no restart.
+
+## The model selector
+
+The chat's model selector offers only what you can use, so picking a model
+never ends in a sign-in or key error you could have seen coming. Its models
+come in groups, one per brain, and picking a model of another brain switches
+the brain and the model in one go.
+
+| Group | Listed when | Otherwise |
+| --- | --- | --- |
+| An agent, such as **Claude Code** or **Codex** | it is installed and signed in | not installed: no group. Signed out: the group says so and lists no models |
+| **Claude API**, **OpenAI API** or another [API brain](#api-brains) | its endpoint is on this machine, or a key for it is saved | the group asks for a key and lists no models |
+
+Canopy learns whether an agent is signed in from the free command in the
+`auth` list of its `headless` entry in `programs.json` (`claude auth status`,
+`codex login status`): exit 0 means signed in. An agent without `auth`, or a
+check that cannot run or takes over 10 seconds, counts as signed in, and its
+first turn reports any problem.
+
+For an API brain Canopy asks the endpoint itself (`GET <base_url>/models`,
+with your key, 10 seconds at most). The profile's `model` comes first. For
+`api.openai.com` only text chat models are kept. If the request fails, the
+group lists the profile's `model` alone. Set `brain.list_models = false` to
+make no such request.
+
+An agent CLI is asked for its own list, so the names carry the version it runs
+(Opus 5.6, Sonnet 5.6). The question starts no turn, runs none of your hooks
+and costs no tokens. Fable is always last, because it runs on usage credits
+only. `brain.models_last` holds the words that send a model to the bottom:
+`["fable"]` by default, `[]` to keep each list's own order.
+
+Both checks run when the chat opens, when the brain changes and after a key
+is saved or removed. Nothing polls, so after signing in or out in a terminal,
+reopen the chat.
 
 ## Switch brains mid-thread
 
@@ -116,15 +150,15 @@ Canopy picks the wire format from the URL. A host that ends in
 `anthropic.com` gets Anthropic Messages (`/v1/messages`). Any other URL gets
 OpenAI chat completions, at `/v1/chat/completions` when the URL has no path
 and at `/chat/completions` after the path you gave (so `http://localhost:11434/v1`
-and `http://localhost:1234` both work). An API brain shows in the brain menu
+and `http://localhost:1234` both work). An API brain shows in the model picker
 without any CLI installed.
 
 ### The API key
 
 A key is optional. A server on this machine needs none. A cloud URL does, and
 without one the toast says **No API key set** with a **Set API key** button. To
-set or replace it, open the chat pane's brain menu and choose **Set API key...**
-with the API brain selected; the prompt hides what you type. **Remove API key**
+set or replace it, pick the API brain in the chat pane, open the **+** menu in the input and
+choose **Set API key...**; the prompt hides what you type. **Remove API key**
 deletes it. The key goes to your system keychain (macOS Keychain, or the Secret
 Service on Linux, which GNOME Keyring and KWallet provide) under the service
 `canopy` and the profile's name. It is never in `config.toml`, a command line,
@@ -160,8 +194,8 @@ Anthropic, 128,000 for the rest). A thread that fills `thread.compact_at` of it 
 turns folded into the summary, like any brain, and if the provider says the thread no
 longer fits, Canopy folds it and sends your message once more.
 
-Canopy makes requests with the system `curl`, one per model call, and only
-while a turn runs. It must be on the PATH (macOS and most Linux systems have
+Canopy makes requests with the system `curl`, one per model call while a turn
+runs, and one for the [model list](#the-model-selector). It must be on the PATH (macOS and most Linux systems have
 it).
 
 ## No editing

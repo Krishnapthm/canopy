@@ -46,7 +46,7 @@ fn main() {
         gpui_base::init(cx);
         let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
         let load = |f: &str| std::borrow::Cow::Owned(std::fs::read(fonts.join(f)).unwrap());
-        cx.text_system().add_fonts(vec![load("Geist.ttf"), load("GeistMono-Variable.ttf")]).unwrap();
+        cx.text_system().add_fonts(vec![load("Geist.ttf"), load("Geist-Medium.ttf"), load("Geist-SemiBold.ttf"), load("Geist-Italic.ttf"), load("GeistMono-Variable.ttf")]).unwrap();
         // Animations end at once, so a picture never depends on the clock.
         cx.set_reduce_motion(true);
     });

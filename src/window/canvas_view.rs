@@ -7,6 +7,8 @@ use canvas::SpaceId;
 use gpui::AnimationExt as _;
 use std::path::Path;
 
+#[cfg(test)]
+mod chat_pictures;
 mod wire_view;
 mod keyboard;
 mod tile;

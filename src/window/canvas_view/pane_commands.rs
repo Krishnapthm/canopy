@@ -137,7 +137,7 @@ impl AppWindow {
         a["pane"].as_str().is_some_and(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.url().is_some()))
     }
 
-    fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
+    pub(super) fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         // "mod:chat" was the chat's kind while it was a mod.
         let kind = match a["kind"].as_str().unwrap_or_default() { "mod:chat" => "chat", kind => kind };
         if kind == "plan" {
@@ -300,7 +300,7 @@ impl AppWindow {
 
     /// Docks a dockable pane (`Traits::dockable`) in the Files panel, or (`dock` false) puts it
     /// back on the canvas; None toggles. Returns whether it is docked.
-    fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
+    pub(super) fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         if !canophy::traits(&pane.kind).dockable {
             return Err(format!("pane {id} is a {}: only browser, sim and dockable mod panes dock", pane.kind_name()));
@@ -610,9 +610,12 @@ mod tests {
                 cx.notify();
             });
             cx.run_until_parked();
+            // The pane measures itself, so its layout for a new width comes a frame later.
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
             let bounds = |cx: &mut gpui::VisualTestContext, name: &'static str| cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not drawn at {width}"));
             let (header, composer) = (bounds(cx, "chat-header"), bounds(cx, "chat-composer"));
-            for name in ["chat-action", "chat-allow", "chat-deny", "chat-always"] {
+            for name in ["prompt-submit", "confirm-allow", "confirm-deny", "confirm-always"] {
                 let part = bounds(cx, name);
                 assert!(part.left() >= composer.left() && part.right() <= composer.right(), "{name} fits at {width}: {part:?} in {composer:?}");
             }
@@ -633,6 +636,75 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(view.read_with(cx, |this, _| this.chat_view.is_none()), "closing the pane drops the view");
+    }
+
+    #[cfg(unix)]
+    const SEND_TEST: &str = "window::canvas_view::pane_commands::tests::a_sent_message_headless";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sent_message_reaches_the_agent_and_a_refused_one_stays_in_the_input() { in_own_process(SEND_TEST); }
+
+    /// The whole way: typed text, Enter, an agent process (a script that plays a recorded turn)
+    /// and its answer in the thread.
+    #[cfg(unix)]
+    #[gpui::test]
+    fn a_sent_message_headless(cx: &mut TestAppContext) {
+        use crate::window::chat_pane::ChatSlot;
+        use crate::window::chat_view::{ChatPane, Entry};
+        use gpui::{AppContext as _, px, size};
+        if !running_alone(SEND_TEST) { return; }
+        let home = crate::mods::app_dir();
+        std::fs::create_dir_all(&home).unwrap();
+        let (got, turn) = (home.join("got"), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/headless/claude-turn.jsonl"));
+        let bin = home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        // Never the real CLI, which would run a paid turn: the stand-in comes first on this process's own PATH.
+        // SAFETY: the test has this process to itself and no other thread reads the environment yet.
+        unsafe { std::env::set_var("PATH", format!("{}:/usr/bin:/bin", bin.display())); }
+        assert_eq!(std::process::Command::new("sh").args(["-c", "command -v claude"]).output().unwrap().stdout, format!("{}\n", bin.join("claude").display()).into_bytes());
+        let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
+        cx.executor().allow_parking();
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        let chat = view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+            this.chat.listing = Some(crate::chat::Listing::default());
+            this.pane_new(&json!({"kind":"chat","place":"canvas"}), true, window, cx).unwrap();
+            chat
+        });
+        let send = |cx: &mut gpui::VisualTestContext, text: &str| {
+            chat.update_in(cx, |chat, window, cx| chat.prompt.update(cx, |prompt, cx| { prompt.set_text(text.to_owned(), window, cx); prompt.focus(window, cx); }));
+            cx.run_until_parked();
+            cx.simulate_keystrokes("enter");
+            cx.run_until_parked();
+        };
+        let draft = |cx: &mut gpui::VisualTestContext| chat.read_with(cx, |chat, cx| chat.prompt.read(cx).text(cx).to_string());
+
+        send(cx, "nobody is here");
+        assert_eq!(draft(cx), "nobody is here", "no agent is installed, so the message is not lost");
+        assert_eq!(chat.read_with(cx, |chat, _| chat.transcript.entries.len()), 0);
+
+        view.update(cx, |this, _| this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into()], ..Default::default() }));
+        send(cx, "what is open?");
+        assert_eq!(draft(cx), "", "an accepted message leaves the input");
+        let answered = |cx: &mut gpui::VisualTestContext| chat.read_with(cx, |chat, _| !chat.transcript.running
+            && matches!(chat.transcript.entries.last(), Some(Entry::Assistant { text }) if text == "Two panes are open."));
+        for _ in 0..200 {
+            if answered(cx) { break; }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            cx.run_until_parked();
+        }
+        assert!(answered(cx), "{:?}", chat.read_with(cx, |chat, _| chat.transcript.entries.clone()));
+        chat.read_with(cx, |chat, _| {
+            assert_eq!(chat.transcript.entries[0], Entry::User { text: "what is open?".into() });
+            assert!(chat.transcript.entries.iter().any(|e| matches!(e, Entry::Tool { name, ok: Some(true), .. } if name == "Bash")));
+        });
+        let line: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&got).unwrap().lines().next().unwrap()).unwrap();
+        assert_eq!(line["message"]["content"], "what is open?");
     }
 
     #[gpui::test]

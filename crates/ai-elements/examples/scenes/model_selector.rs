@@ -22,7 +22,7 @@ fn group(id: &'static str, label: &'static str, logo: &'static str, models: &[&'
 }
 
 fn plain() -> Vec<ModelGroup> {
-    vec![group("claude", "Claude Code", "icons/claude.svg", &["Fable", "Opus", "Sonnet"]), group("codex", "Codex", "icons/codex.svg", &["GPT-5.5", "GPT-5.5 Mini"])]
+    vec![group("claude", "Claude Code", "icons/claude.svg", &["Opus 5.6", "Sonnet 5.6", "Fable 5.2"]), group("codex", "Codex", "icons/codex.svg", &["GPT-5.5", "GPT-5.5 Mini"])]
 }
 
 fn long() -> Vec<ModelGroup> {
@@ -51,14 +51,14 @@ impl Render for Pane {
 }
 
 fn pane(window: &mut Window, cx: &mut App, groups: Vec<ModelGroup>) -> AnyView {
-    let selector = selector(window, cx, groups, "Opus");
+    let selector = selector(window, cx, groups, "Opus 5.6");
     selector.update(cx, |s, cx| s.open(window, cx));
     cx.new(|_| Pane(selector)).into()
 }
 
 /// The trigger as it sits in the prompt footer (muted text), wide and compact.
 fn triggers(window: &mut Window, cx: &mut App) -> AnyView {
-    let a = selector(window, cx, plain(), "Opus");
+    let a = selector(window, cx, plain(), "Opus 5.6");
     let b = selector(window, cx, long(), "long");
     still(cx, move |_, cx| {
         let row = |s: &Entity<ModelSelector>, width| div().flex().w_full().child(s.read(cx).trigger(width));

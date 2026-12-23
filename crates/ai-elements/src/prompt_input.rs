@@ -352,7 +352,7 @@ impl Render for PromptInput {
         });
         let footer = addon().justify_between().on_mouse_down(MouseButton::Left, focus_footer)
             .child(div().flex().min_w_0().items_center().gap(u(4.)).children(trigger).children(extra))
-            .child(self.submit_button(cx));
+            .child(div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(cx)));
 
         let group = div().id("prompt-input-group").role(Role::Group)
             .flex().flex_col().w_full().min_w_0().overflow_hidden()

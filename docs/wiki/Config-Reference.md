@@ -224,6 +224,8 @@ This page is generated from the app's settings table, so it always matches the v
 | `active` | `"claude"` | The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn. |
 | `fallback` | `["codex"]` | Brains offered, in order, when the active one fails or hits its limit. |
 | `switch` | `"ask"` | When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it). |
+| `models_last` | `["fable"]` | Models listed at the bottom of their group in the model selector: any whose id or name contains one of these words. The default keeps Fable last, as it runs on usage credits only. [] keeps each list's own order. |
+| `list_models` | `true` | Ask each API brain's endpoint (the base_url you configured) for its models when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's model. |
 
 ## Keys
 
@@ -274,6 +276,6 @@ effort = "low"
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
 | `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [Brains](Brains#api-brains). |
 
-An `api` profile has no key in config.toml. If the endpoint wants one, set it from the brain menu in the chat pane: it goes to your system keychain.
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat pane: it goes to your system keychain.
 
 A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [Brains](Brains).

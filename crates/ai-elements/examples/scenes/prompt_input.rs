@@ -12,7 +12,7 @@ fn input(window: &mut Window, cx: &mut App, setup: impl FnOnce(&mut PromptInput,
             vec![Button::new("model").variant(Variant::Ghost).size(ButtonSize::Sm).has_icon().shrink()
                 .disabled(cx.has_global::<Disabled>())
                 .child(Logo::new("icons/claude.svg", false))
-                .child(div().min_w_0().truncate().child("Opus"))
+                .child(div().min_w_0().truncate().child("Opus 5.6"))
                 .into_any_element()]
         }, cx);
         setup(&mut input, window, cx);

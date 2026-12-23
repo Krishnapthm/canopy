@@ -4,9 +4,7 @@
 //! docs/canopy/harness-notes/headless.md.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
@@ -371,26 +369,9 @@ pub fn parse_models(result: &Value) -> Vec<ModelInfo> {
 
 /// Asks a short-lived `codex app-server` for its models. Blocks up to 20 seconds.
 pub fn list_models(argv: &[String], cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
-    let (program, args) = argv.split_first().ok_or("empty command")?;
-    let mut child = Command::new(program).args(args).current_dir(cwd)
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|e| format!("could not start: {e}"))?;
-    let (mut stdin, stdout) = (child.stdin.take().ok_or("no stdin")?, child.stdout.take().ok_or("no stdout")?);
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
-            if value["id"] == 2 { let _ = tx.send(value); return; }
-        }
-    });
     let init = json!({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "canopy", "version": env!("CARGO_PKG_VERSION")}}});
-    let lines = [init, json!({"method": "initialized"}), json!({"id": 2, "method": "model/list", "params": {"includeHidden": false}})];
-    let written = lines.iter().try_for_each(|l| writeln!(stdin, "{l}")).and_then(|_| stdin.flush());
-    let reply = written.map_err(|e| e.to_string())
-        .and_then(|_| rx.recv_timeout(std::time::Duration::from_secs(20)).map_err(|_| "the model list did not arrive".to_owned()));
-    let _ = child.kill();
-    let _ = child.wait();
-    let reply = reply?;
+    let list = json!({"id": 2, "method": "model/list", "params": {"includeHidden": false}});
+    let reply = super::ask(argv, cwd, &[init, json!({"method": "initialized"}), list], |v| v["id"] == 2)?;
     if let Some(error) = reply.get("error") { return Err(error["message"].as_str().unwrap_or("model/list failed").to_owned()); }
     Ok(parse_models(&reply["result"]))
 }

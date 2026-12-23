@@ -14,15 +14,18 @@ pub struct MenuItem {
     pub label: SharedString,
     pub icon: Option<SharedString>,
     pub disabled: bool,
+    /// `DropdownMenuCheckboxItem`: a column before the label holds the check.
+    pub checked: Option<bool>,
 }
 
 impl MenuItem {
     /// The id of [`MenuItem::add_attachments`].
     pub const ATTACH: &'static str = "attach";
 
-    pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self { Self { id: id.into(), label: label.into(), icon: None, disabled: false } }
+    pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self { Self { id: id.into(), label: label.into(), icon: None, disabled: false, checked: None } }
     pub fn icon(mut self, icon: impl Into<SharedString>) -> Self { self.icon = Some(icon.into()); self }
     pub fn disabled(mut self, disabled: bool) -> Self { self.disabled = disabled; self }
+    pub fn checked(mut self, checked: bool) -> Self { self.checked = Some(checked); self }
     /// `PromptInputActionAddAttachments`.
     pub fn add_attachments() -> Self { Self::new(Self::ATTACH, "Add photos or files").icon("image") }
 
@@ -100,6 +103,7 @@ impl Render for Menu {
                 .text_size(u(14.)).line_height(u(20.))
                 .when(on, |d| d.bg(t.accent).text_color(t.accent_foreground))
                 .when(item.disabled, |d| d.opacity(0.5))
+                .when_some(item.checked, |d, checked| d.child(div().flex_none().size(u(16.)).when(checked, |d| d.child(Icon::new("check-lucide").color(t.muted_foreground)))))
                 .when_some(item.icon.clone(), |d, icon| d.child(div().flex_none().mr(u(8.)).child(Icon::new(icon).color(t.muted_foreground))))
                 .child(div().min_w_0().truncate().child(item.label.clone()))
                 .when(!item.disabled, |d| d
