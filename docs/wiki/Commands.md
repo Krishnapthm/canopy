@@ -512,7 +512,7 @@ Write one config.toml setting, checked like the file is at start (an unknown key
 
 ## `agent.changes`
 
-What changed in a terminal's folder since it started: the files and diff of its git repository, read only. From the window it opens a Changes pane.
+Everything changed, by anyone, in the git repository a terminal was started in, since it started: the files and diff, read only. From the window it opens a Changes pane.
 
 | Argument | Required |
 |---|---|

@@ -22,7 +22,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy pane list [--group <name>] [--lines <n>]` | Lists every pane with its status and recent output. See [Orchestrator](Orchestrator). |
 | `canopy group set <pane> <name>` / `canopy group tile <name>` | Puts a pane in a group (empty name clears), or tiles one group. See [Orchestrator](Orchestrator#groups). |
 | `canopy orchestrator set <terminal>` / `canopy orchestrator clear` | You pick the one orchestrator agent. |
-| `canopy changes <terminal>` | Prints the files and diff the terminal's git repository changed since it started. Read only, cut at 60 kB. |
+| `canopy changes <terminal>` | Prints everything changed, by anyone, in the git repository the terminal was started in, since it started. Read only, cut at 60 kB. |
 | `canopy agent stop <terminal>` | Ends an agent you started (the orchestrator: any). |
 | `canopy config get <key>` / `canopy config set <key> <value>` | Reads or writes one `config.toml` setting. The orchestrator and you only. |
 | `canopy send <terminal> <text>` / `canopy wait <terminal>` / `canopy read <terminal>` | Messages, waits on or reads an agent after a permission check, then runs the matching `hc` command. |

@@ -284,7 +284,8 @@ impl AppWindow {
     fn changes_of(&self, terminal: &str, cx: &mut Context<Self>) -> Result<gpui::Task<Result<crate::changes::Since, String>>, String> {
         let record = self.live.get(terminal).ok_or_else(|| format!("no running terminal {terminal:?}"))?;
         if terminal.contains('/') { return Err(format!("{terminal} runs on another computer: its changes are not read")); }
-        let folder = std::path::PathBuf::from(self.cwds.get(terminal).ok_or_else(|| format!("{terminal}'s folder is not known yet"))?);
+        // The folder it was started in, not the one it has moved to since.
+        let folder = std::path::PathBuf::from(record["cwd"].as_str().ok_or_else(|| format!("the folder {terminal} started in is not known"))?);
         let started = record["created_ms"].as_u64().ok_or_else(|| format!("when {terminal} started is not known"))?;
         Ok(cx.background_executor().spawn(async move { crate::changes::since(&folder, started) }))
     }

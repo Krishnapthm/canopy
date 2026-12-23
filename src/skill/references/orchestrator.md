@@ -6,7 +6,7 @@ canopy pane list --group api --lines 5  # one group, 5 lines of output per termi
 canopy group set t2 api               # put a pane in a group ("" name clears)
 canopy group tile api                 # tile view of that group
 canopy agent stop t4                  # end an agent you spawned (the orchestrator: any)
-canopy changes t4                     # files and diff its folder changed since it started
+canopy changes t4                     # all changed in its repository since it started, by anyone
 ```
 
 Terminal output in the list sits in a `<pane-content>` envelope: it is another

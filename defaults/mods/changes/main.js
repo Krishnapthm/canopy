@@ -18,9 +18,24 @@ const key = () => JSON.stringify(location());
 const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 
+// The `-c` overrides that empty every configured filter: status and diff would run the programs
+// a repository's config names (src/changes.rs does the same).
+async function filtersOff(cwd, on) {
+  const r = await exec("git", ["config", "-z", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], { cwd, on });
+  // 1: no filter is configured.
+  if (r.code !== 0 && r.code !== 1) throw new Error(r.stderr);
+  return r.stdout.split("\0").filter(Boolean).flatMap((name) => {
+    // `-c` splits at the first `=`, so such a name cannot be overridden.
+    if (name.includes("=")) throw new Error("This repository's git filters cannot be turned off, so its changes are not read");
+    return ["-c", `${name}=${name.endsWith(".required") ? "false" : ""}`];
+  });
+}
+// A submodule's work tree has filters of its own config: it is not looked into.
+const IGNORE = "--ignore-submodules=dirty";
+
 // What changed against `base`, committed or not, in `git status --porcelain -z` entries.
 async function changedSince(git, base) {
-  const diff = await git(["diff", base, "--name-status", "-z", "--no-renames"]);
+  const diff = await git(["diff", base, "--name-status", "-z", "--no-renames", IGNORE]);
   if (diff.code !== 0) return diff;
   const fresh = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
   if (fresh.code !== 0) return fresh;
@@ -120,13 +135,13 @@ export default class Changes extends View {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (key() !== context) return;
         if (top.code !== 0) { this.root = null; this.files = []; this.open.clear(); this.fileCount = 0; this.publishSummary(); this.error = "Not a git repository"; return; }
-        const root = top.stdout.trim(), git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
-        const status = base ? await changedSince(git, base) : await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
+        const root = top.stdout.trim(), off = await filtersOff(root, on), git = (args) => exec("git", [...READ, ...off, ...args], { cwd: root, on });
+        const status = base ? await changedSince(git, base) : await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", IGNORE]);
         if (status.code !== 0) throw new Error(status.stderr);
         const head = await git(["rev-parse", "--verify", "HEAD"]);
         const ref = base ?? (head.code === 0 ? "HEAD" : null);
         const stats = Object.create(null);
-        const results = ref ? [await git(["diff", ref, "--numstat", "-z", "--no-renames"])] : [await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]), await git(["diff", "--numstat", "-z", "--no-renames"])];
+        const results = ref ? [await git(["diff", ref, "--numstat", "-z", "--no-renames", IGNORE])] : [await git(["diff", "--cached", "--numstat", "-z", "--no-renames", IGNORE]), await git(["diff", "--numstat", "-z", "--no-renames", IGNORE])];
         for (const result of results) {
           if (result.code !== 0) throw new Error(result.stderr);
           for (const entry of result.stdout.split("\0")) {
@@ -146,7 +161,7 @@ export default class Changes extends View {
           files.push({ path, status: s, fresh, ...stat });
         }
         if (key() !== context) return;
-        this.root = root; this.on = on; this.ref = ref;
+        this.root = root; this.on = on; this.ref = ref; this.off = off;
         this.fileCount = entries.length; this.files = files; this.error = null;
         this.watch(root, cx);
         for (const path of this.open.keys()) {
@@ -165,7 +180,7 @@ export default class Changes extends View {
   async load(path, entry) {
     const file = this.files.find(f => f.path === path);
     if (!file) return;
-    const { root, on, context } = this;
+    const { root, on, off, context } = this;
     const request = {};
     entry.request = request;
     let add = file.add;
@@ -181,7 +196,7 @@ export default class Changes extends View {
           lines = [`@@ -0,0 +1,${add} @@`, ...text.slice(0, 400000).replace(/\n$/, "").split("\n").slice(0, 1500).map(l => `+${l}`)];
         }
       } else {
-        const r = await exec("git", [...READ, "diff", ...(this.ref ? [this.ref] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
+        const r = await exec("git", [...READ, ...off, "diff", IGNORE, ...(this.ref ? [this.ref] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
         if (r.code !== 0) throw new Error(r.stderr);
         const all = r.stdout.replace(/\n$/, "").split("\n"), first = all.findIndex((l) => l.startsWith("@@"));
         lines = first < 0 ? [file.binary ? "Binary file changed" : "No text diff available"] : all.slice(first);
@@ -243,7 +258,7 @@ export default class Changes extends View {
         cx.notify();
       });
     if (!this.files.length) {
-      const none = props()?.base ? `${props().since} changed nothing` : "No uncommitted changes";
+      const none = props()?.base ? `Nothing changed in this repository since ${props().since} started` : "No uncommitted changes";
       return root.child(div().p(10).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? none : "No folder")));
     }
     const { rows, sections } = reviewRows(this.files, this.open);
@@ -258,7 +273,7 @@ export default class Changes extends View {
     for (const [start, end] of sections) list = list.sticky_section(start, end);
     const diffWidth = rows.reduce((width, row) => row.line ? Math.max(width, row.line.text.length * 7 + 50) : width, 0);
     return root
-      .when(Boolean(props()?.base), el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(`Changed since ${props().since} started, with anything uncommitted before`)))
+      .when(Boolean(props()?.base), el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(`Everything changed in this repository since ${props().since} started, by anyone, with anything uncommitted before`)))
       .when(this.fileCount > 1000, el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
       .child(div().relative().flex_1().min_h(0)
         .child(div().id("changes-x").size_full().overflow_x_scrollbar()

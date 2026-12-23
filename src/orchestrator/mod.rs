@@ -90,7 +90,7 @@ pub fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: Tool::Look.name().into(),
-            description: "Read something. Never changes anything. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane. changes: the files and diff a terminal or agent pane changed since it started.".into(),
+            description: "Read something. Never changes anything. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane. changes: everything changed, by anyone, in the repository a terminal or agent pane started in, since it started.".into(),
             schema: json!({"type": "object", "additionalProperties": false, "required": ["what", "target"], "properties": {
                 "what": {"enum": Look::KINDS},
                 "target": {"type": "string", "description": "The pane id, the search words or the setting's key."}}}),

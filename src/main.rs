@@ -98,7 +98,7 @@ Usage:
   canopy group set <pane> <name> | group tile <name>  put a pane in a group (empty name clears); tile one group
   canopy orchestrator set <terminal> | clear  the person picks the one orchestrator agent
   canopy agent stop <terminal>  end an agent you spawned (the orchestrator: any)
-  canopy changes <terminal>     files and diff its folder changed since it started
+  canopy changes <terminal>     everything changed in its repository since it started
   canopy config get <key> | config set <key> <value>  read or write one config.toml setting (the orchestrator)
   canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not)
   canopy wait <terminal>        wait on an agent, tier-checked
