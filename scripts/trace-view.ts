@@ -71,6 +71,10 @@ export function tree(spans: Span[]): string {
   }).join("\n\n");
 }
 
+/** MLflow draws stored text as markdown and HTML and fetches the images it names, so a model's
+ *  reply could send data out through one. A zero-width space unmakes an image or a tag. */
+export const inert = (s: string) => s.replace(/!\[/g, "!\u200b[").replace(/<(?=[a-z!\/?])/gi, "<\u200b");
+
 const str = (key: string, value: string) => ({ key, value: { stringValue: value } });
 const nanos = (ms: number) => `${BigInt(ms) * 1_000_000n}`;
 
@@ -78,8 +82,8 @@ const nanos = (ms: number) => `${BigInt(ms) * 1_000_000n}`;
 function attributes(s: Span) {
   const type = { turn: "AGENT", model: "LLM", action: "TOOL", report: "CHAIN" }[s.kind] ?? "UNKNOWN";
   const out = [str("mlflow.spanType", type)];
-  if (s.input) out.push(str("mlflow.spanInputs", JSON.stringify(s.input)));
-  if (s.output) out.push(str("mlflow.spanOutputs", JSON.stringify(s.output)));
+  if (s.input) out.push(str("mlflow.spanInputs", JSON.stringify(inert(s.input))));
+  if (s.output) out.push(str("mlflow.spanOutputs", JSON.stringify(inert(s.output))));
   if (s.model) out.push(str("mlflow.llm.model", JSON.stringify(s.model)));
   if (s.effort) out.push(str("canopy.effort", s.effort));
   if (s.thread) out.push(str("session.id", s.thread));
@@ -102,7 +106,7 @@ export function otlp(spans: Span[]) {
         spans: spans.map(s => ({
           traceId: s.trace, spanId: s.id, ...(s.parent ? { parentSpanId: s.parent } : {}),
           name: s.name, kind: 1, startTimeUnixNano: nanos(s.start), endTimeUnixNano: nanos(s.start + s.ms),
-          attributes: attributes(s), status: s.ok ? { code: 1 } : { code: 2, message: s.error ?? "" },
+          attributes: attributes(s), status: s.ok ? { code: 1 } : { code: 2, message: inert(s.error ?? "") },
         })),
       }],
     }],

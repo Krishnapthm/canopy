@@ -51,6 +51,12 @@ test("a receiver gets OTLP JSON with MLflow's attributes", async () => {
   expect(attr(0, "session.id")).toBe("general.main");
 });
 
+test("a stored image or tag cannot make MLflow fetch anything", () => {
+  const sent = JSON.stringify(otlp([{ ...spans[2], input: "![a](http://x/1)", output: '<img src="http://x/2"> ![b][r] 1 < 2', error: "<iframe src=x>" }]));
+  expect(sent).not.toMatch(/!\[|<img|<iframe/);
+  expect(sent).toContain("1 < 2");
+});
+
 test("the app home follows Canopy's own order", () => {
   expect(appHome({ CANOPY_HOME: "/x" })).toBe("/x");
   expect(appHome({ XDG_CONFIG_HOME: "/c" })).toBe("/c/canopy");
