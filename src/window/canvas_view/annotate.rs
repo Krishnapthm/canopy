@@ -440,6 +440,7 @@ impl AppWindow {
         match &pane.kind {
             canvas::Kind::Browser { .. } => pane.url().map(|url| crate::comments::Target::Browser(url.to_owned())),
             canvas::Kind::Sim { .. } => pane.sim().map(|device| crate::comments::Target::Sim(device.to_owned())),
+            canvas::Kind::Visual { path, .. } => visual_pane::target(path),
             _ => None,
         }
     }
@@ -596,6 +597,7 @@ impl AppWindow {
             canvas::Kind::Pdf { path, .. } => Some(crate::comments::Target::Pdf(Path::new(path).to_owned())),
             canvas::Kind::Image { path } => Some(crate::comments::Target::Image(Path::new(path).to_owned())),
             canvas::Kind::Sim { .. } => pane.sim().map(|device| crate::comments::Target::Sim(device.to_owned())),
+            canvas::Kind::Visual { path, .. } => visual_pane::target(path),
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => None,
         }).collect()
     }
@@ -606,6 +608,7 @@ impl AppWindow {
             Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) => pane.path().is_some_and(|open| Path::new(open) == path),
             Target::Browser(url) => pane.url() == Some(url.as_str()),
             Target::Sim(device) => pane.sim() == Some(device.as_str()),
+            Target::Visual(dir) => visual_pane::shows(pane, dir),
         }) || this.canvas_state.doc.panel.tabs.iter().any(|tab| match (target, tab) {
             (Target::File(path), canvas::PanelTab::File { path: open, role: canvas::FileRole::Doc, .. }) => Path::new(open) == path,
             (Target::Plan(path), canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. }) => Path::new(open) == path,
@@ -809,7 +812,8 @@ impl AppWindow {
             let input = self.ensure_comment_input(target, id, "", window, cx);
             input.update(cx, |state, cx| state.focus(window, cx));
         } else {
-            let comment = crate::comments::Comment::new(anchor, text.clone());
+            let mut comment = crate::comments::Comment::new(anchor, text.clone());
+            comment.on = self.shown_visual_version(&target);
             let id = comment.id.clone();
             let mut set = self.canvas_state.comment_sets.get(&target).unwrap().clone();
             set.comments.push(comment);
@@ -846,6 +850,7 @@ impl AppWindow {
         {
             let mut comment = crate::comments::Comment::new(anchor.clone(), text);
             comment.id = id.clone();
+            comment.on = self.shown_visual_version(target);
             set.comments.push(comment);
             true
         } else if let Some(comment) = set.comments.iter_mut().find(|comment| &comment.id == id) {
@@ -933,12 +938,13 @@ impl AppWindow {
                 }
                 Target::Browser(url) => pane.url() == Some(url.as_str()),
                 Target::Sim(device) => pane.sim() == Some(device.as_str()),
+                Target::Visual(dir) => visual_pane::shows(pane, dir),
             }).map(|pane| pane.id.clone())
         });
         let home = pane.as_deref().and_then(|id| {
             self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).and_then(|pane| pane.space.clone())
         }).or_else(|| match target {
-            Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) => self.model.spaces
+            Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) | Target::Visual(path) => self.model.spaces
                 .iter()
                 .filter(|space| path.starts_with(&space.folder))
                 .max_by_key(|space| space.folder.len())
@@ -1000,6 +1006,8 @@ impl AppWindow {
             crate::comments::Target::Pdf(path) | crate::comments::Target::Image(path) => {
                 Some(("preview.open".into(), json!({"path": path})))
             }
+            crate::comments::Target::Visual(dir) => crate::visual::working(dir)
+                .map(|path| ("preview.open".into(), json!({"path": path}))),
             crate::comments::Target::Browser(_) | crate::comments::Target::Sim(_) => None,
         }
     }
@@ -1062,6 +1070,7 @@ impl AppWindow {
                 anchor: anchor.clone(),
                 text: String::new(),
                 created: 0,
+                on: None,
             });
         }
         for comment in comments {
@@ -1129,6 +1138,21 @@ impl AppWindow {
             self.commit_comment(target, id, window, cx)?;
         }
         let pane = self.comment_context(target).0;
+        // A visual whose agent is gone: resume the session that drew it, comments as its first
+        // prompt. With running agents but none wired, or no session recorded, the person picks.
+        if let crate::comments::Target::Visual(dir) = target && recipient.is_none()
+            && let Some(agent) = crate::visual::drawn_by(dir)
+            && !self.ranked_agents(pane.as_deref(), self.comment_context(target).1.as_deref()).iter().any(|(_, wired, _)| *wired)
+            && self.comment_recipient(target, None).is_err()
+        {
+            let mut selected = self.canvas_state.comment_sets.get(target).ok_or("No comments to send")?.clone();
+            if let Some(id) = &only { selected.comments.retain(|comment| &comment.id == id); }
+            if selected.comments.is_empty() { return Err("Add a comment before sending".into()); }
+            let ids: Vec<_> = selected.comments.iter().map(|c| c.id.clone()).collect();
+            self.resume_visual_agent(dir, &agent, crate::comments::format(&selected), pane.as_deref(), window, cx)?;
+            self.remove_sent_comments(target, &ids, window, cx);
+            return Ok(());
+        }
         let to = self.comment_recipient(target, recipient)?;
         let set = self.canvas_state.comment_sets.get(target).ok_or("No comments to send")?;
         let mut selected = set.clone();
@@ -1879,7 +1903,7 @@ impl AppWindow {
             if set.comments.is_empty() && !self.canvas_state.comment_drafts.contains_key(&target) { return native; }
             let mut comments = set.comments.clone();
             if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
-                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0 });
+                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None });
             }
             let cards = self.comment_cards(&target, cx);
             return div().relative().size_full().child(native).children(comments.iter().zip(cards).enumerate().map(|(index, (_, card))| {
@@ -1894,7 +1918,7 @@ impl AppWindow {
             let (scale, [ox, oy]) = fit([0., 0., w, h], a.page_size);
             let mut comments = set.comments.clone();
             if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
-                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0 });
+                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None });
             }
             return div().relative().size_full().child(native).children(comments.iter().zip(cards).filter_map(|(comment, card)| {
                 let rect = match &comment.anchor {
@@ -2099,7 +2123,7 @@ impl AppWindow {
             if let Some(target) = self.annotation_card_target(id) {
                 let mut comments = self.canvas_state.comment_sets.get(&target).map(|set| set.comments.clone()).unwrap_or_default();
                 if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
-                    comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0 });
+                    comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None });
                 }
                 let cards = self.comment_cards(&target, cx);
                 let (comment_scale, [comment_ox, comment_oy]) = fit([0., 0., w, h], a.page_size);

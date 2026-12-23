@@ -26,6 +26,11 @@ same parts you have.
 
 From a terminal in Canopy, `canopy ping` exits 0 when that terminal can
 reach its window and 3 when it cannot. Use it before driving the window.
+Canopy trusts `$HC_TERMINAL_ID` only when the process really runs inside
+that terminal. A Claude background session can inherit another terminal's
+id; then ping exits 3 and prints why, so start the agent in its terminal.
+Commands that change the window (`canopy do`, `canopy pane`, ...) stop with
+the same reason, and `canopy memory` treats the caller as a helper.
 
 ## What you can and can't do
 
@@ -793,6 +798,11 @@ successful reload.
 - `app.run_in_background` is off by default, so Quit ends the app and leaves only the core running. on macOS, turning it on keeps a Dock tile after Quit while terminals run. the menu bar icon shows whenever Canopy is open, whatever this setting says. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
 - `browser.keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
 - `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
+- `visuals.version_on`: when a visual's working file (`.canopy/visuals/<name>/index.<ext>`) is kept as a new version `v<n>.<ext>`: "turn" (default) once when an agent's turn ends, and before a restore; "save" on every saved change Canopy sees.
+- `visuals.keep`: versions kept per visual (default 50). The oldest are deleted after each new one; 0 keeps all.
+- `visuals.gitignore`: true (default) writes `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.
+- `visuals.open_live`: where an HTML visual goes live on double-click: "pane" (default) inside its pane, where the platform embeds a web view (macOS; Linux uses the system browser), or "external" for the system browser.
+- `visuals.new_version_toast`: toast a visual's new version: "away" (default) only when its pane is off screen, "always" or "off".
 - `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve in a Canopy plan review: `manual` (default), `accept_edits` or `auto`. Codex keeps its own chooser.
 - `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
@@ -1570,6 +1580,21 @@ annotation tools. `canvas.pane_comment_add {target, anchor, text, point?}`
 adds a note or opens the shared editor with empty text.
 `canvas.pane_comment_send {target, to?, id?}` sends one comment by ID or the
 full target set.
+
+Visuals are what agents draw to show the person something, kept with every version in
+`<project>/.canopy/visuals/<name>/`: `index.<ext>` is the working file (svg, png, jpg, webp,
+gif or html; the newest wins), `v<n>.<ext>` the versions (see `visuals.*` in config.toml) and
+`drawn-by.json` the agent session that drew it. Canopy teaches no drawing: agents use their own
+skills. A visual pane (kind `visual`) draws SVG and images natively and keeps the last good
+render while a new file fails; HTML shows a still and goes live on double-click. The
+`canopy hook visual` PostToolUse hook (and, without hooks, a turn end) opens changed visuals in
+panes wired to the agent. Region comments on an SVG name the element ids under them; a send
+is one message, `visual <name> <version> (@file)` then numbered lines. With no wired agent
+running, sending resumes the session in `drawn-by.json` with the comments as its prompt.
+`canopy visual ls [<name>]`, `show <name> [<version>]`, `check <name>` and
+`restore <name> <version>` are the CLI. Commands, each `{pane?}`: `canvas.visual_versions`,
+`canvas.visual_show {version}`, `canvas.visual_restore`, `canvas.visual_open_outside`;
+`canvas.visual_seen {cwd, terminal?}` serves the hook.
 
 ## Agent flags and note in `programs.json`
 

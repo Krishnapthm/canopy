@@ -15,6 +15,10 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy wire` | Lists your wired peers and panes. See [Wiring](Wiring). |
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
 | `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
+| `canopy visual ls [<name>]` | Lists the visuals here, or one visual's versions. See [Visuals](Visuals). |
+| `canopy visual show <name> [<version>]` | Shows a visual (latest, or `v3`) in its pane, wired to the calling agent. |
+| `canopy visual check <name>` | Says whether a visual's working file draws, and why not. Exits 1 when it does not. |
+| `canopy visual restore <name> <version>` | Makes an older version the latest again, keeping history. |
 | `canopy pane list [--group <name>] [--lines <n>]` | Lists every pane with its status and recent output. See [Orchestrator](Orchestrator). |
 | `canopy group set <pane> <name>` / `canopy group tile <name>` | Puts a pane in a group (empty name clears), or tiles one group. See [Orchestrator](Orchestrator#groups). |
 | `canopy orchestrator set <terminal>` / `canopy orchestrator clear` | You pick the one orchestrator agent. |

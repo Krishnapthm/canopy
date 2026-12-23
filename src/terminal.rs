@@ -606,6 +606,7 @@ impl TerminalView {
     }
 
     /// The text zoom this terminal draws at: the tile view's while tiled, else its own.
+    #[cfg(test)]
     pub fn text_zoom(&self) -> f32 {
         self.tile_zoom.unwrap_or(self.font_zoom)
     }

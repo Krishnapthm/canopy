@@ -682,6 +682,48 @@ Ask the person at the window to pick a directory containing the open local file.
 |---|---|
 | `pane` | no |
 
+## `canvas.visual_versions`
+
+Show the Versions menu of a visual pane (a .canopy/visuals/<name>/ drawing): Latest, its newest versions, and Restore for an older one (pane, else the selected pane).
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.visual_show`
+
+Show another version of a visual in its pane: "latest" (the working file, index.<ext>), "v3" or a version number. Pane, else the selected pane. Replies with pane and version.
+
+| Argument | Required |
+|---|---|
+| `version` | yes |
+| `pane` | no |
+
+## `canvas.visual_restore`
+
+Make the older version a visual pane shows the working file again. The working file is saved as a version first and the restored one becomes the newest version, so history only grows. Replies with pane, restored and saved.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.visual_open_outside`
+
+Open the version a visual pane shows in the system's default app for its file (a browser for HTML). Replies with pane and path.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.visual_seen`
+
+For canopy hook visual: the agent in terminal just used a tool in cwd. Visuals changed under that folder's .canopy/visuals open in panes wired to it.
+
+| Argument | Required |
+|---|---|
+| `cwd` | yes |
+| `terminal` | no |
+
 ## `canvas.browser_open_file`
 
 Pick an .html or .htm file and open it in a new tab of a browser pane (pane, else the selected pane). Opens a native picker for the person at the window.

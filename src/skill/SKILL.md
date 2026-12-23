@@ -18,7 +18,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 
 ## Ground rules
 
-- Run `canopy ping` once before using the window. If it exits 3, tell the person Canopy is unreachable and continue the task normally.
+- Run `canopy ping` once before using the window. If it exits 3, tell the person Canopy is unreachable and continue the task normally. If it also printed "not running inside terminal", the session inherited another terminal's environment (a Claude background session): say so, since `canopy`, `hc` and tools like `gh` may be pointed at the wrong place.
 - Inspect before acting: `canopy ls` (spaces, tabs, terminals, pane ids),
   `canopy status` (layout, focus, errors), `canopy commands` (every app command
   with its arguments). Use ids from these, never guesses.
@@ -166,6 +166,7 @@ A quote the person sends arrives in your prompt as `@path:start-end` with the li
 PDF quotes from a wired preview use `@path page N` followed by the selected text.
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
 More: [references/panes-and-canvas.md](references/panes-and-canvas.md). To save or look up what the person told you to remember, use `canopy memory` ([references/memory.md](references/memory.md)).
+To show something visually, draw it with your own skills into `.canopy/visuals/<name>/index.svg` (or .png; .html for 3D): Canopy shows it in a pane wired to you and sends comments back ([more](references/panes-and-canvas.md#visuals)).
 
 ## Make or change a mod, panel or pane kind
 

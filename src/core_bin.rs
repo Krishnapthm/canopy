@@ -85,6 +85,7 @@ pub fn put_cli_on_path() {
 #[cfg(unix)]
 pub fn hand_off_to_owner(args: &[String]) {
     use std::os::unix::process::CommandExt;
+    // Only a hint for which install runs; commands that act for a terminal prove it (crate::caller).
     let in_terminal = std::env::var_os("HC_TERMINAL_ID").is_some_and(|t| !t.is_empty());
     let Some(owner) = owner(args.first().map(String::as_str), in_terminal, &crate::mods::app_dir()) else { return };
     let e = Command::new(&owner).args(&args[1..]).exec();

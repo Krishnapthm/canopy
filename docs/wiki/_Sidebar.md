@@ -30,6 +30,7 @@
 - [Images and PDFs](Images-and-PDFs)
 - [Browser Pane](Browser-Pane)
 - [Simulator Devices](Simulator-Devices)
+- [Visuals](Visuals)
 
 **Agents**
 

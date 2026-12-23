@@ -27,6 +27,20 @@ const GRAB_REQUESTS: [(&str, &str); 3] = [
     ("https://react-grab.com/open-file", "data:,"),
 ];
 
+/// Runs first in every HTML visual: keeps its script errors and failed loads, so a page that
+/// breaks never replaces the visual's last good still (visual_pane.rs).
+#[cfg(target_os = "macos")]
+const VISUAL_ERRORS: &str = r#"if (!window.__canopyErrors) {
+  const errors = window.__canopyErrors = [];
+  addEventListener('error', e => {
+    if (e.message) errors.push(e.message + (e.lineno ? ' (line ' + e.lineno + ')' : ''));
+    else if (e.target && e.target.tagName !== 'IMG' && (e.target.src || e.target.href)) errors.push('could not load ' + (e.target.src || e.target.href));
+  }, true);
+  addEventListener('unhandledrejection', e => errors.push('unhandled promise rejection: ' + e.reason));
+  const original = console.error;
+  console.error = (...args) => { errors.push(args.map(String).join(' ')); original.apply(console, args); };
+}"#;
+
 /// What runs at document start in every browser pane: react-grab with its auto start
 /// off, then Canopy's picker (browser.js).
 fn page_script() -> String {
@@ -355,6 +369,8 @@ pub(in crate::window) enum Event {
     Rested((u64, f32), Option<image::RgbaImage>),
     /// A resting page out of sight has media playing.
     Playing,
+    /// An HTML visual finished loading with these script errors (none: it drew).
+    Drew(Vec<String>),
 }
 
 fn tab_key(pane: &str, tab: &str) -> String {
@@ -372,7 +388,7 @@ fn link_target<'a>(last: Option<&str>, shown: impl IntoIterator<Item = &'a str>)
 }
 
 /// GPUI draws BGRA.
-fn render_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
+pub(super) fn render_image(mut rgba: image::RgbaImage) -> Arc<RenderImage> {
     for px in rgba.pixels_mut() { px.0.swap(0, 2); }
     Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(rgba)]))
 }
@@ -508,9 +524,10 @@ impl AppWindow {
         let mut ids = HashSet::new();
         let mut keys = HashSet::new();
         for pane in &self.canvas_state.doc.panes {
-            if let canvas::Kind::Browser { tabs, .. } = &pane.kind {
+            // Browser panes, and HTML visuals' one page.
+            if !pane.tabs().is_empty() {
                 ids.insert(pane.id.clone());
-                keys.extend(tabs.iter().map(|tab| tab_key(&pane.id, &tab.id)));
+                keys.extend(pane.tabs().iter().map(|tab| tab_key(&pane.id, &tab.id)));
             }
         }
         let state = &mut self.canvas_state;
@@ -561,6 +578,16 @@ impl AppWindow {
         Some(tab_key(id, &pane.active_tab()?.id))
     }
 
+    /// Whether the pane's page has a web view (loaded or loading).
+    pub(super) fn page_has_view(&self, id: &str) -> bool {
+        self.active_page(id).is_some_and(Page::has_view)
+    }
+
+    /// The still a resting page shows, if it has one.
+    pub(super) fn page_still(&self, id: &str) -> Option<Arc<RenderImage>> {
+        self.active_page(id)?.shot.clone()
+    }
+
     fn active_page(&self, id: &str) -> Option<&Page> {
         self.canvas_state.browsers.pages.get(&self.page_key(id)?)
     }
@@ -568,8 +595,7 @@ impl AppWindow {
     fn tab_by_key(&self, key: &str) -> Option<&canvas::Tab> {
         let (id, tab) = key.split_once('/')?;
         let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id)?;
-        let canvas::Kind::Browser { tabs, .. } = &pane.kind else { return None };
-        tabs.iter().find(|t| t.id == tab)
+        pane.tabs().iter().find(|t| t.id == tab)
     }
 
     pub(super) fn browser_popped(&self, id: &str) -> bool {
@@ -579,7 +605,7 @@ impl AppWindow {
     /// The keys of every tab's page in a browser pane.
     fn pane_page_keys(&self, id: &str) -> Vec<String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id);
-        let tabs = match pane.map(|p| &p.kind) { Some(canvas::Kind::Browser { tabs, .. }) => tabs.as_slice(), _ => &[] };
+        let tabs = pane.map_or(&[][..], |p| p.tabs());
         tabs.iter().map(|t| tab_key(id, &t.id)).collect()
     }
 
@@ -1094,8 +1120,7 @@ impl AppWindow {
                 let title: String = title.chars().filter(|c| !c.is_control()).take(300).collect();
                 page.title = title.clone();
                 if let Some(saved) = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id)
-                    && let canvas::Kind::Browser { tabs, .. } = &mut saved.kind
-                    && let Some(saved) = tabs.iter_mut().find(|t| t.id == tab)
+                    && let Some(saved) = saved.tabs_mut().iter_mut().find(|t| t.id == tab)
                     && saved.title != title
                 {
                     saved.title = title;
@@ -1155,6 +1180,22 @@ impl AppWindow {
                 }
                 cx.notify();
             }
+            Event::Drew(errors) => {
+                // A page that broke keeps the visual's last good still; one that drew replaces it.
+                let path = self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| match &p.kind {
+                    canvas::Kind::Visual { path, .. } => Some(path.clone()),
+                    _ => None,
+                });
+                let Some(path) = path else { return };
+                match errors.into_iter().next() {
+                    Some(error) => { self.canvas_state.visual_redraw.insert(path, super::visual_pane::Redraw::Kept(error)); }
+                    None => {
+                        self.canvas_state.visual_redraw.remove(&path);
+                        let resting = self.canvas_state.browsers.pages.get(&key).is_some_and(|p| p.live.is_none());
+                        if resting { self.rest_page(&key, cx); }
+                    }
+                }
+            }
             Event::Playing => {
                 if page.live.is_some() || std::mem::replace(&mut page.told, true) { return; }
                 let title = Some(page.title.clone()).filter(|t| !t.is_empty())
@@ -1202,6 +1243,22 @@ impl AppWindow {
         let waiting = std::mem::take(&mut page.waiting);
         let resting = page.live.is_none();
         self.note_browser_url(key, cx);
+        // An HTML visual first says whether its scripts broke (Event::Drew), so a broken page
+        // never replaces its last good still.
+        #[cfg(target_os = "macos")]
+        if self.canvas_state.doc.panes.iter().any(|p| key.split_once('/').is_some_and(|(id, _)| p.id == id) && matches!(p.kind, canvas::Kind::Visual { .. }))
+            && let (Some(raw), Some(tx)) = (self.raw_page(key), self.canvas_state.browsers.events.clone())
+        {
+            let owned = key.to_owned();
+            let _ = raw.raw().evaluate_script_with_callback("JSON.stringify(window.__canopyErrors || [])", move |result| {
+                // wry hands back the script's value as JSON: here a JSON string of JSON.
+                let errors = serde_json::from_str::<String>(&result).ok().and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()).unwrap_or_default();
+                let _ = tx.try_send((owned.clone(), view, Event::Drew(errors)));
+            });
+            for ask in waiting { self.answer_browser(key, ask); }
+            cx.notify();
+            return;
+        }
         // The host may have been measured since the view was made: read and snapshot at its size.
         if resting { self.rest_page(key, cx); }
         for ask in waiting { self.answer_browser(key, ask); }
@@ -1230,7 +1287,7 @@ impl AppWindow {
     }
 
     /// The browser pane a `canvas.browser_*` command acts on: `pane`, else the one selected.
-    fn browser_target(&self, a: &Value) -> Result<String, String> {
+    pub(super) fn browser_target(&self, a: &Value) -> Result<String, String> {
         let doc = &self.canvas_state.doc;
         let id = a["pane"].as_str().map(str::to_owned).or_else(|| (self.canvas_state.selected.len() == 1).then(|| self.canvas_state.selected[0].clone()))
             .ok_or("select a browser pane first")?;
@@ -1597,8 +1654,14 @@ impl AppWindow {
         {
             let Ok(url) = browser_target_url(path) else { return };
             for pane in &self.canvas_state.doc.panes {
-                let canvas::Kind::Browser { source: Some(source), tabs, .. } = &pane.kind else { continue };
-                if source != path { continue; }
+                // An HTML file's preview, or an HTML visual showing that file.
+                let shows = match &pane.kind {
+                    canvas::Kind::Browser { source: Some(source), .. } => source == path,
+                    canvas::Kind::Visual { path: shown, .. } => shown == path,
+                    _ => false,
+                };
+                if !shows { continue; }
+                let tabs = pane.tabs();
                 for tab in tabs.iter().filter(|tab| tab.url == url) {
                     if let Some(raw) = self.raw_page(&format!("{}/{}", pane.id, tab.id)) {
                         let _ = raw.raw().reload();
@@ -1678,7 +1741,7 @@ impl AppWindow {
     }
 
     /// Loads `url` and saves it (and as Home when `home`).
-    fn load_browser(&mut self, id: &str, url: &str, home: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn load_browser(&mut self, id: &str, url: &str, home: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if url.is_empty() { return Ok(()); }
         #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
         if available() { super::browser_cef::check_url(url)?; }
@@ -1991,7 +2054,8 @@ fn set_magnification(view: &wry::WebView, enabled: bool) {
 impl AppWindow {
     fn sync_browser_magnification(&mut self, id: &str) {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
-        let canvas::Kind::Browser { tabs, .. } = &pane.kind else { return };
+        let tabs = pane.tabs();
+        if tabs.is_empty() { return; }
         let magnifies = canophy::pinch_owner(&canophy::traits(&pane.kind), self.placement(id)) == canophy::Owner::Content;
         for tab in tabs {
             if let Some(native) = self.canvas_state.browsers.pages.get_mut(&tab_key(id, &tab.id)).and_then(|p| p.native.as_mut())
@@ -2025,7 +2089,9 @@ impl AppWindow {
             // symlink to a different file or directory.
             let folder = self.canvas_state.browsers.pages.get(key).and_then(|page| page.local_folder.as_ref())
                 .filter(|(granted_url, folder)| granted_url == &url && path.starts_with(folder))
-                .and_then(|(_, folder)| folder.canonicalize().ok().filter(|current| current == folder));
+                .and_then(|(_, folder)| folder.canonicalize().ok().filter(|current| current == folder))
+                // A visual reads its project's .canopy/visuals (kit.css, assets, its other versions).
+                .or_else(|| crate::visual::Visual::parse(&path).map(|visual| visual.root));
             let address = file_url(&path)?;
             Some((address, path, folder))
         } else { None };
@@ -2044,6 +2110,8 @@ impl AppWindow {
             let (nav_tx, nav_key) = (tx.clone(), key.clone());
             let local_url = local.as_ref().map(|(address, _, _)| address.clone());
             let is_local = local.is_some();
+            // Visuals are agent-made pages meant to be used: their scripts run, network stays blocked.
+            let visual = local.as_ref().is_some_and(|(_, path, _)| crate::visual::Visual::parse(path).is_some());
             let local_error = send(|error| Event::LoadError(FIRST_LOAD, error));
             let download_error = local_error.clone();
             // Local pages never use an incognito store, where their live view never drew: the
@@ -2051,7 +2119,8 @@ impl AppWindow {
             // 14). Their own content rules still block network loads.
             let builder = wry::WebViewBuilder::new();
             let builder = if is_local && !persistent_browser_store() { builder } else { browser_store(builder) };
-            let builder = if preview && is_local { builder.with_javascript_disabled() } else { builder };
+            let builder = if preview && is_local && !visual { builder.with_javascript_disabled() } else { builder };
+            let builder = if visual { builder.with_initialization_script_for_main_only(VISUAL_ERRORS, true) } else { builder };
             let webview = builder
                 .with_navigation_handler(move |url| {
                     let permitted = permits_navigation(local_url.as_deref(), &url);
@@ -3090,7 +3159,8 @@ impl AppWindow {
         let state = &self.canvas_state;
         let mut refresh = Vec::new();
         for pane in &state.doc.panes {
-            let canvas::Kind::Browser { tabs, .. } = &pane.kind else { continue };
+            let tabs = pane.tabs();
+            if tabs.is_empty() { continue; }
             if !state.shows_pane(pane) || self.browser_popped(&pane.id) || state.annotations.contains_key(&pane.id) { continue; }
             let Some((_, scale)) = self.measured_host_frame(pane) else { continue };
             for tab in tabs {

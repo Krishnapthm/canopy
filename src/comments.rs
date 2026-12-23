@@ -76,6 +76,9 @@ pub(crate) struct Comment {
     pub(crate) anchor: Anchor,
     pub(crate) text: String,
     pub(crate) created: u64,
+    /// The version a visual's comment was made on (`latest`, `v3`); None for other targets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) on: Option<String>,
 }
 
 impl Comment {
@@ -88,6 +91,7 @@ impl Comment {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs(),
+            on: None,
         }
     }
 }
@@ -102,13 +106,15 @@ pub(crate) enum Target {
     Pdf(PathBuf),
     Image(PathBuf),
     Sim(String),
+    /// A visual's folder (`.canopy/visuals/<name>`): its comments outlive any one version.
+    Visual(PathBuf),
 }
 
 impl Target {
     fn file_path(&self) -> Option<&Path> {
         match self {
             Self::File(path) | Self::Plan(path) | Self::Pdf(path) | Self::Image(path) => Some(path),
-            Self::Browser(_) | Self::Sim(_) => None,
+            Self::Browser(_) | Self::Sim(_) | Self::Visual(_) => None,
         }
     }
 }
@@ -266,6 +272,7 @@ pub(crate) struct Load {
 
 /// Formats comments as one plain-text message for an agent.
 pub(crate) fn format(set: &CommentSet) -> String {
+    if let Target::Visual(dir) = &set.target { return format_visual(dir, &set.comments); }
     set.comments
         .iter()
         .map(|comment| {
@@ -276,6 +283,7 @@ pub(crate) fn format(set: &CommentSet) -> String {
                 | Target::Image(path) => path.display().to_string(),
                 Target::Browser(url) => url.clone(),
                 Target::Sim(device) => device.clone(),
+                Target::Visual(dir) => dir.display().to_string(),
             };
             let anchor = match (&set.target, &comment.anchor) {
                 (_, Anchor::Text { quote, .. }) => {
@@ -306,6 +314,36 @@ pub(crate) fn format(set: &CommentSet) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n\n---\n\n")
+}
+
+/// A visual's comments, fewest tokens first: one header per version they were made on, naming
+/// its file, then one numbered line each with the marked element ids or page selector and the
+/// rectangle in the file's pixels. The agent opens the file only if it needs to.
+fn format_visual(dir: &Path, comments: &[Comment]) -> String {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let mut versions: Vec<&str> = Vec::new();
+    for comment in comments {
+        let on = comment.on.as_deref().unwrap_or("latest");
+        if !versions.contains(&on) { versions.push(on); }
+    }
+    let mut out = Vec::new();
+    let mut number = 0;
+    for version in versions {
+        let file = crate::visual::Version::parse_label(version).and_then(|at| crate::visual::version_file(dir, at)).unwrap_or_else(|| dir.to_owned());
+        let mut block = format!("visual {name} {version} (@{})", file.display());
+        for comment in comments.iter().filter(|c| c.on.as_deref().unwrap_or("latest") == version) {
+            number += 1;
+            let rect = |[x, y, w, h]: [f32; 4]| format!("[{},{},{},{}]", x.round(), y.round(), w.round(), h.round());
+            let at = match &comment.anchor {
+                Anchor::Element { selector, rect: r } => format!("{selector} {}", rect(*r)),
+                Anchor::Region { rect: r } | Anchor::Page { rect: r, .. } => rect(*r),
+                Anchor::Text { quote, .. } | Anchor::PageQuote { quote, .. } => format!("\"{}\"", quote.lines().next().unwrap_or_default()),
+            };
+            block.push_str(&format!("\n{number}. {at}: {}", comment.text.trim().replace('\n', " ")));
+        }
+        out.push(block);
+    }
+    out.join("\n")
 }
 
 /// Labels pasted text when delivery stops after it landed but before submission.
@@ -372,6 +410,7 @@ mod tests {
             anchor,
             text: text.into(),
             created: 1,
+            on: None,
         }
     }
     fn temp_root() -> PathBuf {
@@ -381,6 +420,23 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ))
+    }
+
+    #[test]
+    fn visual_comments_group_by_version_in_one_compact_message() {
+        let dir = temp_root().join("pricing");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.svg"), "<svg/>").unwrap();
+        std::fs::write(dir.join("v2.svg"), "<svg/>").unwrap();
+        let mut on_latest = comment(Anchor::Element { selector: "#cta".into(), rect: [10.2, 20., 40., 18.6] }, "make this\nsecondary");
+        on_latest.on = Some("latest".into());
+        let mut on_v2 = comment(Anchor::Region { rect: [0., 0., 5., 5.] }, "too dark");
+        on_v2.on = Some("v2".into());
+        let set = CommentSet { target: Target::Visual(dir.clone()), revision: Revision::default(), comments: vec![on_latest, on_v2] };
+        assert_eq!(format(&set), format!(
+            "visual pricing latest (@{})\n1. #cta [10,20,40,19]: make this secondary\nvisual pricing v2 (@{})\n2. [0,0,5,5]: too dark",
+            dir.join("index.svg").display(), dir.join("v2.svg").display()));
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
     #[test]

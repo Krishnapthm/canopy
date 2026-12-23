@@ -48,6 +48,7 @@ Guides tell the story and link to feature pages for each control.
 | Plan-Review | Automatic plan tabs, the review setting, approval and request changes. | `src/plan_review.rs`, `src/window/canvas_view.rs` |
 | Brains | Which agent CLI runs the orchestrator, `[brain]` and `[brains.<name>]`, no-edit rules, approvals, thread files and session resume. | `src/brain/`, `src/thread.rs`, `defaults/programs.json` |
 | File-and-Note-Panes, Images-and-PDFs, Browser-Pane, Simulator-Devices | Each pane kind: use, helper bar, limits. | their `canvas_view/*.rs` |
+| Visuals | Agent drawings in `.canopy/visuals`: the visual pane, formats, last good render, comments and resume, versions, `canopy visual`, the visual hook, `[visuals]` settings. | `src/visual.rs`, `canvas_view/visual_pane.rs` |
 | Files-Panel | The side panel: tree, previews, editing, the Changes pane, transcripts. | `defaults/mods/files`, `changes` |
 | Go-To-and-Palette | Go to and the command palette. | `defaults/mods/picker`, `defaults/frame/palette` |
 | Machines | Remote machine and mobile availability. | `src/hc.rs`, `src/window.rs` |
