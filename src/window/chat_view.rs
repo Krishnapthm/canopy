@@ -84,11 +84,12 @@ pub(in crate::window) enum Entry {
 }
 
 impl Entry {
-    /// Whether `new` is a newer version of this entry: the same approval or tool call.
+    /// Whether `new` is a newer version of this entry: the card still waiting under that id. A new
+    /// process may number its requests like the last one did.
     fn updated_by(&self, new: &Entry) -> bool {
         match (self, new) {
-            (Entry::Approval { id: a, .. }, Entry::Approval { id: b, .. }) => a == b,
-            (Entry::Question { id: a, .. }, Entry::Question { id: b, .. }) => a == b,
+            (Entry::Approval { id: a, state: ApprovalState::Pending, .. }, Entry::Approval { id: b, .. }) => a == b,
+            (Entry::Question { id: a, answers: None, .. }, Entry::Question { id: b, .. }) => a == b,
             _ => false,
         }
     }
@@ -101,9 +102,9 @@ pub(in crate::window) struct Asked { pub text: String, pub multi: bool, pub opti
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub(in crate::window) struct Offer { pub label: String, pub description: String }
 
-/// One tool call of a turn. `ok` is `None` until its result is in.
+/// One tool call of a turn. `ok` is `None` until its result is in; `error` is why it failed.
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::window) struct Step { id: Option<String>, name: String, summary: String, ok: Option<bool>, progress: Option<String> }
+pub(in crate::window) struct Step { id: Option<String>, name: String, summary: String, ok: Option<bool>, error: Option<String>, progress: Option<String> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -154,12 +155,16 @@ impl Trace {
             PlanMark::Running => if running { ai::StepState::Running } else { ai::StepState::Pending },
             PlanMark::Done => ai::StepState::Done,
         } });
-        let steps = self.steps.iter().map(|s| ai::TraceStep {
-            text: format!("{} {}", s.name, s.progress.as_deref().filter(|_| s.ok.is_none() && running).unwrap_or(&s.summary)).trim_end().to_owned().into(),
-            state: match s.ok { Some(false) => ai::StepState::Failed, None if running => ai::StepState::Running, Some(true) | None => ai::StepState::Done },
+        let steps = self.steps.iter().map(|s| {
+            let mut text = format!("{} {}", s.name, s.progress.as_deref().filter(|_| s.ok.is_none() && running).unwrap_or(&s.summary)).trim_end().to_owned();
+            if let Some(error) = &s.error { text = format!("{text}: {error}"); }
+            ai::TraceStep { text: text.into(),
+                state: match s.ok { Some(false) => ai::StepState::Failed, None if running => ai::StepState::Running, Some(true) | None => ai::StepState::Done } }
         });
         plan.chain(steps).collect()
     }
+
+    fn has(&self, step: &str) -> bool { self.steps.iter().any(|s| s.id.as_deref() == Some(step)) }
 
     /// The thinking as paragraphs of plain text.
     fn paragraphs(&self) -> Vec<SharedString> {
@@ -229,6 +234,21 @@ impl Transcript {
         self.push(Entry::Trace(trace))
     }
 
+    /// Adds to the trace of this turn that holds the step `id`, else to the last one: a message
+    /// sent mid-turn starts a new trace while earlier calls still run.
+    fn trace_step(&mut self, id: Option<&str>, add: impl FnOnce(&mut Trace)) -> Change {
+        let holds = |e: &Entry| matches!(e, Entry::Trace(t) if id.is_some_and(|id| t.has(id)));
+        let Some(at) = self.entries.iter().enumerate().skip(self.from).rev().find(|(_, e)| holds(e)).map(|(at, _)| at) else { return self.trace(add) };
+        if let Entry::Trace(trace) = &mut self.entries[at] { add(trace); }
+        Change::Redraw(at)
+    }
+
+    /// Whether the trace at `ix` is still at work: the last one until the reply streams, and any
+    /// of this turn's with a call still out.
+    fn working(&self, ix: usize, trace: &Trace) -> bool {
+        self.running && (self.live.is_empty() && self.trace_at() == Some(ix) || ix >= self.from && trace.steps.iter().any(|s| s.ok.is_none()))
+    }
+
     fn push(&mut self, entry: Entry) -> Change {
         let (before, at) = (self.len(), self.entries.len());
         self.entries.push(entry);
@@ -253,24 +273,31 @@ impl Transcript {
             }
             Event::Thought { text } => self.trace(|t| t.live.push_str(&text)),
             Event::Plan { steps } => self.trace(|t| t.plan = steps),
-            Event::Progress { id, text } => self.trace(|t| if let Some(step) = t.steps.iter_mut().find(|s| s.id.as_ref() == Some(&id)) { step.progress = Some(text); }),
+            Event::Progress { id, text } => self.trace_step(Some(&id), |t| if let Some(step) = t.steps.iter_mut().find(|s| s.id.as_ref() == Some(&id)) { step.progress = Some(text); }),
             Event::Turn { running } => self.set_running(running),
             Event::Entry { entry: Entry::Reasoning { text, seconds } } => self.trace(|t| {
                 t.live.clear();
                 t.thought.push(text);
                 t.seconds += seconds;
             }),
-            Event::Entry { entry: Entry::Tool { id, name, input, summary, ok } } => self.trace(|t| {
-                // A result keeps the call's own words when it has none.
-                let summary = if summary.is_empty() { input.unwrap_or_default() } else { summary };
-                let step = Step { id, name, summary, ok, progress: None };
-                match t.steps.iter_mut().find(|s| step.id.is_some() && s.id == step.id) {
+            Event::Entry { entry: Entry::Tool { id, name, input, summary, ok } } => self.trace_step(id.clone().as_deref(), |t| {
+                let failed = ok == Some(false);
+                match t.steps.iter_mut().find(|s| id.is_some() && s.id == id) {
                     Some(open) => {
-                        // What was asked for reads better than what came back, unless it failed.
-                        let summary = if step.ok == Some(false) { format!("{}: {}", open.summary, step.summary) } else { open.summary.clone() };
-                        *open = Step { summary, ..step };
+                        // What was asked for reads better than what came back; a failure adds why.
+                        let error = Some(summary).filter(|s| failed && !s.is_empty() && *s != open.summary);
+                        *open = Step { id, name, summary: std::mem::take(&mut open.summary), ok, error, progress: None };
                     }
-                    None => t.steps.push(step),
+                    None => {
+                        // A result keeps the call's own words when it has none.
+                        let asked = input.unwrap_or_default();
+                        let (summary, error) = match summary {
+                            s if s.is_empty() => (asked, None),
+                            s if failed && s != asked => (asked, Some(s)),
+                            s => (s, None),
+                        };
+                        t.steps.push(Step { id, name, summary, ok, error, progress: None });
+                    }
                 }
             }),
             Event::Entry { entry } => {
@@ -843,8 +870,9 @@ impl ChatPane {
         // `act` lists what will happen in words; another tool shows its command as written.
         let act = tool == "act";
         // Wraps, unlike a code block: nobody should approve a command whose end is out of sight.
-        let detail = (!detail.is_empty()).then(|| div().id(("chat-detail", ix)).p(u(12.)).max_h(u(200.)).overflow_y_scroll().rounded(u(8.))
-            .border_1().border_color(t.border).bg(t.background).text_color(t.foreground).text_size(u(13.)).line_height(u(20.))
+        // No box of its own, so it lines up with the title.
+        let detail = (!detail.is_empty()).then(|| div().id(("chat-detail", ix)).max_h(u(200.)).overflow_y_scroll()
+            .text_color(t.foreground).text_size(u(13.)).line_height(u(20.))
             .when(!act, |d| d.font_family(t.font_mono.clone()))
             .children(detail.lines().map(|line| div().child(line.to_owned()))));
         let title = if act { ai::Sentence::new().text("Allow the orchestrator to do this?") }
@@ -901,7 +929,7 @@ impl ChatPane {
     /// What the turn thought and did, as one line.
     fn trace(&self, ix: usize, trace: &Trace, cx: &mut Context<Self>) -> AnyElement {
         // Once the reply streams, the line is done: the reply shows what happens.
-        let running = self.transcript.running && self.transcript.live.is_empty() && self.transcript.trace_at() == Some(ix);
+        let running = self.transcript.working(ix, trace);
         let reasoning = if self.reasoning == Fold::Hidden { vec![] } else { trace.paragraphs() };
         let this = cx.weak_entity();
         ai::Trace::new(("chat-trace", ix), trace.label(running)).running(running).line(self.trace != Fold::Hidden)
@@ -1262,5 +1290,47 @@ mod tests {
             assert_eq!(file_in(&folder, token), None, "{token:?}");
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_decided_card_is_not_rewritten_by_a_later_request_with_its_id() {
+        let mut t = Transcript::default();
+        let approval = |state: &str| entry(json!({"kind":"approval","id":"1","tool":"Bash","detail":"rm","state":state}));
+        let question = |answers: Value| entry(json!({"kind":"question","id":"1","questions":[],"answers":answers}));
+        for e in [approval("pending"), approval("allowed"), question(json!(null)), question(json!([["Yes"]]))] { t.apply(e); }
+        t.apply(approval("pending"));
+        t.apply(question(json!(null)));
+        assert_eq!(t.len(), 4);
+        assert!(matches!(&t.entries[0], Entry::Approval { state: ApprovalState::Allowed, .. }));
+        assert!(matches!(&t.entries[1], Entry::Question { answers: Some(_), .. }));
+    }
+
+    #[test]
+    fn a_result_finds_its_step_after_a_message_sent_mid_turn() {
+        let mut t = Transcript::default();
+        t.apply(entry(json!({"kind":"user","text":"hi"})));
+        t.apply(event("turn", json!({"running":true})));
+        let step = |ok: Value, summary: &str| entry(json!({"kind":"tool","id":"tool-1","name":"Bash","summary":summary,"ok":ok}));
+        t.apply(step(json!(null), "ls"));
+        t.apply(entry(json!({"kind":"user","text":"also"})));
+        t.apply(event("progress", json!({"id":"tool-1","text":"line 4"})));
+        t.apply(step(json!(false), "denied"));
+        let traces: Vec<_> = t.entries.iter().filter_map(|e| match e { Entry::Trace(t) => Some(t), _ => None }).collect();
+        assert_eq!(traces.len(), 1);
+        assert_eq!(traces[0].lines(false)[0].state, ai::StepState::Failed);
+    }
+
+    #[test]
+    fn a_failed_step_says_why_after_a_colon() {
+        let line = |events: &[Value]| {
+            let mut t = Transcript::default();
+            for e in events { t.apply(entry(e.clone())); }
+            traced(&t).lines(false)[0].text.to_string()
+        };
+        let step = |id: Value, name: &str, summary: &str, ok: Value| json!({"kind":"tool","id":id,"name":name,"summary":summary,"ok":ok});
+        assert_eq!(line(&[step(json!(null), "WebSearch", "no network", json!(false))]), "WebSearch: no network");
+        assert_eq!(line(&[step(json!("a"), "server.tool", "", json!(null)), step(json!("a"), "server.tool", "error", json!(false))]), "server.tool: error");
+        assert_eq!(line(&[step(json!("a"), "server.tool", "", json!(null)), step(json!("a"), "server.tool", "", json!(false))]), "server.tool");
+        assert_eq!(line(&[step(json!("a"), "Bash", "ls", json!(null)), step(json!("a"), "Bash", "ls", json!(false))]), "Bash ls");
     }
 }

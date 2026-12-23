@@ -14,7 +14,7 @@ fn steps(running: bool) -> Vec<TraceStep> {
     ]
 }
 
-fn failed() -> Vec<TraceStep> { vec![TraceStep { text: "WebSearch no network".into(), state: StepState::Failed }] }
+fn failed() -> Vec<TraceStep> { vec![TraceStep { text: "WebSearch: no network".into(), state: StepState::Failed }] }
 
 fn traces() -> impl IntoElement {
     let thought = || vec![SharedString::from("The row has a fixed width. A helper can fix it and take a screenshot at 320 px.")];
@@ -43,7 +43,7 @@ fn questions() -> impl IntoElement {
 
 fn approval() -> impl IntoElement {
     Confirmation::new("approval").title(Sentence::new().text("Allow the orchestrator to do this?"))
-        .child(div().p(u(12.)).rounded(u(8.)).border_1().text_size(u(13.)).line_height(u(20.)).child(div().child("Close pane t2 (a running shell)")))
+        .child(div().text_size(u(13.)).line_height(u(20.)).child(div().child("Close pane t2 (a running shell)")))
         .action("always", "Always allow", Variant::Ghost).action(REJECT, "Deny", Variant::Outline).action(APPROVE, "Allow", Variant::Default)
 }
 
