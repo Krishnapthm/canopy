@@ -22,7 +22,7 @@ const EXPERIMENT = "0";
 
 type Tokens = { input: number; cached: number; cache_write?: number; output: number; context: number };
 export type Span = {
-  trace: string; id: string; parent: string | null; kind: "turn" | "model" | "action" | "report"; name: string;
+  trace: string; id: string; parent: string | null; kind: "turn" | "model" | "action" | "report" | "wait"; name: string;
   start: number; ms: number; ok: boolean; thread?: string; model?: string; effort?: string; tokens?: Tokens;
   error?: string; input?: string; output?: string;
 };
@@ -83,7 +83,7 @@ const nanos = (ms: number) => `${BigInt(ms) * 1_000_000n}`;
 
 /** The attributes MLflow reads a span's type, inputs, outputs, model and tokens from. */
 function attributes(s: Span) {
-  const type = { turn: "AGENT", model: "LLM", action: "TOOL", report: "CHAIN" }[s.kind] ?? "UNKNOWN";
+  const type = { turn: "AGENT", model: "LLM", action: "TOOL", report: "CHAIN", wait: "CHAIN" }[s.kind] ?? "UNKNOWN";
   const out = [str("mlflow.spanType", type)];
   if (s.input) out.push(str("mlflow.spanInputs", JSON.stringify(inert(s.input))));
   if (s.output) out.push(str("mlflow.spanOutputs", JSON.stringify(inert(s.output))));

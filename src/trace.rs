@@ -1,5 +1,5 @@
 //! The orchestrator's local trace (`trace.enabled`): what each turn, model call, action and helper
-//! report took. The chat controller feeds a [`Tracer`]; a finished turn becomes a [`Batch`] the
+//! report took, and how long it waited for the user. The chat controller feeds a [`Tracer`]; a finished turn becomes a [`Batch`] the
 //! window writes off the UI thread, as JSON lines in `<app home>/traces`, one file per thread per
 //! day, readable by the owner only. Nothing is sent anywhere. `scripts/trace-view` reads the
 //! files. See docs/wiki/Traces-and-Evals.md.
@@ -67,6 +67,8 @@ struct Turn {
     error: Option<String>,
     spans: Vec<Value>,
     calls: Vec<Call>,
+    /// Since when the turn waits for the user's answer or approval.
+    asking: Option<Instant>,
     usage: TokenUsage,
     /// The prompt size of the latest model call.
     context: u64,
@@ -176,6 +178,25 @@ impl Tracer {
         self.effort = effort.to_owned();
     }
 
+    /// Whether the turn now waits for the user (a question or an approval). The wait is a span of
+    /// its own, "waiting for you", and no model call's or action's time.
+    pub fn waiting(&mut self, on: bool) {
+        let Some(turn) = &mut self.turn else { return };
+        let now = Instant::now();
+        if on {
+            if turn.asking.is_none() {
+                turn.asking = Some(now);
+                if !turn.usage_first { turn.answered.get_or_insert(now); }
+            }
+            return;
+        }
+        let Some(since) = turn.asking.take() else { return };
+        turn.span("wait", "waiting for you", since, millis(since, now), Map::new());
+        if turn.answered.is_some() { turn.freed = Some(now); } else { turn.waiting_since = now; }
+        // A held `act` runs from the answer on.
+        for call in &mut turn.calls { call.start = now; }
+    }
+
     fn content(&self) -> bool { self.config.as_ref().is_some_and(|c| c.content) }
 
     /// A turn starts on `thread`. `name` is "turn", or "report" for one a helper's report starts.
@@ -186,7 +207,7 @@ impl Tracer {
         self.turn = Some(Turn {
             thread: thread.to_owned(), trace: id(2), root: id(1), name, start: now, start_ms: crate::model::now_ms(), waiting_since: now, answered: None, freed: None, usage_first: false,
             input: if self.content() { clean(input, TEXT_BYTES) } else { String::new() },
-            output: String::new(), error: None, spans: vec![], calls: vec![], usage: TokenUsage::default(), context: 0,
+            output: String::new(), error: None, spans: vec![], calls: vec![], asking: None, usage: TokenUsage::default(), context: 0,
         });
     }
 
@@ -289,6 +310,7 @@ impl Tracer {
 
     /// The turn ended. `usage` stands in when the brain reported no single calls.
     pub fn finish(&mut self, usage: Option<&TokenUsage>) {
+        self.waiting(false);
         let Some(config) = &self.config else { self.turn = None; return };
         let Some(mut turn) = self.turn.take() else { return };
         let mut used = turn.usage;
@@ -475,6 +497,39 @@ mod tests {
             assert_eq!(ms.len(), 4);
             assert!(ms.iter().all(|ms| (9..100).contains(ms)), "usage first {usage_first}: {ms:?}");
         }
+    }
+
+    #[test]
+    fn the_wait_for_the_user_is_its_own_span_and_nobodys_time() {
+        let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        for usage_first in [true, false] {
+            let (mut t, _dir) = tracer(if usage_first { "wait-first" } else { "wait-after" }, false);
+            t.begin("general.main", "turn", "x");
+            // One finished call tells the tracer which order this brain reports in.
+            if usage_first { t.model_call(&usage(1, 1)); }
+            pause(5);
+            if usage_first { t.model_call(&usage(1, 1)); }
+            t.waiting(true);
+            t.waiting(true);
+            pause(200);
+            t.waiting(false);
+            if !usage_first { t.model_call(&usage(1, 1)); }
+            pause(5);
+            t.model_call(&usage(1, 1));
+            t.finish(None);
+            let lines = written(&mut t);
+            let waits: Vec<&Value> = lines.iter().filter(|l| l["kind"] == "wait").collect();
+            assert_eq!(waits.len(), 1);
+            assert_eq!(waits[0]["name"], "waiting for you");
+            assert!(waits[0]["ms"].as_u64().unwrap() >= 200);
+            assert!(lines.iter().filter(|l| l["kind"] == "model").all(|l| l["ms"].as_u64().unwrap() < 200), "usage first {usage_first}: {lines:?}");
+        }
+        // A turn that ends while it waits still records the wait.
+        let (mut t, _dir) = tracer("wait-end", false);
+        t.begin("general.main", "turn", "x");
+        t.waiting(true);
+        t.finish(None);
+        assert!(written(&mut t).iter().any(|l| l["kind"] == "wait"));
     }
 
     #[test]

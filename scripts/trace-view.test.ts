@@ -79,3 +79,10 @@ test("the app home follows Canopy's own order", () => {
   expect(appHome({ CANOPY_HOME: "/x" })).toBe("/x");
   expect(appHome({ XDG_CONFIG_HOME: "/c" })).toBe("/c/canopy");
 });
+
+test("the wait for the user shows as a span of its own", () => {
+  const wait: Span = { trace, id: "eeeeeeeeeeeeeeee", parent: "aaaaaaaaaaaaaaaa", kind: "wait", name: "waiting for you", start: 1_800_000_000_100, ms: 12_600, ok: true };
+  const all = [...parse(JSON.stringify(wait)), { ...wait, id: "aaaaaaaaaaaaaaaa", parent: null, kind: "turn" as const, name: "turn" }];
+  expect(tree(all)).toContain("`- waiting for you  +0 ms  12.6 s");
+  expect(JSON.stringify(otlp(all))).toContain('"waiting for you"');
+});
