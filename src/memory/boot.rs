@@ -1,6 +1,7 @@
 //! L0: what the orchestrator reads at every session start, inside `memory.boot_budget`.
 
-use super::{Card, ProjectSlug, Store};
+use super::{Card, Note, NoteStatus, ProjectSlug, Store};
+use crate::settings::MemoryBoot;
 use chrono::NaiveDate;
 
 /// Tokens as this module counts them: characters / 4, rounded up.
@@ -10,6 +11,10 @@ pub fn tokens(text: &str) -> usize { text.chars().count().div_ceil(4) }
 pub const HOW: &str = "Memory is plain files. Look things up with `canopy memory search <terms>` and `canopy memory read <file>`; save a fact with `canopy memory remember <text>`.\n\
 The profile and project card below are always loaded; notes, journals and old threads are searched, never loaded whole.\n\
 Never save secrets, ID or account numbers; anything the person asked to forget stays forgotten.";
+
+/// [`HOW`] for the orchestrator chat, which has no shell.
+pub const CHAT_HOW: &str = "Search memory with look (what: memory); save a fact the user asks you to with act remember.\n\
+Never save secrets, ID or account numbers; anything the user asked to forget stays forgotten.";
 
 /// The budget for a brain with a small context: at most 1/16 of it, never below 200 tokens, never
 /// above `boot_budget`. None (context unknown) keeps `boot_budget`.
@@ -25,18 +30,37 @@ impl Section {
 }
 
 impl Store {
-    /// The L0 packet: the how-memory lines, the profile, the project card and the last 3 journal
-    /// digests, in that priority. Sections that do not fit are cut line by line, and lower ones
+    /// One line per project card and active note: its path and first line.
+    fn one_line_index(&self) -> String {
+        self.list().into_iter().filter(|(rel, _)| (rel.starts_with("notes/") || rel.starts_with("projects/")) && rel.ends_with(".md")).filter_map(|(rel, _)| {
+            let text = self.read(&self.root().join(&rel));
+            let body = if rel.starts_with("notes/") {
+                let note = Note::parse(&text, "");
+                if note.status == NoteStatus::Superseded { return None; }
+                note.body
+            } else { text };
+            let first = body.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or_default().trim_start_matches("- ");
+            Some(format!("- {rel}: {}", first.chars().take(80).collect::<String>()))
+        }).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The L0 packet: the how-memory lines, the profile and, by `memory.boot`, a one-line index of
+    /// the rest (`index`) or the project card and the last 3 journal digests (`full`), in that priority. Sections that do not fit are cut line by line, and lower ones
     /// are dropped, so the packet is never over `budget_tokens`. Empty sections are left out.
-    pub fn boot_packet(&self, project: Option<&ProjectSlug>, today: NaiveDate, budget_tokens: usize) -> String {
+    pub fn boot_packet(&self, project: Option<&ProjectSlug>, today: NaiveDate, budget_tokens: usize, mode: MemoryBoot) -> String {
         let mut sections = vec![Section { header: "How memory works".into(), body: HOW.into() }];
         let profile = self.card_text(&Card::Profile);
         if !profile.is_empty() { sections.push(Section { header: "Profile".into(), body: profile }); }
-        if let Some(p) = project {
+        let full = mode == MemoryBoot::Full;
+        if !full {
+            let index = self.one_line_index();
+            if !index.is_empty() { sections.push(Section { header: "Index".into(), body: index }); }
+        }
+        if let Some(p) = project.filter(|_| full) {
             let card = self.card_text(&Card::Project(p.clone()));
             if !card.is_empty() { sections.push(Section { header: format!("Project {p}"), body: card }); }
         }
-        for date in self.journal_dates(today).into_iter().filter(|d| !self.journal_digest(d).is_empty()).take(3) {
+        for date in self.journal_dates(today).into_iter().filter(|d| full && !self.journal_digest(d).is_empty()).take(3) {
             let lines: Vec<String> = self.journal_digest(&date).into_iter().map(|l| format!("- {l}")).collect();
             sections.push(Section { header: format!("Journal {date}"), body: lines.join("\n") });
         }
