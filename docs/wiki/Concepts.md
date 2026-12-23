@@ -107,7 +107,7 @@ Details: [Quotes](Quotes), and the [Point Agents at Things](Point-Agents-at-Thin
 
 Agents can start other agents, and Canopy keeps them visible.
 
-- A **helper** is a full agent another agent starts with `canopy spawn`. It runs in its own terminal next to its parent, already wired to it, and reports back with `hc send` when it is done or stuck. You can enter it and talk to it like any agent.
+- A **helper** is a full agent another agent starts with `canopy spawn`. It runs in its own terminal next to its parent, already wired to it, and reports back with `canopy send` when it is done or stuck. You can enter it and talk to it like any agent.
 - An **in-process sub-agent** is one an agent runs inside itself, such as Claude Code's built-in sub-agents. Canopy shows each as a small pane next to the parent, marked working then done, with a read-only transcript you can follow.
 
 Details: [Sub-Agents](Sub-Agents), and the [Delegate to Helpers](Delegate-to-Helpers) guide.

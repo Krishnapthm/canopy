@@ -1283,7 +1283,8 @@ including a small herdr-core skill you can install with the user's permission.
 `canopy commands` lists app commands and arguments without needing an open window.
 
 - `hc ls --json`, `hc read t3 --lines 50`, `hc run --json --cwd <dir> --label k=v -- <cmd>`,
-  `hc label t3 k=v`, `hc send t3 "text"`, `hc wait t3`. `hc --help` for all.
+  `hc label t3 k=v`, `hc wait t3`. `hc --help` for all. To message an
+  agent use `canopy send t3 "text"`, which checks that you may; `hc send` skips the check.
 - Other machines: `hc machine ls`; `hc run --on <machine> ...` starts a
   terminal there (`vps/t7`), `hc exec --on <machine> git status` runs one
   command there and prints exactly its output.
@@ -1397,9 +1398,9 @@ as a real agent they can see and talk to:
 program is a key in programs.json (`claude`, `codex`, ...); Canopy adds its
 flags and note, starts it in your folder and space with `hc run --bg`, and the
 core records you as its parent, so it is wired to you. Canopy ends its first
-message with a request to report back with `hc send <your terminal> "..."`
+message with a request to report back with `canopy send <your terminal> "..."`
 when it is done or stuck; wait for helpers with `hc wait --children any` and
-message one with `hc send`. Do not start agent CLIs directly from your
+message one with `canopy send`. Do not start agent CLIs directly from your
 shell. Your built-in sub-agent tool is still fine for your own quick lookups.
 Typed notifications ("Claude Code has a question", "Codex finished") are automatic: Canopy's
 hooks report them for Claude Code and Codex at no token cost. To tell the person something
@@ -1435,14 +1436,14 @@ Wire is the set of edges between cells. The person draws an edge between two
 cells of one space (hover a cell, drag from a side "+" to another cell, or click
 the "+" and then the other cell); the edge is an introduction: it says who may be
 talked to. Sub-agents and spawned helpers are wired to their parent already.
-Canopy carries no messages: agents use the core's own commands, and a message
+Canopy carries no messages: agents use `canopy send`, which checks the caller and runs the core's `hc send`, and a message
 arrives as `<hc from="tN name">...</hc>`.
 
 ```sh
 canopy wire                        # who you are, your wired peers with their hc address and state
-hc send <terminal> "<text>"        # message a peer (add --wait to block for its reply)
-hc wait <terminal>                 # block until a peer finishes its turn or answers
-hc read <terminal> --lines 40      # a peer's screen
+canopy send <terminal> "<text>"    # message a peer
+canopy wait <terminal>             # block until a peer finishes its turn or answers
+canopy read <terminal> --lines 40  # a peer's screen
 hc wait --children any             # wait for your spawned helpers
 ```
 
@@ -1618,7 +1619,7 @@ binary, `{note}` to the plain note, and `{note_json}` to a JSON string literal
 (also a valid TOML basic string). JSON-shaped flag words are expanded as JSON
 so embedded quotes and newlines stay valid.
 
-The note teaches `hc send`, `hc wait` and `hc read`, `canopy wire` for peers,
+The note teaches `canopy send`, `canopy wait` and `canopy read`, `canopy wire` for peers,
 and `canopy spawn` for helpers.
 Claude gets the Canopy session plugin through `CLAUDE_CODE_PLUGIN_DIRS`,
 which every local Canopy terminal sets, so any `claude` started there loads it.

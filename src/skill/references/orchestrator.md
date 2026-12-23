@@ -19,10 +19,10 @@ before they answer, do not retry: the answer is typed into your terminal as `Can
 ## Tier-checked messaging
 
 Use `canopy send <terminal> <text>`, `canopy wait <terminal>` and `canopy read <terminal> [--lines n]`
-instead of raw `hc send|wait|read`. Canopy checks you may act on that terminal: one you spawned
+not raw `hc send|wait|read`. Canopy checks you may act on that terminal: one you spawned
 (transitively), one wired to you, or any if you are the orchestrator. A refusal names the rule and the
-fix, for example `only the orchestrator or the agent that spawned t3 may stop it`. Raw `hc` still works
-but skips the check, so use it only for what the checked verbs lack (`hc send ... --wait` blocks for a reply).
+fix, for example `only the orchestrator or the agent that spawned t3 may stop it`. Raw `hc` skips
+the check, so do not use it to message. To block for a reply, `canopy send`, then `canopy wait`.
 Tiers guard you from mistakes; they are not a security boundary.
 
 ## Verifying with helpers

@@ -76,7 +76,7 @@ canopy pane read p4                               # use the simulator pane ID pr
   `hc run --bg --cwd "$PWD" -- npm run dev` or
   `hc run --bg --cwd "$PWD" -- docker compose up`. Keep the process in the
   foreground inside its pane so the person can see its logs and stop it.
-  `hc run` prints the wired terminal address. Use `hc read <address>` for its logs. The simulator cannot read the Mac's files, so a local
+  `hc run` prints the wired terminal address. Use `canopy read <address>` for its logs. The simulator cannot read the Mac's files, so a local
   folder needs a loopback server; the browser can open an absolute file path
   directly.
 - `booted` uses the device in a wired simulator pane when one is picked. Otherwise it means the booted simulator. If none is booted, or several are and the
@@ -122,12 +122,12 @@ When the person asks for sub-agents, helpers, a team or peers:
 canopy spawn codex --name api-review -- "Review src/api for error handling"
 canopy spawn claude --name ui-review --model sonnet -- "Review src/ui"
 hc wait --children any        # block until a helper finishes or asks something
-hc send t9 "also check auth"  # message one
+canopy send t9 "also check auth"  # message one
 ```
 
 The program is a key in `programs.json` (`claude`, `codex`, ...). Each helper is a
 real agent in its own pane, wired to you, told to report back with
-`hc send <your terminal> "..."`. Do not start agent CLIs directly from your shell.
+`canopy send <your terminal> "..."`. Do not start agent CLIs directly from your shell.
 Your harness's built-in sub-agent tool is still fine for your own quick lookups.
 
 ## Tell the person

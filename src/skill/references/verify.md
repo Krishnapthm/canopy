@@ -30,4 +30,4 @@ canopy verify report --check "sign-out" --fail --shot /tmp/signout.png --steps "
 `--pass` or `--fail` is required, `--shot` can repeat (absolute or relative path to a file that
 exists), and `--steps` is how to reproduce, as plain text. The report goes to the orchestrator's chat.
 If you finish without reporting, the chat shows "unverified: <you> finished without evidence".
-Then message your parent with `hc send` as usual.
+Then message your parent with `canopy send` as usual.

@@ -11,7 +11,7 @@ This guide covers the two kinds of helpers and how to work with each.
 | Started by | The agent running `canopy spawn` | The agent's own sub-agent feature |
 | Runs in | Its own terminal pane | Inside the parent agent |
 | You can | Enter it, type to it, stop it | Follow its transcript, read only |
-| Talks back | `hc send` to the parent | Through the parent |
+| Talks back | `canopy send` to the parent | Through the parent |
 | Available for | Any agent Canopy knows | Claude Code |
 
 Use visible helpers for real work you might want to steer. In-process sub-agents are fine for quick lookups the parent handles on its own.
@@ -38,7 +38,7 @@ What happens next:
 2. The helper receives its task, with one sentence added at the end telling it how to report back:
 
    ```text
-   When you are done or stuck, report to your parent with: hc send t4 "<what you did or need>"
+   When you are done or stuck, report to your parent with: canopy send t4 "<what you did or need>"
    ```
 
 3. The parent waits with `hc wait --children any`, which returns each time a helper finishes, blocks or exits.

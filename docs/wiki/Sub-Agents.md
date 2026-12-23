@@ -26,7 +26,7 @@ canopy spawn codex --name docs -- Update the README for the new verbose flag.
 The helper starts in the parent's folder and space, wired to the parent. When a task is given, Canopy adds one sentence to the end of it, with `<parent>` replaced by the parent's terminal address:
 
 ```text
-When you are done or stuck, report to your parent with: hc send <parent> "<what you did or need>"
+When you are done or stuck, report to your parent with: canopy send <parent> "<what you did or need>"
 ```
 
 Without a task, nothing is added.
