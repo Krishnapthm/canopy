@@ -351,6 +351,8 @@ impl AppWindow {
             },
             canvas::Kind::Pdf { path, .. } | canvas::Kind::Image { path } =>
                 ("icons/file-text.svg".into(), file_name(path)),
+            canvas::Kind::Visual { path, .. } => ("icons/layers.svg".into(),
+                crate::visual::Visual::parse(Path::new(path)).map_or_else(|| file_name(path), |v| v.name.as_str().to_owned())),
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => {
                 return ("icons/x.svg".into(), id.to_owned(), None);
             }
@@ -385,7 +387,11 @@ impl AppWindow {
                 comments = Some(crate::comments::Target::Pdf(Path::new(path).to_owned()));
                 (None, self.pdf_body(id, path, cx)?, file_name(path))
             }
-            canvas::Kind::Image { path } => (None, self.image_body(pane, path, cx), file_name(path)),
+            canvas::Kind::Image { path } => (None, self.image_body(pane, path, crate::comments::Target::Image(Path::new(path).to_owned()), cx), file_name(path)),
+            canvas::Kind::Visual { path, .. } => {
+                comments = visual_pane::target(path);
+                (None, self.visual_body(pane, path, layout, cx), file_name(path))
+            }
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => return None,
         };
         let wired = self.wired_agent(id);

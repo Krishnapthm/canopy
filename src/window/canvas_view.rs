@@ -25,6 +25,7 @@ mod verify;
 mod pane_commands;
 mod wired_close;
 pub(super) mod browser;
+mod visual_pane;
 #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
 mod browser_cef;
 mod browser_mask;
@@ -217,6 +218,14 @@ pub(super) struct State {
     pdf_drops: Vec<Entity<gpui_pdf::PdfView>>,
     /// Image paths that failed to load, so each toasts once.
     image_errors: HashSet<String>,
+    /// Visuals being redrawn, or whose newest file did not draw, by shown path (visual_pane.rs).
+    visual_redraw: HashMap<String, visual_pane::Redraw>,
+    /// When each visual folder's working file was last seen changed; visuals changed before
+    /// Canopy started (`visuals_since`) are not news.
+    visual_seen: HashMap<std::path::PathBuf, std::time::SystemTime>,
+    visuals_since: std::time::SystemTime,
+    /// Stills of HTML visuals made by an installed browser where there is no embedded web view.
+    visual_stills: HashMap<String, Arc<RenderImage>>,
 }
 
 /// Tile view of the current place (leaving it calls `State::untile`): the camera from before
@@ -453,6 +462,10 @@ impl State {
             pdfs: HashMap::new(),
             pdf_drops: Vec::new(),
             image_errors: HashSet::new(),
+            visual_redraw: HashMap::new(),
+            visual_seen: HashMap::new(),
+            visuals_since: std::time::SystemTime::now(),
+            visual_stills: HashMap::new(),
         }
     }
     /// The requested camera before animation finishes, for keyboard integration tests.
@@ -723,7 +736,7 @@ impl AppWindow {
         self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
                 canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return c.space.clone(),
-                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => return c.space.clone(),
+                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return c.space.clone(),
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
             };
@@ -1196,7 +1209,7 @@ impl AppWindow {
             .iter()
             .map(|i| {
                 doc.panes.get(*i)
-                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Chat => None })
+                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => None })
                     .and_then(|p| indices.iter().position(|j| ids[*j] == p))
             })
             .collect();
@@ -2743,7 +2756,7 @@ impl AppWindow {
                     });
                 }
                 canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. }
-                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => {}
+                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => {}
             }
         }
         if let Some(id) = state.active_panel_pane()
@@ -2805,8 +2818,13 @@ impl AppWindow {
         let canonical = path.canonicalize().map_err(|e| format!("Can't open {name}: {e}"))?
             .to_string_lossy().into_owned();
         let kind = file_kind(Path::new(&canonical));
-        self.validate_preview(Path::new(&canonical), kind)?;
-        let (kind, natural) = match kind {
+        // A file under .canopy/visuals opens as a visual: same placement, reuse and wiring.
+        let visual = crate::visual::Visual::parse(Path::new(&canonical));
+        if visual.is_some() { crate::visual::check(Path::new(&canonical)).map_err(|e| format!("Can't open {name}: {e}"))?; }
+        else { self.validate_preview(Path::new(&canonical), kind)?; }
+        let (kind, natural) = if visual.is_some() {
+            (visual_pane::kind(&canonical), visual_pane::natural(Path::new(&canonical)))
+        } else { match kind {
             FileKind::Image => {
                 let (w, h) = self.open_image(path, &canonical).map_err(|_| format!("Can't open {name}: not a readable image"))?;
                 let natural = canophy::Natural { content: canophy::WorldSize::new(w as f32, h as f32), chrome: canophy::WorldSize::default() };
@@ -2815,12 +2833,13 @@ impl AppWindow {
             FileKind::Pdf => (canvas::Kind::Pdf { path: canonical.clone(), highlights: vec![] }, None),
             FileKind::Svg | FileKind::Word | FileKind::Html | FileKind::Markdown | FileKind::Jsonl | FileKind::Text =>
                 (canvas::Kind::File { path: canonical.clone(), role }, None),
-        };
+        } };
         let path = canonical;
+        let visual_dir = visual.map(|v| v.dir());
         let doc = &mut self.canvas_state.doc;
         // An HTML file showing its Preview is a browser pane on the canvas; reopening keeps it.
         let reuse = doc.panes.iter().find(|p| doc.docked(&p.id) == docked && (!docked || p.space == space)
-            && (p.path() == Some(path.as_str()) ||
+            && (p.path() == Some(path.as_str()) || visual_dir.as_deref().is_some_and(|dir| visual_pane::shows(p, dir)) ||
                 matches!(&p.kind, canvas::Kind::Browser { source: Some(source), .. } if *source == path))).map(|p| p.id.clone());
         let (id, kind_name, parsed) = if let Some(pane) = reuse.and_then(|id| doc.panes.iter_mut().find(|p| p.id == id)) {
             // A reopened file pane moves to where it was opened.
@@ -2829,6 +2848,8 @@ impl AppWindow {
             if let canvas::Kind::File { role: current, .. } = &mut pane.kind && role == canvas::FileRole::Plan {
                 *current = role;
             }
+            // Reopening a visual shows the version asked for in the pane it already has.
+            if visual_dir.is_some() && pane.path() != Some(path.as_str()) { pane.kind = kind.clone(); }
             // A pane that changes space leaves its wires behind: wires join one space only.
             if pane.space != space {
                 pane.space = space;
@@ -2885,6 +2906,7 @@ impl AppWindow {
         self.sync_browsers(cx);
         self.sync_pdf_views(parsed, window, cx);
         self.sync_image_sizes(window, cx);
+        self.sync_visual_stills(None, window, cx);
         let plan_paths: HashSet<_> = self.canvas_state.doc.panel.tabs.iter().filter_map(|tab| match tab {
             canvas::PanelTab::File { path, role: canvas::FileRole::Plan, .. } => Some(path.clone()),
             canvas::PanelTab::File { .. } | canvas::PanelTab::Pane(_) => None,
@@ -2892,7 +2914,7 @@ impl AppWindow {
             canvas::Kind::File { path, role: canvas::FileRole::Plan } => Some(path.clone()),
             canvas::Kind::File { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. }
             | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. }
-            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => None,
+            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => None,
         })).collect();
         let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
             .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
@@ -2951,7 +2973,7 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         let paths: HashSet<_> = state.doc.panes.iter().filter_map(|pane| match &pane.kind {
             canvas::Kind::Browser { source, .. } => source.as_deref(),
-            canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } => pane.path(),
+            canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } | canvas::Kind::Visual { .. } => pane.path(),
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => None,
         }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
             .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
@@ -2991,7 +3013,10 @@ impl AppWindow {
                     watch.coalesce();
                     let read = path.clone();
                     let kind = file_kind(Path::new(&path));
+                    let visual = crate::visual::Visual::parse(Path::new(&path)).is_some();
                     let Some(target) = this.update_in(cx, |this, _, _| {
+                        // The last good render stays; a note says so only if the redraw is slow.
+                        if visual { this.canvas_state.visual_redraw.insert(path.clone(), visual_pane::Redraw::Pending); }
                         let state = &this.canvas_state;
                         let plan = state.doc.panel.tabs.iter().any(|tab| matches!(tab,
                             canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == &path))
@@ -3004,6 +3029,16 @@ impl AppWindow {
                             state.comment_sets.contains_key(&target).then_some(target)
                         }
                     }).ok() else { break };
+                    if visual {
+                        // Only a redraw slower than a glance shows its note: a timer only while it is pending.
+                        let (weak, shown) = (this.clone(), path.clone());
+                        cx.spawn(async move |cx| {
+                            cx.background_executor().timer(Duration::from_millis(150)).await;
+                            let _ = weak.update(cx, |this, cx| {
+                                if this.canvas_state.visual_redraw.get(&shown) == Some(&visual_pane::Redraw::Pending) { cx.notify(); }
+                            });
+                        }).detach();
+                    }
                     let comment_target = target.clone();
                     let svg = svg.clone();
                     let loaded = cx.background_executor().spawn(async move {
@@ -3016,7 +3051,16 @@ impl AppWindow {
                         let comments = comment_target.map(|target| crate::comments::Store::app_home().load(target, None));
                         Some((updated, comments))
                     }).await;
-                    let Some((updated, comments)) = loaded else { continue };
+                    let Some((updated, comments)) = loaded else {
+                        if visual {
+                            let why = crate::visual::check(Path::new(&path)).err().unwrap_or_else(|| "it did not draw".into());
+                            let _ = this.update(cx, |this, cx| {
+                                this.canvas_state.visual_redraw.insert(path.clone(), visual_pane::Redraw::Kept(why));
+                                cx.notify();
+                            });
+                        }
+                        continue;
+                    };
                     if this
                         .update_in(cx, |this, window, cx| {
                             let is_plan = matches!(target, Some(crate::comments::Target::Plan(_)));
@@ -3099,6 +3143,14 @@ impl AppWindow {
                 }
             }
             FileReload::Image(image) => {
+                // The new drawing decoded: it replaces the last good one.
+                state.visual_redraw.remove(path);
+                // A redrawn SVG visual may have a new size; the decoded picture's is scaled.
+                if file_kind(Path::new(path)) == FileKind::Svg && crate::visual::Visual::parse(Path::new(path)).is_some()
+                    && let Ok(size) = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| crate::visual::svg_size(&b))
+                {
+                    state.image_sizes.insert(path.to_owned(), size);
+                }
                 if file_kind(Path::new(path)) == FileKind::Image {
                     let dimensions = image.size(0);
                     state.image_sizes.insert(path.to_owned(), (dimensions.width.into(), dimensions.height.into()));
@@ -3115,6 +3167,12 @@ impl AppWindow {
                 }
                 if file_view::is_browser_file(path) {
                     self.reload_html_previews(path);
+                    if crate::visual::Visual::parse(Path::new(path)).is_some() { self.sync_visual_stills(Some(path), window, cx); }
+                }
+                if self.person.visuals_version_on == settings::VisualVersionOn::Save
+                    && crate::visual::Visual::parse(Path::new(path)).is_some_and(|v| v.at == crate::visual::Version::Working)
+                {
+                    self.snapshot_visuals(vec![Path::new(path).to_owned()], window, cx);
                 }
             }
         }
@@ -4282,7 +4340,7 @@ impl AppWindow {
         let members: Vec<_> = self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
                 canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return None,
-                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => return None,
+                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return None,
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
             };
@@ -4775,7 +4833,8 @@ impl AppWindow {
                     if browser { this.select_browser_pane(&raise); }
                     cx.notify();
                 }))
-                .when(!browser, |d| d.on_mouse_down(MouseButton::Right,
+                // A browser's page has its own menu; a resting visual's still gets the pane menu.
+                .when(!matches!(card.kind, canvas::Kind::Browser { .. }), |d| d.on_mouse_down(MouseButton::Right,
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         let mut items = this.pane_helper_menu_items(&pane_menu, cx);
                         if shutdown {
@@ -5392,6 +5451,10 @@ impl AppWindow {
                     self.preview_card(card, path, cam(card), cx)
                 }
                 canvas::Kind::Image { path } => self.image_card(card, path, cam(card), cx),
+                canvas::Kind::Visual { path, .. } => {
+                    drawn_pages.extend(self.page_key(&card.id));
+                    self.visual_card(card, path, cam(card), cx)
+                }
                 canvas::Kind::Pdf { path, .. } => {
                     let Some(element) = self.pdf_card(card, path, cam(card), cx) else { continue };
                     element

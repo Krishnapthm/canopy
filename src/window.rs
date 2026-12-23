@@ -2424,6 +2424,7 @@ impl AppWindow {
         let visible: HashSet<String> = self.visible_addresses().into_iter().collect();
         let mut alerts = Vec::new();
         let mut glows = Vec::new();
+        let mut turned = Vec::new();
         let mut notices = Vec::new();
         for (addr, rec) in &self.live {
             if let Some(label) = rec.pointer("/labels/canopy.notice").and_then(Value::as_str)
@@ -2449,10 +2450,23 @@ impl AppWindow {
             }
             changed |= self.model.set_word(addr, word, app, looking);
             let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
+            // A local agent finished a turn: its project's visuals may be new or have versions to keep.
+            if self.listed_once && !addr.contains('/') && self.model.agents.get(addr).is_some_and(|a| turn > a.turn)
+                && let Some(cwd) = self.cwds.get(addr)
+            {
+                turned.push((std::path::PathBuf::from(cwd), Some(addr.clone())));
+            }
             let label = rec.pointer("/labels/herdr.seen").and_then(Value::as_str).and_then(|s| s.parse::<u64>().ok());
             changed |= self.model.set_turn(addr, turn, label.max(self.written_seen.get(addr).copied()));
         }
         self.written_seen.retain(|a, _| self.live.contains_key(a));
+        if !turned.is_empty() {
+            // Harnesses without hooks: what the agent drew this turn opens now.
+            self.visuals_changed(turned.clone(), window, cx);
+            if self.person.visuals_version_on == settings::VisualVersionOn::Turn {
+                self.snapshot_visuals(turned.into_iter().map(|(cwd, _)| cwd).collect(), window, cx);
+            }
+        }
         self.notices.retain(|a, _| self.live.contains_key(a));
         self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
@@ -2486,6 +2500,34 @@ impl AppWindow {
         if let Some(address) = self.notification_focus.take() {
             self.focus_notification(address, window, cx);
         }
+    }
+
+    /// Saves new versions of the visuals in these folders' projects (`.canopy/visuals`, see
+    /// src/visual.rs), off the window thread, and toasts new ones out of sight. A failure
+    /// toasts: a lost version is lost work.
+    pub(crate) fn snapshot_visuals(&mut self, folders: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let keep = self.person.visuals_keep;
+        cx.spawn_in(window, async move |this, cx| {
+            let errors = cx.background_executor().spawn(async move {
+                let mut roots: Vec<_> = folders.iter().filter_map(|folder| crate::visual::existing_root(folder)).collect();
+                roots.sort();
+                roots.dedup();
+                let (mut taken, mut errors) = (Vec::new(), Vec::new());
+                for root in &roots {
+                    let (t, e) = crate::visual::snapshot_all(root, keep);
+                    taken.extend(t);
+                    errors.extend(e);
+                }
+                (taken, errors)
+            }).await;
+            let (taken, errors) = errors;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.toast_new_versions(&taken, window, cx);
+                if !errors.is_empty() {
+                    this.toast(Toast { title: "Visual versions not saved".into(), body: Some(errors.join("\n")), level: Level::Error, action: None }, window, cx);
+                }
+            });
+        }).detach();
     }
 
     /// Tells the person an agent needs them or finished: Canopy's sounds, and a
@@ -3471,6 +3513,7 @@ impl AppWindow {
             | "canvas.browser_copy" | "canvas.browser_viewport" | "canvas.browser_expand" | "canvas.browser_pop"
             | "canvas.browser_cookies" | "canvas.browser_links" | "canvas.browser_clear" | "canvas.browser_inspect" | "canvas.browser_open_file" | "canvas.browser_allow_folder"
             | "canvas.browser_tab_new" | "canvas.browser_tab_select" | "canvas.browser_tab_close" => self.browser_command(name, a, person, window, cx),
+            "canvas.visual_versions" | "canvas.visual_show" | "canvas.visual_restore" | "canvas.visual_open_outside" | "canvas.visual_seen" => self.visual_command(name, a, window, cx),
             name if name.starts_with("canvas.sim_") => self.sim_command(name, a, person, window, cx),
             "canvas.pane_quote" => {
                 if !self.quote_pdf_selection(window, cx) { self.quote_image(window, cx); }

@@ -165,6 +165,7 @@ A quote the person sends arrives in your prompt as `@path:start-end` with the li
 PDF quotes from a wired preview use `@path page N` followed by the selected text.
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
 More: [references/panes-and-canvas.md](references/panes-and-canvas.md). To save or look up what the person told you to remember, use `canopy memory` ([references/memory.md](references/memory.md)).
+To show something visually, draw it with your own skills into `.canopy/visuals/<name>/index.svg` (or .png; .html for 3D): Canopy shows it in a pane wired to you and sends comments back ([more](references/panes-and-canvas.md#visuals)).
 
 ## Make or change a mod, panel or pane kind
 

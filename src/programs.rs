@@ -436,12 +436,17 @@ pub fn startable() -> Vec<Value> {
     })
 }
 
+/// What `~/` means in a skills folder: `$CANOPY_SKILL_HOME` when set, else home.
+fn skill_home() -> std::path::PathBuf {
+    std::env::var_os("CANOPY_SKILL_HOME").map(std::path::PathBuf::from).unwrap_or_else(crate::mods::home)
+}
+
 /// Each startable agent's command (`run[0]`) and its skills folder, `~/` expanded against
 /// `$CANOPY_SKILL_HOME` when set (scripts/dev keeps the install in its scratch folder), else home.
 /// The bool says Canopy's skill does not belong there: integration is off for that agent, or the
 /// agent gets the skill from the session bundle instead (`claude-plugin` hooks).
 pub fn skill_folders() -> Vec<(String, std::path::PathBuf, bool)> {
-    let home = std::env::var_os("CANOPY_SKILL_HOME").map(std::path::PathBuf::from).unwrap_or_else(crate::mods::home);
+    let home = skill_home();
     let integration = integration();
     TABLE.with(|t| t.borrow().programs.iter().filter_map(|(key, e)| {
         let command = e.run.first()?;
@@ -1082,7 +1087,8 @@ mod tests {
         let original = TABLE.with(|t| t.replace(table));
         let folders = skill_folders();
         TABLE.with(|t| t.replace(original));
-        assert_eq!(folders, vec![("agent-a".into(), crate::mods::home().join("skills"), false), ("agent-b".into(), "/custom/skills".into(), false)]);
+        // skill_home, not home: agent terminals inside a dev window set CANOPY_SKILL_HOME.
+        assert_eq!(folders, vec![("agent-a".into(), skill_home().join("skills"), false), ("agent-b".into(), "/custom/skills".into(), false)]);
     }
 
     #[test]

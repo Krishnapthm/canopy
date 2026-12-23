@@ -498,6 +498,11 @@ person_settings! {
     browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
     browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
+    visuals_version_on: VisualVersionOn = VisualVersionOn::Turn, "visuals" => "When a visual's working file (index.svg, .png, .html and so on) is kept as a new version: turn (when an agent's turn ends, and before a restore) or save (on every saved change Canopy sees).";
+    visuals_keep: u32 = 50, "visuals" => "Versions kept per visual; the oldest are deleted after each new one (0 keeps all).";
+    visuals_gitignore: bool = true, "visuals" => "Write .canopy/visuals/.gitignore when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.";
+    visuals_open_live: OpenLive = OpenLive::Pane, "visuals" => "Where an HTML visual goes live when you enter it: pane (inside its pane; Linux has no embedded web view and uses the system browser) or external (the system browser).";
+    visuals_new_version_toast: VersionToast = VersionToast::Away, "visuals" => "Toast a visual's new version: away (only when its pane is not on screen), always or off.";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
     plan_approve: PlanApprove = PlanApprove::Manual, "agents" => "Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser.";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
@@ -685,6 +690,39 @@ impl Person {
             bypass_trust: match self.agents_hook_trust { HookTrust::Review => false, HookTrust::Bypass => true },
         }
     }
+}
+
+/// When a visual's working copy becomes a new version (`[visuals] version_on`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisualVersionOn {
+    /// When an agent's turn ends: one version per turn, however many edits it made.
+    #[default]
+    Turn,
+    /// On every saved change Canopy sees to an open visual.
+    Save,
+}
+
+/// Where an HTML visual goes live (`[visuals] open_live`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenLive {
+    /// Inside its pane, where the platform embeds a web view (macOS); else the system browser.
+    #[default]
+    Pane,
+    /// The system browser.
+    External,
+}
+
+/// When a visual's new version toasts (`[visuals] new_version_toast`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionToast {
+    /// Only when no pane showing it is on screen.
+    #[default]
+    Away,
+    Always,
+    Off,
 }
 
 /// The permission mode an approved plan continues in. Claude only: Codex has no hook for it.

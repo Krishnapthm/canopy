@@ -37,6 +37,7 @@ mod skill;
 mod place;
 mod persist;
 mod usage;
+mod visual;
 mod lease;
 mod verify;
 #[cfg(target_os = "macos")]
@@ -103,6 +104,7 @@ Usage:
   canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps \"<repro>\"]  report a check with evidence to the chat
   canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
   canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]|browser[:<url>]] [-- <message>]  start an agent beside this one, wired to it (--device: and leasing it a device)
+  canopy visual ls [<name>] | show <name> [<version>] | check <name> | restore <name> <version>  list, open, check or bring back what agents drew in .canopy/visuals
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
   canopy memory list|search|read|edit|forget|remember|review|promote|boot  the local memory files (remember and boot take --project <name>)
@@ -155,6 +157,7 @@ fn main() {
             Some("status") => usage::hook_status(),
             Some("work") => work_hook::run(),
             Some("idle") => wire::hook_idle(),
+            Some("visual") => visual::hook(),
             Some("notify") => notice::hook(args.get(3).map(String::as_str)),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
             Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
@@ -187,6 +190,7 @@ fn main() {
     if args.get(1).is_some_and(|s| s == "verify") { std::process::exit(verify::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "skill") { std::process::exit(skill::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "visual") { std::process::exit(visual::cli(&args[2..])); }
     #[cfg(target_os = "macos")]
     macos_check::startup(&args);
     #[cfg(windows)]

@@ -114,6 +114,16 @@ This page is generated from the app's settings table, so it always matches the v
 | `keep_cookies` | unset | Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever. |
 | `open_links` | unset | Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser). |
 
+## [visuals]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `version_on` | `"turn"` | When a visual's working file (index.svg, .png, .html and so on) is kept as a new version: turn (when an agent's turn ends, and before a restore) or save (on every saved change Canopy sees). |
+| `keep` | `50` | Versions kept per visual; the oldest are deleted after each new one (0 keeps all). |
+| `gitignore` | `true` | Write .canopy/visuals/.gitignore when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone. |
+| `open_live` | `"pane"` | Where an HTML visual goes live when you enter it: pane (inside its pane; Linux has no embedded web view and uses the system browser) or external (the system browser). |
+| `new_version_toast` | `"away"` | Toast a visual's new version: away (only when its pane is not on screen), always or off. |
+
 ## [agents]
 
 | Key | Default | What it does |
