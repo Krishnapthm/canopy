@@ -128,7 +128,8 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 rquickjs = { path = "vendor/gpui-kit/crates/shell/rquickjs-compat" }
 # Our copy: an idle window stops waking every vsync (patches marked HERDR:).
 gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
-# Our copy: snapping a maximized window to a half kept its old size (HERDR:).
+# Our copy: snapping a maximized window to a half kept its old size, and files copied in a file
+# manager did not paste as files (HERDR:).
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 # HERDR: XIM's Latin-1/COMPOUND_TEXT must decode without panicking.
 zed-xim = { path = "vendor/zed-xim" }
