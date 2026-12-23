@@ -339,6 +339,8 @@ mod tests {
         assert!(canvas(cx).1 < docked);
         let panel = view.read_with(cx, |this, _| this.bounds.borrow()["canvas-panel"]);
         assert_eq!(panel.right(), px(1179.), "canvas, panel, orchestrator");
+        let line = cx.debug_bounds("panel-separator").unwrap();
+        assert_eq!((line.right(), line.top()), (panel.left(), px(0.)), "the panel's edge runs from the top of the window");
         view.update_in(cx, |this, _, cx| { this.canvas_state.files = false; cx.notify(); });
 
         view.update_in(cx, |this, _, cx| { this.person.orchestrator_side = crate::settings::Side::Left; cx.notify(); });

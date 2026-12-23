@@ -6318,6 +6318,10 @@ impl AppWindow {
                     this.select_panel_tab(None, window, cx);
                     cx.notify();
                 })));
+            // The panel's left border runs through the bar too, from the top of the window down.
+            if !expanded {
+                bar = bar.child(div().debug_selector(|| "panel-separator".into()).flex_none().w(px(1.)).h_full().bg(c("border")));
+            }
             // The panel's part of the bar is the strip; its active tab flows into the panel body.
             bar = bar.child(div().capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
                 if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
