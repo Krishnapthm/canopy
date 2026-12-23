@@ -80,12 +80,12 @@ impl AppWindow {
         let r = Report::parse(a)?;
         let entry = Entry::Verification { summary: r.check.clone(), ok: r.pass, evidence: r.shots, steps: r.steps };
         let events = self.chat.add(entry)?;
-        self.chat_send(events);
+        self.chat_send(events, cx);
         self.device_helpers.reported(&helper);
         if !r.pass {
             let who = self.pill_name(&helper);
             self.toast(Toast { title: format!("{who} reported a failing check"), body: Some(r.check), level: Level::Warning,
-                action: Some(("canvas.pane_new".into(), json!({"kind": "mod:chat"}))) }, window, cx);
+                action: Some(("canvas.pane_new".into(), json!({"kind": "chat"}))) }, window, cx);
         }
         Ok(json!({"ok": true}))
     }
@@ -154,11 +154,11 @@ impl AppWindow {
             if !self.device_helpers.observe(&helper, word) { continue; }
             let who = self.pill_name(&helper);
             match self.chat.add(Entry::Unverified { helper: who.clone() }) {
-                Ok(events) => self.chat_send(events),
+                Ok(events) => self.chat_send(events, cx),
                 Err(e) => tracing::warn!("{e}"),
             }
             self.toast(Toast { title: format!("Unverified: {who} finished without evidence"), body: Some("It reported no check. Ask it to run canopy verify report, or check the device yourself.".into()), level: Level::Warning,
-                action: Some(("canvas.pane_new".into(), json!({"kind": "mod:chat"}))) }, window, cx);
+                action: Some(("canvas.pane_new".into(), json!({"kind": "chat"}))) }, window, cx);
         }
     }
 

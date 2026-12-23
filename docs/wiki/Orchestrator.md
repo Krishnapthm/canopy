@@ -67,7 +67,9 @@ A request counts as an agent's only when the terminal it comes from is running a
 
 ## The chat pane
 
-The chat pane is where you talk to the orchestrator: one conversation per project that runs Canopy for you. Open it from the helper bar or with `canopy pane new mod:chat`. The header shows the project, the brain, its model and its effort. Type, press Enter, and the brain answers as text. Code fences show in a monospace block; nothing the brain writes is ever run or drawn as markup.
+The chat pane is where you talk to the orchestrator: one conversation per project that runs Canopy for you. Open it with the **Orchestrator** button in the canvas's top strip or with `canopy pane new chat`. It is one of the app's own panes: put it anywhere on the canvas at any size from 240 by 280, or dock it in the Files panel. A window has one chat, so opening it again shows the one that is there. `mod:chat`, its kind when it was a mod, still works in saved canvases, commands and `[keys."mod:chat"]`.
+
+The header shows the project, the brain, its model and its effort. Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it. The helper bar has **Stop the turn**, **Switch brain**, **Open in terminal**, **New thread** and **Open memory**.
 
 - **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
 - **Brains.** The brain, model and effort pickers list only agents that are installed and have a `headless` entry in `programs.json`, plus your `[brains.*]` profiles. See [Brains](Brains). Switching applies to the next turn and hands the thread over to the new brain with a packet of memory, summary, latest turns and open work. During a turn it waits for the turn to end, or **Apply now** on its toast stops the turn. See [Brains](Brains#switch-brains-mid-thread). If a brain fails or reaches its limit, a toast follows `[brain] switch`: offer the fallback, switch to it, or only report.
@@ -108,11 +110,14 @@ The value is checked like the file at start. An unknown key or a bad value is re
 | `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
 | `orchestrator.max_helpers` | `4` | Most helpers the orchestrator keeps running. Read by the helper phase; nothing enforces it yet. |
 | `orchestrator.follow_space` | `true` | The chat pane follows your active space's project thread. Off: it stays on the project you pick. |
+| `chat.markdown` | `true` | Draw the brain's markdown formatting in the chat pane. Off shows the plain text. |
 
 See [Config Reference](Config-Reference) for every setting.
 
 ## How it works
 
-The chat pane is a mod that only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`) and pushes `state`, `history`, `entry`, `delta` and `turn` events back to the pane.
+The chat pane only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/window/chat_pane.rs` hands the pane's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events. The view is created when the pane first comes into sight and only the items an event names are drawn again. While no chat pane is on screen it gets nothing, and it loads the thread again when it is next shown.
+
+The chat was a mod until it became part of the app. Canopy removes the shipped `mods/chat` folder from your app home. If you had edited it, the folder stays but is not loaded, and a toast says so once.
 
 The window receives each request on its control socket. A request with a `caller` is checked by `src/tier.rs`, a pure function of three facts the window gathers: whether the caller is the orchestrator, whether the target is the caller or a transitive child by the core's `parent`, and whether the target is wired to it. Each command declares its required authority in `src/commands.rs`. The runtime calls (run, kill, list, read, send, label, events) go through the `Runtime` trait in `src/runtime.rs`, implemented today by herdr-core.

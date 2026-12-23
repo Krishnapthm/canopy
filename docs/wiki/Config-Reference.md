@@ -157,6 +157,12 @@ This page is generated from the app's settings table, so it always matches the v
 | `max_helpers` | `4` | Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet. |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
 
+## [chat]
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `markdown` | `true` | Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text. |
+
 ## [verify]
 
 | Key | Default | What it does |

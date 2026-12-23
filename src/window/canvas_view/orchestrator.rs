@@ -21,6 +21,7 @@ fn pane_title(pane: &canvas::Pane) -> String {
         canvas::Kind::File { path, .. } | canvas::Kind::Image { path } | canvas::Kind::Pdf { path, .. } => file(path),
         canvas::Kind::Browser { tabs, active, home, .. } => tabs.get(*active).map(|t| if t.title.is_empty() { t.url.clone() } else { t.title.clone() }).unwrap_or_else(|| home.clone()),
         canvas::Kind::Mod { kind, .. } => kind.clone(),
+        canvas::Kind::Chat => "Orchestrator".into(),
         canvas::Kind::Sim { udid } => if udid.is_empty() { "simulator".into() } else { format!("simulator {udid}") },
         canvas::Kind::Sub { sub, .. } => format!("sub-agent {sub}"),
         canvas::Kind::Terminal { .. } => pane.id.clone(),
@@ -76,7 +77,7 @@ impl AppWindow {
         if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
             let who = self.caller_name(caller);
             self.toast(Toast { title: format!("{who} was refused {}", command.name), body: Some(error.clone()), level: Level::Warning,
-                action: Some(if caller == CHAT_CALLER { ("canvas.pane_new".into(), json!({"kind": "mod:chat"})) } else { ("agent.focus".into(), json!({"terminal": caller})) }) }, window, cx);
+                action: Some(if caller == CHAT_CALLER { ("canvas.pane_new".into(), json!({"kind": "chat"})) } else { ("agent.focus".into(), json!({"terminal": caller})) }) }, window, cx);
             return Some(json!({"error": error}));
         }
         if tier::needs_confirm(self.person.orchestrator_confirm, tier, command.effect) {
