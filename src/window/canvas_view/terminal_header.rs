@@ -1,4 +1,4 @@
-//! Expanded terminal pane title, agent status and controls. See wiki Panes.
+//! Expanded terminal pane title, agent status and controls. See docs/site/content/panes.md.
 use super::*;
 use crate::settings::{HeaderButton, HeaderButtons};
 

@@ -135,7 +135,7 @@ for the control socket (agents and scripts). Paths that open panes take it and c
 5. Add its parts to the scale-equivalence test if it draws its own chrome.
 
 A mod pane kind needs no Rust: its `mod.json` `"pane"` block declares `header`, `size` and
-`min`, which `mods::pane_shape` feeds into `traits()` (see the Layouts and Mods wiki page).
+`min`, which `mods::pane_shape` feeds into `traits()` (see docs/site/content/layouts-and-mods.md).
 
 ## Add or change a law
 
@@ -146,8 +146,8 @@ A mod pane kind needs no Rust: its `mod.json` `"pane"` block declares `header`, 
    debug builds catch any path that skips it.
 4. Add a unit test for the law and an `Op` to the property test in `tests.rs` that exercises
    it in random sequences.
-5. Update the laws above, the module docs in `mod.rs`, and the user-facing page (Canvas in
-   the wiki).
+5. Update the laws above, the module docs in `mod.rs`, and the user-facing page
+   (docs/site/content/canvas.md).
 
 ## Testing
 

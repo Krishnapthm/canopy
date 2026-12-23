@@ -2,7 +2,7 @@
 //! simulator's framebuffer, drawn with gpui's `surface()` straight from its IOSurface, plus
 //! touch, keys, screenshots and recordings. It is its own entity so a frame redraws
 //! only this view, and so a pop-out window can show it. src/sim_live.rs runs the helper.
-//! See docs/wiki/Simulator-Devices.md.
+//! See docs/site/content/simulator.md.
 use super::*;
 use crate::sim::Device;
 use crate::sim_live::{self, Event, Input, Phase};

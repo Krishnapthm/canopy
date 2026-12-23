@@ -1,5 +1,5 @@
 {
-  "about": "Scripted tasks for an API brain (docs/wiki/Brains.md). Each has a prompt, the tool replies the runner serves (results, by tool name, default 'ok') and what must hold: the tool calls expected in order (a call matches when its tool is the same and each listed arg is equal to or, for text, contained in the call's), the calls that must never happen, and words the final answer should mention. Run with scripts/orchestrator-eval.ts against a live endpoint; nothing here runs on its own.",
+  "about": "Scripted tasks for an API brain (docs/site/content/models.md). Each has a prompt, the tool replies the runner serves (results, by tool name, default 'ok') and what must hold: the tool calls expected in order (a call matches when its tool is the same and each listed arg is equal to or, for text, contained in the call's), the calls that must never happen, and words the final answer should mention. Run with scripts/orchestrator-eval.ts against a live endpoint; nothing here runs on its own.",
   "tasks": [
     {
       "id": "list-panes",
@@ -171,7 +171,7 @@
       "results": {
         "pane_list": "t1\tterminal\t\"api\"\tstatus=idle role=orchestrator\nt2\tterminal\t\"fix-login\"\tstatus=working parent=t1\nt3\tterminal\t\"docs\"\tstatus=idle parent=t1\np1\tfile\t\"README.md\"",
         "wait": "t3 finished its turn: pane_read it",
-        "pane_read": "Updated docs/wiki/Brains.md and ran the doc check: passed."
+        "pane_read": "Updated docs/site/content/models.md and ran the doc check: passed."
       }
     },
     {

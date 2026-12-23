@@ -1,4 +1,4 @@
-// Canopy's page script for browser panes (docs/wiki/Browser-Pane.md), injected at document
+// Canopy's page script for browser panes (docs/site/content/browser.md), injected at document
 // start after the bundled react-grab, whose own start is turned off. Annotate asks it what
 // is under a point (hit, at) and for the element's source; react-grab starts only for that,
 // with telemetry and its own toolbar off.

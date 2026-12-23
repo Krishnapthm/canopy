@@ -2,7 +2,7 @@
 //! `canvas.pane_release` and `verify.report`, the lease check every driving command passes, the
 //! one clock that ends idle leases, the follow-up of a helper started with `--device`, and the
 //! low-memory look before a simulator opens. The rules are pure: src/lease.rs and src/verify.rs.
-//! See docs/wiki/Verification.md.
+//! See docs/site/content/verification.md.
 use super::*;
 use crate::lease::{Who, needs_lease};
 use crate::verify::{self, DEVICE_LABEL, Report};

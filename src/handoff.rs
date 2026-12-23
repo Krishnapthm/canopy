@@ -1,6 +1,6 @@
 //! The handoff packet: what a thread's new brain reads first when the brain changes, so it can
 //! carry on without a gap. Pure text assembly: the window gathers the facts (memory boot packet,
-//! open work), src/chat.rs decides when a handoff happens. See docs/wiki/Brains.md.
+//! open work), src/chat.rs decides when a handoff happens. See docs/site/content/models.md.
 
 use crate::memory::tokens;
 use crate::thread::{Entry, Stamped, transcript_text, turns_start};

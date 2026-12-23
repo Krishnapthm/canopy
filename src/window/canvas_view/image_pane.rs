@@ -1,4 +1,4 @@
-//! Image pane rendering and region comments. See docs/wiki/Images-and-PDFs.md.
+//! Image pane rendering and region comments. See docs/site/content/images-and-pdfs.md.
 use super::*;
 use gpui::{ObjectFit, StyledImage, img};
 use std::path::Path;

@@ -7,7 +7,7 @@
 <p align="center"><b>the canvas your coding agents work on.</b></p>
 
 <p align="center">
-  <a href="https://github.com/Krishnapthm/canopy/wiki/Quick-Start">quick start</a> · <a href="https://github.com/Krishnapthm/canopy/wiki">docs</a> · <a href="CONTRIBUTING.md">contributing</a>
+  <a href="https://krishnapthm.github.io/canopy/docs/quick-start/">quick start</a> · <a href="https://krishnapthm.github.io/canopy/docs/">docs</a> · <a href="CONTRIBUTING.md">contributing</a>
 </p>
 
 canopy puts your coding agents, terminals, browser and an iOS simulator on a single figma like canvas. wire agents with browsers/simulators, let them interract, see which one is waiting on you, and open files. close the window and everything keeps running.
@@ -18,11 +18,11 @@ canopy puts your coding agents, terminals, browser and an iOS simulator on a sin
 
 ### Everything is a pane
 
-a project gets a space, and a space is a canvas. terminals, agents (Claude Code, Codex and any other CLI you have installed), web pages, iOS simulators, files, PDFs and notes are all panes on it. drag them, pan and pinch to zoom, or fit everything with `F`. above, Claude Code works on the web bag while Codex works on the iPhone checkout, each next to the thing it is changing. see [panes](https://github.com/Krishnapthm/canopy/wiki/Panes) and [canvas](https://github.com/Krishnapthm/canopy/wiki/Canvas).
+a project gets a space, and a space is a canvas. terminals, agents (Claude Code, Codex and any other CLI you have installed), web pages, iOS simulators, files, PDFs and notes are all panes on it. drag them, pan and pinch to zoom, or fit everything with `F`. above, Claude Code works on the web bag while Codex works on the iPhone checkout, each next to the thing it is changing. see [panes](https://krishnapthm.github.io/canopy/docs/panes/) and [canvas](https://krishnapthm.github.io/canopy/docs/canvas/).
 
 ### Wire an agent to what it works on
 
-a wire is the line between two panes. a browser or simulator opened by an agent is wired to it, so the agent can read the page, take a screenshot of it and reload it to check its own work, and two wired agents can message each other. see [wiring](https://github.com/Krishnapthm/canopy/wiki/Wiring) and [let agents show you](https://github.com/Krishnapthm/canopy/wiki/Let-Agents-Show-You).
+a wire is the line between two panes. a browser or simulator opened by an agent is wired to it, so the agent can read the page, take a screenshot of it and reload it to check its own work, and two wired agents can message each other. see [wiring](https://krishnapthm.github.io/canopy/docs/wiring/) and [teach agents](https://krishnapthm.github.io/canopy/docs/teach-agents/).
 
 ### Point at the page instead of describing it
 
@@ -32,23 +32,23 @@ click **Annotate** on a browser pane, select the element that is wrong and say w
 
 ### Mark up the iPhone app
 
-a simulator pane runs the real iOS simulator. annotate freezes the screen, you draw a box or a label on it, and **Send** pastes the marked screenshot into the wired agent's prompt. with Expo or any dev server that hot reloads, the phone updates as soon as the agent saves. see [simulator devices](https://github.com/Krishnapthm/canopy/wiki/Simulator-Devices) and [point agents at things](https://github.com/Krishnapthm/canopy/wiki/Point-Agents-at-Things).
+a simulator pane runs the real iOS simulator. annotate freezes the screen, you draw a box or a label on it, and **Send** pastes the marked screenshot into the wired agent's prompt. with Expo or any dev server that hot reloads, the phone updates as soon as the agent saves. see [simulator](https://krishnapthm.github.io/canopy/docs/simulator/) and [quotes and comments](https://krishnapthm.github.io/canopy/docs/quotes-and-comments/).
 
 ![a box and a label drawn around the delivery rows of an iPhone checkout, about to be sent to Codex](docs/readme/annotate-ios.jpg)
 
 ### Review plans like a document
 
-when Claude Code or Codex proposes a plan, canopy opens it beside the terminal as a rendered document instead of a wall of terminal text. select any passage to comment on it, edit the plan yourself, then **Request changes** or **Approve**. the agent waits for your answer. see [plan review](https://github.com/Krishnapthm/canopy/wiki/Plan-Review).
+when Claude Code or Codex proposes a plan, canopy opens it beside the terminal as a rendered document instead of a wall of terminal text. select any passage to comment on it, edit the plan yourself, then **Request changes** or **Approve**. the agent waits for your answer. see [plan review](https://krishnapthm.github.io/canopy/docs/plan-review/).
 
 ![a Claude Code plan open for review, with a comment on one passage](docs/readme/plan-review.jpg)
 
 ### Know who needs you
 
-every agent shows whether it is working, waiting for you or done. when one finishes or needs an answer while you are looking at something else, canopy tells you with a toast you can click to jump straight to it. see [agents](https://github.com/Krishnapthm/canopy/wiki/Agents).
+every agent shows whether it is working, waiting for you or done. when one finishes or needs an answer while you are looking at something else, canopy tells you with a toast you can click to jump straight to it. see [agents](https://krishnapthm.github.io/canopy/docs/agents/).
 
 ### Canvas when you explore, tiles when you focus
 
-select your terminals and press `Cmd+Shift+G` for tile view, a plain grid of the selected panes. press it again and the canvas comes back exactly as you left it. see [canvas](https://github.com/Krishnapthm/canopy/wiki/Canvas#tile-view).
+select your terminals and press `Cmd+Shift+G` for tile view, a plain grid of the selected panes. press it again and the canvas comes back exactly as you left it. see [canvas](https://krishnapthm.github.io/canopy/docs/canvas/#tile-view).
 
 ### Nothing dies with the window
 
@@ -56,15 +56,15 @@ your terminals and agents run in herdr-core, a small background program. close c
 
 ## Install
 
-macOS (apple silicon) & linux
+macOS (apple silicon) is tested. linux builds exist but are untested.
 
 ```sh
 curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh
 ```
 
-the installer also sets up herdr-core if you don't have it yet. open canopy from your apps or run `canopy`, then follow the [quick start](https://github.com/Krishnapthm/canopy/wiki/Quick-Start) to set up your first canvas.
+the installer also sets up herdr-core if you don't have it yet. open canopy from your apps or run `canopy`, then follow the [quick start](https://krishnapthm.github.io/canopy/docs/quick-start/) to set up your first canvas.
 
-canopy tells you when a newer release exists (once, when it opens) and `canopy update` installs it. running the install command again does the same. never automatic: see [updating](https://github.com/Krishnapthm/canopy/wiki/Updating), including how to turn the check off.
+canopy tells you when a newer release exists (once, when it opens) and `canopy update` installs it. running the install command again does the same. never automatic: see [updating](https://krishnapthm.github.io/canopy/docs/updating/), including how to turn the check off.
 
 <details>
 <summary>uninstall</summary>
@@ -85,7 +85,7 @@ herdr-core is the engine herdr runs on too, so keep it if you use herdr. if you 
 - [zig](https://ziglang.org/download/) 0.16
 - [herdr-core](https://github.com/herdrdev/herdr-core), which runs your terminals
 
-on linux you also need the system libraries for windowing and fonts. the wiki's [build from source](https://github.com/Krishnapthm/canopy/wiki/Build-from-Source) page lists them.
+on linux you also need the system libraries for windowing and fonts. the docs' [build from source](https://krishnapthm.github.io/canopy/docs/build-from-source/) page lists them.
 
 ## Build and run locally
 

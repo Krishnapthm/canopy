@@ -158,7 +158,7 @@ pub fn read_or_template(path: &std::path::Path) -> Result<String, String> {
 const HEADER: &str = "\
 # Canopy config. Every setting is listed below with its default, commented out.
 # Uncomment a line and change the value; Canopy applies it as soon as you save.
-# Every key is explained in the Config Reference page of the Canopy wiki.
+# Every key is explained at https://krishnapthm.github.io/canopy/docs/config-reference/
 ";
 
 const KEYS_HELP: &str = r#"
@@ -206,11 +206,14 @@ pub fn template() -> String {
 }
 
 #[cfg(test)]
-const REFERENCE_INTRO: &str = r#"# Config Reference
+const REFERENCE_INTRO: &str = r#"---
+title: config reference
+description: Every setting in config.toml, with its default.
+---
 
-Everything you can change in Canopy lives in one file, `config.toml`, in the app home (`~/.config/canopy/config.toml` on macOS and Linux). Edit it in any editor, or ask an agent to, and Canopy applies the change as soon as you save. The Settings window writes the same file, so the two never disagree.
+All settings live in one file, `~/.config/canopy/config.toml`. Canopy applies a change as soon as you save it, and the Settings window writes the same file.
 
-A fresh install writes the file with every setting listed below, commented out at its default. Uncomment a line to change it
+A fresh install lists every setting, commented out at its default. Uncomment a line to change it.
 
 ```toml
 [tile]
@@ -221,18 +224,16 @@ corner_radius = 0
 font_size = 14
 ```
 
-A mistake never loses your other settings. A broken file keeps the last good values and shows an error toast with the line and column. An unknown key shows a warning toast that suggests the closest real key, and the rest of the file still applies.
+A mistake never loses your other settings. A broken file keeps the last good values and shows a toast with the line and column. An unknown key shows a warning that suggests the closest real one.
 
-An install from before config.toml had `settings.json` and `keys.json`. Canopy moves them into config.toml once, on the first start, and keeps the old files as `settings.json.migrated` and `keys.json.migrated`.
-
-This page is generated from the app's settings table, so it always matches the version you run. `canopy config` prints the same list in a terminal.
+`canopy config` prints this list in a terminal.
 "#;
 
 #[cfg(test)]
 const REFERENCE_KEYS: &str = r#"
-## Keys
+## keys
 
-Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys you name and keeps every other shipped binding, so an update can still add new shortcuts for you. The default keys are listed on the [Keys and Mouse](Keys-and-Mouse) page, and Settings > Shortcuts edits this part of the file for you.
+Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys you name and keeps every other shipped binding, so an update can still add new shortcuts for you. The default keys are listed on the [keys](keys) page, and Settings > Shortcuts edits this part of the file for you.
 
 ```toml
 [keys.global]
@@ -258,7 +259,7 @@ An action is a command with its first argument after a colon (`pane.split:right`
 
 #[cfg(test)]
 const REFERENCE_BRAINS: &str = r#"
-## Brain profiles
+## brain profiles
 
 `[brain]` (above) names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
 
@@ -280,14 +281,14 @@ effort = "low"
 | `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
 | `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
-| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [Brains](Brains#api-brains). |
+| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [models](models#add). |
 
 An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat pane: it goes to your system keychain.
 
-A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [Brains](Brains).
+A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [models](models).
 "#;
 
-/// docs/wiki/Config-Reference.md: every setting by section, with its default and meaning.
+/// docs/site/content/config-reference.md: every setting by section, with its default and meaning.
 #[cfg(test)]
 pub fn reference() -> String {
     let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
@@ -488,14 +489,14 @@ mod tests {
         assert!(keys(&root("keys = 1\n"), &defaults).is_err());
     }
 
-    /// The wiki page is generated: `CANOPY_WRITE_DOCS=1 cargo test reference_page` rewrites it.
+    /// The site page is generated: `CANOPY_WRITE_DOCS=1 cargo test reference_page` rewrites it.
     #[test]
     fn reference_page_matches_the_settings() {
-        let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/wiki/Config-Reference.md");
+        let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/site/content/config-reference.md");
         let want = reference();
         if std::env::var_os("CANOPY_WRITE_DOCS").is_some() { std::fs::write(&page, &want).unwrap(); }
         assert_eq!(std::fs::read_to_string(&page).unwrap_or_default(), want,
-            "docs/wiki/Config-Reference.md is stale: run CANOPY_WRITE_DOCS=1 cargo test reference_page");
+            "docs/site/content/config-reference.md is stale: run CANOPY_WRITE_DOCS=1 cargo test reference_page");
     }
 
     #[test]
