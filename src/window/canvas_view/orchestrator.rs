@@ -5,7 +5,8 @@
 use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};
-use crate::orchestrator::{self, Action, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene};
+use crate::control::{Asker, Tell};
+use crate::orchestrator::{self, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene};
 use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
 
@@ -23,29 +24,64 @@ pub(crate) const ORCHESTRATOR: &str = "orchestrator";
 pub(crate) struct Ask {
     /// The held request, until `orchestrator.ask_wait` passes.
     reply: Option<std::sync::mpsc::Sender<Value>>,
-    /// The terminal that asked.
-    caller: String,
-    /// The command and its targets, in words.
-    what: String,
+    /// Who asked.
+    asker: Asker,
+    /// The command and its arguments: the same again is this same question.
+    request: (String, Value),
+    /// The command and the ids it names, safe to type.
+    about: String,
+    /// Counts the commands that waited on this, so an earlier one's timer leaves a later one be.
+    waits: u32,
 }
 
+/// How long typing a late answer may take, off the UI thread.
+const TELL_TIME: std::time::Duration = std::time::Duration::from_secs(60);
+/// The most of one argument, and of all of them, an approval card shows.
+const SHOWN_VALUE: usize = 80;
+const SHOWN_LINE: usize = 240;
+
 /// The user's answer as the asking command reads it, with the line typed into its terminal when
-/// it has stopped reading. `result` is the command's reply, `None` for a no.
-fn answer_to(caller: &str, what: &str, result: Option<Value>) -> Value {
+/// it has stopped reading: `about` and ids only, never the result's or the agent's words.
+/// `result` is the command's reply, `None` for a no.
+fn answer_to(asker: &Asker, about: &str, result: Option<Value>) -> Value {
     let (mut reply, text) = match result {
         Some(result) => {
-            let text = format!("Canopy: the user approved {what}. Result: {result}");
+            let made: Vec<&str> = ["terminal", "pane"].iter().filter_map(|k| result[*k].as_str()).filter(|id| crate::subs::valid_id(id)).collect();
+            let ran = if result["error"].is_null() { "and it ran" } else { "but it failed: check before you try again" };
+            let ids = if made.is_empty() { String::new() } else { format!(" Result: {}.", made.join(", ")) };
+            let text = format!("Canopy: the user approved your {about} request, {ran}.{ids}");
             let mut reply = if result.is_object() { result } else { json!({"result": result}) };
             reply["approved"] = json!(true);
             (reply, text)
         }
         None => {
-            let error = format!("the user said no to {what}. Nothing was run.");
+            let error = format!("the user said no to {about}. Nothing was run.");
             (json!({"error": error, "approved": false}), format!("Canopy: {error}"))
         }
     };
-    reply["tell"] = json!({"terminal": caller, "text": text});
+    reply["tell"] = json!(Tell { asker: asker.clone(), text });
     reply
+}
+
+/// `text` on one line of plain text, cut at `max` characters with `…`.
+fn plain(text: &str, max: usize) -> String {
+    // Controls and the invisible characters that reorder or hide text.
+    let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    let mut out: String = text.chars().take(max).map(|c| if hidden(c) { '?' } else { c }).collect();
+    if text.chars().nth(max).is_some() { out.push('…'); }
+    out
+}
+
+/// What an approval card says is approved: the command, then each argument it was given.
+fn shown_command(command: &str, args: &Value) -> String {
+    const FIRST: [&str; 7] = ["key", "value", "terminal", "pane", "terminals", "panes", "id"];
+    let mut given: Vec<(&String, &Value)> = args.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()).collect();
+    given.sort_by_key(|(name, _)| FIRST.iter().position(|f| f == name).unwrap_or(FIRST.len()));
+    let line = given.into_iter().fold(command.to_owned(), |line, (name, value)| {
+        let value = value.as_str().filter(|v| !v.is_empty()).map_or_else(|| value.to_string(), str::to_owned);
+        format!("{line} · {name}: {}", plain(&value, SHOWN_VALUE))
+    });
+    plain(&line, SHOWN_LINE)
 }
 
 /// Why an agent may not start the program its command names: it may ask for a plain shell (no
@@ -130,7 +166,7 @@ impl AppWindow {
             return Some(json!({"error": error}));
         }
         if !self.person.orchestrator_enabled { return None; }
-        let command = crate::commands::find(name.split_once(':').map_or(name, |(n, _)| n))?;
+        let command = crate::commands::find(name)?;
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
@@ -146,64 +182,121 @@ impl AppWindow {
             return Some(json!({"error": format!("only the user can change {}", key.unwrap_or_default())}));
         }
         let guarded = key.is_some_and(orchestrator::guarded);
-        if tier::asks(self.person.orchestrator_confirm, tier, command.effect, command.name, guarded, &self.person.orchestrator_allow) {
-            let who = self.pill_name(caller);
-            // The targets are the agent's words: one line, whatever they hold.
-            let what = if targets.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, targets.join(", ").replace(char::is_control, " ")) };
-            let choice = if guarded {
-                format!("It changes the guarded setting {}, so Canopy asks every time.", key.unwrap_or_default())
-            } else {
-                format!("Allow it once, or choose Always allow to stop asking about {} (orchestrator.allow).", command.name)
-            };
-            let id = mods::new_overlay_id();
-            self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
-                "title": format!("Let {who} run {}?", command.name),
-                "detail": format!("The orchestrator asks to run {what}. {choice}"),
-                "destructive": guarded || command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": !guarded, "dontAskLabel": "Always allow",
-                "command": {"name": "orchestrator.run", "args": {"command": name, "args": args, "ask": id}}}}), window, cx);
-            return Some(self.hold_ask(id, caller, what, window, cx));
+        let kind = tier::kind(command.name, key);
+        if !tier::asks(self.person.orchestrator_confirm, tier, command.effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
+        let args = self.pinned(command.name, args.clone());
+        let asker = Asker::of(caller, &self.live[caller]);
+        let request = (command.name.to_owned(), args);
+        // Killed and tried again: the same question waits on, and one yes runs it once.
+        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
+            return Some(self.hold_ask(id, window, cx));
         }
-        None
+        let args = &request.1;
+        let who = self.pill_name(caller);
+        let allow = tier::Allowed::try_from(kind).ok().filter(|_| !guarded);
+        let choice = match &allow {
+            _ if guarded => "It changes a guarded setting, so Canopy asks every time.".to_owned(),
+            Some(allow) => format!("Allow it once, or choose Always allow to stop asking about {} (orchestrator.allow).", allow.covers()),
+            None => "Allow it once.".to_owned(),
+        };
+        // Ids that name something here, so typing them back types nothing else.
+        let ids: Vec<String> = tier::targets(args).into_iter().chain(args["id"].as_str().map(str::to_owned))
+            .filter(|id| crate::subs::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
+        let about = if ids.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, ids.join(", ")) };
+        let id = mods::new_overlay_id();
+        self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
+            "title": format!("Let {who} run {}?", command.name),
+            "detail": format!("The orchestrator asks to run {}\n{choice}", shown_command(command.name, args)),
+            "destructive": guarded || command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": allow.is_some(),
+            "dontAskLabel": allow.map(|a| format!("Always allow {}", a.covers())),
+            "command": {"name": "orchestrator.run", "args": {"command": command.name, "args": args, "ask": id}}}}), window, cx);
+        self.asks.insert(id.clone(), Ask { reply: None, asker, request, about, waits: 0 });
+        Some(self.hold_ask(id, window, cx))
+    }
+
+    /// Names the target a command would otherwise take when it runs, after the user looked
+    /// elsewhere: what is approved is what was shown.
+    fn pinned(&self, command: &str, mut args: Value) -> Value {
+        let (key, current) = match command {
+            "tab.close" | "tab.rename" | "tab.move" => ("id", self.model.active_tab().map(|t| t.id.clone())),
+            "space.close" | "space.rename" | "space.move" => ("id", self.model.active.clone()),
+            "pane.close" => ("pane", self.canvas_state.selected.last().cloned()),
+            _ => return args,
+        };
+        if args[key].is_null() && let Some(current) = current {
+            if !args.is_object() { args = json!({}); }
+            args[key] = json!(current);
+        }
+        args
     }
 
     /// Keeps the asking command waiting for `orchestrator.ask_wait`, then lets it go with a note;
     /// the answer reaches it either way. Returns what a request nobody holds is told.
-    fn hold_ask(&mut self, id: String, caller: &str, what: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
+    fn hold_ask(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let later = "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do, while you are still running there. Nothing runs if the window closes first.";
         let reply = self.held_reply.take();
         if let Some(reply) = &reply { let _ = reply.send(json!({"waiting": true})); }
-        self.asks.insert(id.clone(), Ask { reply, caller: caller.to_owned(), what });
+        let Some(ask) = self.asks.get_mut(&id) else { return json!({"asked": later}) };
+        if let Some(earlier) = std::mem::replace(&mut ask.reply, reply) { let _ = earlier.send(json!({"asked": later})); }
+        ask.waits += 1;
+        let turn = ask.waits;
         let wait = std::time::Duration::from_secs(self.person.orchestrator_ask_wait.into());
-        let later = "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do. Nothing runs if the window closes first.";
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let _ = this.update(cx, |this, _| {
-                if let Some(reply) = this.asks.get_mut(&id).and_then(|ask| ask.reply.take()) { let _ = reply.send(json!({"asked": later})); }
+                if let Some(reply) = this.asks.get_mut(&id).filter(|ask| ask.waits == turn).and_then(|ask| ask.reply.take()) { let _ = reply.send(json!({"asked": later})); }
             });
         }).detach();
         json!({"asked": later})
     }
 
+    /// Closes the dialogs of agents that are gone: nothing they asked for runs.
+    pub(in crate::window) fn close_stale_asks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let stale: Vec<String> = self.asks.iter().filter(|(_, ask)| !self.live.get(&ask.asker.terminal).is_some_and(|r| ask.asker.still_in(r))).map(|(id, _)| id.clone()).collect();
+        for id in stale {
+            // Taken first: closing the dialog must not answer it.
+            let Some(ask) = self.asks.remove(&id) else { continue };
+            if let Some(reply) = &ask.reply { let _ = reply.send(json!({"error": "the agent that asked is gone; nothing was run", "approved": false})); }
+            self.close_overlay(&id, window, cx);
+            self.toast(Toast { title: format!("Closed a question about {}", ask.request.0), body: Some("The agent that asked is gone. Nothing was run.".into()), level: Level::Info, action: None }, window, cx);
+        }
+    }
+
     /// Gives the asking agent the user's answer: to the waiting command, else typed into its
-    /// terminal, off the UI thread.
+    /// terminal.
     pub(in crate::window) fn answer_ask(&mut self, ask: Ask, result: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
-        let mut answer = answer_to(&ask.caller, &ask.what, result);
+        let mut answer = answer_to(&ask.asker, &ask.about, result);
         if let Some(reply) = &ask.reply {
             match reply.send(answer) {
                 Ok(()) => return,
                 Err(unread) => answer = unread.0,
             }
         }
-        let text = answer["tell"]["text"].as_str().unwrap_or_default().to_owned();
-        let caller = ask.caller;
-        let (to, sent) = (caller.clone(), cx.background_executor().spawn(async move { crate::runtime::send_cli(&caller, &text) }));
+        if let Ok(tell) = serde_json::from_value(answer["tell"].take()) { self.tell(tell, window, cx); }
+    }
+
+    /// Types a late answer into its asker's terminal, when the same agent still runs there and
+    /// waits on no prompt of its own; says so otherwise. Every late answer comes through here.
+    pub(in crate::window) fn tell(&mut self, Tell { asker, text }: Tell, window: &mut Window, cx: &mut Context<Self>) {
+        let to = asker.terminal.clone();
+        let refused = if !self.live.get(&to).is_some_and(|r| is_agent(r) && asker.still_in(r)) { Some("the agent that asked no longer runs there") }
+            else if self.model.status(&to) == Some("blocked") { Some("it is waiting on a prompt, which the text would answer") }
+            else { None };
+        if let Some(why) = refused { return self.not_told(&to, format!("Not typed: {why}. {text}"), window, cx); }
+        let sent = cx.background_executor().spawn({
+            let to = to.clone();
+            async move { crate::runtime::send_cli_within(&to, &text, TELL_TIME) }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let Err(error) = sent.await else { return };
-            let _ = this.update_in(cx, |this, window, cx| {
-                let who = this.pill_name(&to);
-                this.toast(Toast { title: format!("Could not tell {who} your answer"), body: Some(error), level: Level::Warning,
-                    action: Some(("agent.focus".into(), json!({"terminal": to}))) }, window, cx);
-            });
+            let _ = this.update_in(cx, |this, window, cx| this.not_told(&to, error, window, cx));
         }).detach();
+    }
+
+    fn not_told(&mut self, terminal: &str, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        let who = self.pill_name(terminal);
+        let action = self.live.contains_key(terminal).then(|| ("agent.focus".into(), json!({"terminal": terminal})));
+        self.toast(Toast { title: format!("Could not tell {who} your answer"), body: Some(why), level: Level::Warning, action }, window, cx);
     }
 
     /// Runs one of the commands this file owns and answers the caller (unless it holds the reply).
@@ -397,9 +490,9 @@ impl AppWindow {
             None => None,
         };
         if a["dont_ask"] == true {
-            let command = crate::commands::find(name.split_once(':').map_or(name.as_str(), |(n, _)| n)).ok_or_else(|| format!("no command {name}"))?;
+            let command = crate::commands::find(&name).ok_or_else(|| format!("no command {name}"))?;
             // Failing to remember must not drop the answer the agent waits for.
-            if let Err(e) = self.orchestrator_allow(&[command.name]) {
+            if let Err(e) = self.orchestrator_allow(&[&tier::kind(command.name, a["args"]["key"].as_str())]) {
                 self.toast(Toast { title: "Could not save orchestrator.allow".into(), body: Some(e), level: Level::Error, action: None }, window, cx);
             }
         }

@@ -102,7 +102,8 @@ pub enum Confirm {
 }
 
 /// One kind of thing the user chose "Always allow" for (`orchestrator.allow`): a command name such
-/// as `agent.stop`, or an action of the orchestrator chat such as `stop`.
+/// as `agent.stop`, an action of the orchestrator chat such as `stop`, or one setting's changes,
+/// such as `config.set:canvas.gap` (the chat's: `set:canvas.gap`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Allowed(String);
@@ -110,8 +111,31 @@ pub struct Allowed(String);
 impl TryFrom<String> for Allowed {
     type Error = String;
     fn try_from(kind: String) -> Result<Self, String> {
-        if crate::commands::find(&kind).is_some() || crate::orchestrator::is_action(&kind) { Ok(Self(kind)) }
-        else { Err(format!("\"{kind}\" is neither a command nor an orchestrator action")) }
+        let known = match kind.split_once(':') {
+            Some((verb, key)) => matches!(verb, "config.set" | "set") && crate::settings::dotted(key).as_deref() == Some(key),
+            None => crate::commands::find(&kind).is_some() || crate::orchestrator::is_action(&kind),
+        };
+        if known { Ok(Self(kind)) }
+        else { Err(format!("\"{kind}\" is neither a command, an orchestrator action nor config.set:<setting>")) }
+    }
+}
+
+impl Allowed {
+    /// What it stops asking about, in words.
+    pub fn covers(&self) -> String {
+        match self.0.split_once(':') {
+            Some((verb, key)) => format!("{verb} of {key} (other settings still ask)"),
+            None => format!("every {}", self.0),
+        }
+    }
+}
+
+/// What an allowance names for one `verb`: a setting change is named with its setting, so
+/// allowing one never covers another.
+pub fn kind(verb: &str, key: Option<&str>) -> String {
+    match key.filter(|_| matches!(verb, "config.set" | "set")) {
+        Some(key) => format!("{verb}:{}", crate::settings::dotted(key).unwrap_or_else(|| key.to_owned())),
+        None => verb.to_owned(),
     }
 }
 
@@ -123,7 +147,9 @@ impl From<Allowed> for String {
 /// change always does: neither `confirm = never` nor an allowance covers it.
 pub fn asks(policy: Confirm, tier: Tier, effect: Effect, kind: &str, guarded: bool, allow: &[Allowed]) -> bool {
     if tier != Tier::Orchestrator { return false; }
-    guarded || (needs_confirm(policy, tier, effect) && !allow.iter().any(|a| a.0 == kind))
+    // A bare `config.set` written by hand still covers every setting.
+    let verb = kind.split_once(':').map_or(kind, |(verb, _)| verb);
+    guarded || (needs_confirm(policy, tier, effect) && !allow.iter().any(|a| a.0 == kind || a.0 == verb))
 }
 
 /// What a command does to the world, for the confirm policy.
@@ -232,6 +258,11 @@ mod tests {
         assert!(asks(Confirm::Destructive, "terminal.kill", false), "one kind only");
         assert!(!asks(Confirm::Never, "terminal.kill", false));
         assert!(asks(Confirm::Never, "agent.stop", true), "a guarded setting always asks");
+        // Allowing one setting's changes allows no other's.
+        let one = [Allowed::try_from(kind("config.set", Some("canvas.gap"))).unwrap()];
+        let asked = |key| super::asks(Confirm::Always, Tier::Orchestrator, Changes, &kind("config.set", Some(key)), false, &one);
+        assert!(!asked("canvas.gap") && asked("canvas.color"));
+        assert!(Allowed::try_from("config.set:no.such".to_owned()).is_err() && Allowed::try_from("stop:canvas.gap".to_owned()).is_err());
         assert!(Allowed::try_from("stop".to_owned()).is_ok() && Allowed::try_from("everything".to_owned()).is_err());
     }
 

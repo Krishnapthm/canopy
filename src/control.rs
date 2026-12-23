@@ -5,6 +5,7 @@
 
 use crate::mods::{self, Request};
 use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 #[cfg(unix)]
@@ -104,17 +105,43 @@ fn await_reply(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow
     }
 }
 
+/// The agent that asked, as its terminal held it then. An answer typed later reaches this one
+/// or nobody: a shell left behind would run the text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asker {
+    pub terminal: String,
+    created_ms: Option<u64>,
+    pid: Option<u64>,
+    /// The process in the foreground, and what it is.
+    foreground: Option<u64>,
+    program: Option<String>,
+}
+
+impl Asker {
+    pub fn of(terminal: &str, record: &Value) -> Self {
+        Self { terminal: terminal.to_owned(), created_ms: record["created_ms"].as_u64(), pid: record["pid"].as_u64(),
+            foreground: record["foreground"]["pid"].as_u64(), program: record["program"]["key"].as_str().map(str::to_owned) }
+    }
+
+    /// Whether `record`, the terminal now, still runs that process and it has not finished.
+    pub fn still_in(&self, record: &Value) -> bool {
+        record["state"] != "finished" && Self::of(&self.terminal, record) == *self
+    }
+}
+
+/// The line that gives an asker the user's answer. Canopy's own words and checked ids only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tell {
+    pub asker: Asker,
+    pub text: String,
+}
+
 /// Writes the reply. `tell` in it is the user's answer to a question: when the command that
-/// asked is no longer there to read it, it is typed into its terminal instead.
-fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(&str, &str) -> Result<(), String>) {
+/// asked is no longer there to read it, `send` hands it to the window, which types it.
+fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(Tell)) {
     let tell = reply.as_object_mut().and_then(|map| map.remove("tell"));
     if stream.write_all(reply_line(reply).as_bytes()).is_ok() { return; }
-    if let Some(tell) = tell
-        && let (Some(terminal), Some(text)) = (tell["terminal"].as_str(), tell["text"].as_str())
-        && let Err(error) = send(terminal, text)
-    {
-        tracing::warn!("cannot tell {terminal} the answer: {error}");
-    }
+    if let Some(tell) = tell.and_then(|tell| serde_json::from_value(tell).ok()) { send(tell); }
 }
 
 /// Reads one request line: at most `max` bytes, and `time` in total from the first read, however
@@ -168,7 +195,9 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         }
         Err(e) => json!({ "error": format!("bad request: {e}") }),
     };
-    write_reply(&stream, reply, crate::runtime::send_cli);
+    write_reply(&stream, reply, |tell| {
+        if tx.send_blocking(Request::Tell(tell)).is_err() { tracing::warn!("the window closed before the answer was typed"); }
+    });
 }
 
 /// A held request ends when the person answers, the hook disconnects, or the deadline expires.
@@ -419,6 +448,21 @@ mod tests {
         assert_eq!(ping(Ok("t1"), |_| Ok(json!({"live": false}))).unwrap_err(), "the Canopy window does not show terminal t1");
     }
 
+    /// Only the same live process is typed into: not a shell it left behind, a new one, or a finished terminal.
+    #[test]
+    fn an_answer_reaches_only_the_process_that_asked() {
+        let then = json!({"created_ms":1,"pid":10,"foreground":{"pid":11},"program":{"key":"claude"},"state":"live","status":"working"});
+        let asker = Asker::of("t1", &then);
+        let mut now = then.clone();
+        now["status"] = json!("idle");
+        assert!(asker.still_in(&now));
+        for (key, value) in [("state", json!("finished")), ("pid", json!(12)), ("created_ms", json!(2)), ("foreground", json!({"pid":10})), ("program", json!({"key":"shell"}))] {
+            let mut now = then.clone();
+            now[key] = value;
+            assert!(!asker.still_in(&now), "{key}");
+        }
+    }
+
     #[test]
     fn a_question_holds_the_request_and_a_gone_command_gets_the_answer_typed() {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -428,16 +472,17 @@ mod tests {
         tx.send(json!({"waiting": true})).unwrap();
         drop(tx);
         assert!(await_reply(&rx, Duration::from_millis(1), false)["error"].as_str().unwrap().contains("closed before the user answered"));
-        let reply = json!({"approved": true, "tell": {"terminal": "t1", "text": "Canopy: yes"}});
+        let tell = Tell { asker: Asker::of("t1", &json!({"pid": 1})), text: "Canopy: yes".into() };
+        let reply = json!({"approved": true, "tell": tell.clone()});
         let (here, there) = UnixStream::pair().unwrap();
-        write_reply(&here, reply.clone(), |_, _| panic!("the command read it"));
+        write_reply(&here, reply.clone(), |_| panic!("the command read it"));
         let mut line = String::new();
         BufReader::new(&there).read_line(&mut line).unwrap();
         assert!(!line.contains("tell"), "{line}");
         drop(there);
         let mut told = None;
-        write_reply(&here, reply, |t, text| { told = Some((t.to_owned(), text.to_owned())); Ok(()) });
-        assert_eq!(told.unwrap(), ("t1".into(), "Canopy: yes".into()));
+        write_reply(&here, reply, |t| told = Some(t));
+        assert_eq!(told, Some(tell));
     }
 
     #[test]

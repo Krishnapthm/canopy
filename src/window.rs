@@ -2397,6 +2397,7 @@ impl AppWindow {
             }
         }
         let previous = std::mem::replace(&mut self.live, live);
+        self.close_stale_asks(window, cx);
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
         #[cfg(target_os = "macos")]
@@ -4676,6 +4677,7 @@ impl AppWindow {
                     let _ = reply.send(json!({"edit":"unavailable"}));
                 }
             }
+            Request::Tell(tell) => self.tell(tell, window, cx),
             Request::Control { cmd, reply } => {
                 self.held_reply = Some(reply);
                 let answer = self.control(cmd, window, cx);

@@ -82,7 +82,14 @@ impl Look {
 
 /// What the approval card says, one line per action, when the user is asked before this list.
 pub fn card(actions: &[Action], scene: &Scene, policy: crate::tier::Confirm, allow: &[crate::tier::Allowed]) -> Option<String> {
-    actions.iter().any(|a| a.asks(scene, policy, allow)).then(|| actions.iter().map(|a| a.describe(scene)).collect::<Vec<_>>().join("\n"))
+    let asking: Vec<&Action> = actions.iter().filter(|a| a.asks(scene, policy, allow)).collect();
+    if asking.is_empty() { return None; }
+    let mut lines: Vec<String> = actions.iter().map(|a| a.describe(scene)).collect();
+    let mut covers: Vec<String> = asking.iter().filter(|a| !a.guarded())
+        .filter_map(|a| crate::tier::Allowed::try_from(a.kind()).ok()).map(|a| a.covers()).collect();
+    covers.dedup();
+    if !covers.is_empty() { lines.push(format!("Always allow covers {}.", covers.join(", "))); }
+    Some(lines.join("\n"))
 }
 
 /// The two tools, as every brain lists them.

@@ -340,12 +340,17 @@ impl Action {
         }
     }
 
+    /// What "Always allow" would name for it.
+    pub fn kind(&self) -> String {
+        tier::kind(self.verb(), match self { Action::Set { key, .. } => Some(key), _ => None })
+    }
+
     /// A change to a setting that no allowance covers.
     pub fn guarded(&self) -> bool { matches!(self, Action::Set { key, .. } if guarded(key)) }
 
     /// Whether the user is asked before this runs.
     pub fn asks(&self, scene: &Scene, policy: Confirm, allow: &[Allowed]) -> bool {
-        tier::asks(policy, Tier::Orchestrator, self.effect(scene), self.verb(), self.guarded(), allow)
+        tier::asks(policy, Tier::Orchestrator, self.effect(scene), &self.kind(), self.guarded(), allow)
     }
 
     /// The action in the words the approval card shows.

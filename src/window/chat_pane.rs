@@ -317,8 +317,8 @@ impl AppWindow {
     /// guarded setting among them will be asked again.
     fn chat_always_allow(&mut self, actions: &[orchestrator::Action], scene: &orchestrator::Scene, window: &mut Window, cx: &mut Context<Self>) {
         let (policy, allow) = (self.person.orchestrator_confirm, &self.person.orchestrator_allow);
-        let kinds: Vec<&str> = actions.iter().filter(|a| !a.guarded() && a.asks(scene, policy, allow)).map(|a| a.verb()).collect();
-        if let Err(e) = self.orchestrator_allow(&kinds) {
+        let kinds: Vec<String> = actions.iter().filter(|a| !a.guarded() && a.asks(scene, policy, allow)).map(|a| a.kind()).collect();
+        if let Err(e) = self.orchestrator_allow(&kinds.iter().map(String::as_str).collect::<Vec<_>>()) {
             self.chat_toast("Could not save orchestrator.allow", e, Level::Error, Some(open_config()), window, cx);
         }
         if actions.iter().any(|a| a.guarded()) {
@@ -328,15 +328,24 @@ impl AppWindow {
 
     fn chat_run_act(&mut self, call: ToolCallId, checked: orchestrator::Call, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         let (generation, go_on, profiles) = (self.chat.start_act(), checked.go_on, profiles.clone());
-        self.orchestrator_act(orchestrator::Run::new(checked.actions), move |this, outcome, _, cx| {
-            // Another thread or brain since: there is nobody left to tell.
-            if !this.chat.finish_act(generation) { return; }
+        self.orchestrator_act(orchestrator::Run::new(checked.actions), move |this, outcome, window, cx| {
             let end = outcome.ok && !go_on && this.person.orchestrator_after_action == AfterAction::Quiet;
-            let events = this.chat.acted(&outcome.line, outcome.undo);
-            this.chat_send(events, cx);
-            this.chat_push_state(&profiles, cx);
-            this.chat.tool_reply(call, ToolReply { text: outcome.text, ok: outcome.ok, end, image: None });
+            let reply = ToolReply { text: outcome.text.clone(), ok: outcome.ok, end, image: None };
+            if this.chat_act_done(generation, outcome, &profiles, window, cx) { this.chat.tool_reply(call, reply); }
         }, window, cx);
+    }
+
+    /// Records what a list did, with its Undo, in the thread now shown. False when a new thread or
+    /// brain came meanwhile: there is no brain to tell, so the user is told instead.
+    pub(in crate::window) fn chat_act_done(&mut self, generation: u64, outcome: orchestrator::Outcome, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let same = self.chat.finish_act(generation);
+        let events = self.chat.acted(&outcome.line, outcome.undo);
+        self.chat_send(events, cx);
+        self.chat_push_state(profiles, cx);
+        if !same {
+            self.chat_toast("The last actions finished after the chat changed", outcome.text, Level::Warning, Some(open_chat()), window, cx);
+        }
+        same
     }
 
     /// Takes the last act back.
