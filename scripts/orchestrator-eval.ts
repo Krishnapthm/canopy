@@ -2,7 +2,6 @@
 // real chat controller and actions on a pretend canvas) and writes the results to a file.
 //
 //   bun scripts/orchestrator-eval.ts                      the free run: a scripted stand-in brain
-//   bun scripts/orchestrator-eval.ts --check              validates the task file only
 //   bun scripts/orchestrator-eval.ts --real claude:sonnet,claude:haiku [--runs 3] [--effort low]
 //                                                         PAID: asks before it starts
 //   bun scripts/orchestrator-eval.ts --compare a.jsonl b.jsonl
@@ -74,11 +73,10 @@ async function main() {
     else if (flags.has(current)) flags.get(current)!.push(a);
     else throw new Error(`unexpected ${a}`);
   }
-  const known = ["--check", "--real", "--runs", "--only", "--effort", "--out", "--compare"];
+  const known = ["--real", "--runs", "--only", "--effort", "--out", "--compare"];
   for (const f of flags.keys()) if (!known.includes(f)) throw new Error(`unknown flag ${f}`);
   const one = (f: string) => flags.get(f)?.[0];
   const ids = tasks().map(t => t.id);
-  if (flags.has("--check")) return console.log(`${ids.length} tasks ok`);
   if (flags.has("--compare")) {
     const [a, b] = flags.get("--compare")!;
     if (!a || !b) throw new Error("--compare takes two results files");
