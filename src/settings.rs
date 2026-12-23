@@ -523,11 +523,14 @@ person_settings! {
     orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents keep today's unchecked commands and the role cannot be set.";
     orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never. The dialog offers Always allow.";
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
-    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet.";
+    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32).";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
     orchestrator_side: Side = Side::Right, "orchestrator" as "side" => "The window edge the orchestrator stands at: right or left.";
     orchestrator_width: f32 = 420.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
     orchestrator_notify: NotifyWhen = NotifyWhen::Away, "orchestrator" as "notify" => "When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never.";
+    orchestrator_after_action: AfterAction = AfterAction::Quiet, "orchestrator" as "after_action" => "What happens after the orchestrator changes the canvas: quiet (the turn ends and the chat shows one line) or reply (the model says something too, which costs one more model call). It always replies when something failed.";
+    orchestrator_warm: Warm = Warm::Chat, "orchestrator" as "warm" => "When the orchestrator's agent process runs: chat (from the time the chat opens until a few minutes after it closes), app (as long as Canopy runs) or message (started by your first message). No tokens are used before you write.";
+    orchestrator_helper_mode: HelperMode = HelperMode::Auto, "orchestrator" as "helper_mode" => "How helpers the orchestrator starts handle permissions: auto (the agent's own automatic mode), ask (it asks in its terminal) or bypass (it never asks). Agents without such a flag in programs.json keep their own default.";
     orchestrator_inherit: Inherit = Inherit::None, "orchestrator" as "inherit" => "What the orchestrator's agent loads besides Canopy's own tools: none, project (the project's instructions and settings) or all (your personal MCP servers, plugins and skills too). More of it makes every step slower and use more tokens.";
     chat_trace: Fold = Fold::Collapsed, "chat" => "The steps of a turn in the orchestrator chat: collapsed (one line you can open), expanded or hidden. Failures and approvals always show.";
     chat_reasoning: Fold = Fold::Collapsed, "chat" => "The model's reasoning in the orchestrator chat: collapsed, expanded or hidden.";
@@ -631,6 +634,35 @@ pub enum Inherit {
     None,
     Project,
     All,
+}
+
+/// What follows a successful change by the orchestrator (`[orchestrator] after_action`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AfterAction {
+    #[default]
+    Quiet,
+    Reply,
+}
+
+/// When the orchestrator's agent process runs (`[orchestrator] warm`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Warm {
+    #[default]
+    Chat,
+    App,
+    Message,
+}
+
+/// The permission mode of helpers the orchestrator starts (`[orchestrator] helper_mode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelperMode {
+    #[default]
+    Auto,
+    Ask,
+    Bypass,
 }
 
 /// How a part of the chat that is not the answer shows (`[chat] trace` and `reasoning`).
@@ -1346,11 +1378,24 @@ pub fn get_setting(key: &str) -> Result<serde_json::Value, String> {
 /// Changes one setting in config.toml, checked against the same parser the app starts with, so a
 /// bad value is refused and the file is left alone.
 pub fn set_setting(key: &str, value: &serde_json::Value) -> Result<(), String> {
-    let spec = find_spec(key)?;
     let text = crate::config::read_or_template(&path())?;
-    let next = crate::config::with_setting(&text, spec.key, value)?;
+    crate::persist::write_atomic(&path(), with_checked(&text, key, value)?).map_err(|e| e.to_string())
+}
+
+/// The `section.name` of a setting named either way, so a rule about a name cannot be passed by
+/// using its other one.
+pub fn dotted(key: &str) -> Option<String> { find_spec(key).ok().map(Spec::dotted) }
+
+/// Whether [`set_setting`] would take `value`, without reading or writing config.toml.
+pub fn check_setting(key: &str, value: &serde_json::Value) -> Result<(), String> {
+    with_checked(&crate::config::template(), key, value).map(drop)
+}
+
+fn with_checked(text: &str, key: &str, value: &serde_json::Value) -> Result<String, String> {
+    let spec = find_spec(key)?;
+    let next = crate::config::with_setting(text, spec.key, value)?;
     parse_person(&next).map_err(|e| format!("{} does not accept {value}: {e}", spec.dotted()))?;
-    crate::persist::write_atomic(&path(), next).map_err(|e| e.to_string())
+    Ok(next)
 }
 
 /// A setting by its `section.name` or its field name, else an error that lists the sections.

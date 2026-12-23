@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, Fix, ModelInfo, PlanState, PlanStep, Protocol, Question, Step, TokenUsage, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, Fix, ModelInfo, PlanState, PlanStep, Protocol, Question, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, one_line};
+use crate::orchestrator::{self, Tool};
 use crate::programs::{Sandbox, SessionId};
 
 /// What the thread starts with.
@@ -20,12 +21,17 @@ pub struct Launch {
     pub session: Option<SessionId>,
     pub instructions: String,
     pub sandbox: Option<Sandbox>,
+    /// The orchestrator: `look` and `act` as dynamic tools, and no shell or files.
+    pub tools: bool,
+    /// Keep the user's MCP servers out (`orchestrator.inherit` other than `all`).
+    pub isolate: bool,
 }
 
 /// What a response we are waiting for answers.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Request {
     Initialize,
+    Config,
     Thread,
     Turn,
     Other,
@@ -61,6 +67,12 @@ pub struct Codex {
     /// The thread's token count when the turn began, once the server has said it.
     spent_before: Option<u64>,
     error_reported: bool,
+    /// The `look` and `act` calls that wait for a reply: the server's request id.
+    calls: HashMap<ToolCallId, Value>,
+    /// The successful `act` whose completed item ends the turn.
+    quiet: Option<ToolCallId>,
+    /// The user's MCP servers, turned off in this thread.
+    servers: Vec<String>,
 }
 
 impl Codex {
@@ -68,6 +80,7 @@ impl Codex {
         Self {
             launch, next_id: 0, requests: HashMap::new(), thread: None, turn: None, active: false,
             queued: vec![], pending: HashMap::new(), always: Default::default(), usage: TokenUsage::default(), spent_before: None, error_reported: false,
+            calls: HashMap::new(), quiet: None, servers: vec![],
         }
     }
 
@@ -82,13 +95,26 @@ impl Codex {
         let mut params = json!({"cwd": l.cwd, "approvalPolicy": "on-request"});
         if let Some(Sandbox::ReadOnly) = l.sandbox { params["sandbox"] = json!("read-only"); }
         if !l.model.is_empty() { params["model"] = json!(l.model); }
-        if !l.instructions.is_empty() { params["developerInstructions"] = json!(l.instructions); }
+        if l.tools {
+            // Our prompt in place of the coding agent's, our two tools, and no environment: that is
+            // what takes its shell and file edits away. `thread/resume` has no `dynamicTools`, so
+            // the orchestrator never resumes: the chat's own transcript carries the history.
+            if !l.instructions.is_empty() { params["baseInstructions"] = json!(l.instructions); }
+            params["environments"] = json!([]);
+            params["dynamicTools"] = orchestrator::definitions().iter()
+                .map(|t| json!({"type": "function", "name": t.name, "description": t.description, "inputSchema": t.schema})).collect();
+        } else if !l.instructions.is_empty() {
+            params["developerInstructions"] = json!(l.instructions);
+        }
+        if !self.servers.is_empty() {
+            params["config"] = self.servers.iter().map(|name| (format!("mcp_servers.{name}.enabled"), json!(false))).collect::<serde_json::Map<_, _>>().into();
+        }
         params
     }
 
     fn start_thread(&mut self) -> String {
         let mut params = self.thread_params();
-        match self.launch.session.clone() {
+        match self.launch.session.clone().filter(|_| !self.launch.tools) {
             Some(session) => { params["threadId"] = json!(session.0); self.request("thread/resume", params, Request::Thread) }
             None => self.request("thread/start", params, Request::Thread),
         }
@@ -122,6 +148,12 @@ impl Codex {
 
     fn response(&mut self, value: &Value, step: &mut Step) {
         let Some(kind) = value["id"].as_u64().and_then(|id| self.requests.remove(&id)) else { return };
+        // A CLI too old to say its config still starts; it then loads what the user set up.
+        if kind == Request::Config {
+            self.servers = value["result"]["config"]["mcp_servers"].as_object().into_iter().flatten().map(|(name, _)| name.clone()).collect();
+            step.writes.push(self.start_thread());
+            return;
+        }
         if let Some(error) = value.get("error") {
             let message = error["message"].as_str().unwrap_or("The brain rejected a request.").to_owned();
             if kind == Request::Turn { self.active = false; }
@@ -132,8 +164,10 @@ impl Codex {
         match kind {
             Request::Initialize => {
                 step.writes.push(json!({"method": "initialized"}).to_string());
-                step.writes.push(self.start_thread());
+                if self.launch.isolate { step.writes.push(self.request("config/read", json!({}), Request::Config)); }
+                else { step.writes.push(self.start_thread()); }
             }
+            Request::Config => {}
             Request::Thread => {
                 if let Some(id) = result["thread"]["id"].as_str() {
                     self.thread = Some(id.to_owned());
@@ -186,6 +220,18 @@ impl Codex {
                 self.pending.insert(id, Pending { rpc_id, kind: Kind::Question });
                 return;
             }
+            Some("item/tool/call") => {
+                let id = ToolCallId(params["callId"].as_str().unwrap_or_default().to_owned());
+                let name = params["tool"].as_str().unwrap_or_default();
+                match Tool::parse(name).filter(|_| self.launch.tools) {
+                    Some(tool) => {
+                        self.calls.insert(id.clone(), rpc_id);
+                        step.events.push(BrainEvent::Tool { id, tool, args: params["arguments"].clone() });
+                    }
+                    None => step.writes.push(Self::tool_result(&rpc_id, &ToolReply::error(orchestrator::NO_TOOLS))),
+                }
+                return;
+            }
             Some("mcpServer/elicitation/request") => { step.writes.push(json!({"id": rpc_id, "result": {"action": "decline"}}).to_string()); return }
             method => {
                 let message = format!("Canopy does not handle {}.", method.unwrap_or("this request"));
@@ -215,6 +261,15 @@ impl Codex {
             Kind::Question => json!({"answers": {}}),
         };
         json!({"id": rpc_id, "result": result}).to_string()
+    }
+
+    fn tool_result(rpc_id: &Value, reply: &ToolReply) -> String {
+        use base64::Engine as _;
+        let mut content = vec![json!({"type": "inputText", "text": reply.text})];
+        if let Some(png) = &reply.image {
+            content.push(json!({"type": "inputImage", "imageUrl": format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))}));
+        }
+        json!({"id": rpc_id, "result": {"contentItems": content, "success": reply.ok}}).to_string()
     }
 
     fn call_id(value: &Value) -> CallId { CallId(value.as_str().unwrap_or_default().to_owned()) }
@@ -310,7 +365,16 @@ impl Codex {
                 state: match s["status"].as_str() { Some("completed") => PlanState::Done, Some("inProgress") => PlanState::Running, _ => PlanState::Pending },
             }).collect())),
             Some("item/started") => Self::item_started(&params["item"], step),
-            Some("item/completed") => Self::item_completed(&params["item"], step),
+            Some("item/completed") => {
+                Self::item_completed(&params["item"], step);
+                // The result is recorded now, so stopping here costs no further model call.
+                if self.quiet.as_ref().is_some_and(|id| params["item"]["id"] == id.0.as_str()) {
+                    self.quiet = None;
+                    if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) {
+                        step.writes.push(self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), Request::Other));
+                    }
+                }
+            }
             Some("thread/tokenUsage/updated") => {
                 let last = &params["tokenUsage"]["last"];
                 let count = |key: &str| last[key].as_u64().unwrap_or(0);
@@ -343,6 +407,7 @@ impl Codex {
                 self.turn = None;
                 self.spent_before = None;
                 self.error_reported = false;
+                self.quiet = None;
                 self.flush(step);
             }
             _ => {}
@@ -352,7 +417,9 @@ impl Codex {
 
 impl Protocol for Codex {
     fn init(&mut self) -> Step {
-        let params = json!({"clientInfo": {"name": "canopy", "title": "Canopy", "version": env!("CARGO_PKG_VERSION")}});
+        let mut params = json!({"clientInfo": {"name": "canopy", "title": "Canopy", "version": env!("CARGO_PKG_VERSION")}});
+        // Dynamic tools and `environments` are behind this flag.
+        if self.launch.tools { params["capabilities"] = json!({"experimentalApi": true}); }
         Step { events: vec![], writes: vec![self.request("initialize", params, Request::Initialize)] }
     }
 
@@ -372,6 +439,12 @@ impl Protocol for Codex {
         let mut step = Step::default();
         match command {
             BrainCommand::SendUser(text) | BrainCommand::Steer(text) => self.deliver(text, &mut step),
+            BrainCommand::ToolReply { id, reply } => {
+                if let Some(rpc_id) = self.calls.remove(&id) {
+                    if reply.ok && reply.end { self.quiet = Some(id); }
+                    step.writes.push(Self::tool_result(&rpc_id, &reply));
+                }
+            }
             BrainCommand::Interrupt => {
                 if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) {
                     step.writes.push(self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), Request::Other));
@@ -438,7 +511,7 @@ mod tests {
     fn codex(session: Option<&str>) -> Codex {
         Codex::new(Launch {
             cwd: "/work/app".into(), model: String::new(), effort: "high".into(), session: session.map(|s| SessionId(s.into())),
-            instructions: "You orchestrate.".into(), sandbox: Some(Sandbox::ReadOnly),
+            instructions: "You orchestrate.".into(), sandbox: Some(Sandbox::ReadOnly), tools: false, isolate: false,
         })
     }
 
@@ -614,7 +687,7 @@ mod tests {
     #[test]
     fn unhandled_server_requests_are_refused_not_left_hanging() {
         let mut codex = primed();
-        let step = codex.line(r#"{"id":"x","method":"item/tool/call","params":{}}"#);
+        let step = codex.line(r#"{"id":"x","method":"item/unknown","params":{}}"#);
         assert!(step.events.is_empty());
         assert_eq!(sent(&step)[0]["error"]["code"], -32601);
         assert_eq!(sent(&codex.line(r#"{"id":"y","method":"mcpServer/elicitation/request","params":{}}"#))[0]["result"]["action"], "decline");
@@ -628,4 +701,30 @@ mod tests {
             default_effort: Some("medium".into()), is_default: true,
         }]);
     }
+
+    /// Shapes from `codex app-server generate-json-schema --experimental` (codex-cli 0.177.3).
+    #[test]
+    fn the_orchestrator_starts_anew_with_dynamic_tools_no_shell_and_no_user_servers() {
+        let mut launch = codex(Some("th-old")).launch;
+        (launch.tools, launch.isolate, launch.model) = (true, true, "gpt-6-luna".into());
+        let mut codex = Codex::new(launch);
+        assert_eq!(sent(&codex.init())[0]["params"]["capabilities"]["experimentalApi"], true);
+        assert_eq!(sent(&codex.line(r#"{"id":1,"result":{}}"#))[1]["method"], "config/read");
+        let start = sent(&codex.line(r#"{"id":2,"result":{"config":{"mcp_servers":{"figma":{}}}}}"#));
+        let params = &start[0]["params"];
+        assert_eq!(start[0]["method"], "thread/start", "resume takes no tools, so a saved session is not resumed");
+        assert_eq!((params["model"].as_str(), params["environments"].clone(), params["baseInstructions"].as_str()), (Some("gpt-6-luna"), json!([]), Some("You orchestrate.")));
+        assert_eq!(params["dynamicTools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["look", "act"]);
+        assert_eq!(params["config"], json!({"mcp_servers.figma.enabled": false}));
+        codex.line(r#"{"id":3,"result":{"thread":{"id":"th-1"}}}"#);
+        codex.command(BrainCommand::SendUser("go".into()));
+        codex.line(r#"{"id":4,"result":{"turn":{"id":"turn-1"}}}"#);
+        let step = codex.line(r#"{"id":"srv","method":"item/tool/call","params":{"callId":"c1","tool":"act","arguments":{"actions":[]},"threadId":"th-1","turnId":"turn-1"}}"#);
+        let [BrainEvent::Tool { id, tool: Tool::Act, .. }] = step.events.as_slice() else { panic!("{:?}", step.events) };
+        let reply = codex.command(BrainCommand::ToolReply { id: id.clone(), reply: ToolReply { end: true, ..ToolReply::ok("done") } });
+        assert_eq!(sent(&reply)[0], json!({"id": "srv", "result": {"contentItems": [{"type": "inputText", "text": "done"}], "success": true}}));
+        let after = sent(&codex.line(r#"{"method":"item/completed","params":{"item":{"type":"dynamicToolCall","id":"c1"}}}"#));
+        assert_eq!(after[0]["method"], "turn/interrupt", "once the result is recorded, no further model call");
+    }
 }
+

@@ -116,6 +116,10 @@ pub enum Entry {
     Unverified { helper: String },
     /// The brain changed; a handoff packet started the new one.
     Switched { from: String, to: String },
+    /// What one `act` did to the canvas, in one line. `id` is what Undo names.
+    Act { id: String, line: String },
+    /// A helper's report, shown as one line.
+    Report { line: String },
 }
 
 impl Entry {
@@ -131,6 +135,7 @@ impl Entry {
             Entry::Verification { summary, steps, .. } => { cap(summary); if let Some(s) = steps { cap(s); } }
             Entry::Approval { detail, .. } => cap(detail),
             Entry::Helper { task, .. } => cap(task),
+            Entry::Act { line, .. } | Entry::Report { line } => cap(line),
             Entry::Switched { .. } | Entry::Unverified { .. } => {}
         }
         self
@@ -237,6 +242,8 @@ pub fn transcript_text(entries: &[Stamped], max: usize) -> String {
         Entry::Helper { name, task, .. } => format!("[started helper {name}: {task}]"),
         Entry::Verification { summary, ok, .. } => format!("[verification {}: {summary}]", if *ok { "passed" } else { "failed" }),
         Entry::Unverified { helper } => format!("[unverified: {helper} finished without evidence]"),
+        Entry::Act { line, .. } => format!("[did: {line}]"),
+        Entry::Report { line } => format!("[helper: {line}]"),
         Entry::Switched { .. } => return None,
     })).collect();
     let text = lines.join("\n");

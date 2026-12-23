@@ -61,6 +61,8 @@ pub(in crate::window) enum Entry {
     Approval { id: String, tool: String, detail: String, state: ApprovalState },
     Helper { terminal: String, name: String },
     Verify { check: String, ok: bool, shots: Vec<String>, steps: Option<String> },
+    /// What the orchestrator did to the canvas. The latest offers Undo.
+    Act { id: String, line: String },
     Notice { text: String },
     Error { message: String, #[serde(default)] fix: Option<String>, #[serde(default)] action: Option<Fix> },
 }
@@ -704,8 +706,22 @@ impl ChatPane {
             Entry::Approval { id, tool, detail, state } => Self::part(ix, self.approval(ix, &id, &tool, &detail, state, cx)),
             Entry::Verify { check, ok, shots, steps } => Self::part(ix, self.verify(ix, &check, ok, &shots, steps.as_deref(), cx)),
             Entry::Notice { text } => ai::Checkpoint::new(("chat-notice", ix)).label(text).into_any_element(),
+            Entry::Act { id, line } => Self::part(ix, self.act_line(ix, &id, line, cx)),
             Entry::Error { message, fix, action } => Self::part(ix, self.error(ix, &message, fix.as_deref(), action.as_ref(), cx)),
         }
+    }
+
+    /// The one muted line an action leaves, with Undo on the latest.
+    fn act_line(&self, ix: usize, id: &str, line: String, cx: &mut Context<Self>) -> AnyElement {
+        let muted = ai::Tokens::of(cx).muted_foreground;
+        let undo = self.state.as_ref().is_some_and(|s| s.undo.as_deref() == Some(id));
+        div().flex().items_center().gap(u(8.)).text_size(u(13.)).line_height(u(20.)).text_color(muted)
+            .child(div().min_w_0().child(line))
+            .children(undo.then(|| ai::Button::new(("chat-undo", ix)).variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).shrink()
+                .label("Undo").tooltip("Take this back")
+                .on_click(cx.listener(|this, _, window, cx| this.act("chat.undo", json!({}), window, cx)))
+                .child("Undo")))
+            .into_any_element()
     }
 
     /// The reply being streamed, or "Thinking…" before its first word.
@@ -793,7 +809,7 @@ mod tests {
             brain, brains: vec![], model: model.into(), model_groups: groups, effort: String::new(),
             efforts: efforts.iter().map(|e| (*e).into()).collect(), effort_notes: [("max".to_owned(), Note { text: "Much".into(), tone: Tone::Warning })].into(),
             project: ThreadRow { slug: ProjectSlug::general(), name: "General".into(), status: Status::Idle }, threads: vec![],
-            follow: true, running: false, steer: true, usage: None,
+            follow: true, running: false, steer: true, usage: None, undo: None,
         }
     }
 

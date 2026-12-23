@@ -4,8 +4,13 @@
 //! facts from the window and carries out the commands. See docs/wiki/Orchestrator.md.
 use super::*;
 use crate::runtime::Runtime;
-use crate::brain::tools::CHAT_CALLER;
+use crate::brain::{ToolCallId, ToolReply};
+use crate::orchestrator::{self, Action, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Scene};
+use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
+
+/// The most of a pane `look` returns.
+const LOOK_BYTES: usize = 6000;
 
 /// The core label holding the orchestrator role.
 pub(crate) const ROLE: &str = "canopy.role";
@@ -52,37 +57,32 @@ impl AppWindow {
     fn facts_for(&self, caller: &str, target: Option<&str>) -> Facts {
         let edges = || crate::wire::all(&self.canvas_state.doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
         Facts {
-            caller_is_orchestrator: caller == CHAT_CALLER || self.orchestrator().as_deref() == Some(caller),
+            caller_is_orchestrator: self.orchestrator().as_deref() == Some(caller),
             target_is_own: target.is_some_and(|t| self.descends(t, caller)),
             target_is_wired: target.is_some_and(|t| crate::wire::neighbors(&edges(), caller).iter().any(|n| n == t)),
         }
     }
 
-    /// How a request's caller is named in toasts and dialogs.
-    fn caller_name(&self, caller: &str) -> String {
-        if caller == CHAT_CALLER { "The chat orchestrator".into() } else { self.pill_name(caller) }
-    }
-
     /// Checks a request that names a caller. `None`: run it. `Some(reply)`: it was refused (the
     /// reply says which rule) or the person was asked first.
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
-        // The chat's own API orchestrator has no terminal to fall back on: its tiers always apply.
-        if !self.person.orchestrator_enabled && caller != CHAT_CALLER { return None; }
+        // The chat's own brain does not come this way: its two tools are checked in src/orchestrator.
+        if !self.person.orchestrator_enabled { return None; }
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
-        if caller != CHAT_CALLER && !self.live.get(caller).is_some_and(is_agent) { return None; }
+        if !self.live.get(caller).is_some_and(is_agent) { return None; }
         let command = crate::commands::find(name.split_once(':').map_or(name, |(n, _)| n))?;
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
         let target = targets.first().map(String::as_str);
         if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
-            let who = self.caller_name(caller);
+            let who = self.pill_name(caller);
             self.toast(Toast { title: format!("{who} was refused {}", command.name), body: Some(error.clone()), level: Level::Warning,
-                action: Some(if caller == CHAT_CALLER { ("canvas.pane_new".into(), json!({"kind": "chat"})) } else { ("agent.focus".into(), json!({"terminal": caller})) }) }, window, cx);
+                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
             return Some(json!({"error": error}));
         }
         if tier::needs_confirm(self.person.orchestrator_confirm, tier, command.effect) {
-            let who = self.caller_name(caller);
+            let who = self.pill_name(caller);
             let what = if targets.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, targets.join(", ")) };
             self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
                 "title": format!("Let {who} run {}?", command.name),
@@ -255,5 +255,283 @@ impl AppWindow {
         if !self.live.contains_key(t) { return Err(format!("no running terminal {t:?}")); }
         self.kill(&[t.to_owned()], cx);
         Ok(json!({"stopped": t}))
+    }
+}
+
+// ---- the orchestrator chat's two tools ---------------------------------------------------
+
+/// `text` cut to [`LOOK_BYTES`], keeping what is said first.
+fn cut(text: &str) -> String {
+    if text.len() <= LOOK_BYTES { return text.to_owned(); }
+    let mut at = LOOK_BYTES;
+    while !text.is_char_boundary(at) { at -= 1; }
+    format!("{}\n[cut]", &text[..at])
+}
+
+impl AppWindow {
+    /// The canvas as the orchestrator sees it now.
+    pub(in crate::window) fn orchestrator_scene(&self) -> Scene {
+        let doc = &self.canvas_state.doc;
+        let rows = doc.panes.iter().map(|pane| {
+            let terminal = matches!(pane.kind, canvas::Kind::Terminal { .. });
+            let kind = if terminal {
+                match self.live.get(&pane.id).filter(|r| is_agent(r)) {
+                    Some(r) => PaneKind::Agent(r["program"]["key"].as_str().unwrap_or("agent").to_owned()),
+                    None => PaneKind::Terminal,
+                }
+            } else if pane.text().is_some() {
+                PaneKind::Note
+            } else {
+                PaneKind::Other(pane.kind_name().to_owned())
+            };
+            Row {
+                id: pane.id.clone(), kind,
+                name: if terminal { self.pill_name(&pane.id) } else { pane_title(pane) },
+                status: if terminal { self.model.status(&pane.id).map(str::to_owned) } else { None },
+            }
+        }).collect();
+        let installed = self.chat.listing.as_ref().map(|l| l.installed.as_slice()).unwrap_or_default();
+        let agents = crate::chat::agent_commands().into_iter().filter(|(_, command)| installed.contains(command)).map(|(key, _)| key).collect();
+        let helpers = self.chat.helpers().into_iter().filter(|(t, _)| self.live.get(t).is_some_and(|r| r["state"] != "finished")).count();
+        Scene { rows, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize }
+    }
+
+    /// Runs a checked list of actions.
+    pub(in crate::window) fn orchestrator_act(&mut self, actions: &[Action], window: &mut Window, cx: &mut Context<Self>) -> Outcome {
+        orchestrator::run(actions, &mut Hands { app: self, window, cx })
+    }
+
+    /// Takes a list back; returns what could not be.
+    pub(in crate::window) fn orchestrator_undo(&mut self, reverses: &[Reverse], window: &mut Window, cx: &mut Context<Self>) -> Vec<String> {
+        orchestrator::undo(reverses, &mut Hands { app: self, window, cx })
+    }
+
+    /// `look`: reads one thing and replies, now or when it has been read off the UI thread.
+    pub(in crate::window) fn orchestrator_look(&mut self, call: ToolCallId, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let reply = match Look::parse(args) {
+            Err(e) => ToolReply::error(e),
+            Ok(Look::Memory(terms)) => match crate::memory::run_as_orchestrator(&["search", &terms]) {
+                Ok(found) => ToolReply::ok(cut(&found)),
+                Err(e) => ToolReply::error(e),
+            },
+            Ok(Look::Setting(key)) => match look_setting(&key) {
+                Ok(text) => ToolReply::ok(text),
+                Err(e) => ToolReply::error(e),
+            },
+            Ok(Look::Pane(pane)) => return self.look_pane(call, pane, window, cx),
+            Ok(Look::Screenshot(pane)) => return self.look_held(call, "canvas.pane_shot", &pane, window, cx),
+        };
+        self.chat.tool_reply(call, reply);
+    }
+
+    fn look_pane(&mut self, call: ToolCallId, pane: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(found) = self.canvas_state.doc.panes.iter().find(|p| p.id == pane) else {
+            return self.chat.tool_reply(call, ToolReply::error(format!("no pane \"{pane}\"")));
+        };
+        if !matches!(found.kind, canvas::Kind::Terminal { .. }) { return self.look_held(call, "canvas.pane_read", &pane, window, cx); }
+        let core = self.core.clone();
+        let read = cx.background_executor().spawn(async move { core.read(&pane, 100).map(|text| canvas::envelope(&pane, "terminal", &[], &tail(&text))) });
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = read.await.map_or_else(ToolReply::error, ToolReply::ok);
+            let _ = this.update(cx, |this, _| this.chat.tool_reply(call, reply));
+        }).detach();
+    }
+
+    /// Runs a pane command that may answer from a background thread, then replies with its result.
+    fn look_held(&mut self, call: ToolCallId, command: &str, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.held_reply = Some(tx);
+        let now = self.run_as(command, json!({"pane": pane}), false, window, cx);
+        // Still held: the command answered here. Taken: the answer comes through `rx`.
+        let now = self.held_reply.take().map(|_| now);
+        let work = cx.background_executor().spawn(async move {
+            let reply = match now { Some(reply) => reply, None => rx.recv().unwrap_or_else(|_| json!({"error": "the pane did not answer"})) };
+            if let Some(e) = reply["error"].as_str() { return ToolReply::error(e); }
+            if let Some(path) = reply["path"].as_str() {
+                return match std::fs::read(path) {
+                    Ok(png) => ToolReply { image: Some(png), ..ToolReply::ok(format!("screenshot saved to {path}")) },
+                    Err(e) => ToolReply::error(format!("cannot read the screenshot: {e}")),
+                };
+            }
+            let text = reply["text"].as_str().map_or_else(|| reply.to_string(), str::to_owned);
+            let cut = cut(&text);
+            // A cut reply still closes its envelope.
+            if cut.len() < text.len() && text.starts_with("<pane-content") { ToolReply::ok(format!("{cut}\n</pane-content>")) } else { ToolReply::ok(cut) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = work.await;
+            let _ = this.update(cx, |this, _| this.chat.tool_reply(call, reply));
+        }).detach();
+    }
+}
+
+/// The last [`LOOK_BYTES`] of a terminal: the newest output matters.
+fn tail(text: &str) -> String {
+    let mut at = text.len().saturating_sub(LOOK_BYTES);
+    while !text.is_char_boundary(at) { at += 1; }
+    text[at..].to_owned()
+}
+
+/// One setting's value, else the settings whose name holds the word.
+fn look_setting(key: &str) -> Result<String, String> {
+    if let Ok(value) = settings::get_setting(key) { return Ok(format!("{key} = {value}")); }
+    let word = key.to_lowercase();
+    let found: Vec<String> = settings::SPECS.iter().map(|s| s.dotted()).filter(|name| name.contains(&word)).take(30)
+        .map(|name| format!("{name} = {}", settings::get_setting(&name).unwrap_or(Value::Null))).collect();
+    if found.is_empty() { return Err(format!("no setting holds \"{key}\"")); }
+    Ok(found.join("\n"))
+}
+
+/// The window, as the actions use it.
+struct Hands<'a, 'b> {
+    app: &'a mut AppWindow,
+    window: &'a mut Window,
+    cx: &'a mut Context<'b, AppWindow>,
+}
+
+impl Hands<'_, '_> {
+    /// A window command as an agent runs it: never a dialog, the failure as text.
+    fn command(&mut self, name: &str, args: Value) -> Result<Value, String> {
+        let reply = self.app.run_as(name, args, false, self.window, self.cx);
+        match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(reply) }
+    }
+
+    fn pane(&self, id: &PaneId) -> Result<&canvas::Pane, String> {
+        self.app.canvas_state.doc.panes.iter().find(|p| p.id == id.0).ok_or_else(|| format!("no pane {}", id.0))
+    }
+
+    /// Starts a tab and puts its pane on the canvas now, so a later action can name it. The
+    /// core's next listing replaces the record made here.
+    fn new_terminal(&mut self, mut args: Value) -> Result<PaneId, String> {
+        if let Some(folder) = self.app.chat.current().folder.clone().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
+        // Where the user is looking; on Home, the active space.
+        if let Some(room) = &self.app.canvas_state.doc.room { args["space"] = json!(room); }
+        let reply = self.command("tab.new", args)?;
+        let addr = reply["terminal"].as_str().ok_or("the terminal did not start")?.to_owned();
+        self.app.live.entry(addr.clone()).or_insert_with(|| json!({"address": addr, "state": "live", "labels": {}, "status": null, "created_ms": model::now_ms()}));
+        self.app.sync(self.window, self.cx);
+        Ok(PaneId(addr))
+    }
+}
+
+impl Canvas for Hands<'_, '_> {
+    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
+        let args = match what {
+            Open::Terminal => return self.new_terminal(json!({"name": name.unwrap_or_default()})),
+            Open::File(path) => {
+                let path = std::path::Path::new(path);
+                let full = match self.app.chat.current().folder.as_ref() { Some(folder) if path.is_relative() => folder.join(path), _ => path.to_owned() };
+                if !full.is_file() { return Err(format!("no file {}", full.display())); }
+                json!({"kind": "file", "path": full, "place": "canvas"})
+            }
+            Open::Browser(url) => json!({"kind": "browser", "url": url, "place": "canvas"}),
+        };
+        let reply = self.command("canvas.pane_new", args)?;
+        reply["pane"].as_str().map(|p| PaneId(p.to_owned())).ok_or_else(|| "the pane did not open".into())
+    }
+
+    fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
+        let found = self.pane(pane)?;
+        let again = match &found.kind {
+            canvas::Kind::Terminal { .. } => { self.command("terminal.kill", json!({"terminal": pane.0}))?; return Ok(None) }
+            canvas::Kind::File { path, .. } => Some(Open::File(path.clone())),
+            canvas::Kind::Browser { .. } => Some(Open::Browser(found.url().unwrap_or_default().to_owned())),
+            _ => None,
+        };
+        self.command("canvas.close", json!({"pane": pane.0}))?;
+        Ok(again)
+    }
+
+    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> {
+        if !self.app.has_canvas() { return Err("arrange needs the canvas layout".into()); }
+        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled: self.app.canvas_state.locked() };
+        let tile = layout == Layout::Tile;
+        if tile != before.tiled { self.app.tile_canvas(true, self.window, self.cx); }
+        if tile {
+            if !self.app.canvas_state.locked() { return Err("tile view needs a terminal on the canvas".into()); }
+        } else {
+            // The whole space, not what the user has selected.
+            self.app.canvas_state.selected.clear();
+            let layout = match layout { Layout::Tidy => "tidy", Layout::Row => "row", Layout::Column => "column", Layout::Tile => "tidy" };
+            self.app.arrange_canvas(&json!({"layout": layout}), self.window, self.cx);
+        }
+        Ok(before)
+    }
+
+    fn restore(&mut self, geometry: &Geometry) -> Result<(), String> {
+        if geometry.tiled != self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
+        if !geometry.tiled {
+            self.app.canvas_state.undo = Some(geometry.rest.clone());
+            self.app.undo_canvas(self.window, self.cx);
+        }
+        Ok(())
+    }
+
+    fn group(&mut self, pane: &PaneId, name: &str) -> Result<String, String> {
+        let old = if matches!(self.pane(pane)?.kind, canvas::Kind::Terminal { .. }) {
+            self.app.label_of(&pane.0, GROUP).unwrap_or_default().to_owned()
+        } else {
+            self.app.canvas_state.doc.groups.get(&pane.0).cloned().unwrap_or_default()
+        };
+        self.app.group_set(&json!({"pane": pane.0, "name": name}), self.cx)?;
+        Ok(old)
+    }
+
+    fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> {
+        let before = self.app.canvas_state.doc.wires.len();
+        self.command("wire.connect", json!({"a": a.0, "b": b.0}))?;
+        Ok(self.app.canvas_state.doc.wires.len() > before)
+    }
+
+    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String> { self.command("wire.remove", json!({"a": a.0, "b": b.0})).map(drop) }
+
+    fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> {
+        let old = settings::get_setting(key)?;
+        // The file watcher applies it like a hand edit.
+        settings::set_setting(key, value)?;
+        Ok(old)
+    }
+
+    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str) -> Result<PaneId, String> {
+        let argv = crate::programs::helper_argv(agent, self.app.person.orchestrator_helper_mode)
+            .ok_or_else(|| format!("{} cannot be started", agent.0))?;
+        let pane = self.new_terminal(json!({"name": name, "argv": argv, "task": brief}))?;
+        let entry = crate::thread::Entry::Helper { pane: pane.0.clone(), name: name.to_owned(), task: brief.to_owned() };
+        match self.app.chat.add(entry) {
+            Ok(events) => self.app.chat_send(events, self.cx),
+            Err(e) => tracing::warn!("{e}"),
+        }
+        Ok(pane)
+    }
+
+    fn message(&mut self, pane: &PaneId, text: &str) -> Result<(), String> {
+        let record = self.app.live.get(&pane.0).ok_or_else(|| format!("no running terminal {}", pane.0))?;
+        // Checked again here: a shell would run the text, and a prompt would take it as an answer.
+        if !is_agent(record) || record["state"] == "finished" { return Err(format!("{} is not a running agent", pane.0)); }
+        if self.app.model.status(&pane.0) == Some("blocked") { return Err(format!("{} is waiting on a prompt: only the user can answer it", pane.0)); }
+        // shortcut: blocks the window while hc types (10 seconds at most), send off the UI thread if it ever shows.
+        crate::runtime::send_cli(&pane.0, text)
+    }
+
+    fn stop(&mut self, pane: &PaneId) -> Result<(), String> { self.app.agent_stop(&json!({"terminal": pane.0}), self.cx).map(drop) }
+
+    fn remember(&mut self, text: &str) -> Result<Option<String>, String> {
+        let said = crate::memory::run_as_orchestrator(&["remember", text])?;
+        Ok(said.starts_with("Saved").then(|| crate::memory::redact(&text.split_whitespace().collect::<Vec<_>>().join(" "))))
+    }
+
+    fn forget(&mut self, line: &str) -> Result<(), String> {
+        let store = crate::memory::Store::open().ok_or("memory is off")?;
+        store.supersede_line(&crate::memory::Card::Profile, line, crate::memory::now()).map(drop).map_err(|e| e.to_string())
+    }
+
+    fn exists(&self, pane: &PaneId) -> bool { self.pane(pane).is_ok() }
+
+    fn label(&self, pane: &PaneId) -> String {
+        match self.pane(pane) {
+            Ok(found) if matches!(found.kind, canvas::Kind::Terminal { .. }) => self.app.pill_name(&pane.0),
+            Ok(found) => pane_title(found),
+            Err(_) => pane.0.clone(),
+        }
     }
 }

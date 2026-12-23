@@ -78,9 +78,7 @@ holds, in this order:
 5. The line "You are taking over this thread from Claude. Continue; do not
    restart finished work."
 
-The helpers listed are the ones started through the chat's own `spawn` tool, which is
-how an API brain starts them. A helper a CLI brain starts from its own shell is
-not tracked, so it is not in the list.
+The helpers listed are the ones the chat started with `delegate`.
 
 ### Switching during a turn
 
@@ -170,25 +168,12 @@ API key was refused** and offers the same button.
 
 ### What the model can do
 
-The model gets ten tools, built from the same command list as `canopy commands`:
-
-| Tool | What it does |
-| --- | --- |
-| `pane_list` | List the panes with their status and each terminal's recent output. |
-| `pane_read` | Read one pane's text. |
-| `spawn` | Start a helper agent in a new tab (`tab.new`). |
-| `send` | Type a message into a helper's terminal. |
-| `wait` | Wait up to a minute for a helper's turn to end. |
-| `memory_search`, `memory_read`, `memory_remember` | Use the [memory](Memory) files. |
-| `help` | Explain any other command: its arguments and an example. |
-| `run` | Run any other command by name. |
-
-Like every orchestrator it cannot edit a file: it starts a helper for that.
-Its commands pass the same [tier and confirmation rules](Orchestrator) as an
-orchestrator terminal, so closing or stopping asks you first
-(`orchestrator.confirm`), and commands that are only yours are refused. A turn
-ends after 25 rounds of tool calls with a message saying so; tell it to
-continue. **Stop** ends the request in flight at once.
+The model gets the same two tools as a CLI brain, `look` and `act` (see
+[What the orchestrator can do](Orchestrator#what-the-orchestrator-can-do)), with
+the same checks, approvals and Undo. A turn ends after a successful `act`, or
+after 25 rounds of tool calls with a message saying so; tell it to continue.
+**Stop** ends the request in flight at once. An API brain does not see
+screenshots: it is told only where the file is.
 
 The model sees the memory boot packet, the thread's summary and the latest
 turns on every start. The window size is assumed (200,000 tokens for
@@ -202,18 +187,18 @@ it).
 
 ## No editing
 
-The orchestrator never changes a file. Claude runs with its edit tools
-denied (`Edit`, `Write`, `NotebookEdit`, `MultiEdit`) and with only
-read-only tools and `canopy` and `hc` commands allowed without asking. Codex
-runs in a read-only sandbox. When it needs a file changed, it starts a
-helper, which is a real terminal pane you can watch.
+The orchestrator never changes a file, and it has no shell. Claude Code starts
+with only `AskUserQuestion` of its built-in tools, and with none of your
+plugins, MCP servers, hooks, skills or instruction files. Codex starts with no
+environment, so it has no shell or file edits, and with your MCP servers turned
+off. `orchestrator.inherit` lets the project's instructions (`project`) or all
+of your setup (`all`) back in. Canopy never passes Claude `--bare`, which would
+skip your login. Its own tools are pre-approved; Canopy itself asks before an
+action that destroys something. When a file needs changing, the orchestrator
+starts a helper, which is a real terminal pane you can watch.
 
-Anything else the brain wants to run asks you first, in the chat. Your
-answer reaches the CLI as it asked: Claude over the same pipe it writes to,
-Codex as its approval request. "Always" lasts until the brain's process ends.
-
-One limit: Claude's rules work by tool name, so a shell command you approve
-can still write a file. Read what you approve.
+With no model picked, Claude runs `sonnet`; set `model` under `[brains.claude]`
+for another. The model menu changes the current thread only.
 
 ## Threads and sessions
 

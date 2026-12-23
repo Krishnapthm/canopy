@@ -100,14 +100,16 @@ fn provider_errors_in_the_stream_are_kept_for_the_toast() {
 struct Replay {
     responses: VecDeque<Result<Vec<String>, Failure>>,
     requests: Vec<Value>,
-    tools: Vec<(String, Value)>,
+    tools: Vec<(Tool, Value)>,
+    /// What every tool call comes to.
+    reply: ToolReply,
     stop_after_requests: Option<usize>,
     steer: Vec<String>,
 }
 
 impl Replay {
     fn new(responses: Vec<Result<Vec<String>, Failure>>) -> Self {
-        Self { responses: responses.into(), requests: vec![], tools: vec![], stop_after_requests: None, steer: vec![] }
+        Self { responses: responses.into(), requests: vec![], tools: vec![], reply: ToolReply::ok("screen text"), stop_after_requests: None, steer: vec![] }
     }
 }
 
@@ -117,9 +119,9 @@ impl Host for Replay {
         for line in self.responses.pop_front().expect("a response for every request")? { data(&line); }
         Ok(())
     }
-    fn tool(&mut self, name: &str, args: &Value) -> Result<String, String> {
-        self.tools.push((name.to_owned(), args.clone()));
-        if name == "broken" { Err("pane t9 does not exist: pane_list shows the ids".into()) } else { Ok("screen text".into()) }
+    fn tool(&mut self, _: ToolCallId, tool: Tool, args: Value) -> ToolReply {
+        self.tools.push((tool, args));
+        self.reply.clone()
     }
     fn steer(&mut self) -> Vec<String> { std::mem::take(&mut self.steer) }
     fn stopped(&self) -> bool { self.stop_after_requests.is_some_and(|n| self.requests.len() >= n) }
@@ -148,35 +150,45 @@ fn run(host: &mut Replay, url: &str) -> (Vec<BrainEvent>, Vec<Msg>) {
 
 #[test]
 fn a_tool_round_runs_the_tool_feeds_the_result_back_and_ends_with_the_answer() {
-    let mut host = Replay::new(vec![calling("pane_read"), answering("It is idle.")]);
+    let mut host = Replay::new(vec![calling("look"), answering("It is idle.")]);
     let (events, msgs) = run(&mut host, "http://localhost:11434/v1");
     assert_eq!(events, [
         BrainEvent::TextDelta("Checking.".into()),
         BrainEvent::Text("Checking.".into()),
-        BrainEvent::ToolCall { id: CallId("c1".into()), name: "pane_read".into(), summary: "pane_read {\"pane\":\"t1\"}".into() },
-        BrainEvent::ToolResult { id: CallId("c1".into()), ok: true, summary: "screen text".into() },
         BrainEvent::TextDelta("It is idle.".into()),
         BrainEvent::Text("It is idle.".into()),
         BrainEvent::TurnDone { usage: TokenUsage { input: 140, output: 12, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 252 }, cost: None },
     ]);
-    assert_eq!(host.tools, [("pane_read".to_owned(), json!({"pane": "t1"}))]);
+    assert_eq!(host.tools, [(Tool::Look, json!({"pane": "t1"}))]);
     // The second request carries the first round's call and its result.
     assert_eq!(host.requests[1]["messages"].as_array().unwrap().len(), 4);
     assert_eq!(msgs.len(), 4);
 }
 
 #[test]
-fn a_failing_tool_tells_the_model_the_fix_and_the_turn_goes_on() {
-    let mut host = Replay::new(vec![calling("broken"), answering("Used another id.")]);
-    let (events, _) = run(&mut host, "https://api.openai.com");
-    assert!(events.iter().any(|e| matches!(e, BrainEvent::ToolResult { ok: false, summary, .. } if summary == "pane t9 does not exist: pane_list shows the ids")));
-    assert!(host.requests[1]["messages"].to_string().contains("pane_list shows the ids"));
-    assert!(matches!(events.last(), Some(BrainEvent::TurnDone { .. })));
+fn a_successful_act_ends_the_turn_and_a_failed_one_lets_the_model_explain() {
+    let mut host = Replay::new(vec![calling("act")]);
+    host.reply = ToolReply { end: true, ..ToolReply::ok("1. open: done") };
+    let (events, msgs) = run(&mut host, "http://localhost:1234");
+    assert_eq!(host.requests.len(), 1, "no second model call");
+    assert!(matches!(events.last(), Some(BrainEvent::TurnDone { .. })) && matches!(msgs.last(), Some(Msg::Results(_))));
+    let mut host = Replay::new(vec![calling("act"), answering("That failed.")]);
+    host.reply = ToolReply::error("1. open: failed: no space");
+    run(&mut host, "http://localhost:1234");
+    assert!(host.requests[1]["messages"].to_string().contains("no space"));
+}
+
+#[test]
+fn a_tool_that_does_not_exist_is_refused_without_running() {
+    let mut host = Replay::new(vec![calling("nope"), answering("ok")]);
+    let (events, _) = run(&mut host, "http://localhost:1234");
+    assert!(host.tools.is_empty());
+    assert!(events.iter().any(|e| matches!(e, BrainEvent::ToolResult { ok: false, summary, .. } if summary.contains("look and act"))), "{events:?}");
 }
 
 #[test]
 fn a_turn_stops_with_a_clear_message_after_the_round_cap() {
-    let mut host = Replay::new((0..MAX_ROUNDS + 5).map(|_| calling("pane_read")).collect());
+    let mut host = Replay::new((0..MAX_ROUNDS + 5).map(|_| calling("look")).collect());
     let (events, msgs) = run(&mut host, "http://localhost:1234");
     assert_eq!(host.requests.len(), MAX_ROUNDS);
     assert_eq!(host.tools.len(), MAX_ROUNDS);
@@ -188,7 +200,7 @@ fn a_turn_stops_with_a_clear_message_after_the_round_cap() {
 
 #[test]
 fn stopping_ends_the_turn_without_running_the_tools_the_model_asked_for() {
-    let mut host = Replay::new(vec![calling("pane_read")]);
+    let mut host = Replay::new(vec![calling("look")]);
     host.stop_after_requests = Some(1);
     let (events, _) = run(&mut host, "http://localhost:1234");
     assert!(host.tools.is_empty());
@@ -197,7 +209,7 @@ fn stopping_ends_the_turn_without_running_the_tools_the_model_asked_for() {
 
 #[test]
 fn a_message_sent_during_a_turn_joins_the_next_request() {
-    let mut host = Replay::new(vec![calling("pane_read"), answering("ok")]);
+    let mut host = Replay::new(vec![calling("look"), answering("ok")]);
     host.steer = vec!["also t2".into()];
     let (_, msgs) = run(&mut host, "http://localhost:1234");
     assert!(msgs.contains(&Msg::User("also t2".into())));

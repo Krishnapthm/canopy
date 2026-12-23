@@ -1,6 +1,6 @@
 use super::cli::{Review, Role, Verb, parse, role_from, run};
 use super::*;
-use crate::settings::ReviewMode;
+use crate::settings::{MemoryBoot, ReviewMode};
 
 fn at(d: u32, h: u32, m: u32) -> NaiveDateTime { NaiveDate::from_ymd_opt(2026, 12, d).unwrap().and_hms_opt(h, m, 0).unwrap() }
 fn today() -> NaiveDateTime { at(20, 14, 30) }
@@ -154,7 +154,7 @@ fn fixture(s: &Store) {
 fn l0_packet_is_exactly_the_expected_text_and_within_budget() {
     let (s, _d) = store("boot");
     fixture(&s);
-    let packet = s.boot_packet(Some(&slug("canopy")), today().date(), 1500);
+    let packet = s.boot_packet(Some(&slug("canopy")), today().date(), 1500, MemoryBoot::Full);
     let expected = format!("# Canopy memory\n\n## How memory works\n{HOW}\n\n\
 ## Profile\n- Prefers short answers.\n- Works in Rust.\n\n\
 ## Project canopy\n# canopy\n\n- Orchestrator epic 162 in progress.\n\n\
@@ -165,7 +165,7 @@ fn l0_packet_is_exactly_the_expected_text_and_within_budget() {
     assert!(tokens(&packet) <= 1500);
     assert!(!packet.contains("old plan"), "history is not loaded");
     // No project: the card is left out.
-    assert!(!s.boot_packet(None, today().date(), 1500).contains("## Project"));
+    assert!(!s.boot_packet(None, today().date(), 1500, MemoryBoot::Full).contains("## Project"));
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn l0_trims_lowest_priority_first_and_never_passes_the_budget() {
     let mut lines_before = 0;
     let mut saw_trim = false;
     for budget in (how..how + 400).step_by(5) {
-        let packet = s.boot_packet(Some(&p), today().date(), budget);
+        let packet = s.boot_packet(Some(&p), today().date(), budget, MemoryBoot::Full);
         assert!(tokens(&packet) <= budget, "budget {budget}: {} tokens", tokens(&packet));
         assert!(packet.contains("How memory works"));
         // More room never loses a line, and journals only show once the card is whole.
@@ -389,4 +389,14 @@ fn the_settings_have_the_documented_defaults() {
     let p = crate::settings::Person::default();
     assert_eq!((p.memory_enabled, p.memory_boot_budget, p.memory_review, p.memory_tidy_model.as_str(), p.memory_profile_cap, p.memory_project_cap), (true, 1500, ReviewMode::Ask, "", 2000, 3000));
     assert_eq!((p.thread_compact_at, p.thread_keep_turns), (0.7, 20));
+}
+
+#[test]
+fn the_index_boot_loads_the_profile_and_one_line_per_note() {
+    let (s, _dir) = store("boot-index");
+    s.remember(None, "likes blue").unwrap();
+    s.remember(Some(&slug("canopy")), "run the tests before a push\nalways").unwrap();
+    let index = s.boot_packet(Some(&slug("canopy")), today().date(), 1500, MemoryBoot::Index);
+    assert!(index.contains("## Profile\n- likes blue") && index.contains("## Index\n- projects/canopy.md: run the tests before a push"), "{index}");
+    assert!(!index.contains("## Project ") && !index.contains("## Journal"), "{index}");
 }

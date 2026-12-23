@@ -175,7 +175,7 @@ pub fn run(store: &Store, role: &Role, verb: Verb, edit: &dyn Fn(&std::path::Pat
             Role::Helper(_) => denied("boot"),
             Role::Person | Role::Orchestrator => {
                 let person = crate::settings::read_person();
-                Ok(store.boot_packet(slug(&project)?.as_ref(), now.date(), super::scaled_budget(person.memory_boot_budget, None)))
+                Ok(store.boot_packet(slug(&project)?.as_ref(), now.date(), super::scaled_budget(person.memory_boot_budget, None), person.memory_boot))
             }
         },
     }
@@ -224,7 +224,9 @@ pub fn chat_boot(project: Option<&ProjectSlug>, context_tokens: u32) -> Option<S
     let person = crate::settings::read_person();
     if !person.memory_enabled { return None; }
     let store = Store::new(Store::default_root(), super::Limits::from_person(&person));
-    Some(store.boot_packet(project, now().date(), super::scaled_budget(person.memory_boot_budget, Some(context_tokens))))
+    let packet = store.boot_packet(project, now().date(), super::scaled_budget(person.memory_boot_budget, Some(context_tokens)), person.memory_boot);
+    // The chat's brain has two tools and no shell.
+    Some(packet.replace(super::boot::HOW, super::boot::CHAT_HOW))
 }
 
 /// The L0 text for a session start in this terminal: only for the orchestrator, only when memory
@@ -236,5 +238,5 @@ pub fn boot_note(terminal: &str, context_tokens: Option<u32>) -> Option<String> 
     if info.role.as_deref() != Some("orchestrator") { return None; }
     let project = info.project.as_deref().and_then(|p| ProjectSlug::parse(p).ok());
     let store = Store::new(Store::default_root(), super::Limits::from_person(&person));
-    Some(store.boot_packet(project.as_ref(), now().date(), super::scaled_budget(person.memory_boot_budget, context_tokens)))
+    Some(store.boot_packet(project.as_ref(), now().date(), super::scaled_budget(person.memory_boot_budget, context_tokens), person.memory_boot))
 }

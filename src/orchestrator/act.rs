@@ -1,0 +1,540 @@
+//! The actions of `act`: parsed and checked against the canvas before the first one runs, run in
+//! order, and each with its own reverse. A list that fails midway stops there; nothing retries.
+
+use serde_json::{Map, Value, json};
+
+use super::{PaneKind, Scene};
+use crate::programs::ProgramKey;
+use crate::tier::Effect;
+
+/// Settings the orchestrator never writes: they name a program Canopy runs.
+const NEVER_SET: &[&str] = &["app.core"];
+/// Sections that change what agents may do or where data goes: setting one asks the user first.
+const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace"];
+/// The longest name an action may give a pane or group.
+const NAME_CHARS: usize = 64;
+
+/// The kind of one argument, as the schema and the parser read it.
+#[derive(Clone, Copy)]
+enum Field {
+    Pane,
+    Panes,
+    Text,
+    Kind,
+    Layout,
+    Any,
+}
+
+/// One action of the table: its name, what the model is told, and its arguments
+/// (name, kind, required).
+struct Spec {
+    name: &'static str,
+    about: &'static str,
+    fields: &'static [(&'static str, Field, bool)],
+}
+
+const ACTIONS: &[Spec] = &[
+    Spec { name: "open", about: "Open a pane: a terminal, a file (path) or a browser (url).", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("name", Field::Text, false)] },
+    Spec { name: "close", about: "Close a pane.", fields: &[("pane", Field::Pane, true)] },
+    Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Field::Layout, true)] },
+    Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Field::Panes, true), ("name", Field::Text, true)] },
+    Spec { name: "wire", about: "Connect two panes.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
+    Spec { name: "set", about: "Change a setting, by its section.name, for example canvas.color (#rrggbb), theme.appearance (system, light, dark) or terminal.font_size. look setting <word> lists others.", fields: &[("key", Field::Text, true), ("value", Field::Any, true)] },
+    Spec { name: "delegate", about: "Start a new helper agent (claude, codex or another installed one) on a piece of work. brief says what to do and what done looks like.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, true)] },
+    Spec { name: "message", about: "Send a message to a running agent.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true)] },
+    Spec { name: "stop", about: "End an agent.", fields: &[("pane", Field::Pane, true)] },
+    Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Field::Text, true)] },
+];
+
+const KINDS: [&str; 3] = ["terminal", "file", "browser"];
+const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
+
+/// The JSON Schema of `act`, from [`ACTIONS`].
+pub(super) fn schema() -> Value {
+    let items: Vec<Value> = ACTIONS.iter().map(|spec| {
+        let mut props = Map::new();
+        props.insert("do".into(), json!({"const": spec.name}));
+        for (name, field, _) in spec.fields {
+            props.insert((*name).into(), match field {
+                Field::Pane | Field::Text => json!({"type": "string"}),
+                Field::Panes => json!({"type": "array", "items": {"type": "string"}}),
+                Field::Kind => json!({"enum": KINDS}),
+                Field::Layout => json!({"enum": LAYOUTS}),
+                Field::Any => json!({}),
+            });
+        }
+        let required: Vec<&str> = std::iter::once("do").chain(spec.fields.iter().filter(|f| f.2).map(|f| f.0)).collect();
+        json!({"type": "object", "description": spec.about, "additionalProperties": false, "required": required, "properties": props})
+    }).collect();
+    json!({"type": "object", "additionalProperties": false, "required": ["actions"], "properties": {
+        "actions": {"type": "array", "minItems": 1, "items": {"anyOf": items}},
+        "then": {"enum": ["end", "continue"]}}})
+}
+
+/// A pane an action names: one on the canvas, or the one an earlier action of the list made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ref {
+    Pane(PaneId),
+    /// `$n`: the pane of the n-th action, counted from 0 here.
+    Made(usize),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneId(pub String);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Open {
+    Terminal,
+    File(String),
+    Browser(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Tile,
+    Tidy,
+    Row,
+    Column,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Open { what: Open, name: Option<String> },
+    Close { pane: Ref },
+    Arrange { layout: Layout },
+    Group { panes: Vec<Ref>, name: String },
+    Wire { from: Ref, to: Ref },
+    Set { key: String, value: Value },
+    Delegate { agent: ProgramKey, name: String, brief: String },
+    Message { pane: Ref, text: String },
+    Stop { pane: Ref },
+    Remember { text: String },
+}
+
+/// The whole call: its actions, and whether the model asked to go on after them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    pub actions: Vec<Action>,
+    pub go_on: bool,
+}
+
+/// The arguments of one action, already known to be the table's.
+struct Args<'a> {
+    at: usize,
+    map: &'a Map<String, Value>,
+}
+
+impl Args<'_> {
+    fn text(&self, key: &str) -> Option<String> { self.map.get(key).and_then(Value::as_str).map(str::to_owned) }
+
+    fn pane_ref(&self, value: &str) -> Result<Ref, String> {
+        let Some(n) = value.strip_prefix('$') else { return Ok(Ref::Pane(PaneId(value.to_owned()))) };
+        match n.parse::<usize>() {
+            Ok(n) if n >= 1 && n <= self.at => Ok(Ref::Made(n - 1)),
+            _ => Err(format!("\"{value}\" must name an earlier action of this list")),
+        }
+    }
+
+    fn pane(&self, key: &str) -> Result<Ref, String> { self.pane_ref(&self.text(key).unwrap_or_default()) }
+}
+
+/// Plain one-line text for a name.
+fn name(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().count() > NAME_CHARS || value.chars().any(char::is_control) || value.starts_with('-') {
+        return Err(format!("a name is 1 to {NAME_CHARS} characters on one line and does not start with -"));
+    }
+    Ok(value.to_owned())
+}
+
+/// Text that is typed into a terminal or passed to a program: no control characters but newlines
+/// and tabs, and never read as a flag.
+fn body(value: &str, what: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() { return Err(format!("{what} is empty")); }
+    if value.starts_with('-') { return Err(format!("{what} may not start with -")); }
+    if value.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) { return Err(format!("{what} holds control characters")); }
+    Ok(value.to_owned())
+}
+
+/// Reads one action. `at` is its place in the list.
+fn parse_one(at: usize, value: &Value) -> Result<Action, String> {
+    let map = value.as_object().ok_or("an action is an object with \"do\"")?;
+    let verb = map.get("do").and_then(Value::as_str).unwrap_or_default();
+    let names = || ACTIONS.iter().map(|s| s.name).collect::<Vec<_>>().join(", ");
+    let spec = ACTIONS.iter().find(|s| s.name == verb).ok_or_else(|| format!("unknown action \"{verb}\". Actions: {}", names()))?;
+    if let Some(extra) = map.keys().find(|k| *k != "do" && !spec.fields.iter().any(|f| f.0 == k.as_str())) {
+        return Err(format!("{verb} takes no \"{extra}\""));
+    }
+    for (key, field, required) in spec.fields {
+        let Some(value) = map.get(*key).filter(|v| !v.is_null()) else {
+            if *required { return Err(format!("{verb} needs {key}")); }
+            continue;
+        };
+        let good = match field {
+            Field::Pane | Field::Text => value.as_str().is_some_and(|s| !s.trim().is_empty()),
+            Field::Panes => value.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_string)),
+            Field::Kind => value.as_str().is_some_and(|s| KINDS.contains(&s)),
+            Field::Layout => value.as_str().is_some_and(|s| LAYOUTS.contains(&s)),
+            Field::Any => value.is_string() || value.is_number() || value.is_boolean() || value.is_array(),
+        };
+        if !good {
+            let hint = match field { Field::Kind => KINDS.join(", "), Field::Layout => LAYOUTS.join(", "), Field::Panes => "a list of pane ids".into(), Field::Pane | Field::Text => "text".into(), Field::Any => "a value".into() };
+            return Err(format!("{verb}: {key} must be {hint}"));
+        }
+    }
+    let a = Args { at, map };
+    Ok(match verb {
+        "open" => {
+            let kind = a.text("kind").unwrap_or_default();
+            let only = |key: &str, want: &str| if a.map.contains_key(key) && kind != want { Err(format!("open {kind} takes no {key}")) } else { Ok(()) };
+            only("path", "file")?;
+            only("url", "browser")?;
+            let what = match kind.as_str() {
+                "file" => Open::File(a.text("path").ok_or("open file needs path")?),
+                "browser" => Open::Browser(a.text("url").unwrap_or_default()),
+                _ => Open::Terminal,
+            };
+            Action::Open { what, name: a.text("name").map(|n| name(&n)).transpose()? }
+        }
+        "close" => Action::Close { pane: a.pane("pane")? },
+        "arrange" => Action::Arrange { layout: match a.text("layout").as_deref() { Some("tidy") => Layout::Tidy, Some("row") => Layout::Row, Some("column") => Layout::Column, _ => Layout::Tile } },
+        "group" => Action::Group {
+            panes: a.map["panes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| a.pane_ref(p)).collect::<Result<_, _>>()?,
+            name: name(&a.text("name").unwrap_or_default())?,
+        },
+        "wire" => Action::Wire { from: a.pane("from")?, to: a.pane("to")? },
+        "set" => {
+            let key = a.text("key").unwrap_or_default();
+            // One spelling from here on: the guarded and refused settings go by it.
+            Action::Set { key: crate::settings::dotted(&key).unwrap_or(key), value: a.map["value"].clone() }
+        }
+        "delegate" => Action::Delegate { agent: ProgramKey(a.text("agent").unwrap_or_default()), name: name(&a.text("name").unwrap_or_default())?, brief: body(&a.text("brief").unwrap_or_default(), "brief")? },
+        "message" => Action::Message { pane: a.pane("pane")?, text: body(&a.text("text").unwrap_or_default(), "text")? },
+        "stop" => Action::Stop { pane: a.pane("pane")? },
+        "remember" => Action::Remember { text: body(&a.text("text").unwrap_or_default(), "text")? },
+        other => return Err(format!("unknown action \"{other}\"")),
+    })
+}
+
+/// Reads the whole call and checks it against the canvas, before anything runs. Err: what the
+/// model is told; nothing has changed.
+pub fn parse(args: &Value, scene: &Scene) -> Result<Call, String> {
+    let list = args["actions"].as_array().filter(|a| !a.is_empty()).ok_or("act needs actions: a list")?;
+    let actions = list.iter().enumerate()
+        .map(|(i, v)| parse_one(i, v).map_err(|e| format!("action {}: {e}", i + 1)))
+        .collect::<Result<Vec<_>, _>>()?;
+    check(&actions, scene)?;
+    Ok(Call { actions, go_on: args["then"] == "continue" })
+}
+
+/// The checks that need the canvas. Panes an earlier action closes are gone for the later ones.
+pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
+    let mut gone: Vec<&str> = vec![];
+    let mut helpers = scene.helpers;
+    for (i, action) in actions.iter().enumerate() {
+        let fail = |e: String| format!("action {}: {e}", i + 1);
+        // A `$n` must name an action that makes a pane; an id must be on the canvas.
+        let there = |r: &Ref| -> Result<(), String> {
+            match r {
+                Ref::Made(n) => match actions.get(*n) {
+                    Some(Action::Open { .. } | Action::Delegate { .. }) => Ok(()),
+                    _ => Err(format!("${} made no pane", n + 1)),
+                },
+                Ref::Pane(PaneId(id)) => {
+                    if scene.row(id).is_none() || gone.contains(&id.as_str()) {
+                        return Err(format!("no pane \"{id}\". Panes: {}", scene.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", ")));
+                    }
+                    Ok(())
+                }
+            }
+        };
+        // Only an agent already on the canvas can be typed into or ended: a shell would run the text.
+        let agent = |r: &Ref, verb: &str| -> Result<(), String> {
+            there(r).map_err(&fail)?;
+            match scene.of(r).map(|row| (&row.kind, row.status.as_deref())) {
+                Some((PaneKind::Agent(_), Some("blocked"))) if verb == "message" => Err(fail("that agent is waiting on a prompt: only the user can answer it".into())),
+                Some((PaneKind::Agent(_), _)) => Ok(()),
+                Some(_) => Err(fail(format!("{verb} needs an agent pane"))),
+                None => Err(fail(format!("{verb} needs an agent that is already running; put it in the brief"))),
+            }
+        };
+        match action {
+            Action::Open { what, .. } => if let Open::Browser(url) = what
+                && !(url.is_empty() || ["http://", "https://", "localhost", "/"].iter().any(|p| url.starts_with(p)))
+            {
+                return Err(fail("url is an http(s) address".into()));
+            },
+            Action::Close { pane } => {
+                there(pane).map_err(fail)?;
+                if scene.of(pane).is_some_and(|r| r.kind == PaneKind::Note) { return Err(fail("that pane holds text the user wrote: only they can close it".into())); }
+                if let Ref::Pane(PaneId(id)) = pane { gone.push(id); }
+            }
+            Action::Arrange { .. } => {}
+            Action::Group { panes, .. } => for p in panes { there(p).map_err(&fail)?; },
+            Action::Wire { from, to } => {
+                there(from).map_err(&fail)?;
+                there(to).map_err(&fail)?;
+                if from == to { return Err(fail("a pane cannot be wired to itself".into())); }
+            }
+            Action::Set { key, value } => {
+                if NEVER_SET.contains(&key.as_str()) { return Err(fail(format!("only the user can change {key}"))); }
+                crate::settings::check_setting(key, value).map_err(fail)?;
+            }
+            Action::Delegate { agent, .. } => {
+                if !scene.agents.iter().any(|a| *a == agent.0) {
+                    return Err(fail(format!("agent \"{}\" is not installed. Installed: {}", agent.0, scene.agents.join(", "))));
+                }
+                helpers += 1;
+                if helpers > scene.max_helpers {
+                    return Err(fail(format!("{} helpers are the most that run at once (orchestrator.max_helpers): end one first", scene.max_helpers)));
+                }
+            }
+            Action::Message { pane, .. } => agent(pane, "message")?,
+            Action::Stop { pane } => {
+                agent(pane, "stop")?;
+                if let Ref::Pane(PaneId(id)) = pane { gone.push(id); }
+            }
+            Action::Remember { .. } => {}
+        }
+    }
+    Ok(())
+}
+
+impl Action {
+    /// What it does to the world, for the confirm policy.
+    pub fn effect(&self, scene: &Scene) -> Effect {
+        match self {
+            Action::Stop { .. } => Effect::Destroys,
+            // A terminal's programs end with it; any other pane can be opened again.
+            Action::Close { pane } => match scene.of(pane).map(|r| &r.kind) {
+                Some(PaneKind::Note | PaneKind::Other(_)) => Effect::Changes,
+                Some(PaneKind::Terminal | PaneKind::Agent(_)) | None => Effect::Destroys,
+            },
+            Action::Set { key, .. } if GUARDED.iter().any(|s| key.strip_prefix(s).is_some_and(|k| k.starts_with('.'))) => Effect::Destroys,
+            Action::Open { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
+                | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } => Effect::Changes,
+        }
+    }
+
+    /// The action in the words the approval card shows.
+    pub fn describe(&self, scene: &Scene) -> String {
+        let pane = |r: &Ref| match r {
+            Ref::Pane(PaneId(id)) => scene.row(id).map_or_else(|| id.clone(), |row| format!("{} ({id})", row.name)),
+            Ref::Made(n) => format!("${}", n + 1),
+        };
+        match self {
+            Action::Open { what: Open::Terminal, .. } => "open a terminal".into(),
+            Action::Open { what: Open::File(path), .. } => format!("open {path}"),
+            Action::Open { what: Open::Browser(url), .. } => format!("open a browser at {url}"),
+            Action::Close { pane: p } => format!("close {}", pane(p)),
+            Action::Arrange { layout } => format!("arrange the panes ({})", format!("{layout:?}").to_lowercase()),
+            Action::Group { panes, name } => format!("group {} as {name}", panes.iter().map(pane).collect::<Vec<_>>().join(", ")),
+            Action::Wire { from, to } => format!("wire {} to {}", pane(from), pane(to)),
+            Action::Set { key, value } => format!("set {key} to {value}"),
+            Action::Delegate { agent, name, brief } => format!("start {} as {name}: {brief}", agent.0),
+            Action::Message { pane: p, text } => format!("message {}: {text}", pane(p)),
+            Action::Stop { pane: p } => format!("end {}", pane(p)),
+            Action::Remember { text } => format!("remember: {text}"),
+        }
+    }
+}
+
+/// The layout before an `arrange`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Geometry {
+    pub rest: crate::canvas::Rest,
+    pub tiled: bool,
+}
+
+/// How to take one action back.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reverse {
+    Close(PaneId),
+    Reopen(Open),
+    Restore(Geometry),
+    Group(PaneId, String),
+    Unwire(PaneId, PaneId),
+    Set(String, Value),
+    Forget(String),
+}
+
+/// What running needs of the window. Every method does one thing now, or says why not.
+pub trait Canvas {
+    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String>;
+    /// Returns how to open it again, when it can be.
+    fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String>;
+    /// Returns the layout from before.
+    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String>;
+    fn restore(&mut self, geometry: &Geometry) -> Result<(), String>;
+    /// Returns the group the pane was in ("" for none).
+    fn group(&mut self, pane: &PaneId, name: &str) -> Result<String, String>;
+    /// False when they were wired already.
+    fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String>;
+    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String>;
+    /// Returns the value from before.
+    fn set(&mut self, key: &str, value: &Value) -> Result<Value, String>;
+    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str) -> Result<PaneId, String>;
+    fn message(&mut self, pane: &PaneId, text: &str) -> Result<(), String>;
+    fn stop(&mut self, pane: &PaneId) -> Result<(), String>;
+    /// The saved line, or `None` when it was known already.
+    fn remember(&mut self, text: &str) -> Result<Option<String>, String>;
+    fn forget(&mut self, line: &str) -> Result<(), String>;
+    fn exists(&self, pane: &PaneId) -> bool;
+    /// What the chat line calls a pane.
+    fn label(&self, pane: &PaneId) -> String;
+}
+
+/// What a run came to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outcome {
+    /// For the model: what ran, what failed and what did not run.
+    pub text: String,
+    pub ok: bool,
+    /// The muted chat line, "Opened terminal, started Codex on fix-12".
+    pub line: String,
+    /// Newest last.
+    pub undo: Vec<Reverse>,
+}
+
+/// One action: the pane it made, its reverse and its words.
+struct Done {
+    made: Option<PaneId>,
+    reverse: Vec<Reverse>,
+    words: String,
+}
+
+fn apply(action: &Action, made: &[Option<PaneId>], canvas: &mut dyn Canvas) -> Result<Done, String> {
+    let resolve = |r: &Ref| match r {
+        Ref::Pane(id) => Ok(id.clone()),
+        Ref::Made(n) => made.get(*n).cloned().flatten().ok_or_else(|| format!("${} made no pane", n + 1)),
+    };
+    let done = |words: String, reverse: Option<Reverse>| Ok(Done { made: None, reverse: reverse.into_iter().collect(), words });
+    match action {
+        Action::Open { what, name } => {
+            let pane = canvas.open(what, name.as_deref())?;
+            let words = match what { Open::Terminal => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into() };
+            Ok(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words })
+        }
+        Action::Close { pane } => {
+            let id = resolve(pane)?;
+            let label = canvas.label(&id);
+            let again = canvas.close(&id)?;
+            done(format!("closed {label}"), again.map(Reverse::Reopen))
+        }
+        Action::Arrange { layout } => {
+            let before = canvas.arrange(*layout)?;
+            done(if *layout == Layout::Tile { "tiled the canvas" } else { "arranged the canvas" }.into(), Some(Reverse::Restore(before)))
+        }
+        Action::Group { panes, name } => {
+            let ids = panes.iter().map(resolve).collect::<Result<Vec<_>, _>>()?;
+            let mut reverse = vec![];
+            for id in &ids {
+                match canvas.group(id, name) {
+                    Ok(old) => reverse.push(Reverse::Group(id.clone(), old)),
+                    Err(e) => {
+                        // All of a group or none of it.
+                        undo(&reverse, canvas);
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(Done { made: None, reverse, words: format!("grouped {} panes as {name}", ids.len()) })
+        }
+        Action::Wire { from, to } => {
+            let (a, b) = (resolve(from)?, resolve(to)?);
+            let words = format!("wired {} to {}", canvas.label(&a), canvas.label(&b));
+            let new = canvas.wire(&a, &b)?;
+            done(words, new.then(|| Reverse::Unwire(a, b)))
+        }
+        Action::Set { key, value } => {
+            let old = canvas.set(key, value)?;
+            done(format!("set {key} to {}", value.as_str().map_or_else(|| value.to_string(), str::to_owned)), Some(Reverse::Set(key.clone(), old)))
+        }
+        Action::Delegate { agent, name, brief } => {
+            let pane = canvas.delegate(agent, name, brief)?;
+            let label = crate::programs::saved_program(agent)["name"].as_str().unwrap_or(&agent.0).to_owned();
+            Ok(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words: format!("started {label} on {name}") })
+        }
+        Action::Message { pane, text } => {
+            let id = resolve(pane)?;
+            canvas.message(&id, text)?;
+            done(format!("messaged {}", canvas.label(&id)), None)
+        }
+        Action::Stop { pane } => {
+            let id = resolve(pane)?;
+            let label = canvas.label(&id);
+            canvas.stop(&id)?;
+            done(format!("ended {label}"), None)
+        }
+        Action::Remember { text } => {
+            let saved = canvas.remember(text)?;
+            done("remembered that".into(), saved.map(Reverse::Forget))
+        }
+    }
+}
+
+fn sentence(words: &[String]) -> String {
+    let joined = words.join(", ");
+    let mut chars = joined.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// Runs a checked list in order. The first failure stops it.
+pub fn run(actions: &[Action], canvas: &mut dyn Canvas) -> Outcome {
+    let verb = |a: &Action| match a {
+        Action::Open { .. } => "open", Action::Close { .. } => "close", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
+        Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
+        Action::Stop { .. } => "stop", Action::Remember { .. } => "remember",
+    };
+    let (mut made, mut undo, mut words, mut report) = (vec![], vec![], vec![], vec![]);
+    let mut failed = false;
+    for (i, action) in actions.iter().enumerate() {
+        match apply(action, &made, canvas) {
+            Ok(done) => {
+                let pane = done.made.as_ref().map(|p| format!(" (pane {})", p.0)).unwrap_or_default();
+                report.push(format!("{}. {}: done{pane}", i + 1, verb(action)));
+                made.push(done.made);
+                undo.extend(done.reverse);
+                words.push(done.words);
+            }
+            Err(e) => {
+                report.push(format!("{}. {}: failed: {e}", i + 1, verb(action)));
+                let rest: Vec<String> = actions.iter().enumerate().skip(i + 1).map(|(n, a)| format!("{}. {}", n + 1, verb(a))).collect();
+                if !rest.is_empty() { report.push(format!("Not run: {}", rest.join(", "))); }
+                words.push(format!("{} failed", verb(action)));
+                failed = true;
+                break;
+            }
+        }
+    }
+    Outcome { text: report.join("\n"), ok: !failed, line: sentence(&words), undo }
+}
+
+/// Takes a run back, newest first. A reverse whose pane is gone is skipped; the returned lines
+/// say what was not undone.
+pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
+    let mut skipped = vec![];
+    for reverse in reverses.iter().rev() {
+        let gone = |pane: &PaneId| Err(format!("{} is gone", pane.0));
+        let result = match reverse {
+            Reverse::Close(p) if !canvas.exists(p) => gone(p),
+            Reverse::Group(p, _) if !canvas.exists(p) => gone(p),
+            Reverse::Unwire(a, _) if !canvas.exists(a) => gone(a),
+            Reverse::Unwire(_, b) if !canvas.exists(b) => gone(b),
+            Reverse::Close(p) => canvas.close(p).map(drop),
+            Reverse::Reopen(what) => canvas.open(what, None).map(drop),
+            Reverse::Restore(geometry) => canvas.restore(geometry),
+            Reverse::Group(p, old) => canvas.group(p, old).map(drop),
+            Reverse::Unwire(a, b) => canvas.unwire(a, b),
+            Reverse::Set(key, old) => canvas.set(key, old).map(drop),
+            Reverse::Forget(line) => canvas.forget(line),
+        };
+        if let Err(e) = result { skipped.push(e); }
+    }
+    skipped
+}
+
+#[cfg(test)]
+#[path = "act_tests.rs"]
+mod tests;

@@ -114,6 +114,8 @@ impl AppWindow {
             self.canvas_changed(cx);
         }
         self.sync_chat(window, cx);
+        // The view outlives closing, but its agent process may have been stopped meanwhile.
+        self.chat_warm(window, cx);
         if person && let Some(prompt) = self.chat_view.as_ref().map(|slot| slot.view.read(cx).prompt.clone()) {
             if !self.surface.has_focus(window, cx) { self.surface.back = window.focused(cx); }
             prompt.update(cx, |prompt, cx| prompt.focus(window, cx));

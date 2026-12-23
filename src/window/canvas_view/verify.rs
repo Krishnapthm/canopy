@@ -78,6 +78,7 @@ impl AppWindow {
     fn verify_report(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let Some((helper, _)) = self.lease_agent() else { return Err("only an agent reports a check: run canopy verify report from the helper".into()) };
         let r = Report::parse(a)?;
+        self.chat.note_check(&helper, crate::orchestrator::Check { what: r.check.clone(), passed: r.pass });
         let entry = Entry::Verification { summary: r.check.clone(), ok: r.pass, evidence: r.shots, steps: r.steps };
         let events = self.chat.add(entry)?;
         self.chat_send(events, cx);

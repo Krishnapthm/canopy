@@ -8,7 +8,15 @@ use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::{Profile, Profi
 use crate::chat::{self, Requested, Switch, SwitchPlan};
 use crate::handoff::{Helper, OpenWork};
 use crate::memory;
+use crate::runtime::Runtime as _;
+use crate::orchestrator::{self, HelperReport, Need};
+use crate::brain::{ToolCallId, ToolReply};
+use crate::settings::{AfterAction, Warm};
+use crate::tier::{self, Tier};
 use crate::thread::{Decision, Project};
+
+/// How long a warm process outlives a closed chat.
+const COOL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// Opens the orchestrator (a toast's jump target).
 fn open_chat() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "chat"})) }
@@ -24,7 +32,9 @@ impl AppWindow {
     /// Before a frame: creates the chat's view when it first comes into sight and loads it again
     /// when it missed events while hidden. The view stays, so a draft survives closing.
     pub(in crate::window) fn sync_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.chat_shown() { return; }
+        let shown = self.chat_shown();
+        self.chat_keep_warm(shown, window, cx);
+        if !shown { return; }
         match &mut self.chat_view {
             Some(slot) if !slot.stale => return,
             Some(slot) => slot.stale = false,
@@ -35,6 +45,37 @@ impl AppWindow {
             }
         }
         cx.defer_in(window, |this, window, cx| this.run("chat.hello", json!({}), window, cx));
+    }
+
+    /// Ends an unused process a while after the chat closed (`orchestrator.warm = chat`), and
+    /// starts one with the app (`app`). The only timer waits for that one end.
+    fn chat_keep_warm(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.person.orchestrator_warm == Warm::App && !self.chat.warmed {
+            self.chat.warmed = true;
+            cx.defer_in(window, |this, window, cx| this.chat_refresh(window, cx));
+        }
+        if shown || self.person.orchestrator_warm == Warm::App || !self.chat.is_live() {
+            self.chat.idle = None;
+            return;
+        }
+        if self.chat.idle.is_some() || self.chat.running() { return; }
+        self.chat.idle = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(COOL).await;
+            let _ = this.update_in(cx, |this, _, _| {
+                this.chat.idle = None;
+                if !this.chat_shown() { this.chat.cool(); }
+            });
+        }));
+    }
+
+    /// Starts the brain before the first message, so that message is answered at once. No tokens
+    /// are used. A CLI that cannot start is reported when the user sends.
+    pub(in crate::window) fn chat_warm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = match self.person.orchestrator_warm { Warm::Message => false, Warm::App => true, Warm::Chat => self.chat_shown() };
+        // A test must never start the real CLI by opening a chat pane.
+        if cfg!(test) || !wanted || self.chat.is_live() || self.chat.listing.is_none() { return; }
+        let Ok(profiles) = Profiles::load() else { return };
+        if let Err(e) = self.chat_start(&profiles, window, cx) { tracing::debug!("warm start: {e}"); }
     }
 
     /// The chat's body, in its surface or a layout block.
@@ -99,7 +140,14 @@ impl AppWindow {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
                 self.chat_message(body, &profiles, window, cx);
             }
-            "chat.stop" => self.chat.command(BrainCommand::Interrupt),
+            "chat.stop" => {
+                if let Some((pending, card)) = self.chat.drop_act() {
+                    self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
+                    self.chat_send(vec![card], cx);
+                }
+                self.chat.command(BrainCommand::Interrupt);
+            }
+            "chat.undo" => self.chat_undo(&profiles, window, cx),
             "chat.approve" => {
                 let decision = match text("decision") {
                     Some("allow") => Decision::Allowed,
@@ -107,6 +155,10 @@ impl AppWindow {
                     Some("always") => Decision::Always,
                     _ => return self.fail("chat.approve decision is allow, deny or always"),
                 };
+                if let Some((pending, card)) = self.chat.answer_act(text("id").unwrap_or_default(), decision) {
+                    self.chat_send(vec![card], cx);
+                    return self.chat_act_answered(pending, decision, &profiles, window, cx);
+                }
                 match self.chat.approve(text("id").unwrap_or_default(), decision) {
                     Ok((command, entry)) => { self.chat.command(command); self.chat_send(vec![entry], cx); self.chat_push_state(&profiles, cx); }
                     Err(e) => self.fail(e),
@@ -138,7 +190,7 @@ impl AppWindow {
             }
             "chat.api_key" => self.chat_api_key(text("name"), text("key"), &profiles, window, cx),
             "chat.api_key_remove" => self.chat_api_key_remove(text("name"), &profiles, window, cx),
-            "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); }
+            "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); self.chat_warm(window, cx); }
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
                     let mut args = json!({"argv": argv, "name": "Orchestrator"});
@@ -214,18 +266,93 @@ impl AppWindow {
         if switch.brain().is_some() { self.chat_refresh(window, cx); }
     }
 
-    /// A helper the chat's brain started with the `spawn` tool: a line in the thread, so a later
-    /// handoff knows it is there. Helpers a CLI brain starts through its shell carry no caller
-    /// and are not tracked.
-    pub(in crate::window) fn chat_note_helper(&mut self, caller: Option<&str>, command: &str, args: &Value, reply: &Value, cx: &mut Context<Self>) {
-        if caller != Some(crate::brain::tools::CHAT_CALLER) || command != "tab.new" { return; }
-        let Some(terminal) = reply["terminal"].as_str() else { return };
-        let text = |k: &str| args[k].as_str().filter(|v| !v.is_empty());
-        let entry = crate::thread::Entry::Helper { pane: terminal.to_owned(), name: text("name").unwrap_or(terminal).to_owned(), task: text("task").unwrap_or_default().to_owned() };
-        match self.chat.add(entry) {
-            Ok(events) => self.chat_send(events, cx),
-            Err(e) => tracing::warn!("{e}"),
+    /// One `look` or `act` call of the brain.
+    fn chat_tool(&mut self, call: ToolCallId, tool: orchestrator::Tool, args: Value, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        match tool {
+            orchestrator::Tool::Look => self.orchestrator_look(call, &args, window, cx),
+            orchestrator::Tool::Act => {
+                if self.chat.report_turn() {
+                    return self.chat.tool_reply(call, ToolReply::error("This turn answers a helper's report: tell the user. Nothing may change until they write."));
+                }
+                if self.chat.act_waiting() {
+                    return self.chat.tool_reply(call, ToolReply::error("Another list is waiting for the user's answer. Put every change in one list."));
+                }
+                let scene = self.orchestrator_scene();
+                let checked = match orchestrator::parse(&args, &scene) {
+                    Ok(checked) => checked,
+                    Err(e) => return self.chat.tool_reply(call, ToolReply::error(format!("Nothing was changed. {e}"))),
+                };
+                let policy = self.person.orchestrator_confirm;
+                if !checked.actions.iter().any(|a| tier::needs_confirm(policy, Tier::Orchestrator, a.effect(&scene))) {
+                    return self.chat_run_act(call, checked, profiles, window, cx);
+                }
+                let detail = checked.actions.iter().map(|a| a.describe(&scene)).collect::<Vec<_>>().join("\n");
+                let card = self.chat.ask_act(call, args, detail.clone());
+                self.chat_send(vec![card], cx);
+                if !self.chat_shown() || !window.is_window_active() {
+                    self.chat_toast("The orchestrator needs your approval", detail, Level::Warning, Some(open_chat()), window, cx);
+                }
+            }
         }
+    }
+
+    /// The user answered an `act` card. Yes runs the whole list, no runs nothing.
+    fn chat_act_answered(&mut self, pending: chat::PendingAct, decision: Decision, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        match decision {
+            Decision::Denied => return self.chat.tool_reply(pending.call, ToolReply::error("The user said no. Nothing was changed.")),
+            Decision::Always => match crate::settings::set_setting("orchestrator.confirm", &json!("never")) {
+                Ok(()) => self.person.orchestrator_confirm = tier::Confirm::Never,
+                Err(e) => self.chat_toast("Could not save orchestrator.confirm", e, Level::Error, Some(open_config()), window, cx),
+            },
+            Decision::Allowed => {}
+        }
+        // The canvas may have changed while the card waited.
+        match orchestrator::parse(&pending.args, &self.orchestrator_scene()) {
+            Ok(checked) => self.chat_run_act(pending.call, checked, profiles, window, cx),
+            Err(e) => self.chat.tool_reply(pending.call, ToolReply::error(format!("The canvas changed. Nothing was done. {e}"))),
+        }
+    }
+
+    fn chat_run_act(&mut self, call: ToolCallId, checked: orchestrator::Call, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let outcome = self.orchestrator_act(&checked.actions, window, cx);
+        let end = outcome.ok && !checked.go_on && self.person.orchestrator_after_action == AfterAction::Quiet;
+        let events = self.chat.acted(&outcome.line, outcome.undo);
+        self.chat_send(events, cx);
+        self.chat_push_state(profiles, cx);
+        self.chat.tool_reply(call, ToolReply { text: outcome.text, ok: outcome.ok, end, image: None });
+    }
+
+    /// Takes the last act back.
+    fn chat_undo(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(reverses) = self.chat.take_undo() else { return self.fail("there is nothing to undo") };
+        let skipped = self.orchestrator_undo(&reverses, window, cx);
+        if !skipped.is_empty() {
+            self.chat_toast("Not everything was undone", skipped.join("\n"), Level::Warning, Some(open_chat()), window, cx);
+        }
+        self.chat_push_state(profiles, cx);
+    }
+
+    /// A helper the orchestrator started finished, asks or failed: a short report to the chat.
+    pub(in crate::window) fn chat_helper_notice(&mut self, addr: &str, kind: crate::notice::Kind, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::notice::Kind;
+        let need = match kind { Kind::Finished => Need::Nothing, Kind::Question => Need::Answer, Kind::Permission => Need::Permission, Kind::Failed => Need::Failed, Kind::Usage => Need::Limit, Kind::Note => return };
+        let Some((pane, name)) = self.chat.helpers().into_iter().find(|(pane, _)| pane == addr) else { return };
+        if !self.chat.news(&pane, turn, need) { return; }
+        let core = self.core.clone();
+        let read = cx.background_executor().spawn({
+            let pane = pane.clone();
+            async move { core.read(&pane, 12).unwrap_or_default() }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let tail = read.await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                let proof = this.chat.check_of(&pane);
+                let (command, events) = this.chat.report(HelperReport { pane, name, need, proof, tail });
+                if let Some(command) = command { this.chat.command(command); }
+                this.chat_send(events, cx);
+                if let Ok(profiles) = Profiles::load() { this.chat_push_state(&profiles, cx); }
+            });
+        }).detach();
     }
 
     /// What is still open in the current thread, for the handoff packet: the helpers the chat
@@ -255,6 +382,7 @@ impl AppWindow {
                 }
                 let Ok(profiles) = Profiles::load() else { return };
                 this.chat_push_state(&profiles, cx);
+                this.chat_warm(window, cx);
             });
         }).detach();
     }
@@ -271,7 +399,8 @@ impl AppWindow {
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
         let Ok(brain) = self.chat.resolve(profiles, &self.person) else { return };
-        let (command, events) = self.chat.send(text, &brain.name);
+        let scene = self.orchestrator_scene();
+        let (command, events) = self.chat.send(text, &brain.name, scene);
         self.chat.command(command);
         self.chat_send(events, cx);
         self.chat_push_state(profiles, cx);
@@ -310,6 +439,11 @@ impl AppWindow {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let Some(mapped) = self.chat.on_event(generation, event, now) else { return };
         self.chat_send(mapped.push, cx);
+        if let Some((call, tool, args)) = mapped.tool
+            && let Ok(profiles) = Profiles::load()
+        {
+            self.chat_tool(call, tool, args, &profiles, window, cx);
+        }
         if mapped.done.is_none() && mapped.problem.is_none() { return; }
         // The journal does not depend on config.toml reading well.
         if let Some(line) = &mapped.journal

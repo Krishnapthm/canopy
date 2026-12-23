@@ -206,6 +206,29 @@ tells the client a request no longer needs an answer. `acceptForSession` is
 It runs one prompt to the end and has no approval channel for the client (the
 plan's reason). `codex app-server` has one.
 
+## The orchestrator's two tools (Claude Code 2.1.357, codex-cli 0.177.3)
+
+Checked with handshakes that send no user message.
+
+- Claude: `--mcp-config '{"mcpServers":{"canopy":{"type":"sdk","name":"canopy"}}}'`
+  makes the CLI send `control_request` `mcp_message` for `initialize`,
+  `notifications/initialized` and `tools/list`, each answered with `mcp_response`.
+  `initialize` with `hooks.PostToolUse` is accepted.
+- `--tools AskUserQuestion` is accepted. `get_context_usage` then reports 1843
+  tokens of system tools for it, and 0 with `--tools ""`. Canopy sets
+  `ENABLE_TOOL_SEARCH=false` so the two MCP tools are not put behind a search tool.
+  Not verified: `get_context_usage` reports them `isLoaded: false` with 0 tokens before
+  a first turn, with or without that variable.
+- Codex: `thread/start` with `experimentalApi`, `dynamicTools`, `environments: []`
+  and `baseInstructions` is accepted. `-c mcp_servers={}` does **not** remove the
+  user's MCP servers; a thread `config` of `mcp_servers.<name>.enabled = false`
+  (names from `config/read`) does: their tool counts drop to 0.
+- `thread/resume` has no `dynamicTools` (schema), so the orchestrator always starts a
+  new Codex thread.
+- Not verified (needs a paid run): `item/tool/call` round trips, whether
+  `turn/interrupt` after the completed item costs no further model call, and whether
+  `environments: []` leaves any built-in tool.
+
 ## Sign-in checks
 
 The `auth` command of a `headless` entry. Verified with Claude Code 2.1.356 and codex-cli 0.180.0 on Linux,

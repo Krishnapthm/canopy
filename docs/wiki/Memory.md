@@ -28,13 +28,13 @@ Memory is split into tiers so it never floods an agent's context.
 
 | Tier | What | When |
 |---|---|---|
-| L0 | The "how memory works" lines, the profile, the active project card and the last 3 journal digests | Once, at the start of the orchestrator's session |
+| L0 | The "how memory works" lines, the profile and a one-line index of the project cards and notes (`memory.boot = "full"`: the active project card and the last 3 journal digests instead) | Once, at the start of the orchestrator's session |
 | L1 | The top 5 search hits and any file the agent reads | When the agent asks |
 | L2 | Transcripts and old journals | Only through search |
 
 L0 fits in `memory.boot_budget` tokens (1500 by default). Canopy counts a token as 4 characters, rounded up. When L0 is too big it cuts the least important part first: older journal digests, then the project card, then the profile. The "how memory works" lines are never cut. A brain with a small context gets a smaller share: at most 1/16 of its context, never less than 200 tokens.
 
-Only the orchestrator's terminal gets L0, through the same session hook that tells agents about their wired peers. Helpers start as before. Edits apply on the next read, because Canopy reads the files fresh each time: change `profile.md` in your editor and the next session start has the new text.
+The chat's orchestrator gets L0 in its system prompt, and a terminal orchestrator through the same session hook that tells agents about their wired peers. Helpers start as before. Edits apply on the next read, because Canopy reads the files fresh each time: change `profile.md` in your editor and the next session start has the new text.
 
 ## Saving and finding
 
