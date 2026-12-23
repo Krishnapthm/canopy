@@ -477,7 +477,7 @@ pub fn hook(program: Option<&str>) {
     }
     let fresh = matches!(event, WireEvent::SessionStart);
     // The orchestrator's memory (L0) rides along once, at session start. Other terminals get nothing.
-    let memory_note = if fresh && std::env::var_os("HC_SOCKET").is_some_and(|s| Path::new(&s).exists()) { crate::memory::boot_note(&terminal, None) } else { None };
+    let memory_note = if fresh { crate::memory::boot_note(&terminal, None) } else { None };
     let session_note = fresh.then(crate::programs::session_note).map(|note| match memory_note { Some(m) => format!("{note}\n\n{m}"), None => note });
     let Ok(doc) = load_doc() else {
         if let Some(note) = session_note {

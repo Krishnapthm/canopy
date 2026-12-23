@@ -29,6 +29,8 @@ reach its window and 3 when it cannot. Use it before driving the window.
 Canopy trusts `$HC_TERMINAL_ID` only when the process really runs inside
 that terminal. A Claude background session can inherit another terminal's
 id; then ping exits 3 and prints why, so start the agent in its terminal.
+Commands that change the window (`canopy do`, `canopy pane`, ...) stop with
+the same reason, and `canopy memory` treats the caller as a helper.
 
 ## What you can and can't do
 
