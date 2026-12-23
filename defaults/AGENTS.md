@@ -634,7 +634,7 @@ The main ones:
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
   `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
   `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.memory`
-  (selects the Memory tab of the Files panel), `chat.undo` (takes back what the orchestrator's last action
+  (selects the Memory tab of the Files panel), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of
   the api brain `name`, default the current one, in the system keychain; without `key` it opens a masked prompt)
   and `chat.api_key_remove {name?}`. The chat has its own full-height surface at the window's edge, not a pane or a

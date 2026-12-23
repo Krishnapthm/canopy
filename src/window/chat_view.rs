@@ -6,13 +6,16 @@
 //! orchestrator's surface (window/canvas_view/surface.rs, which owns the header) or a layout block. Every part is a component of
 //! crates/ai-elements; this file gives them the chat's data and turns their events into commands.
 //! Events change only the items they name in a virtual list, so a streamed reply redraws its last
-//! item, once a frame. Everything a brain writes is untrusted: markdown draws formatting only (no
-//! images are loaded, a link opens in a browser pane when clicked), and `chat.markdown = false`
+//! item, once a frame. A turn's reasoning and tool calls are one item, its trace
+//! (`chat.trace`, `chat.reasoning`). Everything a brain writes is untrusted: markdown draws
+//! formatting only (no images are loaded, a link opens in a browser pane when clicked, a file
+//! name opens only a file that exists inside the thread's folder), and `chat.markdown = false`
 //! draws the plain text.
 
 use super::*;
 use crate::chat::{BrainInfo, BrainKind, ChatState};
 use crate::programs::{Note, Tone};
+use crate::settings::{Fold, Person};
 use crate::thread::Status;
 use crate::brain::catalog::{self, Access};
 use ai_elements::{self as ai, Width, u};
@@ -20,10 +23,13 @@ use gpui_base::TextViewState;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// CSS px at 100%, as the components count (`ai_elements::u`).
-/// From the pane's bottom to the model menu's: the composer's padding, the row under the input and a gap.
-const ABOVE_UNDER: f32 = 44.;
+/// From the pane's bottom to the model menu's: the composer's padding, the input's footer and a gap.
+const ABOVE_UNDER: f32 = 57.;
 /// The model menu's width, less in a narrower pane.
 const MENU: f32 = 280.;
 
@@ -31,10 +37,11 @@ const MENU: f32 = 280.;
 fn side(width: Width) -> f32 { if width == Width::Compact { 8. } else { 16. } }
 const COLUMN: f32 = 768. + 32.;
 
+/// Short enough to fit the narrowest pane whole.
 const EXAMPLES: [&str; 3] = [
-    "What is every agent on the canvas doing right now?",
-    "The login screen breaks on small phones. Find out why, fix it, and show me it working.",
-    "Start a reviewer for the open diff and tell me when it has notes.",
+    "What is every agent doing?",
+    "Start a reviewer for the diff",
+    "Open a terminal and tile the canvas",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -63,6 +70,15 @@ pub(in crate::window) enum Entry {
     Verify { check: String, ok: bool, shots: Vec<String>, steps: Option<String> },
     /// What the orchestrator did to the canvas. The latest offers Undo.
     Act { id: String, line: String },
+    /// A helper's report, in one line.
+    Report { line: String },
+    /// The brain's choices. `answers` is `None` while it waits, one list per question once
+    /// answered, and empty when the turn went on without one.
+    Question { id: String, questions: Vec<Asked>, answers: Option<Vec<Vec<String>>> },
+    /// Folded into the turn's [`Trace`] as it arrives.
+    Reasoning { text: String, seconds: u64 },
+    #[serde(skip)]
+    Trace(Trace),
     Notice { text: String },
     Error { message: String, #[serde(default)] fix: Option<String>, #[serde(default)] action: Option<Fix> },
 }
@@ -72,9 +88,83 @@ impl Entry {
     fn updated_by(&self, new: &Entry) -> bool {
         match (self, new) {
             (Entry::Approval { id: a, .. }, Entry::Approval { id: b, .. }) => a == b,
-            (Entry::Tool { id: Some(a), .. }, Entry::Tool { id: Some(b), .. }) => a == b,
+            (Entry::Question { id: a, .. }, Entry::Question { id: b, .. }) => a == b,
             _ => false,
         }
+    }
+}
+
+/// One question of an [`Entry::Question`].
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(in crate::window) struct Asked { pub text: String, pub multi: bool, pub options: Vec<Offer> }
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(in crate::window) struct Offer { pub label: String, pub description: String }
+
+/// One tool call of a turn. `ok` is `None` until its result is in.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::window) struct Step { id: Option<String>, name: String, summary: String, ok: Option<bool>, progress: Option<String> }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(in crate::window) enum PlanMark { Pending, Running, Done }
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(in crate::window) struct PlanLine { pub text: String, pub state: PlanMark }
+
+/// What one turn did before and between its replies.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::window) struct Trace {
+    thought: Vec<String>,
+    /// The reasoning still streaming.
+    live: String,
+    steps: Vec<Step>,
+    plan: Vec<PlanLine>,
+    seconds: u64,
+}
+
+impl Trace {
+    /// The line: what is happening now, or what the turn did.
+    pub fn label(&self, running: bool) -> String {
+        if running {
+            if let Some(step) = self.steps.iter().rev().find(|s| s.ok.is_none()) {
+                return format!("{} {}", step.name, step.progress.as_deref().unwrap_or(&step.summary)).trim_end().to_owned();
+            }
+            if !self.live.is_empty() { return "Thinking…".into(); }
+            let planned = self.plan.iter().find(|p| p.state == PlanMark::Running);
+            return planned.map_or_else(|| if self.steps.is_empty() { "Thinking…" } else { "Working…" }.to_owned(), |p| p.text.clone());
+        }
+        let mut parts = vec![];
+        if !self.thought.is_empty() || !self.live.is_empty() {
+            parts.push(if self.seconds > 0 { format!("Thought for {} s", self.seconds) } else { "Thought".into() });
+        }
+        match self.steps.len() {
+            0 => {}
+            1 => parts.push("1 step".into()),
+            n => parts.push(format!("{n} steps")),
+        }
+        if parts.is_empty() { parts.push("Planned".into()); }
+        parts.join(", ")
+    }
+
+    /// The plan, then the calls, as the lines under the trace.
+    fn lines(&self, running: bool) -> Vec<ai::TraceStep> {
+        let plan = self.plan.iter().map(|p| ai::TraceStep { text: p.text.clone().into(), state: match p.state {
+            PlanMark::Pending => ai::StepState::Pending,
+            PlanMark::Running => if running { ai::StepState::Running } else { ai::StepState::Pending },
+            PlanMark::Done => ai::StepState::Done,
+        } });
+        let steps = self.steps.iter().map(|s| ai::TraceStep {
+            text: format!("{} {}", s.name, s.progress.as_deref().filter(|_| s.ok.is_none() && running).unwrap_or(&s.summary)).trim_end().to_owned().into(),
+            state: match s.ok { Some(false) => ai::StepState::Failed, None if running => ai::StepState::Running, Some(true) | None => ai::StepState::Done },
+        });
+        plan.chain(steps).collect()
+    }
+
+    /// The thinking as paragraphs of plain text.
+    fn paragraphs(&self) -> Vec<SharedString> {
+        self.thought.iter().chain([&self.live]).flat_map(|t| t.split("\n\n"))
+            .map(|p| p.trim().replace("**", "")).filter(|p| !p.is_empty()).map(SharedString::from).collect()
     }
 }
 
@@ -85,6 +175,10 @@ pub(in crate::window) enum Event {
     History { entries: Vec<Entry> },
     Entry { entry: Entry },
     Delta { text: String },
+    /// A piece of reasoning.
+    Thought { text: String },
+    Plan { steps: Vec<PlanLine> },
+    Progress { id: String, text: String },
     Turn { running: bool },
 }
 
@@ -104,6 +198,9 @@ pub(in crate::window) struct Transcript {
     pub entries: Vec<Entry>,
     pub live: String,
     pub running: bool,
+    /// Where the running turn's entries begin: a turn that answers a helper's report has no
+    /// message of the user's to start it.
+    from: usize,
 }
 
 impl Transcript {
@@ -115,12 +212,37 @@ impl Transcript {
         ix > 0 && ix < self.len() && self.entries.get(ix - 1).is_some_and(|e| !alone(e)) && self.entries.get(ix).is_none_or(|e| !alone(e))
     }
 
+    /// The trace of the turn that is last, if it has one.
+    pub fn trace_at(&self) -> Option<usize> {
+        self.entries.iter().enumerate().skip(self.from).rev().take_while(|(_, e)| !matches!(e, Entry::User { .. }))
+            .find(|(_, e)| matches!(e, Entry::Trace(_))).map(|(at, _)| at)
+    }
+
+    /// Adds to the last turn's trace, which starts where its first piece arrives.
+    fn trace(&mut self, add: impl FnOnce(&mut Trace)) -> Change {
+        if let Some(at) = self.trace_at() {
+            if let Entry::Trace(trace) = &mut self.entries[at] { add(trace); }
+            return Change::Redraw(at);
+        }
+        let mut trace = Trace::default();
+        add(&mut trace);
+        self.push(Entry::Trace(trace))
+    }
+
+    fn push(&mut self, entry: Entry) -> Change {
+        let (before, at) = (self.len(), self.entries.len());
+        self.entries.push(entry);
+        Change::Splice(at..before, self.len() - at)
+    }
+
     pub fn apply(&mut self, event: Event) -> Change {
         let before = self.len();
         match event {
             Event::History { entries } => {
-                self.entries = entries;
+                self.entries.clear();
                 self.live.clear();
+                self.from = 0;
+                for entry in entries { self.apply(Event::Entry { entry }); }
                 Change::Reset(self.len())
             }
             Event::Delta { text } => {
@@ -129,16 +251,35 @@ impl Transcript {
                 self.live.push_str(&text);
                 if before > at { Change::Redraw(at) } else { Change::Splice(at..at, 1) }
             }
+            Event::Thought { text } => self.trace(|t| t.live.push_str(&text)),
+            Event::Plan { steps } => self.trace(|t| t.plan = steps),
+            Event::Progress { id, text } => self.trace(|t| if let Some(step) = t.steps.iter_mut().find(|s| s.id.as_ref() == Some(&id)) { step.progress = Some(text); }),
             Event::Turn { running } => self.set_running(running),
+            Event::Entry { entry: Entry::Reasoning { text, seconds } } => self.trace(|t| {
+                t.live.clear();
+                t.thought.push(text);
+                t.seconds += seconds;
+            }),
+            Event::Entry { entry: Entry::Tool { id, name, input, summary, ok } } => self.trace(|t| {
+                // A result keeps the call's own words when it has none.
+                let summary = if summary.is_empty() { input.unwrap_or_default() } else { summary };
+                let step = Step { id, name, summary, ok, progress: None };
+                match t.steps.iter_mut().find(|s| step.id.is_some() && s.id == step.id) {
+                    Some(open) => {
+                        // What was asked for reads better than what came back, unless it failed.
+                        let summary = if step.ok == Some(false) { format!("{}: {}", open.summary, step.summary) } else { open.summary.clone() };
+                        *open = Step { summary, ..step };
+                    }
+                    None => t.steps.push(step),
+                }
+            }),
             Event::Entry { entry } => {
                 if matches!(entry, Entry::Assistant { .. }) { self.live.clear(); }
                 if let Some(at) = self.entries.iter().rposition(|e| e.updated_by(&entry)) {
                     self.entries[at] = entry;
                     return Change::Redraw(at);
                 }
-                let at = self.entries.len();
-                self.entries.push(entry);
-                Change::Splice(at..before, self.len() - at)
+                self.push(entry)
             }
         }
     }
@@ -146,6 +287,7 @@ impl Transcript {
     pub fn set_running(&mut self, running: bool) -> Change {
         let dropped_reply = !running && !self.live.is_empty();
         let before = self.len();
+        if running && !self.running { self.from = self.entries.len(); }
         self.running = running;
         if !running { self.live.clear(); }
         if before == self.len() && !dropped_reply { return Change::None; }
@@ -177,11 +319,37 @@ pub(in crate::window) fn project_picks(s: &ChatState) -> Vec<Pick> {
 const DIGITS: usize = 9;
 const EFFORT_TEXT: &str = "Higher effort means more thorough responses, but takes longer and uses more tokens.";
 
-/// Effort names are lowercase in the data; only what is drawn reads as a word.
-fn effort_name(effort: &str) -> String {
-    if effort == "xhigh" { return "Extra".into(); }
+/// Who makes a model, which groups the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::window) enum Maker { OpenAi, Anthropic, Other }
+
+/// By the model's name, else by the mark of the agent that lists it.
+fn maker(icon: Option<&str>, id: &str, name: &str) -> Maker {
+    let text = format!("{id} {name}").to_lowercase();
+    let named = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    if named(&["claude", "opus", "sonnet", "haiku", "fable"]) { return Maker::Anthropic; }
+    // OpenAI's `o3`, `o4-mini`.
+    let o = text.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w.strip_prefix('o').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit())));
+    if o || named(&["gpt", "codex"]) { return Maker::OpenAi; }
+    match icon {
+        Some("icons/claude.svg") => Maker::Anthropic,
+        Some("icons/codex.svg") => Maker::OpenAi,
+        _ => Maker::Other,
+    }
+}
+
+/// Effort names are lowercase in the data; what is drawn is the maker's own word.
+fn effort_name(effort: &str, maker: Maker) -> String {
+    if effort == "xhigh" { return if maker == Maker::Anthropic { "xHigh" } else { "Extra high" }.into(); }
     let mut letters = effort.chars();
     letters.next().map_or_else(|| "Default".to_owned(), |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// The maker of the model in use.
+fn current_maker(s: &ChatState) -> Maker {
+    let (group, chosen) = in_use(s);
+    let name = group.and_then(|g| g.models.iter().find(|m| m.id == chosen)).map_or("", |m| m.name.as_str());
+    maker(group.and_then(|g| g.icon.as_deref()), chosen, name)
 }
 
 fn badge(note: Option<&Note>) -> Option<ai::MenuBadge> {
@@ -208,15 +376,15 @@ fn trigger(s: &ChatState) -> Trigger {
     let brain = s.brain.as_ref().map(|b| b.label.clone());
     let name = group.and_then(|g| g.models.iter().find(|m| m.id == chosen)).map(|m| m.name.clone())
         .or_else(|| Some(chosen.to_owned()).filter(|m| !m.is_empty())).or_else(|| brain.clone()).unwrap_or_else(|| "Select model".into());
-    let effort = (!s.efforts.is_empty()).then(|| effort_name(&s.effort));
+    let effort = (!s.efforts.is_empty()).then(|| effort_name(&s.effort, current_maker(s)));
     let label = std::iter::once(format!("Model: {name}")).chain(brain.filter(|b| *b != name))
         .chain(effort.as_ref().map(|e| format!("effort {e}"))).collect::<Vec<_>>().join(", ");
     Trigger { name, effort, label }
 }
 
-/// The model menu: every model of every brain that can be used, in one list in listing order, so no
-/// agent or provider leads it; only what `brain.models_last` names goes to its end. A row says where
-/// it comes from when it is highlighted, or always when another row has its name. Below the list
+/// The model menu: every model of every brain that can be used, grouped by maker with a line
+/// between groups; what `brain.models_last` names ends its group. A row says where it comes from
+/// in a tooltip. Below the list
 /// stay the efforts of the selected model's brain, then each brain that cannot be used yet. A row's
 /// id is the index of its pick.
 pub(in crate::window) fn model_menu(s: &ChatState) -> (Vec<ai::MenuItem>, Vec<Pick>) {
@@ -228,34 +396,38 @@ pub(in crate::window) fn model_menu(s: &ChatState) -> (Vec<ai::MenuItem>, Vec<Pi
     };
     let (current, chosen) = in_use(s);
     let ready = || s.model_groups.iter().filter(|g| g.access == Access::Ready);
-    let twice = |name: &str| ready().flat_map(|g| &g.models).filter(|m| m.name == name).count() > 1;
     let mut listed: Vec<(&catalog::ModelGroup, Option<&catalog::Model>)> = ready().flat_map(|g| {
         // A brain with no list is still offered, with the model it starts with.
         let bare = g.models.is_empty().then_some((g, None));
         bare.into_iter().chain(g.models.iter().map(move |m| (g, Some(m))))
     }).collect();
-    listed.sort_by_key(|(_, m)| m.is_some_and(|m| m.last));
-    let mut items: Vec<ai::MenuItem> = listed.into_iter().enumerate().map(|(n, (g, m))| {
+    let by = |g: &catalog::ModelGroup, m: Option<&catalog::Model>| maker(g.icon.as_deref(), m.map_or("", |m| &m.id), m.map_or("", |m| &m.name));
+    listed.sort_by_key(|(g, m)| (by(g, *m), m.is_some_and(|m| m.last)));
+    let mut items: Vec<ai::MenuItem> = vec![];
+    let mut group = None;
+    for (n, (g, m)) in listed.into_iter().enumerate() {
+        let now = by(g, m);
+        if group.replace(now).is_some_and(|before| before != now) { items.push(ai::MenuItem::separator()); }
         let here = current.is_some_and(|c| c.brain == g.brain);
         let item = match m {
             Some(m) => {
                 let on = here && m.id == chosen;
                 row(&m.name, on, "chat.brain", json!({"name": g.brain, "model": m.id})).selected(on)
-                    .badge(badge(m.note.as_ref())).source(format!("via {}", g.label), twice(&m.name))
+                    .badge(badge(m.note.as_ref())).source(format!("via {}", g.label))
             }
             None => row(&format!("{} default model", g.label), here, "chat.brain", json!({"name": g.brain})).selected(here),
         };
-        if n < DIGITS { item.digit(n as u8 + 1) } else { item }
-    }).collect();
+        items.push(if n < DIGITS { item.digit(n as u8 + 1) } else { item });
+    }
     if !s.efforts.is_empty() {
         let efforts = std::iter::once("").chain(s.efforts.iter().map(String::as_str)).map(|e| {
             let on = e == s.effort;
-            let name = if e.is_empty() { "Default effort".to_owned() } else { effort_name(e) };
+            let name = if e.is_empty() { "Default effort".to_owned() } else { effort_name(e, current_maker(s)) };
             row(&name, on, "chat.effort", json!({"effort": e})).selected(on).badge(badge(s.effort_notes.get(e)))
         });
         let rows = std::iter::once(ai::MenuItem::text(EFFORT_TEXT)).chain(efforts).collect();
         if !items.is_empty() { items.push(ai::MenuItem::separator().pinned()); }
-        items.push(ai::MenuItem::new("effort", "Effort").value(effort_name(&s.effort)).submenu(rows).pinned());
+        items.push(ai::MenuItem::new("effort", "Effort").value(effort_name(&s.effort, current_maker(s))).submenu(rows).pinned());
     }
     for (n, g) in s.model_groups.iter().filter(|g| g.access != Access::Ready).enumerate() {
         let (why, action) = match g.access {
@@ -278,6 +450,17 @@ fn note_command(group: &catalog::ModelGroup) -> (&'static str, Value) {
         Access::SignedOut => ("chat.hello", json!({})),
         Access::NeedsKey => ("chat.api_key", json!({"name": group.brain})),
     }
+}
+
+/// The file `token` names, if it exists inside `folder`. The token is a brain's text: it is only
+/// looked up, and a `:line` after it is ignored.
+pub(in crate::window) fn file_in(folder: &Path, token: &str) -> Option<PathBuf> {
+    let mut token = token.trim();
+    while let Some((head, line)) = token.rsplit_once(':') && !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit()) { token = head; }
+    // A word without a dot or a slash is a word, whatever file happens to share it.
+    if token.len() > 512 || !token.contains(['.', '/']) || token.contains("://") || token.chars().any(char::is_control) { return None; }
+    let path = folder.join(token).canonicalize().ok()?;
+    (path.starts_with(folder.canonicalize().ok()?) && path.is_file()).then_some(path)
 }
 
 /// The message as the brain gets it. Brains take text only, so files go as their paths.
@@ -307,8 +490,17 @@ pub(in crate::window) struct ChatPane {
     /// The formatted text of entries drawn so far, and of the reply that streams.
     texts: HashMap<usize, Entity<TextViewState>>,
     live: Option<Entity<TextViewState>>,
-    /// Cards the person opened or closed, by entry.
+    /// Traces and cards the user opened or closed, by entry.
     open: HashMap<usize, bool>,
+    /// Choices pressed on a question that is not sent yet, by entry.
+    picked: HashMap<usize, Vec<Vec<String>>>,
+    /// What each file name of a reply resolved to, so a frame does not ask the disk again.
+    files: Rc<RefCell<HashMap<String, Option<SharedString>>>>,
+    /// The composer asks for an answer.
+    asking: bool,
+    /// `chat.trace` and `chat.reasoning`.
+    trace: Fold,
+    reasoning: Fold,
     width: Width,
     /// `chat.markdown`.
     markdown: bool,
@@ -321,7 +513,6 @@ impl ChatPane {
         let prompt = cx.new(|cx| {
             let mut prompt = ai::PromptInput::new(window, cx);
             prompt.set_placeholder("Ask the orchestrator", window, cx);
-            prompt.set_layout(ai::PromptLayout::Inline, cx);
             // A message sent during a turn steers it or waits for it: the controller decides.
             prompt.set_submit_while_streaming(true);
             prompt.tools(move |_, _, cx| this.upgrade().map_or_else(Vec::new, |this| this.read(cx).tools(cx)), cx);
@@ -331,7 +522,8 @@ impl ChatPane {
         let thread = cx.new(ai::ConversationState::new);
         Self {
             app, this: cx.weak_entity(), state: None, transcript: Transcript::default(), thread, prompt, menu: None,
-            texts: HashMap::new(), live: None, open: HashMap::new(), width: Width::Regular, markdown, _events: events,
+            texts: HashMap::new(), live: None, open: HashMap::new(), picked: HashMap::new(), files: Rc::default(), asking: false,
+            trace: Fold::default(), reasoning: Fold::default(), width: Width::Regular, markdown, _events: events,
         }
     }
 
@@ -351,7 +543,7 @@ impl ChatPane {
 
     fn event(&mut self, event: Event, cx: &mut Context<Self>) {
         match &event {
-            Event::History { .. } => { self.texts.clear(); self.open.clear(); self.live = None; }
+            Event::History { .. } => { self.texts.clear(); self.open.clear(); self.picked.clear(); self.files.borrow_mut().clear(); self.live = None; }
             Event::Delta { text } => match &self.live {
                 Some(live) => live.update(cx, |live, cx| live.push_str(text, cx)),
                 None if text.is_empty() => {}
@@ -362,7 +554,9 @@ impl ChatPane {
                 live.update(cx, |live, cx| live.set_text(text, cx));
                 self.texts.insert(self.transcript.entries.len(), live);
             },
-            Event::Entry { .. } | Event::Turn { .. } => {}
+            // The turn may have made or removed files.
+            Event::Turn { .. } => self.files.borrow_mut().clear(),
+            Event::Entry { .. } | Event::Thought { .. } | Event::Plan { .. } | Event::Progress { .. } => {}
         }
         let change = self.transcript.apply(event);
         self.changed(change, cx);
@@ -383,8 +577,10 @@ impl ChatPane {
         cx.notify();
     }
 
-    pub fn set_markdown(&mut self, markdown: bool, cx: &mut Context<Self>) {
-        self.markdown = markdown;
+    pub fn set_prefs(&mut self, person: &Person, cx: &mut Context<Self>) {
+        (self.markdown, self.trace, self.reasoning) = (person.chat_markdown, person.chat_trace, person.chat_reasoning);
+        // Every entry is measured again where the reader left it.
+        self.thread.update(cx, |thread, cx| { let count = thread.count(); thread.splice(0..count, count, cx); });
         cx.notify();
     }
 
@@ -536,7 +732,8 @@ impl ChatPane {
                 .selected(self.menu.as_ref().is_some_and(|open| open.menu == Menu::Model))
                 .on_click(move |event, window, cx| { this.update(cx, |this, cx| this.toggle_menu(Menu::Model, event.is_keyboard(), window, cx)).ok(); })
                 .child(div().min_w_0().truncate().text_color(t.foreground).child(name))
-                .children(effort.map(|effort| div().flex_none().text_color(t.muted_foreground).child(effort))))
+                // A narrow panel keeps the name whole; the effort is in the menu and the button's label.
+                .children(effort.filter(|_| self.width > Width::Compact).map(|effort| div().flex_none().text_color(t.muted_foreground).child(effort))))
             .into_any_element()
     }
 
@@ -568,10 +765,22 @@ impl ChatPane {
     fn response(&self, state: &Entity<TextViewState>, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.weak_entity();
         let link = this.clone();
+        let (folder, known) = (self.state.as_ref().and_then(|s| s.folder.clone()), self.files.clone());
         let response = ai::MessageResponse::new(state)
             .on_link(move |url, window, cx| {
-                if !(url.starts_with("https://") || url.starts_with("http://")) { return; }
-                link.update(cx, |this, cx| this.act("canvas.pane_new", json!({"kind": "browser", "url": url}), window, cx)).ok();
+                link.update(cx, |this, cx| {
+                    if url.starts_with("https://") || url.starts_with("http://") {
+                        this.act("canvas.pane_new", json!({"kind": "browser", "url": url}), window, cx);
+                    // Looked up again: the text of a link is the brain's.
+                    } else if let Some(path) = this.state.as_ref().and_then(|s| s.folder.as_deref()).and_then(|folder| file_in(folder, url)) {
+                        this.act("preview.open", json!({"path": path}), window, cx);
+                    }
+                }).ok();
+            })
+            .files(move |token| {
+                let folder = folder.as_deref()?;
+                known.borrow_mut().entry(token.to_owned())
+                    .or_insert_with(|| file_in(folder, token).map(|p| p.display().to_string().into())).clone()
             })
             .on_download(move |name, text, window, cx| { this.update(cx, |this, cx| this.download(name, text.to_owned(), window, cx)).ok(); });
         if self.markdown { response } else { response.plain() }.into_any_element()
@@ -617,21 +826,6 @@ impl ChatPane {
             .on_toggle(move |open, _, cx| { this.update(cx, |this, cx| { this.open.insert(ix, open); cx.notify(); }).ok(); })
     }
 
-    fn tool(&self, ix: usize, name: &str, input: Option<&str>, summary: &str, ok: Option<bool>, live: bool, cx: &mut Context<Self>) -> AnyElement {
-        let code = |id: &'static str, text: &str| ai::CodeBlock::new((id, ix), text.to_owned(), "");
-        let state = match ok { None if live => ai::ToolState::InputAvailable, Some(false) => ai::ToolState::OutputError, None | Some(true) => ai::ToolState::OutputAvailable };
-        // Until the result is in, the summary is the call.
-        let call = input.or(ok.is_none().then_some(summary)).filter(|t| !t.is_empty());
-        let result = ok.map(|_| summary).filter(|t| !t.is_empty() && Some(*t) != call);
-        self.card(ix, name.to_owned(), state, false, cx).summary(call.unwrap_or(summary).to_owned())
-            .children(call.map(|text| ai::ToolSection::new("Parameters").child(code("chat-input", text))))
-            .children(result.map(|text| match ok {
-                Some(false) => ai::ToolSection::new("Error").error(text.to_owned()),
-                None | Some(true) => ai::ToolSection::new("Result").child(code("chat-output", text)),
-            }))
-            .into_any_element()
-    }
-
     /// A helper agent that started: its pane is one click away.
     fn helper(&self, ix: usize, terminal: &str, name: &str, cx: &mut Context<Self>) -> AnyElement {
         let pane = terminal.to_owned();
@@ -646,22 +840,78 @@ impl ChatPane {
 
     fn approval(&self, ix: usize, id: &str, tool: &str, detail: &str, state: ApprovalState, cx: &mut Context<Self>) -> AnyElement {
         let (this, id, t) = (cx.weak_entity(), id.to_owned(), ai::Tokens::of(cx));
+        // `act` lists what will happen in words; another tool shows its command as written.
+        let act = tool == "act";
         // Wraps, unlike a code block: nobody should approve a command whose end is out of sight.
         let detail = (!detail.is_empty()).then(|| div().id(("chat-detail", ix)).p(u(12.)).max_h(u(200.)).overflow_y_scroll().rounded(u(8.))
-            .border_1().border_color(t.border).bg(t.background).text_color(t.foreground).font_family(t.font_mono.clone()).text_size(u(13.)).line_height(u(20.))
-            .child(detail.to_owned()));
+            .border_1().border_color(t.border).bg(t.background).text_color(t.foreground).text_size(u(13.)).line_height(u(20.))
+            .when(!act, |d| d.font_family(t.font_mono.clone()))
+            .children(detail.lines().map(|line| div().child(line.to_owned()))));
+        let title = if act { ai::Sentence::new().text("Allow the orchestrator to do this?") }
+            else { ai::Sentence::new().text("Allow the orchestrator to use ").code(tool.to_owned()).text("?") };
         ai::Confirmation::new(("chat-approval", ix))
             .state(match state {
                 ApprovalState::Pending => ai::ConfirmationState::Requested,
                 ApprovalState::Allowed => ai::ConfirmationState::Accepted,
                 ApprovalState::Denied => ai::ConfirmationState::Rejected,
             })
-            .title(ai::Sentence::new().text("The orchestrator wants to use ").code(tool.to_owned()).text(". Do you approve?"))
+            .title(title)
             .children(detail)
-            .action("deny", "Deny", ai::Variant::Outline).action("always", "Always allow", ai::Variant::Outline).action("allow", "Allow", ai::Variant::Default)
+            .action("always", "Always allow", ai::Variant::Ghost).action("deny", "Deny", ai::Variant::Outline).action("allow", "Allow", ai::Variant::Default)
             .on_action(move |decision, window, cx| {
                 this.update(cx, |this, cx| this.act("chat.approve", json!({"id": id, "decision": decision.as_ref()}), window, cx)).ok();
             })
+            .into_any_element()
+    }
+
+    /// The brain's choices. One question that takes one answer is sent by pressing it; otherwise
+    /// the button under them sends what is pressed. Typing in the composer answers in own words.
+    fn question(&self, ix: usize, id: &str, questions: &[Asked], answers: Option<&[Vec<String>]>, cx: &mut Context<Self>) -> AnyElement {
+        let picked = self.picked.get(&ix);
+        let asks = questions.iter().enumerate().map(|(n, q)| ai::Question {
+            text: q.text.clone().into(), multi: q.multi,
+            options: q.options.iter().map(|o| (o.label.clone().into(), o.description.clone().into())).collect(),
+            picked: picked.and_then(|p| p.get(n)).into_iter().flatten().map(|l| l.clone().into()).collect(),
+        }).collect();
+        let card = ai::Questions::new(("chat-question", ix), asks);
+        if let Some(answers) = answers {
+            return card.done(answers.iter().map(|a| a.join(", ").into()).collect()).into_any_element();
+        }
+        let direct = matches!(questions, [only] if !only.multi);
+        let multi: Vec<bool> = questions.iter().map(|q| q.multi).collect();
+        let (this, send, id, sent) = (cx.weak_entity(), cx.weak_entity(), id.to_owned(), id.to_owned());
+        let card = card.on_pick(move |n, label, window, cx| {
+            let label = label.to_string();
+            this.update(cx, |this, cx| {
+                if direct { return this.act("chat.answer", json!({"id": id, "answers": [[label]]}), window, cx); }
+                let picks = this.picked.entry(ix).or_insert_with(|| vec![vec![]; multi.len()]);
+                choose(&mut picks[n], multi[n], label);
+                cx.notify();
+            }).ok();
+        });
+        if direct { return card.into_any_element(); }
+        card.on_send(move |window, cx| {
+            send.update(cx, |this, cx| {
+                let Some(answers) = this.picked.get(&ix) else { return };
+                this.act("chat.answer", json!({"id": sent, "answers": answers}), window, cx);
+            }).ok();
+        }).into_any_element()
+    }
+
+    /// What the turn thought and did, as one line.
+    fn trace(&self, ix: usize, trace: &Trace, cx: &mut Context<Self>) -> AnyElement {
+        // Once the reply streams, the line is done: the reply shows what happens.
+        let running = self.transcript.running && self.transcript.live.is_empty() && self.transcript.trace_at() == Some(ix);
+        let reasoning = if self.reasoning == Fold::Hidden { vec![] } else { trace.paragraphs() };
+        let this = cx.weak_entity();
+        ai::Trace::new(("chat-trace", ix), trace.label(running)).running(running).line(self.trace != Fold::Hidden)
+            .open(self.open.get(&ix).copied().unwrap_or(self.trace == Fold::Expanded))
+            .steps(trace.lines(running)).reasoning(reasoning, self.reasoning == Fold::Expanded)
+            .on_toggle(move |open, _, cx| { this.update(cx, |this, cx| {
+                this.open.insert(ix, open);
+                this.thread.update(cx, |thread, cx| thread.remeasure(ix, cx));
+                cx.notify();
+            }).ok(); })
             .into_any_element()
     }
 
@@ -701,7 +951,11 @@ impl ChatPane {
         match entry {
             Entry::User { text } => { let body = self.text(ix, &text, cx); Self::message(ix, ai::Role::User, body).into_any_element() }
             Entry::Assistant { text } => self.assistant(ix, text, cx),
-            Entry::Tool { id, name, input, summary, ok } => Self::part(ix, self.tool(ix, &name, input.as_deref(), &summary, ok, id.is_some() && self.transcript.running, cx)),
+            // Folded into the trace before they get here.
+            Entry::Tool { .. } | Entry::Reasoning { .. } => div().into_any_element(),
+            Entry::Trace(trace) => Self::part(ix, self.trace(ix, &trace, cx)),
+            Entry::Report { line } => Self::part(ix, ai::Activity::new(("chat-report", ix), "bot", line).into_any_element()),
+            Entry::Question { id, questions, answers } => Self::part(ix, self.question(ix, &id, &questions, answers.as_deref(), cx)),
             Entry::Helper { terminal, name } => Self::part(ix, self.helper(ix, &terminal, &name, cx)),
             Entry::Approval { id, tool, detail, state } => Self::part(ix, self.approval(ix, &id, &tool, &detail, state, cx)),
             Entry::Verify { check, ok, shots, steps } => Self::part(ix, self.verify(ix, &check, ok, &shots, steps.as_deref(), cx)),
@@ -713,21 +967,18 @@ impl ChatPane {
 
     /// The one muted line an action leaves, with Undo on the latest.
     fn act_line(&self, ix: usize, id: &str, line: String, cx: &mut Context<Self>) -> AnyElement {
-        let muted = ai::Tokens::of(cx).muted_foreground;
         let undo = self.state.as_ref().is_some_and(|s| s.undo.as_deref() == Some(id));
-        div().flex().items_center().gap(u(8.)).text_size(u(13.)).line_height(u(20.)).text_color(muted)
-            .child(div().min_w_0().child(line))
-            .children(undo.then(|| ai::Button::new(("chat-undo", ix)).variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).shrink()
-                .label("Undo").tooltip("Take this back")
-                .on_click(cx.listener(|this, _, window, cx| this.act("chat.undo", json!({}), window, cx)))
-                .child("Undo")))
+        let this = cx.weak_entity();
+        ai::Activity::new(("chat-act", ix), "check-lucide", line)
+            .when(undo, |a| a.action("Undo", move |window, cx| { this.update(cx, |this, cx| this.act("chat.undo", json!({}), window, cx)).ok(); }))
             .into_any_element()
     }
 
-    /// The reply being streamed, or "Thinking…" before its first word.
+    /// The reply being streamed, or "Thinking…" before anything of the turn shows.
     fn tail(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let body = match &self.live {
             Some(live) => self.response(live, cx),
+            None if self.trace != Fold::Hidden && self.transcript.trace_at().is_some() => return div().into_any_element(),
             None => ai::Shimmer::new("Thinking…").id("chat-thinking").into_any_element(),
         };
         Self::message(ix, ai::Role::Assistant, body).into_any_element()
@@ -735,16 +986,17 @@ impl ChatPane {
 
     fn empty(&self) -> impl IntoElement {
         let no_brain = self.state.as_ref().is_some_and(|s| s.brain.is_none());
-        ai::ConversationEmptyState::new().icon("message-square").title("One chat that runs Canopy").description(if no_brain {
+        ai::ConversationEmptyState::new().title("What should happen on the canvas?").description(if no_brain {
             "No brain is set up. Install an agent CLI, or add an API under [brains] in config.toml."
         } else {
-            "It reads every pane, starts helper agents you can watch, and checks their work. It never edits files itself."
+            "It reads every pane and starts helpers you can watch."
         })
     }
 
+    /// Ways to begin, wrapped so none is cut off at the edge.
     fn suggestions(&self, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.weak_entity();
-        div().flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(16.)).child(ai::Suggestions::new("chat-examples").children(EXAMPLES.iter().enumerate().map(|(i, example)| {
+        div().flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(side(self.width))).child(ai::Suggestions::new("chat-examples").wrap().children(EXAMPLES.iter().enumerate().map(|(i, example)| {
             let this = this.clone();
             ai::Suggestion::new(("chat-example", i), *example)
                 .on_click(move |text, window, cx| { this.update(cx, |this, cx| this.act("chat.send", json!({"text": text.as_ref()}), window, cx)).ok(); })
@@ -752,9 +1004,21 @@ impl ChatPane {
     }
 }
 
+/// Presses `label` on one question: its only choice, or one of several.
+fn choose(picks: &mut Vec<String>, multi: bool, label: String) {
+    if let Some(at) = picks.iter().position(|p| *p == label) { picks.remove(at); return; }
+    if !multi { picks.clear(); }
+    picks.push(label);
+}
+
 impl Render for ChatPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = ai::Tokens::of(cx);
+        let asking = self.transcript.entries.iter().any(|e| matches!(e, Entry::Question { answers: None, .. }));
+        if std::mem::replace(&mut self.asking, asking) != asking {
+            let text = if asking { "Type your own answer" } else { "Ask the orchestrator" };
+            self.prompt.update(cx, |prompt, cx| prompt.set_placeholder(text, window, cx));
+        }
         let (rows, joins, measured) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
         let conversation = ai::Conversation::new("chat-thread", &self.thread, move |ix, _, _, cx| {
                 rows.update(cx, |this, cx| this.item(ix, cx)).unwrap_or_else(|_| div().into_any_element())
@@ -784,7 +1048,7 @@ impl Render for ChatPane {
 
 #[cfg(test)]
 mod tests {
-    use super::{ApprovalState, Change, Entry, Event, Transcript, model_menu, trigger};
+    use super::{ApprovalState, Change, Entry, Event, Transcript, choose, file_in, model_menu, trigger};
     use crate::brain::catalog::{Access, Kind, Model, ModelGroup};
     use crate::chat::{BrainInfo, BrainKind, ChatState, ThreadRow};
     use crate::programs::{Note, Tone};
@@ -809,39 +1073,47 @@ mod tests {
             brain, brains: vec![], model: model.into(), model_groups: groups, effort: String::new(),
             efforts: efforts.iter().map(|e| (*e).into()).collect(), effort_notes: [("max".to_owned(), Note { text: "Much".into(), tone: Tone::Warning })].into(),
             project: ThreadRow { slug: ProjectSlug::general(), name: "General".into(), status: Status::Idle }, threads: vec![],
-            follow: true, running: false, steer: true, usage: None, undo: None,
+            follow: true, running: false, steer: true, usage: None, undo: None, folder: None,
         }
     }
 
     fn labels(rows: &[ai::MenuItem]) -> Vec<&str> { rows.iter().map(|r| r.label.as_ref()).filter(|l| !l.is_empty()).collect() }
 
     #[test]
-    fn every_model_is_in_one_list_with_the_last_ones_below_all_brains() {
+    fn models_are_grouped_by_maker_with_the_last_ones_ending_their_group() {
         let s = state("b", "opus-5", vec![
-            group("a", "Claude Code", Access::Ready, &["Opus 5", "Fable 5"]),
+            group("a", "Claude Code", Access::Ready, &["Fable 5", "Opus 5"]),
             group("x", "Codex", Access::SignedOut, &[]),
-            group("b", "Claude API", Access::Ready, &["Opus 5", "Nova"]),
-            group("c", "local", Access::Ready, &[]),
+            group("o", "Codex", Access::Ready, &["GPT 6", "o3 mini"]),
+            group("b", "Claude API", Access::Ready, &["Opus 5"]),
+            group("c", "local", Access::Ready, &["Nova"]),
             group("k", "OpenAI API", Access::NeedsKey, &[]),
         ], &["low", "xhigh", "max"]);
         let (rows, picks) = model_menu(&s);
-        assert_eq!(labels(&rows), ["Opus 5", "Opus 5", "Nova", "local default model", "Fable 5", "Effort", "Codex", "OpenAI API"]);
-        // Names two brains share say where they are from without a hover.
-        assert_eq!(rows[..3].iter().map(|r| (r.source.as_deref(), r.source_always)).collect::<Vec<_>>(),
-            [(Some("via Claude Code"), true), (Some("via Claude API"), true), (Some("via Claude API"), false)]);
+        // A separator has no label.
+        let listed: Vec<&str> = rows.iter().take_while(|r| r.label != "Effort").map(|r| r.label.as_ref()).collect();
+        assert_eq!(listed, ["GPT 6", "o3 mini", "", "Opus 5", "Opus 5", "Fable 5", "", "Nova", ""]);
         assert_eq!(rows.iter().filter(|r| r.selected).map(|r| r.source.as_deref()).collect::<Vec<_>>(), [Some("via Claude API")]);
-        assert_eq!(rows[..5].iter().map(|r| r.digit).collect::<Vec<_>>(), [Some(1), Some(2), Some(3), Some(4), Some(5)]);
+        assert_eq!(rows.iter().filter_map(|r| r.digit).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
         // Badges come from the data alone.
         assert_eq!(rows.iter().filter_map(|r| r.badge.as_ref().map(|b| (r.label.as_ref(), b.text.as_ref()))).collect::<Vec<_>>(), [("Fable 5", "Credits")]);
         let effort = rows.iter().find(|r| r.label == "Effort").unwrap();
-        assert_eq!(labels(&effort.submenu)[1..], ["Default effort", "Low", "Extra", "Max"]);
+        assert_eq!(labels(&effort.submenu)[1..], ["Default effort", "Low", "xHigh", "Max"]);
         assert_eq!(effort.submenu.last().unwrap().badge.as_ref().map(|b| (b.text.as_ref(), b.warning)), Some(("Much", true)));
         let commands: Vec<_> = picks.iter().map(|p| (p.command, p.args.clone())).collect();
-        assert_eq!(commands[0], ("chat.brain", json!({"name": "a", "model": "opus-5"})));
-        assert_eq!(commands[3], ("chat.brain", json!({"name": "c"})));
+        assert_eq!(commands[0], ("chat.brain", json!({"name": "o", "model": "gpt-6"})));
         assert!(commands.contains(&("chat.effort", json!({"effort": "max"}))));
         assert_eq!(commands[commands.len() - 2..], [("chat.hello", json!({})), ("chat.api_key", json!({"name": "k"}))]);
-        assert_eq!(rows.iter().filter(|r| r.pinned).map(|r| r.value.as_deref()).collect::<Vec<_>>(), [None, Some("Default"), None, Some("Check again"), Some("Set API key")]);
+    }
+
+    #[test]
+    fn the_effort_word_is_the_makers() {
+        let at = |model: &str| {
+            let mut s = state("a", model, vec![group("a", "Agent", Access::Ready, &["Opus 5", "GPT 6"])], &["xhigh"]);
+            s.effort = "xhigh".into();
+            trigger(&s).effort
+        };
+        assert_eq!((at("opus-5").as_deref(), at("gpt-6").as_deref()), (Some("xHigh"), Some("Extra high")));
     }
 
     #[test]
@@ -877,6 +1149,9 @@ mod tests {
             Stored::Verification { summary: "login".into(), ok: true, evidence: vec!["/tmp/a.png".into()], steps: None },
             Stored::Unverified { helper: "tester".into() },
             Stored::Switched { from: "claude".into(), to: "codex".into() },
+            Stored::Report { line: "login-test finished".into() },
+            Stored::Reasoning { text: "look first".into(), seconds: 2 },
+            Stored::Act { id: "act-1".into(), line: "Opened terminal".into() },
         ];
         let read: Vec<Entry> = stored.iter().enumerate().map(|(i, e)| Entry::deserialize(&entry_json(e, i)).unwrap()).collect();
         assert_eq!(read[0], Entry::User { text: "hi".into() });
@@ -885,6 +1160,8 @@ mod tests {
         assert_eq!(read[4], Entry::Helper { terminal: "t2".into(), name: "reviewer".into() });
         assert_eq!(read[5], Entry::Verify { check: "login".into(), ok: true, shots: vec!["/tmp/a.png".into()], steps: None });
         assert!(matches!((&read[6], &read[7]), (Entry::Notice { .. }, Entry::Notice { .. })));
+        assert_eq!(read[8], Entry::Report { line: "login-test finished".into() });
+        assert_eq!(read[9], Entry::Reasoning { text: "look first".into(), seconds: 2 });
         assert!(Entry::deserialize(&json!({"kind":"video"})).is_err());
     }
 
@@ -904,13 +1181,86 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_result_and_an_answer_update_their_entry() {
+    fn a_result_and_an_answer_update_their_entry() {
         let mut t = Transcript::default();
         t.apply(entry(json!({"kind":"tool","id":"tool-1","name":"Bash","summary":"ls","ok":null})));
         t.apply(entry(json!({"kind":"approval","id":"a1","tool":"Bash","detail":"rm","state":"pending"})));
-        assert_eq!(t.apply(entry(json!({"kind":"tool","id":"tool-1","name":"Bash","summary":"ok","ok":true}))), Change::Redraw(0));
+        assert_eq!(t.apply(entry(json!({"kind":"tool","id":"tool-1","name":"Bash","input":"ls","summary":"a b","ok":true}))), Change::Redraw(0));
         assert_eq!(t.apply(entry(json!({"kind":"approval","id":"a1","tool":"Bash","detail":"rm","state":"allowed"}))), Change::Redraw(1));
-        assert_eq!(t.len(), 2);
+        t.apply(entry(json!({"kind":"question","id":"q1","questions":[],"answers":null})));
+        assert_eq!(t.apply(entry(json!({"kind":"question","id":"q1","questions":[],"answers":[["Yes"]]}))), Change::Redraw(2));
+        assert_eq!(t.len(), 3);
         assert_eq!(t.apply(event("history", json!({"entries":[]}))), Change::Reset(0));
+    }
+
+    fn traced(t: &Transcript) -> &super::Trace {
+        match &t.entries[t.trace_at().unwrap()] { Entry::Trace(trace) => trace, other => panic!("{other:?}") }
+    }
+
+    #[test]
+    fn a_turn_has_one_trace_that_says_what_is_happening_and_then_what_it_did() {
+        let mut t = Transcript::default();
+        t.apply(entry(json!({"kind":"user","text":"hi"})));
+        t.apply(event("turn", json!({"running":true})));
+        assert_eq!(t.apply(event("thought", json!({"text":"Look "}))), Change::Splice(1..2, 2));
+        assert_eq!(traced(&t).label(true), "Thinking…");
+        t.apply(entry(json!({"kind":"reasoning","text":"**Look** first.\n\nThen act.","seconds":4})));
+        t.apply(entry(json!({"kind":"tool","id":"tool-1","name":"Read pane","summary":"t2","ok":null})));
+        assert_eq!(traced(&t).label(true), "Read pane t2");
+        t.apply(event("progress", json!({"id":"tool-1","text":"line 4"})));
+        assert_eq!(traced(&t).label(true), "Read pane line 4");
+        t.apply(entry(json!({"kind":"tool","id":"tool-2","name":"Bash","summary":"ls","ok":null})));
+        t.apply(entry(json!({"kind":"tool","id":"tool-2","name":"Bash","input":"ls","summary":"denied","ok":false})));
+        assert_eq!(traced(&t).label(false), "Thought for 4 s, 2 steps");
+        assert_eq!(traced(&t).paragraphs(), ["Look first.", "Then act."]);
+        let states: Vec<_> = traced(&t).lines(false).into_iter().map(|s| (s.text.to_string(), s.state)).collect();
+        assert_eq!(states, [("Read pane t2".to_owned(), ai::StepState::Done), ("Bash ls: denied".to_owned(), ai::StepState::Failed)]);
+        assert_eq!(t.entries.iter().filter(|e| matches!(e, Entry::Trace(_))).count(), 1);
+        // A turn that answers a report starts its own too.
+        t.apply(event("turn", json!({"running":false})));
+        t.apply(entry(json!({"kind":"report","line":"fix finished"})));
+        t.apply(event("turn", json!({"running":true})));
+        assert_eq!(t.trace_at(), None);
+        // The next turn starts its own, and a reload folds the same way.
+        t.apply(entry(json!({"kind":"user","text":"again"})));
+        assert_eq!(t.trace_at(), None);
+        t.apply(event("plan", json!({"steps":[{"text":"Open a terminal","state":"running"}]})));
+        assert_eq!((traced(&t).label(true).as_str(), traced(&t).label(false).as_str()), ("Open a terminal", "Planned"));
+        t.apply(event("turn", json!({"running":false})));
+        t.apply(event("history", json!({"entries":[{"kind":"user","text":"hi"},{"kind":"reasoning","text":"a","seconds":0},{"kind":"tool","name":"Bash","summary":"ls","ok":null}]})));
+        assert_eq!((t.len(), traced(&t).label(false).as_str()), (2, "Thought, 1 step"));
+    }
+
+    #[test]
+    fn a_question_takes_one_choice_or_several() {
+        let mut picks = vec![];
+        choose(&mut picks, false, "a".into());
+        choose(&mut picks, false, "b".into());
+        assert_eq!(picks, ["b"]);
+        choose(&mut picks, true, "a".into());
+        assert_eq!(picks, ["b", "a"]);
+        choose(&mut picks, true, "b".into());
+        assert_eq!(picks, ["a"]);
+    }
+
+    #[test]
+    fn only_files_inside_the_threads_folder_become_links() {
+        let root = std::env::temp_dir().join(format!("canopy-files-{}", std::process::id()));
+        let folder = root.join("project");
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("src/main.rs"), "").unwrap();
+        std::fs::write(folder.join("Makefile"), "").unwrap();
+        std::fs::write(root.join("secret.txt"), "").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("secret.txt"), folder.join("out.txt")).unwrap();
+        let found = folder.join("src/main.rs").canonicalize().unwrap();
+        for token in ["src/main.rs", "src/main.rs:12", "src/main.rs:12:4", "./src/main.rs"] {
+            assert_eq!(file_in(&folder, token), Some(found.clone()), "{token}");
+        }
+        let outside = root.join("secret.txt").display().to_string();
+        for token in ["../secret.txt", "out.txt", outside.as_str(), "src", "src/", "missing.rs", "Makefile", "cargo test", "", "https://example.com/src/main.rs", "src/\nmain.rs", "rm -rf ./src"] {
+            assert_eq!(file_in(&folder, token), None, "{token:?}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

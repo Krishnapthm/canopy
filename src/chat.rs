@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::brain::catalog::{self, Found, ModelGroup, Probe};
 use crate::brain::profile::{ApiProfile, CliProfile, Profile, Profiles};
 use crate::handoff::{Handoff, OpenWork};
-use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, CallId, Question, ToolCallId, ToolReply, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
+use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, CallId, PlanState, Question, ToolCallId, ToolReply, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
 use crate::orchestrator::{self, Check, HelperReport, Need, Reverse, Scene, Tool};
 use crate::programs::{self, EventFormat, Mode, Note, ProgramKey, SessionId};
 use crate::settings::{BrainSwitch, Person};
@@ -163,7 +163,8 @@ pub fn entry_json(entry: &Entry, n: usize) -> Value {
         Entry::Unverified { helper } => json!({ "kind": "notice", "text": format!("unverified: {helper} finished without evidence") }),
         Entry::Switched { from, to } => json!({ "kind": "notice", "text": format!("Handed over from {from} to {to}") }),
         Entry::Act { id, line } => json!({ "kind": "act", "id": id, "line": line }),
-        Entry::Report { line } => json!({ "kind": "notice", "text": line }),
+        Entry::Report { line } => json!({ "kind": "report", "line": line }),
+        Entry::Reasoning { text, seconds } => json!({ "kind": "reasoning", "text": text, "seconds": seconds }),
     }
 }
 
@@ -184,6 +185,17 @@ pub struct Mapped {
     pub journal: Option<JournalLine>,
     /// A `look` or `act` call for the window to answer.
     pub tool: Option<(ToolCallId, Tool, Value)>,
+    /// Worth telling the user when they are looking elsewhere.
+    pub alert: Option<Alert>,
+}
+
+/// Why the chat wants the user's eyes (`orchestrator.notify`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Alert {
+    /// A turn ended without a problem, with its reply in one line.
+    Finished(String),
+    Question(String),
+    Approval(String),
 }
 
 /// An `act` that waits for the user's yes. Nothing in it has run.
@@ -241,6 +253,24 @@ fn recent_context(thread: &Thread) -> String {
 /// A tool call that runs: the pane's entry id, its name and its summary.
 struct OpenCall { call: CallId, id: String, name: String, summary: String }
 
+/// A `look` call as a step of the turn's trace.
+fn look_step(args: &Value) -> Option<(&'static str, String)> {
+    Some(match orchestrator::Look::parse(args).ok()? {
+        orchestrator::Look::Pane(pane) => ("Read pane", pane),
+        orchestrator::Look::Memory(terms) => ("Searched memory", terms),
+        orchestrator::Look::Setting(key) => ("Read setting", key),
+        orchestrator::Look::Screenshot(pane) => ("Took a screenshot of", pane),
+    })
+}
+
+/// A question card: `answers` is `None` while it waits, one list per question once answered, and
+/// empty when the turn went on without an answer.
+fn question_card(id: &ApprovalId, questions: &[Question], answers: Option<&[Vec<String>]>) -> Value {
+    let questions: Vec<Value> = questions.iter().map(|q| json!({ "text": q.text, "multi": q.multi,
+        "options": q.options.iter().map(|o| json!({ "label": o.label, "description": o.description })).collect::<Vec<_>>() })).collect();
+    entry_push(json!({ "kind": "question", "id": id.0, "questions": questions, "answers": answers }))
+}
+
 /// The questions as a message the person can answer by writing back.
 fn question_text(questions: &[Question]) -> String {
     questions.iter().map(|q| {
@@ -258,6 +288,8 @@ pub struct Turn {
     seq: u64,
     tools: Vec<OpenCall>,
     question: Option<(ApprovalId, Vec<Question>)>,
+    /// When the reasoning that is streaming began, unix seconds.
+    thinking_since: Option<u64>,
     approvals: BTreeMap<String, (String, String)>,
 }
 
@@ -281,13 +313,36 @@ impl Turn {
                 m.push.push(entry_push(json!({ "kind": "assistant", "text": text })));
                 m.record.push(Entry::Assistant { text, brain: brain.to_owned() });
             }
-            // The trace draws these; the transcript keeps answers and tool calls only.
-            BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_) | BrainEvent::Plan(_) | BrainEvent::Progress { .. } => {}
-            BrainEvent::Tool { id, tool, args } => m.tool = Some((id, tool, args)),
+            BrainEvent::ReasoningDelta(text) => {
+                self.thinking_since.get_or_insert(now);
+                m.push.push(push("thought", json!({ "text": text })));
+            }
+            BrainEvent::Reasoning(text) => {
+                let seconds = self.thinking_since.take().map_or(0, |since| now.saturating_sub(since).max(1));
+                let entry = Entry::Reasoning { text, seconds };
+                m.push.push(entry_push(entry_json(&entry, 0)));
+                m.record.push(entry);
+            }
+            BrainEvent::Plan(steps) => {
+                let steps: Vec<Value> = steps.iter().map(|s| json!({ "text": s.text, "state": match s.state {
+                    PlanState::Pending => "pending", PlanState::Running => "running", PlanState::Done => "done" } })).collect();
+                m.push.push(push("plan", json!({ "steps": steps })));
+            }
+            BrainEvent::Progress { id: call, text } => if let Some(open) = self.tools.iter().find(|t| t.call == call) {
+                m.push.push(push("progress", json!({ "id": open.id, "text": text })));
+            },
+            BrainEvent::Tool { id, tool, args } => {
+                // `act` leaves its own line; a `look` is a step like any tool.
+                if tool == Tool::Look && let Some((name, summary)) = look_step(&args) {
+                    self.seq += 1;
+                    m.push.push(entry_push(json!({ "kind": "tool", "id": format!("tool-{}", self.seq), "name": name, "summary": summary, "ok": null })));
+                    m.record.push(Entry::Tool { name: name.into(), summary, ok: Some(true) });
+                }
+                m.tool = Some((id, tool, args));
+            }
             BrainEvent::Question { id, questions } => {
-                let text = question_text(&questions);
-                m.push.push(entry_push(json!({ "kind": "assistant", "text": text })));
-                m.record.push(Entry::Assistant { text, brain: brain.to_owned() });
+                m.push.push(question_card(&id, &questions, None));
+                m.alert = Some(Alert::Question(brain::one_line(&question_text(&questions), 160)));
                 self.question = Some((id, questions));
             }
             BrainEvent::ToolCall { id: call, name, summary } => {
@@ -304,17 +359,19 @@ impl Turn {
                 m.record.push(Entry::Tool { name, summary, ok: Some(ok) });
             }
             BrainEvent::ApprovalRequest { id, tool, detail } => {
+                m.alert = Some(Alert::Approval(brain::one_line(&format!("{tool}: {detail}"), 160)));
                 m.push.push(Self::approval(&id.0, &tool, &detail, "pending"));
                 self.approvals.insert(id.0, (tool, detail));
             }
             BrainEvent::ApprovalCancelled { id } => {
-                self.question.take_if(|(open, _)| *open == id);
+                if self.question.as_ref().is_some_and(|(open, _)| *open == id) { self.drop_question(brain, &mut m); }
                 if let Some((tool, detail)) = self.approvals.remove(&id.0) { m.push.push(Self::approval(&id.0, &tool, &detail, "denied")); }
             }
             BrainEvent::TurnDone { usage, .. } => {
                 self.flush(&mut m);
                 self.approvals.clear();
-                self.question = None;
+                self.drop_question(brain, &mut m);
+                self.thinking_since = None;
                 m.push.push(push("turn", json!({ "running": false })));
                 m.done = Some(usage);
             }
@@ -324,11 +381,37 @@ impl Turn {
         m
     }
 
-    /// The person's message as the answer to the open question, if there is one. With several
-    /// questions each gets the whole message, so the brain reads the answers from it.
-    fn answer_question(&mut self, text: &str) -> Option<BrainCommand> {
+    /// The person's message as the answer to the open question, if there is one, and its card as
+    /// answered. With several questions each gets the whole message, so the brain reads the
+    /// answers from it.
+    fn answer_question(&mut self, text: &str) -> Option<(BrainCommand, Value, String)> {
         let (id, questions) = self.question.take()?;
-        Some(BrainCommand::Answer { id, answers: questions.into_iter().map(|q| (q.id, vec![text.to_owned()])).collect() })
+        let chosen = vec![vec![text.to_owned()]; questions.len()];
+        let card = question_card(&id, &questions, Some(&chosen));
+        let asked = question_text(&questions);
+        Some((BrainCommand::Answer { id, answers: questions.into_iter().map(|q| (q.id, vec![text.to_owned()])).collect() }, card, asked))
+    }
+
+    /// The buttons' answer to the question `id`, one list per question in order: the command, the
+    /// answered card, the question and the answer as the thread keeps them.
+    fn choose(&mut self, id: &str, chosen: &[Vec<String>]) -> Option<(BrainCommand, Value, String, String)> {
+        let (open, questions) = self.question.as_ref()?;
+        if open.0 != id || chosen.len() != questions.len() || chosen.iter().any(Vec::is_empty) { return None; }
+        // Only the offered answers, one of them unless the question takes more.
+        if questions.iter().zip(chosen).any(|(q, picks)| (!q.multi && picks.len() > 1) || picks.iter().any(|p| !q.options.iter().any(|o| o.label == *p))) { return None; }
+        let (id, questions) = self.question.take()?;
+        let card = question_card(&id, &questions, Some(chosen));
+        let asked = question_text(&questions);
+        let said = chosen.iter().map(|picks| picks.join(", ")).collect::<Vec<_>>().join("\n");
+        let answers = questions.into_iter().zip(chosen).map(|(q, picks)| (q.id, picks.clone())).collect();
+        Some((BrainCommand::Answer { id, answers }, card, asked, said))
+    }
+
+    /// The turn went on without an answer: the card says so and the thread keeps the question.
+    fn drop_question(&mut self, brain: &str, m: &mut Mapped) {
+        let Some((id, questions)) = self.question.take() else { return };
+        m.push.push(question_card(&id, &questions, Some(&[])));
+        m.record.push(Entry::Assistant { text: question_text(&questions), brain: brain.to_owned() });
     }
 
     /// The person answered an open approval: the pane's updated entry and the transcript line.
@@ -587,7 +670,10 @@ impl Chat {
         }
         let CliProfile { program, model, effort } = cli;
         let model = if model.is_empty() { programs::headless(&program).map(|h| h.default_model).unwrap_or_default() } else { model };
-        Ok(Resolved { name, program, api: None, model: self.model.clone().unwrap_or(model), effort: self.effort.clone().unwrap_or(effort) })
+        let mut r = Resolved { name, program, api: None, model: self.model.clone().unwrap_or(model), effort: self.effort.clone().unwrap_or(effort) };
+        // A level the model does not have is never passed on, such as Max after a model switch.
+        if !r.effort.is_empty() && !self.efforts(&r).contains(&r.effort) { r.effort.clear(); }
+        Ok(r)
     }
 
     /// The pane changed the brain, model or effort. During a turn it waits for the turn to end
@@ -835,7 +921,8 @@ impl Chat {
     /// running is steered).
     pub fn send(&mut self, text: &str, brain: &str, scene: Scene) -> (BrainCommand, Vec<Value>) {
         let answer = self.turn.answer_question(text);
-        let command = answer.unwrap_or_else(|| {
+        let mut answered = None;
+        let command = answer.map(|(command, card, asked)| { answered = Some((card, asked)); command }).unwrap_or_else(|| {
             // The brain reads the canvas in front of the message; the thread keeps the user's words.
             let framed = format!("{}\n\n{text}", scene.snapshot(self.scene.as_ref(), &self.reports));
             self.scene = Some(scene);
@@ -845,6 +932,10 @@ impl Chat {
         self.report_turn = false;
         let entry = Entry::User { text: text.to_owned() };
         let mut events = vec![];
+        if let Some((card, asked)) = answered {
+            events.push(card);
+            if let Ok(t) = self.thread() { let _ = t.append(Entry::Assistant { text: asked, brain: brain.to_owned() }); }
+        }
         if let Ok(t) = self.thread() {
             // The brain differs from the one that took the last turn: `spec` gave it the handoff packet.
             if let Some(from) = t.meta().last_brain.filter(|b| b != brain) {
@@ -884,6 +975,18 @@ impl Chat {
     // ---- the orchestrator's tools --------------------------------------------------------
 
     pub fn running(&self) -> bool { self.running }
+
+    /// The user picked answers on the card `id`: what to tell the brain and the pane.
+    pub fn answer(&mut self, id: &str, chosen: &[Vec<String>]) -> Result<(BrainCommand, Vec<Value>), String> {
+        let (command, card, asked, said) = self.turn.choose(id, chosen).ok_or("that question is no longer waiting, or the answer is not one of its choices")?;
+        if let Ok(t) = self.thread() {
+            let brain = self.live.as_ref().map_or_else(String::new, |l| l.name.clone());
+            let _ = t.append(Entry::Assistant { text: asked, brain });
+            let _ = t.append(Entry::User { text: said });
+            self.store.set_status(&t, Status::Working);
+        }
+        Ok((command, vec![card]))
+    }
 
     pub fn report_turn(&self) -> bool { self.report_turn }
 
@@ -971,7 +1074,10 @@ impl Chat {
     pub fn on_event(&mut self, generation: u64, event: BrainEvent, now: u64) -> Option<Mapped> {
         if generation != self.generation { return None; }
         let live = self.live.as_ref()?;
+        // A reply streams many pieces: none of them is stored, so none of them reads the disk.
+        let piece = matches!(event, BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Progress { .. } | BrainEvent::Plan(_));
         let mut m = self.turn.map(event, &live.name, now);
+        if piece { return Some(m); }
         if let Some((_, Fix::Compact)) = &m.problem {
             if self.overflow == Overflow::Retried {
                 self.overflow = Overflow::None;
@@ -996,6 +1102,10 @@ impl Chat {
         }
         for e in &m.record { if let Entry::Assistant { text, .. } = e { self.outcome = brain::one_line(text, 160); } }
         if let Some((message, _)) = &m.problem { self.outcome = format!("failed: {}", brain::one_line(message, 120)); }
+        if m.done.is_some() && !self.failed && !self.report_turn && !matches!(self.overflow, Overflow::Folding(_)) {
+            // A turn that only changed the canvas says nothing.
+            m.alert = Some(Alert::Finished(if self.outcome.is_empty() { "Done.".into() } else { self.outcome.clone() }));
+        }
         if let Some(u) = m.done {
             // The turn ended under a card nobody answered (the CLI gave up): nothing ran.
             self.pending_act = None;
@@ -1081,6 +1191,8 @@ pub struct ChatState {
     pub usage: Option<TokenUsage>,
     /// The id of the act line that offers Undo.
     pub undo: Option<String>,
+    /// The thread's folder: a reply's file names open from inside it.
+    pub folder: Option<PathBuf>,
 }
 
 impl Chat {
@@ -1112,6 +1224,7 @@ impl Chat {
             steer: true,
             usage: self.usage,
             undo: self.undo.as_ref().map(|u| u.0.clone()),
+            folder: self.current().folder.clone(),
         }
     }
 
@@ -1133,16 +1246,18 @@ impl Chat {
 
     /// The effort names to offer: the agent's list, else what the chosen model accepts.
     fn efforts(&self, r: &Resolved) -> Vec<String> {
-        let own = programs::headless(&r.program).map(|h| h.efforts).unwrap_or_default();
-        if !own.is_empty() { return own; }
         let models = self.models_of(&r.name);
-        models.iter().find(|m| m.id == r.model).or_else(|| models.iter().find(|m| m.is_default)).map(|m| m.efforts.clone()).unwrap_or_default()
+        if let Some(model) = models.iter().find(|m| m.id == r.model).or_else(|| models.iter().find(|m| r.model.is_empty() && m.is_default)) {
+            return model.efforts.clone();
+        }
+        programs::headless(&r.program).map(|h| h.efforts).unwrap_or_default()
     }
 
     /// The thread's transcript, plus approvals still waiting for an answer.
     pub fn history(&self) -> Value {
         let stored = self.thread().map(|t| t.entries()).unwrap_or_default();
         let mut entries: Vec<Value> = stored.iter().enumerate().map(|(i, e)| entry_json(&e.entry, i)).collect();
+        entries.extend(self.turn.question.as_ref().map(|(id, questions)| question_card(id, questions, None)["args"]["entry"].clone()));
         entries.extend(self.turn.approvals.iter().map(|(id, (tool, detail))| json!({ "kind": "approval", "id": id, "tool": tool, "detail": detail, "state": "pending" })));
         push("history", json!({ "entries": entries }))
     }
@@ -1236,13 +1351,31 @@ mod tests {
     }
 
     #[test]
+    fn pressed_answers_are_only_the_offered_ones() {
+        let choice = |label: &str| brain::Choice { label: label.into(), description: String::new() };
+        let question = |id: &str, multi| Question { id: id.into(), text: id.into(), options: vec![choice("Blue"), choice("Red")], multi };
+        let mut turn = Turn::default();
+        turn.map(BrainEvent::Question { id: ApprovalId("7".into()), questions: vec![question("one", false), question("many", true)] }, "claude", 0);
+        let picks = |a: &[&[&str]]| a.iter().map(|p| p.iter().map(|s| (*s).to_owned()).collect()).collect::<Vec<Vec<String>>>();
+        for bad in [picks(&[&["Blue"]]), picks(&[&["Blue"], &[]]), picks(&[&["Blue", "Red"], &["Red"]]), picks(&[&["Green"], &["Red"]])] {
+            assert!(turn.choose("7", &bad).is_none(), "{bad:?}");
+        }
+        assert!(turn.choose("8", &picks(&[&["Blue"], &["Red"]])).is_none());
+        let (command, card, _, said) = turn.choose("7", &picks(&[&["Blue"], &["Blue", "Red"]])).unwrap();
+        let answers = [("one".to_owned(), picks(&[&["Blue"]]).remove(0)), ("many".to_owned(), picks(&[&["Blue", "Red"]]).remove(0))].into();
+        assert_eq!(command, BrainCommand::Answer { id: ApprovalId("7".into()), answers });
+        assert_eq!((said.as_str(), card["args"]["entry"]["answers"].clone()), ("Blue\nBlue, Red", json!([["Blue"], ["Blue", "Red"]])));
+        assert!(turn.choose("7", &picks(&[&["Blue"], &["Red"]])).is_none(), "once");
+    }
+
+    #[test]
     fn the_next_message_answers_an_open_question_once() {
         let mut turn = Turn::default();
         let question = |id: &str| Question { id: id.into(), text: "Which color?".into(), options: vec![brain::Choice { label: "Blue".into(), description: "calm".into() }], multi: false };
         let m = turn.map(BrainEvent::Question { id: ApprovalId("7".into()), questions: vec![question("q1"), question("q2")] }, "codex", 0);
-        assert!(m.push[0]["args"]["entry"]["text"].as_str().unwrap().contains("Which color?\n- **Blue**: calm"));
+        assert_eq!(m.push[0]["args"]["entry"]["questions"][1]["options"], json!([{"label": "Blue", "description": "calm"}]));
         let answers = [("q1".to_owned(), vec!["Blue".to_owned()]), ("q2".to_owned(), vec!["Blue".to_owned()])].into();
-        assert_eq!(turn.answer_question("Blue"), Some(BrainCommand::Answer { id: ApprovalId("7".into()), answers }));
+        assert_eq!(turn.answer_question("Blue").map(|a| a.0), Some(BrainCommand::Answer { id: ApprovalId("7".into()), answers }));
         assert_eq!(turn.answer_question("Blue"), None);
     }
 
@@ -1618,7 +1751,7 @@ mod tests {
         let report = |need| HelperReport { pane: "t4".into(), name: "fix".into(), need, proof: None, tail: String::new() };
         let (command, shown) = chat.report(report(crate::orchestrator::Need::Nothing));
         assert!(command.is_none() && !chat.running());
-        assert_eq!(shown[0]["args"]["entry"]["text"], "fix finished");
+        assert_eq!(shown[0]["args"]["entry"]["line"], "fix finished");
         let (command, _) = chat.report(report(crate::orchestrator::Need::Permission));
         assert!(matches!(command, Some(BrainCommand::SendUser(m)) if m.contains("<helper-report")) && chat.report_turn());
         chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();

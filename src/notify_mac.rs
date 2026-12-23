@@ -54,11 +54,12 @@ define_class!(
             let content = notification.request().content();
             let info = content.userInfo();
             if let Some(address) = field(&info, ns_string!("address")) {
+                let (command, args) = crate::notice::jump(&address);
                 toast(json!({
                     "title": content.title().to_string(),
                     "body": Some(content.body().to_string()).filter(|body| !body.is_empty()),
                     "level": field(&info, ns_string!("toastLevel")),
-                    "action": { "name": "agent.focus", "args": { "terminal": address } },
+                    "action": { "name": command, "args": args },
                 }));
             }
             complete.call((UNNotificationPresentationOptions::empty(),));

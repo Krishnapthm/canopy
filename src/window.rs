@@ -2640,7 +2640,8 @@ impl AppWindow {
         }
         cx.activate(true);
         window.activate_window();
-        self.run("agent.focus", json!({"terminal": address}), window, cx);
+        let (command, args) = notice::jump(&address);
+        self.run(command, args, window, cx);
     }
 
     /// Keeps the model true to core, on every listing: drops panes whose terminal
@@ -3489,7 +3490,7 @@ impl AppWindow {
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
-            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.toggle" => {
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
             "memory.refresh" | "memory.forget" | "memory.review" => {
