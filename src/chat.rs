@@ -25,7 +25,7 @@ use crate::thread::{Decision, Entry, Project, ProjectSlug, Stamped, Status, Stor
 
 /// The environment of a chat brain: none of Canopy's terminal hooks, whose plugin carries the guide
 /// and shell commands an orchestrator does not use.
-fn brain_env() -> Vec<(String, String)> {
+pub(crate) fn brain_env() -> Vec<(String, String)> {
     // And its MCP tools in every request, not behind a search tool it does not have.
     vec![("CLAUDE_CODE_PLUGIN_DIRS".into(), String::new()), ("ENABLE_TOOL_SEARCH".into(), "false".into())]
 }
@@ -282,7 +282,7 @@ impl Turn {
                 m.record.push(Entry::Assistant { text, brain: brain.to_owned() });
             }
             // The trace draws these; the transcript keeps answers and tool calls only.
-            BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_) | BrainEvent::Plan(_) | BrainEvent::Progress { .. } => {}
+            BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_) | BrainEvent::Plan(_) | BrainEvent::Progress { .. } | BrainEvent::ModelCall(_) => {}
             BrainEvent::Tool { id, tool, args } => m.tool = Some((id, tool, args)),
             BrainEvent::Question { id, questions } => {
                 let text = question_text(&questions);
@@ -441,6 +441,8 @@ pub struct Chat {
     undo: Option<(String, Vec<Reverse>)>,
     /// The running turn answers a helper report, not the user: it may not change anything.
     report_turn: bool,
+    /// The local trace of each turn (`trace.enabled`); the window configures and writes it.
+    pub trace: crate::trace::Tracer,
     /// The wait before an unused warm process ends. Only exists while that is pending.
     pub idle: Option<gpui::Task<()>>,
     /// The app-long warm start happened (`orchestrator.warm = app`).
@@ -468,7 +470,7 @@ impl Chat {
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
-            pending_act: None, acts: 0, undo: None, report_turn: false, idle: None,
+            pending_act: None, acts: 0, undo: None, report_turn: false, idle: None, trace: Default::default(),
             warmed: false, reported: BTreeMap::new() }
     }
 
@@ -493,6 +495,7 @@ impl Chat {
         self.undo = None;
         self.report_turn = false;
         self.idle = None;
+        self.trace.stop();
         self.generation += 1;
     }
 
@@ -794,6 +797,7 @@ impl Chat {
         if let Ok(t) = self.thread() { self.store.set_status(&t, Status::Working); }
         self.running = true;
         self.failed = false;
+        self.trace.begin(&self.trace_thread(), "turn", ask);
         (BrainCommand::SendUser(ask.to_owned()), vec![push("turn", json!({ "running": true }))])
     }
 
@@ -825,6 +829,7 @@ impl Chat {
     pub fn detach(&mut self, generation: u64) -> Vec<Value> {
         if generation != self.generation { return vec![]; }
         self.live = None;
+        self.trace.stop();
         self.thread_ended();
         std::mem::take(&mut self.running).then(|| push("turn", json!({ "running": false }))).into_iter().collect()
     }
@@ -857,13 +862,20 @@ impl Chat {
             self.store.set_status(&t, Status::Working);
         }
         self.dropped_approvals.clear();
-        if !self.running { self.ask = text.to_owned(); self.outcome.clear(); }
+        if !self.running {
+            self.ask = text.to_owned();
+            self.outcome.clear();
+            self.trace.begin(&self.trace_thread(), "turn", text);
+        }
         self.overflow = Overflow::None;
         self.running = true;
         self.failed = false;
         events.extend([entry_push(entry_json(&entry, 0)), push("turn", json!({ "running": true }))]);
         (command, events)
     }
+
+    /// The name of the current thread's trace files.
+    fn trace_thread(&self) -> String { format!("{}.{}", self.current().slug.as_str(), self.thread_id.as_str()) }
 
     /// The helpers the chat started in this thread, as (terminal, name), oldest first.
     pub fn helpers(&self) -> Vec<(String, String)> {
@@ -889,7 +901,10 @@ impl Chat {
 
     pub fn act_waiting(&self) -> bool { self.pending_act.is_some() }
 
-    pub fn tool_reply(&self, id: ToolCallId, reply: ToolReply) { self.command(BrainCommand::ToolReply { id, reply }); }
+    pub fn tool_reply(&mut self, id: ToolCallId, reply: ToolReply) {
+        self.trace.tool_ended(&id, reply.ok, &reply.text);
+        self.command(BrainCommand::ToolReply { id, reply });
+    }
 
     /// Holds an `act` until the user answers. Returns the card to show.
     pub fn ask_act(&mut self, call: ToolCallId, args: Value, detail: String) -> Value {
@@ -950,13 +965,18 @@ impl Chat {
     pub fn report(&mut self, report: HelperReport) -> (Option<BrainCommand>, Vec<Value>) {
         let line = report.line();
         let mut events = self.add(Entry::Report { line: line.clone() }).unwrap_or_default();
+        let need = format!("{:?}", report.need).to_lowercase();
         if !report.needs_user() || self.running || self.live.is_none() {
+            // A report during a turn is a span of it.
+            self.trace.report(&self.trace_thread(), &need, &line);
             self.reports.push(report);
             return (None, events);
         }
         self.running = true;
         self.failed = false;
         self.report_turn = true;
+        self.trace.begin(&self.trace_thread(), "report", &report.message());
+        self.trace.report(&self.trace_thread(), &need, &line);
         self.ask = line;
         self.outcome.clear();
         events.push(push("turn", json!({ "running": true })));
@@ -971,6 +991,11 @@ impl Chat {
     pub fn on_event(&mut self, generation: u64, event: BrainEvent, now: u64) -> Option<Mapped> {
         if generation != self.generation { return None; }
         let live = self.live.as_ref()?;
+        match &event {
+            BrainEvent::ModelCall(usage) => self.trace.model_call(usage),
+            BrainEvent::Tool { id, tool, args } => self.trace.tool_started(id, *tool, args),
+            _ => {}
+        }
         let mut m = self.turn.map(event, &live.name, now);
         if let Some((_, Fix::Compact)) = &m.problem {
             if self.overflow == Overflow::Retried {
@@ -994,14 +1019,23 @@ impl Chat {
                 else { None };
             if let Some(s) = status { self.store.set_status(&t, s); }
         }
-        for e in &m.record { if let Entry::Assistant { text, .. } = e { self.outcome = brain::one_line(text, 160); } }
-        if let Some((message, _)) = &m.problem { self.outcome = format!("failed: {}", brain::one_line(message, 120)); }
+        for e in &m.record {
+            if let Entry::Assistant { text, .. } = e {
+                self.outcome = brain::one_line(text, 160);
+                self.trace.said(text);
+            }
+        }
+        if let Some((message, _)) = &m.problem {
+            self.outcome = format!("failed: {}", brain::one_line(message, 120));
+            self.trace.problem(message);
+        }
         if let Some(u) = m.done {
             // The turn ended under a card nobody answered (the CLI gave up): nothing ran.
             self.pending_act = None;
             self.report_turn = false;
             self.running = false;
             self.usage = Some(u);
+            self.trace.finish(Some(&u));
             let outcome = if self.outcome.is_empty() { "no reply".to_owned() } else { self.outcome.clone() };
             // A turn that ended for length is written once, when its second try ends.
             if !matches!(self.overflow, Overflow::Folding(_)) {

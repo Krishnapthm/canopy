@@ -12,7 +12,7 @@ use crate::runtime::Runtime as _;
 use crate::orchestrator::{self, HelperReport, Need};
 use crate::brain::{ToolCallId, ToolReply};
 use crate::settings::{AfterAction, Warm};
-use crate::tier::{self, Tier};
+use crate::tier;
 use crate::thread::{Decision, Project};
 
 /// How long a warm process outlives a closed chat.
@@ -282,11 +282,9 @@ impl AppWindow {
                     Ok(checked) => checked,
                     Err(e) => return self.chat.tool_reply(call, ToolReply::error(format!("Nothing was changed. {e}"))),
                 };
-                let policy = self.person.orchestrator_confirm;
-                if !checked.actions.iter().any(|a| tier::needs_confirm(policy, Tier::Orchestrator, a.effect(&scene))) {
+                let Some(detail) = orchestrator::card(&checked.actions, &scene, self.person.orchestrator_confirm) else {
                     return self.chat_run_act(call, checked, profiles, window, cx);
-                }
-                let detail = checked.actions.iter().map(|a| a.describe(&scene)).collect::<Vec<_>>().join("\n");
+                };
                 let card = self.chat.ask_act(call, args, detail.clone());
                 self.chat_send(vec![card], cx);
                 if !self.chat_shown() || !window.is_window_active() {
@@ -316,6 +314,7 @@ impl AppWindow {
     fn chat_run_act(&mut self, call: ToolCallId, checked: orchestrator::Call, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         let outcome = self.orchestrator_act(&checked.actions, window, cx);
         let end = outcome.ok && !checked.go_on && self.person.orchestrator_after_action == AfterAction::Quiet;
+        self.chat.trace.steps(&outcome.steps);
         let events = self.chat.acted(&outcome.line, outcome.undo);
         self.chat_send(events, cx);
         self.chat_push_state(profiles, cx);
@@ -347,6 +346,7 @@ impl AppWindow {
             let tail = read.await;
             let _ = this.update_in(cx, |this, _, cx| {
                 let proof = this.chat.check_of(&pane);
+                this.chat.trace.configure(&this.person);
                 let (command, events) = this.chat.report(HelperReport { pane, name, need, proof, tail });
                 if let Some(command) = command { this.chat.command(command); }
                 this.chat_send(events, cx);
@@ -399,6 +399,8 @@ impl AppWindow {
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
         let Ok(brain) = self.chat.resolve(profiles, &self.person) else { return };
+        self.chat.trace.configure(&self.person);
+        self.chat.trace.brain(&brain.model, &brain.effort);
         let scene = self.orchestrator_scene();
         let (command, events) = self.chat.send(text, &brain.name, scene);
         self.chat.command(command);
@@ -543,9 +545,26 @@ impl AppWindow {
         }).detach();
     }
 
+    /// Appends the finished turns to the trace files off the UI thread. A full disk or an
+    /// unwritable folder is told once; the chat goes on.
+    fn chat_write_trace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let batches = self.chat.trace.take();
+        if batches.is_empty() { return; }
+        let write = cx.background_executor().spawn(async move { batches.iter().try_for_each(|b| b.write()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let Err(e) = write.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !std::mem::replace(&mut this.chat.trace.told, true) {
+                    this.chat_toast("Could not write the trace", e, Level::Warning, Some(open_config()), window, cx);
+                }
+            });
+        }).detach();
+    }
+
     /// Memory upkeep that waits for a quiet moment: notes a thread end, and starts the tidy when
     /// one is wanted and due (see `Chat::next_tidy`). Called when a turn, a thread or a process ends.
     fn chat_housekeeping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_write_trace(window, cx);
         let ended = self.chat.take_ended();
         let Some(store) = memory::Store::open() else { return };
         if ended && let Err(e) = store.note_thread_end() {
@@ -663,7 +682,13 @@ impl AppWindow {
     }
 
     /// The app is quitting: end the brain process.
-    pub fn stop_chat(&mut self) { self.chat.shutdown(); }
+    pub fn stop_chat(&mut self) {
+        self.chat.shutdown();
+        // The app is closing: no executor left to hand the last turn to.
+        for batch in self.chat.trace.take() {
+            if let Err(e) = batch.write() { tracing::warn!("{e}"); }
+        }
+    }
 }
 
 /// The chat pane's view. `stale`: it was hidden and missed events.

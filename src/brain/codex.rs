@@ -387,6 +387,7 @@ impl Codex {
                     window: params["tokenUsage"]["modelContextWindow"].as_u64().unwrap_or(0),
                     turn_total: total.saturating_sub(before),
                 };
+                step.events.push(BrainEvent::ModelCall(self.usage));
             }
             Some("account/rateLimits/updated") => {
                 let snapshot = &params["rateLimits"];
@@ -600,9 +601,10 @@ mod tests {
         assert_eq!(events[4], BrainEvent::ToolResult { id: CallId("item-2".into()), ok: true, summary: "t1 claude working".into() });
         assert_eq!(events[5], BrainEvent::ToolResult { id: CallId("item-3".into()), ok: false, summary: "exit code 1".into() });
         assert_eq!(events[6], BrainEvent::Text("Checking panes.".into()));
-        assert_eq!(events[7], BrainEvent::TurnDone {
-            usage: TokenUsage { input: 800, output: 40, cache_read: 100, cache_write: 0, window: 200000, turn_total: 940 }, cost: None });
-        assert_eq!(events.len(), 8);
+        let usage = TokenUsage { input: 800, output: 40, cache_read: 100, cache_write: 0, window: 200000, turn_total: 940 };
+        assert_eq!(events[7], BrainEvent::ModelCall(usage));
+        assert_eq!(events[8], BrainEvent::TurnDone { usage, cost: None });
+        assert_eq!(events.len(), 9);
     }
 
     fn primed() -> Codex {

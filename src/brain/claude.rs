@@ -31,6 +31,8 @@ pub struct Claude {
     limit: Option<Option<u64>>,
     /// The `usage` of the turn's latest model call. The `result` line only has the turn's sum.
     last_call: Option<Value>,
+    /// The `usage` a model call opened with, until its `message_delta` closes it.
+    opened: Option<Value>,
     /// The orchestrator: Canopy serves `look` and `act` over the pipe.
     tools: bool,
     /// The CLI has asked for the tool list, so a message can go out.
@@ -228,6 +230,21 @@ impl Claude {
         }
     }
 
+    /// One call of the model is over at its `message_delta`, which has the reply's tokens.
+    fn model_call(&mut self, event: &Value, step: &mut Step) {
+        match event["type"].as_str() {
+            Some("message_start") => self.opened = Some(event["message"]["usage"].clone()),
+            Some("message_delta") => if let Some(open) = self.opened.take() {
+                let count = |key: &str| event["usage"][key].as_u64().or_else(|| open[key].as_u64()).unwrap_or(0);
+                step.events.push(BrainEvent::ModelCall(TokenUsage {
+                    input: count("input_tokens"), output: count("output_tokens"), cache_read: count("cache_read_input_tokens"),
+                    cache_write: count("cache_creation_input_tokens"), window: 0, turn_total: 0,
+                }));
+            },
+            _ => {}
+        }
+    }
+
     fn control_request(&mut self, value: &Value, step: &mut Step) {
         let Some(request_id) = value["request_id"].as_str() else { return };
         let request = &value["request"];
@@ -288,6 +305,7 @@ impl Protocol for Claude {
             Some("stream_event") => {
                 self.turn_active = true;
                 let event = &value["event"];
+                if value["parent_tool_use_id"].is_null() { self.model_call(event, &mut step); }
                 if value["parent_tool_use_id"].is_null() && event["type"] == "content_block_delta" {
                     let delta = &event["delta"];
                     if let Some(text) = delta["text"].as_str().filter(|_| delta["type"] == "text_delta") { step.events.push(BrainEvent::TextDelta(text.to_owned())); }
@@ -614,6 +632,15 @@ mod tests {
         let ask = json!({"type": "control_request", "request_id": "r", "request": {"subtype": "can_use_tool", "tool_name": "mcp__canopy__look", "input": {}}});
         let step = claude.line(&ask.to_string());
         assert!(step.events.is_empty() && step.writes[0].contains("\"allow\""));
+    }
+
+    #[test]
+    fn each_model_call_reports_its_own_usage() {
+        let mut claude = Claude::default();
+        let event = |e: Value| json!({"type": "stream_event", "parent_tool_use_id": null, "event": e}).to_string();
+        assert!(claude.line(&event(json!({"type": "message_start", "message": {"usage": {"input_tokens": 3, "output_tokens": 1, "cache_read_input_tokens": 900}}}))).events.is_empty());
+        assert_eq!(claude.line(&event(json!({"type": "message_delta", "usage": {"output_tokens": 42}}))).events,
+            [BrainEvent::ModelCall(TokenUsage { input: 3, output: 42, cache_read: 900, cache_write: 0, window: 0, turn_total: 0 })]);
     }
 }
 

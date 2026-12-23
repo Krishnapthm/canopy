@@ -385,6 +385,14 @@ pub trait Canvas {
     fn label(&self, pane: &PaneId) -> String;
 }
 
+/// One action as it ran, for the trace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub verb: &'static str,
+    pub ms: u64,
+    pub error: Option<String>,
+}
+
 /// What a run came to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
@@ -395,6 +403,8 @@ pub struct Outcome {
     pub line: String,
     /// Newest last.
     pub undo: Vec<Reverse>,
+    /// The actions that ran, the failed one last.
+    pub steps: Vec<Step>,
 }
 
 /// One action: the pane it made, its reverse and its words.
@@ -488,9 +498,12 @@ pub fn run(actions: &[Action], canvas: &mut dyn Canvas) -> Outcome {
         Action::Stop { .. } => "stop", Action::Remember { .. } => "remember",
     };
     let (mut made, mut undo, mut words, mut report) = (vec![], vec![], vec![], vec![]);
-    let mut failed = false;
+    let (mut failed, mut steps) = (false, vec![]);
     for (i, action) in actions.iter().enumerate() {
-        match apply(action, &made, canvas) {
+        let start = std::time::Instant::now();
+        let result = apply(action, &made, canvas);
+        steps.push(Step { verb: verb(action), ms: start.elapsed().as_millis() as u64, error: result.as_ref().err().cloned() });
+        match result {
             Ok(done) => {
                 let pane = done.made.as_ref().map(|p| format!(" (pane {})", p.0)).unwrap_or_default();
                 report.push(format!("{}. {}: done{pane}", i + 1, verb(action)));
@@ -508,7 +521,7 @@ pub fn run(actions: &[Action], canvas: &mut dyn Canvas) -> Outcome {
             }
         }
     }
-    Outcome { text: report.join("\n"), ok: !failed, line: sentence(&words), undo }
+    Outcome { text: report.join("\n"), ok: !failed, line: sentence(&words), undo, steps }
 }
 
 /// Takes a run back, newest first. A reverse whose pane is gone is skipped; the returned lines

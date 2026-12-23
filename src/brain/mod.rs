@@ -163,6 +163,8 @@ pub enum BrainEvent {
     ApprovalRequest { id: ApprovalId, tool: String, detail: String },
     /// The brain no longer needs the answer (the CLI withdrew the request).
     ApprovalCancelled { id: ApprovalId },
+    /// One model call of the turn ended, with its own usage, for the trace.
+    ModelCall(TokenUsage),
     /// The turn ended, whether it succeeded or not; an `Error` or `LimitHit` before it says why.
     TurnDone { usage: TokenUsage, cost: Option<f64> },
     /// The plan's limit is used up. `reset` is when it resets, in unix seconds, when known.
@@ -436,7 +438,7 @@ fn one_turn_inner(brain: &Brain, events: &Receiver<BrainEvent>, prompt: &str) ->
             BrainEvent::LimitHit { .. } => return Err("the plan's usage limit is used up".into()),
             BrainEvent::TurnDone { .. } => return Ok(reply.join("\n")),
             BrainEvent::SessionStarted { .. } | BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_)
-                | BrainEvent::Plan(_) | BrainEvent::Progress { .. } | BrainEvent::ToolCall { .. } | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } => {}
+                | BrainEvent::Plan(_) | BrainEvent::Progress { .. } | BrainEvent::ToolCall { .. } | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } | BrainEvent::ModelCall(_) => {}
         }
     }
     Err("the brain ended before it answered".into())

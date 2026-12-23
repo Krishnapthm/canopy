@@ -312,6 +312,7 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         turn_total += stream.input + stream.cache_read + stream.cache_write + stream.output;
         // The prompt of the latest request is what fills the window.
         usage = TokenUsage { input: stream.input, output, cache_read: stream.cache_read, cache_write: stream.cache_write, window: usage.window, turn_total };
+        emit(BrainEvent::ModelCall(TokenUsage { output: stream.output, turn_total: 0, ..usage }));
         let calls = stream.calls();
         if !stream.reasoning.trim().is_empty() { emit(BrainEvent::Reasoning(std::mem::take(&mut stream.reasoning))); }
         if !stream.text.is_empty() { emit(BrainEvent::Text(stream.text.clone())); }

@@ -55,6 +55,7 @@ mod orchestrator;
 mod runtime;
 mod subs;
 mod tier;
+mod trace;
 mod work_hook;
 mod programs;
 mod quick_command;

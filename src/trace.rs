@@ -1,0 +1,452 @@
+//! The orchestrator's local trace (`trace.enabled`): what each turn, model call, action and helper
+//! report took. The chat controller feeds a [`Tracer`]; a finished turn becomes a [`Batch`] the
+//! window writes off the UI thread, as JSON lines in `<app home>/traces`, one file per thread per
+//! day, readable by the owner only. Nothing is sent anywhere. `scripts/trace-view` reads the
+//! files. See docs/wiki/Traces-and-Evals.md.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use chrono::NaiveDate;
+use serde_json::{Map, Value, json};
+
+use crate::brain::{TokenUsage, ToolCallId};
+use crate::orchestrator::{Step, Tool};
+
+/// The most bytes of one stored text.
+const TEXT_BYTES: usize = 4000;
+/// The most bytes of a stored error.
+const ERROR_BYTES: usize = 300;
+/// The most spans of one turn.
+const MAX_SPANS: usize = 200;
+/// The most bytes of one day's file of a thread.
+const FILE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Where and what to record.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub dir: PathBuf,
+    /// Also store message text, arguments and results (redacted).
+    pub content: bool,
+    pub keep_days: u32,
+}
+
+/// The folder the app writes to.
+pub fn default_dir() -> PathBuf { crate::mods::app_dir().join("traces") }
+
+/// A call of `look` or `act` that has not been answered.
+struct Call {
+    id: ToolCallId,
+    tool: Tool,
+    args: Value,
+    start: Instant,
+    /// Its actions were recorded one by one, so the call itself is not.
+    stepped: bool,
+}
+
+/// The turn being recorded.
+struct Turn {
+    thread: String,
+    trace: String,
+    root: String,
+    name: &'static str,
+    start: Instant,
+    start_ms: u64,
+    /// When the model last got something to answer: the start of its next call.
+    waiting_since: Instant,
+    /// When it asked for a tool, so the call's time does not count the tool's.
+    answered: Option<Instant>,
+    /// When that tool was answered, if the call's usage is still to come.
+    freed: Option<Instant>,
+    input: String,
+    output: String,
+    error: Option<String>,
+    spans: Vec<Value>,
+    calls: Vec<Call>,
+    usage: TokenUsage,
+    /// The prompt size of the latest model call.
+    context: u64,
+}
+
+/// Records one chat's turns. Off until [`Tracer::configure`] gives it somewhere to write.
+#[derive(Default)]
+pub struct Tracer {
+    config: Option<Config>,
+    model: String,
+    effort: String,
+    turn: Option<Turn>,
+    ready: Vec<Batch>,
+    /// A write failed and the user has been told.
+    pub told: bool,
+}
+
+/// The lines of one finished turn, ready to append.
+pub struct Batch {
+    path: PathBuf,
+    day: NaiveDate,
+    keep_days: u32,
+    text: String,
+}
+
+/// A random id of `words` 16-digit hex words, without a dependency.
+fn id(words: usize) -> String {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    (0..words).map(|_| format!("{:016x}", std::collections::hash_map::RandomState::new().build_hasher().finish())).collect()
+}
+
+/// Redacted like memory, then cut: cutting first could leave half a key unrecognized.
+fn clean(text: &str, max: usize) -> String {
+    let mut text = crate::memory::redact(text);
+    if text.len() > max {
+        let mut at = max;
+        while !text.is_char_boundary(at) { at -= 1; }
+        text.truncate(at);
+        text.push_str(" [cut]");
+    }
+    text
+}
+
+fn tokens(u: &TokenUsage) -> Value {
+    json!({"input": u.input, "cached": u.cache_read, "output": u.output, "context": u.input + u.cache_read + u.cache_write})
+}
+
+fn millis(from: Instant, to: Instant) -> u64 { to.saturating_duration_since(from).as_millis() as u64 }
+
+impl Turn {
+    /// One span under the turn, from `from` for `ms`.
+    fn span(&mut self, kind: &str, name: &str, from: Instant, ms: u64, extra: Map<String, Value>) {
+        if self.spans.len() >= MAX_SPANS { return; }
+        let mut span = json!({"trace": self.trace, "id": id(1), "parent": self.root, "kind": kind, "name": name,
+            "start": self.start_ms + millis(self.start, from), "ms": ms, "ok": true});
+        span.as_object_mut().expect("an object").extend(extra);
+        self.spans.push(span);
+    }
+}
+
+fn outcome(ok: bool, error: Option<&str>) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("ok".into(), ok.into());
+    if let Some(e) = error { m.insert("error".into(), clean(e, ERROR_BYTES).into()); }
+    m
+}
+
+impl Tracer {
+    /// Takes the user's `trace.*` settings, for the turns that start from now on.
+    pub fn configure(&mut self, person: &crate::settings::Person) {
+        self.set(person.trace_enabled.then(|| Config { dir: default_dir(), content: person.trace_content, keep_days: person.trace_keep_days }));
+    }
+
+    pub fn set(&mut self, config: Option<Config>) { self.config = config; }
+
+    /// The model and effort the next turns run with.
+    pub fn brain(&mut self, model: &str, effort: &str) {
+        self.model = model.to_owned();
+        self.effort = effort.to_owned();
+    }
+
+    fn content(&self) -> bool { self.config.as_ref().is_some_and(|c| c.content) }
+
+    /// A turn starts on `thread`. `name` is "turn", or "report" for one a helper's report starts.
+    pub fn begin(&mut self, thread: &str, name: &'static str, input: &str) {
+        self.stop();
+        if self.config.is_none() { return; }
+        let now = Instant::now();
+        self.turn = Some(Turn {
+            thread: thread.to_owned(), trace: id(2), root: id(1), name, start: now, start_ms: crate::model::now_ms(), waiting_since: now, answered: None, freed: None,
+            input: if self.content() { clean(input, TEXT_BYTES) } else { String::new() },
+            output: String::new(), error: None, spans: vec![], calls: vec![], usage: TokenUsage::default(), context: 0,
+        });
+    }
+
+    /// One model call ended, with its own usage.
+    pub fn model_call(&mut self, usage: &TokenUsage) {
+        let (model, effort) = (self.model.clone(), self.effort.clone());
+        let Some(turn) = &mut self.turn else { return };
+        let end = turn.answered.take().unwrap_or_else(Instant::now);
+        let mut extra = Map::new();
+        extra.insert("model".into(), model.into());
+        extra.insert("effort".into(), effort.into());
+        extra.insert("tokens".into(), tokens(usage));
+        turn.span("model", "model call", turn.waiting_since, millis(turn.waiting_since, end), extra);
+        turn.waiting_since = turn.freed.take().unwrap_or(end);
+        turn.usage.input += usage.input;
+        turn.usage.cache_read += usage.cache_read;
+        turn.usage.output += usage.output;
+        turn.context = usage.input + usage.cache_read + usage.cache_write;
+    }
+
+    /// The model called `look` or `act` and waits.
+    pub fn tool_started(&mut self, call: &ToolCallId, tool: Tool, args: &Value) {
+        let Some(turn) = &mut self.turn else { return };
+        let now = Instant::now();
+        turn.answered.get_or_insert(now);
+        turn.calls.push(Call { id: call.clone(), tool, args: args.clone(), start: now, stepped: false });
+    }
+
+    /// The actions of the running `act`, as they ran: back to back, ending now.
+    pub fn steps(&mut self, steps: &[Step]) {
+        let content = self.content();
+        let Some(turn) = &mut self.turn else { return };
+        let Some(at) = turn.calls.iter().position(|c| c.tool == Tool::Act) else { return };
+        turn.calls[at].stepped = true;
+        let args = turn.calls[at].args.clone();
+        let now = Instant::now();
+        let mut from = now.checked_sub(std::time::Duration::from_millis(steps.iter().map(|s| s.ms).sum())).unwrap_or(now).max(turn.start);
+        for (i, step) in steps.iter().enumerate() {
+            let mut extra = outcome(step.error.is_none(), step.error.as_deref());
+            if content { extra.insert("input".into(), clean(&args["actions"][i].to_string(), TEXT_BYTES).into()); }
+            turn.span("action", step.verb, from, step.ms, extra);
+            from += std::time::Duration::from_millis(step.ms);
+        }
+    }
+
+    /// The tool call was answered.
+    pub fn tool_ended(&mut self, call: &ToolCallId, ok: bool, result: &str) {
+        let content = self.content();
+        let Some(turn) = &mut self.turn else { return };
+        let Some(at) = turn.calls.iter().position(|c| c.id == *call) else { return };
+        let call = turn.calls.remove(at);
+        let now = Instant::now();
+        if turn.answered.is_some() { turn.freed = Some(now); } else { turn.waiting_since = now; }
+        if call.stepped { return; }
+        // Only `look`'s kind is kept without content: its target and the result are the user's.
+        let name = match call.tool {
+            Tool::Look => format!("look {}", call.args["what"].as_str().filter(|w| ["pane", "memory", "setting", "screenshot"].contains(w)).unwrap_or("?")),
+            Tool::Act => "act".to_owned(),
+        };
+        let mut extra = outcome(ok, (!ok).then_some(result));
+        if content {
+            extra.insert("input".into(), clean(&call.args.to_string(), TEXT_BYTES).into());
+            extra.insert("output".into(), clean(result, TEXT_BYTES).into());
+        }
+        turn.span("action", &name, call.start, millis(call.start, now), extra);
+    }
+
+    /// A helper finished, asked or failed. With no turn running it is a trace of its own.
+    pub fn report(&mut self, thread: &str, need: &str, line: &str) {
+        let alone = self.turn.is_none();
+        if alone { self.begin(thread, "report", ""); }
+        let content = self.content();
+        let Some(turn) = &mut self.turn else { return };
+        let mut extra = Map::new();
+        if content { extra.insert("output".into(), clean(line, TEXT_BYTES).into()); }
+        turn.span("report", &format!("helper report: {need}"), Instant::now(), 0, extra);
+        if alone { self.finish(None); }
+    }
+
+    /// A piece of the reply.
+    pub fn said(&mut self, text: &str) {
+        if !self.content() { return; }
+        let Some(turn) = &mut self.turn else { return };
+        if !turn.output.is_empty() { turn.output.push('\n'); }
+        turn.output.push_str(&clean(text, TEXT_BYTES));
+    }
+
+    /// Why the running turn failed.
+    pub fn problem(&mut self, message: &str) {
+        if let Some(turn) = &mut self.turn { turn.error.get_or_insert_with(|| clean(message, ERROR_BYTES)); }
+    }
+
+    /// The turn ended. `usage` stands in when the brain reported no single calls.
+    pub fn finish(&mut self, usage: Option<&TokenUsage>) {
+        let Some(config) = &self.config else { self.turn = None; return };
+        let Some(turn) = self.turn.take() else { return };
+        let mut used = turn.usage;
+        let mut context = turn.context;
+        if let Some(u) = usage.filter(|_| context == 0) {
+            used = *u;
+            context = u.input + u.cache_read + u.cache_write;
+        }
+        let mut root = json!({"trace": turn.trace, "id": turn.root, "parent": null, "kind": "turn", "name": turn.name, "thread": turn.thread,
+            "start": turn.start_ms, "ms": millis(turn.start, Instant::now()), "model": self.model, "effort": self.effort,
+            "tokens": {"input": used.input, "cached": used.cache_read, "output": used.output, "context": context}, "ok": turn.error.is_none()});
+        if let Some(e) = &turn.error { root["error"] = e.as_str().into(); }
+        if !turn.input.is_empty() { root["input"] = turn.input.into(); }
+        if !turn.output.is_empty() { root["output"] = turn.output.into(); }
+        let text = std::iter::once(&root).chain(&turn.spans).map(|s| format!("{s}\n")).collect();
+        let day = crate::memory::now().date();
+        self.ready.push(Batch { path: config.dir.join(format!("{}.{day}.jsonl", turn.thread)), day, keep_days: config.keep_days, text });
+    }
+
+    /// The turn was cut off: the process ended, or the thread was left.
+    pub fn stop(&mut self) {
+        if self.turn.is_none() { return; }
+        self.problem("stopped before the turn ended");
+        self.finish(None);
+    }
+
+    /// The finished turns, to write.
+    pub fn take(&mut self) -> Vec<Batch> { std::mem::take(&mut self.ready) }
+}
+
+impl Batch {
+    /// Appends the turn. A new file first removes the ones older than `keep_days`. Blocks on disk.
+    pub fn write(&self) -> Result<(), String> {
+        self.append().map_err(|e| format!("cannot write {}: {e}", self.path.display()))
+    }
+
+    fn append(&self) -> std::io::Result<()> {
+        let dir = self.path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+        let mut folder = std::fs::DirBuilder::new();
+        folder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+        folder.create(dir)?;
+        let size = std::fs::metadata(&self.path).map(|m| m.len()).ok();
+        if size.unwrap_or(0) + self.text.len() as u64 > FILE_BYTES {
+            return Err(std::io::Error::other("today's trace file of this thread is full (10 MB)"));
+        }
+        if size.is_none() { prune(dir, self.day, self.keep_days); }
+        let mut options = std::fs::OpenOptions::new();
+        options.append(true).create(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options.open(&self.path)?.write_all(self.text.as_bytes())
+    }
+}
+
+/// Removes the trace files whose day is `keep_days` or more before `today`. Other files stay.
+fn prune(dir: &Path, today: NaiveDate, keep_days: u32) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let day = name.to_str().and_then(|n| n.strip_suffix(".jsonl")).and_then(|n| n.rsplit_once('.'))
+            .and_then(|(_, day)| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok());
+        if day.is_some_and(|d| (today - d).num_days() >= i64::from(keep_days)) {
+            // A file that stays is only disk space; the next new day tries again.
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    fn tracer(name: &str, content: bool) -> (Tracer, Dir) {
+        let dir = std::env::temp_dir().join(format!("canopy-trace-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut t = Tracer::default();
+        t.set(Some(Config { dir: dir.clone(), content, keep_days: 14 }));
+        t.brain("sonnet", "low");
+        (t, Dir(dir))
+    }
+
+    fn written(t: &mut Tracer) -> Vec<Value> {
+        let batches = t.take();
+        for b in &batches { b.write().unwrap(); }
+        std::fs::read_to_string(&batches.last().expect("a batch").path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn usage(input: u64, output: u64) -> TokenUsage { TokenUsage { input, output, cache_read: 100, ..Default::default() } }
+
+    #[test]
+    fn a_turn_nests_its_calls_and_actions_and_times_them() {
+        let (mut t, dir) = tracer("nest", false);
+        t.begin("general.main", "turn", "make it blue");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let call = ToolCallId("c1".into());
+        t.tool_started(&call, Tool::Act, &json!({"actions": [{"do": "set"}, {"do": "wire"}]}));
+        t.steps(&[Step { verb: "set", ms: 0, error: None }, Step { verb: "wire", ms: 0, error: Some("no pane".into()) }]);
+        t.tool_ended(&call, false, "2. wire: failed");
+        t.model_call(&usage(10, 2));
+        t.model_call(&usage(30, 4));
+        t.finish(None);
+        let lines = written(&mut t);
+        let root = &lines[0];
+        assert_eq!((root["kind"].as_str(), root["parent"].is_null()), (Some("turn"), true));
+        assert_eq!(lines.iter().map(|l| l["name"].as_str().unwrap()).collect::<Vec<_>>(), ["turn", "set", "wire", "model call", "model call"]);
+        for span in &lines[1..] {
+            assert_eq!((&span["parent"], &span["trace"]), (&root["id"], &root["trace"]));
+            assert!(span["start"].as_u64() >= root["start"].as_u64());
+            assert!(span["start"].as_u64().unwrap() + span["ms"].as_u64().unwrap() <= root["start"].as_u64().unwrap() + root["ms"].as_u64().unwrap() + 1);
+        }
+        // The first call ended when the tool was asked for, so it holds the wait before it.
+        assert!(lines[3]["ms"].as_u64().unwrap() >= 5, "{}", lines[3]);
+        assert_eq!((&lines[2]["ok"], &lines[2]["error"]), (&json!(false), &json!("no pane")));
+        // Tokens add up over the calls; the context is the last call's.
+        assert_eq!(root["tokens"], json!({"input": 40, "cached": 200, "output": 6, "context": 130}));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let file = std::fs::read_dir(&dir.0).unwrap().next().unwrap().unwrap().path();
+            assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(&dir.0).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+    }
+
+    #[test]
+    fn text_is_stored_only_with_content_and_always_redacted() {
+        let key = "sk-abcdefghijklmnopqrstuvwx";
+        for content in [false, true] {
+            let (mut t, _dir) = tracer(if content { "with" } else { "without" }, content);
+            t.begin("general.main", "turn", &format!("my key is {key}"));
+            let call = ToolCallId("c1".into());
+            t.tool_started(&call, Tool::Look, &json!({"what": "pane", "target": "secret-pane"}));
+            t.tool_ended(&call, true, &format!("screen says {key}"));
+            t.said("done");
+            t.problem(&format!("bad {key}"));
+            t.finish(None);
+            let all = written(&mut t).iter().map(Value::to_string).collect::<String>();
+            assert!(!all.contains(key) && all.contains("[redacted]"), "{all}");
+            assert_eq!(all.contains("my key is"), content);
+            assert_eq!(all.contains("secret-pane"), content);
+            assert_eq!(all.contains("screen says"), content);
+            assert!(all.contains("look pane"));
+        }
+    }
+
+    #[test]
+    fn stored_text_and_spans_are_bounded() {
+        let (mut t, _dir) = tracer("bound", true);
+        t.begin("general.main", "turn", &"word ".repeat(100_000));
+        for _ in 0..MAX_SPANS + 50 { t.model_call(&usage(1, 1)); }
+        t.finish(None);
+        let lines = written(&mut t);
+        assert_eq!(lines.len(), MAX_SPANS + 1);
+        assert!(lines[0]["input"].as_str().unwrap().len() <= TEXT_BYTES + 6);
+        // A full file takes no more.
+        t.begin("general.main", "turn", "x");
+        t.finish(None);
+        let batch = t.take().remove(0);
+        std::fs::File::options().write(true).open(&batch.path).unwrap().set_len(FILE_BYTES).unwrap();
+        assert!(batch.write().unwrap_err().contains("full"));
+    }
+
+    #[test]
+    fn a_new_file_removes_only_old_trace_files() {
+        let (mut t, dir) = tracer("keep", false);
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let today = crate::memory::now().date();
+        let name = |back: i64| format!("general.main.{}.jsonl", today - chrono::Duration::days(back));
+        for f in [name(13), name(14), name(400), "notes.txt".into()] { std::fs::write(dir.0.join(f), "").unwrap(); }
+        t.begin("general.main", "turn", "x");
+        t.finish(None);
+        t.take().remove(0).write().unwrap();
+        let mut left: Vec<String> = std::fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        let mut want = vec![name(13), name(0), "notes.txt".into()];
+        want.sort();
+        assert_eq!(left, want);
+    }
+
+    #[test]
+    fn an_unwritable_folder_is_an_error_not_a_panic_and_off_records_nothing() {
+        let (mut t, dir) = tracer("unwritable", false);
+        std::fs::write(&dir.0, "a file where the folder should be").unwrap();
+        t.begin("general.main", "turn", "x");
+        t.finish(None);
+        assert!(t.take().remove(0).write().unwrap_err().starts_with("cannot write"));
+        std::fs::remove_file(&dir.0).unwrap();
+        t.set(None);
+        t.begin("general.main", "turn", "x");
+        t.report("general.main", "finished", "line");
+        t.finish(None);
+        assert!(t.take().is_empty());
+    }
+}

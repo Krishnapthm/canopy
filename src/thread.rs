@@ -70,6 +70,8 @@ pub struct ThreadId(String);
 impl ThreadId {
     pub fn main() -> Self { Self("main".into()) }
 
+    pub fn as_str(&self) -> &str { &self.0 }
+
     /// A new id for an extra thread of a project.
     pub fn fresh() -> Self { Self(format!("t{}", crate::model::now_ms())) }
 }

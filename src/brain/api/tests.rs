@@ -154,8 +154,10 @@ fn a_tool_round_runs_the_tool_feeds_the_result_back_and_ends_with_the_answer() {
     let (events, msgs) = run(&mut host, "http://localhost:11434/v1");
     assert_eq!(events, [
         BrainEvent::TextDelta("Checking.".into()),
+        BrainEvent::ModelCall(TokenUsage { input: 100, output: 5, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 0 }),
         BrainEvent::Text("Checking.".into()),
         BrainEvent::TextDelta("It is idle.".into()),
+        BrainEvent::ModelCall(TokenUsage { input: 140, output: 7, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 0 }),
         BrainEvent::Text("It is idle.".into()),
         BrainEvent::TurnDone { usage: TokenUsage { input: 140, output: 12, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 252 }, cost: None },
     ]);
