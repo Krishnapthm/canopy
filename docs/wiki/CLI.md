@@ -34,7 +34,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
 | `canopy skill remove` | Removes the skill Canopy installed. See [Agent Setup](Agent-Setup). |
-| `canopy ping` | Exits 0 when the window knows the calling terminal, even if it is parked. Exits 3 if the window or terminal is unavailable. |
+| `canopy ping` | Exits 0 when the window knows the calling terminal, even if it is parked. Exits 3 if the window or terminal is unavailable, and says why on stderr: not in a Canopy terminal, terminal id not proven, window not running, or the window does not show this terminal. |
 | `canopy update [--check]` | Installs the newest release, or with `--check` only says whether there is one. See [Updating](Updating). |
 | `canopy --version` (`-V`) | Prints the version and the commit it was built from. A build from a source archive has no commit. |
 | `canopy --help` | Prints CLI help. |

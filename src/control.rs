@@ -234,13 +234,26 @@ fn exchange(cmd: &Value, timeout: Duration) -> Result<(Value, Option<String>), S
     Ok((reply, mismatch))
 }
 
+/// `canopy ping`: Ok when the window shows the caller's terminal, else why not. `caller` is
+/// the proven terminal id, or why there is none.
+fn ping(caller: Result<&str, &str>, ask: impl FnOnce(&str) -> Result<Value, String>) -> Result<(), String> {
+    let id = caller.map_err(str::to_owned)?;
+    let reply = ask(id)?;
+    if reply["live"] == true { return Ok(()); }
+    Err(reply["error"].as_str().map_or_else(|| format!("the Canopy window does not show terminal {id}"), str::to_owned))
+}
+
 /// The client side; returns the process exit code.
 pub fn client(args: &[String]) -> i32 {
     if args == ["ping"] {
-        return if crate::caller::trusted()
-            .and_then(|caller| call(&json!({ "ping": caller.id })).ok())
-            .is_some_and(|reply| reply["live"] == true)
-        { 0 } else { 3 };
+        let caller = crate::caller::current().map(|c| c.id.as_str());
+        return match ping(caller, |id| call(&json!({ "ping": id }))) {
+            Ok(()) => 0,
+            Err(why) => {
+                eprintln!("canopy: {why}");
+                3
+            }
+        };
     }
     // The orchestrator's tools, for scripts/orchestrator-eval.ts.
     if args == ["commands", "--tools"] {
@@ -369,6 +382,15 @@ mod tests {
         // A window that predates this names no build.
         assert!(take_build(&mut json!({"ok": true})).unwrap().contains("older"));
         assert_eq!(shown_build("1.2.3 "), "1.2.3");
+    }
+
+    #[test]
+    fn ping_says_which_step_failed() {
+        let live = |_: &str| Ok(json!({"live": true}));
+        assert_eq!(ping(Ok("t1"), live), Ok(()));
+        assert_eq!(ping(Err("run this inside a Canopy terminal"), live).unwrap_err(), "run this inside a Canopy terminal");
+        assert_eq!(ping(Ok("t1"), |_| Err("no Canopy window at x".into())).unwrap_err(), "no Canopy window at x");
+        assert_eq!(ping(Ok("t1"), |_| Ok(json!({"live": false}))).unwrap_err(), "the Canopy window does not show terminal t1");
     }
 
     #[test]
