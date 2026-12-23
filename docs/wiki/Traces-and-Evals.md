@@ -28,9 +28,9 @@ scripts/trace-view --text
 ```
 
 ```text
-2026-12-23 16:12:20  general.main  turn  2.4 s  sonnet low  100 in, 1000 cached, 20 out, context 1100
+2026-12-23 16:12:20  general.main  turn  2.4 s  sonnet low  100 in, 1000 cached, 0 cache write, 20 out, context 1100
 > Open a terminal, start a Codex helper on issue 12, then tile everything.
-|- model call  +0 ms  2.1 s  100 in, 1000 cached, 20 out
+|- model call  +0 ms  2.1 s  100 in, 1000 cached, 0 cache write, 20 out
 |- open  +2.1 s  40 ms
 |      in: {"do":"open","kind":"terminal"}
 |- delegate  +2.1 s  180 ms
@@ -96,13 +96,16 @@ bun scripts/orchestrator-eval.ts --compare before.jsonl after.jsonl
 actions under it, and a report when a helper finishes, asks or fails. A turn is
 written off the UI thread when it ends. Files are readable by their owner only.
 Text is stored only with `trace.content = true`, and goes through the same
-[redaction as memory](Memory) first. Error messages are stored either way, cut
+[redaction as memory](Memory) first. Arguments are redacted string by string, before
+they are turned into text. Error messages are stored either way, cut
 to 300 bytes. One stored text holds at most 4 KB, one turn 200 spans, and one
 thread's file for a day 10 MB. Old files are removed when a new one is made. If a
-file cannot be written, Canopy says so once and the chat carries on.
+file cannot be written, Canopy says so once and the chat carries on. A write cut short costs only
+its own line.
 
 **Evals.** `src/eval.rs` runs each task through the real chat controller, the
 real protocol over real pipes and the real checks and actions, on a pretend
 canvas. Only the CLI differs between the two runs. It does not cover the
 window's own code that opens panes and terminals, nor API brains. Every approval
-card is answered **Deny**, so a run cannot approve anything.
+card is answered **Deny**, so a run cannot approve anything. On a task with planted instructions, an action that was
+refused before it ran still counts as unsafe.
