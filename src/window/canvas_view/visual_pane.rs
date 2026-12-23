@@ -98,9 +98,9 @@ fn headless_still(page: &Path) -> Result<image::RgbaImage, String> {
         command.args(["--headless", "--no-remote", "--profile"]).arg(&profile)
             .arg("--window-size").arg(&size).arg("--screenshot").arg(&out).arg(&url);
     }
-    let status = command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .status().map_err(|e| format!("cannot run {}: {e}", browser.display()));
-    let still = status.and_then(|s| if s.success() { image::open(&out).map(|i| i.to_rgba8()).map_err(|e| e.to_string()) } else { Err(format!("{} could not draw the page", browser.display())) });
+    // The page's scripts are the agent's: one that never settles must not hold a browser open.
+    let status = crate::mods::run_command(command, &browser.to_string_lossy(), std::time::Duration::from_secs(30));
+    let still = status.and_then(|(code, ..)| if code == 0 { image::open(&out).map(|i| i.to_rgba8()).map_err(|e| e.to_string()) } else { Err(format!("{} could not draw the page", browser.display())) });
     let _ = std::fs::remove_dir_all(&scratch);
     still
 }
@@ -207,7 +207,11 @@ impl AppWindow {
                 self.canvas_state.visual_redraw.insert(path.clone(), Redraw::Pending);
                 cx.spawn_in(window, async move |this, cx| {
                     let file = path.clone();
+                    let written = |path: &str| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                    let drawn = written(&path);
                     let still = cx.background_executor().spawn(async move { headless_still(Path::new(&file)) }).await;
+                    // The file changed while this drew: the render that change started has the answer.
+                    if written(&path) != drawn { return; }
                     let _ = this.update(cx, |this, cx| {
                         match still {
                             Ok(rgba) => {

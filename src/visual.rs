@@ -332,8 +332,8 @@ pub fn hook() {
         .and_then(|v| v["cwd"].as_str().map(PathBuf::from))
         .or_else(|| std::env::current_dir().ok());
     let Some(cwd) = cwd.filter(|cwd| existing_root(cwd).is_some()) else { return };
-    let terminal = std::env::var("HC_TERMINAL_ID").unwrap_or_default();
-    let _ = crate::control::call(&json!({"do":"canvas.visual_seen","args":{"cwd":cwd,"terminal":terminal}}));
+    let Some(caller) = crate::caller::trusted() else { return };
+    let _ = crate::control::call(&json!({"do":"canvas.visual_seen","args":{"cwd":cwd,"terminal":caller.id}}));
 }
 
 /// `canopy visual ...` from a shell; the exit code: 0 done, 1 problems found or the action
@@ -408,7 +408,7 @@ fn show(cwd: &Path, name: &str, version: &str) -> Cli {
     let at = Version::parse_label(version).ok_or_else(|| (format!("{version} is not a version: use latest, v3 or 3"), 2))?;
     let path = visual.file(at).ok_or_else(|| (format!("{} has no {}: canopy visual ls {} lists its versions", visual.name.as_str(), at.label(), visual.name.as_str()), 2))?;
     let mut args = json!({"kind": "file", "path": path});
-    if let Ok(caller) = std::env::var("HC_TERMINAL_ID") && !caller.is_empty() { args["wire"] = json!(caller); }
+    if let Some(caller) = crate::caller::trusted() { args["wire"] = json!(caller.id); }
     let reply = crate::control::call(&json!({"do":"canvas.pane_new","args":args})).map_err(|e| (format!("Canopy is not reachable ({e})"), 1))?;
     if let Some(error) = reply["error"].as_str() { return Err((error.to_owned(), 1)); }
     let pane = reply["pane"].as_str().unwrap_or_default();
