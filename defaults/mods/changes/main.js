@@ -13,10 +13,12 @@ function location() {
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
 const key = () => JSON.stringify(location());
+const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
+
+// Shared with the files and changes mods (a mod is one file): keep the two copies identical.
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
-const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 
 // The `-c` overrides that empty every configured filter: status and diff would run the programs
 // a repository's config names (src/changes.rs does the same).
@@ -32,6 +34,7 @@ async function filtersOff(cwd, on) {
 }
 // A submodule's work tree has filters of its own config: it is not looked into.
 const IGNORE = "--ignore-submodules=dirty";
+// End of the shared block.
 
 // What changed against `base`, committed or not, in `git status --porcelain -z` entries.
 async function changedSince(git, base) {
