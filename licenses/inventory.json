@@ -190,6 +190,20 @@
       "files": [
         "licenses/idb.txt"
       ]
+    },
+    {
+      "name": "AI Elements (crates/ai-elements is a native Rust version of its chat components)",
+      "source": "https://github.com/vercel/ai-elements",
+      "files": [
+        "licenses/ai-elements.txt"
+      ]
+    },
+    {
+      "name": "cmdk (crates/ai-elements/src/command.rs ports its command-score)",
+      "source": "https://github.com/pacocoursey/cmdk",
+      "files": [
+        "licenses/cmdk.txt"
+      ]
     }
   ]
 }
