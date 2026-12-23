@@ -27,7 +27,7 @@
   --gutter: max(1.25rem, 5.5vw, (100vw - 1680px) / 2);
   --frame-gap: clamp(1.5rem, 4vw, 3.5rem); /* space above a frame that a link scrolls to */
 }
-.macos { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+.apple { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 
 * { box-sizing: border-box; scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; }
