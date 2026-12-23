@@ -7,7 +7,7 @@
 mod act;
 mod scene;
 
-pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, parse, run, undo};
+pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, guarded, is_action, never_set, parse, run, undo};
 pub use scene::{Check, HelperReport, Need, PaneKind, Row, Scene};
 
 use serde_json::{Value, json};
@@ -76,6 +76,11 @@ impl Look {
             _ => Err(format!("look reads {}", Self::KINDS.join(", "))),
         }
     }
+}
+
+/// What the approval card says, one line per action, when the user is asked before this list.
+pub fn card(actions: &[Action], scene: &Scene, policy: crate::tier::Confirm, allow: &[crate::tier::Allowed]) -> Option<String> {
+    actions.iter().any(|a| a.asks(scene, policy, allow)).then(|| actions.iter().map(|a| a.describe(scene)).collect::<Vec<_>>().join("\n"))
 }
 
 /// The two tools, as every brain lists them.

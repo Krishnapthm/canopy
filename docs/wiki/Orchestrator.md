@@ -91,7 +91,7 @@ The latest line has **Undo**. It takes the actions back newest first: it closes 
 
 ### When it asks
 
-If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list, Deny runs none of it, and the orchestrator waits as long as you take. The same card covers changing a setting under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. **Always allow** sets `orchestrator.confirm = "never"`.
+If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list, Deny runs none of it, and the orchestrator waits as long as you take. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only.
 
 ### Helper reports
 
@@ -148,9 +148,16 @@ By default the brain's process starts when the chat opens, so your first message
 
 - `destructive` (default): close, stop and exit.
 - `always`: every action that changes something.
-- `never`: nothing asks.
+- `never`: nothing asks before ending agents and terminals.
 
-The dialog has **Allow** and **Always allow**. Always allow sets `orchestrator.confirm = never`. Until you answer, the orchestrator gets a reply saying you were asked and the command has not run. Closing a plain terminal can show its own close dialog as well.
+A change to a guarded setting always asks, whatever `confirm` and `allow` say.
+
+The card and the dialog have **Allow** and **Always allow**. Always allow adds only the kind of thing you were asked about to `orchestrator.allow` in `config.toml`: the command for a dialog (`agent.stop`), the action for a card (`stop`, `close`). Remove an entry to be asked again:
+
+```toml
+[orchestrator]
+allow = ["stop", "terminal.kill"]
+``` Until you answer, the orchestrator gets a reply saying you were asked and the command has not run. Closing a plain terminal can show its own close dialog as well.
 
 ## Read and change settings
 
@@ -169,6 +176,7 @@ The value is checked like the file at start. An unknown key or a bad value is re
 |---|---|---|
 | `orchestrator.enabled` | `true` | The role, the pane list and the tiers. Off: agents keep today's unchecked commands. |
 | `orchestrator.confirm` | `destructive` | `destructive`, `always` or `never`. |
+| `orchestrator.allow` | `[]` | Kinds of thing that no longer ask, added by Always allow. |
 | `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
 | `orchestrator.max_helpers` | `4` | Most helpers the chat's orchestrator keeps running (1..32). |
 | `orchestrator.after_action` | `quiet` | `quiet` ends the turn after a successful change; `reply` lets the model say something too. |

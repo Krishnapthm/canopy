@@ -12,7 +12,6 @@ use crate::runtime::Runtime as _;
 use crate::orchestrator::{self, HelperReport, Need};
 use crate::brain::{ToolCallId, ToolReply};
 use crate::settings::{AfterAction, Warm};
-use crate::tier::{self, Tier};
 use crate::thread::{Decision, Project};
 
 /// How long a warm process outlives a closed chat.
@@ -282,11 +281,9 @@ impl AppWindow {
                     Ok(checked) => checked,
                     Err(e) => return self.chat.tool_reply(call, ToolReply::error(format!("Nothing was changed. {e}"))),
                 };
-                let policy = self.person.orchestrator_confirm;
-                if !checked.actions.iter().any(|a| tier::needs_confirm(policy, Tier::Orchestrator, a.effect(&scene))) {
+                let Some(detail) = orchestrator::card(&checked.actions, &scene, self.person.orchestrator_confirm, &self.person.orchestrator_allow) else {
                     return self.chat_run_act(call, checked, profiles, window, cx);
-                }
-                let detail = checked.actions.iter().map(|a| a.describe(&scene)).collect::<Vec<_>>().join("\n");
+                };
                 let card = self.chat.ask_act(call, args, detail.clone());
                 self.chat_send(vec![card], cx);
                 if !self.chat_shown() || !window.is_window_active() {
@@ -298,18 +295,30 @@ impl AppWindow {
 
     /// The user answered an `act` card. Yes runs the whole list, no runs nothing.
     fn chat_act_answered(&mut self, pending: chat::PendingAct, decision: Decision, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        match decision {
-            Decision::Denied => return self.chat.tool_reply(pending.call, ToolReply::error("The user said no. Nothing was changed.")),
-            Decision::Always => match crate::settings::set_setting("orchestrator.confirm", &json!("never")) {
-                Ok(()) => self.person.orchestrator_confirm = tier::Confirm::Never,
-                Err(e) => self.chat_toast("Could not save orchestrator.confirm", e, Level::Error, Some(open_config()), window, cx),
-            },
-            Decision::Allowed => {}
+        if decision == Decision::Denied {
+            return self.chat.tool_reply(pending.call, ToolReply::error("The user said no. Nothing was changed."));
         }
         // The canvas may have changed while the card waited.
-        match orchestrator::parse(&pending.args, &self.orchestrator_scene()) {
-            Ok(checked) => self.chat_run_act(pending.call, checked, profiles, window, cx),
+        let scene = self.orchestrator_scene();
+        match orchestrator::parse(&pending.args, &scene) {
+            Ok(checked) => {
+                if decision == Decision::Always { self.chat_always_allow(&checked.actions, &scene, window, cx); }
+                self.chat_run_act(pending.call, checked, profiles, window, cx)
+            }
             Err(e) => self.chat.tool_reply(pending.call, ToolReply::error(format!("The canvas changed. Nothing was done. {e}"))),
+        }
+    }
+
+    /// "Always allow" on a card: remembers the kinds of action that made it ask, and says when a
+    /// guarded setting among them will be asked again.
+    fn chat_always_allow(&mut self, actions: &[orchestrator::Action], scene: &orchestrator::Scene, window: &mut Window, cx: &mut Context<Self>) {
+        let (policy, allow) = (self.person.orchestrator_confirm, &self.person.orchestrator_allow);
+        let kinds: Vec<&str> = actions.iter().filter(|a| !a.guarded() && a.asks(scene, policy, allow)).map(|a| a.verb()).collect();
+        if let Err(e) = self.orchestrator_allow(&kinds) {
+            self.chat_toast("Could not save orchestrator.allow", e, Level::Error, Some(open_config()), window, cx);
+        }
+        if actions.iter().any(|a| a.guarded()) {
+            self.chat_toast("Canopy will ask about this setting again", "Guarded settings are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
         }
     }
 

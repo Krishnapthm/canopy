@@ -101,6 +101,31 @@ pub enum Confirm {
     Never,
 }
 
+/// One kind of thing the user chose "Always allow" for (`orchestrator.allow`): a command name such
+/// as `agent.stop`, or an action of the orchestrator chat such as `stop`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Allowed(String);
+
+impl TryFrom<String> for Allowed {
+    type Error = String;
+    fn try_from(kind: String) -> Result<Self, String> {
+        if crate::commands::find(&kind).is_some() || crate::orchestrator::is_action(&kind) { Ok(Self(kind)) }
+        else { Err(format!("\"{kind}\" is neither a command nor an orchestrator action")) }
+    }
+}
+
+impl From<Allowed> for String {
+    fn from(allowed: Allowed) -> String { allowed.0 }
+}
+
+/// Whether the orchestrator waits for the user before one `kind` of thing. A `guarded` setting
+/// change always does: neither `confirm = never` nor an allowance covers it.
+pub fn asks(policy: Confirm, tier: Tier, effect: Effect, kind: &str, guarded: bool, allow: &[Allowed]) -> bool {
+    if tier != Tier::Orchestrator { return false; }
+    guarded || (needs_confirm(policy, tier, effect) && !allow.iter().any(|a| a.0 == kind))
+}
+
 /// What a command does to the world, for the confirm policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -196,6 +221,18 @@ mod tests {
         assert!(!asks(Confirm::Always, Tier::Orchestrator, Harmless));
         assert!(!asks(Confirm::Never, Tier::Orchestrator, Destroys));
         for t in [Tier::User, Tier::Spawner, Tier::Peer, Tier::Observer] { assert!(!asks(Confirm::Always, t, Destroys)); }
+    }
+
+    #[test]
+    fn an_allowance_covers_one_kind_and_never_a_guarded_setting() {
+        use Effect::*;
+        let allow = [Allowed::try_from("agent.stop".to_owned()).unwrap()];
+        let asks = |p, kind, guarded| asks(p, Tier::Orchestrator, Destroys, kind, guarded, &allow);
+        assert!(!asks(Confirm::Destructive, "agent.stop", false));
+        assert!(asks(Confirm::Destructive, "terminal.kill", false), "one kind only");
+        assert!(!asks(Confirm::Never, "terminal.kill", false));
+        assert!(asks(Confirm::Never, "agent.stop", true), "a guarded setting always asks");
+        assert!(Allowed::try_from("stop".to_owned()).is_ok() && Allowed::try_from("everything".to_owned()).is_err());
     }
 
     #[test]

@@ -81,13 +81,23 @@ impl AppWindow {
                 action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
             return Some(json!({"error": error}));
         }
-        if tier::needs_confirm(self.person.orchestrator_confirm, tier, command.effect) {
+        let key = args["key"].as_str().filter(|_| command.name == "config.set");
+        if tier == tier::Tier::Orchestrator && key.is_some_and(orchestrator::never_set) {
+            return Some(json!({"error": format!("only the user can change {}", key.unwrap_or_default())}));
+        }
+        let guarded = key.is_some_and(orchestrator::guarded);
+        if tier::asks(self.person.orchestrator_confirm, tier, command.effect, command.name, guarded, &self.person.orchestrator_allow) {
             let who = self.pill_name(caller);
             let what = if targets.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, targets.join(", ")) };
+            let choice = if guarded {
+                format!("It changes the guarded setting {}, so Canopy asks every time.", key.unwrap_or_default())
+            } else {
+                format!("Allow it once, or choose Always allow to stop asking about {} (orchestrator.allow).", command.name)
+            };
             self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
                 "title": format!("Let {who} run {}?", command.name),
-                "detail": format!("The orchestrator asks to run {what}. Allow it once, or choose Always allow to stop asking (orchestrator.confirm = never)."),
-                "destructive": command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": true, "dontAskLabel": "Always allow",
+                "detail": format!("The orchestrator asks to run {what}. {choice}"),
+                "destructive": guarded || command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": !guarded, "dontAskLabel": "Always allow",
                 "command": {"name": "orchestrator.run", "args": {"command": name, "args": args}}}}), window, cx);
             return Some(json!({"asked": "the person was asked to confirm; the command has not run. Wait for them, then check the result"}));
         }
@@ -229,11 +239,24 @@ impl AppWindow {
     fn orchestrator_run(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let name = a["command"].as_str().ok_or("orchestrator.run needs command")?.to_owned();
         if a["dont_ask"] == true {
-            settings::set_setting("orchestrator.confirm", &json!("never"))?;
-            self.person.orchestrator_confirm = tier::Confirm::Never;
+            let command = crate::commands::find(name.split_once(':').map_or(name.as_str(), |(n, _)| n)).ok_or_else(|| format!("no command {name}"))?;
+            self.orchestrator_allow(&[command.name])?;
         }
         let reply = self.run_as(&name, a["args"].clone(), true, window, cx);
         match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(reply) }
+    }
+
+    /// Adds kinds to `orchestrator.allow` in config.toml.
+    pub(in crate::window) fn orchestrator_allow(&mut self, kinds: &[&str]) -> Result<(), String> {
+        let mut allow = self.person.orchestrator_allow.clone();
+        for kind in kinds {
+            let allowed = tier::Allowed::try_from((*kind).to_owned())?;
+            if !allow.contains(&allowed) { allow.push(allowed); }
+        }
+        if allow == self.person.orchestrator_allow { return Ok(()); }
+        settings::set_setting("orchestrator.allow", &json!(allow))?;
+        self.person.orchestrator_allow = allow;
+        Ok(())
     }
 
     // ---- config and stop ----------------------------------------------------------------

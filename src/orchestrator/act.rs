@@ -5,12 +5,26 @@ use serde_json::{Map, Value, json};
 
 use super::{PaneKind, Scene};
 use crate::programs::ProgramKey;
-use crate::tier::Effect;
+use crate::tier::{self, Allowed, Confirm, Effect, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
 const NEVER_SET: &[&str] = &["app.core"];
 /// Sections that change what agents may do or where data goes: setting one asks the user first.
 const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace"];
+/// Whether changing `key` always asks the user (see [`GUARDED`]).
+pub fn guarded(key: &str) -> bool {
+    let key = crate::settings::dotted(key).unwrap_or_else(|| key.to_owned());
+    GUARDED.iter().any(|s| key.strip_prefix(s).is_some_and(|k| k.starts_with('.')))
+}
+
+/// Whether the orchestrator may not write `key` at all (see [`NEVER_SET`]).
+pub fn never_set(key: &str) -> bool {
+    NEVER_SET.contains(&crate::settings::dotted(key).as_deref().unwrap_or(key))
+}
+
+/// Whether `name` is one of `act`'s actions.
+pub fn is_action(name: &str) -> bool { ACTIONS.iter().any(|s| s.name == name) }
+
 /// The longest name an action may give a pane or group.
 const NAME_CHARS: usize = 64;
 
@@ -278,7 +292,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 if from == to { return Err(fail("a pane cannot be wired to itself".into())); }
             }
             Action::Set { key, value } => {
-                if NEVER_SET.contains(&key.as_str()) { return Err(fail(format!("only the user can change {key}"))); }
+                if never_set(key) { return Err(fail(format!("only the user can change {key}"))); }
                 crate::settings::check_setting(key, value).map_err(fail)?;
             }
             Action::Delegate { agent, .. } => {
@@ -311,10 +325,27 @@ impl Action {
                 Some(PaneKind::Note | PaneKind::Other(_)) => Effect::Changes,
                 Some(PaneKind::Terminal | PaneKind::Agent(_)) | None => Effect::Destroys,
             },
-            Action::Set { key, .. } if GUARDED.iter().any(|s| key.strip_prefix(s).is_some_and(|k| k.starts_with('.'))) => Effect::Destroys,
+            Action::Set { .. } if self.guarded() => Effect::Destroys,
             Action::Open { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
                 | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } => Effect::Changes,
         }
+    }
+
+    /// The action's name, as the model and `orchestrator.allow` spell it.
+    pub fn verb(&self) -> &'static str {
+        match self {
+            Action::Open { .. } => "open", Action::Close { .. } => "close", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
+            Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
+            Action::Stop { .. } => "stop", Action::Remember { .. } => "remember",
+        }
+    }
+
+    /// A change to a setting that no allowance covers.
+    pub fn guarded(&self) -> bool { matches!(self, Action::Set { key, .. } if guarded(key)) }
+
+    /// Whether the user is asked before this runs.
+    pub fn asks(&self, scene: &Scene, policy: Confirm, allow: &[Allowed]) -> bool {
+        tier::asks(policy, Tier::Orchestrator, self.effect(scene), self.verb(), self.guarded(), allow)
     }
 
     /// The action in the words the approval card shows.
@@ -482,11 +513,7 @@ fn sentence(words: &[String]) -> String {
 
 /// Runs a checked list in order. The first failure stops it.
 pub fn run(actions: &[Action], canvas: &mut dyn Canvas) -> Outcome {
-    let verb = |a: &Action| match a {
-        Action::Open { .. } => "open", Action::Close { .. } => "close", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
-        Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
-        Action::Stop { .. } => "stop", Action::Remember { .. } => "remember",
-    };
+    let verb = Action::verb;
     let (mut made, mut undo, mut words, mut report) = (vec![], vec![], vec![], vec![]);
     let mut failed = false;
     for (i, action) in actions.iter().enumerate() {

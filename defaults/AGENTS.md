@@ -852,7 +852,8 @@ sounds = { enabled = true }
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
 - `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents keep unchecked commands and no one can be made orchestrator.
-- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first, with an "Always allow" choice), `"always"` (every change it makes asks) or `"never"`.
+- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first), `"always"` (every change it makes asks) or `"never"`. Changing a guarded setting (under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace`) always asks.
+- `orchestrator.allow` (default `[]`): kinds of thing that no longer ask, added one at a time by "Always allow": command names (`"agent.stop"`) or chat actions (`"stop"`). Remove an entry to be asked again.
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
 - `orchestrator.max_helpers` (default 4, 1..32): most helpers the chat's orchestrator keeps running at once; `delegate` is refused past it.
 - `orchestrator.after_action`: `quiet` (default: after a successful change the turn ends and the chat shows one line) or `reply` (the model says something too, one more model call).
