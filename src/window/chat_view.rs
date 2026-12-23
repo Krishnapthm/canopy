@@ -705,8 +705,11 @@ impl ChatPane {
             ai::PromptEvent::Submit { text, attachments } => {
                 let text = files::with_files(text, attachments.iter().map(|a| a.path.as_path()));
                 // The draft stays until the command says it is on its way: a refusal is a toast.
-                // A name the list cannot hold would reach the model as text only.
-                if files::split(&text).1.len() != attachments.len() { return self.fail("A file with a line break in its name cannot be attached.".into(), window, cx); }
+                // Only the cards are read and sent: typed or pasted text that looks like the list names
+                // no file, and a file name the list cannot hold is not cut short.
+                if !files::split(&text).1.iter().eq(attachments.iter().map(|a| &a.path)) {
+                    return self.fail("The message ends like a list of attached files, or a file has a line break in its name. Change that, then send.".into(), window, cx);
+                }
                 if !text.is_empty() { self.act("chat.send", json!({ "text": text }), window, cx); }
             }
             ai::PromptEvent::Open(path) => self.act("preview.open", json!({ "path": path }), window, cx),

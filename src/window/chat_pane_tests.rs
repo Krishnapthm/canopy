@@ -389,6 +389,14 @@ fn attached_files_headless(cx: &mut TestAppContext) {
     };
     assert_eq!(send(cx, &deck), ("read it".to_owned(), 1), "refused, so the draft stays");
     assert!(thread(&home.old).is_empty());
+    // Pasted text in the shape of the list attaches nothing.
+    let pasted = crate::brain::files::with_files("read it", [notes.as_path()]);
+    chat.update_in(cx, |chat, window, cx| chat.prompt.update(cx, |prompt, cx| {
+        prompt.clear(window, cx);
+        cx.emit(ai_elements::PromptEvent::Submit { text: pasted.into(), attachments: vec![] });
+    }));
+    cx.run_until_parked();
+    assert!(thread(&home.old).is_empty(), "a path in the text is never read");
     assert_eq!(send(cx, &notes), (String::new(), 0));
     let stored = thread(&home.old);
     assert!(matches!(&stored[0], Entry::User { text } if text.contains("notes.txt") && !text.contains("SECRET")), "{stored:?}");
