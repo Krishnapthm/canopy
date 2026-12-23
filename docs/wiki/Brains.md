@@ -9,7 +9,7 @@ of those CLIs. A brain can also be a model endpoint you configure, see [API brai
 
 ## Pick a brain
 
-You can also pick in the chat pane's input: the model picker lists every brain whose agent is installed, with its models, and the effort picker sits beside it. A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
+You can also pick from the model button under the chat pane's input. Its menu lists the models of every brain that can be used in one list, then the selected brain's efforts (see [the model menu](Orchestrator#the-model-menu)). A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
 
 ```toml
 [brain]
@@ -24,17 +24,17 @@ offer, in order, when the active one fails or reaches its usage limit.
 `auto` switches to the first fallback and tells you, `off` only reports the
 problem. A change applies on the next turn, with no restart.
 
-## The model selector
+## The model menu's list
 
-The chat's model selector offers only what you can use, so picking a model
-never ends in a sign-in or key error you could have seen coming. Its models
-come in groups, one per brain, and picking a model of another brain switches
-the brain and the model in one go.
+The chat's [model menu](Orchestrator#the-model-menu) offers only what you can
+use, so picking a model never ends in a sign-in or key error you could have
+seen coming. It lists the models of every brain in one list, and picking a
+model of another brain switches the brain and the model in one go.
 
-| Group | Listed when | Otherwise |
+| Brain | Its models are listed when | Otherwise |
 | --- | --- | --- |
-| An agent, such as **Claude Code** or **Codex** | it is installed and signed in | not installed: no group. Signed out: the group says so and lists no models |
-| **Claude API**, **OpenAI API** or another [API brain](#api-brains) | its endpoint is on this machine, or a key for it is saved | the group asks for a key and lists no models |
+| An agent, such as **Claude Code** or **Codex** | it is installed and signed in | not installed: not shown. Signed out: a row below the models says so |
+| **Claude API**, **OpenAI API** or another [API brain](#api-brains) | its endpoint is on this machine, or a key for it is saved | a row below the models asks for a key |
 
 Canopy learns whether an agent is signed in from the free command in the
 `auth` list of its `headless` entry in `programs.json` (`claude auth status`,
@@ -45,14 +45,14 @@ first turn reports any problem.
 For an API brain Canopy asks the endpoint itself (`GET <base_url>/models`,
 with your key, 10 seconds at most). The profile's `model` comes first. For
 `api.openai.com` only text chat models are kept. If the request fails, the
-group lists the profile's `model` alone. Set `brain.list_models = false` to
+menu lists the profile's `model` alone. Set `brain.list_models = false` to
 make no such request.
 
 An agent CLI is asked for its own list, so the names carry the version it runs
 (Opus 5.6, Sonnet 5.6). The question starts no turn, runs none of your hooks
 and costs no tokens. Fable is always last, because it runs on usage credits
-only. `brain.models_last` holds the words that send a model to the bottom:
-`["fable"]` by default, `[]` to keep each list's own order.
+only. `brain.models_last` holds the words that send a model to the bottom of
+the whole list: `["fable"]` by default, `[]` to keep the lists' own order.
 
 Both checks run when the chat opens, when the brain changes and after a key
 is saved or removed. Nothing polls, so after signing in or out in a terminal,
@@ -92,7 +92,9 @@ the waiting one.
 
 Only agents that can run headless are brains: `claude` and `codex`. Each
 shows its own models and effort names, taken from the CLI itself where it
-can list them (Codex) and from `programs.json` where it cannot (Claude).
+can list them (Codex) and from `programs.json` where it cannot (Claude). No
+agent is favored: apart from `brain.active`, `brain.fallback` and your
+`[brains]` tables, agents are offered in the order of their names.
 
 ## Profiles
 
@@ -150,7 +152,7 @@ Canopy picks the wire format from the URL. A host that ends in
 `anthropic.com` gets Anthropic Messages (`/v1/messages`). Any other URL gets
 OpenAI chat completions, at `/v1/chat/completions` when the URL has no path
 and at `/chat/completions` after the path you gave (so `http://localhost:11434/v1`
-and `http://localhost:1234` both work). An API brain shows in the model picker
+and `http://localhost:1234` both work). An API brain shows in the model menu
 without any CLI installed.
 
 ### The API key

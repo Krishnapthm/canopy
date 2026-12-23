@@ -571,7 +571,7 @@ mod tests {
     fn the_chat_pane_headless(cx: &mut TestAppContext) {
         use crate::brain::profile::Profiles;
         use crate::window::chat_pane::ChatSlot;
-        use crate::window::chat_view::{ApprovalState, ChatPane, Entry, Menu, picks};
+        use crate::window::chat_view::{ApprovalState, ChatPane, Entry, project_picks};
         use gpui::{AppContext as _, px, size};
         if !running_alone(CHAT_TEST) { return; }
         let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
@@ -599,7 +599,7 @@ mod tests {
         chat.read_with(cx, |chat, _| {
             assert!(matches!(&chat.transcript.entries[..], [Entry::Helper { .. }, Entry::User { .. }, Entry::Approval { state: ApprovalState::Pending, .. }]));
             let state = chat.state.as_ref().expect("the state reached the view");
-            assert!(picks(Menu::Project, state).iter().any(|p| p.command == "chat.project" && p.on));
+            assert!(project_picks(state).iter().any(|p| p.command == "chat.project" && p.on));
         });
         for width in [280., 460., 900.] {
             view.update_in(cx, |this, window, cx| {
@@ -705,6 +705,132 @@ mod tests {
         });
         let line: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&got).unwrap().lines().next().unwrap()).unwrap();
         assert_eq!(line["message"]["content"], "what is open?");
+    }
+
+    const MENU_TEST: &str = "window::canvas_view::pane_commands::tests::the_model_menu_headless";
+
+    #[test]
+    fn the_model_menu_picks_by_keyboard_and_stays_in_its_pane() { in_own_process(MENU_TEST); }
+
+    /// The model button, its menu and the context card, on a listing made up here: no process runs.
+    #[gpui::test]
+    fn the_model_menu_headless(cx: &mut TestAppContext) {
+        use crate::brain::ModelInfo;
+        use crate::brain::catalog::{Access, Found};
+        use crate::window::chat_pane::ChatSlot;
+        use crate::window::chat_view::ChatPane;
+        use gpui::{AppContext as _, Focusable as _, Modifiers, px, size};
+        if !running_alone(MENU_TEST) { return; }
+        let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        let (chat, id) = view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+            // Picks stay within the brain in use, which looks into no CLI again.
+            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: id == "opus" };
+            let found = Found { access: Access::Ready, models: ["opus", "sonnet", "fable"].map(model).into() };
+            this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into()], found: [("claude".to_owned(), found)].into() });
+            let id = this.pane_new(&json!({"kind":"chat","place":"canvas"}), true, window, cx).unwrap()["pane"].as_str().unwrap().to_owned();
+            this.chat_push_state(&crate::brain::profile::Profiles::default(), cx);
+            (chat, id)
+        });
+        let settle = |cx: &mut gpui::VisualTestContext| for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, _| window.refresh());
+        };
+        let bounds = |cx: &mut gpui::VisualTestContext, name: &'static str| cx.debug_bounds(name);
+        let click = |cx: &mut gpui::VisualTestContext, name: &'static str| {
+            let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not drawn")).center();
+            cx.simulate_click(at, Modifiers::default());
+            settle(cx);
+        };
+        let keys = |cx: &mut gpui::VisualTestContext, keys: &str| for key in keys.split_whitespace() {
+            cx.simulate_keystrokes(key);
+            settle(cx);
+        };
+        let picked = |cx: &mut gpui::VisualTestContext| chat.read_with(cx, |chat, _| chat.state.as_ref().map(|s| (s.model.clone(), s.effort.clone())).unwrap());
+        for (width, beside) in [(560., true), (280., false), (900., true)] {
+            view.update_in(cx, |this, window, cx| {
+                let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+                pane.rect = [0., 0., width, 600.].into();
+                this.canvas_state.selected = vec![id.clone()];
+                this.show_full_size(&id, window, cx);
+                cx.notify();
+            });
+            settle(cx);
+            let inside = |cx: &mut gpui::VisualTestContext, name: &'static str| {
+                let (part, header, composer) = (cx.debug_bounds(name).unwrap(), cx.debug_bounds("chat-header").unwrap(), cx.debug_bounds("chat-composer").unwrap());
+                assert!(part.left() >= header.left() && part.right() <= header.right() && part.top() >= header.top() && part.bottom() <= composer.bottom(),
+                    "{name} leaves the pane at {width}: {part:?}");
+            };
+            click(cx, "model-trigger");
+            inside(cx, "menu");
+            // The second row, by its digit.
+            keys(cx, "2");
+            assert_eq!(bounds(cx, "menu"), None);
+            assert_eq!(picked(cx).0, "sonnet");
+            // Three models, then Effort.
+            click(cx, "model-trigger");
+            keys(cx, "down down down down right");
+            assert_eq!((bounds(cx, "submenu").is_some(), bounds(cx, "menu-back").is_some()), (beside, !beside), "at {width}");
+            inside(cx, if beside { "submenu" } else { "menu" });
+            keys(cx, "left");
+            assert_eq!((bounds(cx, "submenu"), bounds(cx, "menu-back")), (None, None));
+            assert!(bounds(cx, "menu").is_some(), "Left goes back one level");
+            // Default effort, Low, Medium, High.
+            keys(cx, "enter home down down down enter");
+            assert_eq!(bounds(cx, "menu"), None);
+            assert_eq!(picked(cx), ("sonnet".to_owned(), "high".to_owned()), "at {width}");
+            click(cx, "model-trigger");
+            keys(cx, "down down down down right enter");
+            assert_eq!(picked(cx).1, "high", "the efforts open on the one in use at {width}");
+            click(cx, "model-trigger");
+            keys(cx, "down enter");
+            assert_eq!(picked(cx).0, "opus", "Enter picks the highlighted row at {width}");
+            click(cx, "model-trigger");
+            keys(cx, "down down down down right escape");
+            assert!(bounds(cx, "menu").is_some(), "Escape goes back one level");
+            keys(cx, "escape");
+            assert_eq!(bounds(cx, "menu"), None);
+            let focused = chat.update_in(cx, |chat, window, cx| chat.prompt.focus_handle(cx).is_focused(window));
+            assert!(focused, "Escape gives the input its focus back");
+            // The pointer: a hover opens the efforts beside the menu, a press opens them in its place.
+            click(cx, "model-trigger");
+            let effort = bounds(cx, "menu-Effort").unwrap().center();
+            cx.simulate_mouse_move(effort, None, Modifiers::default());
+            settle(cx);
+            if beside {
+                let over = bounds(cx, "submenu").expect("opened by hover").center();
+                cx.simulate_mouse_move(over, None, Modifiers::default());
+                settle(cx);
+                cx.simulate_click(over, Modifiers::default());
+                settle(cx);
+                assert!(bounds(cx, "menu").is_none() || bounds(cx, "submenu").is_some(), "a press in the submenu is not one outside");
+                if bounds(cx, "menu").is_some() { keys(cx, "escape escape"); }
+            } else {
+                assert_eq!(bounds(cx, "menu-back"), None, "a hover does not swap the rows under the pointer");
+                click(cx, "menu-Effort");
+                click(cx, "menu-back");
+                assert!(bounds(cx, "menu-Effort").is_some());
+                keys(cx, "escape");
+            }
+            assert_eq!(bounds(cx, "menu"), None);
+            click(cx, "model-trigger");
+            click(cx, "chat-header");
+            assert_eq!(bounds(cx, "menu"), None, "a press outside closes it");
+        }
+        chat.update(cx, |chat, cx| {
+            let mut state = chat.state.clone().unwrap();
+            state.usage = Some(crate::brain::TokenUsage { input: 10, output: 1, cache_read: 0, cache_write: 0, window: 100 });
+            chat.set_state(state, cx);
+        });
+        settle(cx);
+        let trigger = bounds(cx, "chat-context").unwrap();
+        cx.simulate_mouse_move(trigger.center(), None, Modifiers::default());
+        settle(cx);
+        assert!(bounds(cx, "context-card").unwrap().bottom() <= trigger.top(), "the context card opens upwards");
     }
 
     #[gpui::test]

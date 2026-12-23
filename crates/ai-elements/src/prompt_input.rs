@@ -1,5 +1,6 @@
 //! AI Elements' `PromptInput`: an `InputGroup` with attachment chips on top, an auto-growing
-//! textarea and a footer of tools and the submit button.
+//! textarea and a footer of tools and the submit button. [`PromptLayout::Inline`] puts the submit
+//! button beside the text and the tools under the box.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -13,7 +14,7 @@ use gpui_base::input::{Backspace, Enter, InputEditorStyle, InputEvent, Paste, Te
 use gpui_base::motion::Presence;
 use gpui_base::transition;
 
-use crate::theme::RADIUS_MD;
+use crate::theme::{RADIUS_LG, RADIUS_MD};
 use crate::{Attachment, Attachments, Button, ButtonSize, Icon, Menu, MenuEvent, MenuItem, Spinner, Tokens, Variant, Width, color_transition, css_transition, ring, shadow_xs, u};
 
 /// The AI SDK's `ChatStatus`, which picks the submit button's icon and what it does.
@@ -23,6 +24,16 @@ pub enum PromptStatus { #[default] Ready, Submitted, Streaming, Error }
 impl PromptStatus {
     /// Whether an answer is on its way, so the button stops it.
     pub fn generating(self) -> bool { matches!(self, Self::Submitted | Self::Streaming) }
+}
+
+/// Where the submit button and the tools sit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PromptLayout {
+    /// The original's: both in a footer inside the box.
+    #[default] Stacked,
+    /// A filled box one line high with the button at the right of the text, and the "+" button
+    /// and tools in a row under it, at its two ends.
+    Inline,
 }
 
 /// What the person asked for. The host owns what happens next.
@@ -68,6 +79,7 @@ pub struct PromptInput {
     disabled: bool,
     submit_while_streaming: bool,
     width: Width,
+    layout: PromptLayout,
     items: Vec<MenuItem>,
     tools: Option<Tools>,
     menu: Option<OpenMenu>,
@@ -96,7 +108,7 @@ impl PromptInput {
         });
         Self {
             input, attachments: vec![], names: true, status: PromptStatus::Ready, disabled: false, submit_while_streaming: false,
-            width: Width::Regular, items: vec![MenuItem::add_attachments()], tools: None, menu: None, geometry: Rc::default(), _events: events,
+            width: Width::Regular, layout: PromptLayout::default(), items: vec![MenuItem::add_attachments()], tools: None, menu: None, geometry: Rc::default(), _events: events,
         }
     }
 
@@ -107,6 +119,11 @@ impl PromptInput {
 
     pub fn set_status(&mut self, status: PromptStatus, cx: &mut Context<Self>) {
         if self.status != status { self.status = status; cx.notify(); }
+    }
+
+    pub fn set_layout(&mut self, layout: PromptLayout, cx: &mut Context<Self>) {
+        self.layout = layout;
+        cx.notify();
     }
 
     /// Turns the textarea and every button off.
@@ -269,14 +286,14 @@ impl PromptInput {
                 .label("Add attachment").on_click(cx.listener(Self::toggle_menu)).child(Icon::new("plus")))
     }
 
-    fn submit_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn submit_button(&self, variant: Variant, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let icon = match self.status {
             PromptStatus::Ready => Icon::new("corner-down-left").into_any_element(),
             PromptStatus::Submitted => Spinner::new().into_any_element(),
             PromptStatus::Streaming => Icon::new("square").into_any_element(),
             PromptStatus::Error => Icon::new("x").into_any_element(),
         };
-        Button::new("prompt-submit").size(ButtonSize::IconSm).disabled(self.disabled)
+        Button::new("prompt-submit").variant(variant).size(ButtonSize::IconSm).disabled(self.disabled)
             .label(if self.status.generating() { "Stop" } else { "Submit" })
             .on_click(cx.listener(|this, _, _, cx| this.click_submit(cx))).child(icon)
     }
@@ -343,22 +360,24 @@ impl Render for PromptInput {
         });
 
         let extra = self.tools.clone().map(|tools| tools(self.width, window, cx)).unwrap_or_default();
-        let trigger = (!self.items.is_empty()).then(|| self.trigger(cx));
+        let trigger = (!self.items.is_empty()).then(|| self.trigger(cx).into_any_element());
         let focus_footer = cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
             if !window.default_prevented() && !this.disabled {
                 this.focus(window, cx);
                 window.prevent_default();
             }
         });
-        let footer = addon().justify_between().on_mouse_down(MouseButton::Left, focus_footer)
-            .child(div().flex().min_w_0().items_center().gap(u(4.)).children(trigger).children(extra))
-            .child(div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(cx)));
+        let inline = self.layout == PromptLayout::Inline;
+        // Quiet until there is something to send or stop.
+        let variant = if inline && !self.status.generating() && self.text(cx).is_empty() && self.attachments.is_empty() { Variant::Ghost } else { Variant::Default };
+        let submit = div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(variant, cx));
+        let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
 
         let group = div().id("prompt-input-group").role(Role::Group)
             .flex().flex_col().w_full().min_w_0().overflow_hidden()
-            .rounded(u(RADIUS_MD)).border_1().border_color(border)
+            .rounded(u(if inline { RADIUS_LG + 2. } else { RADIUS_MD })).border_1().border_color(border)
             // Opaque, as GPUI paints a shadow under the whole box and CSS only outside it.
-            .bg(if t.dark { t.background.blend(t.input.opacity(0.3)) } else { t.background })
+            .bg(if inline { t.muted } else if t.dark { t.background.blend(t.input.opacity(0.3)) } else { t.background })
             .shadow(vec![ring(glow, rem), shadow_xs(rem)])
             .capture_action(cx.listener(Self::paste))
             .capture_action(cx.listener(Self::backspace))
@@ -367,12 +386,25 @@ impl Render for PromptInput {
             .on_action(|_: &Enter, _, _| {})
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if !this.disabled { this.add_attachments(paths.paths().iter().map(Attachment::from_path).collect(), cx); }
-            }))
-            .child(header)
-            .child(div().flex().flex_col().w_full().min_h(u(64.)).max_h(u(192.))
-                .text_size(u(14.)).line_height(u(20.)).text_color(t.foreground)
-                .child(Textarea::new(&self.input)))
-            .child(footer);
+            }));
+        let footer = || addon().justify_between().on_mouse_down(MouseButton::Left, focus_footer);
+        let row = |items: Vec<AnyElement>| div().flex().min_w_0().items_center().gap(u(4.)).children(items);
+        let body = if inline {
+            let box_ = group.when(!self.attachments.is_empty(), |d| d.child(header.pt(u(12.)).pb(u(0.))))
+                .child(div().flex().w_full().items_end()
+                    // One line is 44: 12 above and below 20 of text, and the 32 px button centered in it.
+                    .child(textarea.min_w_0().flex_1().min_h(u(44.)).child(Textarea::new(&self.input)))
+                    .child(submit.mr(u(5.)).mb(u(5.))));
+            let under = footer().px(u(0.)).pt(u(4.)).pb(u(0.)).debug_selector(|| "prompt-under".into())
+                .child(row(trigger.into_iter().collect()).flex_none())
+                .child(row(extra).justify_end());
+            div().flex().flex_col().w_full().min_w_0().child(box_).child(under).into_any_element()
+        } else {
+            group.child(header)
+                .child(textarea.min_h(u(64.)).child(Textarea::new(&self.input)))
+                .child(footer().child(row(trigger.into_iter().chain(extra).collect())).child(submit))
+                .into_any_element()
+        };
 
         let geometry = self.geometry.clone();
         div().relative().flex().flex_col().w_full().min_w_0().font_family(t.font_sans.clone())
@@ -381,7 +413,7 @@ impl Render for PromptInput {
                 (g.root, g.pane) = (bounds, window.content_mask().bounds);
                 geometry.set(g);
             }, |_, _, _, _| {}).absolute().inset_0())
-            .child(group)
+            .child(body)
             .children(self.menu(window, cx))
     }
 }

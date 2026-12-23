@@ -110,6 +110,12 @@ answer's `response.models` lists `value` (what `--model` takes), `resolvedModel`
 question; `--settings '{"disableAllHooks":true}'` prevents it. No session file
 was written. A recorded answer: `tests/fixtures/headless/claude-models.json`.
 
+The chat's notes beside efforts ("Recommended" on medium, "5× or more usage" on max) and
+"Requires usage credits" on Fable are not from the CLI: its model list says none of it. They
+come from the Claude app's own model menu as the maintainer showed it, and live in the `claude`
+entry of `defaults/programs.json` (`effort_notes`, `model_notes`). Check them when the app or
+the CLI changes.
+
 ### No edit tools
 
 - `--disallowedTools` takes "comma or space-separated tool names to deny" with

@@ -53,6 +53,10 @@ pub struct Tokens {
     pub accent: Hsla,
     pub accent_foreground: Hsla,
     pub destructive: Hsla,
+    /// Marks what costs more than usual.
+    pub warning: Hsla,
+    /// Marks the choice in use.
+    pub info: Hsla,
     pub border: Hsla,
     pub input: Hsla,
     pub ring: Hsla,
@@ -80,7 +84,7 @@ impl Tokens {
             dark: false, background: white, foreground: ink, popover: white, popover_foreground: ink,
             primary: strong, primary_foreground: rgb(0xfafafa).into(), secondary: soft, secondary_foreground: strong,
             muted: soft, muted_foreground: rgb(0x737373).into(), accent: soft, accent_foreground: strong,
-            destructive: rgb(0xe7000b).into(), border: rgb(0xe5e5e5).into(), input: rgb(0xe5e5e5).into(), ring: rgb(0xa1a1a1).into(),
+            destructive: rgb(0xe7000b).into(), warning: rgb(0xb45309).into(), info: rgb(0x2563eb).into(), border: rgb(0xe5e5e5).into(), input: rgb(0xe5e5e5).into(), ring: rgb(0xa1a1a1).into(),
             selection: rgba(0x3390ff55).into(), font_sans: "Geist".into(), font_mono: "Geist Mono".into(),
         }
     }
@@ -92,7 +96,7 @@ impl Tokens {
             dark: true, background: ink, foreground: text, popover: card, popover_foreground: text,
             primary: rgb(0xe5e5e5).into(), primary_foreground: card, secondary: soft, secondary_foreground: text,
             muted: soft, muted_foreground: rgb(0xa1a1a1).into(), accent: soft, accent_foreground: text,
-            destructive: rgb(0xff6467).into(), border: rgba(0xffffff1a).into(), input: rgba(0xffffff26).into(), ring: rgb(0x737373).into(),
+            destructive: rgb(0xff6467).into(), warning: rgb(0xfbbf24).into(), info: rgb(0x60a5fa).into(), border: rgba(0xffffff1a).into(), input: rgba(0xffffff26).into(), ring: rgb(0x737373).into(),
             selection: rgba(0x3390ff55).into(), font_sans: "Geist".into(), font_mono: "Geist Mono".into(),
         }
     }

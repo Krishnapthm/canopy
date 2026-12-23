@@ -8,7 +8,7 @@ use gpui_base::transition;
 
 use crate::collapsible::enter_exit;
 use crate::theme::RADIUS_MD;
-use crate::{Button, Tokens, Variant, shadow_md, u};
+use crate::{Button, ButtonSize, Tokens, Variant, shadow_md, u};
 
 /// What each kind of token cost, for the rows that know it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -105,11 +105,13 @@ struct Hover { trigger: bool, card: bool, dismissed: bool }
 /// card. The card opens on hover or keyboard focus with no delay, inside the area that clips the
 /// trigger (the pane), below it unless only above has room.
 #[derive(IntoElement)]
-pub struct ContextUsage { id: ElementId, usage: Usage, open: Option<bool> }
+pub struct ContextUsage { id: ElementId, usage: Usage, size: ButtonSize, open: Option<bool> }
 
 impl ContextUsage {
-    pub fn new(id: impl Into<ElementId>) -> Self { Self { id: id.into(), usage: Usage::default(), open: None } }
+    pub fn new(id: impl Into<ElementId>) -> Self { Self { id: id.into(), usage: Usage::default(), size: ButtonSize::Default, open: None } }
     pub fn usage(mut self, usage: Usage) -> Self { self.usage = usage; self }
+    /// The trigger's size, for a row of smaller buttons.
+    pub fn size(mut self, size: ButtonSize) -> Self { self.size = size; self }
     /// Controlled, as `HoverCard`'s `open`: hover and focus no longer decide.
     pub fn open(mut self, open: bool) -> Self { self.open = Some(open); self }
 }
@@ -142,7 +144,7 @@ impl RenderOnce for ContextUsage {
             .on_key_down(move |event, _, cx| {
                 if event.keystroke.key == "escape" { escape.update(cx, |h, cx| { h.dismissed = true; cx.notify(); }); }
             })
-            .child(Button::new((self.id.clone(), "button")).variant(Variant::Ghost).has_icon().label(name)
+            .child(Button::new((self.id.clone(), "button")).variant(Variant::Ghost).size(self.size).has_icon().label(name)
                 .child(div().text_color(t.muted_foreground).child(text))
                 .when_some(usage.fraction(), |b, f| {
                     // `currentcolor`: the ghost button's own text color.

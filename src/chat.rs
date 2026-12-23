@@ -18,7 +18,7 @@ use crate::brain::catalog::{self, Found, ModelGroup, Probe};
 use crate::brain::profile::{ApiProfile, CliProfile, Profile, Profiles};
 use crate::handoff::{Handoff, OpenWork};
 use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
-use crate::programs::{self, ProgramKey, SessionId};
+use crate::programs::{self, Note, ProgramKey, SessionId};
 use crate::settings::{BrainSwitch, Person};
 use crate::thread::{Decision, Entry, Project, ProjectSlug, Stamped, Status, Store, Thread, ThreadId, transcript_text};
 
@@ -96,7 +96,7 @@ pub fn agent_commands() -> BTreeMap<String, String> {
 
 /// The brain names to offer: CLI profiles whose agent has a `headless` entry in programs.json
 /// and is installed, and every `api` profile (it needs no CLI). The active and fallback names come first, then `[brains.*]`, then every
-/// other headless agent.
+/// other headless agent by name.
 pub fn brain_list(profiles: &Profiles, person: &Person, commands: &BTreeMap<String, String>, installed: &[String]) -> Vec<String> {
     let mut names: Vec<String> = std::iter::once(person.brain_active.clone()).chain(person.brain_fallback.iter().cloned())
         .chain(profiles.defined().map(str::to_owned))
@@ -883,6 +883,8 @@ pub struct ChatState {
     pub model_groups: Vec<ModelGroup>,
     pub effort: String,
     pub efforts: Vec<String>,
+    /// What the menu says beside an effort, by its name.
+    pub effort_notes: BTreeMap<String, Note>,
     pub project: ThreadRow,
     pub threads: Vec<ThreadRow>,
     pub follow: bool,
@@ -898,6 +900,7 @@ impl Chat {
     pub fn state(&self, profiles: &Profiles, person: &Person) -> ChatState {
         let resolved = self.resolve(profiles, person).ok();
         let efforts = resolved.as_ref().map(|r| self.efforts(r)).unwrap_or_default();
+        let effort_notes = resolved.as_ref().filter(|r| r.api.is_none()).and_then(|r| programs::headless(&r.program)).map(|h| h.effort_notes).unwrap_or_default();
         let mut threads: Vec<(Project, String)> = vec![(Project::general(), "General".into())];
         for (p, name) in &self.spaces {
             if !threads.iter().any(|(t, _)| t.slug == p.slug) { threads.push((p.clone(), name.clone())); }
@@ -913,6 +916,7 @@ impl Chat {
             model_groups: self.model_groups(profiles, person),
             effort: resolved.as_ref().map_or_else(String::new, |r| r.effort.clone()),
             efforts,
+            effort_notes,
             project: here,
             threads: threads.iter().map(row).collect(),
             follow: self.follow,
@@ -926,7 +930,7 @@ impl Chat {
         self.listing.as_ref().and_then(|l| l.found.get(brain)).map(|f| f.models.as_slice()).unwrap_or_default()
     }
 
-    /// The model selector's groups: the brains on offer that have been looked into.
+    /// The model menu's groups: the brains on offer that have been looked into.
     fn model_groups(&self, profiles: &Profiles, person: &Person) -> Vec<ModelGroup> {
         let Some(listing) = &self.listing else { return vec![] };
         self.offered(profiles, person).iter()

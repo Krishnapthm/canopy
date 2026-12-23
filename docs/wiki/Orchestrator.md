@@ -69,7 +69,24 @@ A request counts as an agent's only when the terminal it comes from is running a
 
 The chat pane is where you talk to the orchestrator: one conversation per project that runs Canopy for you. Open it with the **Orchestrator** button in the canvas's top strip or with `canopy pane new chat`. It is one of the app's own panes: put it anywhere on the canvas at any size from 240 by 280, or dock it in the Files panel. A window has one chat, so opening it again shows the one that is there. `mod:chat`, its kind when it was a mod, still works in saved canvases, commands and `[keys."mod:chat"]`.
 
-The header shows the project and how full the model's context is (hover it for the token counts). Below the thread sits the input, with the model and effort pickers in it. Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it. The helper bar has **Stop the turn**, **Switch brain**, **Open in terminal**, **New thread** and **Open memory**.
+The header shows the project. Below the thread sits the input: a box one line high that grows as you type, with the send button (stop, while a turn runs) at its right. Under it, **+** at the left attaches files; at the right are how full the model's context is (hover it for the token counts) and the model button, which names the model in use and its effort and opens the [model menu](#the-model-menu). Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it. The helper bar has **Stop the turn**, **Switch brain**, **Open in terminal**, **New thread** and **Open memory**.
+
+### The model menu
+
+One menu changes both the model and how hard it thinks, without leaving the input.
+
+- **Models.** Every model of every brain that can be used, in one list. No agent or provider leads it: brains come in the order Canopy offers them (`brain.active`, then `brain.fallback`, then your `[brains]` tables, then the other agents by name), and the models `brain.models_last` names (by default Fable) go to the very end. Point at a row, or move to it with the arrow keys, to see where it comes from ("via Codex"). Rows that share a name show it all the time. A brain that lists no models has one row, such as "local default model".
+- **Effort.** The levels of the selected model's brain. **Default effort** leaves it to the agent. The row is absent for a brain without levels, such as an API.
+- **Brains you cannot use yet** are listed last, with what to do: **Check again** after signing in, or **Set API key**.
+
+Some rows carry a note, such as "Requires usage credits" or "Recommended". Notes are data in the agent's `headless` entry in `programs.json` (`model_notes`, `effort_notes`), so a brain without one shows none.
+
+Keys: Up and Down move, Enter picks, 1 to 9 pick one of the first nine rows, Right opens **Effort**, Left or Escape goes back, and Escape again (or a click outside) closes the menu. In a narrow pane the efforts take the menu's place, with a back row.
+
+```toml
+[brain]
+models_last = ["fable"]
+```
 
 The pane fits itself to its own width, wherever it is. Under 400 px labels fold into icons; from 768 px the thread and the input keep a readable column in the middle. Zooming the canvas scales it without changing its layout.
 

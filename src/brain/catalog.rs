@@ -1,4 +1,4 @@
-//! What the model selector offers: one group per brain, with the models it can be picked with.
+//! What the chat's model menu offers: one group per brain, with the models it can be picked with.
 //! An agent CLI is offered when installed and lists models when signed in (the `auth` command of
 //! its programs.json entry); an API profile lists models when its endpoint is on this machine or
 //! a key for it is in the keychain.
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::profile::{ApiProfile, Profile, Profiles};
 use super::{ModelInfo, api};
-use crate::programs::{self, Headless};
+use crate::programs::{self, Headless, Note};
 
 /// Whether a brain can be used as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -37,6 +37,12 @@ pub struct Model {
     pub name: String,
     /// The one picked when the brain is picked without a model.
     pub default: bool,
+    /// `brain.models_last` names it: listed below every other model.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub last: bool,
+    /// What the menu says beside it, from the agent's programs.json entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<Note>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -72,7 +78,7 @@ impl Found {
 
 /// How long a sign-in check may take.
 const AUTH_LIMIT: Duration = Duration::from_secs(10);
-/// The most models one endpoint adds to the picker.
+/// The most models one endpoint adds to the menu.
 const MAX_MODELS: usize = 500;
 
 /// Looks into the brain `name`. `list` is `brain.list_models`.
@@ -152,13 +158,20 @@ fn openai_chat(id: &str) -> bool {
     chat && !["audio", "realtime", "image", "tts", "transcribe", "embedding", "moderation", "instruct", "search"].iter().any(|w| id.contains(w))
 }
 
-/// Moves the models that `last` names (`brain.models_last`) below the others, each part in its own order.
+/// Marks the models that `last` names (`brain.models_last`) and moves them below the others, each
+/// part in its own order. The mark lets a list of several groups put them below all of them.
 pub fn put_last(models: &mut [Model], last: &[String]) {
     let last: Vec<String> = last.iter().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
-    models.sort_by_cached_key(|m| { let text = format!("{} {}", m.id, m.name).to_lowercase(); last.iter().any(|w| text.contains(w)) });
+    for m in models.iter_mut() { m.last = last.iter().any(|w| holds(&m.id, &m.name, w)); }
+    models.sort_by_key(|m| m.last);
 }
 
-/// The group the selector draws for the brain `name`.
+/// Whether a model's id or name contains `word`, in any case.
+fn holds(id: &str, name: &str, word: &str) -> bool {
+    format!("{id} {name}").to_lowercase().contains(&word.trim().to_lowercase())
+}
+
+/// The group the menu lists for the brain `name`.
 pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
     let (kind, label, icon, tint, configured) = match profiles.get(name) {
         Profile::Cli(cli) => {
@@ -176,9 +189,16 @@ pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
             (Kind::Api, label.to_owned(), saved["icon"].as_str().map(str::to_owned), saved["tint"] == true, api.model)
         }
     };
+    // An API profile is not an agent, so nothing is said about its models.
+    let notes = match profiles.get(name) {
+        Profile::Cli(cli) => programs::headless(&cli.program).map(|h| h.model_notes).unwrap_or_default(),
+        Profile::Api(_) => Default::default(),
+    };
     let models = found.models.iter().map(|m| Model {
         id: m.id.clone(), name: m.name.clone(),
         default: if configured.is_empty() { m.is_default } else { m.id == configured },
+        last: false,
+        note: notes.iter().find(|(word, _)| holds(&m.id, &m.name, word)).map(|(_, note)| note.clone()),
     }).collect();
     ModelGroup { brain: name.to_owned(), label, kind, icon, tint, access: found.access, models }
 }
@@ -202,13 +222,24 @@ mod tests {
     fn named_models_go_last_and_the_rest_keep_their_order() {
         let order = |last: &[&str]| {
             let mut models: Vec<Model> = [("opus", "Opus 5.6"), ("claude-fable-5-2", "Claude Fable 5.2"), ("sonnet", "Sonnet 5.6")]
-                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false }).into();
+                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false, last: false, note: None }).into();
             put_last(&mut models, &last.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
             models.into_iter().map(|m| m.id).collect::<Vec<_>>()
         };
         assert_eq!(order(&["Fable"]), ["opus", "sonnet", "claude-fable-5-2"]);
         assert_eq!(order(&[]), ["opus", "claude-fable-5-2", "sonnet"]);
         assert_eq!(order(&[" "]), ["opus", "claude-fable-5-2", "sonnet"]);
+    }
+
+    #[test]
+    fn notes_come_from_the_agents_entry_and_an_api_has_none() {
+        let profiles = Profiles::from_root(&crate::config::parse("[brains.a]\nkind = \"api\"\nbase_url = \"https://api.anthropic.com\"\nmodel = \"m\"\n").unwrap()).unwrap();
+        let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: false };
+        let found = Found { access: Access::Ready, models: vec![model("claude-fable-5-2"), model("opus")] };
+        let notes = |brain: &str| group(brain, &profiles, &found).models.into_iter().map(|m| m.note.map(|n| n.text)).collect::<Vec<_>>();
+        assert_eq!(notes("claude"), [Some("Requires usage credits".to_owned()), None]);
+        assert_eq!(notes("a"), [None, None]);
+        assert_eq!(notes("codex"), [None, None]);
     }
 
     #[test]

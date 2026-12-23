@@ -1414,7 +1414,7 @@ fn chat_tokens() -> ai_elements::Tokens {
         dark: s.dark, background: c("background"), foreground: c("foreground"), popover: c("popover"), popover_foreground: c("foreground"),
         primary: c("solid"), primary_foreground: c("solid_foreground"), secondary: c("raised"), secondary_foreground: c("foreground"),
         muted: c("raised"), muted_foreground: c("muted"), accent: c("hover"), accent_foreground: c("foreground"),
-        destructive: c("blocked"), border: c("border"), input: c("input"), ring: c("ring"), selection: c("selection"),
+        destructive: c("blocked"), warning: c("working"), info: c("blue"), border: c("border"), input: c("input"), ring: c("ring"), selection: c("selection"),
         font_sans: s.ui_font_family.clone().into(), font_mono: s.font_family.clone().into(),
     }
 }
