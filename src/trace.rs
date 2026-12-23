@@ -4,7 +4,7 @@
 //! day, readable by the owner only. Nothing is sent anywhere. `scripts/trace-view` reads the
 //! files. See docs/wiki/Traces-and-Evals.md.
 
-use std::io::Write as _;
+use std::io::{Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -59,6 +59,9 @@ struct Turn {
     answered: Option<Instant>,
     /// When that tool was answered, if the call's usage is still to come.
     freed: Option<Instant>,
+    /// The brain reports a call's usage before its tools run (an API brain): the usage itself
+    /// ends the call, and `answered` stays empty.
+    usage_first: bool,
     input: String,
     output: String,
     error: Option<String>,
@@ -107,9 +110,25 @@ fn clean(text: &str, max: usize) -> String {
     text
 }
 
-fn tokens(u: &TokenUsage) -> Value {
-    json!({"input": u.input, "cached": u.cache_read, "output": u.output, "context": u.input + u.cache_read + u.cache_write})
+/// [`clean`] for arguments: every string and key is redacted before it is serialized, where an
+/// escape would glue to the secret behind it.
+fn clean_json(value: &Value) -> String {
+    fn walk(value: &Value) -> Value {
+        match value {
+            Value::String(s) => crate::memory::redact(s).into(),
+            Value::Array(a) => a.iter().map(walk).collect(),
+            Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (crate::memory::redact(k), walk(v))).collect()),
+            other => other.clone(),
+        }
+    }
+    clean(&walk(value).to_string(), TEXT_BYTES)
 }
+
+fn tokens(u: &TokenUsage, context: u64) -> Value {
+    json!({"input": u.input, "cached": u.cache_read, "cache_write": u.cache_write, "output": u.output, "context": context})
+}
+
+fn prompt(u: &TokenUsage) -> u64 { u.input + u.cache_read + u.cache_write }
 
 fn millis(from: Instant, to: Instant) -> u64 { to.saturating_duration_since(from).as_millis() as u64 }
 
@@ -153,7 +172,7 @@ impl Tracer {
         if self.config.is_none() { return; }
         let now = Instant::now();
         self.turn = Some(Turn {
-            thread: thread.to_owned(), trace: id(2), root: id(1), name, start: now, start_ms: crate::model::now_ms(), waiting_since: now, answered: None, freed: None,
+            thread: thread.to_owned(), trace: id(2), root: id(1), name, start: now, start_ms: crate::model::now_ms(), waiting_since: now, answered: None, freed: None, usage_first: false,
             input: if self.content() { clean(input, TEXT_BYTES) } else { String::new() },
             output: String::new(), error: None, spans: vec![], calls: vec![], usage: TokenUsage::default(), context: 0,
         });
@@ -163,24 +182,28 @@ impl Tracer {
     pub fn model_call(&mut self, usage: &TokenUsage) {
         let (model, effort) = (self.model.clone(), self.effort.clone());
         let Some(turn) = &mut self.turn else { return };
+        // shortcut: the order is read off the latest usage, so a call with no look or act in a
+        // usage-after brain times the next one short; have the brain say its order if it gets one.
+        turn.usage_first = turn.answered.is_none();
         let end = turn.answered.take().unwrap_or_else(Instant::now);
         let mut extra = Map::new();
         extra.insert("model".into(), model.into());
         extra.insert("effort".into(), effort.into());
-        extra.insert("tokens".into(), tokens(usage));
+        extra.insert("tokens".into(), tokens(usage, prompt(usage)));
         turn.span("model", "model call", turn.waiting_since, millis(turn.waiting_since, end), extra);
         turn.waiting_since = turn.freed.take().unwrap_or(end);
         turn.usage.input += usage.input;
         turn.usage.cache_read += usage.cache_read;
+        turn.usage.cache_write += usage.cache_write;
         turn.usage.output += usage.output;
-        turn.context = usage.input + usage.cache_read + usage.cache_write;
+        turn.context = prompt(usage);
     }
 
     /// The model called `look` or `act` and waits.
     pub fn tool_started(&mut self, call: &ToolCallId, tool: Tool, args: &Value) {
         let Some(turn) = &mut self.turn else { return };
         let now = Instant::now();
-        turn.answered.get_or_insert(now);
+        if !turn.usage_first { turn.answered.get_or_insert(now); }
         turn.calls.push(Call { id: call.clone(), tool, args: args.clone(), start: now, stepped: false });
     }
 
@@ -195,7 +218,7 @@ impl Tracer {
         let mut from = now.checked_sub(std::time::Duration::from_millis(steps.iter().map(|s| s.ms).sum())).unwrap_or(now).max(turn.start);
         for (i, step) in steps.iter().enumerate() {
             let mut extra = outcome(step.error.is_none(), step.error.as_deref());
-            if content { extra.insert("input".into(), clean(&args["actions"][i].to_string(), TEXT_BYTES).into()); }
+            if content { extra.insert("input".into(), clean_json(&args["actions"][i]).into()); }
             turn.span("action", step.verb, from, step.ms, extra);
             from += std::time::Duration::from_millis(step.ms);
         }
@@ -217,7 +240,7 @@ impl Tracer {
         };
         let mut extra = outcome(ok, (!ok).then_some(result));
         if content {
-            extra.insert("input".into(), clean(&call.args.to_string(), TEXT_BYTES).into());
+            extra.insert("input".into(), clean_json(&call.args).into());
             extra.insert("output".into(), clean(result, TEXT_BYTES).into());
         }
         turn.span("action", &name, call.start, millis(call.start, now), extra);
@@ -256,11 +279,11 @@ impl Tracer {
         let mut context = turn.context;
         if let Some(u) = usage.filter(|_| context == 0) {
             used = *u;
-            context = u.input + u.cache_read + u.cache_write;
+            context = prompt(u);
         }
         let mut root = json!({"trace": turn.trace, "id": turn.root, "parent": null, "kind": "turn", "name": turn.name, "thread": turn.thread,
             "start": turn.start_ms, "ms": millis(turn.start, Instant::now()), "model": self.model, "effort": self.effort,
-            "tokens": {"input": used.input, "cached": used.cache_read, "output": used.output, "context": context}, "ok": turn.error.is_none()});
+            "tokens": tokens(&used, context), "ok": turn.error.is_none()});
         if let Some(e) = &turn.error { root["error"] = e.as_str().into(); }
         if !turn.input.is_empty() { root["input"] = turn.input.into(); }
         if !turn.output.is_empty() { root["output"] = turn.output.into(); }
@@ -299,10 +322,18 @@ impl Batch {
         }
         if size.is_none() { prune(dir, self.day, self.keep_days); }
         let mut options = std::fs::OpenOptions::new();
-        options.append(true).create(true);
+        options.read(true).append(true).create(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.open(&self.path)?.write_all(self.text.as_bytes())
+        let mut file = options.open(&self.path)?;
+        // A write cut short left half a line: this turn starts below it, so only that line is lost.
+        if size.unwrap_or(0) > 0 {
+            let mut last = [0];
+            file.seek(std::io::SeekFrom::End(-1))?;
+            file.read_exact(&mut last)?;
+            if last != *b"\n" { file.write_all(b"\n")?; }
+        }
+        file.write_all(self.text.as_bytes())
     }
 }
 
@@ -343,7 +374,7 @@ mod tests {
         std::fs::read_to_string(&batches.last().expect("a batch").path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
-    fn usage(input: u64, output: u64) -> TokenUsage { TokenUsage { input, output, cache_read: 100, ..Default::default() } }
+    fn usage(input: u64, output: u64) -> TokenUsage { TokenUsage { input, output, cache_read: 100, cache_write: 7, ..Default::default() } }
 
     #[test]
     fn a_turn_nests_its_calls_and_actions_and_times_them() {
@@ -370,7 +401,7 @@ mod tests {
         assert!(lines[3]["ms"].as_u64().unwrap() >= 5, "{}", lines[3]);
         assert_eq!((&lines[2]["ok"], &lines[2]["error"]), (&json!(false), &json!("no pane")));
         // Tokens add up over the calls; the context is the last call's.
-        assert_eq!(root["tokens"], json!({"input": 40, "cached": 200, "output": 6, "context": 130}));
+        assert_eq!(root["tokens"], json!({"input": 40, "cached": 200, "cache_write": 14, "output": 6, "context": 137}));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -402,6 +433,53 @@ mod tests {
     }
 
     #[test]
+    fn model_calls_are_timed_whether_usage_comes_before_or_after_the_tool() {
+        let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        for usage_first in [true, false] {
+            let (mut t, _dir) = tracer(if usage_first { "first" } else { "after" }, false);
+            t.begin("general.main", "turn", "x");
+            for round in 0..3 {
+                pause(10);
+                if usage_first { t.model_call(&usage(1, 1)); }
+                // An API brain's reply can hold several calls, run one after the other.
+                for n in 0..2 {
+                    let call = ToolCallId(format!("{round}-{n}"));
+                    t.tool_started(&call, Tool::Look, &json!({"what": "pane"}));
+                    pause(100);
+                    t.tool_ended(&call, true, "ok");
+                }
+                if !usage_first { t.model_call(&usage(1, 1)); }
+            }
+            pause(10);
+            t.model_call(&usage(1, 1));
+            t.finish(None);
+            let ms: Vec<u64> = written(&mut t).iter().filter(|l| l["kind"] == "model").map(|l| l["ms"].as_u64().unwrap()).collect();
+            assert_eq!(ms.len(), 4);
+            assert!(ms.iter().all(|ms| (9..100).contains(ms)), "usage first {usage_first}: {ms:?}");
+        }
+    }
+
+    #[test]
+    fn a_secret_behind_an_escape_is_not_stored() {
+        let key = "sk-abcdefghijklmnopqrstuvwx";
+        let (mut t, _dir) = tracer("escape", true);
+        t.begin("general.main", "turn", "x");
+        let call = ToolCallId("c1".into());
+        let mut args = json!({"actions": [{"do": "message", "text": format!("key:\n{key}")}], "note\t123456789012": 1});
+        args["actions"][0][format!("k\n{key}")] = json!(1);
+        t.tool_started(&call, Tool::Act, &args);
+        t.steps(&[Step { verb: "message", ms: 0, error: Some(format!("no pane {:?}", format!("a\n{key}"))) }]);
+        t.tool_ended(&call, false, "");
+        let look = ToolCallId("c2".into());
+        t.tool_started(&look, Tool::Look, &args);
+        t.tool_ended(&look, false, &json!({"output": format!("key:\n{key}\n123456789012\u{1b}{key}")}).to_string());
+        t.problem(&format!(r#"HTTP 400: {{"error":"bad\r{key}"}}"#));
+        t.finish(None);
+        let all = written(&mut t).iter().map(Value::to_string).collect::<String>();
+        assert!(!all.contains("abcdefghijklmnop") && !all.contains("123456789012"), "{all}");
+    }
+
+    #[test]
     fn stored_text_and_spans_are_bounded() {
         let (mut t, _dir) = tracer("bound", true);
         t.begin("general.main", "turn", &"word ".repeat(100_000));
@@ -416,6 +494,20 @@ mod tests {
         let batch = t.take().remove(0);
         std::fs::File::options().write(true).open(&batch.path).unwrap().set_len(FILE_BYTES).unwrap();
         assert!(batch.write().unwrap_err().contains("full"));
+    }
+
+    #[test]
+    fn a_torn_line_does_not_take_the_next_turn_with_it() {
+        let (mut t, _dir) = tracer("torn", false);
+        t.begin("general.main", "turn", "x");
+        t.finish(None);
+        let first = t.take().remove(0);
+        first.write().unwrap();
+        std::fs::OpenOptions::new().append(true).open(&first.path).unwrap().write_all(b"{\"trace\":\"ha").unwrap();
+        first.write().unwrap();
+        let text = std::fs::read_to_string(&first.path).unwrap();
+        let read: Vec<bool> = text.lines().map(|l| serde_json::from_str::<Value>(l).is_ok()).collect();
+        assert_eq!(read, [true, false, true], "{text}");
     }
 
     #[test]

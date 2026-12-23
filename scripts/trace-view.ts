@@ -15,7 +15,7 @@ export const INSTALL = "uv tool install mlflow==3.19.0";
 /** MLflow's experiment "Default", which a new store already has. */
 const EXPERIMENT = "0";
 
-type Tokens = { input: number; cached: number; output: number; context: number };
+type Tokens = { input: number; cached: number; cache_write?: number; output: number; context: number };
 export type Span = {
   trace: string; id: string; parent: string | null; kind: "turn" | "model" | "action" | "report"; name: string;
   start: number; ms: number; ok: boolean; thread?: string; model?: string; effort?: string; tokens?: Tokens;
@@ -45,22 +45,24 @@ const plain = (s: string, max = 100) => {
   return flat.length > max ? `${flat.slice(0, max)}...` : flat;
 };
 const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
-const count = (t: Tokens) => `${t.input} in, ${t.cached} cached, ${t.output} out`;
+const count = (t: Tokens) => `${t.input} in, ${t.cached} cached, ${t.cache_write ?? 0} cache write, ${t.output} out`;
+/** A tree row: whatever the file held, no field can send the terminal a control sequence. */
+const row = (parts: string[]) => plain(parts.filter(Boolean).join("  "), Infinity);
 
 /** One tree per turn: time, tokens and what failed. */
 export function tree(spans: Span[]): string {
   return spans.filter(s => !s.parent).sort((a, b) => a.start - b.start).map(root => {
-    const head = [new Date(root.start).toLocaleString("sv-SE"), plain(root.thread ?? ""), root.name, seconds(root.ms),
+    const head = row([new Date(root.start).toLocaleString("sv-SE"), plain(root.thread ?? ""), root.name, seconds(root.ms),
       [root.model, root.effort].filter(Boolean).join(" "), root.tokens ? `${count(root.tokens)}, context ${root.tokens.context}` : "",
-      root.ok ? "" : `FAILED: ${plain(root.error ?? "")}`].filter(Boolean).join("  ");
+      root.ok ? "" : `FAILED: ${plain(root.error ?? "")}`]);
     const children = spans.filter(s => s.parent === root.id && s.trace === root.trace).sort((a, b) => a.start - b.start);
     const lines = children.map((s, i) => {
       const last = i === children.length - 1;
-      const row = [`${last ? "`-" : "|-"} ${plain(s.name, 40)}`, `+${seconds(s.start - root.start)}`, seconds(s.ms), s.tokens ? count(s.tokens) : "",
-        s.ok ? "" : `FAILED: ${plain(s.error ?? "")}`].filter(Boolean).join("  ");
+      const line = row([`${last ? "`-" : "|-"} ${plain(s.name, 40)}`, `+${seconds(s.start - root.start)}`, seconds(s.ms), s.tokens ? count(s.tokens) : "",
+        s.ok ? "" : `FAILED: ${plain(s.error ?? "")}`]);
       const text = [s.input && `in: ${plain(s.input)}`, s.output && `out: ${plain(s.output)}`].filter(Boolean)
         .map(t => `\n${last ? " " : "|"}      ${t}`).join("");
-      return row + text;
+      return line + text;
     });
     const said = [root.input && `> ${plain(root.input)}`, root.output && `< ${plain(root.output)}`].filter(Boolean) as string[];
     return [head, ...said, ...lines].join("\n");
@@ -81,8 +83,8 @@ function attributes(s: Span) {
   if (s.thread) out.push(str("session.id", s.thread));
   // The turn holds the sum of its calls: MLflow sums the calls itself, so only they carry usage.
   if (s.tokens && s.kind === "model") {
-    const input = s.tokens.input + s.tokens.cached;
-    out.push(str("mlflow.chat.tokenUsage", JSON.stringify({ input_tokens: input, output_tokens: s.tokens.output, total_tokens: input + s.tokens.output, cache_read_input_tokens: s.tokens.cached })));
+    const written = s.tokens.cache_write ?? 0, input = s.tokens.input + s.tokens.cached + written;
+    out.push(str("mlflow.chat.tokenUsage", JSON.stringify({ input_tokens: input, output_tokens: s.tokens.output, total_tokens: input + s.tokens.output, cache_read_input_tokens: s.tokens.cached, cache_creation_input_tokens: written })));
   }
   if (s.tokens) out.push({ key: "canopy.context_tokens", value: { intValue: `${s.tokens.context}` } });
   return out;

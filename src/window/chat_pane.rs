@@ -344,12 +344,14 @@ impl AppWindow {
         });
         cx.spawn_in(window, async move |this, cx| {
             let tail = read.await;
-            let _ = this.update_in(cx, |this, _, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 let proof = this.chat.check_of(&pane);
                 this.chat.trace.configure(&this.person);
                 let (command, events) = this.chat.report(HelperReport { pane, name, need, proof, tail });
                 if let Some(command) = command { this.chat.command(command); }
                 this.chat_send(events, cx);
+                // A report with no turn is a finished trace of its own: write it now.
+                this.chat_write_trace(window, cx);
                 if let Ok(profiles) = Profiles::load() { this.chat_push_state(&profiles, cx); }
             });
         }).detach();
