@@ -10,15 +10,21 @@
 //! - Overlays (dialog, menu, hover card) draw inside the pane, which plays the part of the web
 //!   page's viewport. They are plain absolute children, so they scale and clip with the pane.
 
+mod attachments;
 mod button;
 mod command;
 mod icon;
+mod menu;
 mod model_selector;
+mod prompt_input;
 pub mod theme;
 mod tooltip;
 
+pub use attachments::{Attachment, AttachmentKind, Attachments};
 pub use button::{Button, ButtonSize, Variant};
 pub use command::{Command, CommandEvent, CommandGroup, CommandItem, RowContent, command_score};
 pub use icon::{Icon, Logo, Spinner};
+pub use menu::{Menu, MenuEvent, MenuItem};
 pub use model_selector::{GroupNote, Model, ModelGroup, ModelSelector, ModelSelectorEvent, ModelTrigger};
+pub use prompt_input::{PromptEvent, PromptInput, PromptStatus};
 pub use theme::{Tokens, Width, color_transition, css_transition, ring, shadow_lg, shadow_md, shadow_xs, u};

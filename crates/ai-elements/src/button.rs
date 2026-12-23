@@ -91,11 +91,15 @@ impl RenderOnce for Button {
         let rem = window.rem_size();
         let hovered = window.use_keyed_state((self.id.clone(), "hover"), cx, |_, _| false);
         let on = !self.disabled && (self.selected || *hovered.read(cx));
-        let (bg, bg_on, text, text_on, border) = colors(self.variant, &t);
+        let (bg, bg_on, mut text, text_on, border) = colors(self.variant, &t);
+        // The originals set no resting text color on these, so they take their surroundings'.
+        if matches!(self.variant, Variant::Ghost | Variant::Outline) { text = window.text_style().color; }
         let bg = transition((self.id.clone(), "bg"), if on { bg_on } else { bg }, color_transition(), window, cx);
         // CSS fades a disabled button as one picture; GPUI fades each part over the one below, which
         // washes the icon out. So mix each color with the page instead.
-        let fade = |color: Hsla| if self.disabled { t.background.blend(color.opacity(color.a * 0.5)) } else { color };
+        // With no fill of its own (ghost) there is nothing to wash out, so fade it as one.
+        let flat = colors(self.variant, &t).0.a == 0.;
+        let fade = |color: Hsla| if self.disabled && !flat { t.background.blend(color.opacity(color.a * 0.5)) } else { color };
         let (bg, border, text, text_on) = (fade(bg), border.map(fade), fade(text), fade(text_on));
         let shadow = if self.variant == Variant::Outline { vec![shadow_xs(rem)] } else { vec![] };
         let focus = if self.variant == Variant::Destructive { t.destructive.opacity(if t.dark { 0.4 } else { 0.2 }) } else { t.ring.opacity(0.5) };
@@ -103,6 +107,7 @@ impl RenderOnce for Button {
         let radius = match self.size { _ if self.round => 999., ButtonSize::IconXs => RADIUS_SM - 1., _ => RADIUS_MD };
         gpui_base::Button::new(self.id)
             .disabled(self.disabled)
+            .when(self.disabled && flat, |b| b.opacity(0.5))
             .when_some(self.label, |b, l| b.accessibility_label(l))
             .rounded(u(radius)).when_some(border, |b, color| b.border_1().border_color(color))
             .bg(bg).shadow(shadow)
