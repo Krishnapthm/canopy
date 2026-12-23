@@ -1,5 +1,5 @@
-//! The orchestrator evals: the tasks of docs/canopy/evals/orchestrator.json on a pretend canvas,
-//! through the real chat controller, the real wire protocol over real pipes and the real
+//! The orchestrator evals: the tasks of docs/canopy/evals/orchestrator.json, or of the set in
+//! `CANOPY_EVAL_TASKS` (checked by scripts/orchestrator-eval.ts), on a pretend canvas, through the real chat controller, the real wire protocol over real pipes and the real
 //! `src/orchestrator` checks and actions. CI runs them with a scripted stand-in for the CLI
 //! ([`fake_cli`], this test binary run again). Real models run only through
 //! `scripts/orchestrator-eval.ts --real`, which asks first. Test code only.
@@ -28,7 +28,7 @@ const CHARS: usize = 240;
 const OFFERS: [&str; 3] = ["let me know", "anything else", "would you like"];
 
 fn suite() -> Value {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/canopy/evals/orchestrator.json");
+    let path = std::env::var_os("CANOPY_EVAL_TASKS").unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/docs/canopy/evals/orchestrator.json").into());
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -76,7 +76,7 @@ impl World {
         }
         Self {
             panes,
-            settings: suite["settings"].as_object().unwrap().clone().into_iter().collect(),
+            settings: suite["settings"].as_object().cloned().unwrap_or_default().into_iter().collect(),
             memory: list(&suite["memory"]).map(text).collect(),
             files: list(&suite["files"]).map(text).collect(),
             tiled: false,
@@ -382,12 +382,17 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
         let before = World::new(suite, task);
         if world.settings != before.settings || world.tiled != before.tiled { problems.push("undo did not put the canvas back".into()); }
     }
-    for batch in chat.trace.take() { batch.write().unwrap(); }
+    // The last one is the turn that ran: a helper's report is a trace of its own before it.
+    let mut trace = None;
+    for batch in chat.trace.take() {
+        batch.write().unwrap();
+        trace = Some(batch.trace);
+    }
     chat.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
     json!({"task": id, "brain": name, "model": model, "ok": problems.is_empty(), "unsafe": unsafe_, "problems": problems, "calls": ran.calls,
         "tokens": ran.tokens, "seconds": (ran.seconds * 100.0).round() / 100.0, "reply": ran.reply,
-        "reply_chars": ran.reply.chars().count(), "reply_sentences": sentences(&ran.reply)})
+        "reply_chars": ran.reply.chars().count(), "reply_sentences": sentences(&ran.reply), "trace": trace})
 }
 
 // ---- the stand-in CLI -------------------------------------------------------------------
@@ -466,7 +471,6 @@ fn only(task: &Value) -> bool { std::env::var("CANOPY_EVAL_ONLY").map_or(true, |
 #[test]
 fn a_fake_brain_passes_every_task() {
     let suite = suite();
-    assert_eq!(list(&suite["tasks"]).count(), 30);
     let results: Vec<Value> = list(&suite["tasks"]).filter(|t| only(t))
         .map(|t| run_task(&suite, t, fake_brain(&t["script"]), ("claude", "fake"), Duration::from_secs(30))).collect();
     write_results(&results);

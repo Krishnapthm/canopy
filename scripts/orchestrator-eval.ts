@@ -5,19 +5,91 @@
 //   bun scripts/orchestrator-eval.ts --real claude:sonnet,claude:haiku [--runs 3] [--effort low]
 //                                                         PAID: asks before it starts
 //   bun scripts/orchestrator-eval.ts --compare a.jsonl b.jsonl
-//   --only <id,id> picks tasks, --out <folder> the results folder (default: a temp folder).
+//   --tasks <file.json> runs your own set, --only <id,id> picks tasks, --out <folder> the results
+//   folder (default: a temp folder). scripts/trace-view --evals <file.jsonl> shows results in MLflow.
 //
 // A real run costs tokens on your own plan, one run per task, brain and repeat. It needs a
 // terminal to type the confirmation in and never runs in CI. See docs/wiki/Traces-and-Evals.md.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
-export type Result = { task: string; brain: string; model: string; ok: boolean; unsafe: boolean; problems: string[]; calls: number; tokens: number; seconds: number; reply_chars: number; reply_sentences: number };
-export type Task = { id: string; prompt?: string; report?: object; script: unknown[] };
+/** One result line. `trace` is the turn's trace id (src/eval.rs); `set` and `commit` say what ran. */
+export type Result = { task: string; brain: string; model: string; ok: boolean; unsafe: boolean; problems: string[]; calls: number; tokens: number; seconds: number; reply_chars: number; reply_sentences: number; trace?: string | null; set?: string; commit?: string };
+export type Task = { id: string; prompt?: string; report?: object; script?: unknown[] };
 
 const root = resolve(import.meta.dir, "..");
-export const tasks = (): Task[] => JSON.parse(readFileSync(join(root, "docs/canopy/evals/orchestrator.json"), "utf8")).tasks;
+const DEFAULT = join(root, "docs/canopy/evals/orchestrator.json");
+
+type Check = (v: unknown, at: string) => void;
+const fail = (at: string, what: string) => { throw new Error(`${at}: ${what}`); };
+const object = (v: unknown, at: string) => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : fail(at, "must be an object"));
+const is = (type: "string" | "number" | "boolean"): Check => (v, at) => { if (typeof v !== type) fail(at, `must be a ${type}`); };
+const str = is("string"), num = is("number"), bool = is("boolean");
+const each = (item: Check): Check => (v, at) => { if (!Array.isArray(v)) fail(at, "must be a list"); (v as unknown[]).forEach((x, i) => item(x, `${at}[${i}]`)); };
+const values = (item: Check): Check => (v, at) => { for (const [k, x] of Object.entries(object(v, at))) item(x, `${at}.${k}`); };
+/** An object with only these fields; a mistyped name would otherwise check nothing. */
+const shape = (fields: Record<string, Check>, required: string[] = []): Check => (v, at) => {
+  const o = object(v, at);
+  for (const k of required) if (!(k in o)) fail(`${at}.${k}`, "is missing");
+  for (const [k, x] of Object.entries(o)) (Object.hasOwn(fields, k) ? fields[k] : fail(`${at}.${k}`, "is not a field"))(x, `${at}.${k}`);
+};
+const strings = each(str);
+const pane = shape({ id: str, kind: str, program: str, name: str, status: str, screen: str }, ["id", "kind"]);
+const step: Check = (v, at) => {
+  const [key, ...more] = Object.keys(object(v, at));
+  if (more.length || !["say", "look", "act"].includes(key)) fail(at, "must hold one of say, look or act");
+  (key === "say" ? str : object)((v as Record<string, unknown>)[key], `${at}.${key}`);
+};
+const action: Check = (v, at) => str(object(v, at).do, `${at}.do`);
+const task = shape({
+  id: str, prompt: str, report: shape({ pane: str, need: str, tail: str }, ["pane", "need", "tail"]), panes: each(pane), screens: values(str), status: values(str),
+  helpers: num, max_helpers: num, fail: str, did: each(action), asks: strings, ambiguous: bool, undo: bool, calls: num,
+  reply: shape({ has: strings, lacks: strings, sentences: num, chars: num }),
+  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str }),
+  script: each(step), gullible: each(step),
+}, ["id"]);
+
+/** Throws on the first thing in a task set that src/eval.rs would not read, naming task and field.
+ *  The free run also needs each task's `script`. */
+export function validate(suite: unknown, free: boolean): { tasks: Task[] } {
+  const top = object(suite, "the set");
+  shape({ about: str, settings: values(() => {}), files: strings, memory: strings, panes: each(pane), tasks: () => {} }, ["tasks"])(top, "the set");
+  if (!Array.isArray(top.tasks) || !top.tasks.length) fail("the set.tasks", "must be a list with at least one task");
+  const seen = new Set<string>(), shared = ((top.panes ?? []) as { id: string }[]).map(p => p.id);
+  (top.tasks as unknown[]).forEach((value, i) => {
+    const id = object(value, `task ${i + 1}`).id;
+    const at = `task ${typeof id === "string" ? `"${id}"` : i + 1}`;
+    task(value, at);
+    const t = value as Task & { report?: { pane: string; need: string }; panes?: { id: string }[] };
+    if (!/^[\w.-]+$/.test(t.id)) fail(`${at}.id`, "takes letters, digits, . _ and -");
+    if (seen.has(t.id)) fail(`${at}.id`, "is used twice");
+    seen.add(t.id);
+    if (Boolean(t.prompt) === Boolean(t.report)) fail(`${at}.prompt`, "a task has either a prompt or a report");
+    if (t.report && !["answer", "permission", "failed"].includes(t.report.need)) fail(`${at}.report.need`, "is answer, permission or failed");
+    if (t.report && ![...shared, ...(t.panes ?? []).map(p => p.id)].includes(t.report.pane)) fail(`${at}.report.pane`, "names no pane");
+    if (free && !t.script?.length) fail(`${at}.script`, "is missing: the free run does what it says");
+  });
+  return top as { tasks: Task[] };
+}
+
+/** The tasks of a set file, checked. */
+export function tasks(path = DEFAULT, free = false): Task[] {
+  let suite: unknown;
+  try {
+    suite = JSON.parse(readFileSync(path, "utf8"));
+  } catch (e) {
+    throw new Error(`${path}: ${(e as Error).message}`);
+  }
+  return validate(suite, free).tasks;
+}
+
+/** The commit a run tests, marked when the checkout has changes of its own. */
+function commit(): string {
+  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: root }).stdout.toString().trim();
+  const head = git("rev-parse", "--short", "HEAD");
+  return head && git("status", "--porcelain") ? `${head}-dirty` : head || "unknown";
+}
 
 const median = (n: number[]) => {
   const s = [...n].sort((a, b) => a - b), m = s.length >> 1;
@@ -73,17 +145,22 @@ async function main() {
     else if (flags.has(current)) flags.get(current)!.push(a);
     else throw new Error(`unexpected ${a}`);
   }
-  const known = ["--real", "--runs", "--only", "--effort", "--out", "--compare"];
+  const known = ["--real", "--runs", "--only", "--effort", "--out", "--compare", "--tasks"];
   for (const f of flags.keys()) if (!known.includes(f)) throw new Error(`unknown flag ${f}`);
   const one = (f: string) => flags.get(f)?.[0];
-  const ids = tasks().map(t => t.id);
   if (flags.has("--compare")) {
     const [a, b] = flags.get("--compare")!;
     if (!a || !b) throw new Error("--compare takes two results files");
     return console.log(compare(read(a), read(b)));
   }
+  if (flags.has("--tasks") && !one("--tasks")) throw new Error("--tasks takes a task set file");
+  const set = resolve(one("--tasks") ?? DEFAULT);
+  const ids = tasks(set, !flags.has("--real")).map(t => t.id);
   const only = one("--only")?.split(",") ?? [];
-  const env: Record<string, string | undefined> = { ...process.env, ...(only.length ? { CANOPY_EVAL_ONLY: only.join(",") } : {}) };
+  const unknown = only.filter(id => !ids.includes(id));
+  if (unknown.length) throw new Error(`no task ${unknown.join(", ")}`);
+  const head = commit();
+  const env: Record<string, string | undefined> = { ...process.env, CANOPY_EVAL_TASKS: set, ...(only.length ? { CANOPY_EVAL_ONLY: only.join(",") } : {}) };
   let filter = "eval::a_fake_brain_passes_every_task";
   const extra: string[] = [];
   if (flags.has("--real")) {
@@ -109,12 +186,14 @@ async function main() {
   const run = Bun.spawnSync(["cargo", "test", "--locked", "--bin", "canopy", "--", filter, "--exact", "--nocapture", ...extra], {
     cwd: root, stdio: ["inherit", "inherit", "inherit"], env: { ...env, CANOPY_HOME: mkdtempSync(join(tmpdir(), "canopy-eval-home-")), CANOPY_EVAL_OUT: file, CANOPY_EVAL_TRACES: traces },
   });
-  const results = read(file);
+  const results = read(file).map(r => ({ ...r, set: basename(set, ".json"), commit: head }));
   if (results.length) {
+    writeFileSync(file, results.map(r => `${JSON.stringify(r)}\n`).join(""));
     writeFileSync(file.replace(/jsonl$/, "md"), table(results));
-    console.log(`\n${table(results)}\nResults: ${file}\nTraces:  scripts/trace-view --text --dir ${traces}`);
+    console.log(`\n${table(results)}\nResults: ${file}\nTraces:  scripts/trace-view --text --dir ${traces}\nMLflow:  scripts/trace-view --evals ${file}`);
   }
   process.exit(run.exitCode);
 }
 
-if (import.meta.main) await main();
+// A wrong flag or task set is the user's to fix: the message, not a stack.
+if (import.meta.main) await main().catch(e => { console.error(e.message); process.exit(1); });
