@@ -1033,6 +1033,11 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
   again after a popup over it closes. Leave with `run("pane.go", {direction})`.
   Without this opt-in, navigation and clicks stay unchanged.
+- `"runs_props": true` in `mod.json` marks a dialog whose props name the command it runs
+  (`confirm`, `prompt`, `menu`, `picker`, `toast`, `space-new`, `worktree`). Only the user
+  opens one or sets its props: `tab.new`, `pane.split`, `mod.open`, `canvas.pane_new`,
+  `canvas.pane_set` and `layout.set` refuse an agent or script. Ask with your own reply
+  instead. Set it on a mod of yours that runs a command from its props.
 
 - The first time Canopy sees a folder, it docks one copy per `mod.json` into
   the shown layout (`"none"`: only where a layout or another mod puts it).

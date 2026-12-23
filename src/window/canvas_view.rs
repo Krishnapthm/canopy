@@ -4029,7 +4029,7 @@ impl AppWindow {
         }));
     }
     /// A terminal's shown name (`pill_label`), with the name its tab was given.
-    fn pill_name(&self, addr: &str) -> String {
+    pub(super) fn pill_name(&self, addr: &str) -> String {
         let given = self.model.pane_of(addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.name.as_str());
         pill_label(given, self.live.get(addr).unwrap_or(&Value::Null))
     }
@@ -7459,6 +7459,48 @@ mod input_tests {
             assert!(this.chat.take_undo().is_some(), "Undo is kept");
             let toast = this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
             assert!(toast.contains("Not run: 2. close"), "{toast}");
+        });
+    }
+
+    const DIALOGS: &str = "window::canvas_view::input_tests::agent_dialogs";
+
+    #[test]
+    fn an_agent_cannot_open_a_dialog_that_runs_commands() { in_own_process(DIALOGS); }
+
+    /// A shipped dialog runs the command its props name with the user's rights, so only the user
+    /// may open one or set its props.
+    #[gpui::test]
+    fn agent_dialogs(cx: &mut TestAppContext) {
+        if !running_alone(DIALOGS) { return; }
+        use serde_json::Value;
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.live.get_mut("t1").unwrap()["status"] = json!("working");
+            this.documents.get_mut("").unwrap().available = true;
+            // The fixture's file panes name missing files, whose errors would fill the replies.
+            this.canvas_state.doc.panes.retain(|p| p.terminal().is_some());
+            let mut agent = |this: &mut AppWindow, name: &str, args: Value| this.control(json!({"do": name, "args": args, "caller": "t1"}), window, cx);
+            let props = json!({"title": "Continue?", "command": {"name": "app.quit"}});
+            let refused = |reply: Value| assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the user")), "{reply}");
+            for name in ["confirm", "prompt", "picker", "menu", "toast", "space-new", "worktree"] {
+                refused(agent(this, "tab.new", json!({"mod": name, "props": props})));
+                refused(agent(this, "mod.open", json!({"name": name})));
+            }
+            refused(agent(this, "pane.split", json!({"direction": "right", "pane": "pane1", "mod": "confirm", "props": props})));
+            refused(agent(this, "canvas.pane_new", json!({"kind": "mod:confirm"})));
+            refused(agent(this, "layout.set", json!({"layout": {"id": "root", "type": "block", "content": {"mod": "confirm", "props": props}}})));
+            // A clone runs props the same way, and so does the copy an edited one moves to.
+            assert_eq!(agent(this, "mod.clone", json!({"name": "confirm", "as": "mine"}))["error"], Value::Null);
+            refused(agent(this, "tab.new", json!({"mod": "mine", "props": props})));
+            let own = serde_json::from_value(json!({"id":"d1","kind":"mod:confirm","props":{},"rect":[0,0,200,100],"z":1})).unwrap();
+            this.canvas_state.doc.panes.push(own);
+            refused(agent(this, "canvas.pane_set", json!({"pane": "d1", "props": props})));
+            // Ordinary mods are still an agent's to open and write.
+            let note = agent(this, "canvas.pane_new", json!({"kind": "mod:note"}));
+            assert_eq!(agent(this, "canvas.pane_set", json!({"pane": note["pane"], "props": {"text": "hi"}}))["error"], Value::Null, "{note}");
+            assert_eq!(agent(this, "tab.new", json!({"mod": "changes"}))["error"], Value::Null);
+            // The user's clicks and keys still do all of it.
+            assert_eq!(this.run_as("tab.new", json!({"mod": "confirm", "props": props}), true, window, cx)["error"], Value::Null);
         });
     }
 

@@ -398,6 +398,10 @@ pub struct Hint {
     /// `pane.go` can give it the keyboard.
     #[serde(default)]
     pub focusable: bool,
+    /// Its props name commands it runs, with the user's rights: only the user may open it or set
+    /// its props.
+    #[serde(default)]
+    pub runs_props: bool,
 }
 
 /// The `pane` declaration in mod.json for canvas panes of kind `mod:<name>`.

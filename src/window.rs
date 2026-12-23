@@ -249,21 +249,23 @@ fn write_atomic(path: &std::path::Path, text: &str) -> bool {
     }
 }
 
+/// Every `"mod": "<name>"` in a layout tree.
+fn named_mods(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(o) => o.iter().for_each(|(k, v)| match v {
+            Value::String(s) if k == "mod" => out.push(s.clone()),
+            _ => named_mods(v, out),
+        }),
+        Value::Array(a) => a.iter().for_each(|v| named_mods(v, out)),
+        _ => {}
+    }
+}
+
 /// The mods a layout file names that aren't in mods/ (frame mods are always there).
 fn missing_mods(name: &str) -> Vec<String> {
-    fn walk(v: &Value, out: &mut Vec<String>) {
-        match v {
-            Value::Object(o) => o.iter().for_each(|(k, v)| match v {
-                Value::String(s) if k == "mod" => out.push(s.clone()),
-                _ => walk(v, out),
-            }),
-            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
-            _ => {}
-        }
-    }
     let Some(layout) = std::fs::read_to_string(layout_path(name)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return vec![] };
     let mut used = Vec::new();
-    walk(&layout, &mut used);
+    named_mods(&layout, &mut used);
     used.sort();
     used.dedup();
     used.retain(|m| m != "chat" && !m.starts_with("frame-") && !mods::mods_dir().join(m).is_dir());
@@ -3362,6 +3364,14 @@ impl AppWindow {
         if let Err(error) = crate::commands::validate_args(command, &args) {
             return json!({ "error": error });
         }
+        if !person && let Some(dialog) = self.dialog_named(name, &args) {
+            let error = format!("only the user can open the {dialog:?} mod or set its props: it runs the commands its props name");
+            if let Some(caller) = self.control_caller.clone() {
+                let title = format!("{} was refused {name}", self.pill_name(&caller));
+                self.toast(Toast { title, body: Some(error.clone()), level: Level::Warning, action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
+            }
+            return json!({ "error": error });
+        }
         if !crate::hc::REMOTE_ENABLED && (Self::arg(&args, "machine").is_some_and(|m| !m.is_empty())
             || ["terminal", "space", "pane"].into_iter().any(|key| Self::arg(&args, key).is_some_and(|id| id.contains('/')))
             || (["space.", "tab.", "pane."].into_iter().any(|prefix| name.starts_with(prefix))
@@ -3431,6 +3441,30 @@ impl AppWindow {
         }
         self.flush_documents(false, window, cx);
         self.reply.take().unwrap_or_else(|| json!({ "ok": true }))
+    }
+
+    /// The mod this command would open or write to, when it is one that runs what its props name
+    /// (mod.json `runs_props`, such as `confirm`). Every way a command makes a mod or sets its
+    /// props belongs here. A shipped mod the user edited moves to `<name>-edited`, so that copy
+    /// counts too.
+    fn dialog_named(&self, name: &str, args: &Value) -> Option<String> {
+        let arg = |key: &str| Self::owned(args, key).into_iter().collect::<Vec<_>>();
+        let of_kind = |kind: &str| kind.strip_prefix("mod:").map(str::to_owned).into_iter().collect::<Vec<_>>();
+        let mods = match name {
+            "tab.new" | "pane.split" => arg("mod"),
+            "mod.open" => arg("name"),
+            "canvas.pane_new" => of_kind(args["kind"].as_str().unwrap_or_default()),
+            "canvas.pane_set" => self.canvas_state.doc.panes.iter().find(|p| Some(p.id.as_str()) == args["pane"].as_str())
+                .map_or_else(Vec::new, |p| of_kind(p.kind_name())),
+            "layout.set" => {
+                let mut used = vec![];
+                named_mods(&args["layout"], &mut used);
+                used
+            }
+            _ => vec![],
+        };
+        let runs = |name: &str| self.folders.get(name).is_some_and(|f| f.hint.runs_props);
+        mods.into_iter().find(|m| runs(m) || m.split_once("-edited").is_some_and(|(shipped, _)| runs(shipped)))
     }
 
     /// Asks the person for a new name (space.rename, tab.rename), then runs it with it.

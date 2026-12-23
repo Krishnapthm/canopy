@@ -11,6 +11,10 @@ Mods have your access, and Canopy does not encrypt the app home.
 Read a mod before installing it. Treat it like a shell script you run yourself.
 Check the mods a layout loads too.
 
+## Dialogs are the user's
+
+A click in a dialog runs a command as you, not as the agent that asked for it. So an agent or a script cannot open a shipped dialog that takes its command from its props (`confirm`, `prompt`, `menu`, `picker`, `toast`, `space-new`, `worktree`) or set its props. Otherwise it could draw its own "Continue?" button over any command. A mod of yours that does the same says so with [`runs_props`](Layouts-and-Mods#dialogs-that-run-their-props).
+
 ## What stays on disk
 
 The app home holds settings and mod data without encryption. See [Files and Folders](Files-and-Folders) for the file list.
