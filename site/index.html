@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f6f5f1">
   <title>canopy</title>
   <script>
-    // macOS sets type in the system font; every other OS gets the self-hosted Inter.
+    // Apple devices set type in the system font; every other one gets the self-hosted Inter.
     const platform = navigator.userAgentData?.platform || navigator.platform;
     if (/^(mac|iphone|ipad|ipod)/i.test(platform)) document.documentElement.classList.add("apple");
   </script>
