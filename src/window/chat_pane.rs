@@ -556,7 +556,8 @@ impl AppWindow {
         let spec = self.chat.spec(profiles, &self.person, self.chat_open_work())?;
         let resolved = self.chat.resolve(profiles, &self.person)?;
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
-        let generation = self.chat.attach(process, resolved.name, resolved.program);
+        let model = match spec { brain::Start::Cli(spec) => spec.model, brain::Start::Api(_) => String::new() };
+        let generation = self.chat.attach(process, resolved.name, resolved.program, model);
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(first) = events.recv().await {
                 // A streaming reply is drawn once a frame: its pieces are gathered for one.
@@ -586,6 +587,7 @@ impl AppWindow {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let Some(mapped) = self.chat.on_event(generation, event, now) else { return };
         self.chat_send(mapped.push, cx);
+        if mapped.state && let Ok(profiles) = Profiles::load() { self.chat_push_state(&profiles, cx); }
         if let Some((call, tool, args)) = mapped.tool
             && let Ok(profiles) = Profiles::load()
         {

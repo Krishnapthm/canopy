@@ -43,6 +43,9 @@ pub struct Model {
     /// What the menu says beside it, from the agent's programs.json entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<Note>,
+    /// The effort the CLI runs it at when none is picked, when it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -198,6 +201,7 @@ pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
         id: m.id.clone(), name: m.name.clone(),
         default: if configured.is_empty() { m.is_default } else { m.id == configured },
         last: false,
+        effort: m.default_effort.clone(),
         note: notes.iter().find(|(word, _)| holds(&m.id, &m.name, word)).map(|(_, note)| note.clone()),
     }).collect();
     ModelGroup { brain: name.to_owned(), label, kind, icon, tint, access: found.access, models }
@@ -222,7 +226,7 @@ mod tests {
     fn named_models_go_last_and_the_rest_keep_their_order() {
         let order = |last: &[&str]| {
             let mut models: Vec<Model> = [("opus", "Opus 5.6"), ("claude-fable-5-2", "Claude Fable 5.2"), ("sonnet", "Sonnet 5.6")]
-                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false, last: false, note: None }).into();
+                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false, last: false, note: None, effort: None }).into();
             put_last(&mut models, &last.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
             models.into_iter().map(|m| m.id).collect::<Vec<_>>()
         };

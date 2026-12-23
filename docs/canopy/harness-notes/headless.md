@@ -120,6 +120,20 @@ answer's `response.models` lists `value` (what `--model` takes), `resolvedModel`
 question; `--settings '{"disableAllHooks":true}'` prevents it. No session file
 was written. A recorded answer: `tests/fixtures/headless/claude-models.json`.
 
+### The effort in use (verified, Claude Code 2.1.357)
+
+The model list names each model's `supportedEffortLevels` but no default. A
+`{"subtype":"get_settings"}` control request after `initialize`, with no user
+message and so no turn, answers `response.applied.model` and
+`response.applied.effort`: the level that process runs at. It follows the
+setting sources: with `--setting-sources ""` (`orchestrator.inherit = "none"`) or
+`project,local` every model answered `medium`; with the user's settings loaded
+one model answered `high`. So the chat's own process is asked once, as it
+starts, which also covers the thread's folder, and the answer is only shown. A
+model or effort change starts a new process, which is asked again. `set_model`
+is never sent. Not verified: the reply of a CLI that does not know the request
+(an error or no reply both leave the effort unknown).
+
 The chat's notes beside efforts ("Recommended" on medium, "5× or more usage" on max) and
 "Requires usage credits" on Fable are not from the CLI: its model list says none of it. They
 come from the Claude app's own model menu as the maintainer showed it, and live in the `claude`

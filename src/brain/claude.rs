@@ -14,6 +14,9 @@ use crate::programs::SessionId;
 /// The id of the hook that ends a turn after a successful `act`.
 const AFTER_ACT: &str = "canopy-after-act";
 
+/// The id of the `get_settings` request.
+const SETTINGS: &str = "canopy-settings";
+
 struct Pending {
     tool: String,
     input: Value,
@@ -291,6 +294,8 @@ impl Protocol for Claude {
         if self.tools {
             step.writes.push(json!({"type": "control_request", "request_id": "canopy-init", "request": {"subtype": "initialize",
                 "hooks": {"PostToolUse": [{"matcher": format!("mcp__{SERVER}__act"), "hookCallbackIds": [AFTER_ACT]}]}}}).to_string());
+            // What it runs at, for the chat to show. No turn runs.
+            step.writes.push(json!({"type": "control_request", "request_id": SETTINGS, "request": {"subtype": "get_settings"}}).to_string());
         }
         step
     }
@@ -320,6 +325,12 @@ impl Protocol for Claude {
             Some("control_response") if value["response"]["request_id"] == "canopy-init" && value["response"]["subtype"] == "error" => {
                 step.events.push(BrainEvent::Error { message: "Claude Code did not accept Canopy's tools. Update the CLI.".into(), fix: super::Fix::None });
                 self.ready(&mut step);
+            }
+            // An error, or a reply without it, leaves the effort unknown.
+            Some("control_response") if value["response"]["request_id"] == SETTINGS => {
+                if let Some(effort) = value["response"]["response"]["applied"]["effort"].as_str() {
+                    step.events.push(BrainEvent::Applied { effort: effort.to_owned() });
+                }
             }
             Some("result") => self.result(&value, &mut step),
             Some("rate_limit_event") => {
@@ -502,6 +513,18 @@ mod tests {
         assert_eq!(models[0].efforts, ["low", "medium", "high", "xhigh", "max"]);
         let odd = json!({"models": [{"value": "custom", "displayName": "Mine", "description": "No name here"}]});
         assert_eq!(parse_models(&odd)[0].name, "Mine");
+    }
+
+    #[test]
+    fn the_process_is_asked_which_effort_it_runs_at() {
+        assert!(Claude::new(true).init().writes[1].contains("\"get_settings\""));
+        let reply = |response: Value| events(&[json!({"type": "control_response", "response": response})]);
+        let applied = |effort: Value| reply(json!({"subtype": "success", "request_id": "canopy-settings",
+            "response": {"effective": {}, "applied": {"model": "claude-opus-5-6", "effort": effort}}}));
+        assert_eq!(applied(json!("medium")), [BrainEvent::Applied { effort: "medium".into() }]);
+        // A CLI that does not know the request, or says nothing, leaves it unknown and says nothing.
+        assert_eq!(applied(Value::Null), []);
+        assert_eq!(reply(json!({"subtype": "error", "request_id": "canopy-settings", "error": "Unsupported control request subtype: get_settings"})), []);
     }
 
     #[test]

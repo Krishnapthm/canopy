@@ -5088,12 +5088,14 @@ impl AppWindow {
                 .child(div().w(px(160.)).flex().gap(px(4.)).children(caps)))
         }).collect();
         let recent = self.recent_rows(cx);
-        (!rows.is_empty() || !recent.is_empty()).then(|| {
-            let list = (!recent.is_empty()).then(|| div().w(px(480.)).mt(px(20.)).flex().flex_col()
+        // Centred in the canvas the toolbar leaves open, so it never sits under the toolbar.
+        let [x, y, w, h] = self.open_canvas_in(Size::default());
+        // Too narrow for a whole row: show none rather than a cut one.
+        let fits = w <= 0. || w >= HINTS_WIDTH;
+        (fits && (!rows.is_empty() || !recent.is_empty())).then(|| {
+            let list = (!recent.is_empty()).then(|| div().w(px(480.)).max_w_full().mt(px(20.)).flex().flex_col()
                 .child(div().h(px(28.)).px(px(8.)).flex().items_center().text_size(px(11.)).text_color(c("muted-foreground")).child("Recent"))
                 .children(recent));
-            // Centred in the canvas the toolbar leaves open, so it never sits under the toolbar.
-            let [x, y, w, h] = self.open_canvas_in(Size::default());
             let place = div().absolute();
             let place = if w > 0. && h > 0. { place.left(px(x)).top(px(y)).w(px(w)).h(px(h)) } else { place.inset_0() };
             place.flex().items_center().justify_center()
@@ -5997,7 +5999,7 @@ impl AppWindow {
         let [owns_left, owns_right] = self.orchestrator_edges();
         // The expanded browser's tab is the active one; the place it came from draws inactive.
         let home_active = state.doc.room.is_none() && state.browser_tab.is_none();
-        let home_tab = strip_tab("canvas-home", home_active, c(bg), c(strip)).role(gpui::Role::Tab).aria_label("Home").aria_selected(home_active).flex_none().w(px(36.)).h(px(BAR)).flex().items_center().justify_center()
+        let home_tab = strip_tab("canvas-home", home_active, c(bg), c(strip)).debug_selector(|| "canvas-home".into()).role(gpui::Role::Tab).aria_label("Home").aria_selected(home_active).flex_none().w(px(36.)).h(px(BAR)).flex().items_center().justify_center()
             .cursor_pointer()
             .text_color(c(if home_active { "foreground" } else { "muted-foreground" }))
             .hover(|d| d.text_color(c("foreground")))
@@ -6043,12 +6045,25 @@ impl AppWindow {
                     }))));
             if browser_space.as_ref() == Some(&space.id) { space_tabs = space_tabs.children(browser_tab.take()); }
         }
-        let crumbs = div().flex().flex_1().min_w_0().h_full().items_center()
+        // The panel's width, and what it leaves of this frame for the canvas and its bar. This
+        // frame's room, not the last frame's measured layout: the orchestrator may have just
+        // opened or grown, and the panel must not reach under it.
+        let full_width = self.surface.room;
+        let panel_open = state.file.is_some() || state.files;
+        let panel_width = if expanded { full_width } else {
+            state.doc.panel.width.unwrap_or(full_width * 0.45).max(360.).min(full_width * 0.75)
+        };
+        let inset = bar_inset(cfg!(target_os = "macos") && !owns_left, self.fullscreen);
+        // Home, the space tabs' curves and "+": what the tools give way to. Home always stays.
+        let crumbs_min = 36. + 2. * ui::RADIUS + 24.;
+        let room_for_new = full_width - if panel_open { panel_width } else { 0. } - inset >= crumbs_min;
+        let crumbs = div().flex().flex_1().h_full().items_center().overflow_hidden()
+            .min_w(px(if room_for_new { crumbs_min } else { 36. }))
             .child(home_tab).children(browser_tab).child(space_tabs)
-            .child(panel_button("canvas-space-new", "mods/workspace-chrome/plus.svg", c("muted-foreground"), c("hover"))
+            .when(room_for_new, |d| d.child(panel_button("canvas-space-new", "mods/workspace-chrome/plus.svg", c("muted-foreground"), c("hover"))
                 .flex_none().aria_label("New space").tooltip(top_strip_tooltip("New space".into(), Some("space.new")))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx))));
+                .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx)))));
         let mut tabs = control();
         // The folder returns to the tree from any active tab.
         tabs = tabs.child(
@@ -6103,8 +6118,7 @@ impl AppWindow {
         dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
         dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
         // Buttons that open the dock stay at the window's right edge; the rest stay with the canvas.
-        let dock_tools = control()
-            .children(dockable.into_iter().map(|(kind, icon, label)| {
+        let dock_buttons: Vec<AnyElement> = dockable.into_iter().map(|(kind, icon, label)| {
                 let toggle = (kind == "chat").then_some("chat.toggle");
                 panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
                     .aria_label(label.clone()).tooltip(top_strip_tooltip(label, toggle))
@@ -6112,11 +6126,16 @@ impl AppWindow {
                         Some(command) => this.run_key(command, json!({}), window, cx),
                         None => this.show_dock(&kind, window, cx),
                     }))
-            }))
-            .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
-            .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
-            .child(tabs);
-        let canvas_tools = control()
+                    .into_any_element()
+            })
+            .chain(browser::available().then(|| docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser").into_any_element()))
+            .chain(crate::sim::available().then(|| docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim").into_any_element()))
+            .chain([tabs.into_any_element()])
+            .collect();
+        // Buttons that do not fit wrap onto a second line, out of sight, so none is drawn over the
+        // tabs or cut in half. The empty first child holds the first line open at the bar's height.
+        let canvas_tools = control().min_w_0().h(px(BAR)).flex_wrap().content_start().justify_end().overflow_hidden()
+            .child(div().w_0().h(px(BAR)))
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
                 panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
                     .relative().aria_label("Usage").tooltip(usage_tooltip)
@@ -6156,13 +6175,13 @@ impl AppWindow {
                     }))))
             // Lit while tile view is on: it reads the same state as the shortcut.
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c(if state.locked() { "foreground" } else { "muted-foreground" }), c("hover"))
+            .debug_selector(|| "canvas-tile".into())
             .when(state.locked(), |d| d.bg(c("selected")))
             .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
             .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))));
         // Panel closed, the dock buttons end the strip; panel open, they end the panel header.
-        let panel_open = state.file.is_some() || state.files;
-        let mut dock_tools = Some(dock_tools);
-        let canvas_tools = if panel_open { canvas_tools } else { canvas_tools.children(dock_tools.take()) };
+        let (canvas_tools, mut dock_tools) = if panel_open { (canvas_tools, Some(control().children(dock_buttons))) }
+            else { (canvas_tools.children(dock_buttons), None) };
         let bar = self.window_drag(div().relative().flex().flex_none().items_center().justify_between().w_full().h(px(BAR))
             .child(canvas(|bounds, _, cx| {
                 if cx.try_global::<StripBottom>().map(|b| b.0) != Some(bounds.bottom()) {
@@ -6170,7 +6189,7 @@ impl AppWindow {
                 }
             }, |_, _, _, _| {}).absolute().size_full())
             // With the orchestrator on the left, the traffic lights sit over its header.
-            .pl(px(bar_inset(cfg!(target_os = "macos") && !owns_left, self.fullscreen)))
+            .pl(px(inset))
             .bg(c(strip)), cx);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let (frame, mut bar) = (bar, div().flex().flex_1().min_w_0().h_full()
@@ -6180,7 +6199,9 @@ impl AppWindow {
         // The bar's part above the open panel, and the panel's width.
         let mut above_panel: Option<(Div, f32)> = None;
         if !expanded {
-            bar = bar.child(crumbs.child(div().flex_1().h_full())).child(canvas_tools.flex_none().px(px(8.)));
+            // Gives way, clipped, so the strip above the panel stays over the panel.
+            bar = bar.child(div().flex().flex_1().min_w_0().h_full().items_center().overflow_hidden()
+                .child(crumbs.child(div().flex_1().h_full())).child(canvas_tools.flex_initial().mx(px(8.))));
         }
         let mut row = div().flex_1().min_h_0().w_full().flex();
         if !expanded {
@@ -6191,22 +6212,10 @@ impl AppWindow {
                     .child(self.render_slot("canvas-keys", cx)))));
         }
         if state.file.is_some() || state.files {
-            let full_width = self
-                .bounds
-                .borrow()
-                .get("root")
-                .map(|b| f32::from(b.size.width))
-                .unwrap_or(viewport[0]);
-            let width = state
-                .doc
-                .panel
-                .width
-                .unwrap_or(full_width * 0.45)
-                .max(360.)
-                .min(full_width * 0.75);
-            let width = if expanded { full_width } else { width };
+            let width = panel_width;
             let panel_bounds = self.bounds.clone();
             let mut panel = div()
+                .debug_selector(|| "canvas-panel".into())
                 .child(canvas(move |bounds, _, _| { panel_bounds.borrow_mut().insert("canvas-panel".into(), bounds); }, |_, _, _, _| {}).absolute().size_full())
                 .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
                     if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
@@ -6343,7 +6352,8 @@ impl AppWindow {
             if expanded { bar = bar.child(strip); } else { above_panel = Some((strip, width)); }
             let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
             // The Files tree column, beside a file or a docked PDF or image.
-            let tree_column = |cx: &mut Context<Self>| div().w(px(TREE_WIDTH)).h_full().flex_none().border_l_1()
+            // Beside something, the tree takes at most half of a narrow panel.
+            let tree_column = |cx: &mut Context<Self>| div().debug_selector(|| "panel-tree".into()).w(px(TREE_WIDTH.min(width / 2.))).h_full().flex_none().border_l_1()
                 .border_color(c("border")).child(self.render_slot("canvas-tree", cx));
             if let Some((header, body)) = docked {
                 let tree = self.panel_tree_visible().then(|| tree_column(cx));
@@ -6509,18 +6519,22 @@ impl AppWindow {
                         }))),
             );
             let mut body = div().flex().flex_1().min_h_0();
+            // With no file open and no room beside it for the empty preview, the tree is the panel.
+            let tree_alone = tree_visible && state.file_path().is_none() && width < TREE_WIDTH + PREVIEW_ROOM;
             if let Some(path) = state.file_path() {
                 body = body.child(self.file_body(path, FileHost::Panel, cx));
-            } else {
+            } else if !tree_alone {
                 // Focusable, so a paste here opens the copied file (`paste_open_file`).
                 body = body.child(
-                    div().id("panel-empty").track_focus(&self.panel_paste_focus).flex_1().flex().items_center().justify_center()
+                    div().id("panel-empty").track_focus(&self.panel_paste_focus).flex_1().min_w_0().px(px(12.)).flex().items_center().justify_center().text_center()
                         .text_size(px(12.)).text_color(c("muted-foreground"))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.panel_paste_focus.focus(window, cx)))
                         .child("Select a file to preview it, or paste a copied file"),
                 );
             }
-            if tree_visible {
+            if tree_alone {
+                body = body.child(div().debug_selector(|| "panel-tree".into()).flex_1().min_w_0().h_full().child(self.render_slot("canvas-tree", cx)));
+            } else if tree_visible {
                 body = body.child(tree_column(cx));
             }
             panel = panel.child(body);
@@ -6559,6 +6573,11 @@ impl AppWindow {
 
 /// Width of the Files tree column beside a file or a docked pane.
 pub(super) const TREE_WIDTH: f32 = 275.;
+/// The least the empty preview gets beside the tree.
+const PREVIEW_ROOM: f32 = 240.;
+
+/// The width of one shortcut hint row: two columns and the gap.
+const HINTS_WIDTH: f32 = 332.;
 
 /// Height of the bar the canvas draws across the window top (px at zoom 1).
 const BAR: f32 = 36.;

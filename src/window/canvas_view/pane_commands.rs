@@ -638,7 +638,7 @@ mod tests {
         // Asks for the tool list as Claude Code does, then takes the message.
         let list = r#"{"type":"control_request","request_id":"m","request":{"subtype":"mcp_message","message":{"id":1,"method":"tools/list"}}}"#;
         // The chat starts with `initialize`; the memory tidy that follows sends its prompt at once.
-        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; case \"$line\" in *canopy-init*) printf '%s\\n' '{list}'; read -r listed; read -r line;; esac; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
+        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; case \"$line\" in *canopy-init*) read -r settings; printf '%s\\n' '{list}'; read -r listed; read -r line;; esac; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
         std::fs::set_permissions(bin.join("claude"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         // Never the real CLI, which would run a paid turn: the stand-in comes first on this process's own PATH.
         // SAFETY: the test has this process to itself and no other thread reads the environment yet.

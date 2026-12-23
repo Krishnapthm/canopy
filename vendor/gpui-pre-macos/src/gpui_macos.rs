@@ -54,7 +54,8 @@ pub(crate) use platform::*;
 pub(crate) use window::*;
 
 #[cfg(feature = "font-kit")]
-pub(crate) use text_system::*;
+// canopy: public, as headless tests draw off the main thread, where `MacPlatform` cannot be made.
+pub use text_system::*;
 
 pub use platform::MacPlatform;
 pub use events::{OptionAsAlt, option_as_alt, set_option_as_alt};
