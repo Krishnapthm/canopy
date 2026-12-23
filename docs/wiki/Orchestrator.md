@@ -191,3 +191,5 @@ The chat was a mod until it became part of the app. Canopy removes the shipped `
 The chat's two tools travel over the pipe Canopy already holds to the agent: Claude Code sees an MCP server that lives in Canopy (`--mcp-config` of type `sdk`), Codex gets `dynamicTools` on `thread/start`, and an API brain gets them in its request. There is no server, port or token. `src/orchestrator/` holds the one table of actions that makes the schema and the checks, and each action's reverse; `canvas_view/orchestrator.rs` runs them on the window.
 
 The window receives each request on its control socket. A request with a `caller` is checked by `src/tier.rs`, a pure function of three facts the window gathers: whether the caller is the orchestrator, whether the target is the caller or a transitive child by the core's `parent`, and whether the target is wired to it. Each command declares its required authority in `src/commands.rs`. The runtime calls (run, kill, list, read, send, label, events) go through the `Runtime` trait in `src/runtime.rs`, implemented today by herdr-core.
+
+To see what a turn did and cost, turn on [traces](Traces-and-Evals).

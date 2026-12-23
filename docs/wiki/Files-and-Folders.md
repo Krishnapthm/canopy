@@ -27,6 +27,8 @@ Paths below are relative to the app home.
 | `shared.json` | State shared between mods. |
 | `data/<name>/` | A mod's saved data. |
 | `memory/` | The orchestrator's memory: profile, project cards, notes, journal. Plain Markdown, safe to edit. See [Memory](Memory). |
+| `traces/` | The orchestrator's local traces, when `trace.enabled = true`. See [Traces and Evals](Traces-and-Evals). |
+| `mlflow/` | The store `scripts/trace-view` makes to show traces in MLflow. Safe to delete. |
 | `view.json` | This screen's focus, zoom and recent spaces. |
 | `windows.json` | Positions of mod windows and which ones stay open. |
 | `browser/<pane>.png` | The last browser pane snapshot, kept between runs. |
