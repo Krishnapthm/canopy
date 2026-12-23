@@ -52,6 +52,20 @@ impl Surface {
     pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool { self.focus.contains_focused(window, cx) }
 }
 
+/// Covers its parent while an edge is dragged. Panes and tiles take the pointer from whatever is
+/// behind them, so only something above them hears the whole drag. `moved` gets the pointer's
+/// window x; `done` runs when the button is up, also when it came up outside the window.
+pub(super) fn edge_drag(
+    moved: fn(&mut AppWindow, f32, &mut Window, &mut Context<AppWindow>), done: fn(&mut AppWindow), cx: &mut Context<AppWindow>,
+) -> Div {
+    div().absolute().inset_0().occlude().cursor(CursorStyle::ResizeLeftRight)
+        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
+            if e.pressed_button == Some(MouseButton::Left) { moved(this, f32::from(e.position.x), window, cx) } else { done(this) }
+            cx.notify();
+        }))
+        .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, _, cx| { done(this); cx.notify(); }))
+}
+
 impl AppWindow {
     fn orchestrator_placement(&self, window: &Window) -> Placement {
         let dock = self.canvas_state.doc.orchestrator;
@@ -159,10 +173,11 @@ impl AppWindow {
                 let edge = div().group("orchestrator-resize").relative().flex_none().h_full().w(px(1.))
                     .bg(c(if self.surface.resizing { "ring" } else { "border" }))
                     .group_hover("orchestrator-resize", |d| d.bg(c("ring")))
-                    .child(div().id("orchestrator-resize").absolute().top_0().bottom_0().left(px(-5.)).w(px(6.))
+                    .child(div().id("orchestrator-resize").absolute().top_0().bottom_0().left(px(-5.)).w(px(6.)).occlude()
                         .cursor(CursorStyle::ResizeLeftRight)
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                             this.surface.resizing = true;
+                            cx.notify();
                             cx.stop_propagation();
                         })));
                 match self.person.orchestrator_side {
@@ -172,12 +187,7 @@ impl AppWindow {
             }
             Placement::Narrow | Placement::Hidden => row.child(layout).child(over(surface)),
         };
-        row.on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                if !this.surface.resizing { return; }
-                if e.pressed_button != Some(MouseButton::Left) { this.surface.resizing = false; return; }
-                this.drag_orchestrator(f32::from(e.position.x), window, cx);
-            }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.surface.resizing = false))
+        row.when(self.surface.resizing, |d| d.child(edge_drag(Self::drag_orchestrator, |this| this.surface.resizing = false, cx)))
             .into_any_element()
     }
 
@@ -187,7 +197,6 @@ impl AppWindow {
         let width = match self.person.orchestrator_side { Side::Right => total - x, Side::Left => x };
         self.canvas_state.doc.orchestrator.width = Some(width.clamp(WIDTH[0], WIDTH[1].min(total - MIN_CANVAS).max(WIDTH[0])));
         self.canvas_changed(cx);
-        cx.notify();
     }
 
     /// The one row above the chat. It drags the window, like the bar it stands beside.
@@ -340,6 +349,9 @@ mod tests {
             this.canvas_state.doc.panes.push(crate::canvas::Pane {
                 id: "s1".into(), kind: crate::canvas::Kind::Sub { parent: "gone".into(), sub: "a".into() },
                 rect: [0., 0., 600., 400.].into(), z: 1, space: None, color: None, pinned: None });
+            this.canvas_state.doc.panes.push(crate::canvas::Pane {
+                id: "f1".into(), kind: crate::canvas::Kind::File { path: "/nowhere.md".into(), role: crate::canvas::FileRole::Doc },
+                rect: [700., 0., 600., 400.].into(), z: 2, space: None, color: None, pinned: None });
             this.tile_canvas(true, window, cx);
         });
         settle(cx);
@@ -349,6 +361,44 @@ mod tests {
         assert_eq!(screen(cx), beside + 421.);
         toggle(cx);
         assert_eq!(screen(cx), beside);
+
+        // Its edge drags both ways over panes, which take the pointer from what is behind them.
+        view.update_in(cx, |this, _, cx| { this.person.orchestrator_side = crate::settings::Side::Right; cx.notify(); });
+        settle(cx);
+        let none = gpui::Modifiers::default();
+        let wide = |cx: &mut gpui::VisualTestContext| f32::from(cx.debug_bounds("orchestrator").unwrap().size.width);
+        let card = cx.debug_bounds("pane-card").unwrap();
+        assert!(card.contains(&gpui::point(px(1040.), px(250.))) && card.contains(&gpui::point(px(900.), px(250.))), "the drag crosses a pane: {card:?}");
+        for (from, to) in [(420., 700.), (700., 420.)] {
+            assert_eq!(wide(cx), from);
+            cx.simulate_mouse_down(gpui::point(px(1600. - from - 3.), px(250.)), gpui::MouseButton::Left, none);
+            settle(cx);
+            for x in [1600. - (from + to) / 2., 1600. - to] {
+                cx.simulate_mouse_move(gpui::point(px(x), px(250.)), gpui::MouseButton::Left, none);
+                settle(cx);
+            }
+            cx.simulate_mouse_up(gpui::point(px(1600. - to), px(250.)), gpui::MouseButton::Left, none);
+            settle(cx);
+            assert_eq!(wide(cx), to);
+        }
+        cx.simulate_mouse_move(gpui::point(px(800.), px(250.)), None, none);
+        settle(cx);
+        assert_eq!(wide(cx), 420., "letting go ends the drag");
+        // The Files panel's edge is the same.
+        view.update_in(cx, |this, _, cx| { this.canvas_state.files = true; cx.notify(); });
+        settle(cx);
+        let edge = |cx: &mut gpui::VisualTestContext| f32::from(view.read_with(cx, |this, _| this.bounds.borrow()["canvas-panel"]).left());
+        let start = edge(cx);
+        cx.simulate_mouse_down(gpui::point(px(start - 3.), px(250.)), gpui::MouseButton::Left, none);
+        settle(cx);
+        cx.simulate_mouse_move(gpui::point(px(start - 60.), px(250.)), gpui::MouseButton::Left, none);
+        settle(cx);
+        cx.simulate_mouse_up(gpui::point(px(start - 60.), px(250.)), gpui::MouseButton::Left, none);
+        settle(cx);
+        assert!((edge(cx) - (start - 60.)).abs() <= 1., "{start} -> {}", edge(cx));
+        view.update_in(cx, |this, _, cx| { this.canvas_state.files = false; cx.notify(); });
+        view.update_in(cx, |this, _, cx| { this.person.orchestrator_side = crate::settings::Side::Left; cx.notify(); });
+        settle(cx);
 
         // Expanded, it covers the window and nothing underneath moves or reflows.
         view.update_in(cx, |this, _, cx| { this.surface.expanded = true; cx.notify(); });

@@ -6237,11 +6237,13 @@ impl AppWindow {
                         .bottom_0()
                         .left(px(-5.))
                         .w(px(6.))
+                        .occlude()
                         .cursor(CursorStyle::ResizeLeftRight)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
                                 this.canvas_state.resizing = true;
+                                cx.notify();
                                 cx.stop_propagation();
                             }),
                         )));
@@ -6526,29 +6528,25 @@ impl AppWindow {
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let _ = owns_right;
         div().relative().size_full().flex().flex_col().child(bar).child(row)
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                if this.canvas_state.resizing {
-                    // The panel ends where the orchestrator starts, when that stands to its right.
-                    let right = f32::from(window.viewport_size().width) - this.orchestrator_right_inset(window);
-                    let width = right - f32::from(e.position.x);
-                    this.canvas_state.panel_expanded = false;
-                    this.canvas_state.doc.panel.width = Some(width.clamp(
-                        360.,
-                        ((f32::from(window.viewport_size().width) - this.orchestrator_inset(window)) * 0.75).max(360.),
-                    ));
-                    this.canvas_changed(cx);
-                    cx.notify();
-                }
-            }))
+            .when(self.canvas_state.resizing, |d| d.child(surface::edge_drag(Self::drag_panel, |this| this.canvas_state.resizing = false, cx)))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
-                    this.canvas_state.resizing = false;
                     this.canvas_state.drag = None;
                     this.canvas_state.space_drag = None;
                 }),
             )
             .into_any_element()
+    }
+
+    /// Sets the Files panel's width from the pointer at window `x`.
+    fn drag_panel(&mut self, x: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let total = f32::from(window.viewport_size().width);
+        // The panel ends where the orchestrator starts, when that stands to its right.
+        let width = total - self.orchestrator_right_inset(window) - x;
+        self.canvas_state.panel_expanded = false;
+        self.canvas_state.doc.panel.width = Some(width.clamp(360., ((total - self.orchestrator_inset(window)) * 0.75).max(360.)));
+        self.canvas_changed(cx);
     }
 }
 
