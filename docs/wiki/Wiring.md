@@ -67,11 +67,11 @@ It says nothing when the wires have not changed. In Codex, trust the Canopy hook
 
 ## Talk to peers
 
-Inside any Canopy terminal, agents (and you) use herdr-core to talk to other terminals:
+Inside any Canopy terminal, you can use herdr-core to talk to other terminals. Agents use `canopy send`, `canopy wait` and `canopy read`, which [check that they may](Orchestrator) and then run these:
 
 ```sh
 canopy wire                        # who am I, and who am I wired to?
-hc send t5 "Please review my diff" # paste a message into t5 and press Enter
+hc send t5 "Please review my diff" # paste a message into t5 and press Enter (agents use canopy send)
 hc send --wait t5 "..."            # send, then wait until the turn it started ends
 hc wait t5                         # wait until t5 stops working, or a message arrives
 hc read t5 --lines 40              # print t5's screen plus 40 lines of history

@@ -2,7 +2,7 @@
 // In-app Main Menu and context menus. Opened with openMenu({ tab, target }) (MenuTab in canopy.d.ts,
 // src/menu.rs), which makes it a popup with props { tab, target }; the host sizes, flips and scrolls it.
 // ↑/↓ move, Enter runs, → opens a submenu, ← or Esc closes. An item is
-// [label, command, args, meta?]: meta may carry { icon, tint } (a leading glyph, or a logo when
+// [label, command, args, meta?]: meta may carry { tooltip }, { icon, tint } (a leading glyph, or a logo when
 // tint is false) and { checked: true } for the current choice, drawn as a check on the right. A preview replaces the visible label; a command "worktree" opens the worktree
 // dialog instead, and "sub:<tab>" is a submenu of that tab with args as its
 // target, shown beside the row on hover (shadcn ContextMenuSub). A null
@@ -87,6 +87,7 @@ function items(p, git, agents) {
       [tg.popped ? "Bring back" : "Pop out", tg.popped ? "panel.bring_back" : "panel.pop_out", { terminal: tg.terminal }],
       ...(!tg.popped ? [[tg.expanded ? "Collapse" : "Expand", "canvas.expand", { terminal: tg.terminal }]] : []),
       ...(tg.finished ? [["Clear finished", "canvas.clear_finished", { terminal: tg.terminal }]] : []),
+      ["Show changes", "agent.changes", { terminal: tg.terminal }, { tooltip: "Everything changed in this repository since the helper started, by anyone" }],
       ["Bring to front", "canvas.front", { terminal: tg.terminal }],
       ["Send to back", "canvas.back", { terminal: tg.terminal }],
       ["Close terminal", "canvas.close", { terminal: tg.terminal }],
@@ -235,6 +236,7 @@ export default class Menu extends View {
             .text_color(t.foreground)
             .when(i === at, (el) => el.bg(t.selected))
             .hover((s) => s.bg(t.hover))
+            .when(!!it[3]?.tooltip, el => el.tooltip(it[3].tooltip))
             // A leading icon (meta `{ icon, tint }`): a glyph in the text color, or a logo in its own
             // colors. Rows without one keep the slot when others have one, so labels line up.
             .when(!!it[3]?.icon, el => el.child(it[3].tint === false ? image(it[3].icon).w(14).h(14).flex_none() : svg(it[3].icon).size(14).flex_none().text_color(t.foreground)))

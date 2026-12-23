@@ -22,6 +22,7 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod orchestrator;
+pub(super) use orchestrator::Ask;
 mod surface;
 pub(in crate::window) use surface::Surface;
 mod verify;
@@ -7274,6 +7275,191 @@ mod input_tests {
         });
         cx.run_until_parked();
         (view, cx)
+    }
+
+    const FOCUS: &str = "window::canvas_view::input_tests::pane_focus_by_address";
+
+    #[test]
+    fn pane_focus_takes_a_terminal_address() { in_own_process(FOCUS); }
+
+    /// A helper card and a toast name a terminal by its address, which is its canvas pane's id.
+    #[gpui::test]
+    fn pane_focus_by_address(cx: &mut TestAppContext) {
+        if !running_alone(FOCUS) { return; }
+        let (view, cx) = panes(cx);
+        // The fixture's image pane names a missing file, which would fail for its own reason.
+        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
+        for tiled in [false, true] {
+            view.update_in(cx, |this, window, cx| {
+                if tiled { this.tile_canvas(true, window, cx); }
+                this.canvas_state.selected.clear();
+                this.canvas_state.mode = true;
+                this.surface.expanded = true;
+                let reply = this.run_as("pane.focus", json!({"pane":"t1"}), true, window, cx);
+                assert!(reply.get("error").is_none(), "tiled {tiled}: {reply}");
+                assert_eq!(this.canvas_state.selected, ["t1"], "tiled {tiled}");
+                assert!(!this.canvas_state.mode && !this.surface.expanded, "tiled {tiled}: entered, the chat no longer over it");
+            });
+            cx.run_until_parked();
+        }
+        view.update_in(cx, |this, window, cx| {
+            let helper = crate::thread::Entry::Helper { pane: "t7".into(), name: "Haiku 2".into(), task: String::new() };
+            this.chat.add(helper).unwrap();
+            let reply = this.run_as("pane.focus", json!({"pane":"t7"}), true, window, cx);
+            assert_eq!(reply["error"], "Haiku 2 has ended");
+            assert_eq!(this.run_as("pane.focus", json!({"pane":"nope"}), true, window, cx)["error"], "no such pane");
+        });
+    }
+
+    const ASKS: &str = "window::canvas_view::input_tests::an_asking_agent";
+
+    #[test]
+    fn an_asking_agent_is_told_and_guarded_settings_always_ask() { in_own_process(ASKS); }
+
+    #[gpui::test]
+    fn an_asking_agent(cx: &mut TestAppContext) {
+        if !running_alone(ASKS) { return; }
+        let (view, cx) = panes(cx);
+        // The fixture's image pane names a missing file, which would fail for its own reason.
+        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            let mut ask = |this: &mut AppWindow, command: &str, args: serde_json::Value| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                this.held_reply = Some(tx);
+                let now = this.gate("t1", command, &args, window, cx);
+                let dialog = this.overlays.last().map(|o| o.id.clone());
+                (now, rx, dialog)
+            };
+            // A no: closing the dialog answers the waiting command.
+            let (now, rx, dialog) = ask(this, "terminal.kill", json!({"terminal":"t1"}));
+            assert!(now.unwrap()["asked"].is_string());
+            assert_eq!(rx.try_recv().unwrap(), json!({"waiting": true}));
+            let id = dialog.unwrap();
+            this.close_overlay(&id, window, cx);
+            let answer = rx.try_recv().unwrap();
+            assert_eq!(answer["approved"], false);
+            assert!(answer["error"].as_str().unwrap().contains("said no to terminal.kill on t1"));
+        });
+        view.update_in(cx, |this, window, cx| {
+            // A yes with Always allow: the command's reply, and only that command is remembered.
+            let (tx, rx) = std::sync::mpsc::channel();
+            this.held_reply = Some(tx);
+            this.gate("t1", "config.set", &json!({"key":"orchestrator.confirm","value":"never"}), window, cx).unwrap();
+            let id = this.overlays.last().unwrap().id.clone();
+            let _ = rx.try_recv();
+            let run = json!({"command":"config.set", "args":{"key":"canvas.gap","value":12}, "ask": id, "dont_ask": true});
+            let ran = this.run_as("orchestrator.run", run.clone(), true, window, cx);
+            assert!(ran.get("error").is_none(), "{ran}");
+            assert_eq!(rx.try_recv().unwrap()["approved"], true);
+            assert_eq!(this.person.orchestrator_allow, [crate::tier::Allowed::try_from("config.set:canvas.gap".to_owned()).unwrap()]);
+            assert!(this.run_as("orchestrator.run", run, true, window, cx)["error"].as_str().unwrap().contains("already answered"));
+            // Neither that allowance nor `never` covers a guarded setting; `app.core` is never theirs.
+            this.person.orchestrator_confirm = crate::tier::Confirm::Never;
+            assert!(this.gate("t1", "config.set", &json!({"key":"orchestrator.confirm","value":"never"}), window, cx).unwrap()["asked"].is_string());
+            assert!(this.gate("t1", "config.set", &json!({"key":"app.core","value":"/x"}), window, cx).unwrap()["error"].is_string());
+            assert!(this.gate("t1", "config.set", &json!({"key":"canvas.gap","value":1}), window, cx).is_none());
+        });
+    }
+
+    const SHORTHAND: &str = "window::canvas_view::input_tests::shorthand_is_checked";
+
+    #[test]
+    fn a_command_is_checked_as_it_will_run() { in_own_process(SHORTHAND); }
+
+    /// `name:value` and the 0.1.0 names are spelled out before any check, so none sees less than the run.
+    #[gpui::test]
+    fn shorthand_is_checked(cx: &mut TestAppContext) {
+        if !running_alone(SHORTHAND) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            this.live.insert("t5".into(), json!({"state":"live", "pid":5, "program":{"agent":true,"key":"claude"}, "labels":{}}));
+            let mut ask = |this: &mut AppWindow, command: &str, args: serde_json::Value| {
+                let before = this.overlays.len();
+                let reply = this.control(json!({"do": command, "caller": "t1", "args": args}), window, cx);
+                let card = (this.overlays.len() > before).then(|| this.copies[&this.overlays.last().unwrap().slot].inst.props["detail"].as_str().unwrap().to_owned());
+                (reply, card)
+            };
+            for key in ["orchestrator.confirm", "orchestrator.allow", "agents.hook_trust", "brain.active"] {
+                let (reply, card) = ask(this, &format!("config.set:{key}"), json!({"value": "never"}));
+                assert!(reply["asked"].is_string() && card.unwrap().contains(key), "{key}: {reply}");
+            }
+            let (reply, card) = ask(this, "config.set:app.core", json!({"value": "/x"}));
+            assert!(reply["error"].as_str().unwrap().contains("only the user") && card.is_none(), "{reply}");
+            let (reply, card) = ask(this, "terminal.kill:t5", json!(null));
+            assert!(reply["asked"].is_string() && card.unwrap().contains("terminal: t5"), "{reply}");
+            // An old name is checked under its new one.
+            let (reply, card) = ask(this, "context.close", json!(null));
+            assert!(reply["asked"].is_string() && card.unwrap().contains("tab.close"), "{reply}");
+            // The card shows what is approved, and says what was cut.
+            let long = format!("a\n{}", "x".repeat(400));
+            let (_, card) = ask(this, "config.set", json!({"key":"orchestrator.confirm", "value": long}));
+            let card = card.unwrap();
+            assert!(card.contains("key: orchestrator.confirm") && card.contains("value: a?x") && card.contains('…') && !card.contains(&"x".repeat(100)), "{card}");
+        });
+    }
+
+    const RETRY: &str = "window::canvas_view::input_tests::retried_and_orphaned_questions";
+
+    #[test]
+    fn a_retried_command_asks_once_and_a_gone_agent_is_never_typed_to() { in_own_process(RETRY); }
+
+    #[gpui::test]
+    fn retried_and_orphaned_questions(cx: &mut TestAppContext) {
+        if !running_alone(RETRY) { return; }
+        let (view, cx) = panes(cx);
+        let claude = json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}});
+        let shell = json!({"state":"live", "pid":1, "program":{"shell":true,"key":"shell"}, "labels":{}});
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), claude.clone());
+            let ask = |this: &mut AppWindow, window: &mut Window, cx: &mut Context<AppWindow>| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                this.held_reply = Some(tx);
+                this.gate("t1", "terminal.kill", &json!({"terminal":"t1"}), window, cx).unwrap();
+                assert_eq!(rx.try_recv().unwrap(), json!({"waiting": true}));
+                rx
+            };
+            let killed = ask(this, window, cx);
+            let retried = ask(this, window, cx);
+            let dialogs = this.overlays.iter().filter(|o| o.kind == crate::window::OverlayKind::Dialog).count();
+            assert_eq!((this.asks.len(), dialogs), (1, 1), "one question");
+            assert!(killed.try_recv().unwrap()["asked"].is_string(), "the earlier command is let go");
+            // The agent exits: the dialog goes, and nothing runs.
+            this.live.insert("t1".into(), shell.clone());
+            this.close_stale_asks(window, cx);
+            assert!(this.asks.is_empty() && retried.try_recv().unwrap()["approved"] == false);
+            // An answer for an agent that left a shell behind is told to the user, not typed.
+            this.live.insert("t1".into(), claude.clone());
+            drop(ask(this, window, cx));
+            this.live.insert("t1".into(), shell.clone());
+            let id = this.asks.keys().next().unwrap().clone();
+            this.close_overlay(&id, window, cx);
+            let toast = this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
+            assert!(toast.contains("Could not tell") && toast.contains("no longer runs there") && toast.contains("said no to terminal.kill on t1"), "{toast}");
+        });
+    }
+
+    const SWITCHED: &str = "window::canvas_view::input_tests::actions_outlive_their_thread";
+
+    #[test]
+    fn actions_finished_after_the_thread_changed_are_reported() { in_own_process(SWITCHED); }
+
+    #[gpui::test]
+    fn actions_outlive_their_thread(cx: &mut TestAppContext) {
+        if !running_alone(SWITCHED) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            let generation = this.chat.start_act();
+            this.chat.new_thread();
+            let outcome = crate::orchestrator::Outcome { text: "1. open: done (pane p1)\nNot run: 2. close".into(), ok: false,
+                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Forget("x".into())], steps: vec![] };
+            let profiles = crate::brain::profile::Profiles::load().unwrap();
+            assert!(!this.chat_act_done(generation, outcome, &profiles, window, cx), "no brain is waiting for it");
+            assert!(this.chat.take_undo().is_some(), "Undo is kept");
+            let toast = this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
+            assert!(toast.contains("Not run: 2. close"), "{toast}");
+        });
     }
 
     const DRAFT: &str = "window::canvas_view::input_tests::dirty_panel_guard";

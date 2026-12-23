@@ -13,7 +13,6 @@ use crate::orchestrator::{self, HelperReport, Need};
 use crate::brain::{ToolCallId, ToolReply};
 use crate::settings::{AfterAction, NotifyWhen, Warm};
 use serde::Deserialize as _;
-use crate::tier;
 use crate::thread::{Decision, Project};
 
 /// How long a warm process outlives a closed chat.
@@ -224,6 +223,7 @@ impl AppWindow {
                 self.chat_message(body, &profiles, window, cx);
             }
             "chat.stop" => {
+                self.chat.stop_act();
                 if let Some((pending, card)) = self.chat.drop_act() {
                     self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
                     self.chat_send(vec![card], cx);
@@ -352,6 +352,8 @@ impl AppWindow {
 
     /// A switch took effect: the pane shows it, and a new brain is looked into again.
     fn chat_switched(&mut self, switch: &Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        // A switch applied during a turn cut it off.
+        self.chat_write_trace(window, cx);
         self.chat_push_state(profiles, cx);
         if switch.brain().is_some() { self.chat_refresh(window, cx); }
     }
@@ -367,12 +369,15 @@ impl AppWindow {
                 if self.chat.act_waiting() {
                     return self.chat.tool_reply(call, ToolReply::error("Another list is waiting for the user's answer. Put every change in one list."));
                 }
+                if self.chat.acting() {
+                    return self.chat.tool_reply(call, ToolReply::error("The last list is still running. Put every change in one list."));
+                }
                 let scene = self.orchestrator_scene();
                 let checked = match orchestrator::parse(&args, &scene) {
                     Ok(checked) => checked,
                     Err(e) => return self.chat.tool_reply(call, ToolReply::error(format!("Nothing was changed. {e}"))),
                 };
-                let Some(detail) = orchestrator::card(&checked.actions, &scene, self.person.orchestrator_confirm) else {
+                let Some(detail) = orchestrator::card(&checked.actions, &scene, self.person.orchestrator_confirm, &self.person.orchestrator_allow) else {
                     return self.chat_run_act(call, checked, profiles, window, cx);
                 };
                 let card = self.chat.ask_act(call, args, detail.clone());
@@ -384,29 +389,56 @@ impl AppWindow {
 
     /// The user answered an `act` card. Yes runs the whole list, no runs nothing.
     fn chat_act_answered(&mut self, pending: chat::PendingAct, decision: Decision, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        match decision {
-            Decision::Denied => return self.chat.tool_reply(pending.call, ToolReply::error("The user said no. Nothing was changed.")),
-            Decision::Always => match crate::settings::set_setting("orchestrator.confirm", &json!("never")) {
-                Ok(()) => self.person.orchestrator_confirm = tier::Confirm::Never,
-                Err(e) => self.chat_toast("Could not save orchestrator.confirm", e, Level::Error, Some(open_config()), window, cx),
-            },
-            Decision::Allowed => {}
+        if decision == Decision::Denied {
+            return self.chat.tool_reply(pending.call, ToolReply::error("The user said no. Nothing was changed."));
         }
         // The canvas may have changed while the card waited.
-        match orchestrator::parse(&pending.args, &self.orchestrator_scene()) {
-            Ok(checked) => self.chat_run_act(pending.call, checked, profiles, window, cx),
+        let scene = self.orchestrator_scene();
+        match orchestrator::parse(&pending.args, &scene) {
+            Ok(checked) => {
+                if decision == Decision::Always { self.chat_always_allow(&checked.actions, &scene, window, cx); }
+                self.chat_run_act(pending.call, checked, profiles, window, cx)
+            }
             Err(e) => self.chat.tool_reply(pending.call, ToolReply::error(format!("The canvas changed. Nothing was done. {e}"))),
         }
     }
 
+    /// "Always allow" on a card: remembers the kinds of action that made it ask, and says when a
+    /// guarded setting among them will be asked again.
+    fn chat_always_allow(&mut self, actions: &[orchestrator::Action], scene: &orchestrator::Scene, window: &mut Window, cx: &mut Context<Self>) {
+        let (policy, allow) = (self.person.orchestrator_confirm, &self.person.orchestrator_allow);
+        let kinds: Vec<String> = actions.iter().filter(|a| !a.guarded() && a.asks(scene, policy, allow)).map(|a| a.kind()).collect();
+        if let Err(e) = self.orchestrator_allow(&kinds.iter().map(String::as_str).collect::<Vec<_>>()) {
+            self.chat_toast("Could not save orchestrator.allow", e, Level::Error, Some(open_config()), window, cx);
+        }
+        if actions.iter().any(|a| a.guarded()) {
+            self.chat_toast("Canopy will ask about this setting again", "Guarded settings are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
+        }
+    }
+
     fn chat_run_act(&mut self, call: ToolCallId, checked: orchestrator::Call, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let outcome = self.orchestrator_act(&checked.actions, window, cx);
-        let end = outcome.ok && !checked.go_on && self.person.orchestrator_after_action == AfterAction::Quiet;
-        self.chat.trace.steps(&outcome.steps);
+        let (generation, go_on, profiles) = (self.chat.start_act(), checked.go_on, profiles.clone());
+        self.orchestrator_act(orchestrator::Run::new(checked.actions), move |this, outcome, window, cx| {
+            let end = outcome.ok && !go_on && this.person.orchestrator_after_action == AfterAction::Quiet;
+            let reply = ToolReply { text: outcome.text.clone(), ok: outcome.ok, end, image: None };
+            // Before the line is written: the turn may have ended while a message was typed.
+            this.chat.trace.steps(&call, &outcome.steps);
+            if this.chat_act_done(generation, outcome, &profiles, window, cx) { this.chat.tool_reply(call, reply); }
+        }, window, cx);
+    }
+
+    /// Records what a list did, with its Undo, in the thread now shown. False when a new thread or
+    /// brain came meanwhile: there is no brain to tell, so the user is told instead.
+    pub(in crate::window) fn chat_act_done(&mut self, generation: u64, outcome: orchestrator::Outcome, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let same = self.chat.finish_act(generation);
+        self.chat_write_trace(window, cx);
         let events = self.chat.acted(&outcome.line, outcome.undo);
         self.chat_send(events, cx);
         self.chat_push_state(profiles, cx);
-        self.chat.tool_reply(call, ToolReply { text: outcome.text, ok: outcome.ok, end, image: None });
+        if !same {
+            self.chat_toast("The last actions finished after the chat changed", outcome.text, Level::Warning, Some(open_chat()), window, cx);
+        }
+        same
     }
 
     /// Takes the last act back.
@@ -718,7 +750,7 @@ impl AppWindow {
     }
 
     /// Follows the active space: its folder's thread, or the general one at Home.
-    pub(in crate::window) fn chat_follow_space(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn chat_follow_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let local = |s: &model::Space| (s.machine.is_none() && !s.folder.is_empty()).then(|| (Project::folder(std::path::Path::new(&s.folder)), self.model.space_name(s, &home())));
         let spaces: Vec<_> = self.model.spaces.iter().filter_map(local).collect();
         let shown = if self.has_canvas() { self.canvas_state.doc.room.as_deref().and_then(|r| self.model.space(r)) } else { self.model.active_space() };
@@ -727,6 +759,8 @@ impl AppWindow {
             && let Ok(profiles) = Profiles::load()
         {
             self.chat_push_thread(&profiles, cx);
+            // Leaving a thread cuts its turn off.
+            self.chat_write_trace(window, cx);
         }
     }
 
@@ -735,7 +769,7 @@ impl AppWindow {
         // A broken file was already reported by the settings loader.
         if let Some(slot) = &self.chat_view { slot.view.update(cx, |view, cx| view.set_prefs(&self.person, cx)); }
         let Ok(profiles) = Profiles::load() else { return };
-        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); }
+        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); self.chat_write_trace(window, cx); }
         let problems = profiles.program_problems(&self.person);
         if !problems.is_empty() {
             self.chat_toast("A brain profile cannot run", problems.join("\n"), Level::Warning, Some(open_config()), window, cx);

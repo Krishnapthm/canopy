@@ -439,6 +439,10 @@ pub struct AppWindow {
     agent: Option<String>,
     /// The agent view that has the keyboard, so it's only taken on change.
     agent_focused: Option<String>,
+    /// A CLI of another build was already told.
+    warned_build: bool,
+    /// Commands agents wait on the user's answer for, by dialog overlay id.
+    asks: std::collections::HashMap<String, canvas_view::Ask>,
     /// Panes showing another terminal for now (pane → address), e.g. a sub-agent
     /// looked at in place of its parent. Not saved; the pane keeps its own.
     swapped: HashMap<String, String>,
@@ -616,6 +620,8 @@ impl AppWindow {
             layout_name: "main".into(),
             agent: None,
             agent_focused: None,
+            warned_build: false,
+            asks: Default::default(),
             swapped: HashMap::new(),
             float_drag: None,
             pane_drag: None,
@@ -2391,6 +2397,7 @@ impl AppWindow {
             }
         }
         let previous = std::mem::replace(&mut self.live, live);
+        self.close_stale_asks(window, cx);
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
         // A new sub-agent changes only this list; mods that show teams need to redraw.
         #[cfg(target_os = "macos")]
@@ -3331,27 +3338,12 @@ impl AppWindow {
 
     /// Runs a command and says what it made or why not. Scripts and agents
     /// (`person: false`) never get a dialog: a missing argument is an error.
-    fn run_as(&mut self, name: &str, mut args: Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Value {
-        // A mod someone edited under 0.1.0 still says project.* / context.*.
-        let current = crate::keys::current(name);
-        let name = current.as_str();
-        // `name:value`, as in keys.json.
-        if let Some((n, v)) = name.split_once(':')
-            && let Some(c) = crate::commands::find(n)
-        {
-            if let Err(error) = crate::commands::validate_args(c, &args) {
-                return json!({ "error": error });
-            }
-            if c.args.is_empty() {
-                return json!({ "error": format!("{n}: unexpected shorthand argument; valid arguments: none") });
-            }
-            let mut short = crate::commands::shorthand(c, v);
-            if let (Some(s), Some(extra)) = (short.as_object_mut(), args.as_object()) {
-                s.extend(extra.clone());
-            }
-            args = short;
-            return self.run_as(n, args, person, window, cx);
-        }
+    fn run_as(&mut self, name: &str, args: Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let (name, mut args) = match crate::commands::resolve(name, args) {
+            Ok(resolved) => resolved,
+            Err(error) => return json!({ "error": error }),
+        };
+        let name = name.as_str();
         let Some(command) = crate::commands::find(name) else {
             // `<mod>.<command>` goes to that mod's nextCommand().
             if let Some((m, c)) = name.split_once('.')
@@ -3490,7 +3482,7 @@ impl AppWindow {
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
-            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
+            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
@@ -3837,6 +3829,15 @@ impl AppWindow {
                     cx.notify();
                     return;
                 }
+                // A terminal's canvas pane goes by its address, so `pane` may name either (a helper
+                // card, a toast): go to it as `agent.focus` does.
+                if let Some(id) = Self::owned(a, "pane") && self.model.pane_of(&id).is_some() && self.canvas_state.doc.panes.iter().any(|p| p.id == id) {
+                    // Asked by the user: not left under the orchestrator they clicked in.
+                    if person { self.uncover_orchestrator(window, cx); }
+                    self.focus_agent(&id);
+                    if self.has_canvas() { self.enter_canvas_agent(id, window, cx); }
+                    return;
+                }
                 if Self::arg(a, "pane").is_none()
                     && let Some(terminal) = Self::arg(a, "terminal")
                     && let Some(block) = self.chrome.visible_blocks().into_iter().find(|n| n.terminal() == Some(terminal))
@@ -3852,8 +3853,12 @@ impl AppWindow {
                     cx.notify();
                     return;
                 }
-                let pane = Self::owned(a, "pane").or_else(|| Self::arg(a, "terminal").and_then(|t| self.model.pane_of(t)));
-                let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else { return self.fail("no such pane") };
+                let pane = Self::owned(a, "pane").map(|p| self.model.pane_of(&p).unwrap_or(p)).or_else(|| Self::arg(a, "terminal").and_then(|t| self.model.pane_of(t)));
+                let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else {
+                    // A helper that ended has no pane left: say which one.
+                    let ended = Self::arg(a, "pane").and_then(|id| self.chat.helpers().into_iter().find(|(t, _)| t == id));
+                    return self.fail(ended.map_or_else(|| "no such pane".into(), |(_, name)| format!("{name} has ended")));
+                };
                 self.focused_block = None;
                 self.model.focus_pane(&p);
                 self.focused_pane = None;
@@ -4576,6 +4581,8 @@ impl AppWindow {
                 mods::set_shared("settings.record-shortcut".into(), Value::Null);
             }
             let o = self.overlays.remove(i);
+            // A question closed without a yes is a no.
+            if let Some(ask) = self.asks.remove(&o.id) { self.answer_ask(ask, None, window, cx); }
             if self.win_drag.as_ref().is_some_and(|d| d.id == o.id) {
                 self.win_drag = None;
             }
@@ -4672,6 +4679,7 @@ impl AppWindow {
                     let _ = reply.send(json!({"edit":"unavailable"}));
                 }
             }
+            Request::Tell(tell) => self.tell(tell, window, cx),
             Request::Control { cmd, reply } => {
                 self.held_reply = Some(reply);
                 let answer = self.control(cmd, window, cx);
@@ -4681,11 +4689,24 @@ impl AppWindow {
     }
 
     fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        // A second launch (`raise`) is a plain socket write; every CLI request names its build.
+        if cmd.get("raise").is_none()
+            && let Some(other) = crate::control::other_build(cmd.get("build").and_then(Value::as_str))
+            && !std::mem::replace(&mut self.warned_build, true)
+        {
+            let body = format!("It is {other}; this window is {}. Reinstall or restart so both match.", crate::control::shown_build(crate::control::build()));
+            self.toast(Toast { title: "The canopy command is another build".into(), body: Some(body), level: Level::Warning, action: None }, window, cx);
+        }
         if let Some(terminal) = cmd.get("ping").and_then(Value::as_str) {
             return json!({ "live": self.live.contains_key(terminal) });
         }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
-            let args = cmd.get("args").cloned().unwrap_or(Value::Null);
+            // Before any gate: each checks the command and arguments that will run.
+            let (name, args) = match crate::commands::resolve(name, cmd.get("args").cloned().unwrap_or(Value::Null)) {
+                Ok(resolved) => resolved,
+                Err(error) => return json!({ "error": error }),
+            };
+            let name = name.as_str();
             // An agent's request names its terminal; no caller is the person at the window.
             let caller = cmd.get("caller").and_then(Value::as_str).filter(|c| !c.is_empty());
             if let Some(caller) = caller

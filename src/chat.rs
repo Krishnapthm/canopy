@@ -262,6 +262,7 @@ fn look_step(args: &Value) -> Option<(&'static str, String)> {
         orchestrator::Look::Memory(terms) => ("Searched memory", terms),
         orchestrator::Look::Setting(key) => ("Read setting", key),
         orchestrator::Look::Screenshot(pane) => ("Took a screenshot of", pane),
+        orchestrator::Look::Changes(pane) => ("Read the changes of", pane),
     })
 }
 
@@ -534,6 +535,9 @@ pub struct Chat {
     acts: u64,
     /// The last act that can be undone: its line's id and the reverses.
     undo: Option<(String, Vec<Reverse>)>,
+    /// An `act` list is running (a message of it is being typed), and whether it was stopped.
+    acting: bool,
+    act_stopped: bool,
     /// The running turn answers a helper report, not the user: it may not change anything.
     report_turn: bool,
     /// The local trace of each turn (`trace.enabled`); the window configures and writes it.
@@ -565,7 +569,7 @@ impl Chat {
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
-            pending_act: None, acts: 0, undo: None, report_turn: false, idle: None, trace: Default::default(),
+            pending_act: None, acts: 0, undo: None, acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
             warmed: false, reported: BTreeMap::new() }
     }
 
@@ -588,6 +592,7 @@ impl Chat {
         self.reports.clear();
         self.pending_act = None;
         self.undo = None;
+        self.act_stopped = true;
         self.report_turn = false;
         self.idle = None;
         self.trace.stop();
@@ -1056,6 +1061,14 @@ impl Chat {
         }
         m.push
     }
+
+    /// One list runs at a time, so messages to an agent arrive in order.
+    pub fn acting(&self) -> bool { self.acting }
+    pub fn act_stopped(&self) -> bool { self.act_stopped }
+    pub fn stop_act(&mut self) { self.act_stopped = true; }
+    /// Returns the thread's generation: a run that ends in another one records nothing.
+    pub fn start_act(&mut self) -> u64 { (self.acting, self.act_stopped) = (true, false); self.generation }
+    pub fn finish_act(&mut self, generation: u64) -> bool { self.acting = false; self.generation == generation }
 
     /// Holds an `act` until the user answers. Returns the card to show.
     pub fn ask_act(&mut self, call: ToolCallId, args: Value, detail: String) -> Value {
@@ -1872,6 +1885,7 @@ mod tests {
     #[test]
     fn a_failed_look_shows_and_records_its_error() {
         let (mut chat, dir, generation) = live_chat("look");
+        chat.trace.set(Some(crate::trace::Config { dir: dir.join("traces"), content: false, keep_days: 30 }));
         chat.send("look", "claude", Scene::default());
         let id = ToolCallId("l1".into());
         chat.on_event(generation, BrainEvent::Tool { id: id.clone(), tool: Tool::Look, args: json!({"what": "pane", "target": "t9"}) }, 0).unwrap();
@@ -1879,7 +1893,13 @@ mod tests {
         assert_eq!((&shown[0]["args"]["entry"]["ok"], &shown[0]["args"]["entry"]["summary"]), (&json!(false), &json!("no pane \"t9\"")));
         assert!(matches!(chat.thread().unwrap().entries().last().map(|e| e.entry.clone()), Some(Entry::Tool { ok: Some(false), .. })));
         assert!(chat.looked(&id, &ToolReply::ok("late")).is_empty());
+        chat.tool_reply(id, ToolReply::error("no pane \"t9\""));
         chat.shutdown();
+        for batch in chat.trace.take() { batch.write().unwrap(); }
+        let file = std::fs::read_dir(dir.join("traces")).unwrap().next().unwrap().unwrap().path();
+        let traced = std::fs::read_to_string(file).unwrap();
+        let span: Value = serde_json::from_str(traced.lines().find(|l| l.contains("look pane")).unwrap()).unwrap();
+        assert_eq!((&span["ok"], &span["error"]), (&json!(false), &json!("no pane \"t9\"")));
         std::fs::remove_dir_all(dir).ok();
     }
 

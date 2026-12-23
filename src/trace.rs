@@ -12,7 +12,7 @@ use chrono::NaiveDate;
 use serde_json::{Map, Value, json};
 
 use crate::brain::{TokenUsage, ToolCallId};
-use crate::orchestrator::{Step, Tool};
+use crate::orchestrator::{Look, Step, Tool};
 
 /// The most bytes of one stored text.
 const TEXT_BYTES: usize = 4000;
@@ -80,6 +80,8 @@ pub struct Tracer {
     effort: String,
     turn: Option<Turn>,
     ready: Vec<Batch>,
+    /// The last turn that ended while an `act` was unanswered: its list may still be running.
+    late: Option<(Turn, Config)>,
     /// A write failed and the user has been told.
     pub told: bool,
 }
@@ -153,6 +155,13 @@ fn outcome(ok: bool, error: Option<&str>) -> Map<String, Value> {
     m
 }
 
+/// `lines` of `turn`, for today's file of its thread.
+fn batch<'a>(config: &Config, turn: &Turn, lines: impl Iterator<Item = &'a Value>) -> Batch {
+    let text = lines.map(|s| format!("{s}\n")).collect();
+    let day = crate::memory::now().date();
+    Batch { #[cfg(test)] trace: turn.trace.clone(), path: config.dir.join(format!("{}.{day}.jsonl", turn.thread)), day, keep_days: config.keep_days, text }
+}
+
 impl Tracer {
     /// Takes the user's `trace.*` settings, for the turns that start from now on.
     pub fn configure(&mut self, person: &crate::settings::Person) {
@@ -210,20 +219,24 @@ impl Tracer {
         turn.calls.push(Call { id: call.clone(), tool, args: args.clone(), start: now, stepped: false });
     }
 
-    /// The actions of the running `act`, as they ran: back to back, ending now.
-    pub fn steps(&mut self, steps: &[Step]) {
+    /// The actions of the `act` call `call`, as they ran. A list that outlives its turn (the
+    /// user stopped it, or left the thread, while a message was typed) is still added to it.
+    pub fn steps(&mut self, call: &ToolCallId, steps: &[Step]) {
         let content = self.content();
-        let Some(turn) = &mut self.turn else { return };
-        let Some(at) = turn.calls.iter().position(|c| c.tool == Tool::Act) else { return };
+        let has = |t: &Turn| t.calls.iter().any(|c| c.id == *call);
+        let running = self.turn.as_ref().is_some_and(has);
+        let turn = if running { self.turn.as_mut() } else { self.late.as_mut().map(|l| &mut l.0).filter(|t| has(t)) };
+        let Some(turn) = turn else { return };
+        let Some(at) = turn.calls.iter().position(|c| c.id == *call) else { return };
         turn.calls[at].stepped = true;
         let args = turn.calls[at].args.clone();
-        let now = Instant::now();
-        let mut from = now.checked_sub(std::time::Duration::from_millis(steps.iter().map(|s| s.ms).sum())).unwrap_or(now).max(turn.start);
         for (i, step) in steps.iter().enumerate() {
             let mut extra = outcome(step.error.is_none(), step.error.as_deref());
             if content { extra.insert("input".into(), clean_json(&args["actions"][i]).into()); }
-            turn.span("action", step.verb, from, step.ms, extra);
-            from += std::time::Duration::from_millis(step.ms);
+            turn.span("action", step.verb, step.start, step.ms, extra);
+        }
+        if !running && let Some((turn, config)) = self.late.take() {
+            self.ready.push(batch(&config, &turn, turn.spans.iter()));
         }
     }
 
@@ -238,7 +251,7 @@ impl Tracer {
         if call.stepped { return; }
         // Only `look`'s kind is kept without content: its target and the result are the user's.
         let name = match call.tool {
-            Tool::Look => format!("look {}", call.args["what"].as_str().filter(|w| ["pane", "memory", "setting", "screenshot"].contains(w)).unwrap_or("?")),
+            Tool::Look => format!("look {}", call.args["what"].as_str().filter(|w| Look::KINDS.contains(w)).unwrap_or("?")),
             Tool::Act => "act".to_owned(),
         };
         let mut extra = outcome(ok, (!ok).then_some(result));
@@ -277,7 +290,7 @@ impl Tracer {
     /// The turn ended. `usage` stands in when the brain reported no single calls.
     pub fn finish(&mut self, usage: Option<&TokenUsage>) {
         let Some(config) = &self.config else { self.turn = None; return };
-        let Some(turn) = self.turn.take() else { return };
+        let Some(mut turn) = self.turn.take() else { return };
         let mut used = turn.usage;
         let mut context = turn.context;
         if let Some(u) = usage.filter(|_| context == 0) {
@@ -288,11 +301,13 @@ impl Tracer {
             "start": turn.start_ms, "ms": millis(turn.start, Instant::now()), "model": self.model, "effort": self.effort,
             "tokens": tokens(&used, context), "ok": turn.error.is_none()});
         if let Some(e) = &turn.error { root["error"] = e.as_str().into(); }
-        if !turn.input.is_empty() { root["input"] = turn.input.into(); }
-        if !turn.output.is_empty() { root["output"] = turn.output.into(); }
-        let text = std::iter::once(&root).chain(&turn.spans).map(|s| format!("{s}\n")).collect();
-        let day = crate::memory::now().date();
-        self.ready.push(Batch { #[cfg(test)] trace: turn.trace, path: config.dir.join(format!("{}.{day}.jsonl", turn.thread)), day, keep_days: config.keep_days, text });
+        if !turn.input.is_empty() { root["input"] = turn.input.as_str().into(); }
+        if !turn.output.is_empty() { root["output"] = turn.output.as_str().into(); }
+        self.ready.push(batch(config, &turn, std::iter::once(&root).chain(&turn.spans)));
+        if turn.calls.iter().any(|c| c.tool == Tool::Act) {
+            turn.spans.clear();
+            self.late = Some((turn, config.clone()));
+        }
     }
 
     /// The turn was cut off: the process ended, or the thread was left.
@@ -386,7 +401,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         let call = ToolCallId("c1".into());
         t.tool_started(&call, Tool::Act, &json!({"actions": [{"do": "set"}, {"do": "wire"}]}));
-        t.steps(&[Step { verb: "set", ms: 0, error: None }, Step { verb: "wire", ms: 0, error: Some("no pane".into()) }]);
+        t.steps(&call, &[Step { verb: "set", start: Instant::now(), ms: 0, error: None }, Step { verb: "wire", start: Instant::now(), ms: 0, error: Some("no pane".into()) }]);
         t.tool_ended(&call, false, "2. wire: failed");
         t.model_call(&usage(10, 2));
         t.model_call(&usage(30, 4));
@@ -471,7 +486,7 @@ mod tests {
         let mut args = json!({"actions": [{"do": "message", "text": format!("key:\n{key}")}], "note\t123456789012": 1});
         args["actions"][0][format!("k\n{key}")] = json!(1);
         t.tool_started(&call, Tool::Act, &args);
-        t.steps(&[Step { verb: "message", ms: 0, error: Some(format!("no pane {:?}", format!("a\n{key}"))) }]);
+        t.steps(&call, &[Step { verb: "message", start: Instant::now(), ms: 0, error: Some(format!("no pane {:?}", format!("a\n{key}"))) }]);
         t.tool_ended(&call, false, "");
         let look = ToolCallId("c2".into());
         t.tool_started(&look, Tool::Look, &args);

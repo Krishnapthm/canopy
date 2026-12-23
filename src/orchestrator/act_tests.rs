@@ -46,6 +46,13 @@ impl Canvas for Fake {
     fn label(&self, p: &PaneId) -> String { p.0.clone() }
 }
 
+/// Runs a list, every message arriving.
+fn run(actions: &[Action], fake: &mut Fake) -> Outcome {
+    let mut run = Run::new(actions.to_vec());
+    while run.go(fake).is_some() { run.sent(fake, Ok(())); }
+    run.outcome()
+}
+
 fn scene() -> Scene {
     let row = |id: &str, kind, status: &str| Row { id: id.into(), kind, name: id.into(), status: Some(status.into()) };
     Scene {
@@ -196,5 +203,55 @@ fn the_schema_lists_the_ten_actions() {
             action[*key] = match field { Field::Panes => json!(["t1"]), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Text | Field::Any => json!("x") };
         }
         assert!(parse_one(0, &action).is_ok(), "{name}: {:?}", parse_one(0, &action));
+    }
+}
+
+#[test]
+fn nothing_after_a_message_runs_until_it_arrived() {
+    let call = call(json!([{"do": "message", "pane": "t2", "text": "one"}, {"do": "message", "pane": "t2", "text": "two"}, {"do": "arrange", "layout": "tile"}])).unwrap();
+    let mut fake = Fake::default();
+    let mut run = Run::new(call.actions);
+    assert_eq!(run.go(&mut fake), Some((PaneId("t2".into()), "one".into())));
+    run.sent(&fake, Ok(()));
+    assert_eq!(run.go(&mut fake), Some((PaneId("t2".into()), "two".into())), "one at a time, in order");
+    assert_eq!(fake.calls, ["message t2 one", "message t2 two"]);
+    run.sent(&fake, Err("not delivered".into()));
+    assert_eq!(run.go(&mut fake), None);
+    let done = run.outcome();
+    assert!(!done.ok);
+    assert_eq!(done.text, "1. message: done\n2. message: failed: not delivered\nNot run: 3. arrange");
+    assert_eq!(done.line, "Messaged t2, message failed");
+}
+
+/// A list resumed after a message still puts each action in the trace once, with its own result,
+/// also when the turn ended while the message was being typed.
+#[test]
+fn a_resumed_run_traces_every_action_once() {
+    for ended in [false, true] {
+        let dir = std::env::temp_dir().join(format!("canopy-run-trace-{}-{ended}", std::process::id()));
+        let mut trace = crate::trace::Tracer::default();
+        trace.set(Some(crate::trace::Config { dir: dir.clone(), content: false, keep_days: 30 }));
+        trace.begin("general.main", "turn", "go");
+        let args = json!([{"do": "arrange", "layout": "tile"}, {"do": "message", "pane": "t2", "text": "one"}, {"do": "wire", "from": "t2", "to": "t3"}]);
+        let id = crate::brain::ToolCallId("c1".into());
+        trace.tool_started(&id, super::super::Tool::Act, &json!({"actions": args}));
+        let mut fake = Fake { fail: Some("wire"), ..Fake::default() };
+        let mut run = Run::new(call(args).unwrap().actions);
+        assert!(run.go(&mut fake).is_some());
+        if ended { trace.finish(None); }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        run.sent(&fake, Ok(()));
+        assert!(run.go(&mut fake).is_none());
+        trace.steps(&id, &run.outcome().steps);
+        trace.tool_ended(&id, false, "3. wire: failed");
+        trace.finish(None);
+        for batch in trace.take() { batch.write().unwrap(); }
+        let file = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let lines: Vec<Value> = std::fs::read_to_string(file).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let actions: Vec<_> = lines.iter().filter(|l| l["kind"] == "action").map(|l| (l["name"].as_str().unwrap(), l["ok"].as_bool().unwrap())).collect();
+        assert_eq!(actions, [("arrange", true), ("message", true), ("wire", false)], "ended {ended}");
+        assert!(lines.iter().find(|l| l["name"] == "message").unwrap()["ms"].as_u64().unwrap() >= 20, "the typing counts");
+        assert!(lines.iter().all(|l| l["trace"] == lines[0]["trace"]), "one trace");
+        std::fs::remove_dir_all(dir).ok();
     }
 }

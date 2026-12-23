@@ -537,6 +537,8 @@ pub enum Request {
     NotificationToast { notification: Value },
     /// From `canopy do` / `canopy status` (control.rs); answer on `reply`.
     Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
+    /// A user's answer whose asking command is gone: type it, if the same agent is still there.
+    Tell(crate::control::Tell),
     PlanReview {
         id: crate::plan_review::ReviewId,
         request: crate::plan_review::Request,

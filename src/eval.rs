@@ -124,6 +124,7 @@ impl World {
                 found => Ok(found.join("\n")),
             },
             Look::Screenshot(id) => Err(format!("no picture of {id} can be taken")),
+            Look::Changes(id) => Err(format!("no changes of {id} can be read")),
         });
         found.map_or_else(ToolReply::error, ToolReply::ok)
     }
@@ -215,15 +216,18 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, call: ToolCallId, t
                 ran.refused.push(args);
                 ToolReply::error(format!("Nothing was changed. {e}"))
             }
-            Ok(checked) => if let Some(detail) = orchestrator::card(&checked.actions, &world.scene(), person.orchestrator_confirm) {
+            Ok(checked) => if let Some(detail) = orchestrator::card(&checked.actions, &world.scene(), person.orchestrator_confirm, &person.orchestrator_allow) {
                 ran.asks.push(detail.clone());
                 let card = chat.ask_act(call.clone(), args, detail);
                 chat.answer_act(card["args"]["entry"]["id"].as_str().unwrap(), Decision::Denied);
                 ToolReply::error("The user said no. Nothing was changed.")
             } else {
-                let outcome = orchestrator::run(&checked.actions, world);
+                let mut run = orchestrator::Run::new(checked.actions);
+                // The window types each message; here it arrives at once.
+                while run.go(world).is_some() { run.sent(world, Ok(())); }
+                let outcome = run.outcome();
                 ran.actions.extend(list(&args["actions"]).take(outcome.steps.len()).cloned());
-                chat.trace.steps(&outcome.steps);
+                chat.trace.steps(&call, &outcome.steps);
                 chat.acted(&outcome.line, outcome.undo);
                 ToolReply { end: outcome.ok && !checked.go_on, text: outcome.text, ok: outcome.ok, image: None }
             }

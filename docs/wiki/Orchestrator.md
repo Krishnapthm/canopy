@@ -54,6 +54,8 @@ A refusal says which rule applied and what to do: `only the orchestrator or the 
 
 Tiers guard agents from their own mistakes. They are not a security boundary: any process on your computer can talk to Canopy's socket, and raw `hc send|wait|read` goes straight to the core and skips every check. The skill teaches `canopy send|wait|read <terminal>`, which ask the window first and then run the same `hc` command.
 
+An agent that opens a tab, split or space may start only a plain shell or an installed agent, exactly as `programs.json` runs it (`canopy spawn` takes a model and a first message). Anything else is refused, with the orchestrator on or off. You and mods can run any program.
+
 ```sh
 canopy send t4 "also check auth"
 canopy wait t4
@@ -82,6 +84,7 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 - If an action fails midway, the ones after it do not run. The model is told what ran, what failed and what did not run, and nothing is retried.
 - `delegate` starts only installed agents, never another program, and no more than `orchestrator.max_helpers` at once. Helpers start with `orchestrator.helper_mode` permissions.
 - `message` and `stop` take an agent pane only, so text is never typed into a shell. A helper that is waiting on a prompt gets no message: only you answer it.
+- A message is typed in the background, so the window stays usable. The actions after it wait until it arrived, messages go one at a time in order, and **Stop the turn** drops what has not run yet. A second list is refused until the first is done.
 
 When every action worked, the turn ends and the chat shows one muted line, such as "Opened a terminal, started Codex on fix-12". Set `orchestrator.after_action = "reply"` to have the model say something too. It always speaks when something failed.
 
@@ -91,7 +94,7 @@ The latest line has **Undo**. It takes the actions back newest first: it closes 
 
 ### When it asks
 
-If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list, Deny runs none of it, and the orchestrator waits as long as you take. The same card covers changing a setting under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. **Always allow** sets `orchestrator.confirm = "never"`.
+If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list, Deny runs none of it, and the orchestrator waits as long as you take. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
 
 ### Helper reports
 
@@ -162,9 +165,24 @@ Not every model sends its reasoning: at low effort Claude may send none. Reasoni
 
 - `destructive` (default): close, stop and exit.
 - `always`: every action that changes something.
-- `never`: nothing asks.
+- `never`: nothing asks before ending agents and terminals.
 
-The dialog has **Allow** and **Always allow**. Always allow sets `orchestrator.confirm = never`. Until you answer, the orchestrator gets a reply saying you were asked and the command has not run. Closing a plain terminal can show its own close dialog as well.
+A change to a guarded setting always asks, whatever `confirm` and `allow` say.
+
+The card and the dialog show what you are approving, as plain text: the command or action with its key, value and target. Long text is cut and ends in `…`. A command that would take whatever is current (`tab.close`, `space.close`, `pane.close`) names it when it asks, so your yes applies to that one.
+
+They have **Allow** and **Always allow**. Always allow states what it covers and adds only that to `orchestrator.allow` in `config.toml`: the command for a dialog (`agent.stop`), the action for a card (`stop`, `close`), and for a setting change only that setting (`config.set:canvas.gap`, or `set:canvas.gap` on a card). A bare `config.set` or `set` that you write yourself covers every setting that is not guarded. Remove an entry to be asked again:
+
+```toml
+[orchestrator]
+allow = ["stop", "terminal.kill", "config.set:canvas.gap"]
+```
+
+Closing the dialog any other way is a no.
+
+The agent is told what you chose. Its command waits up to `orchestrator.ask_wait` seconds (90 by default) and then returns your yes, with the command's result, or your no. If you take longer, the command returns saying you have not answered. Your answer is typed into the agent's terminal when you give it, in Canopy's own words with the ids involved, never the command's output. An agent that stops waiting and runs the same command again joins the same question, so one yes runs it once.
+
+The answer is typed only while the same agent still runs in that terminal. If it exited, the dialog closes and nothing runs. If the answer cannot be typed (the terminal is waiting on a prompt of its own, or the send fails), a toast says so and jumps to the terminal. If the window closes first, nothing runs. Closing a plain terminal can show its own close dialog as well.
 
 ## Read and change settings
 
@@ -183,6 +201,8 @@ The value is checked like the file at start. An unknown key or a bad value is re
 |---|---|---|
 | `orchestrator.enabled` | `true` | The role, the pane list and the tiers. Off: agents keep today's unchecked commands. |
 | `orchestrator.confirm` | `destructive` | `destructive`, `always` or `never`. |
+| `orchestrator.allow` | `[]` | Kinds of thing that no longer ask, added by Always allow. |
+| `orchestrator.ask_wait` | `90` | Seconds an asking command waits for your answer (0..600). |
 | `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
 | `orchestrator.max_helpers` | `4` | Most helpers the chat's orchestrator keeps running (1..32). |
 | `orchestrator.after_action` | `quiet` | `quiet` ends the turn after a successful change; `reply` lets the model say something too. |

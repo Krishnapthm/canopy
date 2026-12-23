@@ -7,7 +7,7 @@
 mod act;
 mod scene;
 
-pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, Step, parse, run, undo};
+pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, Run, Step, guarded, is_action, never_set, parse, undo};
 pub use scene::{Check, HelperReport, Need, PaneKind, Row, Scene};
 
 use serde_json::{Value, json};
@@ -59,10 +59,11 @@ pub enum Look {
     Memory(String),
     Setting(String),
     Screenshot(String),
+    Changes(String),
 }
 
 impl Look {
-    const KINDS: [&str; 4] = ["pane", "memory", "setting", "screenshot"];
+    pub const KINDS: [&str; 5] = ["pane", "memory", "setting", "screenshot", "changes"];
 
     pub fn parse(args: &Value) -> Result<Self, String> {
         let what = args["what"].as_str().unwrap_or_default();
@@ -73,15 +74,22 @@ impl Look {
             "memory" => Ok(Self::Memory(target)),
             "setting" => Ok(Self::Setting(target)),
             "screenshot" => Ok(Self::Screenshot(target)),
+            "changes" => Ok(Self::Changes(target)),
             _ => Err(format!("look reads {}", Self::KINDS.join(", "))),
         }
     }
 }
 
-/// What the approval card says, one line per action, when `policy` asks before this list.
-pub fn card(actions: &[Action], scene: &Scene, policy: crate::tier::Confirm) -> Option<String> {
-    actions.iter().any(|a| crate::tier::needs_confirm(policy, crate::tier::Tier::Orchestrator, a.effect(scene)))
-        .then(|| actions.iter().map(|a| a.describe(scene)).collect::<Vec<_>>().join("\n"))
+/// What the approval card says, one line per action, when the user is asked before this list.
+pub fn card(actions: &[Action], scene: &Scene, policy: crate::tier::Confirm, allow: &[crate::tier::Allowed]) -> Option<String> {
+    let asking: Vec<&Action> = actions.iter().filter(|a| a.asks(scene, policy, allow)).collect();
+    if asking.is_empty() { return None; }
+    let mut lines: Vec<String> = actions.iter().map(|a| a.describe(scene)).collect();
+    let mut covers: Vec<String> = asking.iter().filter(|a| !a.guarded())
+        .filter_map(|a| crate::tier::Allowed::try_from(a.kind()).ok()).map(|a| a.covers()).collect();
+    covers.dedup();
+    if !covers.is_empty() { lines.push(format!("Always allow covers {}.", covers.join(", "))); }
+    Some(lines.join("\n"))
 }
 
 /// The two tools, as every brain lists them.
@@ -89,7 +97,7 @@ pub fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: Tool::Look.name().into(),
-            description: "Read something. Never changes anything. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane.".into(),
+            description: "Read something. Never changes anything. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane. changes: everything changed, by anyone, in the repository a terminal or agent pane started in, since it started.".into(),
             schema: json!({"type": "object", "additionalProperties": false, "required": ["what", "target"], "properties": {
                 "what": {"enum": Look::KINDS},
                 "target": {"type": "string", "description": "The pane id, the search words or the setting's key."}}}),

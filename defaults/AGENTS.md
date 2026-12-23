@@ -25,10 +25,11 @@ same parts you have.
 `canopy` controls this app; `hc` controls herdr-core.
 
 From a terminal in Canopy, `canopy ping` exits 0 when that terminal can
-reach its window and 3 when it cannot. Use it before driving the window.
+reach its window and 3 when it cannot, printing why on stderr. Use it
+before driving the window.
 Canopy trusts `$HC_TERMINAL_ID` only when the process really runs inside
 that terminal. A Claude background session can inherit another terminal's
-id; then ping exits 3 and prints why, so start the agent in its terminal.
+id; then ping says so, and you start the agent in its terminal.
 Commands that change the window (`canopy do`, `canopy pane`, ...) stop with
 the same reason, and `canopy memory` treats the caller as a helper.
 
@@ -618,7 +619,9 @@ The main ones:
   `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
   group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view
   of one group), `orchestrator.set {terminal}` and `orchestrator.clear` (only the person), `orchestrator.run
-  {command, args?, dont_ask?}` (what the confirm dialog runs; only the person), `config.get {key}` and
+  {command, args?, dont_ask?, ask?}` (what the confirm dialog runs; only the person), `agent.changes {terminal}`
+  (everything changed, by anyone, in the git repository the terminal was started in since it started, read only; for yourself,
+  agents you spawned and wired panes, or any as the orchestrator; CLI `canopy changes <terminal>`), `config.get {key}` and
   `config.set {key, value}` (the orchestrator only; `section.name` keys, validated like the file), `agent.stop
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
   may send, wait or read). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
@@ -727,7 +730,9 @@ The main ones:
 
 When the user runs a command without a required name (a key, a click), Canopy
 asks them. **You never get a dialog**: pass every required argument, or the
-command says what's missing.
+command says what's missing. An agent's `argv` (on `tab.new`, `space.new`,
+`pane.split`, `terminal.open`) must be an installed agent's command, or absent for
+a shell. The user and mods may run any program.
 
 From a shell:
 
@@ -851,7 +856,9 @@ sounds = { enabled = true }
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
 - `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents keep unchecked commands and no one can be made orchestrator.
-- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first, with an "Always allow" choice), `"always"` (every change it makes asks) or `"never"`.
+- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first), `"always"` (every change it makes asks) or `"never"`. Changing a guarded setting (under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace`) always asks.
+- `orchestrator.allow` (default `[]`): kinds of thing that no longer ask, added one at a time by "Always allow": command names (`"agent.stop"`), chat actions (`"stop"`) or one setting's changes (`"config.set:canvas.gap"`, a card's `"set:canvas.gap"`). Remove an entry to be asked again.
+- `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal.
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
 - `orchestrator.max_helpers` (default 4, 1..32): most helpers the chat's orchestrator keeps running at once; `delegate` is refused past it.
 - `orchestrator.after_action`: `quiet` (default: after a successful change the turn ends and the chat shows one line) or `reply` (the model says something too, one more model call).
@@ -1280,7 +1287,8 @@ including a small herdr-core skill you can install with the user's permission.
 `canopy commands` lists app commands and arguments without needing an open window.
 
 - `hc ls --json`, `hc read t3 --lines 50`, `hc run --json --cwd <dir> --label k=v -- <cmd>`,
-  `hc label t3 k=v`, `hc send t3 "text"`, `hc wait t3`. `hc --help` for all.
+  `hc label t3 k=v`, `hc wait t3`. `hc --help` for all. To message an
+  agent use `canopy send t3 "text"`, which checks that you may; `hc send` skips the check.
 - Other machines: `hc machine ls`; `hc run --on <machine> ...` starts a
   terminal there (`vps/t7`), `hc exec --on <machine> git status` runs one
   command there and prints exactly its output.
@@ -1394,9 +1402,9 @@ as a real agent they can see and talk to:
 program is a key in programs.json (`claude`, `codex`, ...); Canopy adds its
 flags and note, starts it in your folder and space with `hc run --bg`, and the
 core records you as its parent, so it is wired to you. Canopy ends its first
-message with a request to report back with `hc send <your terminal> "..."`
+message with a request to report back with `canopy send <your terminal> "..."`
 when it is done or stuck; wait for helpers with `hc wait --children any` and
-message one with `hc send`. Do not start agent CLIs directly from your
+message one with `canopy send`. Do not start agent CLIs directly from your
 shell. Your built-in sub-agent tool is still fine for your own quick lookups.
 Typed notifications ("Claude Code has a question", "Codex finished") are automatic: Canopy's
 hooks report them for Claude Code and Codex at no token cost. To tell the person something
@@ -1432,14 +1440,14 @@ Wire is the set of edges between cells. The person draws an edge between two
 cells of one space (hover a cell, drag from a side "+" to another cell, or click
 the "+" and then the other cell); the edge is an introduction: it says who may be
 talked to. Sub-agents and spawned helpers are wired to their parent already.
-Canopy carries no messages: agents use the core's own commands, and a message
+Canopy carries no messages: agents use `canopy send`, which checks the caller and runs the core's `hc send`, and a message
 arrives as `<hc from="tN name">...</hc>`.
 
 ```sh
 canopy wire                        # who you are, your wired peers with their hc address and state
-hc send <terminal> "<text>"        # message a peer (add --wait to block for its reply)
-hc wait <terminal>                 # block until a peer finishes its turn or answers
-hc read <terminal> --lines 40      # a peer's screen
+canopy send <terminal> "<text>"    # message a peer
+canopy wait <terminal>             # block until a peer finishes its turn or answers
+canopy read <terminal> --lines 40  # a peer's screen
 hc wait --children any             # wait for your spawned helpers
 ```
 
@@ -1615,7 +1623,7 @@ binary, `{note}` to the plain note, and `{note_json}` to a JSON string literal
 (also a valid TOML basic string). JSON-shaped flag words are expanded as JSON
 so embedded quotes and newlines stay valid.
 
-The note teaches `hc send`, `hc wait` and `hc read`, `canopy wire` for peers,
+The note teaches `canopy send`, `canopy wait` and `canopy read`, `canopy wire` for peers,
 and `canopy spawn` for helpers.
 Claude gets the Canopy session plugin through `CLAUDE_CODE_PLUGIN_DIRS`,
 which every local Canopy terminal sets, so any `claude` started there loads it.

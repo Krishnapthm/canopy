@@ -104,9 +104,10 @@ pub const COMMANDS: &[Command] = &[
     cmd("group.tile", &[req("name")], "Turn on tile view for the panes in a group only (two or more terminals or agents). Leaves tile view first when it is already on."),
     cmd("orchestrator.set", &[req("terminal")], "Make a terminal the one orchestrator (core label canopy.role=orchestrator); the previous one loses the role. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("orchestrator.clear", &[], "Take the orchestrator role away. Only the person can run it.").with(Authority::User, Effect::Changes),
-    cmd("orchestrator.run", &[req("command"), opt("args"), opt("dont_ask")], "What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also sets orchestrator.confirm to never. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("orchestrator.run", &[req("command"), opt("args"), opt("dont_ask"), opt("ask")], "What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also adds the command to orchestrator.allow; ask names the dialog's question, whose asker is told the answer. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("config.get", &[req("key")], "Read one config.toml setting by its section.name (for example orchestrator.confirm). Replies with key and value. Only the orchestrator may run it.").with(Authority::Orchestrator, Effect::Harmless),
     cmd("config.set", &[req("key"), req("value")], "Write one config.toml setting, checked like the file is at start (an unknown key or a bad value is refused and nothing is written). Only the orchestrator may run it.").with(Authority::Orchestrator, Effect::Changes),
+    cmd("agent.changes", &[req("terminal")], "Everything changed, by anyone, in the git repository a terminal was started in, since it started: the files and diff, read only. From the window it opens a Changes pane.").with(Authority::Peer, Effect::Harmless),
     cmd("agent.stop", &[req("terminal")], "End an agent's terminal and the helpers it started. The orchestrator or the agent that spawned it may; an orchestrator's stop asks the person per orchestrator.confirm.").with(Authority::Spawner, Effect::Destroys),
     cmd("agent.check", &[req("terminal"), req("verb")], "Ask whether the caller may send to, wait for or read a terminal (verb: send, wait or read). Replies with ok or the refusal. `canopy send|wait|read` call it first.").with(Authority::Peer, Effect::Harmless),
     cmd("canvas.pane_shot", &[req("pane"), opt("path")], "Save a pane as drawn on screen to a PNG (default: <temp>/canopy/<pane>.png); refuses when it is off screen. Replies with path."),
@@ -190,7 +191,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("space.rename", &[opt("id"), opt("name")], "Rename a space (asks the person when no name; an empty name: called after where its first terminal is again)."),
     cmd("space.move", &[req("id"), req("index")], "Move a space to a position (1 = first)."),
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task"), opt("mod"), opt("props")],
-        "Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). With no space open, a person's new tab starts a space (as space.new)."),
+        "Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). With no space open, a person's new tab starts a space (as space.new). An agent may give only an installed agent's command as argv, or none (a shell)."),
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked).").with(Authority::Orchestrator, Effect::Destroys),
     cmd("tab.rename", &[opt("id"), opt("name")], "Rename a tab (asks the person when no name; an empty name: called by its number again)."),
     cmd("tab.move", &[req("id"), req("index")], "Move a tab to a position in its space (1 = first)."),
@@ -211,7 +212,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("tab.next", &[], "Show the next tab."),
     cmd("tab.prev", &[], "Show the previous tab."),
     cmd("pane.zoom", &[opt("pane")], "Toggle a pane between its split and the full tile area or Classic tab. On the free canvas, expand or collapse a terminal pane."),
-    cmd("pane.focus", &[opt("pane"), opt("terminal")], "Focus a pane (or the pane showing a terminal); a file, browser or other canvas pane is selected and brought into view."),
+    cmd("pane.focus", &[opt("pane"), opt("terminal")], "Focus a pane (or the pane showing a terminal; a terminal's address works as its pane); a file, browser or other canvas pane is selected and brought into view."),
     cmd("pane.go", &[req("direction")], "Focus the neighboring pane to the \"left\", \"right\", \"up\" or \"down\". Classic also considers focusable mods."),
     cmd("pane.swap", &[opt("direction"), opt("pane"), opt("target")], "Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or focused Classic pane."),
     cmd("pane.resize", &[req("direction"), opt("px")], "Grow the selected tiled pane toward left, right, up or down by px (defaults to tile.resize_step)."),
@@ -296,6 +297,23 @@ pub fn shorthand(c: &Command, value: &str) -> Value {
         (None, Some(a)) => json!({ a.name: value }),
         (None, None) => Value::Null,
     }
+}
+
+/// A request as it will run: a 0.1.0 name renamed and `name:value` moved into the arguments.
+/// Resolve before anything checks a request, so no check sees less than the run does.
+pub fn resolve(name: &str, args: Value) -> Result<(String, Value), String> {
+    let name = crate::keys::current(name);
+    let Some((n, v)) = name.split_once(':') else { return Ok((name, args)) };
+    let Some(c) = find(n) else { return Ok((name, args)) };
+    validate_args(c, &args)?;
+    if c.args.is_empty() {
+        return Err(format!("{n}: unexpected shorthand argument; valid arguments: none"));
+    }
+    let mut short = shorthand(c, v);
+    if let (Some(short), Some(extra)) = (short.as_object_mut(), args.as_object()) {
+        short.extend(extra.clone());
+    }
+    Ok((n.to_owned(), short))
 }
 
 /// Reject misspelled arguments before a command can use its current-target default.
