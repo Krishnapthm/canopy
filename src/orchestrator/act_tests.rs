@@ -46,6 +46,13 @@ impl Canvas for Fake {
     fn label(&self, p: &PaneId) -> String { p.0.clone() }
 }
 
+/// Runs a list, every message arriving.
+fn run(actions: &[Action], fake: &mut Fake) -> Outcome {
+    let mut run = Run::new(actions.to_vec());
+    while run.go(fake).is_some() { run.sent(fake, Ok(())); }
+    run.outcome()
+}
+
 fn scene() -> Scene {
     let row = |id: &str, kind, status: &str| Row { id: id.into(), kind, name: id.into(), status: Some(status.into()) };
     Scene {
@@ -197,4 +204,21 @@ fn the_schema_lists_the_ten_actions() {
         }
         assert!(parse_one(0, &action).is_ok(), "{name}: {:?}", parse_one(0, &action));
     }
+}
+
+#[test]
+fn nothing_after_a_message_runs_until_it_arrived() {
+    let call = call(json!([{"do": "message", "pane": "t2", "text": "one"}, {"do": "message", "pane": "t2", "text": "two"}, {"do": "arrange", "layout": "tile"}])).unwrap();
+    let mut fake = Fake::default();
+    let mut run = Run::new(call.actions);
+    assert_eq!(run.go(&mut fake), Some((PaneId("t2".into()), "one".into())));
+    run.sent(&fake, Ok(()));
+    assert_eq!(run.go(&mut fake), Some((PaneId("t2".into()), "two".into())), "one at a time, in order");
+    assert_eq!(fake.calls, ["message t2 one", "message t2 two"]);
+    run.sent(&fake, Err("not delivered".into()));
+    assert_eq!(run.go(&mut fake), None);
+    let done = run.outcome();
+    assert!(!done.ok);
+    assert_eq!(done.text, "1. message: done\n2. message: failed: not delivered\nNot run: 3. arrange");
+    assert_eq!(done.line, "Messaged t2, message failed");
 }

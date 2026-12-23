@@ -84,6 +84,7 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 - If an action fails midway, the ones after it do not run. The model is told what ran, what failed and what did not run, and nothing is retried.
 - `delegate` starts only installed agents, never another program, and no more than `orchestrator.max_helpers` at once. Helpers start with `orchestrator.helper_mode` permissions.
 - `message` and `stop` take an agent pane only, so text is never typed into a shell. A helper that is waiting on a prompt gets no message: only you answer it.
+- A message is typed in the background, so the window stays usable. The actions after it wait until it arrived, messages go one at a time in order, and **Stop the turn** drops what has not run yet. A second list is refused until the first is done.
 
 When every action worked, the turn ends and the chat shows one muted line, such as "Opened a terminal, started Codex on fix-12". Set `orchestrator.after_action = "reply"` to have the model say something too. It always speaks when something failed.
 

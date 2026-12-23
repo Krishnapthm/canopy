@@ -7,7 +7,7 @@
 mod act;
 mod scene;
 
-pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, guarded, is_action, never_set, parse, run, undo};
+pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, Run, guarded, is_action, never_set, parse, undo};
 pub use scene::{Check, HelperReport, Need, PaneKind, Row, Scene};
 
 use serde_json::{Value, json};

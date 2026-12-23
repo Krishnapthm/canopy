@@ -439,6 +439,9 @@ pub struct Chat {
     acts: u64,
     /// The last act that can be undone: its line's id and the reverses.
     undo: Option<(String, Vec<Reverse>)>,
+    /// An `act` list is running (a message of it is being typed), and whether it was stopped.
+    acting: bool,
+    act_stopped: bool,
     /// The running turn answers a helper report, not the user: it may not change anything.
     report_turn: bool,
     /// The wait before an unused warm process ends. Only exists while that is pending.
@@ -468,7 +471,7 @@ impl Chat {
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
-            pending_act: None, acts: 0, undo: None, report_turn: false, idle: None,
+            pending_act: None, acts: 0, undo: None, acting: false, act_stopped: false, report_turn: false, idle: None,
             warmed: false, reported: BTreeMap::new() }
     }
 
@@ -491,6 +494,7 @@ impl Chat {
         self.reports.clear();
         self.pending_act = None;
         self.undo = None;
+        self.act_stopped = true;
         self.report_turn = false;
         self.idle = None;
         self.generation += 1;
@@ -888,6 +892,14 @@ impl Chat {
     pub fn report_turn(&self) -> bool { self.report_turn }
 
     pub fn act_waiting(&self) -> bool { self.pending_act.is_some() }
+
+    /// One list runs at a time, so messages to an agent arrive in order.
+    pub fn acting(&self) -> bool { self.acting }
+    pub fn act_stopped(&self) -> bool { self.act_stopped }
+    pub fn stop_act(&mut self) { self.act_stopped = true; }
+    /// Returns the thread's generation: a run that ends in another one records nothing.
+    pub fn start_act(&mut self) -> u64 { (self.acting, self.act_stopped) = (true, false); self.generation }
+    pub fn finish_act(&mut self, generation: u64) -> bool { self.acting = false; self.generation == generation }
 
     pub fn tool_reply(&self, id: ToolCallId, reply: ToolReply) { self.command(BrainCommand::ToolReply { id, reply }); }
 

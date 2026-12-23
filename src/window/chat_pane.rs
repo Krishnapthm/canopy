@@ -140,6 +140,7 @@ impl AppWindow {
                 self.chat_message(body, &profiles, window, cx);
             }
             "chat.stop" => {
+                self.chat.stop_act();
                 if let Some((pending, card)) = self.chat.drop_act() {
                     self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
                     self.chat_send(vec![card], cx);
@@ -276,6 +277,9 @@ impl AppWindow {
                 if self.chat.act_waiting() {
                     return self.chat.tool_reply(call, ToolReply::error("Another list is waiting for the user's answer. Put every change in one list."));
                 }
+                if self.chat.acting() {
+                    return self.chat.tool_reply(call, ToolReply::error("The last list is still running. Put every change in one list."));
+                }
                 let scene = self.orchestrator_scene();
                 let checked = match orchestrator::parse(&args, &scene) {
                     Ok(checked) => checked,
@@ -323,12 +327,16 @@ impl AppWindow {
     }
 
     fn chat_run_act(&mut self, call: ToolCallId, checked: orchestrator::Call, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let outcome = self.orchestrator_act(&checked.actions, window, cx);
-        let end = outcome.ok && !checked.go_on && self.person.orchestrator_after_action == AfterAction::Quiet;
-        let events = self.chat.acted(&outcome.line, outcome.undo);
-        self.chat_send(events, cx);
-        self.chat_push_state(profiles, cx);
-        self.chat.tool_reply(call, ToolReply { text: outcome.text, ok: outcome.ok, end, image: None });
+        let (generation, go_on, profiles) = (self.chat.start_act(), checked.go_on, profiles.clone());
+        self.orchestrator_act(orchestrator::Run::new(checked.actions), move |this, outcome, _, cx| {
+            // Another thread or brain since: there is nobody left to tell.
+            if !this.chat.finish_act(generation) { return; }
+            let end = outcome.ok && !go_on && this.person.orchestrator_after_action == AfterAction::Quiet;
+            let events = this.chat.acted(&outcome.line, outcome.undo);
+            this.chat_send(events, cx);
+            this.chat_push_state(&profiles, cx);
+            this.chat.tool_reply(call, ToolReply { text: outcome.text, ok: outcome.ok, end, image: None });
+        }, window, cx);
     }
 
     /// Takes the last act back.

@@ -406,6 +406,8 @@ pub trait Canvas {
     /// Returns the value from before.
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String>;
     fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str) -> Result<PaneId, String>;
+    /// Whether `text` may be typed into the agent now. It does not type: the caller of
+    /// [`Run::go`] does, off the UI thread.
     fn message(&mut self, pane: &PaneId, text: &str) -> Result<(), String>;
     fn stop(&mut self, pane: &PaneId) -> Result<(), String>;
     /// The saved line, or `None` when it was known already.
@@ -435,17 +437,27 @@ struct Done {
     words: String,
 }
 
-fn apply(action: &Action, made: &[Option<PaneId>], canvas: &mut dyn Canvas) -> Result<Done, String> {
-    let resolve = |r: &Ref| match r {
+/// What one action came to: done, or a message the caller still has to type.
+enum Applied {
+    Done(Done),
+    Type(PaneId, String),
+}
+
+fn resolve(r: &Ref, made: &[Option<PaneId>]) -> Result<PaneId, String> {
+    match r {
         Ref::Pane(id) => Ok(id.clone()),
         Ref::Made(n) => made.get(*n).cloned().flatten().ok_or_else(|| format!("${} made no pane", n + 1)),
-    };
-    let done = |words: String, reverse: Option<Reverse>| Ok(Done { made: None, reverse: reverse.into_iter().collect(), words });
+    }
+}
+
+fn apply(action: &Action, made: &[Option<PaneId>], canvas: &mut dyn Canvas) -> Result<Applied, String> {
+    let resolve = |r: &Ref| resolve(r, made);
+    let done = |words: String, reverse: Option<Reverse>| Ok(Applied::Done(Done { made: None, reverse: reverse.into_iter().collect(), words }));
     match action {
         Action::Open { what, name } => {
             let pane = canvas.open(what, name.as_deref())?;
             let words = match what { Open::Terminal => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into() };
-            Ok(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words })
+            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words }))
         }
         Action::Close { pane } => {
             let id = resolve(pane)?;
@@ -470,7 +482,7 @@ fn apply(action: &Action, made: &[Option<PaneId>], canvas: &mut dyn Canvas) -> R
                     }
                 }
             }
-            Ok(Done { made: None, reverse, words: format!("grouped {} panes as {name}", ids.len()) })
+            Ok(Applied::Done(Done { made: None, reverse, words: format!("grouped {} panes as {name}", ids.len()) }))
         }
         Action::Wire { from, to } => {
             let (a, b) = (resolve(from)?, resolve(to)?);
@@ -485,12 +497,12 @@ fn apply(action: &Action, made: &[Option<PaneId>], canvas: &mut dyn Canvas) -> R
         Action::Delegate { agent, name, brief } => {
             let pane = canvas.delegate(agent, name, brief)?;
             let label = crate::programs::saved_program(agent)["name"].as_str().unwrap_or(&agent.0).to_owned();
-            Ok(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words: format!("started {label} on {name}") })
+            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words: format!("started {label} on {name}") }))
         }
         Action::Message { pane, text } => {
             let id = resolve(pane)?;
             canvas.message(&id, text)?;
-            done(format!("messaged {}", canvas.label(&id)), None)
+            Ok(Applied::Type(id, text.clone()))
         }
         Action::Stop { pane } => {
             let id = resolve(pane)?;
@@ -511,31 +523,70 @@ fn sentence(words: &[String]) -> String {
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-/// Runs a checked list in order. The first failure stops it.
-pub fn run(actions: &[Action], canvas: &mut dyn Canvas) -> Outcome {
-    let verb = Action::verb;
-    let (mut made, mut undo, mut words, mut report) = (vec![], vec![], vec![], vec![]);
-    let mut failed = false;
-    for (i, action) in actions.iter().enumerate() {
-        match apply(action, &made, canvas) {
-            Ok(done) => {
-                let pane = done.made.as_ref().map(|p| format!(" (pane {})", p.0)).unwrap_or_default();
-                report.push(format!("{}. {}: done{pane}", i + 1, verb(action)));
-                made.push(done.made);
-                undo.extend(done.reverse);
-                words.push(done.words);
-            }
-            Err(e) => {
-                report.push(format!("{}. {}: failed: {e}", i + 1, verb(action)));
-                let rest: Vec<String> = actions.iter().enumerate().skip(i + 1).map(|(n, a)| format!("{}. {}", n + 1, verb(a))).collect();
-                if !rest.is_empty() { report.push(format!("Not run: {}", rest.join(", "))); }
-                words.push(format!("{} failed", verb(action)));
-                failed = true;
-                break;
+/// A checked list as it runs, in order; the first failure stops it. [`Run::go`] does actions until
+/// a message has to be typed, the caller types it and hands the result to [`Run::sent`]: nothing
+/// after a message runs before it is known to have arrived.
+pub struct Run {
+    actions: Vec<Action>,
+    /// One per action done: the pane it made.
+    made: Vec<Option<PaneId>>,
+    undo: Vec<Reverse>,
+    words: Vec<String>,
+    report: Vec<String>,
+    failed: bool,
+}
+
+impl Run {
+    pub fn new(actions: Vec<Action>) -> Self { Self { actions, made: vec![], undo: vec![], words: vec![], report: vec![], failed: false } }
+
+    /// The next message to type, or `None` when the list is over.
+    pub fn go(&mut self, canvas: &mut dyn Canvas) -> Option<(PaneId, String)> {
+        while !self.failed && self.made.len() < self.actions.len() {
+            match apply(&self.actions[self.made.len()], &self.made, canvas) {
+                Ok(Applied::Done(done)) => self.done(done),
+                Ok(Applied::Type(pane, text)) => return Some((pane, text)),
+                Err(e) => self.fail(&e),
             }
         }
+        None
     }
-    Outcome { text: report.join("\n"), ok: !failed, line: sentence(&words), undo }
+
+    /// Whether the message [`Run::go`] returned arrived.
+    pub fn sent(&mut self, canvas: &dyn Canvas, result: Result<(), String>) {
+        let Some(Action::Message { pane, .. }) = self.actions.get(self.made.len()) else { return };
+        match result.and_then(|()| resolve(pane, &self.made)) {
+            Ok(id) => self.done(Done { made: None, reverse: vec![], words: format!("messaged {}", canvas.label(&id)) }),
+            Err(e) => self.fail(&e),
+        }
+    }
+
+    /// The user stopped the turn: what is left does not run.
+    pub fn stop(&mut self) {
+        if !self.failed && self.made.len() < self.actions.len() { self.fail("the user stopped the turn"); }
+    }
+
+    fn done(&mut self, done: Done) {
+        let i = self.made.len();
+        let pane = done.made.as_ref().map(|p| format!(" (pane {})", p.0)).unwrap_or_default();
+        self.report.push(format!("{}. {}: done{pane}", i + 1, self.actions[i].verb()));
+        self.made.push(done.made);
+        self.undo.extend(done.reverse);
+        self.words.push(done.words);
+    }
+
+    fn fail(&mut self, error: &str) {
+        let i = self.made.len();
+        let verb = self.actions[i].verb();
+        self.report.push(format!("{}. {verb}: failed: {error}", i + 1));
+        let rest: Vec<String> = self.actions.iter().enumerate().skip(i + 1).map(|(n, a)| format!("{}. {}", n + 1, a.verb())).collect();
+        if !rest.is_empty() { self.report.push(format!("Not run: {}", rest.join(", "))); }
+        self.words.push(format!("{verb} failed"));
+        self.failed = true;
+    }
+
+    pub fn outcome(self) -> Outcome {
+        Outcome { text: self.report.join("\n"), ok: !self.failed, line: sentence(&self.words), undo: self.undo }
+    }
 }
 
 /// Takes a run back, newest first. A reverse whose pane is gone is skipped; the returned lines

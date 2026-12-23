@@ -5,7 +5,7 @@
 use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};
-use crate::orchestrator::{self, Action, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Scene};
+use crate::orchestrator::{self, Action, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene};
 use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
 
@@ -480,9 +480,19 @@ impl AppWindow {
         Scene { rows, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize }
     }
 
-    /// Runs a checked list of actions.
-    pub(in crate::window) fn orchestrator_act(&mut self, actions: &[Action], window: &mut Window, cx: &mut Context<Self>) -> Outcome {
-        orchestrator::run(actions, &mut Hands { app: self, window, cx })
+    /// Runs a checked list of actions and calls `done` with what came of it: at once, or after
+    /// the last message was typed. Typing takes up to 10 seconds, so it runs off the UI thread.
+    pub(in crate::window) fn orchestrator_act(&mut self, mut run: Run, done: impl FnOnce(&mut Self, Outcome, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((pane, text)) = run.go(&mut Hands { app: self, window, cx }) else { return done(self, run.outcome(), window, cx) };
+        let sent = cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = sent.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                run.sent(&Hands { app: this, window, cx }, result);
+                if this.chat.act_stopped() { run.stop(); }
+                this.orchestrator_act(run, done, window, cx);
+            });
+        }).detach();
     }
 
     /// Takes a list back; returns what could not be.
@@ -700,13 +710,12 @@ impl Canvas for Hands<'_, '_> {
         Ok(pane)
     }
 
-    fn message(&mut self, pane: &PaneId, text: &str) -> Result<(), String> {
+    fn message(&mut self, pane: &PaneId, _text: &str) -> Result<(), String> {
         let record = self.app.live.get(&pane.0).ok_or_else(|| format!("no running terminal {}", pane.0))?;
         // Checked again here: a shell would run the text, and a prompt would take it as an answer.
         if !is_agent(record) || record["state"] == "finished" { return Err(format!("{} is not a running agent", pane.0)); }
         if self.app.model.status(&pane.0) == Some("blocked") { return Err(format!("{} is waiting on a prompt: only the user can answer it", pane.0)); }
-        // shortcut: blocks the window while hc types (10 seconds at most), send off the UI thread if it ever shows.
-        crate::runtime::send_cli(&pane.0, text)
+        Ok(())
     }
 
     fn stop(&mut self, pane: &PaneId) -> Result<(), String> { self.app.agent_stop(&json!({"terminal": pane.0}), self.cx).map(drop) }
