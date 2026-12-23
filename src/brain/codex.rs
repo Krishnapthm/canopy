@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, Fix, ModelInfo, Protocol, Step, TokenUsage, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, Fix, ModelInfo, PlanState, PlanStep, Protocol, Question, Step, TokenUsage, classify_failure, one_line};
 use crate::programs::{Sandbox, SessionId};
 
 /// What the thread starts with.
@@ -36,6 +36,8 @@ enum Kind {
     FileChange,
     /// The permissions the agent asked for, granted as asked on approval.
     Permissions(Value),
+    /// Questions for the person. Declining sends no answers.
+    Question,
 }
 
 struct Pending {
@@ -56,6 +58,8 @@ pub struct Codex {
     pending: HashMap<ApprovalId, Pending>,
     always: std::collections::HashSet<&'static str>,
     usage: TokenUsage,
+    /// The thread's token count when the turn began, once the server has said it.
+    spent_before: Option<u64>,
     error_reported: bool,
 }
 
@@ -63,7 +67,7 @@ impl Codex {
     pub fn new(launch: Launch) -> Self {
         Self {
             launch, next_id: 0, requests: HashMap::new(), thread: None, turn: None, active: false,
-            queued: vec![], pending: HashMap::new(), always: Default::default(), usage: TokenUsage::default(), error_reported: false,
+            queued: vec![], pending: HashMap::new(), always: Default::default(), usage: TokenUsage::default(), spent_before: None, error_reported: false,
         }
     }
 
@@ -163,7 +167,25 @@ impl Codex {
                 ("Edit", one_line(params["reason"].as_str().unwrap_or("Change files"), 120), Kind::FileChange),
             Some("item/permissions/requestApproval") =>
                 ("Permissions", one_line(params["reason"].as_str().unwrap_or("More permissions"), 120), Kind::Permissions(params["permissions"].clone())),
-            Some("item/tool/requestUserInput") => { step.writes.push(json!({"id": rpc_id, "result": {"answers": {}}}).to_string()); return }
+            Some("item/tool/requestUserInput") => {
+                let asked = params["questions"].as_array().map(Vec::as_slice).unwrap_or_default();
+                // The chat keeps what is typed in its transcript, so a secret is never asked for here.
+                if asked.iter().any(|q| q["isSecret"] == true) {
+                    step.writes.push(Self::decision(&rpc_id, &Kind::Question, false, false));
+                    step.events.push(BrainEvent::Error { message: "The agent asked for a secret. The chat saves what you type, so Canopy did not ask you: open the thread in a terminal to answer.".into(), fix: Fix::None });
+                    return;
+                }
+                let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+                let questions = asked.iter().map(|q| Question {
+                    id: text(&q["id"]), text: text(&q["question"]), multi: false,
+                    options: q["options"].as_array().into_iter().flatten()
+                        .map(|o| Choice { label: text(&o["label"]), description: text(&o["description"]) }).collect(),
+                }).collect();
+                let id = ApprovalId(match &rpc_id { Value::String(s) => s.clone(), other => other.to_string() });
+                step.events.push(BrainEvent::Question { id: id.clone(), questions });
+                self.pending.insert(id, Pending { rpc_id, kind: Kind::Question });
+                return;
+            }
             Some("mcpServer/elicitation/request") => { step.writes.push(json!({"id": rpc_id, "result": {"action": "decline"}}).to_string()); return }
             method => {
                 let message = format!("Canopy does not handle {}.", method.unwrap_or("this request"));
@@ -190,9 +212,12 @@ impl Codex {
                 "permissions": if allow { asked.clone() } else { json!({}) },
                 "scope": if always { "session" } else { "turn" },
             }),
+            Kind::Question => json!({"answers": {}}),
         };
         json!({"id": rpc_id, "result": result}).to_string()
     }
+
+    fn call_id(value: &Value) -> CallId { CallId(value.as_str().unwrap_or_default().to_owned()) }
 
     fn item_started(item: &Value, step: &mut Step) {
         let event = match item["type"].as_str() {
@@ -206,7 +231,7 @@ impl Codex {
             Some("webSearch") => Some(("WebSearch".to_owned(), one_line(item["query"].as_str().unwrap_or(""), 100))),
             _ => None,
         };
-        if let Some((name, summary)) = event { step.events.push(BrainEvent::ToolCall { name, summary }); }
+        if let Some((name, summary)) = event { step.events.push(BrainEvent::ToolCall { id: Self::call_id(&item["id"]), name, summary }); }
     }
 
     fn item_completed(item: &Value, step: &mut Step) {
@@ -215,6 +240,13 @@ impl Codex {
                 let text = item["text"].as_str().unwrap_or("");
                 if !text.trim().is_empty() { step.events.push(BrainEvent::Text(text.to_owned())); }
             }
+            Some("reasoning") => {
+                // The summary when there is one: the raw reasoning is long, and most models keep it back.
+                let part = |key: &str| item[key].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n\n");
+                let text = Some(part("summary")).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| part("content"));
+                if !text.trim().is_empty() { step.events.push(BrainEvent::Reasoning(text)); }
+            }
+            Some("webSearch") => step.events.push(BrainEvent::ToolResult { id: Self::call_id(&item["id"]), ok: true, summary: one_line(item["query"].as_str().unwrap_or("done"), 120) }),
             Some("commandExecution") => {
                 let code = item["exitCode"].as_i64();
                 let ok = item["status"] == "completed" && code.unwrap_or(0) == 0;
@@ -225,12 +257,12 @@ impl Codex {
                     (true, _, Some(c)) if c != 0 => format!("exit code {c}"),
                     (true, ..) => "done".to_owned(),
                 };
-                step.events.push(BrainEvent::ToolResult { ok, summary });
+                step.events.push(BrainEvent::ToolResult { id: Self::call_id(&item["id"]), ok, summary });
             }
             Some("fileChange") | Some("mcpToolCall") => {
                 let ok = item["status"] == "completed";
                 let summary = item["error"]["message"].as_str().map(|m| one_line(m, 120)).unwrap_or_else(|| item["status"].as_str().unwrap_or("done").to_owned());
-                step.events.push(BrainEvent::ToolResult { ok, summary });
+                step.events.push(BrainEvent::ToolResult { id: Self::call_id(&item["id"]), ok, summary });
             }
             _ => {}
         }
@@ -265,16 +297,31 @@ impl Codex {
             Some("item/agentMessage/delta") => {
                 if let Some(text) = params["delta"].as_str() { step.events.push(BrainEvent::TextDelta(text.to_owned())); }
             }
+            // A turn streams its summary or its raw reasoning; when both come, the finished item decides.
+            Some("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta") => {
+                if let Some(text) = params["delta"].as_str() { step.events.push(BrainEvent::ReasoningDelta(text.to_owned())); }
+            }
+            Some("item/commandExecution/outputDelta") => {
+                let text = params["delta"].as_str().and_then(|d| d.lines().rfind(|l| !l.trim().is_empty())).map(|l| one_line(l, 120));
+                if let Some(text) = text { step.events.push(BrainEvent::Progress { id: Self::call_id(&params["itemId"]), text }); }
+            }
+            Some("turn/plan/updated") => step.events.push(BrainEvent::Plan(params["plan"].as_array().into_iter().flatten().map(|s| PlanStep {
+                text: s["step"].as_str().unwrap_or_default().to_owned(),
+                state: match s["status"].as_str() { Some("completed") => PlanState::Done, Some("inProgress") => PlanState::Running, _ => PlanState::Pending },
+            }).collect())),
             Some("item/started") => Self::item_started(&params["item"], step),
             Some("item/completed") => Self::item_completed(&params["item"], step),
             Some("thread/tokenUsage/updated") => {
                 let last = &params["tokenUsage"]["last"];
                 let count = |key: &str| last[key].as_u64().unwrap_or(0);
+                let total = params["tokenUsage"]["total"]["totalTokens"].as_u64().unwrap_or(0);
+                let before = *self.spent_before.get_or_insert(total.saturating_sub(count("totalTokens")));
                 self.usage = TokenUsage {
                     // inputTokens counts the cached ones too.
                     input: count("inputTokens").saturating_sub(count("cachedInputTokens")), output: count("outputTokens"),
                     cache_read: count("cachedInputTokens"), cache_write: count("cacheWriteInputTokens"),
                     window: params["tokenUsage"]["modelContextWindow"].as_u64().unwrap_or(0),
+                    turn_total: total.saturating_sub(before),
                 };
             }
             Some("account/rateLimits/updated") => {
@@ -294,6 +341,7 @@ impl Codex {
                 step.events.push(BrainEvent::TurnDone { usage: std::mem::take(&mut self.usage), cost: None });
                 self.active = false;
                 self.turn = None;
+                self.spent_before = None;
                 self.error_reported = false;
                 self.flush(step);
             }
@@ -329,10 +377,16 @@ impl Protocol for Codex {
                     step.writes.push(self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), Request::Other));
                 }
             }
+            BrainCommand::Answer { id, answers } => {
+                if let Some(Pending { rpc_id, .. }) = self.pending.remove(&id) {
+                    let answers: serde_json::Map<_, _> = answers.into_iter().map(|(q, a)| (q, json!({"answers": a}))).collect();
+                    step.writes.push(json!({"id": rpc_id, "result": {"answers": answers}}).to_string());
+                }
+            }
             BrainCommand::Approve { id, allow, always } => {
                 if let Some(Pending { rpc_id, kind }) = self.pending.remove(&id) {
                     if allow && always {
-                        match kind { Kind::Command => { self.always.insert("Bash"); } Kind::FileChange => { self.always.insert("Edit"); } Kind::Permissions(_) => { self.always.insert("Permissions"); } }
+                        match kind { Kind::Command => { self.always.insert("Bash"); } Kind::FileChange => { self.always.insert("Edit"); } Kind::Permissions(_) => { self.always.insert("Permissions"); } Kind::Question => {} }
                     }
                     step.writes.push(Self::decision(&rpc_id, &kind, allow, always));
                 }
@@ -426,6 +480,42 @@ mod tests {
     }
 
     #[test]
+    fn reasoning_plans_and_output_reach_the_chat() {
+        let mut codex = codex(None);
+        let mut events = |method: &str, params: Value| codex.line(&json!({"method": method, "params": params}).to_string()).events;
+        assert_eq!(events("item/reasoning/summaryTextDelta", json!({"delta": "Look"})), [BrainEvent::ReasoningDelta("Look".into())]);
+        assert_eq!(events("item/completed", json!({"item": {"type": "reasoning", "id": "r", "summary": ["Look first."], "content": ["raw"]}})), [BrainEvent::Reasoning("Look first.".into())]);
+        assert_eq!(events("item/commandExecution/outputDelta", json!({"itemId": "c", "delta": "one\ntwo\n"})), [BrainEvent::Progress { id: CallId("c".into()), text: "two".into() }]);
+        assert_eq!(events("turn/plan/updated", json!({"plan": [{"step": "Act", "status": "inProgress"}]})), [BrainEvent::Plan(vec![PlanStep { text: "Act".into(), state: PlanState::Running }])]);
+        assert!(matches!(events("item/completed", json!({"item": {"type": "webSearch", "id": "w", "query": "q"}})).as_slice(), [BrainEvent::ToolResult { ok: true, .. }]));
+    }
+
+    #[test]
+    fn a_turns_total_leaves_out_the_turns_before_it() {
+        let mut codex = codex(None);
+        let mut usage = |last: u64, total: u64| { codex.line(&json!({"method": "thread/tokenUsage/updated", "params": {"tokenUsage": {"last": {"inputTokens": last, "totalTokens": last}, "total": {"totalTokens": total}}}}).to_string()); };
+        usage(100, 1100);
+        usage(150, 1250);
+        let events = codex.line(r#"{"method":"turn/completed","params":{"turn":{"status":"completed"}}}"#).events;
+        let [BrainEvent::TurnDone { usage, .. }] = events.as_slice() else { panic!("{events:?}") };
+        assert_eq!((usage.input, usage.turn_total), (150, 250));
+    }
+
+    #[test]
+    fn a_question_waits_for_its_answer_and_a_secret_is_not_asked() {
+        let mut codex = codex(None);
+        let ask = |secret: bool| json!({"id": 9, "method": "item/tool/requestUserInput", "params": {"questions": [{"id": "q", "header": "Pick", "question": "Which?", "isSecret": secret, "options": [{"label": "A", "description": "first"}]}]}}).to_string();
+        let step = codex.line(&ask(false));
+        assert!(step.writes.is_empty(), "nothing is answered for the person");
+        let [BrainEvent::Question { id, questions }] = step.events.as_slice() else { panic!("{:?}", step.events) };
+        assert_eq!((questions[0].id.as_str(), questions[0].options[0].label.as_str()), ("q", "A"));
+        let sent = codex.command(BrainCommand::Answer { id: id.clone(), answers: [("q".to_owned(), vec!["A".to_owned()])].into() }).writes;
+        assert_eq!(serde_json::from_str::<Value>(&sent[0]).unwrap(), json!({"id": 9, "result": {"answers": {"q": {"answers": ["A"]}}}}));
+        let step = codex.line(&ask(true));
+        assert!(matches!(step.events.as_slice(), [BrainEvent::Error { .. }]) && step.writes[0].contains(r#""answers":{}"#), "{step:?}");
+    }
+
+    #[test]
     fn a_turn_becomes_events() {
         let mut codex = codex(None);
         codex.init();
@@ -433,12 +523,12 @@ mod tests {
         // The fixture replays server output for a thread the protocol itself started.
         assert_eq!(events[0], BrainEvent::SessionStarted { session: SessionId("019b0000-0000-7000-8000-000000000001".into()) }, "{events:?}");
         assert_eq!(&events[1..3], [BrainEvent::TextDelta("Checking ".into()), BrainEvent::TextDelta("panes.".into())]);
-        assert_eq!(events[3], BrainEvent::ToolCall { name: "Bash".into(), summary: "canopy pane list".into() });
-        assert_eq!(events[4], BrainEvent::ToolResult { ok: true, summary: "t1 claude working".into() });
-        assert_eq!(events[5], BrainEvent::ToolResult { ok: false, summary: "exit code 1".into() });
+        assert_eq!(events[3], BrainEvent::ToolCall { id: CallId("item-2".into()), name: "Bash".into(), summary: "canopy pane list".into() });
+        assert_eq!(events[4], BrainEvent::ToolResult { id: CallId("item-2".into()), ok: true, summary: "t1 claude working".into() });
+        assert_eq!(events[5], BrainEvent::ToolResult { id: CallId("item-3".into()), ok: false, summary: "exit code 1".into() });
         assert_eq!(events[6], BrainEvent::Text("Checking panes.".into()));
         assert_eq!(events[7], BrainEvent::TurnDone {
-            usage: TokenUsage { input: 800, output: 40, cache_read: 100, cache_write: 0, window: 200000 }, cost: None });
+            usage: TokenUsage { input: 800, output: 40, cache_read: 100, cache_write: 0, window: 200000, turn_total: 940 }, cost: None });
         assert_eq!(events.len(), 8);
     }
 

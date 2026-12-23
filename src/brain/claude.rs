@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, ModelInfo, Protocol, Step, TokenUsage, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Protocol, Step, TokenUsage, classify_failure, one_line};
 use crate::programs::SessionId;
 
 struct Pending {
@@ -25,6 +25,8 @@ pub struct Claude {
     next_request: u64,
     /// A rejected rate-limit event came in this turn (its reset time, in unix seconds).
     limit: Option<Option<u64>>,
+    /// The `usage` of the turn's latest model call. The `result` line only has the turn's sum.
+    last_call: Option<Value>,
 }
 
 impl Claude {
@@ -48,7 +50,39 @@ impl Claude {
         message["content"].as_array().into_iter().flatten()
     }
 
+    fn call_id(value: &Value) -> CallId { CallId(value.as_str().unwrap_or_default().to_owned()) }
+
+    /// A sub-agent's own messages: its tool calls are steps of the call that runs it, and its text
+    /// is not the orchestrator's.
+    fn sub_agent(parent: &str, value: &Value, step: &mut Step) {
+        for block in Self::blocks(&value["message"]).filter(|b| b["type"] == "tool_use") {
+            let name = block["name"].as_str().unwrap_or("tool");
+            let text = format!("{name} {}", summarize(name, &block["input"]));
+            step.events.push(BrainEvent::Progress { id: CallId(parent.to_owned()), text: text.trim_end().to_owned() });
+        }
+    }
+
+    /// The plan in a `TodoWrite` call.
+    fn plan(input: &Value) -> Option<Vec<PlanStep>> {
+        Some(input["todos"].as_array()?.iter().map(|t| PlanStep {
+            text: t["content"].as_str().unwrap_or_default().to_owned(),
+            state: match t["status"].as_str() { Some("completed") => PlanState::Done, Some("in_progress") => PlanState::Running, _ => PlanState::Pending },
+        }).collect())
+    }
+
+    /// The questions of an `AskUserQuestion` call. Its answers are keyed by the question's text.
+    fn questions(input: &Value) -> Vec<Question> {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        input["questions"].as_array().into_iter().flatten().map(|q| Question {
+            id: text(&q["question"]), text: text(&q["question"]), multi: q["multiSelect"] == true,
+            options: q["options"].as_array().into_iter().flatten()
+                .map(|o| Choice { label: text(&o["label"]), description: text(&o["description"]) }).collect(),
+        }).collect()
+    }
+
     fn assistant(&mut self, value: &Value, step: &mut Step) {
+        if let Some(parent) = value["parent_tool_use_id"].as_str() { return Self::sub_agent(parent, value, step); }
+        if value["message"]["usage"].is_object() { self.last_call = Some(value["message"]["usage"].clone()); }
         for block in Self::blocks(&value["message"]) {
             match block["type"].as_str() {
                 Some("text") => {
@@ -57,7 +91,12 @@ impl Claude {
                 }
                 Some("tool_use") => {
                     let name = block["name"].as_str().unwrap_or("tool").to_owned();
-                    step.events.push(BrainEvent::ToolCall { summary: summarize(&name, &block["input"]), name });
+                    if let Some(plan) = Self::plan(&block["input"]).filter(|_| name == "TodoWrite") { step.events.push(BrainEvent::Plan(plan)); }
+                    step.events.push(BrainEvent::ToolCall { id: Self::call_id(&block["id"]), summary: summarize(&name, &block["input"]), name });
+                }
+                Some("thinking") => {
+                    let text = block["thinking"].as_str().unwrap_or("");
+                    if !text.trim().is_empty() { step.events.push(BrainEvent::Reasoning(text.to_owned())); }
                 }
                 _ => {}
             }
@@ -65,6 +104,7 @@ impl Claude {
     }
 
     fn tool_results(value: &Value, step: &mut Step) {
+        if value["parent_tool_use_id"].is_string() { return; }
         for block in Self::blocks(&value["message"]) {
             if block["type"] != "tool_result" { continue; }
             let text = match &block["content"] {
@@ -72,7 +112,7 @@ impl Claude {
                 Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
                 _ => String::new(),
             };
-            step.events.push(BrainEvent::ToolResult { ok: block["is_error"] != true, summary: one_line(&text, 120) });
+            step.events.push(BrainEvent::ToolResult { id: Self::call_id(&block["tool_use_id"]), ok: block["is_error"] != true, summary: one_line(&text, 120) });
         }
     }
 
@@ -92,13 +132,16 @@ impl Claude {
                 step.events.push(BrainEvent::Error { fix: classify_failure(&message), message });
             }
         }
-        let usage = &value["usage"];
-        let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+        let turn = &value["usage"];
+        let last = self.last_call.take();
+        let count = |key: &str| last.as_ref().unwrap_or(turn)[key].as_u64().unwrap_or(0);
+        let total = |key: &str| turn[key].as_u64().unwrap_or(0);
         step.events.push(BrainEvent::TurnDone {
             usage: TokenUsage {
-                input: count("input_tokens"), output: count("output_tokens"),
+                input: count("input_tokens"), output: total("output_tokens"),
                 cache_read: count("cache_read_input_tokens"), cache_write: count("cache_creation_input_tokens"),
                 window: value["modelUsage"].as_object().into_iter().flat_map(|m| m.values()).filter_map(|m| m["contextWindow"].as_u64()).max().unwrap_or(0),
+                turn_total: ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].map(total).iter().sum(),
             },
             cost: value["total_cost_usd"].as_f64(),
         });
@@ -121,6 +164,12 @@ impl Claude {
         }
         let tool = request["tool_name"].as_str().unwrap_or("tool").to_owned();
         let input = request["input"].clone();
+        if tool == "AskUserQuestion" {
+            let id = ApprovalId(request_id.to_owned());
+            step.events.push(BrainEvent::Question { id: id.clone(), questions: Self::questions(&input) });
+            self.pending.insert(id, Pending { tool, input });
+            return;
+        }
         if self.always.contains(&tool) {
             step.writes.push(Self::allow(request_id, &input));
             return;
@@ -144,8 +193,12 @@ impl Protocol for Claude {
             Some("stream_event") => {
                 self.turn_active = true;
                 let event = &value["event"];
-                if value["parent_tool_use_id"].is_null() && event["type"] == "content_block_delta" && event["delta"]["type"] == "text_delta" {
-                    if let Some(text) = event["delta"]["text"].as_str() { step.events.push(BrainEvent::TextDelta(text.to_owned())); }
+                if value["parent_tool_use_id"].is_null() && event["type"] == "content_block_delta" {
+                    let delta = &event["delta"];
+                    if let Some(text) = delta["text"].as_str().filter(|_| delta["type"] == "text_delta") { step.events.push(BrainEvent::TextDelta(text.to_owned())); }
+                    if let Some(text) = delta["thinking"].as_str().filter(|t| !t.is_empty() && delta["type"] == "thinking_delta") {
+                        step.events.push(BrainEvent::ReasoningDelta(text.to_owned()));
+                    }
                 }
             }
             Some("assistant") => { self.turn_active = true; self.assistant(&value, &mut step); }
@@ -183,6 +236,12 @@ impl Protocol for Claude {
                 self.next_request += 1;
                 step.writes.push(json!({"type": "control_request", "request_id": format!("canopy-{}", self.next_request),
                     "request": {"subtype": "interrupt"}}).to_string());
+            }
+            BrainCommand::Answer { id, answers } => {
+                if let Some(Pending { mut input, .. }) = self.pending.remove(&id) {
+                    input["answers"] = answers.into_iter().map(|(q, a)| (q, Value::from(a.join(", ")))).collect::<serde_json::Map<_, _>>().into();
+                    step.writes.push(Self::allow(&id.0, &input));
+                }
             }
             BrainCommand::Approve { id, allow, always } => {
                 if let Some(Pending { tool, input }) = self.pending.remove(&id) {
@@ -260,6 +319,55 @@ mod tests {
     }
 
     /// Recorded from Claude Code 2.1.356, trimmed to the fields read.
+    fn events(lines: &[Value]) -> Vec<BrainEvent> {
+        let mut claude = Claude::default();
+        lines.iter().flat_map(|l| claude.line(&l.to_string()).events).collect()
+    }
+
+    #[test]
+    fn context_is_the_last_call_and_the_turn_is_the_sum() {
+        let call = |cached: u64| json!({"type": "assistant", "parent_tool_use_id": null, "message": {"content": [], "usage": {"input_tokens": 10, "cache_read_input_tokens": cached, "cache_creation_input_tokens": 5}}});
+        let helper = json!({"type": "assistant", "parent_tool_use_id": "toolu_1", "message": {"content": [], "usage": {"input_tokens": 9}}});
+        let result = json!({"type": "result", "usage": {"input_tokens": 20, "output_tokens": 30, "cache_read_input_tokens": 170_000, "cache_creation_input_tokens": 10}});
+        let events = events(&[call(80_000), call(90_000), helper, result]);
+        assert_eq!(events, [BrainEvent::TurnDone { cost: None, usage: TokenUsage { input: 10, output: 30, cache_read: 90_000, cache_write: 5, window: 0, turn_total: 170_060 } }]);
+    }
+
+    #[test]
+    fn thinking_and_the_plan_reach_the_chat() {
+        let delta = json!({"type": "stream_event", "parent_tool_use_id": null, "event": {"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "Look"}}});
+        let message = json!({"type": "assistant", "parent_tool_use_id": null, "message": {"content": [
+            {"type": "thinking", "thinking": "Look first."}, {"type": "thinking", "thinking": ""},
+            {"type": "tool_use", "id": "t", "name": "TodoWrite", "input": {"todos": [{"content": "Look", "status": "completed"}, {"content": "Act", "status": "in_progress"}]}}]}});
+        let events = events(&[delta, message]);
+        assert_eq!(events[..3], [BrainEvent::ReasoningDelta("Look".into()), BrainEvent::Reasoning("Look first.".into()), BrainEvent::Plan(vec![
+            PlanStep { text: "Look".into(), state: PlanState::Done }, PlanStep { text: "Act".into(), state: PlanState::Running }])]);
+        assert_eq!(events.len(), 4, "and the call itself: {events:?}");
+    }
+
+    #[test]
+    fn a_sub_agent_is_progress_of_its_call_not_the_orchestrator_speaking() {
+        let said = json!({"type": "assistant", "parent_tool_use_id": "toolu_1", "message": {"content": [
+            {"type": "text", "text": "I am the helper"}, {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "ls"}}]}});
+        let got = json!({"type": "user", "parent_tool_use_id": "toolu_1", "message": {"content": [{"type": "tool_result", "tool_use_id": "x", "content": "a"}]}});
+        assert_eq!(events(&[said, got]), [BrainEvent::Progress { id: CallId("toolu_1".into()), text: "Bash ls".into() }]);
+    }
+
+    #[test]
+    fn a_question_is_answered_through_its_tool_input() {
+        let mut claude = Claude::default();
+        let ask = json!({"type": "control_request", "request_id": "r1", "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": {"questions": [
+            {"question": "Which?", "header": "Pick", "multiSelect": true, "options": [{"label": "A", "description": "first"}, {"label": "B", "description": ""}]}]}}});
+        let events = claude.line(&ask.to_string()).events;
+        let [BrainEvent::Question { id, questions }] = events.as_slice() else { panic!("{events:?}") };
+        assert_eq!((questions[0].id.as_str(), questions[0].multi, questions[0].options.len()), ("Which?", true, 2));
+        let sent = claude.command(BrainCommand::Answer { id: id.clone(), answers: [("Which?".to_owned(), vec!["A".to_owned(), "B".to_owned()])].into() }).writes;
+        let reply: Value = serde_json::from_str(&sent[0]).unwrap();
+        let input = &reply["response"]["response"]["updatedInput"];
+        assert_eq!(input["answers"], json!({"Which?": "A, B"}));
+        assert!(input["questions"].is_array(), "the questions go back with the answers");
+    }
+
     #[test]
     fn models_get_their_full_names_and_the_default_is_marked() {
         let reply: Value = serde_json::from_str(&fixture("claude-models.json")).unwrap();
@@ -278,12 +386,12 @@ mod tests {
         assert_eq!(events[1], BrainEvent::TextDelta("Let me ".into()));
         assert_eq!(events[2], BrainEvent::TextDelta("look.".into()));
         assert_eq!(events[3], BrainEvent::Text("Let me look.".into()));
-        assert_eq!(events[4], BrainEvent::ToolCall { name: "Bash".into(), summary: "canopy pane list".into() });
-        assert_eq!(events[5], BrainEvent::ToolResult { ok: true, summary: "t1 claude working".into() });
-        assert_eq!(events[6], BrainEvent::ToolResult { ok: false, summary: "No such pane".into() });
+        assert_eq!(events[4], BrainEvent::ToolCall { id: CallId("toolu_01".into()), name: "Bash".into(), summary: "canopy pane list".into() });
+        assert_eq!(events[5], BrainEvent::ToolResult { id: CallId("toolu_01".into()), ok: true, summary: "t1 claude working".into() });
+        assert_eq!(events[6], BrainEvent::ToolResult { id: CallId("toolu_02".into()), ok: false, summary: "No such pane".into() });
         assert_eq!(events[7], BrainEvent::Text("Two panes are open.".into()));
         assert_eq!(events[8], BrainEvent::TurnDone {
-            usage: TokenUsage { input: 1200, output: 85, cache_read: 4000, cache_write: 300, window: 0 }, cost: Some(0.0123) });
+            usage: TokenUsage { input: 1200, output: 85, cache_read: 4000, cache_write: 300, window: 0, turn_total: 5585 }, cost: Some(0.0123) });
         assert_eq!(events.len(), 9, "{events:?}");
     }
 

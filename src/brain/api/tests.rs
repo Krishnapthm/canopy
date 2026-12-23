@@ -153,11 +153,11 @@ fn a_tool_round_runs_the_tool_feeds_the_result_back_and_ends_with_the_answer() {
     assert_eq!(events, [
         BrainEvent::TextDelta("Checking.".into()),
         BrainEvent::Text("Checking.".into()),
-        BrainEvent::ToolCall { name: "pane_read".into(), summary: "pane_read {\"pane\":\"t1\"}".into() },
-        BrainEvent::ToolResult { ok: true, summary: "screen text".into() },
+        BrainEvent::ToolCall { id: CallId("c1".into()), name: "pane_read".into(), summary: "pane_read {\"pane\":\"t1\"}".into() },
+        BrainEvent::ToolResult { id: CallId("c1".into()), ok: true, summary: "screen text".into() },
         BrainEvent::TextDelta("It is idle.".into()),
         BrainEvent::Text("It is idle.".into()),
-        BrainEvent::TurnDone { usage: TokenUsage { input: 140, output: 12, cache_read: 0, cache_write: 0, window: 128_000 }, cost: None },
+        BrainEvent::TurnDone { usage: TokenUsage { input: 140, output: 12, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 252 }, cost: None },
     ]);
     assert_eq!(host.tools, [("pane_read".to_owned(), json!({"pane": "t1"}))]);
     // The second request carries the first round's call and its result.
@@ -169,7 +169,7 @@ fn a_tool_round_runs_the_tool_feeds_the_result_back_and_ends_with_the_answer() {
 fn a_failing_tool_tells_the_model_the_fix_and_the_turn_goes_on() {
     let mut host = Replay::new(vec![calling("broken"), answering("Used another id.")]);
     let (events, _) = run(&mut host, "https://api.openai.com");
-    assert!(events.contains(&BrainEvent::ToolResult { ok: false, summary: "pane t9 does not exist: pane_list shows the ids".into() }));
+    assert!(events.iter().any(|e| matches!(e, BrainEvent::ToolResult { ok: false, summary, .. } if summary == "pane t9 does not exist: pane_list shows the ids")));
     assert!(host.requests[1]["messages"].to_string().contains("pane_list shows the ids"));
     assert!(matches!(events.last(), Some(BrainEvent::TurnDone { .. })));
 }
