@@ -5,6 +5,33 @@ Claude Code and Codex plans in the right panel. If both agents are planning
 separate tasks, each gets its own tab, draft, and comments.
 When a proposal arrives in another space, click the notification to go to that space and review it.
 
+## One plan, one tab
+
+A plan is open in one place. Opening it again, by any path that leads to the
+same file, shows the copy that is already there: its tab, or its pane if you
+moved it to the canvas. If that copy is in another space, Canopy stays where you
+are and offers a jump. A plan under review on a canvas pane moves into a tab,
+which holds the approval buttons.
+
+## When the agent revises a plan
+
+Keep a plan open while the agent works on it. When the agent rewrites the file,
+Canopy waits until the writes pause, brings the plan's tab forward, scrolls to
+the first change and marks the added or rewritten lines. Removed lines are not
+drawn. Your keyboard stays where it is: if you are typing in the panel, have an
+unsaved draft there, or the plan is in another space, you get one **Plan
+revised** toast with a jump instead.
+
+The marks count as seen once the plan has been on screen. They go away when you
+then leave it, or when the next revision replaces them with its own. Revisions
+you have not seen add up. Saving your own edit in Canopy is not a revision.
+
+`[agents] plan_revision` in `config.toml` picks what happens:
+
+- `show` (the default) does the above.
+- `toast` only shows the toast. The changes are still marked when you open the plan.
+- `off` only reloads the text.
+
 ## Review a plan
 
 Start an agent from Canopy's **Agent** menu. Claude Code opens a tab when it

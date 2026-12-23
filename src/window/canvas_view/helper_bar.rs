@@ -69,6 +69,7 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             actions
         }
         canvas::Kind::File { path, .. } => vec![
+            BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"pane":pane.id}) },
             BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
@@ -341,7 +342,7 @@ mod helper_bar_tests {
         pane.set_term_view(canvas::TermView::Open);
         assert_eq!(commands(&pane), ["canvas.enter", "canvas.connect"]);
         pane.kind = canvas::Kind::File { path: "/tmp/a.md".into(), role: canvas::FileRole::Doc };
-        assert_eq!(commands(&pane), ["file.mode", "preview.open", "canvas.connect", "canvas.close"]);
+        assert_eq!(commands(&pane), ["file.mode", "file.find", "preview.open", "canvas.connect", "canvas.close"]);
         assert_eq!(pane_actions(&pane, None, false, None)[0].args, json!({"path":"/tmp/a.md","mode":"source","pane":pane.id}));
         pane.kind = canvas::Kind::Mod { kind: "mod:note".into(), props: Default::default() };
         let hint = crate::mods::PaneHint { label: "Note".into(), icon: "mods/note/sticky-note.svg".into(), actions: vec![crate::mods::PaneAction { icon: "icons/quote.svg".into(), label: "Clear".into(), command: "canvas.pane_set".into(), args: json!({"props":{"text":""}}) }], ..Default::default() };

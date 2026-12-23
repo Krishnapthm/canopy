@@ -99,6 +99,7 @@ an existing Markdown plan in a rendered pane, run:
 canopy pane new plan docs/plan.md
 ```
 
+To revise a plan, rewrite its file: Canopy brings it forward with changes marked.
 Select text in the pane to open the comment editor. Click an underline to edit
 an existing comment. Canopy keeps unsent comments across restarts.
 When the plan file changes, whether the agent replaces it or the person edits
