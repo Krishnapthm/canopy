@@ -9,6 +9,8 @@ use std::path::Path;
 
 #[cfg(test)]
 mod chat_pictures;
+#[cfg(test)]
+mod docs_pictures;
 mod wire_view;
 mod keyboard;
 mod tile;
@@ -6854,7 +6856,7 @@ fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: 
 }
 
 /// What a terminal is called on its pill, panel tab and quote row: a name the
-/// person gave it, else a quick command's name (docs/wiki/Quick-Commands.md),
+/// person gave it, else a quick command's name (docs/site/content/quick-commands.md),
 /// else an agent's program name ("Claude Code"), else "terminal" for a shell,
 /// else the command's basename ("uv"), never its flags. An agent's own title is
 /// left out so the name is stable, including before the agent reports.

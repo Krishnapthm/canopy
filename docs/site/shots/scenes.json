@@ -1,0 +1,1090 @@
+[
+ {
+  "name": "empty-space",
+  "size": [
+   1120,
+   700
+  ]
+ },
+ {
+  "name": "toolbar",
+  "size": [
+   1120,
+   700
+  ],
+  "steps": [
+   {
+    "hover": [
+     560,
+     655
+    ]
+   }
+  ],
+  "crop": [
+   340,
+   560,
+   440,
+   140
+  ]
+ },
+ {
+  "name": "agent-menu",
+  "size": [
+   1120,
+   700
+  ],
+  "steps": [
+   {
+    "run": [
+     "canvas.agents",
+     {}
+    ]
+   }
+  ],
+  "crop": [
+   260,
+   250,
+   600,
+   450
+  ]
+ },
+ {
+  "name": "wire",
+  "size": [
+   1300,
+   640
+  ],
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      560,
+      380
+     ],
+     "view": "open"
+    },
+    "rect": [
+     60,
+     70,
+     560,
+     380
+    ],
+    "z": 1
+   },
+   {
+    "id": "t2",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      520,
+      330
+     ],
+     "view": "open"
+    },
+    "rect": [
+     720,
+     190,
+     520,
+     330
+    ],
+    "z": 2
+   }
+  ],
+  "wires": [
+   [
+    "t1",
+    "t2"
+   ]
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "writer",
+    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n  \u001b[2m⎿  7 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   },
+   "t2": {
+    "argv": [
+     "codex"
+    ],
+    "status": {
+     "state": "working",
+     "app": "codex"
+    },
+    "title": "reviewer",
+    "output": "\u001b[1m› review the diff and tell the writer what to change\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/settings.css\u001b[0m\r\n\r\n• The row wraps now. One thing: the label\r\n  still has a fixed width at 320 px.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+   }
+  }
+ },
+ {
+  "name": "tile-view",
+  "size": [
+   1300,
+   760
+  ],
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      560,
+      380
+     ],
+     "view": "open"
+    },
+    "rect": [
+     60,
+     70,
+     560,
+     380
+    ],
+    "z": 1
+   },
+   {
+    "id": "t2",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      520,
+      330
+     ],
+     "view": "open"
+    },
+    "rect": [
+     720,
+     70,
+     520,
+     330
+    ],
+    "z": 2
+   },
+   {
+    "id": "t3",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      560,
+      240
+     ],
+     "view": "open"
+    },
+    "rect": [
+     60,
+     480,
+     560,
+     240
+    ],
+    "z": 1
+   },
+   {
+    "id": "t4",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      520,
+      240
+     ],
+     "view": "open"
+    },
+    "rect": [
+     720,
+     430,
+     520,
+     240
+    ],
+    "z": 1
+   }
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "settings",
+    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n  \u001b[2m⎿  7 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   },
+   "t2": {
+    "argv": [
+     "codex"
+    ],
+    "status": {
+     "state": "working",
+     "app": "codex"
+    },
+    "title": "review",
+    "output": "\u001b[1m› review the diff and tell the writer what to change\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/settings.css\u001b[0m\r\n\r\n• The row wraps now. One thing: the label\r\n  still has a fixed width at 320 px.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+   },
+   "t3": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
+   },
+   "t4": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+   }
+  },
+  "steps": [
+   {
+    "run": [
+     "canvas.tile",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "name": "helpers",
+  "size": [
+   1300,
+   760
+  ],
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      500,
+      400
+     ],
+     "view": "open"
+    },
+    "rect": [
+     50,
+     170,
+     500,
+     400
+    ],
+    "z": 1
+   },
+   {
+    "id": "t2",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      430,
+      185
+     ],
+     "view": "open"
+    },
+    "rect": [
+     720,
+     50,
+     430,
+     185
+    ],
+    "z": 1
+   },
+   {
+    "id": "t3",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      430,
+      185
+     ],
+     "view": "open"
+    },
+    "rect": [
+     720,
+     255,
+     430,
+     185
+    ],
+    "z": 1
+   },
+   {
+    "id": "t4",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      430,
+      185
+     ],
+     "view": "open"
+    },
+    "rect": [
+     720,
+     460,
+     430,
+     185
+    ],
+    "z": 1
+   }
+  ],
+  "wires": [
+   [
+    "t1",
+    "t2"
+   ],
+   [
+    "t1",
+    "t3"
+   ],
+   [
+    "t1",
+    "t4"
+   ]
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "lead",
+    "output": "\u001b[1m❯ start three helpers, one per package\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name api)\r\n  \u001b[2m⎿  t2 started\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name web)\r\n  \u001b[2m⎿  t3 started\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name cli)\r\n  \u001b[2m⎿  t4 started\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   },
+   "t2": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "api",
+    "output": "\u001b[1m❯ fix the failing tests in packages/api\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test api)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
+    "parent": "t1"
+   },
+   "t3": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "web",
+    "output": "\u001b[1m❯ fix the failing tests in packages/web\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test web)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
+    "parent": "t1"
+   },
+   "t4": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "cli",
+    "output": "\u001b[1m❯ fix the failing tests in packages/cli\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test cli)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
+    "parent": "t1"
+   }
+  }
+ },
+ {
+  "name": "toast",
+  "size": [
+   1120,
+   560
+  ],
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      560,
+      380
+     ],
+     "view": "open"
+    },
+    "rect": [
+     60,
+     50,
+     560,
+     380
+    ],
+    "z": 1
+   }
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "blocked",
+     "app": "claude-code"
+    },
+    "title": "settings",
+    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n\r\n  Do you want to run this?\r\n  ❯ 1. Yes\r\n    2. No, and say what to do instead\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   }
+  }
+ },
+ {
+  "name": "files-panel",
+  "size": [
+   1300,
+   760
+  ],
+  "files": {
+   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
+   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
+   "src/lib/cart.ts": "export {}\n",
+   "src/lib/time.ts": "export {}\n",
+   "src/routes/bag.tsx": "export {}\n",
+   "src/routes/checkout.tsx": "export {}\n",
+   "ios/Harbor.swift": "\n",
+   "package.json": "{}\n"
+  },
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      480,
+      420
+     ],
+     "view": "open"
+    },
+    "rect": [
+     50,
+     80,
+     480,
+     420
+    ],
+    "z": 1
+   }
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "settings",
+    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n  \u001b[2m⎿  7 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   }
+  },
+  "steps": [
+   {
+    "run": [
+     "preview.open",
+     {
+      "path": "$DIR/README.md"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "quote",
+  "size": [
+   1300,
+   700
+  ],
+  "files": {
+   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
+   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
+   "src/lib/cart.ts": "export {}\n",
+   "src/lib/time.ts": "export {}\n",
+   "src/routes/bag.tsx": "export {}\n",
+   "src/routes/checkout.tsx": "export {}\n",
+   "ios/Harbor.swift": "\n",
+   "package.json": "{}\n"
+  },
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      480,
+      380
+     ],
+     "view": "open"
+    },
+    "rect": [
+     40,
+     90,
+     480,
+     380
+    ],
+    "z": 1
+   },
+   {
+    "id": "f1",
+    "kind": "file",
+    "props": {
+     "path": "$DIR/README.md"
+    },
+    "rect": [
+     580,
+     60,
+     680,
+     480
+    ],
+    "z": 2
+   }
+  ],
+  "wires": [
+   [
+    "t1",
+    "f1"
+   ]
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "idle",
+     "app": "claude-code"
+    },
+    "title": "promo",
+    "output": "\u001b[1m❯ tidy up the readme\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(README.md)\r\n  \u001b[2m⎿  Added 9 lines, removed 21 lines\u001b[0m\r\n⏺ Shorter now. Tell me what to change.\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   }
+  },
+  "steps": [
+   {
+    "double_click": [
+     900,
+     420
+    ]
+   },
+   {
+    "drag": [
+     [
+      632,
+      192
+     ],
+     [
+      936,
+      192
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "pdf",
+  "size": [
+   1240,
+   760
+  ],
+  "copy": {
+   "docs/promo-codes.pdf": "spec.pdf"
+  },
+  "panes": [
+   {
+    "id": "p1",
+    "kind": "pdf",
+    "props": {
+     "path": "$DIR/docs/promo-codes.pdf"
+    },
+    "rect": [
+     560,
+     30,
+     620,
+     560
+    ],
+    "z": 2
+   },
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      360
+     ],
+     "view": "open"
+    },
+    "rect": [
+     40,
+     90,
+     460,
+     360
+    ],
+    "z": 1
+   }
+  ],
+  "wires": [
+   [
+    "t1",
+    "p1"
+   ]
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "idle",
+     "app": "claude-code"
+    },
+    "title": "promo",
+    "output": "\u001b[1m❯ build promo codes from docs/promo-codes.pdf\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(docs/promo-codes.pdf)\r\n  \u001b[2m⎿  1 page\u001b[0m\r\n⏺ Read it. I'll start with matching.\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   }
+  },
+  "steps": [
+   {
+    "double_click": [
+     850,
+     200
+    ]
+   },
+   {
+    "drag": [
+     [
+      622,
+      468
+     ],
+     [
+      1090,
+      496
+     ]
+    ]
+   },
+   {
+    "keys": "m"
+   },
+   {
+    "click": [
+     760,
+     468
+    ]
+   }
+  ]
+ },
+ {
+  "name": "visual",
+  "size": [
+   1300,
+   720
+  ],
+  "copy": {
+   ".canopy/visuals/billing/index.svg": "billing.svg"
+  },
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      480,
+      400
+     ],
+     "view": "open"
+    },
+    "rect": [
+     50,
+     100,
+     480,
+     400
+    ],
+    "z": 1
+   },
+   {
+    "id": "v1",
+    "kind": "visual",
+    "props": {
+     "path": "$DIR/.canopy/visuals/billing/index.svg"
+    },
+    "rect": [
+     620,
+     60,
+     620,
+     560
+    ],
+    "z": 2
+   }
+  ],
+  "wires": [
+   [
+    "t1",
+    "v1"
+   ]
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "idle",
+     "app": "claude-code"
+    },
+    "title": "billing",
+    "output": "\u001b[1m❯ mock up the billing screen with a failed payment\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mWrite\u001b[0m(.canopy/visuals/billing/index.svg)\r\n  \u001b[2m⎿  84 lines\u001b[0m\r\n⏺ Here it is. Drag a box over anything\r\n  you want to change.\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   }
+  }
+ },
+ {
+  "name": "quick-commands",
+  "size": [
+   1120,
+   700
+  ],
+  "files": {
+   ".canopy/commands.json": "{\"commands\": [{\"id\": \"dev\", \"name\": \"Dev server\", \"run\": \"bun dev\"}, {\"id\": \"test\", \"name\": \"Tests\", \"run\": \"bun test\"}, {\"id\": \"lint\", \"name\": \"Lint\", \"run\": \"bun lint\"}]}"
+  },
+  "steps": [
+   {
+    "click": [
+     946,
+     18
+    ]
+   }
+  ],
+  "crop": [
+   520,
+   0,
+   600,
+   400
+  ]
+ },
+ {
+  "name": "settings",
+  "size": [
+   1120,
+   760
+  ],
+  "steps": [
+   {
+    "run": [
+     "app.settings",
+     {
+      "section": "look"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "layouts",
+  "size": [
+   1120,
+   760
+  ],
+  "steps": [
+   {
+    "run": [
+     "app.settings",
+     {
+      "section": "look"
+     }
+    ]
+   }
+  ],
+  "crop": [
+   316,
+   70,
+   680,
+   174
+  ]
+ },
+ {
+  "name": "orchestrator",
+  "size": [
+   1400,
+   800
+  ],
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      450,
+      290
+     ],
+     "view": "open"
+    },
+    "rect": [
+     30,
+     55,
+     450,
+     290
+    ],
+    "z": 1
+   },
+   {
+    "id": "t2",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      440,
+      290
+     ],
+     "view": "open"
+    },
+    "rect": [
+     510,
+     55,
+     440,
+     290
+    ],
+    "z": 2
+   },
+   {
+    "id": "t3",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      450,
+      240
+     ],
+     "view": "open"
+    },
+    "rect": [
+     30,
+     375,
+     450,
+     240
+    ],
+    "z": 3
+   },
+   {
+    "id": "t4",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      440,
+      240
+     ],
+     "view": "open"
+    },
+    "rect": [
+     510,
+     375,
+     440,
+     240
+    ],
+    "z": 4
+   }
+  ],
+  "wires": [
+   [
+    "t1",
+    "t2"
+   ]
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "settings",
+    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   },
+   "t2": {
+    "argv": [
+     "codex"
+    ],
+    "status": {
+     "state": "working",
+     "app": "codex"
+    },
+    "title": "promo-fix",
+    "output": "\u001b[1m› promo codes are rejected, fix it\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/lib/promo.ts\u001b[0m\r\n\r\n• Codes were compared before they were\r\n  uppercased. Fixed, and 9 tests pass.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+   },
+   "t3": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
+   },
+   "t4": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+   }
+  },
+  "chat": {
+   "width": null,
+   "entries": [
+    {
+     "kind": "user",
+     "text": "Fix the promo code bug. Get Codex on it and tile everything."
+    },
+    {
+     "kind": "act",
+     "id": "x1",
+     "line": "Started Codex on promo-fix, tiled 4 panes"
+    },
+    {
+     "kind": "assistant",
+     "text": "Codex is on it. I'll tell you when it reports."
+    },
+    {
+     "kind": "notice",
+     "text": "promo-fix finished: valid codes were rejected when typed in lowercase. 9 tests pass."
+    }
+   ],
+   "undo": "x1"
+  }
+ },
+ {
+  "name": "orchestrator-undo",
+  "size": [
+   1000,
+   360
+  ],
+  "crop": [
+   480,
+   0,
+   520,
+   360
+  ],
+  "chat": {
+   "width": 560,
+   "entries": [
+    {
+     "kind": "user",
+     "text": "Fix the promo code bug. Get Codex on it and tile everything."
+    },
+    {
+     "kind": "act",
+     "id": "x1",
+     "line": "Started Codex on promo-fix, tiled 4 panes"
+    }
+   ],
+   "undo": "x1"
+  }
+ },
+ {
+  "name": "orchestrator-approval",
+  "size": [
+   1000,
+   480
+  ],
+  "crop": [
+   480,
+   0,
+   520,
+   480
+  ],
+  "chat": {
+   "width": 560,
+   "entries": [
+    {
+     "kind": "user",
+     "text": "Close the old servers."
+    },
+    {
+     "kind": "approval",
+     "id": "a1",
+     "tool": "act",
+     "detail": "close terminal t3 (bun dev)\nclose terminal t5 (bun dev)",
+     "state": "pending"
+    }
+   ],
+   "running": true
+  }
+ },
+ {
+  "name": "verification",
+  "size": [
+   1000,
+   600
+  ],
+  "crop": [
+   480,
+   0,
+   520,
+   600
+  ],
+  "chat": {
+   "width": 560,
+   "entries": [
+    {
+     "kind": "user",
+     "text": "Check that sign-in works on a simulator and show me."
+    },
+    {
+     "kind": "act",
+     "id": "x2",
+     "line": "Started login-check on an iPhone 17 simulator"
+    },
+    {
+     "kind": "verify",
+     "check": "Sign in with a valid account",
+     "ok": true,
+     "shots": [
+      "$SHOTS/sign-in.png",
+      "$SHOTS/bag.png"
+     ],
+     "steps": "1. Opened Harbor\n2. Typed the test account and tapped Sign in\n3. Landed on Your bag"
+    },
+    {
+     "kind": "assistant",
+     "text": "Sign-in works. It lands on the bag, with the two saved items."
+    }
+   ]
+  }
+ },
+ {
+  "name": "model-menu",
+  "size": [
+   1000,
+   620
+  ],
+  "crop": [
+   480,
+   0,
+   520,
+   620
+  ],
+  "chat": {
+   "width": 560,
+   "entries": []
+  },
+  "steps": [
+   "model_menu"
+  ]
+ },
+ {
+  "name": "memory",
+  "size": [
+   1300,
+   760
+  ],
+  "files": {
+   "../memory/profile.md": "# Profile\n\n- Prefers short answers\n- Reviews on the phone, so keep screenshots small\n- Deploys on Fridays, never on Mondays\n",
+   "../memory/projects/harbor.md": "# harbor\n\n- Web store and iPhone app in one repo\n- Tests run with bun\n",
+   "../memory/projects/canopy.md": "# canopy\n\n- Docs live in docs/site\n",
+   "../memory/notes/promo-codes.md": "# Promo codes\n\nCodes match whatever their case.\n"
+  },
+  "steps": [
+   {
+    "run": [
+     "chat.memory",
+     {}
+    ]
+   }
+  ]
+ }
+]

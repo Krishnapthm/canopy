@@ -17,9 +17,9 @@ const NAME: &str = "window::canvas_view::chat_pictures::chat_pictures_headless";
 
 /// Which brains the listing holds.
 #[derive(Clone, Copy)]
-enum Listed { Mixed, Codex, Api, SignedOut }
+pub(super) enum Listed { Mixed, Codex, Api, SignedOut }
 
-fn state(running: bool, listed: Listed) -> ChatState {
+pub(super) fn state(running: bool, listed: Listed) -> ChatState {
     let model = |id: &str, name: &str, default| Model { id: id.into(), name: name.into(), default, last: id == "fable", note: (id == "fable").then(|| Note { text: "Requires usage credits".into(), tone: Tone::Info }) };
     let group = |brain: &str, label: &str, kind, access, models| ModelGroup { brain: brain.into(), label: label.into(), kind, icon: None, tint: false, access, models };
     let claude = || group("claude", "Claude Code", Kind::Cli, Access::Ready,

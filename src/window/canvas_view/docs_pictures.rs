@@ -1,0 +1,279 @@
+//! Draws the docs' pictures with the app's real renderer, from the scenes in docs/site/shots/scenes.json:
+//! `CANOPY_PICTURES=<dir> cargo test docs_pictures -- --ignored` (add `CANOPY_SHOT=<name>` for one).
+//! The window has no core and no agent; what the terminals and the chat show comes from the scene.
+
+use super::chat_pictures::{Listed, state};
+use super::cell_slot;
+use crate::model::Tab;
+use crate::window::AppWindow;
+use crate::window::chat_pane::ChatSlot;
+use crate::window::chat_view::{ChatPane, Menu};
+use crate::window::tests::{in_own_process, running_alone, write_test_home};
+use gpui::{AppContext as _, HeadlessAppContext, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, WindowHandle, point, px, size};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+const NAME: &str = "window::canvas_view::docs_pictures::docs_pictures_headless";
+
+/// Fixtures the scenes show, and the scenes themselves.
+const SHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/site/shots");
+
+/// The space's folder. It sits in the home the pictures' process gets, or in `CANOPY_PICTURES_HOME`
+/// (some headers show whole paths, and /Users/sam reads better than a temporary folder).
+const FOLDER: &str = "harbor";
+
+fn person_home() -> PathBuf {
+    std::env::var_os("CANOPY_PICTURES_HOME").map_or_else(crate::mods::app_dir, PathBuf::from)
+}
+
+/// One picture: what the canvas holds, then what the person does before it is taken.
+/// In any text `$DIR` is the space's folder and `$SHOTS` is docs/site/shots.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Scene {
+    name: String,
+    size: [f32; 2],
+    /// Lines added to config.toml.
+    #[serde(default)]
+    config: String,
+    /// Files to write first, by path under the space's folder.
+    #[serde(default)]
+    files: std::collections::BTreeMap<String, String>,
+    /// Files to copy in from docs/site/shots, by path under the space's folder.
+    #[serde(default)]
+    copy: std::collections::BTreeMap<String, String>,
+    /// Panes as canvas.json saves them.
+    #[serde(default)]
+    panes: Value,
+    #[serde(default)]
+    wires: Vec<[String; 2]>,
+    /// The core's listing of each terminal, by address, plus `output`: what it printed.
+    #[serde(default)]
+    terminals: std::collections::BTreeMap<String, Value>,
+    chat: Option<Chat>,
+    #[serde(default)]
+    steps: Vec<Step>,
+    /// The part of the window to keep: x, y, width, height.
+    crop: Option<[f32; 4]>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Chat {
+    width: Option<f32>,
+    entries: Vec<Value>,
+    #[serde(default)]
+    running: bool,
+    /// The id of the act that offers Undo.
+    undo: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Step {
+    Run(String, Value),
+    Overlay(Value),
+    Hover(f32, f32),
+    Click(f32, f32),
+    DoubleClick(f32, f32),
+    RightClick(f32, f32),
+    Drag([f32; 2], [f32; 2]),
+    /// A press that is still held in the picture.
+    Hold([f32; 2], [f32; 2]),
+    Keys(String),
+    ModelMenu,
+}
+
+#[test]
+#[ignore = "writes the docs' pictures; needs CANOPY_PICTURES"]
+fn docs_pictures() {
+    let only = std::env::var("CANOPY_SHOT").ok();
+    for scene in scenes().iter().filter(|s| only.as_ref().is_none_or(|o| *o == s.name)) {
+        // One window process per scene; tests here run one at a time (`--test-threads=1` in it).
+        unsafe { std::env::set_var("CANOPY_SHOT", &scene.name) };
+        in_own_process(NAME);
+    }
+}
+
+fn scenes() -> Vec<Scene> {
+    let dir = person_home().join(FOLDER);
+    let file = std::env::var("CANOPY_SCENES").unwrap_or_else(|_| format!("{SHOTS}/scenes.json"));
+    let text = std::fs::read_to_string(file).unwrap().replace("$DIR", dir.to_str().unwrap()).replace("$SHOTS", SHOTS);
+    serde_json::from_str(&text).unwrap()
+}
+
+fn settle(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>) {
+    for _ in 0..8 {
+        cx.run_until_parked();
+        cx.advance_clock(std::time::Duration::from_millis(400));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        cx.update_window(window.into(), |_, window, cx| { window.refresh(); window.draw(cx).clear(cx); }).unwrap();
+    }
+}
+
+fn input(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, event: PlatformInput) {
+    cx.update_window(window.into(), |_, window, cx| { window.dispatch_event(event, cx); }).unwrap();
+    settle(cx, window);
+}
+
+fn moved(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, [x, y]: [f32; 2], pressed: Option<MouseButton>) {
+    input(cx, window, PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button: pressed, modifiers: Modifiers::default() }));
+}
+
+fn down(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, [x, y]: [f32; 2], button: MouseButton, clicks: usize) {
+    moved(cx, window, [x, y], None);
+    input(cx, window, PlatformInput::MouseDown(MouseDownEvent { button, position: point(px(x), px(y)), modifiers: Modifiers::default(), click_count: clicks, first_mouse: false }));
+}
+
+fn up(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, [x, y]: [f32; 2], button: MouseButton, clicks: usize) {
+    input(cx, window, PlatformInput::MouseUp(MouseUpEvent { button, position: point(px(x), px(y)), modifiers: Modifiers::default(), click_count: clicks }));
+}
+
+/// Shows what each terminal printed. There is no core, so the view gives up on it; this is its answer.
+fn print(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, scene: &Scene) {
+    window.update(cx, |this, _, cx| for (address, t) in &scene.terminals {
+        let Some(text) = t["output"].as_str() else { continue };
+        let Some(term) = this.terms.get(&cell_slot(address)) else { continue };
+        term.view.update(cx, |t, cx| {
+            (t.lost, t.ended) = (false, None);
+            t.ingest_test(format!("\x1b[2J\x1b[H{text}").as_bytes(), cx);
+        });
+    }).unwrap();
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| { window.refresh(); window.draw(cx).clear(cx); }).unwrap();
+}
+
+fn click(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, at: [f32; 2], button: MouseButton, clicks: usize) {
+    down(cx, window, at, button, clicks);
+    up(cx, window, at, button, clicks);
+}
+
+/// The app paints on a shared cadence, so a drag is a few moves, as a hand makes it.
+fn drag(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, from: [f32; 2], to: [f32; 2]) {
+    down(cx, window, from, MouseButton::Left, 1);
+    for i in 1..=4 {
+        let t = i as f32 / 4.;
+        moved(cx, window, [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t], Some(MouseButton::Left));
+    }
+}
+
+fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Window, cx: &mut gpui::Context<AppWindow>) {
+    this.listed_once = true;
+    let document = this.documents.entry("".into()).or_default();
+    document.read_attempted = true;
+    document.available = true;
+    let mut tabs = scene.terminals.keys().map(|t| Tab::new(&format!("tab-{t}"), "", &format!("pane-{t}"), t));
+    this.model.add_space("sp1", FOLDER, dir, tabs.next().unwrap_or_else(|| Tab::new("tab-0", "", "pane-0", "t0")));
+    this.model.spaces[0].tabs.extend(tabs);
+    let mut panes = scene.panes.clone();
+    for pane in panes.as_array_mut().into_iter().flatten() { pane["space"] = json!("sp1"); }
+    if !panes.is_null() { this.canvas_state.doc.panes = serde_json::from_value(panes).unwrap(); }
+    this.canvas_state.doc.wires = scene.wires.iter().map(|[a, b]| crate::canvas::Wire { a: a.clone(), b: b.clone(), born: false }).collect();
+    this.canvas_state.doc.room = Some("sp1".into());
+    let listed: Vec<Value> = scene.terminals.iter().map(|(address, t)| {
+        let mut t = t.clone();
+        for (key, value) in [("address", json!(address)), ("state", json!("live")), ("pid", json!(1)), ("cwd", json!(dir))] {
+            if t[key].is_null() { t[key] = value; }
+        }
+        t["labels"]["herdr.space"] = json!("sp1");
+        t
+    }).collect();
+    this.terminals_listed(json!({"terminals": listed}), window, cx);
+    this.sync(window, cx);
+    this.canvas_state.settle_for_test();
+    cx.notify();
+}
+
+fn take(scene: &Scene, out: &Path) {
+    write_test_home("unused", "", serde_json::from_str(include_str!("../../../defaults/layouts/main.json")).unwrap());
+    let home = crate::mods::app_dir();
+    // Paths under it read as ~/harbor. This process is the scene's own.
+    unsafe { std::env::set_var("HOME", person_home()) };
+    std::fs::rename(home.join("layouts/test.json"), home.join("layouts/my-layout.json")).unwrap();
+    crate::mods::set_shared("layout".into(), json!("my-layout"));
+    crate::mods::set_shared("files.auto_save_tip".into(), json!("seen"));
+    let dir = person_home().join(FOLDER);
+    for (path, text) in &scene.files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    for (path, from) in &scene.copy {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(Path::new(SHOTS).join(from), path).unwrap();
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(home.join("config.toml"), &scene.config).unwrap();
+    let mut cx = HeadlessAppContext::with_platform(gpui_platform::current_platform(true).text_system(),
+        std::sync::Arc::new(gpui_shell::AppAssets::new(home).following_links()), gpui_platform::current_headless_renderer);
+    cx.allow_parking();
+    let requests = cx.update(|cx| {
+        crate::mods::init(cx);
+        cx.set_reduce_motion(true);
+        cx.text_system().add_fonts(crate::settings::BUNDLED_FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect()).unwrap();
+        crate::mods::install_policy()
+    });
+    let window = cx.open_window(size(px(scene.size[0]), px(scene.size[1])), |window, cx| cx.new(|cx| AppWindow::new(crate::hc::offline(), requests, window, cx))).unwrap();
+    settle(&mut cx, window);
+    window.update(&mut cx, |this, window, cx| set_up(this, scene, dir.to_str().unwrap(), window, cx)).unwrap();
+    settle(&mut cx, window);
+    let chat = scene.chat.as_ref().map(|c| window.update(&mut cx, |this, window, cx| {
+        let app = cx.weak_entity();
+        let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+        this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+        this.canvas_state.doc.orchestrator.width = c.width;
+        this.open_orchestrator(true, window, cx);
+        chat.update(cx, |chat, cx| {
+            chat.apply(vec![json!({"name": "history", "args": {"entries": c.entries}})], cx).unwrap();
+            let mut state = state(c.running, Listed::Mixed);
+            state.undo = c.undo.clone();
+            state.project.name = FOLDER.into();
+            state.threads.iter_mut().for_each(|t| t.name = FOLDER.into());
+            chat.set_state(state, cx);
+        });
+        chat
+    }).unwrap());
+    settle(&mut cx, window);
+    for step in &scene.steps {
+        match step {
+            Step::Run(name, args) => window.update(&mut cx, |this, window, cx| {
+                this.run(name, args.clone(), window, cx);
+                this.canvas_state.settle_for_test();
+            }).unwrap(),
+            Step::Overlay(spec) => window.update(&mut cx, |this, window, cx| this.open_overlay(crate::mods::new_overlay_id(), spec.clone(), window, cx)).unwrap(),
+            Step::Hover(x, y) => moved(&mut cx, window, [*x, *y], None),
+            Step::Click(x, y) => click(&mut cx, window, [*x, *y], MouseButton::Left, 1),
+            Step::DoubleClick(x, y) => (1..=2).for_each(|n| click(&mut cx, window, [*x, *y], MouseButton::Left, n)),
+            Step::RightClick(x, y) => click(&mut cx, window, [*x, *y], MouseButton::Right, 1),
+            Step::Drag(from, to) => { drag(&mut cx, window, *from, *to); up(&mut cx, window, *to, MouseButton::Left, 1); }
+            Step::Hold(from, to) => drag(&mut cx, window, *from, *to),
+            Step::Keys(keys) => for key in keys.split_whitespace() {
+                cx.update_window(window.into(), |_, window, cx| window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx)).unwrap();
+                settle(&mut cx, window);
+            },
+            Step::ModelMenu => {
+                let chat = chat.as_ref().expect("a chat scene");
+                cx.update_window(window.into(), |_, window, cx| chat.update(cx, |chat, cx| chat.toggle_menu(Menu::Model, true, window, cx))).unwrap();
+            }
+        }
+        settle(&mut cx, window);
+    }
+    print(&mut cx, window, scene);
+    let image = cx.update_window(window.into(), |_, window, _| window.render_to_image().unwrap()).unwrap();
+    let scale = image.width() as f32 / scene.size[0];
+    let image = match scene.crop.map(|c| c.map(|v| (v * scale) as u32)) {
+        Some([x, y, w, h]) => image::imageops::crop_imm(&image, x, y, w, h).to_image(),
+        None => image,
+    };
+    image.save(out.join(format!("{}.png", scene.name))).unwrap();
+}
+
+#[test]
+fn docs_pictures_headless() {
+    if !running_alone(NAME) { return; }
+    let out = PathBuf::from(std::env::var("CANOPY_PICTURES").expect("CANOPY_PICTURES names a folder"));
+    let only = std::env::var("CANOPY_SHOT").expect("CANOPY_SHOT names a scene");
+    take(scenes().iter().find(|s| s.name == only).expect("the scene is in shots.json"), &out);
+}
