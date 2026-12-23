@@ -3,7 +3,7 @@
 //! its events to the pane and raises the toasts. Nothing here polls: the event loop awaits the
 //! brain's channel and exists only while a process does.
 use super::*;
-use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::Profiles};
+use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::{Profile, Profiles}};
 use crate::chat::{self, Requested, Switch, SwitchPlan};
 use crate::handoff::{Helper, OpenWork};
 use crate::memory;
@@ -70,7 +70,8 @@ impl AppWindow {
             }
             "chat.brain" => {
                 let Some(next) = text("name").map(str::to_owned).or_else(|| self.chat.next_brain(&profiles, &self.person)) else { return self.fail("no other brain is installed") };
-                self.chat_request(Switch::Brain(next), &profiles, window, cx);
+                let switch = self.chat.choice(next, text("model"), &profiles, &self.person);
+                self.chat_request(switch, &profiles, window, cx);
             }
             "chat.model" => self.chat_request(Switch::Model(text("model").unwrap_or_default().to_owned()), &profiles, window, cx),
             "chat.effort" => self.chat_request(Switch::Effort(text("effort").unwrap_or_default().to_owned()), &profiles, window, cx),
@@ -91,8 +92,8 @@ impl AppWindow {
                     Err(e) => self.fail(e),
                 }
             }
-            "chat.api_key" => self.chat_api_key(text("key"), &profiles, window, cx),
-            "chat.api_key_remove" => self.chat_api_key_remove(&profiles, window, cx),
+            "chat.api_key" => self.chat_api_key(text("name"), text("key"), &profiles, window, cx),
+            "chat.api_key_remove" => self.chat_api_key_remove(text("name"), &profiles, window, cx),
             "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles); self.chat_housekeeping(window, cx); }
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
@@ -108,37 +109,44 @@ impl AppWindow {
         }
     }
 
-    /// The API brain in use, or a toast that says there is none.
-    fn chat_api_brain(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
-        match self.chat.resolve(profiles, &self.person) {
-            Ok(r) if r.api.is_some() => Some(r.name),
-            _ => {
-                self.chat_toast("This brain needs no API key", "Only a brain with kind = \"api\" has one. Pick one in the brain menu.".into(), Level::Info, Some(open_chat()), window, cx);
-                None
-            }
+    /// The API profile `name`, else the one in use, or a toast that says there is none.
+    fn chat_api_brain(&mut self, name: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        let found = match name {
+            Some(name) => matches!(profiles.get(name), Profile::Api(_)).then(|| name.to_owned()),
+            None => self.chat.resolve(profiles, &self.person).ok().filter(|r| r.api.is_some()).map(|r| r.name),
+        };
+        if found.is_none() {
+            self.chat_toast("This brain needs no API key", "Only a brain with kind = \"api\" has one. Pick one in the brain menu.".into(), Level::Info, Some(open_chat()), window, cx);
         }
+        found
     }
 
     /// Without a key, asks for it (masked); with one, stores it in the system keychain. The key
     /// is never logged, shown or written by Canopy: it goes from the prompt to the keychain.
-    fn chat_api_key(&mut self, key: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.chat_api_brain(profiles, window, cx) else { return };
+    fn chat_api_key(&mut self, name: Option<&str>, key: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.chat_api_brain(name, profiles, window, cx) else { return };
         let Some(key) = key else {
             let spec = json!({ "mod": "prompt", "kind": "dialog", "width": 420, "props": {
                 "title": format!("API key for {name}"), "label": "Key", "field": "key", "value": "", "submit": "Save", "secret": true,
-                "hint": "Kept in your system keychain, never in config.toml", "command": { "name": "chat.api_key", "args": {} } } });
+                "hint": "Kept in your system keychain, never in config.toml", "command": { "name": "chat.api_key", "args": { "name": name } } } });
             return self.open_overlay(mods::new_overlay_id(), spec, window, cx);
         };
         match crate::secret::set(&name, key) {
-            Ok(()) => self.chat_toast("API key saved", format!("Stored in your system keychain for {name}. Send your message again."), Level::Success, Some(open_chat()), window, cx),
+            Ok(()) => {
+                self.chat_toast("API key saved", format!("Stored in your system keychain for {name}. Send your message again."), Level::Success, Some(open_chat()), window, cx);
+                self.chat_refresh(window, cx);
+            }
             Err(e) => self.chat_toast("Could not save the API key", e, Level::Error, Some(open_chat()), window, cx),
         }
     }
 
-    fn chat_api_key_remove(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.chat_api_brain(profiles, window, cx) else { return };
+    fn chat_api_key_remove(&mut self, name: Option<&str>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.chat_api_brain(name, profiles, window, cx) else { return };
         match crate::secret::remove(&name) {
-            Ok(()) => self.chat_toast("API key removed", format!("The key for {name} is gone from your system keychain."), Level::Info, Some(open_chat()), window, cx),
+            Ok(()) => {
+                self.chat_toast("API key removed", format!("The key for {name} is gone from your system keychain."), Level::Info, Some(open_chat()), window, cx);
+                self.chat_refresh(window, cx);
+            }
             Err(e) => self.chat_toast("Could not remove the API key", e, Level::Error, Some(open_chat()), window, cx),
         }
     }
@@ -146,7 +154,7 @@ impl AppWindow {
     /// The pane asked for a new brain, model or effort. During a turn it waits for the turn to
     /// end; the toast says so and can apply it at once.
     fn chat_request(&mut self, switch: Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        if let Switch::Brain(name) = &switch && !self.chat.offered(profiles, &self.person).contains(name) {
+        if let Some(name) = switch.brain() && !self.chat.offered(profiles, &self.person).iter().any(|n| n == name) {
             return self.fail(format!("{name} is not an installed brain"));
         }
         match self.chat.request(switch.clone()) {
@@ -156,10 +164,10 @@ impl AppWindow {
         }
     }
 
-    /// A switch took effect: the pane shows it, and a new brain's models are listed.
+    /// A switch took effect: the pane shows it, and a new brain is looked into again.
     fn chat_switched(&mut self, switch: &Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         self.chat_push_state(profiles);
-        if matches!(switch, Switch::Brain(_)) { self.chat_refresh(window, cx); }
+        if switch.brain().is_some() { self.chat_refresh(window, cx); }
     }
 
     /// A helper the chat's brain started with the `spawn` tool: a line in the thread, so a later
@@ -188,25 +196,21 @@ impl AppWindow {
         OpenWork { helpers, leases, approvals: vec![] }
     }
 
-    /// Lists the installed brains and the current brain's models off the UI thread, then tells the pane.
+    /// Looks into the installed brains (sign-in, keys, models) off the UI thread, then tells the pane.
     fn chat_refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(profiles) = Profiles::load() else { return };
-        let program = self.chat.wanted_program(&profiles, &self.person);
-        let (commands, cwd) = (chat::agent_commands(), self.chat.current().folder.clone().unwrap_or_else(mods::home));
+        let cwd = self.chat.current().folder.clone().unwrap_or_else(mods::home);
+        let request = chat::listing_request(&profiles, &self.person, cwd);
+        let asked = self.chat.asks_listing();
         cx.spawn_in(window, async move |this, cx| {
-            let (checked, listing) = cx.background_executor().spawn(async move { chat::load_listing(&commands, program, &cwd) }).await;
+            let (checked, listing) = cx.background_executor().spawn(async move { chat::load_listing(request) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.chat.listing = Some(listing);
+                if !this.chat.listed(asked, listing) { return; }
                 if let Err(e) = checked {
                     this.chat_toast("Could not check which agents are installed", e, Level::Error, Some(open_chat()), window, cx);
                 }
                 let Ok(profiles) = Profiles::load() else { return };
                 this.chat_push_state(&profiles);
-                // The brain in use may differ from the one asked for (not installed): its models come next.
-                let listed = this.chat.listing.as_ref().and_then(|l| l.models_for.clone());
-                if this.chat.resolve(&profiles, &this.person).is_ok_and(|r| r.api.is_none() && listed.as_ref() != Some(&r.program)) {
-                    this.chat_refresh(window, cx);
-                }
             });
         }).detach();
     }

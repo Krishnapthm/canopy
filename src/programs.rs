@@ -275,6 +275,9 @@ pub struct Headless {
     pub format: EventFormat,
     /// The command that starts the long-lived process.
     pub argv: Vec<String>,
+    /// A command that exits 0 when the agent is signed in and costs nothing. Empty: assume it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auth: Vec<String>,
     /// Added when a model is chosen; `{model}` is replaced.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub model: Vec<String>,

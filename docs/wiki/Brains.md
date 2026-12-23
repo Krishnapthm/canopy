@@ -24,6 +24,34 @@ offer, in order, when the active one fails or reaches its usage limit.
 `auto` switches to the first fallback and tells you, `off` only reports the
 problem. A change applies on the next turn, with no restart.
 
+## The model selector
+
+The chat's model selector offers only what you can use, so picking a model
+never ends in a sign-in or key error you could have seen coming. Its models
+come in groups, one per brain, and picking a model of another brain switches
+the brain and the model in one go.
+
+| Group | Listed when | Otherwise |
+| --- | --- | --- |
+| An agent, such as **Claude Code** or **Codex** | it is installed and signed in | not installed: no group. Signed out: the group says so and lists no models |
+| **Claude API**, **OpenAI API** or another [API brain](#api-brains) | its endpoint is on this machine, or a key for it is saved | the group asks for a key and lists no models |
+
+Canopy learns whether an agent is signed in from the free command in the
+`auth` list of its `headless` entry in `programs.json` (`claude auth status`,
+`codex login status`): exit 0 means signed in. An agent without `auth`, or a
+check that cannot run or takes over 10 seconds, counts as signed in, and its
+first turn reports any problem.
+
+For an API brain Canopy asks the endpoint itself (`GET <base_url>/models`,
+with your key, 10 seconds at most). The profile's `model` comes first. For
+`api.openai.com` only text chat models are kept. If the request fails, the
+group lists the profile's `model` alone. Set `brain.list_models = false` to
+make no such request.
+
+Both checks run when the chat opens, when the brain changes and after a key
+is saved or removed. Nothing polls, so after signing in or out in a terminal,
+reopen the chat.
+
 ## Switch brains mid-thread
 
 You can change the brain in the middle of a conversation, for example when
@@ -160,8 +188,8 @@ Anthropic, 128,000 for the rest). A thread that fills `thread.compact_at` of it 
 turns folded into the summary, like any brain, and if the provider says the thread no
 longer fits, Canopy folds it and sends your message once more.
 
-Canopy makes requests with the system `curl`, one per model call, and only
-while a turn runs. It must be on the PATH (macOS and most Linux systems have
+Canopy makes requests with the system `curl`, one per model call while a turn
+runs, and one for the [model list](#the-model-selector). It must be on the PATH (macOS and most Linux systems have
 it).
 
 ## No editing

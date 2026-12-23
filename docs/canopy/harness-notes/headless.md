@@ -178,6 +178,18 @@ tells the client a request no longer needs an answer. `acceptForSession` is
 It runs one prompt to the end and has no approval channel for the client (the
 plan's reason). `codex app-server` has one.
 
+## Sign-in checks
+
+The `auth` command of a `headless` entry. Verified with Claude Code 2.1.356 and codex-cli 0.180.0 on Linux,
+with a throwaway `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`; neither command sends a model request.
+
+- `claude auth status` prints JSON (`loggedIn`, `authMethod`, ...). Signed out: exit 1,
+  `"loggedIn": false`, `"authMethod": "none"`. With `ANTHROPIC_API_KEY` set (a dummy value): exit 0,
+  `"authMethod": "api_key"`, so the key is not checked against the server.
+- `codex login status` prints `Not logged in` and exits 1 when signed out. After
+  `codex login --with-api-key` (a dummy key) it prints `API key configured` and exits 0, again without
+  checking the key. `OPENAI_API_KEY` or `CODEX_API_KEY` in the environment alone does not count: exit 1.
+
 ## Context window and one-shot turns (memory phase)
 
 - Codex's `thread/tokenUsage/updated` carries `modelContextWindow` and `inputTokens` that already includes

@@ -343,11 +343,12 @@ Answer a tool approval the brain is waiting on (id): decision is allow, deny or 
 
 ## `chat.brain`
 
-Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.
+Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. model picks one of its models in the same switch. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.
 
 | Argument | Required |
 |---|---|
 | `name` | no |
+| `model` | no |
 
 ## `chat.model`
 
@@ -394,17 +395,20 @@ No arguments.
 
 ## `chat.api_key`
 
-Store the API key of the chat's api brain in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.
+Store the API key of the api brain name (default: the chat's) in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.
 
 | Argument | Required |
 |---|---|
+| `name` | no |
 | `key` | no |
 
 ## `chat.api_key_remove`
 
-Delete the api brain's key from the system keychain. Only the person can run it.
+Delete the key of the api brain name (default: the chat's) from the system keychain. Only the person can run it.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `name` | no |
 
 ## `chat.memory`
 

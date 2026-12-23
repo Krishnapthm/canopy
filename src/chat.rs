@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+use crate::brain::catalog::{self, Found, ModelGroup, Probe};
 use crate::brain::profile::{ApiProfile, CliProfile, Profile, Profiles};
 use crate::handoff::{Handoff, OpenWork};
 use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
@@ -38,21 +39,52 @@ pub fn select<'a>(follow: bool, active: &'a Project, pick: &'a Project) -> &'a P
     if follow { active } else { pick }
 }
 
-/// What a background check found: the agent commands on the PATH and the current brain's models.
+/// What a background check found: the agent commands on the PATH and, for every brain on offer,
+/// whether it can be used and its models.
 #[derive(Clone, Debug, Default)]
 pub struct Listing {
     pub installed: Vec<String>,
-    pub models: Vec<ModelInfo>,
-    /// The agent `models` were listed for; they are listed again when the brain changes.
-    pub models_for: Option<ProgramKey>,
+    /// By profile name.
+    pub found: BTreeMap<String, Found>,
 }
 
-/// The slow part of a listing (a login shell, maybe a model-list process): run it off the UI thread.
-/// The first part is why the install check failed, if it did; the models are listed anyway.
-pub fn load_listing(commands: &BTreeMap<String, String>, program: Option<ProgramKey>, cwd: &std::path::Path) -> (Result<(), String>, Listing) {
-    let installed = crate::mods::installed_cached(None, commands.values().cloned().collect(), programs::installed);
-    let models = program.as_ref().map(|p| brain::models(p, cwd).unwrap_or_else(|e| { tracing::warn!("no model list for {}: {e}", p.0); vec![] })).unwrap_or_default();
-    (installed.as_ref().map(|_| ()).map_err(Clone::clone), Listing { installed: installed.unwrap_or_default(), models, models_for: program })
+/// What [`load_listing`] looks into, read on the UI thread (programs.json is loaded there).
+pub struct Request {
+    commands: BTreeMap<String, String>,
+    brains: Vec<(String, Probe)>,
+    list_models: bool,
+    cwd: PathBuf,
+}
+
+pub fn listing_request(profiles: &Profiles, person: &Person, cwd: PathBuf) -> Request {
+    let commands = agent_commands();
+    // Every brain that is on offer if its agent is installed, which is not known yet.
+    let any: Vec<String> = commands.values().cloned().collect();
+    let brains = brain_list(profiles, person, &commands, &any).into_iter().filter_map(|name| {
+        let probe = match profiles.get(&name) {
+            Profile::Cli(cli) => Probe::Cli { command: commands.get(&cli.program.0)?.clone(), headless: Box::new(programs::headless(&cli.program)?) },
+            Profile::Api(api) => Probe::Api(api),
+        };
+        Some((name, probe))
+    }).collect();
+    Request { commands, brains, list_models: person.brain_list_models, cwd }
+}
+
+/// The slow part of a listing (a login shell, sign-in checks, model lists): run it off the UI
+/// thread. Brains are looked into side by side, so a slow one does not hold up the rest. The
+/// first part is why the install check failed, if it did; API brains are listed anyway.
+pub fn load_listing(request: Request) -> (Result<(), String>, Listing) {
+    let Request { commands, brains, list_models, cwd } = request;
+    let checked = crate::mods::installed_cached(None, commands.into_values().collect(), programs::installed);
+    let installed = checked.as_deref().unwrap_or_default().to_vec();
+    let found = std::thread::scope(|scope| {
+        let running: Vec<_> = brains.iter()
+            .filter(|(_, probe)| match probe { Probe::Cli { command, .. } => installed.contains(command), Probe::Api(_) => true })
+            .map(|(name, probe)| (name, scope.spawn(|| catalog::find(name, probe, list_models, &cwd))))
+            .collect();
+        running.into_iter().filter_map(|(name, thread)| Some((name.clone(), thread.join().ok()?))).collect()
+    });
+    (checked.map(|_| ()), Listing { installed, found })
 }
 
 /// programs.json agent key -> the command that starts it, for install checks.
@@ -265,11 +297,18 @@ pub enum Switch {
     Brain(String),
     Model(String),
     Effort(String),
+    /// A model of another brain, picked in one go.
+    Choice { brain: String, model: String },
 }
 
 impl Switch {
     /// What the person is switching to, for the toast.
-    pub fn target(&self) -> &str { match self { Switch::Brain(s) | Switch::Model(s) | Switch::Effort(s) => s } }
+    pub fn target(&self) -> &str { match self { Switch::Brain(s) | Switch::Model(s) | Switch::Effort(s) | Switch::Choice { brain: s, .. } => s } }
+
+    /// The brain this changes to, when it changes the brain.
+    pub fn brain(&self) -> Option<&str> {
+        match self { Switch::Brain(brain) | Switch::Choice { brain, .. } => Some(brain), Switch::Model(_) | Switch::Effort(_) => None }
+    }
 }
 
 /// What became of a [`Switch`].
@@ -314,6 +353,8 @@ pub struct Chat {
     model: Option<String>,
     effort: Option<String>,
     pub listing: Option<Listing>,
+    /// Counts listings asked for, so a slow earlier one does not replace a later one.
+    listing_asked: u64,
     turn: Turn,
     running: bool,
     /// A problem this turn: the thread shows failed instead of idle.
@@ -356,7 +397,7 @@ enum Overflow {
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
         Self { store, follow, pick: Project::general(), active: Project::general(), spaces: vec![], thread_id: ThreadId::main(),
-            brain: None, model: None, effort: None, listing: None, turn: Turn::default(), running: false, failed: false,
+            brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: String::new(), generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None }
@@ -427,6 +468,26 @@ impl Chat {
         brain_list(profiles, person, &agent_commands(), installed)
     }
 
+    /// A new listing is on its way; [`Chat::listed`] takes it with the number returned.
+    pub fn asks_listing(&mut self) -> u64 {
+        self.listing_asked += 1;
+        self.listing_asked
+    }
+
+    /// Keeps `listing` unless a later one was asked for since.
+    pub fn listed(&mut self, asked: u64, listing: Listing) -> bool {
+        if asked != self.listing_asked { return false; }
+        self.listing = Some(listing);
+        true
+    }
+
+    /// The change that picks `brain`, with `model` of it when given: a model of the brain in use
+    /// is only a model change, which keeps the effort.
+    pub fn choice(&self, brain: String, model: Option<&str>, profiles: &Profiles, person: &Person) -> Switch {
+        let Some(model) = model.filter(|m| !m.is_empty()).map(str::to_owned) else { return Switch::Brain(brain) };
+        if self.resolve(profiles, person).is_ok_and(|r| r.name == brain) { Switch::Model(model) } else { Switch::Choice { brain, model } }
+    }
+
     /// The brain in use: the pane's pick, else `[brain] active`, else the first one offered.
     pub fn resolve(&self, profiles: &Profiles, person: &Person) -> Result<Resolved, String> {
         let offered = self.offered(profiles, person);
@@ -481,9 +542,12 @@ impl Chat {
                 self.brain = Some(name);
                 self.model = None;
                 self.effort = None;
-                self.listing = self.listing.take().map(|l| Listing { models: vec![], models_for: None, ..l });
                 self.limit_told = None;
                 self.reset();
+            }
+            Switch::Choice { brain, model } => {
+                self.apply(Switch::Brain(brain));
+                self.model = Some(model);
             }
             Switch::Model(model) => { self.model = Some(model); self.live = None; self.generation += 1; }
             Switch::Effort(effort) => { self.effort = Some(effort); self.live = None; self.generation += 1; }
@@ -499,11 +563,6 @@ impl Chat {
 
     /// The turn that ended had a problem.
     pub fn failed(&self) -> bool { self.failed }
-
-    /// The agent of the brain asked for (the pane's pick, else `[brain] active`), installed or not.
-    pub fn wanted_program(&self, profiles: &Profiles, person: &Person) -> Option<ProgramKey> {
-        match profiles.get(self.brain.as_deref().unwrap_or(&person.brain_active)) { Profile::Cli(c) => Some(c.program), Profile::Api(_) => None }
-    }
 
     /// Ends the brain process (the app is quitting, or the window closed).
     pub fn shutdown(&mut self) { self.reset(); }
@@ -809,7 +868,8 @@ impl Chat {
             "brain": resolved.as_ref().map(|r| brain_json(&r.name, profiles)),
             "brains": self.offered(profiles, person).iter().map(|n| brain_json(n, profiles)).collect::<Vec<_>>(),
             "model": resolved.as_ref().map_or("", |r| r.model.as_str()),
-            "models": self.listing.as_ref().map(|l| l.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>()).unwrap_or_default(),
+            "models": resolved.as_ref().map(|r| self.models_of(&r.name).iter().map(|m| m.id.as_str()).collect::<Vec<_>>()).unwrap_or_default(),
+            "model_groups": self.model_groups(profiles, person),
             "effort": resolved.as_ref().map_or("", |r| r.effort.as_str()),
             "efforts": efforts,
             "project": here,
@@ -821,11 +881,23 @@ impl Chat {
         })
     }
 
+    fn models_of(&self, brain: &str) -> &[ModelInfo] {
+        self.listing.as_ref().and_then(|l| l.found.get(brain)).map(|f| f.models.as_slice()).unwrap_or_default()
+    }
+
+    /// The model selector's groups: the brains on offer that have been looked into.
+    fn model_groups(&self, profiles: &Profiles, person: &Person) -> Vec<ModelGroup> {
+        let Some(listing) = &self.listing else { return vec![] };
+        self.offered(profiles, person).iter()
+            .filter_map(|name| Some(catalog::group(name, profiles, listing.found.get(name)?)))
+            .collect()
+    }
+
     /// The effort names to offer: the agent's list, else what the chosen model accepts.
     fn efforts(&self, r: &Resolved) -> Vec<String> {
         let own = programs::headless(&r.program).map(|h| h.efforts).unwrap_or_default();
         if !own.is_empty() { return own; }
-        let models = self.listing.as_ref().map(|l| l.models.as_slice()).unwrap_or_default();
+        let models = self.models_of(&r.name);
         models.iter().find(|m| m.id == r.model).or_else(|| models.iter().find(|m| m.is_default)).map(|m| m.efforts.clone()).unwrap_or_default()
     }
 
@@ -1143,6 +1215,48 @@ mod tests {
         assert!(message.contains("still too long") && fix == Fix::None, "{message}");
         assert!(chat.overflow_resend().is_none());
         chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Picking a model of another brain is one change: the brain and its model, with no effort kept.
+    #[cfg(unix)]
+    #[test]
+    fn a_model_of_another_brain_is_picked_in_one_switch() {
+        let person = Person::default();
+        let all = profiles("[brains.local]\nkind = \"api\"\nbase_url = \"http://localhost:11434/v1\"\nmodel = \"qwen3\"\n");
+        let (mut chat, dir, generation) = live_chat("choice");
+        let have = installed(&["claude"]).1;
+        chat.listing = Some(Listing { installed: have, ..Default::default() });
+        assert_eq!(chat.choice("local".into(), None, &all, &person), Switch::Brain("local".into()));
+        assert_eq!(chat.choice("claude".into(), Some("opus"), &all, &person), Switch::Model("opus".into()), "the brain in use keeps its effort");
+        let pick = chat.choice("local".into(), Some("other"), &all, &person);
+        assert_eq!(pick, Switch::Choice { brain: "local".into(), model: "other".into() });
+        assert_eq!((pick.brain(), pick.target()), (Some("local"), "local"));
+        // During a turn it waits, and applies as a whole.
+        chat.send("go", "claude");
+        assert_eq!(chat.request(pick.clone()), Requested::Queued);
+        assert_eq!(chat.resolve(&all, &person).unwrap().name, "claude");
+        chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
+        assert_eq!(chat.take_queued(), Some(pick));
+        let r = chat.resolve(&all, &person).unwrap();
+        assert_eq!((r.name.as_str(), r.model.as_str()), ("local", "other"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn model_groups_follow_what_was_found_and_a_stale_listing_is_dropped() {
+        let person = Person::default();
+        let none = profiles("");
+        let (mut chat, dir) = chat("groups");
+        assert_eq!(chat.state(&none, &person)["model_groups"], json!([]));
+        let first = chat.asks_listing();
+        let second = chat.asks_listing();
+        let found = BTreeMap::from([("claude".to_owned(), Found { access: catalog::Access::SignedOut, models: vec![] })]);
+        assert!(!chat.listed(first, Listing::default()));
+        assert!(chat.listed(second, Listing { installed: vec!["claude".into()], found }));
+        let state = chat.state(&none, &person);
+        assert_eq!(state["model_groups"], json!([{ "brain": "claude", "label": "Claude Code", "kind": "cli", "icon": "icons/claude.svg", "tint": false, "access": "signed_out", "models": [] }]));
+        assert_eq!(state["models"], json!([]));
         std::fs::remove_dir_all(dir).ok();
     }
 

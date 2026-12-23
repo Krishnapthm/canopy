@@ -218,6 +218,7 @@ This page is generated from the app's settings table, so it always matches the v
 | `active` | `"claude"` | The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn. |
 | `fallback` | `["codex"]` | Brains offered, in order, when the active one fails or hits its limit. |
 | `switch` | `"ask"` | When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it). |
+| `list_models` | `true` | Ask each API brain's endpoint (the base_url you configured) for its models when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's model. |
 
 ## Keys
 
