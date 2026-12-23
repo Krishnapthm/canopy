@@ -33,6 +33,8 @@ It already sees your panes and their status. What it did shows as one line, with
 
 When it needs a decision, it shows the choices as buttons. Click one, or type your own answer.
 
+![A question with two choices to click](shots/question)
+
 ## panel
 
 - Drag its edge to resize it.

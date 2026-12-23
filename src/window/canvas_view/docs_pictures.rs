@@ -7,7 +7,7 @@ use super::cell_slot;
 use crate::model::Tab;
 use crate::window::AppWindow;
 use crate::window::chat_pane::ChatSlot;
-use crate::window::chat_view::{ChatPane, Menu};
+use crate::window::chat_view::ChatPane;
 use crate::window::tests::{in_own_process, running_alone, write_test_home};
 use gpui::{AppContext as _, HeadlessAppContext, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, WindowHandle, point, px, size};
 use serde::Deserialize;
@@ -255,7 +255,7 @@ fn take(scene: &Scene, out: &Path) {
             },
             Step::ModelMenu => {
                 let chat = chat.as_ref().expect("a chat scene");
-                cx.update_window(window.into(), |_, window, cx| chat.update(cx, |chat, cx| chat.toggle_menu(Menu::Model, true, window, cx))).unwrap();
+                cx.update_window(window.into(), |_, window, cx| { let model = chat.read(cx).model.clone(); model.update(cx, |model, cx| model.toggle(true, window, cx)) }).unwrap();
             }
         }
         settle(&mut cx, window);

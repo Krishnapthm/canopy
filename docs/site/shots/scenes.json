@@ -940,8 +940,8 @@
      "text": "Codex is on it. I'll tell you when it reports."
     },
     {
-     "kind": "notice",
-     "text": "promo-fix finished: valid codes were rejected when typed in lowercase. 9 tests pass."
+     "kind": "report",
+     "line": "promo-fix finished: lowercase codes work, 9 tests pass."
     }
    ],
    "undo": "x1"
@@ -1086,5 +1086,75 @@
     ]
    }
   ]
+ },
+ {
+  "name": "question",
+  "size": [
+   1000,
+   480
+  ],
+  "crop": [
+   480,
+   0,
+   520,
+   480
+  ],
+  "chat": {
+   "width": 560,
+   "entries": [
+    {
+     "kind": "user",
+     "text": "Get someone to review the promo code change."
+    },
+    {
+     "kind": "question",
+     "id": "q1",
+     "answers": null,
+     "questions": [
+      {
+       "text": "Who should review it?",
+       "multi": false,
+       "options": [
+        {
+         "label": "Codex",
+         "description": "Fresh eyes, it has not seen this code"
+        },
+        {
+         "label": "Claude Code",
+         "description": "It wrote the bag page last week"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "running": true
+  }
+ },
+ {
+  "name": "attachments",
+  "size": [
+   1000,
+   520
+  ],
+  "crop": [
+   480,
+   0,
+   520,
+   520
+  ],
+  "chat": {
+   "width": 560,
+   "entries": [
+    {
+     "kind": "user",
+     "text": "Does the bag match the spec?\n\nAttached files:\n- `$SHOTS/spec.pdf`\n- `$SHOTS/bag.png`"
+    },
+    {
+     "kind": "assistant",
+     "text": "Almost. The spec says a code comes off before shipping, and the bag has no field for one yet."
+    }
+   ]
+  }
  }
 ]

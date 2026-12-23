@@ -5,6 +5,8 @@ description: Show the orchestrator a screenshot, a PDF or a log.
 
 Press **+** in the chat input, drop files on it, or paste. A copied picture works, and so do files copied in Finder.
 
+![A message with a PDF and a picture attached, and the reply](shots/attachments)
+
 Each file waits as a card above your text. Click a card to open it, or its round button to remove it. The model gets the contents when you press `Enter`.
 
 ## brains
