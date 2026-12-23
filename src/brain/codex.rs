@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, Fix, ModelInfo, PlanState, PlanStep, Protocol, Question, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, Fix, ModelInfo, PlanState, PlanStep, Prompt, Protocol, Question, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, files, one_line};
 use crate::orchestrator::{self, Tool};
 use crate::programs::{Sandbox, SessionId};
 
@@ -60,7 +60,7 @@ pub struct Codex {
     /// A turn was started and has not completed.
     active: bool,
     /// Messages that wait for the thread, or for the running turn's id.
-    queued: Vec<String>,
+    queued: Vec<Prompt>,
     pending: HashMap<ApprovalId, Pending>,
     always: std::collections::HashSet<&'static str>,
     usage: TokenUsage,
@@ -101,7 +101,8 @@ impl Codex {
             // the orchestrator never resumes: the chat's own transcript carries the history.
             if !l.instructions.is_empty() { params["baseInstructions"] = json!(l.instructions); }
             params["environments"] = json!([]);
-            params["dynamicTools"] = orchestrator::definitions().iter()
+            // Codex's own `request_user_input` needs Plan mode or an unfinished feature flag.
+            params["dynamicTools"] = orchestrator::definitions_with_ask().iter()
                 .map(|t| json!({"type": "function", "name": t.name, "description": t.description, "inputSchema": t.schema})).collect();
         } else if !l.instructions.is_empty() {
             params["developerInstructions"] = json!(l.instructions);
@@ -120,30 +121,28 @@ impl Codex {
         }
     }
 
-    fn input(text: &str) -> Value { json!([{"type": "text", "text": text}]) }
-
-    fn start_turn(&mut self, text: &str) -> String {
-        let mut params = json!({"threadId": self.thread, "input": Self::input(text)});
+    fn start_turn(&mut self, prompt: &Prompt) -> String {
+        let mut params = json!({"threadId": self.thread, "input": files::codex_input(prompt)});
         if !self.launch.model.is_empty() { params["model"] = json!(self.launch.model); }
         if !self.launch.effort.is_empty() { params["effort"] = json!(self.launch.effort); }
         self.active = true;
         self.request("turn/start", params, Request::Turn)
     }
 
-    /// Sends `text` now when the thread is ready: as a steer into the running turn, or a new turn.
-    fn deliver(&mut self, text: String, step: &mut Step) {
+    /// Sends `prompt` now when the thread is ready: as a steer into the running turn, or a new turn.
+    fn deliver(&mut self, prompt: Prompt, step: &mut Step) {
         if self.thread.is_none() || (self.active && self.turn.is_none()) {
-            self.queued.push(text);
+            self.queued.push(prompt);
         } else if let (true, Some(turn)) = (self.active, self.turn.clone()) {
-            let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": Self::input(&text)});
+            let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": files::codex_input(&prompt)});
             step.writes.push(self.request("turn/steer", params, Request::Other));
         } else {
-            step.writes.push(self.start_turn(&text));
+            step.writes.push(self.start_turn(&prompt));
         }
     }
 
     fn flush(&mut self, step: &mut Step) {
-        for text in std::mem::take(&mut self.queued) { self.deliver(text, step); }
+        for prompt in std::mem::take(&mut self.queued) { self.deliver(prompt, step); }
     }
 
     fn response(&mut self, value: &Value, step: &mut Step) {
@@ -387,6 +386,7 @@ impl Codex {
                     window: params["tokenUsage"]["modelContextWindow"].as_u64().unwrap_or(0),
                     turn_total: total.saturating_sub(before),
                 };
+                step.events.push(BrainEvent::ModelCall(self.usage));
             }
             Some("account/rateLimits/updated") => {
                 let snapshot = &params["rateLimits"];
@@ -489,6 +489,8 @@ pub fn parse_models(result: &Value) -> Vec<ModelInfo> {
                 .filter_map(|e| e["reasoningEffort"].as_str().map(str::to_owned)).collect(),
             default_effort: m["defaultReasoningEffort"].as_str().map(str::to_owned),
             is_default: m["isDefault"] == true,
+            // Absent means text and pictures (the schema's default).
+            text_only: m["inputModalities"].as_array().is_some_and(|all| !all.iter().any(|m| m == "image")),
             id,
         })
     }).collect()
@@ -600,9 +602,10 @@ mod tests {
         assert_eq!(events[4], BrainEvent::ToolResult { id: CallId("item-2".into()), ok: true, summary: "t1 claude working".into() });
         assert_eq!(events[5], BrainEvent::ToolResult { id: CallId("item-3".into()), ok: false, summary: "exit code 1".into() });
         assert_eq!(events[6], BrainEvent::Text("Checking panes.".into()));
-        assert_eq!(events[7], BrainEvent::TurnDone {
-            usage: TokenUsage { input: 800, output: 40, cache_read: 100, cache_write: 0, window: 200000, turn_total: 940 }, cost: None });
-        assert_eq!(events.len(), 8);
+        let usage = TokenUsage { input: 800, output: 40, cache_read: 100, cache_write: 0, window: 200000, turn_total: 940 };
+        assert_eq!(events[7], BrainEvent::ModelCall(usage));
+        assert_eq!(events[8], BrainEvent::TurnDone { usage, cost: None });
+        assert_eq!(events.len(), 9);
     }
 
     fn primed() -> Codex {
@@ -697,6 +700,7 @@ mod tests {
     fn the_model_list_skips_hidden_models() {
         let reply: Value = serde_json::from_str(&fixture("codex-models.json")).unwrap();
         assert_eq!(parse_models(&reply["result"]), [ModelInfo {
+            text_only: false,
             id: "gpt-5.1-codex".into(), name: "GPT-5.1 Codex".into(), efforts: vec!["low".into(), "medium".into(), "high".into()],
             default_effort: Some("medium".into()), is_default: true,
         }]);
@@ -714,7 +718,7 @@ mod tests {
         let params = &start[0]["params"];
         assert_eq!(start[0]["method"], "thread/start", "resume takes no tools, so a saved session is not resumed");
         assert_eq!((params["model"].as_str(), params["environments"].clone(), params["baseInstructions"].as_str()), (Some("gpt-6-luna"), json!([]), Some("You orchestrate.")));
-        assert_eq!(params["dynamicTools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["look", "act"]);
+        assert_eq!(params["dynamicTools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["look", "act", "ask"]);
         assert_eq!(params["config"], json!({"mcp_servers.figma.enabled": false}));
         codex.line(r#"{"id":3,"result":{"thread":{"id":"th-1"}}}"#);
         codex.command(BrainCommand::SendUser("go".into()));
@@ -726,5 +730,15 @@ mod tests {
         let after = sent(&codex.line(r#"{"method":"item/completed","params":{"item":{"type":"dynamicToolCall","id":"c1"}}}"#));
         assert_eq!(after[0]["method"], "turn/interrupt", "once the result is recorded, no further model call");
     }
-}
 
+    #[test]
+    fn a_picture_on_disk_goes_to_codex_by_path_and_one_model_says_it_takes_none() {
+        let mut codex = codex(None);
+        ready(&mut codex, r#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
+        let files = vec![super::files::Part::Image { mime: "image/png", data: vec![1], path: Some("/tmp/a.png".into()) }];
+        let turn = &sent(&codex.command(BrainCommand::SendUser(crate::brain::Prompt { text: "look".into(), files })))[0];
+        assert_eq!(turn["params"]["input"], json!([{"type": "localImage", "path": "/tmp/a.png"}, {"type": "text", "text": "look"}]));
+        let models = parse_models(&json!({"data": [{"model": "spark", "inputModalities": ["text"]}, {"model": "full"}]}));
+        assert_eq!(models.iter().map(|m| m.text_only).collect::<Vec<_>>(), [true, false]);
+    }
+}

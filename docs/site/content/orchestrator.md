@@ -22,17 +22,25 @@ What is everyone doing, and is anyone waiting on me?
 ```
 
 ```text
+Open a space at ~/code/plugin and start a Claude helper there.
+```
+
+```text
 Open localhost:3000 and remember that we use pnpm here.
 ```
 
 It already sees your panes and their status. What it did shows as one line, with [Undo](actions-and-approvals#undo).
+
+When it needs a decision, it shows the choices as buttons. Click one, or type your own answer.
 
 ## panel
 
 - Drag its edge to resize it.
 - **Expand orchestrator** fills the window.
 - Set `orchestrator.side = "left"` to move it across.
-- **+** attaches files to a message.
+- **+** adds [attachments](attachments) to a message.
+- `Up` in the input brings back your earlier messages.
+- Click the quiet line above a reply to read its reasoning and steps.
 - **More** holds **Stop the turn**, **Switch brain**, **Open in terminal** and **Open memory**.
 
 A message sent while it works joins the current turn.

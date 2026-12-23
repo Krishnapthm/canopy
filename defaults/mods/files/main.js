@@ -17,16 +17,36 @@ export function lineMarks(diff) {
   return marks;
 }
 
+// Shared with the files and changes mods (a mod is one file): keep the two copies identical.
+// Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
+// the folder watch would see it, and every refresh would start the next one.
+const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+
+// The `-c` overrides that empty every configured filter: status and diff would run the programs
+// a repository's config names (src/changes.rs does the same).
+async function filtersOff(cwd, on) {
+  const r = await exec("git", ["config", "-z", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], { cwd, on });
+  // 1: no filter is configured.
+  if (r.code !== 0 && r.code !== 1) throw new Error(r.stderr);
+  return r.stdout.split("\0").filter(Boolean).flatMap((name) => {
+    // `-c` splits at the first `=`, so such a name cannot be overridden.
+    if (name.includes("=")) throw new Error("This repository's git filters cannot be turned off, so its changes are not read");
+    return ["-c", `${name}=${name.endsWith(".required") ? "false" : ""}`];
+  });
+}
+// A submodule's work tree has filters of its own config: it is not looked into.
+const IGNORE = "--ignore-submodules=dirty";
+// End of the shared block.
+
 async function fileMarks(file, text, options) {
   try {
-    const git = (...args) => exec("git", args, options);
-    if ((await git("rev-parse", "--is-inside-work-tree")).stdout.trim() !== "true") return [];
+    if ((await exec("git", ["rev-parse", "--is-inside-work-tree"], options)).stdout.trim() !== "true") return [];
+    const off = await filtersOff(options.cwd, options.on), git = (...args) => exec("git", [...READ, ...off, ...args], options);
     const lines = text.split("\n").length;
-    const path = `:(literal)${file}`;
-    if ((await git("ls-files", "--error-unmatch", "--", path)).code === 1) {
+    if ((await git("ls-files", "--error-unmatch", "--", file)).code === 1) {
       return Array.from({ length: lines }, (_, i) => ({ line: i + 1, kind: "added" }));
     }
-    const diff = await git("diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--", path);
+    const diff = await git("diff", IGNORE, "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--", file);
     return diff.code === 0 ? lineMarks(diff.stdout).map(mark =>
       mark.kind === "removed" ? { ...mark, line: Math.min(mark.line, lines) } : mark) : [];
   } catch {
@@ -406,7 +426,9 @@ export default class Files extends View {
         const marks = {}, viewing = this.viewing();
         if (repo && !viewing) {
           // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
-          const status = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], { cwd, on }).catch(() => null);
+          // Status runs the repository's filters unless they are off: without that, no marks.
+          const off = await filtersOff(cwd, on).catch(() => null);
+          const status = off && await exec("git", [...READ, ...off, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", IGNORE], { cwd, on }).catch(() => null);
           if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
             const xy = entry.slice(0, 2);
             marks[`${repo}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
@@ -415,7 +437,7 @@ export default class Files extends View {
         // Search covers every file, not just loaded folders; git lists them fast and honors .gitignore.
         const listed = top?.code !== 0 ? null : viewing
           ? await exec("git", ["ls-tree", "-r", "-z", "--name-only", `refs/heads/${viewing}`, "--", "."], { cwd }).catch(() => null)
-          : await exec("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd, on }).catch(() => null);
+          : await exec("git", [...READ, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd, on }).catch(() => null);
         if (!this.current(context)) return;
         this.all = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : null;
         this.dirs = this.all && foldersOf(this.all); this.ranked = null;
@@ -679,7 +701,7 @@ export default class Files extends View {
         // A branch view searches that branch; Git then prefixes each path with `<ref>:`.
         const ref = this.viewing() ? `refs/heads/${this.viewing()}` : null;
         const result = git
-          ? await exec("git", ["grep", "-nzIF", ...options, ...(ref ? [ref] : []), "--", "."], { cwd, on })
+          ? await exec("git", ["-c", "core.fsmonitor=false", "grep", "-nzIF", ...options, ...(ref ? [ref] : []), "--", "."], { cwd, on })
           : await exec("grep", ["-rHnIF", "--null", ...options, "."], { cwd, on });
         if (!current()) return;
         if (result.code !== 0 && result.code !== 1) throw new Error(result.stderr || "Cannot search files");

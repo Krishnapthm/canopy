@@ -415,6 +415,15 @@ Delete the key of the api brain name (default: the chat's) from the system keych
 |---|---|
 | `name` | no |
 
+## `chat.answer`
+
+Answer a question the brain is waiting on (id): answers is one list of the offered choices per question, in order. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+| `answers` | yes |
+
 ## `chat.undo`
 
 Take back what the orchestrator's last action did to the canvas, newest first. A sent message and an ended agent cannot be undone. Only the person can run it.
@@ -483,13 +492,14 @@ No arguments.
 
 ## `orchestrator.run`
 
-What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also sets orchestrator.confirm to never. Only the person can run it.
+What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also adds the command to orchestrator.allow; ask names the dialog's question, whose asker is told the answer. Only the person can run it.
 
 | Argument | Required |
 |---|---|
 | `command` | yes |
 | `args` | no |
 | `dont_ask` | no |
+| `ask` | no |
 
 ## `config.get`
 
@@ -507,6 +517,14 @@ Write one config.toml setting, checked like the file is at start (an unknown key
 |---|---|
 | `key` | yes |
 | `value` | yes |
+
+## `agent.changes`
+
+Everything changed, by anyone, in the git repository a terminal was started in, since it started: the files and diff, read only. From the window it opens a Changes pane.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
 
 ## `agent.stop`
 
@@ -1203,7 +1221,7 @@ Move a space to a position (1 = first).
 
 ## `tab.new`
 
-Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). With no space open, a person's new tab starts a space (as space.new).
+Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). With no space open, a person's new tab starts a space (as space.new). An agent may give only an installed agent's command as argv, or none (a shell).
 
 | Argument | Required |
 |---|---|
@@ -1375,7 +1393,7 @@ Toggle a pane between its split and the full tile area or Classic tab. On the fr
 
 ## `pane.focus`
 
-Focus a pane (or the pane showing a terminal); a file, browser or other canvas pane is selected and brought into view.
+Focus a pane (or the pane showing a terminal; a terminal's address works as its pane); a file, browser or other canvas pane is selected and brought into view.
 
 | Argument | Required |
 |---|---|

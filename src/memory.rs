@@ -546,7 +546,12 @@ fn redact_keys(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut token = String::new();
     let flush = |token: &mut String, out: &mut String| {
-        if !token.is_empty() { if secret_shaped(token) { out.push_str(REDACTED) } else { out.push_str(token) } token.clear(); }
+        // In JSON or a `{:?}` text an escape ("\n", "\u001b") glues its letters to the token.
+        let escape = match token.as_bytes().first() { Some(b'n' | b't' | b'r' | b'b' | b'f') if out.ends_with('\\') => 1, Some(b'u') if out.ends_with('\\') => 5, _ => 0 };
+        if secret_shaped(token) { out.push_str(REDACTED) }
+        else if escape > 0 && token.get(escape..).is_some_and(secret_shaped) { out.push_str(&token[..escape]); out.push_str(REDACTED) }
+        else { out.push_str(token) }
+        token.clear();
     };
     for c in text.chars() {
         if is_token(c) { token.push(c) } else { flush(&mut token, &mut out); out.push(c) }
@@ -573,7 +578,8 @@ fn redact_digits(text: &str) -> String {
             digits += len; last_len = len; end = next;
         }
         // Digits glued to letters are part of a word or a hash (a commit id), not an account number.
-        let glued = (i > 0 && chars[i - 1].is_alphabetic()) || chars.get(end).is_some_and(|c| c.is_alphabetic());
+        let escaped = i > 1 && chars[i - 2] == '\\' && matches!(chars[i - 1], 'n' | 't' | 'r' | 'b' | 'f');
+        let glued = (i > 0 && chars[i - 1].is_alphabetic() && !escaped) || chars.get(end).is_some_and(|c| c.is_alphabetic());
         if digits >= 9 && !glued { out.push_str(REDACTED) } else { out.extend(&chars[i..end]) }
         i = end;
     }

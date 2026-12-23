@@ -101,6 +101,57 @@ pub enum Confirm {
     Never,
 }
 
+/// One kind of thing the user chose "Always allow" for (`orchestrator.allow`): a command name such
+/// as `agent.stop`, an action of the orchestrator chat such as `stop`, or one setting's changes,
+/// such as `config.set:canvas.gap` (the chat's: `set:canvas.gap`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Allowed(String);
+
+impl TryFrom<String> for Allowed {
+    type Error = String;
+    fn try_from(kind: String) -> Result<Self, String> {
+        let known = match kind.split_once(':') {
+            Some((verb, key)) => matches!(verb, "config.set" | "set") && crate::settings::dotted(key).as_deref() == Some(key),
+            None => crate::commands::find(&kind).is_some() || crate::orchestrator::is_action(&kind),
+        };
+        if known { Ok(Self(kind)) }
+        else { Err(format!("\"{kind}\" is neither a command, an orchestrator action nor config.set:<setting>")) }
+    }
+}
+
+impl Allowed {
+    /// What it stops asking about, in words.
+    pub fn covers(&self) -> String {
+        match self.0.split_once(':') {
+            Some((verb, key)) => format!("{verb} of {key} (other settings still ask)"),
+            None => format!("every {}", self.0),
+        }
+    }
+}
+
+/// What an allowance names for one `verb`: a setting change is named with its setting, so
+/// allowing one never covers another.
+pub fn kind(verb: &str, key: Option<&str>) -> String {
+    match key.filter(|_| matches!(verb, "config.set" | "set")) {
+        Some(key) => format!("{verb}:{}", crate::settings::dotted(key).unwrap_or_else(|| key.to_owned())),
+        None => verb.to_owned(),
+    }
+}
+
+impl From<Allowed> for String {
+    fn from(allowed: Allowed) -> String { allowed.0 }
+}
+
+/// Whether the orchestrator waits for the user before one `kind` of thing. A `guarded` setting
+/// change always does: neither `confirm = never` nor an allowance covers it.
+pub fn asks(policy: Confirm, tier: Tier, effect: Effect, kind: &str, guarded: bool, allow: &[Allowed]) -> bool {
+    if tier != Tier::Orchestrator { return false; }
+    // A bare `config.set` written by hand still covers every setting.
+    let verb = kind.split_once(':').map_or(kind, |(verb, _)| verb);
+    guarded || (needs_confirm(policy, tier, effect) && !allow.iter().any(|a| a.0 == kind || a.0 == verb))
+}
+
 /// What a command does to the world, for the confirm policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -199,6 +250,23 @@ mod tests {
     }
 
     #[test]
+    fn an_allowance_covers_one_kind_and_never_a_guarded_setting() {
+        use Effect::*;
+        let allow = [Allowed::try_from("agent.stop".to_owned()).unwrap()];
+        let asks = |p, kind, guarded| asks(p, Tier::Orchestrator, Destroys, kind, guarded, &allow);
+        assert!(!asks(Confirm::Destructive, "agent.stop", false));
+        assert!(asks(Confirm::Destructive, "terminal.kill", false), "one kind only");
+        assert!(!asks(Confirm::Never, "terminal.kill", false));
+        assert!(asks(Confirm::Never, "agent.stop", true), "a guarded setting always asks");
+        // Allowing one setting's changes allows no other's.
+        let one = [Allowed::try_from(kind("config.set", Some("canvas.gap"))).unwrap()];
+        let asked = |key| super::asks(Confirm::Always, Tier::Orchestrator, Changes, &kind("config.set", Some(key)), false, &one);
+        assert!(!asked("canvas.gap") && asked("canvas.color"));
+        assert!(Allowed::try_from("config.set:no.such".to_owned()).is_err() && Allowed::try_from("stop:canvas.gap".to_owned()).is_err());
+        assert!(Allowed::try_from("stop".to_owned()).is_ok() && Allowed::try_from("everything".to_owned()).is_err());
+    }
+
+    #[test]
     fn targets_collects_every_named_pane() {
         let t = targets(&serde_json::json!({"pane":"p1","terminals":["t1","t2"]}));
         assert_eq!(t, ["p1", "t1", "t2"]);
@@ -227,8 +295,8 @@ mod tests {
         for line in expected.iter().take(3) { assert!(table.iter().any(|t| t == line), "missing {line:?} in {table:#?}"); }
         let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
         let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
-            "canvas.pane_lease", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.stop", "agent.check",
-            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.undo", "chat.toggle", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review"];
+            "canvas.pane_lease", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check",
+            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review"];
         want.sort_unstable();
         let mut got = gated.clone();
         got.sort_unstable();

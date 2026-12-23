@@ -4,23 +4,74 @@
 //! brain's channel and exists only while a process does.
 use super::*;
 use super::chat_view::ChatPane;
-use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::{Profile, Profiles}};
+use crate::brain::{self, BrainCommand, BrainEvent, Fix, files, profile::{Profile, Profiles}};
 use crate::chat::{self, Requested, Switch, SwitchPlan};
 use crate::handoff::{Helper, OpenWork};
 use crate::memory;
 use crate::runtime::Runtime as _;
 use crate::orchestrator::{self, HelperReport, Need};
 use crate::brain::{ToolCallId, ToolReply};
-use crate::settings::{AfterAction, Warm};
-use crate::tier::{self, Tier};
+use crate::settings::{AfterAction, NotifyWhen, Warm};
+use serde::Deserialize as _;
 use crate::thread::{Decision, Project};
 
 /// How long a warm process outlives a closed chat.
 const COOL: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// The most a streaming reply waits before it is drawn.
+const FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+
+/// Joins neighbouring pieces of a reply, or of reasoning, into one.
+fn coalesce(events: Vec<BrainEvent>) -> Vec<BrainEvent> {
+    let mut out: Vec<BrainEvent> = Vec::with_capacity(events.len());
+    for event in events {
+        match (out.last_mut(), event) {
+            (Some(BrainEvent::TextDelta(all)), BrainEvent::TextDelta(more))
+            | (Some(BrainEvent::ReasoningDelta(all)), BrainEvent::ReasoningDelta(more)) => all.push_str(&more),
+            (_, event) => out.push(event),
+        }
+    }
+    out
+}
+
 /// Opens the orchestrator (a toast's jump target).
 fn open_chat() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "chat"})) }
 fn open_config() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "file", "path": crate::config::path()})) }
+
+/// The body of a problem's system notification.
+const SEE_WHY: &str = "Open Canopy to see why.";
+
+/// A brain failure as its toast, the same wherever it is delivered, and the switch `[brain] switch
+/// = "auto"` made with it. `request` asks for that switch.
+fn problem_report(message: &str, fix: Fix, plan: SwitchPlan, request: impl FnOnce(Switch) -> Requested) -> (Toast, Option<Switch>) {
+    let title = match fix {
+        Fix::Login => "The brain needs you to sign in",
+        Fix::Install => "The brain's CLI is missing",
+        Fix::KeyMissing => "No API key set",
+        Fix::KeyRefused => "The API key was refused",
+        Fix::Config => "The brain's endpoint needs attention",
+        Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => "The brain stopped",
+    };
+    let toast = |title: &str, body: String, level, action| Toast { title: title.into(), body: Some(body), level, action: Some(action) };
+    let report = match fix {
+        // A key problem is fixed in place: the toast opens the prompt for it, whatever fallback exists.
+        Fix::KeyMissing | Fix::KeyRefused => toast(title, message.to_owned(), Level::Error, ("chat.api_key".into(), json!({}))),
+        Fix::Config => toast(title, message.to_owned(), Level::Error, open_config()),
+        Fix::Login | Fix::Install | Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => match plan {
+            SwitchPlan::Auto(next) => {
+                let switch = Switch::Brain(next.clone());
+                return match request(switch.clone()) {
+                    Requested::Applied => (toast(title, format!("{message} Switched to {next}: send your message again."), Level::Warning, open_chat()), Some(switch)),
+                    Requested::Queued => (toast(&format!("Switching to {next} after this turn"), format!("{message} The turn in progress finishes first."),
+                        Level::Warning, ("chat.apply_now".into(), json!({}))), None),
+                };
+            }
+            SwitchPlan::Ask(next) => toast(title, format!("{message} Click to switch to {next}."), Level::Warning, ("chat.brain".into(), json!({"name": next}))),
+            SwitchPlan::Report => toast(title, message.to_owned(), Level::Error, open_chat()),
+        },
+    };
+    (report, None)
+}
 
 impl AppWindow {
     /// Whether the chat is drawn now: in its surface, or as a `chat` block of the layout.
@@ -39,8 +90,9 @@ impl AppWindow {
             Some(slot) if !slot.stale => return,
             Some(slot) => slot.stale = false,
             None => {
-                let (app, markdown) = (cx.weak_entity(), self.person.chat_markdown);
-                let view = cx.new(|cx| ChatPane::new(app, markdown, window, cx));
+                let app = cx.weak_entity();
+                let view = cx.new(|cx| ChatPane::new(app, true, window, cx));
+                view.update(cx, |view, cx| view.set_prefs(&self.person, cx));
                 self.chat_view = Some(ChatSlot { view, stale: false });
             }
         }
@@ -114,6 +166,36 @@ impl AppWindow {
         self.toast(Toast { title: title.into(), body: Some(body), level, action }, window, cx);
     }
 
+    /// Whether the user is looking at something else: the chat is closed or the window is not.
+    fn chat_away(&self, window: &Window) -> bool { !self.chat_shown() || !window.is_window_active() }
+
+    /// One notification that jumps to the chat: a system one while Canopy is in the background,
+    /// else a toast. `orchestrator.notify` says when. A system notification never carries the
+    /// brain's words (see src/notice.rs): the toast keeps them.
+    fn chat_alert(&mut self, alert: chat::Alert, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = match self.person.orchestrator_notify {
+            NotifyWhen::Away => self.chat_away(window),
+            NotifyWhen::Always => true,
+            NotifyWhen::Never => false,
+        };
+        if !wanted { return; }
+        let (title, level, body, system) = match alert {
+            chat::Alert::Finished(body) => ("The orchestrator finished", Level::Success, body, "Open Canopy to read the reply."),
+            chat::Alert::Question(body) => ("The orchestrator has a question", Level::Warning, body, "Open Canopy to answer it."),
+            chat::Alert::Approval(body) => ("The orchestrator needs your approval", Level::Warning, body, "Open Canopy to allow or deny it."),
+        };
+        self.chat_deliver(Toast { title: title.into(), body: Some(body), level, action: Some(open_chat()) }, system, false, window, cx);
+    }
+
+    /// `toast`, or while Canopy is in the background a system notification that says only `system`.
+    /// `offer`: clicking that notification shows the whole toast, for what the chat does not show.
+    fn chat_deliver(&mut self, toast: Toast, system: &str, offer: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut notification = toast_json(&toast)["notification"].clone();
+        notification["system_body"] = json!(system);
+        notification["offer"] = json!(offer);
+        self.deliver(crate::notice::CHAT, notification, window, cx);
+    }
+
     /// Runs one `chat.*` command, sent by the pane.
     pub(in crate::window) fn chat_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // Needs no brain, so it works even when the profiles do not load.
@@ -138,9 +220,18 @@ impl AppWindow {
             },
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
-                self.chat_message(body, &profiles, window, cx);
+                if files::split(body).1.is_empty() { return self.chat_message(body, vec![], &profiles, window, cx); }
+                let text = body.to_owned();
+                self.chat_load(body, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
+                    (Ok(files), Ok(profiles)) => this.chat_message(&text, files, &profiles, window, cx),
+                    (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
+                    (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
+                });
             }
             "chat.stop" => {
+                self.chat.stop_act();
+                let asked = self.chat.stop_ask();
+                self.chat_send(asked, cx);
                 if let Some((pending, card)) = self.chat.drop_act() {
                     self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
                     self.chat_send(vec![card], cx);
@@ -148,6 +239,13 @@ impl AppWindow {
                 self.chat.command(BrainCommand::Interrupt);
             }
             "chat.undo" => self.chat_undo(&profiles, window, cx),
+            "chat.answer" => {
+                let Some(chosen) = a.get("answers").and_then(|v| Vec::<Vec<String>>::deserialize(v).ok()) else { return self.fail("chat.answer answers is one list of choices per question") };
+                match self.chat.answer(text("id").unwrap_or_default(), &chosen) {
+                    Ok((command, events)) => { self.chat.command(command); self.chat_send(events, cx); self.chat_push_state(&profiles, cx); }
+                    Err(e) => self.fail(e),
+                }
+            }
             "chat.approve" => {
                 let decision = match text("decision") {
                     Some("allow") => Decision::Allowed,
@@ -175,7 +273,12 @@ impl AppWindow {
             "chat.apply_now" => {
                 self.chat.command(BrainCommand::Interrupt);
                 match self.chat.apply_now() {
-                    Some(switch) => self.chat_switched(&switch, &profiles, window, cx),
+                    Some((switch, cards)) => {
+                        self.chat_send(cards, cx);
+                        self.chat_switched(&switch, &profiles, window, cx);
+                        // The stopped turn may have switched spaces.
+                        self.chat_follow_space(window, cx);
+                    }
                     None => self.fail("no switch is waiting"),
                 }
             }
@@ -262,6 +365,8 @@ impl AppWindow {
 
     /// A switch took effect: the pane shows it, and a new brain is looked into again.
     fn chat_switched(&mut self, switch: &Switch, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        // A switch applied during a turn cut it off.
+        self.chat_write_trace(window, cx);
         self.chat_push_state(profiles, cx);
         if switch.brain().is_some() { self.chat_refresh(window, cx); }
     }
@@ -269,6 +374,8 @@ impl AppWindow {
     /// One `look` or `act` call of the brain.
     fn chat_tool(&mut self, call: ToolCallId, tool: orchestrator::Tool, args: Value, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         match tool {
+            // The controller turns `ask` into a question card; none reaches the window.
+            orchestrator::Tool::Ask => self.chat.tool_reply(call, ToolReply::error(orchestrator::NO_TOOLS)),
             orchestrator::Tool::Look => self.orchestrator_look(call, &args, window, cx),
             orchestrator::Tool::Act => {
                 if self.chat.report_turn() {
@@ -277,49 +384,83 @@ impl AppWindow {
                 if self.chat.act_waiting() {
                     return self.chat.tool_reply(call, ToolReply::error("Another list is waiting for the user's answer. Put every change in one list."));
                 }
+                if self.chat.acting() {
+                    return self.chat.tool_reply(call, ToolReply::error("The last list is still running. Put every change in one list."));
+                }
                 let scene = self.orchestrator_scene();
                 let checked = match orchestrator::parse(&args, &scene) {
                     Ok(checked) => checked,
                     Err(e) => return self.chat.tool_reply(call, ToolReply::error(format!("Nothing was changed. {e}"))),
                 };
-                let policy = self.person.orchestrator_confirm;
-                if !checked.actions.iter().any(|a| tier::needs_confirm(policy, Tier::Orchestrator, a.effect(&scene))) {
+                let Some(detail) = orchestrator::card(&checked.actions, &scene, self.person.orchestrator_confirm, &self.person.orchestrator_allow) else {
                     return self.chat_run_act(call, checked, profiles, window, cx);
-                }
-                let detail = checked.actions.iter().map(|a| a.describe(&scene)).collect::<Vec<_>>().join("\n");
-                let card = self.chat.ask_act(call, args, detail.clone());
+                };
+                let said = orchestrator::said(&checked.actions, &scene);
+                let card = self.chat.ask_act(call, checked, said, detail.clone());
                 self.chat_send(vec![card], cx);
-                if !self.chat_shown() || !window.is_window_active() {
-                    self.chat_toast("The orchestrator needs your approval", detail, Level::Warning, Some(open_chat()), window, cx);
-                }
+                self.chat_alert(chat::Alert::Approval(detail), window, cx);
             }
         }
     }
 
     /// The user answered an `act` card. Yes runs the whole list, no runs nothing.
     fn chat_act_answered(&mut self, pending: chat::PendingAct, decision: Decision, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        match decision {
-            Decision::Denied => return self.chat.tool_reply(pending.call, ToolReply::error("The user said no. Nothing was changed.")),
-            Decision::Always => match crate::settings::set_setting("orchestrator.confirm", &json!("never")) {
-                Ok(()) => self.person.orchestrator_confirm = tier::Confirm::Never,
-                Err(e) => self.chat_toast("Could not save orchestrator.confirm", e, Level::Error, Some(open_config()), window, cx),
-            },
-            Decision::Allowed => {}
+        if decision == Decision::Denied {
+            return self.chat.tool_reply(pending.call, ToolReply::error("The user said no. Nothing was changed."));
         }
         // The canvas may have changed while the card waited.
-        match orchestrator::parse(&pending.args, &self.orchestrator_scene()) {
-            Ok(checked) => self.chat_run_act(pending.call, checked, profiles, window, cx),
+        let scene = self.orchestrator_scene();
+        let still = orchestrator::check(&pending.list.actions, &scene).and_then(|()| {
+            let now = orchestrator::said(&pending.list.actions, &scene);
+            if now == pending.said { Ok(()) } else { Err(format!("The card said:\n{}\nIt would now read:\n{now}", pending.said)) }
+        });
+        match still {
+            Ok(()) => {
+                if decision == Decision::Always { self.chat_always_allow(&pending.list.actions, &scene, window, cx); }
+                self.chat_run_act(pending.call, pending.list, profiles, window, cx)
+            }
             Err(e) => self.chat.tool_reply(pending.call, ToolReply::error(format!("The canvas changed. Nothing was done. {e}"))),
         }
     }
 
+    /// "Always allow" on a card: remembers the kinds of action that made it ask, and says when a
+    /// guarded setting among them will be asked again.
+    fn chat_always_allow(&mut self, actions: &[orchestrator::Action], scene: &orchestrator::Scene, window: &mut Window, cx: &mut Context<Self>) {
+        let (policy, allow) = (self.person.orchestrator_confirm, &self.person.orchestrator_allow);
+        let kinds: Vec<String> = actions.iter().filter(|a| !a.guarded() && a.asks(scene, policy, allow)).map(|a| a.kind()).collect();
+        if let Err(e) = self.orchestrator_allow(&kinds.iter().map(String::as_str).collect::<Vec<_>>()) {
+            self.chat_toast("Could not save orchestrator.allow", e, Level::Error, Some(open_config()), window, cx);
+        }
+        if actions.iter().any(|a| a.guarded()) {
+            self.chat_toast("Canopy will ask about this setting again", "Guarded settings are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
+        }
+    }
+
     fn chat_run_act(&mut self, call: ToolCallId, checked: orchestrator::Call, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let outcome = self.orchestrator_act(&checked.actions, window, cx);
-        let end = outcome.ok && !checked.go_on && self.person.orchestrator_after_action == AfterAction::Quiet;
+        let (generation, go_on, profiles) = (self.chat.start_act(), checked.go_on, profiles.clone());
+        self.orchestrator_act(orchestrator::Run::new(checked.actions), move |this, outcome, window, cx| {
+            let end = outcome.ok && !go_on && this.person.orchestrator_after_action == AfterAction::Quiet;
+            let reply = ToolReply { text: outcome.text.clone(), ok: outcome.ok, end, image: None };
+            // Before the line is written: the turn may have ended while a message was typed.
+            this.chat.trace.steps(&call, &outcome.steps);
+            if this.chat_act_done(generation, outcome, &profiles, window, cx) { this.chat.tool_reply(call, reply); }
+        }, window, cx);
+    }
+
+    /// Records what a list did, with its Undo, in the thread now shown. False when a new thread or
+    /// brain came meanwhile: there is no brain to tell, so the user is told instead.
+    pub(in crate::window) fn chat_act_done(&mut self, generation: u64, outcome: orchestrator::Outcome, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let same = self.chat.finish_act(generation);
+        self.chat_write_trace(window, cx);
         let events = self.chat.acted(&outcome.line, outcome.undo);
         self.chat_send(events, cx);
+        // A list that outlived its turn: the chat can follow its switch now.
+        self.chat_follow_space(window, cx);
         self.chat_push_state(profiles, cx);
-        self.chat.tool_reply(call, ToolReply { text: outcome.text, ok: outcome.ok, end, image: None });
+        if !same {
+            self.chat_toast("The last actions finished after the chat changed", outcome.text, Level::Warning, Some(open_chat()), window, cx);
+        }
+        same
     }
 
     /// Takes the last act back.
@@ -345,11 +486,14 @@ impl AppWindow {
         });
         cx.spawn_in(window, async move |this, cx| {
             let tail = read.await;
-            let _ = this.update_in(cx, |this, _, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 let proof = this.chat.check_of(&pane);
+                this.chat.trace.configure(&this.person);
                 let (command, events) = this.chat.report(HelperReport { pane, name, need, proof, tail });
                 if let Some(command) = command { this.chat.command(command); }
                 this.chat_send(events, cx);
+                // A report with no turn is a finished trace of its own: write it now.
+                this.chat_write_trace(window, cx);
                 if let Ok(profiles) = Profiles::load() { this.chat_push_state(&profiles, cx); }
             });
         }).detach();
@@ -387,8 +531,43 @@ impl AppWindow {
         }).detach();
     }
 
+    /// Reads the files `text` lists, off the UI thread, for the brain in use, then runs `then`.
+    /// One load at a time; one that ends on another thread sends nothing.
+    fn chat_load(&mut self, text: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Result<Vec<files::Part>, String>, &mut Window, &mut Context<Self>) + 'static)
+    {
+        if self.chat.loading { return; }
+        let accepts = match self.chat_installed().and_then(|()| self.chat.accepts(profiles, &self.person)) {
+            Ok(accepts) => accepts,
+            Err(e) => return then(self, Err(e), window, cx),
+        };
+        self.chat.loading = true;
+        let (thread, paths) = (self.chat.trace_thread(), files::split(text).1);
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx.background_executor().spawn(async move { files::load(&paths, accepts) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.chat.loading = false;
+                let loaded = if this.chat.trace_thread() == thread { loaded } else { Err("The chat moved to another thread while the files were read.".into()) };
+                then(this, loaded, window, cx);
+            });
+        }).detach();
+    }
+
+    /// Which agents are installed, when the pane's first listing has not said yet.
+    fn chat_installed(&mut self) -> Result<(), String> {
+        if self.chat.listing.is_none() {
+            // It normally has: the cached check is quick.
+            let installed = mods::installed_cached(None, chat::agent_commands().into_values().collect(), crate::programs::installed)?;
+            self.chat.listing = Some(chat::Listing { installed, ..Default::default() });
+        }
+        Ok(())
+    }
+
     /// The person's message: starts the brain when the thread has none, then sends it.
-    fn chat_message(&mut self, text: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+    fn chat_message(&mut self, text: &str, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        if !files.is_empty() && self.chat.question_waiting() {
+            return self.chat_toast("Not sent", "The question above takes text only. Answer it, then send the files.".into(), Level::Info, Some(open_chat()), window, cx);
+        }
         if self.chat.compacting() {
             return self.chat_toast("The thread is being summarized", "Its older turns are being folded into a summary. Send your message again in a moment.".into(), Level::Info, Some(open_chat()), window, cx);
         }
@@ -399,27 +578,38 @@ impl AppWindow {
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
         let Ok(brain) = self.chat.resolve(profiles, &self.person) else { return };
+        self.chat.trace.configure(&self.person);
+        self.chat.trace.brain(&brain.model, &brain.effort);
         let scene = self.orchestrator_scene();
-        let (command, events) = self.chat.send(text, &brain.name, scene);
+        let (mut command, events) = self.chat.send(text, &brain.name, scene);
+        if let BrainCommand::SendUser(prompt) | BrainCommand::Steer(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
         self.chat_push_state(profiles, cx);
+        // The composer lets go of the draft only now that the message is on its way.
+        if let Some(view) = self.chat_view.as_ref().map(|slot| slot.view.clone()) {
+            let sent = text.to_owned();
+            window.defer(cx, move |window, cx| view.update(cx, |view, cx| view.accepted(&sent, window, cx)));
+        }
     }
 
     /// Starts the brain for the current thread, resuming its saved session, and its event loop.
     fn chat_start(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.chat.listing.is_none() {
-            // The pane's first listing has not finished (it normally has): the cached check is quick.
-            let installed = mods::installed_cached(None, chat::agent_commands().into_values().collect(), crate::programs::installed)?;
-            self.chat.listing = Some(chat::Listing { installed, ..Default::default() });
-        }
+        self.chat_installed()?;
         let spec = self.chat.spec(profiles, &self.person, self.chat_open_work())?;
         let resolved = self.chat.resolve(profiles, &self.person)?;
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
-        let generation = self.chat.attach(process, resolved.name, resolved.program);
+        let model = match spec { brain::Start::Cli(spec) => spec.model, brain::Start::Api(_) => String::new() };
+        let generation = self.chat.attach(process, resolved.name, resolved.program, model);
         let task = cx.spawn_in(window, async move |this, cx| {
-            while let Ok(event) = events.recv().await {
-                if this.update_in(cx, |this, window, cx| this.chat_event(generation, Some(event), window, cx)).is_err() { return; }
+            while let Ok(first) = events.recv().await {
+                // A streaming reply is drawn once a frame: its pieces are gathered for one.
+                if matches!(first, BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_)) { cx.background_executor().timer(FRAME).await; }
+                let mut batch = vec![first];
+                while let Ok(next) = events.try_recv() { batch.push(next); }
+                for event in coalesce(batch) {
+                    if this.update_in(cx, |this, window, cx| this.chat_event(generation, Some(event), window, cx)).is_err() { return; }
+                }
             }
             let _ = this.update_in(cx, |this, window, cx| this.chat_event(generation, None, window, cx));
         });
@@ -434,16 +624,19 @@ impl AppWindow {
             let ended = self.chat.detach(generation);
             if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended, cx); self.chat_push_state(&profiles, cx); }
             self.chat_apply_queued(window, cx);
+            self.chat_follow_space(window, cx);
             return self.chat_housekeeping(window, cx);
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let Some(mapped) = self.chat.on_event(generation, event, now) else { return };
         self.chat_send(mapped.push, cx);
+        if mapped.state && let Ok(profiles) = Profiles::load() { self.chat_push_state(&profiles, cx); }
         if let Some((call, tool, args)) = mapped.tool
             && let Ok(profiles) = Profiles::load()
         {
             self.chat_tool(call, tool, args, &profiles, window, cx);
         }
+        if let Some(alert) = mapped.alert { self.chat_alert(alert, window, cx); }
         if mapped.done.is_none() && mapped.problem.is_none() { return; }
         // The journal does not depend on config.toml reading well.
         if let Some(line) = &mapped.journal
@@ -460,6 +653,8 @@ impl AppWindow {
             self.chat_overflowed(&profiles, window, cx);
             self.chat_apply_queued(window, cx);
             self.chat_check_plan(&profiles, window, cx);
+            // A turn that switched spaces takes the chat there now.
+            self.chat_follow_space(window, cx);
             self.chat_housekeeping(window, cx);
         }
     }
@@ -504,22 +699,39 @@ impl AppWindow {
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
         let resend = self.chat.overflow_resend();
         match self.chat.finish_compaction(job, reply) {
-            Ok(()) => if let (Some(ask), Ok(profiles)) = (resend, Profiles::load()) { return self.chat_resend(&ask, &profiles, window, cx); },
+            Ok(()) => if let (Some(ask), Ok(profiles)) = (resend, Profiles::load()) {
+                if files::split(&ask).1.is_empty() { return self.chat_resend(&ask, vec![], &profiles, window, cx); }
+                // The thread keeps paths only, so the files are read again.
+                let text = ask.clone();
+                return self.chat_load(&text, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
+                    (Ok(files), Ok(profiles)) => this.chat_resend(&ask, files, &profiles, window, cx),
+                    (loaded, profiles) => {
+                        this.chat.overflow_cancel();
+                        this.chat_follow_space(window, cx);
+                        let why = loaded.err().or(profiles.err()).unwrap_or_default();
+                        this.chat_toast("Not sent again", why, Level::Warning, Some(open_chat()), window, cx);
+                    }
+                });
+            },
             Err(e) => {
                 self.chat.overflow_cancel();
                 self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
             }
         }
+        // No retry is coming: a switch that waited for it happens now.
+        self.chat_follow_space(window, cx);
         self.chat_housekeeping(window, cx);
     }
 
     /// The thread was too long for the model: its older turns are folded, so the same message goes again, once.
-    fn chat_resend(&mut self, ask: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+    fn chat_resend(&mut self, ask: &str, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = self.chat_start(profiles, window, cx) {
             self.chat.overflow_cancel();
+            self.chat_follow_space(window, cx);
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
-        let (command, events) = self.chat.resend(ask);
+        let (mut command, events) = self.chat.resend(ask);
+        if let BrainCommand::SendUser(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
         self.chat_push_state(profiles, cx);
@@ -543,9 +755,26 @@ impl AppWindow {
         }).detach();
     }
 
+    /// Appends the finished turns to the trace files off the UI thread. A full disk or an
+    /// unwritable folder is told once; the chat goes on.
+    fn chat_write_trace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let batches = self.chat.trace.take();
+        if batches.is_empty() { return; }
+        let write = cx.background_executor().spawn(async move { batches.iter().try_for_each(|b| b.write()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let Err(e) = write.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !std::mem::replace(&mut this.chat.trace.told, true) {
+                    this.chat_toast("Could not write the trace", e, Level::Warning, Some(open_config()), window, cx);
+                }
+            });
+        }).detach();
+    }
+
     /// Memory upkeep that waits for a quiet moment: notes a thread end, and starts the tidy when
     /// one is wanted and due (see `Chat::next_tidy`). Called when a turn, a thread or a process ends.
     fn chat_housekeeping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_write_trace(window, cx);
         let ended = self.chat.take_ended();
         let Some(store) = memory::Store::open() else { return };
         if ended && let Err(e) = store.note_thread_end() {
@@ -586,43 +815,23 @@ impl AppWindow {
         self.chat_housekeeping(window, cx);
     }
 
-    /// A brain failure as a toast. With a fallback brain it offers the switch (`[brain] switch =
-    /// "ask"`), makes it (`"auto"`) or only reports.
+    /// A brain failure. With a fallback brain it offers the switch (`[brain] switch = "ask"`),
+    /// makes it (`"auto"`) or only reports.
     fn chat_problem(&mut self, message: &str, fix: Fix, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let title = match fix {
-            Fix::Login => "The brain needs you to sign in",
-            Fix::Install => "The brain's CLI is missing",
-            Fix::KeyMissing => "No API key set",
-            Fix::KeyRefused => "The API key was refused",
-            Fix::Config => "The brain's endpoint needs attention",
-            Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => "The brain stopped",
-        };
-        // A key problem is fixed in place: the toast opens the prompt for it, whatever fallback exists.
-        if matches!(fix, Fix::KeyMissing | Fix::KeyRefused) {
-            return self.chat_toast(title, message.to_owned(), Level::Error, Some(("chat.api_key".into(), json!({}))), window, cx);
-        }
-        if fix == Fix::Config {
-            return self.chat_toast(title, message.to_owned(), Level::Error, Some(open_config()), window, cx);
-        }
         let current = self.chat.resolve(profiles, &self.person).map(|r| r.name).unwrap_or_default();
-        match chat::plan_switch(&self.person, &self.chat.offered(profiles, &self.person), &current) {
-            SwitchPlan::Auto(next) => match self.chat.request(Switch::Brain(next.clone())) {
-                Requested::Applied => {
-                    self.chat_toast(title, format!("{message} Switched to {next}: send your message again."), Level::Warning, Some(open_chat()), window, cx);
-                    self.chat_switched(&Switch::Brain(next), profiles, window, cx);
-                }
-                Requested::Queued => self.chat_toast(&format!("Switching to {next} after this turn"), format!("{message} The turn in progress finishes first."),
-                    Level::Warning, Some(("chat.apply_now".into(), json!({}))), window, cx),
-            },
-            SwitchPlan::Ask(next) => {
-                self.chat_toast(title, format!("{message} Click to switch to {next}."), Level::Warning, Some(("chat.brain".into(), json!({"name": next}))), window, cx);
-            }
-            SwitchPlan::Report => self.chat_toast(title, message.to_owned(), Level::Error, Some(open_chat()), window, cx),
+        let plan = chat::plan_switch(&self.person, &self.chat.offered(profiles, &self.person), &current);
+        let (report, switched) = problem_report(message, fix, plan, |switch| self.chat.request(switch));
+        // While Canopy is in the background a toast would be missed: one system notification instead.
+        if !window.is_window_active() && self.person.orchestrator_notify != NotifyWhen::Never {
+            self.chat_deliver(report, SEE_WHY, true, window, cx);
+        } else {
+            self.toast(report, window, cx);
         }
+        if let Some(switch) = switched { self.chat_switched(&switch, profiles, window, cx); }
     }
 
     /// Follows the active space: its folder's thread, or the general one at Home.
-    pub(in crate::window) fn chat_follow_space(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn chat_follow_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let local = |s: &model::Space| (s.machine.is_none() && !s.folder.is_empty()).then(|| (Project::folder(std::path::Path::new(&s.folder)), self.model.space_name(s, &home())));
         let spaces: Vec<_> = self.model.spaces.iter().filter_map(local).collect();
         let shown = if self.has_canvas() { self.canvas_state.doc.room.as_deref().and_then(|r| self.model.space(r)) } else { self.model.active_space() };
@@ -631,15 +840,17 @@ impl AppWindow {
             && let Ok(profiles) = Profiles::load()
         {
             self.chat_push_thread(&profiles, cx);
+            // Leaving a thread cuts its turn off.
+            self.chat_write_trace(window, cx);
         }
     }
 
     /// config.toml or programs.json changed: follow_space, and brain profiles that name an agent that cannot run.
     pub(in crate::window) fn chat_config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A broken file was already reported by the settings loader.
-        if let Some(slot) = &self.chat_view { let markdown = self.person.chat_markdown; slot.view.update(cx, |view, cx| view.set_markdown(markdown, cx)); }
+        if let Some(slot) = &self.chat_view { slot.view.update(cx, |view, cx| view.set_prefs(&self.person, cx)); }
         let Ok(profiles) = Profiles::load() else { return };
-        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); }
+        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); self.chat_write_trace(window, cx); }
         let problems = profiles.program_problems(&self.person);
         if !problems.is_empty() {
             self.chat_toast("A brain profile cannot run", problems.join("\n"), Level::Warning, Some(open_config()), window, cx);
@@ -663,7 +874,13 @@ impl AppWindow {
     }
 
     /// The app is quitting: end the brain process.
-    pub fn stop_chat(&mut self) { self.chat.shutdown(); }
+    pub fn stop_chat(&mut self) {
+        self.chat.shutdown();
+        // The app is closing: no executor left to hand the last turn to.
+        for batch in self.chat.trace.take() {
+            if let Err(e) = batch.write() { tracing::warn!("{e}"); }
+        }
+    }
 }
 
 /// The chat pane's view. `stale`: it was hidden and missed events.
@@ -671,3 +888,34 @@ pub(in crate::window) struct ChatSlot {
     pub(in crate::window) view: Entity<ChatPane>,
     pub(in crate::window) stale: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BrainEvent, Fix, Requested, Switch, SwitchPlan, coalesce, problem_report};
+
+    #[test]
+    fn neighbouring_pieces_join_and_their_order_stays() {
+        let text = |t: &str| BrainEvent::TextDelta(t.into());
+        let thought = |t: &str| BrainEvent::ReasoningDelta(t.into());
+        let events = vec![thought("a"), thought("b"), text("c"), text("d"), BrainEvent::Text("cd".into()), text("e")];
+        assert_eq!(coalesce(events), [thought("ab"), text("cd"), BrainEvent::Text("cd".into()), text("e")]);
+    }
+
+    #[test]
+    fn a_failure_offers_or_makes_the_switch_wherever_it_is_shown() {
+        let next = || "codex".to_owned();
+        let action = |t: &super::Toast| t.action.as_ref().map(|a| a.0.clone()).unwrap_or_default();
+        let (ask, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Ask(next()), |_| panic!("asked, not made"));
+        assert_eq!((action(&ask).as_str(), made), ("chat.brain", None));
+        let (_, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Auto(next()), |_| Requested::Applied);
+        assert_eq!(made, Some(Switch::Brain(next())));
+        let (queued, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Auto(next()), |_| Requested::Queued);
+        assert_eq!((action(&queued).as_str(), made), ("chat.apply_now", None));
+        let (key, _) = problem_report("No key.", Fix::KeyMissing, SwitchPlan::Auto(next()), |_| panic!("a key is fixed in place"));
+        assert_eq!(action(&key), "chat.api_key");
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "chat_pane_tests.rs"]
+mod window_tests;

@@ -78,7 +78,8 @@ x11rb::atom_manager! {
         TEXT_MIME_UNKNOWN: b"text/plain",
 
         // HTML: b"text/html",
-        // URI_LIST: b"text/uri-list",
+        // HERDR: copied files.
+        URI_LIST: b"text/uri-list",
 
         PNG__MIME: ImageFormat::mime_type(ImageFormat::Png ).as_bytes(),
         JPEG_MIME: ImageFormat::mime_type(ImageFormat::Jpeg).as_bytes(),
@@ -1024,6 +1025,13 @@ impl Clipboard {
     }
 
     pub(crate) fn get_any(&self, selection: ClipboardKind) -> Result<ClipboardItem> {
+        // HERDR: copied files come first; a list without local files falls through.
+        let files = self.inner.read(&[self.inner.atoms.URI_LIST], selection).ok()
+            .and_then(|list| crate::linux::platform::copied_files(&String::from_utf8_lossy(&list.bytes)));
+        if let Some(files) = files {
+            return Ok(files);
+        }
+
         let image_entries = ImageFormat::iter()
             .map(|format| (self.image_format_atom(format), format))
             .collect::<Vec<_>>();

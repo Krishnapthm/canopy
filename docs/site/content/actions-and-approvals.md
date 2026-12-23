@@ -11,6 +11,7 @@ The chat's orchestrator has two tools: one looks, one acts. Several actions trav
 |---|---|
 | Look | Read or picture a pane, search memory, check a setting |
 | Open and close | Terminals, files, browsers |
+| Move | Open a space for a folder, or show one |
 | Arrange | Tile, tidy, row, column, group, wire |
 | Run helpers | Start, message, stop |
 | Adjust | Settings, and facts to [remember](memory) |
@@ -21,7 +22,7 @@ Every action is checked before the first one runs, so a typo changes nothing. If
 
 ![A muted line describing what the orchestrator did, with an Undo link](shots/orchestrator-undo)
 
-Click **Undo** on the latest line to take it back. A sent message and an ended agent stay that way.
+Click **Undo** on the latest line to take it back. A sent message and an ended agent stay that way. So does a space it opened, since you may have work in it.
 
 ## approvals
 
@@ -29,11 +30,11 @@ Before it ends an agent, closes a terminal or changes a guarded setting, such as
 
 ![An approval card with Deny, Always allow and Allow buttons](shots/orchestrator-approval)
 
-**Always allow** sets `orchestrator.confirm = "never"`. Choose `"always"` to approve every change.
+**Always allow** stops asking for that kind of action only, and saves it in `orchestrator.allow`. Changes to guarded settings always ask. Set `orchestrator.confirm = "always"` to approve every change.
 
 ## reports
 
-When a helper finishes, asks something, needs permission or fails, the chat shows one line. A reply from the orchestrator may follow, but it changes nothing until you write.
+When a helper finishes, asks something, needs permission or fails, the chat shows one line. A reply from the orchestrator may follow, but it changes nothing until you write or answer its question.
 
 ## permissions
 
@@ -44,5 +45,7 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 | An agent, over agents it started | Message, read, stop, close |
 | An agent, over wired panes | Message, read, group, close |
 | Any agent | List panes |
+
+An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
 
 > **Careful:** these rules guard against agent mistakes. They are not a security boundary against other programs on your Mac.

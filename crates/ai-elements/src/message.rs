@@ -32,7 +32,7 @@ impl ParentElement for Message {
 
 impl RenderOnce for Message {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let row = div().id(self.id).w(relative(0.95)).min_w_0().flex().flex_col().gap(u(8.)).children(self.children);
+        let row = div().id(self.id).w(relative(0.95)).min_w_0().flex().flex_col().gap(u(6.)).children(self.children);
         div().w_full().min_w_0().flex().flex_col().map(|d| match self.role {
             Role::User => d.items_end().child(row.items_end()),
             Role::Assistant => d.items_start().child(row),
@@ -80,6 +80,9 @@ impl MessageResponse {
     pub fn plain(mut self) -> Self { self.plain = true; self }
     /// A link was clicked; nothing opens unless the host does it.
     pub fn on_link(mut self, f: impl Fn(&str, &mut Window, &mut App) + 'static) -> Self { self.ctx.on_link = Some(Rc::new(f)); self }
+    /// Which inline code and link targets are files, and their full path for the hover. A click
+    /// hands the text as written to [`MessageResponse::on_link`], which must check it again.
+    pub fn files(mut self, file: impl Fn(&str) -> Option<SharedString> + 'static) -> Self { self.ctx.file = Some(Rc::new(file)); self }
     pub fn highlight(mut self, highlight: Highlighter) -> Self { self.ctx.highlight = Some(highlight); self }
     /// Shows the download buttons of tables and code; the host saves `(file name, text)`.
     pub fn on_download(mut self, f: impl Fn(&str, &str, &mut Window, &mut App) + 'static) -> Self { self.ctx.download = Some(Rc::new(f)); self }
@@ -124,28 +127,33 @@ impl RenderOnce for MessageActions {
     }
 }
 
-/// A ghost icon button with a tooltip; `label` names it for assistive tech, else the tooltip does.
+/// A small ghost icon button with a tooltip; `label` names it for assistive tech, else the tooltip does.
 #[derive(IntoElement)]
 pub struct MessageAction {
     id: ElementId,
     icon: SharedString,
     tooltip: Option<SharedString>,
     label: Option<SharedString>,
+    reveal: Option<SharedString>,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
 }
 
 impl MessageAction {
     pub fn new(id: impl Into<ElementId>, icon: impl Into<SharedString>) -> Self {
-        Self { id: id.into(), icon: icon.into(), tooltip: None, label: None, on_click: None }
+        Self { id: id.into(), icon: icon.into(), tooltip: None, label: None, reveal: None, on_click: None }
     }
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self { self.tooltip = Some(text.into()); self }
     pub fn label(mut self, text: impl Into<SharedString>) -> Self { self.label = Some(text.into()); self }
+    /// Invisible until the pointer is over the element of the group `name`, or the keyboard is on
+    /// the button. It keeps its room either way.
+    pub fn reveal(mut self, name: impl Into<SharedString>) -> Self { self.reveal = Some(name.into()); self }
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.on_click = Some(Box::new(f)); self }
 }
 
 impl RenderOnce for MessageAction {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let mut button = Button::new(self.id).variant(Variant::Ghost).size(ButtonSize::IconSm).child(Icon::new(self.icon));
+        let mut button = Button::new(self.id).variant(Variant::Ghost).size(ButtonSize::IconXs).child(Icon::new(self.icon));
+        if let Some(group) = self.reveal { button = button.reveal(group); }
         if let Some(label) = self.label.or_else(|| self.tooltip.clone()) { button = button.label(label); }
         if let Some(tooltip) = self.tooltip { button = button.tooltip(tooltip); }
         if let Some(on_click) = self.on_click { button = button.on_click(on_click); }

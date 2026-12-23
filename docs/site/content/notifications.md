@@ -21,6 +21,10 @@ Claude Code and Codex, started from the **Agent** menu, report on their own, at 
 
 Codex asks you to trust Canopy's hooks once. Run `/hooks` inside it.
 
+## orchestrator
+
+The [orchestrator](orchestrator) notifies you when it finishes, asks, needs approval or fails while you look elsewhere. Set `orchestrator.notify` to `"always"` or `"never"` to change that.
+
 ## send
 
 An agent can add a short note of up to 15 words. Ask for it: "Notify me when the tests pass."

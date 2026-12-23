@@ -29,6 +29,7 @@ Any agent can start any other, so Claude Code can run Codex helpers. Add `--mode
 
 - **Watch.** A spinner means working, a bell means it needs you. Press `Cmd+Shift+G` to tile them.
 - **Steer.** Double-click a helper and type.
+- **Check.** Right-click it and choose **Show changes** to see what changed in the repository since it started, by anyone.
 - **Stop.** Use the agent's own interrupt key, or close the pane.
 
 Helpers share their parent's folder, so give them separate files. Each one is a full session that uses tokens.

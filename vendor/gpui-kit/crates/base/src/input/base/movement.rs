@@ -290,6 +290,13 @@ impl<M: InputModeKind> InputBaseState<M> {
         );
     }
 
+    /// Whether the caret is drawn on the first (`up`) or last visual row, so an arrow that way
+    /// has no row to move to. Canopy's composer walks its history there.
+    pub fn caret_on_edge_row(&self, up: bool) -> bool {
+        let row = self.display_map.offset_to_wrap_display_point_with_affinity(self.cursor(), self.cursor_line_end_affinity).row;
+        if up { row == 0 } else { row + 1 >= self.display_map.wrap_row_count() }
+    }
+
     pub(super) fn left(&mut self, _: &MoveLeft, window: &mut Window, cx: &mut Context<Self>) {
         // With a lone cursor at the very start there is nowhere to move.
         // Propagate the keystroke so an ancestor (e.g. a navigable command

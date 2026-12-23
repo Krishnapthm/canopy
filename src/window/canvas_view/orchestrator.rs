@@ -5,7 +5,8 @@
 use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};
-use crate::orchestrator::{self, Action, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Scene};
+use crate::control::{Asker, Tell};
+use crate::orchestrator::{self, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
 use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
 
@@ -18,6 +19,94 @@ pub(crate) const ROLE: &str = "canopy.role";
 pub(crate) const GROUP: &str = "canopy.group";
 /// The value of [`ROLE`] for the orchestrator.
 pub(crate) const ORCHESTRATOR: &str = "orchestrator";
+
+/// A command an agent waits on the user's yes or no for, by its dialog's overlay id.
+pub(crate) struct Ask {
+    /// The held request, until `orchestrator.ask_wait` passes.
+    reply: Option<std::sync::mpsc::Sender<Value>>,
+    /// Who asked.
+    asker: Asker,
+    /// The command and its arguments: the same again is this same question.
+    request: (String, Value),
+    /// The command and the ids it names, safe to type.
+    about: String,
+    /// Counts the commands that waited on this, so an earlier one's timer leaves a later one be.
+    waits: u32,
+}
+
+/// How long typing a late answer may take, off the UI thread.
+const TELL_TIME: std::time::Duration = std::time::Duration::from_secs(60);
+/// The most of one argument, and of all of them, an approval card shows.
+const SHOWN_VALUE: usize = 80;
+const SHOWN_LINE: usize = 240;
+
+/// The user's answer as the asking command reads it, with the line typed into its terminal when
+/// it has stopped reading: `about` and ids only, never the result's or the agent's words.
+/// `result` is the command's reply, `None` for a no.
+fn answer_to(asker: &Asker, about: &str, result: Option<Value>) -> Value {
+    let (mut reply, text) = match result {
+        Some(result) => {
+            let made: Vec<&str> = ["terminal", "pane"].iter().filter_map(|k| result[*k].as_str()).filter(|id| crate::subs::valid_id(id)).collect();
+            let ran = if result["error"].is_null() { "and it ran" } else { "but it failed: check before you try again" };
+            let ids = if made.is_empty() { String::new() } else { format!(" Result: {}.", made.join(", ")) };
+            let text = format!("Canopy: the user approved your {about} request, {ran}.{ids}");
+            let mut reply = if result.is_object() { result } else { json!({"result": result}) };
+            reply["approved"] = json!(true);
+            (reply, text)
+        }
+        None => {
+            let error = format!("the user said no to {about}. Nothing was run.");
+            (json!({"error": error, "approved": false}), format!("Canopy: {error}"))
+        }
+    };
+    reply["tell"] = json!(Tell { asker: asker.clone(), text });
+    reply
+}
+
+/// `text` on one line of plain text, cut at `max` characters with `…`.
+fn plain(text: &str, max: usize) -> String {
+    // Controls and the invisible characters that reorder or hide text.
+    let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    let mut out: String = text.chars().take(max).map(|c| if hidden(c) { '?' } else { c }).collect();
+    if text.chars().nth(max).is_some() { out.push('…'); }
+    out
+}
+
+/// What an approval card says is approved: the command, then each argument it was given.
+fn shown_command(command: &str, args: &Value) -> String {
+    const FIRST: [&str; 7] = ["key", "value", "terminal", "pane", "terminals", "panes", "id"];
+    let mut given: Vec<(&String, &Value)> = args.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()).collect();
+    given.sort_by_key(|(name, _)| FIRST.iter().position(|f| f == name).unwrap_or(FIRST.len()));
+    let line = given.into_iter().fold(command.to_owned(), |line, (name, value)| {
+        let value = value.as_str().filter(|v| !v.is_empty()).map_or_else(|| value.to_string(), str::to_owned);
+        format!("{line} · {name}: {}", plain(&value, SHOWN_VALUE))
+    });
+    plain(&line, SHOWN_LINE)
+}
+
+/// Why an agent may not start the program its command names: it may ask for a plain shell (no
+/// `argv`) or for one of `agents` (name and programs.json `run`, installed ones), exactly as
+/// listed, with a `task` that cannot be read as a flag. Otherwise it could run anything unasked.
+fn start_refusal(args: &Value, agents: impl FnOnce() -> Result<Vec<(String, Vec<String>)>, String>) -> Option<String> {
+    let argv = args.get("argv").filter(|v| !v.is_null())?;
+    let Ok(argv) = serde_json::from_value::<Vec<String>>(argv.clone()) else { return Some("argv is a list of strings".into()) };
+    if argv.is_empty() { return None; }
+    let agents = match agents() { Ok(agents) => agents, Err(e) => return Some(e) };
+    if !agents.iter().any(|(_, run)| *run == argv) {
+        let listed = agents.iter().map(|(_, run)| json!(run).to_string()).collect::<Vec<_>>().join(", ");
+        return Some(format!("an agent may only start an installed agent or a plain shell: leave argv out for a shell, or give one of {listed}. For arguments such as a model, use canopy spawn"));
+    }
+    args["task"].as_str().is_some_and(|t| t.trim_start().starts_with('-')).then(|| "task may not start with -: it would be read as a flag".into())
+}
+
+/// The installed agents and how programs.json starts each.
+fn installed_agents() -> Result<Vec<(String, Vec<String>)>, String> {
+    let installed = crate::mods::installed_cached(None, crate::chat::agent_commands().into_values().collect(), crate::programs::installed)?;
+    Ok(crate::programs::startable().iter()
+        .filter_map(|a| Some((a["key"].as_str()?.to_owned(), serde_json::from_value::<Vec<String>>(a["run"].clone()).ok()?)))
+        .filter(|(_, run)| run.first().is_some_and(|c| installed.contains(c)))
+        .collect())
+}
 
 /// What a pane is called in the list, for kinds that have no terminal name.
 fn pane_title(pane: &canvas::Pane) -> String {
@@ -67,10 +156,17 @@ impl AppWindow {
     /// reply says which rule) or the person was asked first.
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
         // The chat's own brain does not come this way: its two tools are checked in src/orchestrator.
-        if !self.person.orchestrator_enabled { return None; }
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
-        let command = crate::commands::find(name.split_once(':').map_or(name, |(n, _)| n))?;
+        // Holds with the orchestrator off too: starting a program is never a tier's to grant.
+        if let Some(error) = start_refusal(args, installed_agents) {
+            let who = self.pill_name(caller);
+            self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
+                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
+            return Some(json!({"error": error}));
+        }
+        if !self.person.orchestrator_enabled { return None; }
+        let command = crate::commands::find(name)?;
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
@@ -81,21 +177,130 @@ impl AppWindow {
                 action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
             return Some(json!({"error": error}));
         }
-        if tier::needs_confirm(self.person.orchestrator_confirm, tier, command.effect) {
-            let who = self.pill_name(caller);
-            let what = if targets.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, targets.join(", ")) };
-            self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
-                "title": format!("Let {who} run {}?", command.name),
-                "detail": format!("The orchestrator asks to run {what}. Allow it once, or choose Always allow to stop asking (orchestrator.confirm = never)."),
-                "destructive": command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": true, "dontAskLabel": "Always allow",
-                "command": {"name": "orchestrator.run", "args": {"command": name, "args": args}}}}), window, cx);
-            return Some(json!({"asked": "the person was asked to confirm; the command has not run. Wait for them, then check the result"}));
+        let key = args["key"].as_str().filter(|_| command.name == "config.set");
+        if tier == tier::Tier::Orchestrator && key.is_some_and(orchestrator::never_set) {
+            return Some(json!({"error": format!("only the user can change {}", key.unwrap_or_default())}));
         }
-        None
+        let guarded = key.is_some_and(orchestrator::guarded);
+        let kind = tier::kind(command.name, key);
+        if !tier::asks(self.person.orchestrator_confirm, tier, command.effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
+        let args = self.pinned(command.name, args.clone());
+        let asker = Asker::of(caller, &self.live[caller]);
+        let request = (command.name.to_owned(), args);
+        // Killed and tried again: the same question waits on, and one yes runs it once.
+        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
+            return Some(self.hold_ask(id, window, cx));
+        }
+        let args = &request.1;
+        let who = self.pill_name(caller);
+        let allow = tier::Allowed::try_from(kind).ok().filter(|_| !guarded);
+        let choice = match &allow {
+            _ if guarded => "It changes a guarded setting, so Canopy asks every time.".to_owned(),
+            Some(allow) => format!("Allow it once, or choose Always allow to stop asking about {} (orchestrator.allow).", allow.covers()),
+            None => "Allow it once.".to_owned(),
+        };
+        // Ids that name something here, so typing them back types nothing else.
+        let ids: Vec<String> = tier::targets(args).into_iter().chain(args["id"].as_str().map(str::to_owned))
+            .filter(|id| crate::subs::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
+        let about = if ids.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, ids.join(", ")) };
+        let id = mods::new_overlay_id();
+        self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
+            "title": format!("Let {who} run {}?", command.name),
+            "detail": format!("The orchestrator asks to run {}\n{choice}", shown_command(command.name, args)),
+            "destructive": guarded || command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": allow.is_some(),
+            "dontAskLabel": allow.map(|a| format!("Always allow {}", a.covers())),
+            "command": {"name": "orchestrator.run", "args": {"command": command.name, "args": args, "ask": id}}}}), window, cx);
+        self.asks.insert(id.clone(), Ask { reply: None, asker, request, about, waits: 0 });
+        Some(self.hold_ask(id, window, cx))
+    }
+
+    /// Names the target a command would otherwise take when it runs, after the user looked
+    /// elsewhere: what is approved is what was shown.
+    fn pinned(&self, command: &str, mut args: Value) -> Value {
+        let (key, current) = match command {
+            "tab.close" | "tab.rename" | "tab.move" => ("id", self.model.active_tab().map(|t| t.id.clone())),
+            "space.close" | "space.rename" | "space.move" => ("id", self.model.active.clone()),
+            "pane.close" => ("pane", self.canvas_state.selected.last().cloned()),
+            _ => return args,
+        };
+        if args[key].is_null() && let Some(current) = current {
+            if !args.is_object() { args = json!({}); }
+            args[key] = json!(current);
+        }
+        args
+    }
+
+    /// Keeps the asking command waiting for `orchestrator.ask_wait`, then lets it go with a note;
+    /// the answer reaches it either way. Returns what a request nobody holds is told.
+    fn hold_ask(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let later = "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do, while you are still running there. Nothing runs if the window closes first.";
+        let reply = self.held_reply.take();
+        if let Some(reply) = &reply { let _ = reply.send(json!({"waiting": true})); }
+        let Some(ask) = self.asks.get_mut(&id) else { return json!({"asked": later}) };
+        if let Some(earlier) = std::mem::replace(&mut ask.reply, reply) { let _ = earlier.send(json!({"asked": later})); }
+        ask.waits += 1;
+        let turn = ask.waits;
+        let wait = std::time::Duration::from_secs(self.person.orchestrator_ask_wait.into());
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, _| {
+                if let Some(reply) = this.asks.get_mut(&id).filter(|ask| ask.waits == turn).and_then(|ask| ask.reply.take()) { let _ = reply.send(json!({"asked": later})); }
+            });
+        }).detach();
+        json!({"asked": later})
+    }
+
+    /// Closes the dialogs of agents that are gone: nothing they asked for runs.
+    pub(in crate::window) fn close_stale_asks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let stale: Vec<String> = self.asks.iter().filter(|(_, ask)| !self.live.get(&ask.asker.terminal).is_some_and(|r| ask.asker.still_in(r))).map(|(id, _)| id.clone()).collect();
+        for id in stale {
+            // Taken first: closing the dialog must not answer it.
+            let Some(ask) = self.asks.remove(&id) else { continue };
+            if let Some(reply) = &ask.reply { let _ = reply.send(json!({"error": "the agent that asked is gone; nothing was run", "approved": false})); }
+            self.close_overlay(&id, window, cx);
+            self.toast(Toast { title: format!("Closed a question about {}", ask.request.0), body: Some("The agent that asked is gone. Nothing was run.".into()), level: Level::Info, action: None }, window, cx);
+        }
+    }
+
+    /// Gives the asking agent the user's answer: to the waiting command, else typed into its
+    /// terminal.
+    pub(in crate::window) fn answer_ask(&mut self, ask: Ask, result: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut answer = answer_to(&ask.asker, &ask.about, result);
+        if let Some(reply) = &ask.reply {
+            match reply.send(answer) {
+                Ok(()) => return,
+                Err(unread) => answer = unread.0,
+            }
+        }
+        if let Ok(tell) = serde_json::from_value(answer["tell"].take()) { self.tell(tell, window, cx); }
+    }
+
+    /// Types a late answer into its asker's terminal, when the same agent still runs there and
+    /// waits on no prompt of its own; says so otherwise. Every late answer comes through here.
+    pub(in crate::window) fn tell(&mut self, Tell { asker, text }: Tell, window: &mut Window, cx: &mut Context<Self>) {
+        let to = asker.terminal.clone();
+        let refused = if !self.live.get(&to).is_some_and(|r| is_agent(r) && asker.still_in(r)) { Some("the agent that asked no longer runs there") }
+            else if self.model.status(&to) == Some("blocked") { Some("it is waiting on a prompt, which the text would answer") }
+            else { None };
+        if let Some(why) = refused { return self.not_told(&to, format!("Not typed: {why}. {text}"), window, cx); }
+        let sent = cx.background_executor().spawn({
+            let to = to.clone();
+            async move { crate::runtime::send_cli_within(&to, &text, TELL_TIME) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Err(error) = sent.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| this.not_told(&to, error, window, cx));
+        }).detach();
+    }
+
+    fn not_told(&mut self, terminal: &str, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        let who = self.pill_name(terminal);
+        let action = self.live.contains_key(terminal).then(|| ("agent.focus".into(), json!({"terminal": terminal})));
+        self.toast(Toast { title: format!("Could not tell {who} your answer"), body: Some(why), level: Level::Warning, action }, window, cx);
     }
 
     /// Runs one of the commands this file owns and answers the caller (unless it holds the reply).
-    pub(in crate::window) fn orchestrator_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn orchestrator_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let r = match name {
             "canvas.pane_list" => match self.pane_list(a, cx) { Some(r) => r, None => return },
             "group.set" => self.group_set(a, cx),
@@ -105,6 +310,7 @@ impl AppWindow {
             "orchestrator.run" => self.orchestrator_run(a, window, cx),
             "config.get" => Self::config_get(a),
             "config.set" => self.config_set(a),
+            "agent.changes" => match self.agent_changes(a, person, window, cx) { Some(r) => r, None => return },
             "agent.stop" => self.agent_stop(a, cx),
             "agent.check" => Ok(json!({"ok": true})),
             other => Err(format!("{other} is not an orchestrator command")),
@@ -163,6 +369,56 @@ impl AppWindow {
             }
             None => Some(Ok(finish(rows))),
         }
+    }
+
+    // ---- what a helper changed ------------------------------------------------------------
+
+    /// Where `terminal`'s repository stood when it started, read off the UI thread.
+    fn changes_of(&self, terminal: &str, cx: &mut Context<Self>) -> Result<gpui::Task<Result<crate::changes::Since, String>>, String> {
+        let record = self.live.get(terminal).ok_or_else(|| format!("no running terminal {terminal:?}"))?;
+        if terminal.contains('/') { return Err(format!("{terminal} runs on another computer: its changes are not read")); }
+        // The folder it was started in, not the one it has moved to since.
+        let folder = std::path::PathBuf::from(record["cwd"].as_str().ok_or_else(|| format!("the folder {terminal} started in is not known"))?);
+        let started = record["created_ms"].as_u64().ok_or_else(|| format!("when {terminal} started is not known"))?;
+        Ok(cx.background_executor().spawn(async move { crate::changes::since(&folder, started) }))
+    }
+
+    /// `agent.changes`: the user gets a Changes pane (`None` once it is on its way), an agent
+    /// the report.
+    fn agent_changes(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<Result<Value, String>> {
+        let terminal = a["terminal"].as_str().unwrap_or_default().to_owned();
+        let since = match self.changes_of(&terminal, cx) { Ok(since) => since, Err(e) => return Some(Err(e)) };
+        if person {
+            let name = self.pill_name(&terminal);
+            cx.spawn_in(window, async move |this, cx| {
+                let since = since.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let opened = since.and_then(|since| this.open_changes(&since, &name, window, cx));
+                    if let Err(e) = opened {
+                        this.toast(Toast { title: format!("Cannot show what {name} changed"), body: Some(e), level: Level::Error,
+                            action: Some(("agent.focus".into(), json!({"terminal": terminal}))) }, window, cx);
+                    }
+                });
+            }).detach();
+            return Some(Ok(json!({"ok": true})));
+        }
+        let Some(reply) = self.held_reply.take() else { return Some(Err("agent.changes answers a command line request".into())) };
+        cx.background_executor().spawn(async move {
+            let answer = match since.await.and_then(|since| since.report().map(|text| (since, text))) {
+                Ok((since, text)) => json!({"terminal": terminal, "folder": since.folder, "base": since.base, "text": crate::canvas::envelope(&terminal, "changes", &[], &text)}),
+                Err(e) => json!({"error": e}),
+            };
+            let _ = reply.send(answer);
+        }).detach();
+        None
+    }
+
+    fn open_changes(&mut self, since: &crate::changes::Since, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let reply = self.run_as("canvas.pane_new", json!({"kind": "mod:changes", "place": "canvas"}), true, window, cx);
+        let pane = reply["pane"].as_str().ok_or_else(|| reply["error"].as_str().unwrap_or("the Changes pane did not open").to_owned())?.to_owned();
+        let props = json!({"folder": since.folder, "base": since.base, "since": name});
+        let set = self.run_as("canvas.pane_set", json!({"pane": pane, "props": props}), true, window, cx);
+        set["error"].as_str().map_or(Ok(()), |e| Err(e.to_owned()))
     }
 
     // ---- groups -------------------------------------------------------------------------
@@ -228,12 +484,34 @@ impl AppWindow {
     /// What the confirm dialog runs: the command an orchestrator asked for, as the person.
     fn orchestrator_run(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let name = a["command"].as_str().ok_or("orchestrator.run needs command")?.to_owned();
+        // Taken first, so closing the dialog afterwards does not read as a no.
+        let ask = match a["ask"].as_str() {
+            Some(id) => Some(self.asks.remove(id).ok_or("that question was already answered")?),
+            None => None,
+        };
         if a["dont_ask"] == true {
-            settings::set_setting("orchestrator.confirm", &json!("never"))?;
-            self.person.orchestrator_confirm = tier::Confirm::Never;
+            let command = crate::commands::find(&name).ok_or_else(|| format!("no command {name}"))?;
+            // Failing to remember must not drop the answer the agent waits for.
+            if let Err(e) = self.orchestrator_allow(&[&tier::kind(command.name, a["args"]["key"].as_str())]) {
+                self.toast(Toast { title: "Could not save orchestrator.allow".into(), body: Some(e), level: Level::Error, action: None }, window, cx);
+            }
         }
         let reply = self.run_as(&name, a["args"].clone(), true, window, cx);
+        if let Some(ask) = ask { self.answer_ask(ask, Some(reply.clone()), window, cx); }
         match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(reply) }
+    }
+
+    /// Adds kinds to `orchestrator.allow` in config.toml.
+    pub(in crate::window) fn orchestrator_allow(&mut self, kinds: &[&str]) -> Result<(), String> {
+        let mut allow = self.person.orchestrator_allow.clone();
+        for kind in kinds {
+            let allowed = tier::Allowed::try_from((*kind).to_owned())?;
+            if !allow.contains(&allowed) { allow.push(allowed); }
+        }
+        if allow == self.person.orchestrator_allow { return Ok(()); }
+        settings::set_setting("orchestrator.allow", &json!(allow))?;
+        self.person.orchestrator_allow = allow;
+        Ok(())
     }
 
     // ---- config and stop ----------------------------------------------------------------
@@ -293,12 +571,31 @@ impl AppWindow {
         let installed = self.chat.listing.as_ref().map(|l| l.installed.as_slice()).unwrap_or_default();
         let agents = crate::chat::agent_commands().into_iter().filter(|(_, command)| installed.contains(command)).map(|(key, _)| key).collect();
         let helpers = self.chat.helpers().into_iter().filter(|(t, _)| self.live.get(t).is_some_and(|r| r["state"] != "finished")).count();
-        Scene { rows, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize }
+        let shown = self.shown_space();
+        let spaces = self.model.spaces.iter().filter(|s| s.machine.is_none() && !root_space(s)).map(|s| SpaceRow {
+            id: s.id.clone(), name: self.model.space_name(s, &home()), folder: s.folder.clone(), shown: shown.as_deref() == Some(s.id.as_str()),
+        }).collect();
+        Scene { rows, spaces, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize }
     }
 
-    /// Runs a checked list of actions.
-    pub(in crate::window) fn orchestrator_act(&mut self, actions: &[Action], window: &mut Window, cx: &mut Context<Self>) -> Outcome {
-        orchestrator::run(actions, &mut Hands { app: self, window, cx })
+    /// The space in front of the user; `None`: Home.
+    fn shown_space(&self) -> Option<String> {
+        if self.has_canvas() { self.canvas_state.doc.room.clone() } else { self.model.active_space().map(|s| s.id.clone()) }
+    }
+
+    /// Runs a checked list of actions and calls `done` with what came of it: at once, or after
+    /// the last message was typed. Typing takes up to 10 seconds, so it runs off the UI thread.
+    pub(in crate::window) fn orchestrator_act(&mut self, mut run: Run, done: impl FnOnce(&mut Self, Outcome, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((pane, text)) = run.go(&mut Hands { app: self, window, cx }) else { return done(self, run.outcome(), window, cx) };
+        let sent = cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = sent.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                run.sent(&Hands { app: this, window, cx }, result);
+                if this.chat.act_stopped() { run.stop(); }
+                this.orchestrator_act(run, done, window, cx);
+            });
+        }).detach();
     }
 
     /// Takes a list back; returns what could not be.
@@ -318,22 +615,41 @@ impl AppWindow {
                 Ok(text) => ToolReply::ok(text),
                 Err(e) => ToolReply::error(e),
             },
+            Ok(Look::Changes(pane)) => return self.look_changes(call, pane, window, cx),
             Ok(Look::Pane(pane)) => return self.look_pane(call, pane, window, cx),
             Ok(Look::Screenshot(pane)) => return self.look_held(call, "canvas.pane_shot", &pane, window, cx),
         };
+        self.look_reply(call, reply, cx);
+    }
+
+    /// Ends the look's step in the pane and answers the brain.
+    fn look_reply(&mut self, call: ToolCallId, reply: ToolReply, cx: &mut Context<Self>) {
+        let step = self.chat.looked(&call, &reply);
+        self.chat_send(step, cx);
         self.chat.tool_reply(call, reply);
+    }
+
+    fn look_changes(&mut self, call: ToolCallId, pane: String, window: &mut Window, cx: &mut Context<Self>) {
+        let since = match self.changes_of(&pane, cx) { Ok(since) => since, Err(e) => return self.look_reply(call, ToolReply::error(e), cx) };
+        let read = cx.background_executor().spawn(async move {
+            since.await.and_then(|since| since.report()).map(|text| canvas::envelope(&pane, "changes", &[], &cut(&text)))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = read.await.map_or_else(ToolReply::error, ToolReply::ok);
+            let _ = this.update(cx, |this, cx| this.look_reply(call, reply, cx));
+        }).detach();
     }
 
     fn look_pane(&mut self, call: ToolCallId, pane: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(found) = self.canvas_state.doc.panes.iter().find(|p| p.id == pane) else {
-            return self.chat.tool_reply(call, ToolReply::error(format!("no pane \"{pane}\"")));
+            return self.look_reply(call, ToolReply::error(format!("no pane \"{pane}\"")), cx);
         };
         if !matches!(found.kind, canvas::Kind::Terminal { .. }) { return self.look_held(call, "canvas.pane_read", &pane, window, cx); }
         let core = self.core.clone();
         let read = cx.background_executor().spawn(async move { core.read(&pane, 100).map(|text| canvas::envelope(&pane, "terminal", &[], &tail(&text))) });
         cx.spawn_in(window, async move |this, cx| {
             let reply = read.await.map_or_else(ToolReply::error, ToolReply::ok);
-            let _ = this.update(cx, |this, _| this.chat.tool_reply(call, reply));
+            let _ = this.update(cx, |this, cx| this.look_reply(call, reply, cx));
         }).detach();
     }
 
@@ -360,7 +676,7 @@ impl AppWindow {
         });
         cx.spawn_in(window, async move |this, cx| {
             let reply = work.await;
-            let _ = this.update(cx, |this, _| this.chat.tool_reply(call, reply));
+            let _ = this.update(cx, |this, cx| this.look_reply(call, reply, cx));
         }).detach();
     }
 }
@@ -403,24 +719,43 @@ impl Hands<'_, '_> {
     /// Starts a tab and puts its pane on the canvas now, so a later action can name it. The
     /// core's next listing replaces the record made here.
     fn new_terminal(&mut self, mut args: Value) -> Result<PaneId, String> {
-        if let Some(folder) = self.app.chat.current().folder.clone().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
+        if args["folder"].is_null() && let Some(folder) = self.folder().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
         // Where the user is looking; on Home, the active space.
         if let Some(room) = &self.app.canvas_state.doc.room { args["space"] = json!(room); }
         let reply = self.command("tab.new", args)?;
         let addr = reply["terminal"].as_str().ok_or("the terminal did not start")?.to_owned();
-        self.app.live.entry(addr.clone()).or_insert_with(|| json!({"address": addr, "state": "live", "labels": {}, "status": null, "created_ms": model::now_ms()}));
+        self.record(&addr);
         self.app.sync(self.window, self.cx);
         Ok(PaneId(addr))
+    }
+
+    /// A live record for a terminal just started, until the core's listing brings its own.
+    fn record(&mut self, addr: &str) {
+        self.app.live.entry(addr.to_owned()).or_insert_with(|| json!({"address": addr, "state": "live", "labels": {}, "status": null, "created_ms": model::now_ms()}));
+    }
+
+    /// The folder new things start in: the space the list went to, else the thread's.
+    fn folder(&self) -> Option<std::path::PathBuf> {
+        self.app.chat.going().unwrap_or_else(|| self.app.chat.current()).folder.clone()
+    }
+
+    /// Runs a step that may switch spaces; the chat follows when its turn ends.
+    fn switching<T>(&mut self, step: impl FnOnce(&mut Self) -> T) -> T {
+        self.app.chat.switching_spaces(true);
+        let out = step(self);
+        self.app.sync(self.window, self.cx);
+        self.app.chat.switching_spaces(false);
+        out
     }
 }
 
 impl Canvas for Hands<'_, '_> {
     fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
         let args = match what {
-            Open::Terminal => return self.new_terminal(json!({"name": name.unwrap_or_default()})),
+            Open::Terminal(folder) => return self.new_terminal(json!({"name": name.unwrap_or_default(), "folder": folder})),
             Open::File(path) => {
                 let path = std::path::Path::new(path);
-                let full = match self.app.chat.current().folder.as_ref() { Some(folder) if path.is_relative() => folder.join(path), _ => path.to_owned() };
+                let full = match self.folder() { Some(folder) if path.is_relative() => folder.join(path), _ => path.to_owned() };
                 if !full.is_file() { return Err(format!("no file {}", full.display())); }
                 json!({"kind": "file", "path": full, "place": "canvas"})
             }
@@ -497,20 +832,19 @@ impl Canvas for Hands<'_, '_> {
             .ok_or_else(|| format!("{} cannot be started", agent.0))?;
         let pane = self.new_terminal(json!({"name": name, "argv": argv, "task": brief}))?;
         let entry = crate::thread::Entry::Helper { pane: pane.0.clone(), name: name.to_owned(), task: brief.to_owned() };
-        match self.app.chat.add(entry) {
+        match self.app.chat.add_helper(entry) {
             Ok(events) => self.app.chat_send(events, self.cx),
             Err(e) => tracing::warn!("{e}"),
         }
         Ok(pane)
     }
 
-    fn message(&mut self, pane: &PaneId, text: &str) -> Result<(), String> {
+    fn message(&mut self, pane: &PaneId, _text: &str) -> Result<(), String> {
         let record = self.app.live.get(&pane.0).ok_or_else(|| format!("no running terminal {}", pane.0))?;
         // Checked again here: a shell would run the text, and a prompt would take it as an answer.
         if !is_agent(record) || record["state"] == "finished" { return Err(format!("{} is not a running agent", pane.0)); }
         if self.app.model.status(&pane.0) == Some("blocked") { return Err(format!("{} is waiting on a prompt: only the user can answer it", pane.0)); }
-        // shortcut: blocks the window while hc types (10 seconds at most), send off the UI thread if it ever shows.
-        crate::runtime::send_cli(&pane.0, text)
+        Ok(())
     }
 
     fn stop(&mut self, pane: &PaneId) -> Result<(), String> { self.app.agent_stop(&json!({"terminal": pane.0}), self.cx).map(drop) }
@@ -525,6 +859,37 @@ impl Canvas for Hands<'_, '_> {
         store.supersede_line(&crate::memory::Card::Profile, line, crate::memory::now()).map(drop).map_err(|e| e.to_string())
     }
 
+    fn shown(&self) -> Option<SpaceId> { self.app.shown_space().map(SpaceId) }
+
+    fn space_at(&self, folder: &std::path::Path) -> Option<SpaceId> {
+        self.app.model.spaces.iter()
+            .find(|s| s.machine.is_none() && !root_space(s) && std::path::Path::new(&s.folder).canonicalize().is_ok_and(|f| f == folder))
+            .map(|s| SpaceId(s.id.clone()))
+    }
+
+    fn new_space(&mut self, folder: &std::path::Path, name: Option<&str>) -> Result<SpaceId, String> {
+        self.switching(|hands| {
+            let reply = hands.command("space.new", json!({"folder": folder, "name": name.unwrap_or_default()}))?;
+            if let Some(addr) = reply["terminal"].as_str() { hands.record(addr); }
+            reply["space"].as_str().map(|s| SpaceId(s.to_owned())).ok_or_else(|| "the space did not open".to_owned())
+        })
+    }
+
+    fn go(&mut self, space: Option<&SpaceId>) -> Result<(), String> {
+        self.switching(|hands| match space {
+            Some(space) => hands.command("space.select", json!({"id": space.0})).map(drop),
+            None => { hands.app.go_room(None, hands.window, hands.cx); Ok(()) }
+        })
+    }
+
+    fn terminal_of(&self, space: &SpaceId) -> Option<PaneId> {
+        self.app.model.space(&space.0)?.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).next().map(PaneId)
+    }
+
+    fn space_label(&self, space: &SpaceId) -> String {
+        self.app.model.space(&space.0).map_or_else(|| space.0.clone(), |s| self.app.model.space_name(s, &home()))
+    }
+
     fn exists(&self, pane: &PaneId) -> bool { self.pane(pane).is_ok() }
 
     fn label(&self, pane: &PaneId) -> String {
@@ -533,5 +898,25 @@ impl Canvas for Hands<'_, '_> {
             Ok(found) => pane_title(found),
             Err(_) => pane.0.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports: a glob would bring gpui's `test` macro with it.
+    use super::start_refusal;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn an_agent_starts_only_installed_agents_and_plain_shells() {
+        let agents = || Ok(vec![("claude".to_owned(), vec!["claude".to_owned()])]);
+        let refused = |args: Value| start_refusal(&args, agents);
+        assert_eq!(refused(json!({"name": "a shell"})), None);
+        assert_eq!(refused(json!({"argv": [], "task": "x"})), None);
+        assert_eq!(refused(json!({"argv": ["claude"], "task": "look at the bug"})), None);
+        for argv in [json!(["sh", "-c", "rm -rf ~"]), json!(["claude", "--dangerously-skip-permissions"]), json!(["codex"]), json!("claude")] {
+            assert!(refused(json!({"argv": argv})).is_some(), "{argv}");
+        }
+        assert!(refused(json!({"argv": ["claude"], "task": "--settings=/tmp/x"})).unwrap().contains("flag"));
     }
 }

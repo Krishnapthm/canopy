@@ -21,6 +21,7 @@ pub mod api;
 pub mod catalog;
 pub mod claude;
 pub mod codex;
+pub mod files;
 pub mod profile;
 
 use std::collections::BTreeMap;
@@ -136,6 +137,8 @@ pub enum Fix {
 /// What a brain tells the chat pane. The same events whatever CLI is behind it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BrainEvent {
+    /// The effort the process runs at, as it answered Canopy. Only shown.
+    Applied { effort: String },
     /// The vendor session id; save it on the thread so the next start can resume.
     SessionStarted { session: SessionId },
     /// A piece of the reply as it streams. Untrusted text: draw it as text.
@@ -163,6 +166,8 @@ pub enum BrainEvent {
     ApprovalRequest { id: ApprovalId, tool: String, detail: String },
     /// The brain no longer needs the answer (the CLI withdrew the request).
     ApprovalCancelled { id: ApprovalId },
+    /// One model call of the turn ended, with its own usage, for the trace.
+    ModelCall(TokenUsage),
     /// The turn ended, whether it succeeded or not; an `Error` or `LimitHit` before it says why.
     TurnDone { usage: TokenUsage, cost: Option<f64> },
     /// The plan's limit is used up. `reset` is when it resets, in unix seconds, when known.
@@ -171,11 +176,20 @@ pub enum BrainEvent {
     Error { message: String, fix: Fix },
 }
 
+/// A user message as a brain gets it: the text, and the attached files as read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Prompt { pub text: String, pub files: Vec<files::Part> }
+
+impl From<String> for Prompt { fn from(text: String) -> Self { Self { text, files: vec![] } } }
+impl From<&str> for Prompt { fn from(text: &str) -> Self { text.to_owned().into() } }
+impl std::fmt::Display for Prompt { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.text) } }
+impl std::ops::Deref for Prompt { type Target = str; fn deref(&self) -> &str { &self.text } }
+
 /// What the chat pane tells a brain.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BrainCommand {
     /// Start a turn with the person's message.
-    SendUser(String),
+    SendUser(Prompt),
     /// Answer an [`BrainEvent::ApprovalRequest`]. `always` keeps the answer for the session.
     Approve { id: ApprovalId, allow: bool, always: bool },
     /// Answer a [`BrainEvent::Question`]: the chosen labels or the person's own text, by question id.
@@ -185,7 +199,7 @@ pub enum BrainCommand {
     /// Stop the running turn.
     Interrupt,
     /// Add a message to the running turn (starts one when none runs).
-    Steer(String),
+    Steer(Prompt),
 }
 
 /// What a protocol wants done after one input: events for the pane, lines for the process.
@@ -425,7 +439,7 @@ fn one_turn(brain: Brain, events: &Receiver<BrainEvent>, prompt: &str, limit: st
 }
 
 fn one_turn_inner(brain: &Brain, events: &Receiver<BrainEvent>, prompt: &str) -> Result<String, String> {
-    brain.send(BrainCommand::SendUser(prompt.to_owned()));
+    brain.send(BrainCommand::SendUser(prompt.into()));
     let mut reply = vec![];
     while let Ok(event) = events.recv_blocking() {
         match event {
@@ -436,7 +450,7 @@ fn one_turn_inner(brain: &Brain, events: &Receiver<BrainEvent>, prompt: &str) ->
             BrainEvent::LimitHit { .. } => return Err("the plan's usage limit is used up".into()),
             BrainEvent::TurnDone { .. } => return Ok(reply.join("\n")),
             BrainEvent::SessionStarted { .. } | BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_)
-                | BrainEvent::Plan(_) | BrainEvent::Progress { .. } | BrainEvent::ToolCall { .. } | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } => {}
+                | BrainEvent::Plan(_) | BrainEvent::Progress { .. } | BrainEvent::Applied { .. } | BrainEvent::ToolCall { .. } | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } | BrainEvent::ModelCall(_) => {}
         }
     }
     Err("the brain ended before it answered".into())
@@ -452,6 +466,8 @@ pub struct ModelInfo {
     /// The CLI's own default for this model, when it says.
     pub default_effort: Option<String>,
     pub is_default: bool,
+    /// The CLI says this model takes no pictures.
+    pub text_only: bool,
 }
 
 /// The models and effort names to offer for an agent, from the CLI where it can list them and
@@ -459,7 +475,7 @@ pub struct ModelInfo {
 pub fn models(headless: &programs::Headless, cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
     match &headless.models {
         ModelSource::Static { list } => Ok(list.iter().map(|m| ModelInfo {
-            id: m.id.clone(), name: m.name.clone(), efforts: headless.efforts.clone(), default_effort: None, is_default: false,
+            id: m.id.clone(), name: m.name.clone(), efforts: headless.efforts.clone(), default_effort: None, is_default: false, text_only: false,
         }).collect()),
         ModelSource::Rpc { args } => {
             let argv = [headless.argv.as_slice(), args].concat();

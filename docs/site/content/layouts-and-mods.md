@@ -63,4 +63,6 @@ Then check it:
 canopy check ~/.config/canopy/mods/spaces-list
 ```
 
+If your mod runs a command named in its props, add `"runs_props": true` to `mod.json`. Then agents cannot open it or change its props.
+
 The check loads the mod but does not lay it out, so look at it in the app too. The full API is in `canopy.d.ts` next to the guide. To start from a shipped mod, run **Duplicate mod**.

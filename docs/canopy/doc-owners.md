@@ -32,7 +32,9 @@ list a new page in `docs/site/content/meta.json`.
 | teach-agents | the `canopy` skill, `canopy --skill`, `canopy pane`, agents showing you things | `src/skill.rs`, `src/panes.rs`, `pane_commands.rs` |
 | orchestrator | the orchestrator role, the chat pane, groups | `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |
 | actions-and-approvals | permission tiers, approvals, undo | `src/tier.rs`, `canvas_view/orchestrator.rs` |
+| attachments | files in the chat, what each brain reads | `src/brain/files.rs`, `src/window/chat_view.rs` |
 | models | brains and brain profiles, the model menu | `src/brain/`, `src/thread.rs`, `defaults/programs.json` |
+| traces-and-evals | recording and reading the orchestrator's traces, running evals | `src/trace.rs`, `src/eval.rs`, `scripts/trace-view.ts`, `scripts/orchestrator-eval.ts`, docs/canopy/traces-and-evals.md |
 | memory | the memory folder, review, `canopy memory` | `src/memory.rs`, `src/memory/`, `defaults/mods/memory` |
 | verification | devices for helpers, leases, verify reports | `src/lease.rs`, `src/verify.rs`, `canvas_view/verify.rs` |
 | settings | the Settings window, themes, quitting |  |

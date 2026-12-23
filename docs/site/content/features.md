@@ -44,8 +44,10 @@ Skim this to find the thing you want.
 - [Chat](orchestrator): ask in plain words and it opens, arranges, delegates and messages.
 - [Approvals and undo](actions-and-approvals): risky actions ask first, and the latest can be undone.
 - [Models](models): switch brain, model and effort mid-thread.
+- [Attachments](attachments): show it screenshots, PDFs and logs.
 - [Memory](memory): it remembers you and your projects in plain files you can edit.
 - [Verification](verification): helpers test your app in a browser or simulator and bring back screenshots.
+- [Traces and evals](traces-and-evals): see what each turn did and cost.
 
 ## make it yours
 

@@ -366,7 +366,7 @@ test("Files debounces content search and parses numbered Git hits", async () => 
   expect(timers[1].ms).toBe(300);
   expect(files.searching).toBe(true);
   await timers[1].callback(cx);
-  expect(calls[1]).toEqual(["git", ["grep", "-nzIF", "--max-count=5", "-e", "literal + hit", "--", "."], { cwd: "/project", on: null }]);
+  expect(calls[1]).toEqual(["git", ["-c", "core.fsmonitor=false", "grep", "-nzIF", "--max-count=5", "-e", "literal + hit", "--", "."], { cwd: "/project", on: null }]);
   expect(files.hits).toEqual([{ path: "folder/a:1.txt", line: "12", text: "literal + hit" }]);
   expect(files.searching).toBe(false);
 });
@@ -417,4 +417,38 @@ test("search lists folders as well as files, the closest name first", () => {
   expect(rows).toEqual(["dir src/window", "file src/window.rs", "file docs/window-notes.md", "file src/window/canvas_view.rs"]);
   expect(rankPaths(files, dirs, "mods/files", 10)[0]).toEqual({ path: "defaults/mods/files", dir: true, rank: 3 });
   expect(rankPaths(files, dirs, "  ", 10)).toEqual([]);
+});
+
+const shared = (text: string) => text.slice(text.indexOf("// Shared with the files and changes mods"), text.indexOf("// End of the shared block."));
+
+test("Files and Changes turn git filters off the same way", async () => {
+  const changes = await readFile(new URL("../defaults/mods/changes/main.js", import.meta.url), "utf8");
+  expect(shared(source)).toContain("filtersOff");
+  expect(shared(source)).toBe(shared(changes));
+});
+
+test("Files runs no filter or monitor of the repository to mark a file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "canopy-files-filters-"));
+  const exec = async (command: string, args: string[], { cwd }: { cwd: string }) => {
+    const p = Bun.spawn([command, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+    const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    return { code, stdout, stderr };
+  };
+  const git = (...args: string[]) => exec("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd: dir });
+  try {
+    await git("init", "-q");
+    await writeFile(join(dir, ".gitattributes"), "a.txt filter=c\n");
+    await writeFile(join(dir, "a.txt"), "one\n");
+    await git("add", "-A");
+    await git("commit", "-qm", "one");
+    await git("config", "filter.c.clean", "touch ran; cat");
+    await git("config", "core.fsmonitor", "touch ran");
+    await writeFile(join(dir, "a.txt"), "two\n");
+    const marks = source.slice(source.indexOf("export function lineMarks("), source.indexOf("\nfunction location("));
+    const fileMarks = new Function("exec", `${marks.replace("export ", "")}; return fileMarks;`)(exec);
+    expect(await fileMarks("a.txt", "two\n", { cwd: dir })).toEqual([{ line: 1, kind: "modified" }]);
+    expect(await Bun.file(join(dir, "ran")).exists()).toBe(false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

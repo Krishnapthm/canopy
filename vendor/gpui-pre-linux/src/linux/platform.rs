@@ -1257,6 +1257,26 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// HERDR: files copied in a file manager (`text/uri-list`), as paths, with the paths as text so
+/// a text field still pastes them. `None` for a list of anything but local files.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn copied_files(list: &str) -> Option<gpui::ClipboardItem> {
+    let paths: Option<Vec<std::path::PathBuf>> = list
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| url::Url::parse(line).ok().filter(|url| url.scheme() == "file")?.to_file_path().ok())
+        .collect();
+    let paths = paths.filter(|paths| !paths.is_empty())?;
+    let text = paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join("\n");
+    Some(gpui::ClipboardItem {
+        entries: vec![
+            gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(paths.into_iter().collect())),
+            gpui::ClipboardEntry::String(gpui::ClipboardString::new(text)),
+        ],
+    })
+}
+
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(super) fn read_fd_with_timeout(
     mut fd: filedescriptor::FileDescriptor,

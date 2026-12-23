@@ -46,11 +46,8 @@ pub struct MenuItem {
     pub value: Option<SharedString>,
     /// Muted text after the label, such as why the row cannot be used.
     pub detail: Option<SharedString>,
-    /// Where the row comes from: muted after the label while the row is highlighted, and in its
-    /// accessible label. Its room is always taken, so nothing moves.
+    /// Where the row comes from: a tooltip on hover, and part of its accessible label.
     pub source: Option<SharedString>,
-    /// Shows the source without a highlight, for rows that look alike.
-    pub source_always: bool,
     /// This row and those after it stay below the rows that scroll.
     pub pinned: bool,
     pub badge: Option<MenuBadge>,
@@ -71,7 +68,7 @@ impl MenuItem {
     pub fn digit(mut self, digit: u8) -> Self { self.digit = Some(digit); self }
     pub fn value(mut self, value: impl Into<SharedString>) -> Self { self.value = Some(value.into()); self }
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self { self.detail = Some(detail.into()); self }
-    pub fn source(mut self, source: impl Into<SharedString>, always: bool) -> Self { (self.source, self.source_always) = (Some(source.into()), always); self }
+    pub fn source(mut self, source: impl Into<SharedString>) -> Self { self.source = Some(source.into()); self }
     pub fn pinned(mut self) -> Self { self.pinned = true; self }
     pub fn badge(mut self, badge: Option<MenuBadge>) -> Self { self.badge = badge; self }
     /// The row opens `rows` as a submenu.
@@ -287,12 +284,6 @@ impl Menu {
         let opens = !item.submenu.is_empty();
         let name = [Some(&item.label), item.detail.as_ref(), item.source.as_ref(), item.badge.as_ref().map(|b| &b.text), item.value.as_ref()]
             .into_iter().flatten().map(|s| s.as_ref()).collect::<Vec<_>>().join(", ");
-        let source = item.source.as_ref().map(|source| {
-            let tag = format!("source-{}", item.id);
-            div().min_w_0().truncate().when(!on && !item.source_always, |d| d.invisible())
-                .when(on || item.source_always, |d| d.debug_selector(move || tag))
-                .text_size(u(12.)).text_color(t.muted_foreground).child(source.clone())
-        });
         let id = SharedString::from(format!("menu-item-{}", if opens { &item.label } else { &item.id }));
         let geometry = self.geometry.clone();
         let anchor = (!sub && self.sub.is_some_and(|s| s.parent == ix)).then(|| canvas(move |bounds, _, _| {
@@ -305,6 +296,7 @@ impl Menu {
                 move || format!("menu-{label}")
             })
             .relative().flex().flex_none().items_center().gap(u(8.)).px(u(8.)).py(u(6.)).rounded(u(RADIUS_SM)).min_w_0()
+            .when_some(item.source.clone(), |d, source| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(source.clone())).into()))
             .text_size(u(14.)).line_height(u(20.))
             .when(on, |d| d.bg(t.accent).text_color(t.accent_foreground))
             .when(item.disabled, |d| d.opacity(0.5))
@@ -316,10 +308,10 @@ impl Menu {
                 .child(div().flex().items_center().gap(u(6.)).max_w_full().min_w_0()
                     .child(div().flex_none().max_w_full().truncate().child(item.label.clone()))
                     .children(item.detail.clone().map(|detail| div().min_w_0().truncate().text_size(u(12.)).text_color(t.muted_foreground).child(detail)))
-                    .children(source))
+                    )
                 .children(badge))
             .children(item.value.clone().map(|value| div().flex_none().text_color(t.muted_foreground).child(value)))
-            .when(item.selected, |d| d.child(Icon::new("check-lucide").color(t.info)))
+            .when(item.selected, |d| d.child(Icon::new("check-lucide").color(t.foreground)))
             .children(item.digit.filter(|_| !item.selected).map(|n| div().flex_none().w(u(16.)).flex().justify_center()
                 .text_color(t.muted_foreground).child(n.to_string())))
             .when(opens, |d| d.child(Icon::new("chevron-right").color(t.muted_foreground)))

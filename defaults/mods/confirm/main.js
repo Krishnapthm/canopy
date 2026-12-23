@@ -16,8 +16,17 @@ export default class Confirm extends View {
 
   yes() {
     const p = props();
-    closeOverlay(p.overlay);
-    if (p.command) run(p.command.name, { ...(p.command.args ?? {}), ...(p.dontAsk && this.dontAsk ? { dont_ask: true } : {}) });
+    const accept = () => {
+      if (p.command) run(p.command.name, { ...(p.command.args ?? {}), ...(p.dontAsk && this.dontAsk ? { dont_ask: true } : {}) });
+    };
+    // An agent waiting for this answer reads a close before it as a no.
+    if (p.command?.args?.ask) {
+      accept();
+      closeOverlay(p.overlay);
+    } else {
+      closeOverlay(p.overlay);
+      accept();
+    }
   }
 
   // The second action never takes Enter: only a click picks it.

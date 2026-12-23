@@ -158,7 +158,7 @@ impl Conversation {
         Self { id: id.into(), state: state.clone(), entry: Rc::new(entry), empty: None, joined: Rc::new(|_, _| false) }
     }
     /// Entries that are a further part of the message above them (a tool call, its reply) sit 8 px
-    /// under it, the gap inside a `MessageContent`, instead of a message's 32.
+    /// under it, the gap inside a `MessageContent`, instead of a message's 24.
     pub fn joined(mut self, joined: impl Fn(usize, &App) -> bool + 'static) -> Self { self.joined = Rc::new(joined); self }
     /// What a thread without entries shows.
     pub fn empty(mut self, element: impl IntoElement) -> Self { self.empty = Some(element.into_any_element()); self }
@@ -205,9 +205,10 @@ impl RenderOnce for Conversation {
 fn entry_row(entry: Entry, joined: Joined, count: usize, width: Width) -> impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static {
     move |index, window, cx| {
         let child = entry(index, width, window, cx);
-        // `p-4` around the thread and `gap-8` between entries, inside each row so heights include them.
+        // `p-4` around the thread and `gap-6` between entries, inside each row so heights include them.
+        // The last one keeps 24 under it, the room a message's hover action hangs into.
         let column = div().w_full().min_w_0().when(width == Width::Wide, |d| d.max_w(u(768.)).mx_auto()).child(child);
-        div().w_full().px(u(16. + GUTTER)).pt(u(if index == 0 { 16. } else if joined(index, cx) { 8. } else { 32. })).when(index + 1 == count, |d| d.pb(u(16.)))
+        div().w_full().px(u(16. + GUTTER)).pt(u(if index == 0 { 16. } else if joined(index, cx) { 8. } else { 24. })).when(index + 1 == count, |d| d.pb(u(24.)))
             .child(column).into_any_element()
     }
 }

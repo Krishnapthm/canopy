@@ -42,6 +42,10 @@ when Claude Code or Codex proposes a plan, canopy opens it beside the terminal a
 
 ![a Claude Code plan open for review, with a comment on one passage](docs/readme/plan-review.jpg)
 
+### Ask the orchestrator
+
+press `Cmd+Shift+O` (`Ctrl+Alt+O` on linux) and say what you want in plain words, such as "start a reviewer for the diff". it reads every pane, opens and arranges things, and hands coding work to helpers you can watch. it runs on the Claude Code or Codex you are signed in to, or a model endpoint you set up, and asks before it ends anything. see [orchestrator](https://krishnapthm.github.io/canopy/docs/orchestrator/).
+
 ### Know who needs you
 
 every agent shows whether it is working, waiting for you or done. when one finishes or needs an answer while you are looking at something else, canopy tells you with a toast you can click to jump straight to it. see [agents](https://krishnapthm.github.io/canopy/docs/agents/).

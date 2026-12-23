@@ -398,6 +398,10 @@ pub struct Hint {
     /// `pane.go` can give it the keyboard.
     #[serde(default)]
     pub focusable: bool,
+    /// Its props name commands it runs, with the user's rights: only the user may open it or set
+    /// its props.
+    #[serde(default)]
+    pub runs_props: bool,
 }
 
 /// The `pane` declaration in mod.json for canvas panes of kind `mod:<name>`.
@@ -537,6 +541,8 @@ pub enum Request {
     NotificationToast { notification: Value },
     /// From `canopy do` / `canopy status` (control.rs); answer on `reply`.
     Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
+    /// A user's answer whose asking command is gone: type it, if the same agent is still there.
+    Tell(crate::control::Tell),
     PlanReview {
         id: crate::plan_review::ReviewId,
         request: crate::plan_review::Request,

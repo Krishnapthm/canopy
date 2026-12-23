@@ -9,7 +9,7 @@ The orchestrator's brain is either an agent CLI you have installed, Claude Code 
 
 ## pick
 
-Click the model name under the chat input. Choose a model, then **Effort** to set how hard it thinks. **Default effort** leaves that to the agent.
+Click the model name under the chat input. Choose a model, then **Effort** to set how hard it thinks. The menu shows only the levels that model has, with a tick on the one in use.
 
 If an agent is signed out, sign in with its own CLI and click **Check again**.
 
@@ -35,7 +35,7 @@ model = "qwen3-coder:30b"
 
 For a paid endpoint, select it, then click **+** and **Set API key…**. The key is kept in your macOS Keychain.
 
-API models cannot see screenshots.
+What each one can read is under [attachments](attachments#brains).
 
 ## limits
 

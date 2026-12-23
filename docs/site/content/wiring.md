@@ -35,8 +35,9 @@ The two message each other while you watch. You stay in charge:
 
 ```sh
 canopy wire                        # who am I wired to?
-hc send t5 "Please review my diff" # message terminal t5
-hc read t5 --lines 40              # read its screen
+canopy send t5 "Please review my diff"
+canopy wait t5                     # until its turn ends
+canopy read t5                     # read its screen
 ```
 
 ## remove

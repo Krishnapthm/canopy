@@ -7,12 +7,15 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Protocol, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Prompt, Protocol, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, files, one_line};
 use crate::orchestrator::{self, SERVER, Tool};
 use crate::programs::SessionId;
 
 /// The id of the hook that ends a turn after a successful `act`.
 const AFTER_ACT: &str = "canopy-after-act";
+
+/// The id of the `get_settings` request.
+const SETTINGS: &str = "canopy-settings";
 
 struct Pending {
     tool: String,
@@ -31,12 +34,14 @@ pub struct Claude {
     limit: Option<Option<u64>>,
     /// The `usage` of the turn's latest model call. The `result` line only has the turn's sum.
     last_call: Option<Value>,
+    /// The `usage` a model call opened with, until its `message_delta` closes it.
+    opened: Option<Value>,
     /// The orchestrator: Canopy serves `look` and `act` over the pipe.
     tools: bool,
     /// The CLI has asked for the tool list, so a message can go out.
     listed: bool,
     /// Messages that wait for that.
-    held: Vec<String>,
+    held: Vec<Prompt>,
     /// The `look` and `act` calls that wait for a reply, with the id of their JSON-RPC request.
     calls: HashMap<ToolCallId, Value>,
     /// The `tool_use` ids of those two tools: the chat draws the canvas and one line, not chips.
@@ -48,13 +53,13 @@ pub struct Claude {
 impl Claude {
     pub fn new(tools: bool) -> Self { Self { tools, ..Self::default() } }
 
-    fn send_user(&mut self, text: String, step: &mut Step) {
-        if self.tools && !self.listed { self.held.push(text); } else { step.writes.push(Self::user_line(&text)); }
+    fn send_user(&mut self, prompt: Prompt, step: &mut Step) {
+        if self.tools && !self.listed { self.held.push(prompt); } else { step.writes.push(Self::user_line(&prompt)); }
     }
 
     fn ready(&mut self, step: &mut Step) {
         self.listed = true;
-        step.writes.extend(std::mem::take(&mut self.held).iter().map(|t| Self::user_line(t)));
+        step.writes.extend(std::mem::take(&mut self.held).iter().map(Self::user_line));
     }
 
     /// The answer to one JSON-RPC request of our in-process MCP server.
@@ -97,8 +102,8 @@ impl Claude {
         if message["method"] == "tools/list" { self.ready(step); }
     }
 
-    fn user_line(text: &str) -> String {
-        json!({"type": "user", "message": {"role": "user", "content": text}}).to_string()
+    fn user_line(prompt: &Prompt) -> String {
+        json!({"type": "user", "message": {"role": "user", "content": files::anthropic_content(prompt)}}).to_string()
     }
 
     fn answer(request_id: &str, body: Value) -> String {
@@ -228,6 +233,21 @@ impl Claude {
         }
     }
 
+    /// One call of the model is over at its `message_delta`, which has the reply's tokens.
+    fn model_call(&mut self, event: &Value, step: &mut Step) {
+        match event["type"].as_str() {
+            Some("message_start") => self.opened = Some(event["message"]["usage"].clone()),
+            Some("message_delta") => if let Some(open) = self.opened.take() {
+                let count = |key: &str| event["usage"][key].as_u64().or_else(|| open[key].as_u64()).unwrap_or(0);
+                step.events.push(BrainEvent::ModelCall(TokenUsage {
+                    input: count("input_tokens"), output: count("output_tokens"), cache_read: count("cache_read_input_tokens"),
+                    cache_write: count("cache_creation_input_tokens"), window: 0, turn_total: 0,
+                }));
+            },
+            _ => {}
+        }
+    }
+
     fn control_request(&mut self, value: &Value, step: &mut Step) {
         let Some(request_id) = value["request_id"].as_str() else { return };
         let request = &value["request"];
@@ -274,6 +294,8 @@ impl Protocol for Claude {
         if self.tools {
             step.writes.push(json!({"type": "control_request", "request_id": "canopy-init", "request": {"subtype": "initialize",
                 "hooks": {"PostToolUse": [{"matcher": format!("mcp__{SERVER}__act"), "hookCallbackIds": [AFTER_ACT]}]}}}).to_string());
+            // What it runs at, for the chat to show. No turn runs.
+            step.writes.push(json!({"type": "control_request", "request_id": SETTINGS, "request": {"subtype": "get_settings"}}).to_string());
         }
         step
     }
@@ -288,6 +310,7 @@ impl Protocol for Claude {
             Some("stream_event") => {
                 self.turn_active = true;
                 let event = &value["event"];
+                if value["parent_tool_use_id"].is_null() { self.model_call(event, &mut step); }
                 if value["parent_tool_use_id"].is_null() && event["type"] == "content_block_delta" {
                     let delta = &event["delta"];
                     if let Some(text) = delta["text"].as_str().filter(|_| delta["type"] == "text_delta") { step.events.push(BrainEvent::TextDelta(text.to_owned())); }
@@ -302,6 +325,12 @@ impl Protocol for Claude {
             Some("control_response") if value["response"]["request_id"] == "canopy-init" && value["response"]["subtype"] == "error" => {
                 step.events.push(BrainEvent::Error { message: "Claude Code did not accept Canopy's tools. Update the CLI.".into(), fix: super::Fix::None });
                 self.ready(&mut step);
+            }
+            // An error, or a reply without it, leaves the effort unknown.
+            Some("control_response") if value["response"]["request_id"] == SETTINGS => {
+                if let Some(effort) = value["response"]["response"]["applied"]["effort"].as_str() {
+                    step.events.push(BrainEvent::Applied { effort: effort.to_owned() });
+                }
             }
             Some("result") => self.result(&value, &mut step),
             Some("rate_limit_event") => {
@@ -407,6 +436,7 @@ fn parse_models(result: &Value) -> Vec<ModelInfo> {
         let family = m["displayName"].as_str().unwrap_or(&id);
         let full = m["description"].as_str().and_then(|d| d.split(" \u{b7} ").next()).filter(|name| name.starts_with(family));
         Some(ModelInfo {
+            text_only: false,
             name: one_line(full.unwrap_or(family), 80),
             efforts: m["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(str::to_owned)).collect(),
             default_effort: None,
@@ -419,6 +449,7 @@ fn parse_models(result: &Value) -> Vec<ModelInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::brain::Prompt;
     use crate::brain::fixture;
 
     fn run(name: &str, protocol: &mut Claude) -> Vec<BrainEvent> {
@@ -484,6 +515,18 @@ mod tests {
         assert_eq!(models[0].efforts, ["low", "medium", "high", "xhigh", "max"]);
         let odd = json!({"models": [{"value": "custom", "displayName": "Mine", "description": "No name here"}]});
         assert_eq!(parse_models(&odd)[0].name, "Mine");
+    }
+
+    #[test]
+    fn the_process_is_asked_which_effort_it_runs_at() {
+        assert!(Claude::new(true).init().writes[1].contains("\"get_settings\""));
+        let reply = |response: Value| events(&[json!({"type": "control_response", "response": response})]);
+        let applied = |effort: Value| reply(json!({"subtype": "success", "request_id": "canopy-settings",
+            "response": {"effective": {}, "applied": {"model": "claude-opus-5-6", "effort": effort}}}));
+        assert_eq!(applied(json!("medium")), [BrainEvent::Applied { effort: "medium".into() }]);
+        // A CLI that does not know the request, or says nothing, leaves it unknown and says nothing.
+        assert_eq!(applied(Value::Null), []);
+        assert_eq!(reply(json!({"subtype": "error", "request_id": "canopy-settings", "error": "Unsupported control request subtype: get_settings"})), []);
     }
 
     #[test]
@@ -615,5 +658,22 @@ mod tests {
         let step = claude.line(&ask.to_string());
         assert!(step.events.is_empty() && step.writes[0].contains("\"allow\""));
     }
-}
 
+    #[test]
+    fn each_model_call_reports_its_own_usage() {
+        let mut claude = Claude::default();
+        let event = |e: Value| json!({"type": "stream_event", "parent_tool_use_id": null, "event": e}).to_string();
+        assert!(claude.line(&event(json!({"type": "message_start", "message": {"usage": {"input_tokens": 3, "output_tokens": 1, "cache_read_input_tokens": 900}}}))).events.is_empty());
+        assert_eq!(claude.line(&event(json!({"type": "message_delta", "usage": {"output_tokens": 42}}))).events,
+            [BrainEvent::ModelCall(TokenUsage { input: 3, output: 42, cache_read: 900, cache_write: 0, window: 0, turn_total: 0 })]);
+    }
+
+    #[test]
+    fn attached_files_go_as_content_blocks() {
+        let files = vec![super::files::Part::Image { mime: "image/png", data: vec![1, 2, 3], path: None }];
+        let line = Claude::default().command(BrainCommand::SendUser(Prompt { text: "look".into(), files })).writes.remove(0);
+        let content = serde_json::from_str::<Value>(&line).unwrap()["message"]["content"].clone();
+        assert_eq!(content[0], json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AQID"}}));
+        assert_eq!(content[1], json!({"type": "text", "text": "look"}));
+    }
+}

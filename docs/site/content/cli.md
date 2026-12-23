@@ -43,6 +43,7 @@ canopy do canvas.arrange --layout row
 | `canopy send <terminal> <text>` | Messages an agent, after a permission check. |
 | `canopy wait <terminal>` | Waits on an agent. |
 | `canopy read <terminal>` | Reads an agent's output. |
+| `canopy changes <terminal>` | What changed in its Git repository since it started, by anyone. |
 | `canopy notify "<text>"` | Sends you a short note. |
 | `canopy agent stop <terminal>` | Ends an agent you started. |
 | `canopy edit <file>` | The editor agents open. Markdown opens in Canopy. |

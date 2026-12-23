@@ -283,7 +283,7 @@ effort = "low"
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
 | `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [models](models#add). |
 
-An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat pane: it goes to your system keychain.
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input: it goes to your system keychain.
 
 A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [models](models).
 "#;

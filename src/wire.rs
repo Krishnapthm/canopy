@@ -239,7 +239,7 @@ impl Peer {
 /// `canopy wire`: who you are and your wired peers, with their `hc` address and state.
 fn run(args: &[String]) -> Result<String, Failed> {
     if !args.is_empty() {
-        return fail("canopy wire only lists your peers: message one with hc send <terminal> \"<text>\"");
+        return fail("canopy wire only lists your peers: message one with canopy send <terminal> \"<text>\"");
     }
     let _ = crate::programs::load();
     let me = Me::new()?;
@@ -271,14 +271,14 @@ pub fn cli(args: &[String]) -> i32 {
 // ---- `canopy hook idle` -------------------------------------------------------------
 
 /// Sessions started before this change still run Claude's `Stop` hook with this command. It does
-/// nothing now (a spawned child reports with `hc send`); drop it one release after.
+/// nothing now (a spawned child reports with `canopy send`); drop it one release after.
 pub fn hook_idle() {}
 
 // ---- `canopy spawn` -----------------------------------------------------------------
 
 /// The argv `canopy spawn` runs: the program's `run` from programs.json, Canopy's flags, the
 /// model, then the first message with one sentence telling the child to report to `parent`
-/// (the terminal that spawned it) with `hc send` (nothing is added without a first message).
+/// (the terminal that spawned it) with `canopy send` (nothing is added without a first message).
 fn spawn_argv(run: &[String], device_flags: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
     // Device flags go first: `--allowedTools` takes many values, and the options session_launch
     // adds after them (`--settings`) end the list before the prompt.
@@ -288,7 +288,7 @@ fn spawn_argv(run: &[String], device_flags: &[String], model: Option<&str>, prom
     if let Some(m) = model {
         argv.extend(["--model".into(), m.into()]);
     }
-    argv.extend(prompt.map(|p| format!("{p}\n\nWhen you are done or stuck, report to your parent with: hc send {parent} \"<what you did or need>\"")));
+    argv.extend(prompt.map(|p| format!("{p}\n\nWhen you are done or stuck, report to your parent with: canopy send {parent} \"<what you did or need>\"")));
     argv
 }
 
@@ -353,7 +353,7 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     hc_args.extend(argv);
     let refs: Vec<&str> = hc_args.iter().map(String::as_str).collect();
     match hc(&refs, Duration::from_secs(30)) {
-        Ok((0, ..)) => Ok(format!("started {name}{}, wired to you. It reports back with hc send; wait for it with hc wait --children any, and find its address with canopy wire",
+        Ok((0, ..)) => Ok(format!("started {name}{}, wired to you. It reports back with canopy send; wait for it with hc wait --children any, and find its address with canopy wire",
             device_pane.map(|p| format!(" with device {p} (leased to it, wired to you)")).unwrap_or_default())),
         Ok((_, _, err)) => fail(hc_message(&err)),
         Err(e) => fail(e),
@@ -640,7 +640,7 @@ mod tests {
         assert_eq!(argv[program + 1], "--settings");
         assert_eq!(argv[argv.len() - 3..argv.len() - 1], ["--model", "haiku"]);
         let task = argv.last().unwrap();
-        assert!(task.starts_with("review src/x.rs\n\n") && task.contains("hc send t7 "), "{task}");
+        assert!(task.starts_with("review src/x.rs\n\n") && task.contains("canopy send t7 "), "{task}");
         let pi = spawn_argv(&["pi".to_owned()], &[], None, None, "t7", "/c");
         assert_eq!(pi.last().map(String::as_str), Some("pi"), "no task, nothing appended");
     }
