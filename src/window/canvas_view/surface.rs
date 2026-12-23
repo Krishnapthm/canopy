@@ -318,6 +318,9 @@ mod tests {
                 assert!(f32::from(panel.size.width) <= room * 0.75 + 0.5, "{at}: panel {panel:?}");
                 assert!(tree.right() <= panel.right() + px(0.5) && tree.left() >= panel.left() - px(0.5), "{at}: tree {tree:?} panel {panel:?}");
                 assert_eq!(separator.right(), panel.left(), "{at}: separator");
+                // A tool that does not fit wraps out of the bar; one in it stays clear of Home.
+                let (home, tile) = (cx.debug_bounds("canvas-home").unwrap(), cx.debug_bounds("canvas-tile").unwrap());
+                assert!(tile.top() >= home.bottom() || (tile.left() >= home.right() && tile.right() <= panel.left()), "{at}: home {home:?} tile {tile:?}");
                 // No file is open: without room for both, the tree is the panel.
                 if f32::from(panel.size.width) < 515. { assert_eq!(tree.size.width, panel.size.width, "{at}"); }
             }
