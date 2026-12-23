@@ -800,6 +800,7 @@ successful reload.
 - `brain.switch`: what happens then. "ask" (default) offers the fallback in a toast, "auto" switches to the first fallback and says so, "off" only reports it. A limit counts when the CLI reports one or when the agent's own usage files show the 5-hour or weekly limit at 100%. The new brain starts from a handoff packet (memory, summary, latest turns, open work); a switch asked for during a turn waits for the turn to end.
 - `orchestrator.follow_space`: true (default) makes the chat pane follow the active space's project thread. Off keeps the project the person picked.
 - `brain.list_models`: whether each API brain's endpoint is asked for its models (default true). The request goes to the person's own `base_url` when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's `model`. The model selector also leaves out the models of an agent that is signed out and of a cloud API brain with no key.
+- `brain.models_last`: words that send a model to the bottom of its group in the model selector when its id or name contains one (default `["fable"]`: Fable runs on usage credits only). `[]` keeps each list's own order.
 - `[brains.<name>]` tables (not in Settings, hand-edited): `kind` is "cli" (default) or "api"; a cli profile has `program` (a programs.json key, default the profile's name), `model` and `effort` (empty means the CLI's own default). An api profile has only `base_url` and `model` (both required): Canopy runs its own tool loop on that endpoint through the system `curl`. The same `base_url` takes a cloud URL (`https://api.anthropic.com`, `https://api.openai.com`) or a local one (`http://localhost:11434/v1` for Ollama); a host ending in `anthropic.com` speaks Anthropic Messages and any other URL OpenAI chat completions. An API key is optional, never in config.toml: the person sets it in the chat pane's brain menu (it goes to the system keychain, service `canopy`, account the profile's name). A wrong key or value is an error toast naming the profile.
 - `canvas.random_pane_colors`: off (default) makes every new space gray, so its panes have no color until the user picks one. On gives each new space a random unused color that its panes inherit.
 - `canvas.space_fill`: space background opacity (default 0.04, 0..1).
@@ -965,7 +966,7 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   `{session}` and `{instructions}` are replaced, added only when set), `efforts` (the
   effort names to offer) and `restrict` (`argv` that keeps the orchestrator from editing,
   or `sandbox`: "read-only"). `models` is `{"source": "static", "list": [{"id", "name"}]}`
-  or `{"source": "rpc"}` to ask the agent. Today `claude` and `codex` have one.
+  or `{"source": "rpc", "args"?}` to ask the agent, started with `args` added. Today `claude` and `codex` have one.
 - It follows what runs in the terminal now (lazygit, nvim), else what it
   started with.
 

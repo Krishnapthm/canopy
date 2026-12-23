@@ -99,6 +99,17 @@ on stdin ends the current turn without killing the process. The `interrupt`
 subtype string is in the bundle. If the process does not answer, Canopy kills it
 and the next turn resumes by session id.
 
+### Model list (verified, Claude Code 2.1.356)
+
+`{"type":"control_request","request_id":"..","request":{"subtype":"initialize"}}`
+as the first line is answered within a second and without a turn. The
+answer's `response.models` lists `value` (what `--model` takes), `resolvedModel`,
+`displayName` (the family, "Opus"), `description` (starts with the full name:
+"Opus 5.6 · For complex work ..") and `supportedEffortLevels`. The entry
+`default` repeats another model. A `SessionStart` hook runs even for this
+question; `--settings '{"disableAllHooks":true}'` prevents it. No session file
+was written. A recorded answer: `tests/fixtures/headless/claude-models.json`.
+
 ### No edit tools
 
 - `--disallowedTools` takes "comma or space-separated tool names to deny" with

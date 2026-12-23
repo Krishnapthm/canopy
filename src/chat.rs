@@ -889,7 +889,11 @@ impl Chat {
     fn model_groups(&self, profiles: &Profiles, person: &Person) -> Vec<ModelGroup> {
         let Some(listing) = &self.listing else { return vec![] };
         self.offered(profiles, person).iter()
-            .filter_map(|name| Some(catalog::group(name, profiles, listing.found.get(name)?)))
+            .filter_map(|name| {
+                let mut group = catalog::group(name, profiles, listing.found.get(name)?);
+                catalog::put_last(&mut group.models, &person.brain_models_last);
+                Some(group)
+            })
             .collect()
     }
 

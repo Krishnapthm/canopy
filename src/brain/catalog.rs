@@ -152,6 +152,12 @@ fn openai_chat(id: &str) -> bool {
     chat && !["audio", "realtime", "image", "tts", "transcribe", "embedding", "moderation", "instruct", "search"].iter().any(|w| id.contains(w))
 }
 
+/// Moves the models that `last` names (`brain.models_last`) below the others, each part in its own order.
+pub fn put_last(models: &mut [Model], last: &[String]) {
+    let last: Vec<String> = last.iter().map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect();
+    models.sort_by_cached_key(|m| { let text = format!("{} {}", m.id, m.name).to_lowercase(); last.iter().any(|w| text.contains(w)) });
+}
+
 /// The group the selector draws for the brain `name`.
 pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
     let (kind, label, icon, tint, configured) = match profiles.get(name) {
@@ -188,6 +194,19 @@ mod tests {
         assert_eq!(cli_access(Ok(1)), Access::SignedOut);
         assert_eq!(cli_access(Ok(-1)), Access::Ready, "killed by a signal");
         assert_eq!(cli_access(Err("claude took longer than 10 s".into())), Access::Ready);
+    }
+
+    #[test]
+    fn named_models_go_last_and_the_rest_keep_their_order() {
+        let order = |last: &[&str]| {
+            let mut models: Vec<Model> = [("opus", "Opus 5.6"), ("claude-fable-5-2", "Claude Fable 5.2"), ("sonnet", "Sonnet 5.6")]
+                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false }).into();
+            put_last(&mut models, &last.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+            models.into_iter().map(|m| m.id).collect::<Vec<_>>()
+        };
+        assert_eq!(order(&["Fable"]), ["opus", "sonnet", "claude-fable-5-2"]);
+        assert_eq!(order(&[]), ["opus", "claude-fable-5-2", "sonnet"]);
+        assert_eq!(order(&[" "]), ["opus", "claude-fable-5-2", "sonnet"]);
     }
 
     #[test]

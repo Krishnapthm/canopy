@@ -48,6 +48,12 @@ with your key, 10 seconds at most). The profile's `model` comes first. For
 group lists the profile's `model` alone. Set `brain.list_models = false` to
 make no such request.
 
+An agent CLI is asked for its own list, so the names carry the version it runs
+(Opus 5.6, Sonnet 5.6). The question starts no turn, runs none of your hooks
+and costs no tokens. Fable is always last, because it runs on usage credits
+only. `brain.models_last` holds the words that send a model to the bottom:
+`["fable"]` by default, `[]` to keep each list's own order.
+
 Both checks run when the chat opens, when the brain changes and after a key
 is saved or removed. Nothing polls, so after signing in or out in a terminal,
 reopen the chat.
