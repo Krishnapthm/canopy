@@ -1,6 +1,6 @@
 # Orchestrator
 
-One agent can run the others: the [chat pane](#the-chat-pane)'s orchestrator, or an agent in a terminal that you give the role. A terminal orchestrator lists every pane on the canvas, reads what each agent is doing, groups panes, messages helpers and stops the ones it started, and you stay in charge: its risky actions ask you first. This page covers the control side: the role, the pane list, groups, permission tiers and the confirm setting.
+One agent can run the others: the [chat](#the-chat)'s orchestrator, or an agent in a terminal that you give the role. A terminal orchestrator lists every pane on the canvas, reads what each agent is doing, groups panes, messages helpers and stops the ones it started, and you stay in charge: its risky actions ask you first. This page covers the control side: the role, the pane list, groups, permission tiers and the confirm setting.
 
 ## Pick an orchestrator
 
@@ -88,10 +88,6 @@ A helper starts in the shown space: in its folder and on its canvas. For work in
 
 When the chat follows your space, it moves to the new space's thread once the turn ends. The request, its line and **Undo** stay in the thread you sent it from. A helper started after the switch has its card and its reports in the new space's thread, also before the turn ends, and counts towards `orchestrator.max_helpers`. A message that was too long for the model is folded and sent again in the old thread, and the chat follows after that. So does a brain switch you apply while the list still runs. Switching spaces yourself during a turn still stops that turn.
 
-### Questions
-
-The orchestrator asks you with choices in a card, and you may also type your own answer. Claude Code has its own question tool. Codex and API brains get a third tool, `ask`, for one to four questions with two to six choices each.
-
 - Every argument is checked before the first action runs, so a typo changes nothing.
 - If an action fails midway, the ones after it do not run. The model is told what ran, what failed and what did not run, and nothing is retried.
 - `delegate` starts only installed agents, never another program, and no more than `orchestrator.max_helpers` at once. Helpers start with `orchestrator.helper_mode` permissions.
@@ -99,6 +95,10 @@ The orchestrator asks you with choices in a card, and you may also type your own
 - A message is typed in the background, so the window stays usable. The actions after it wait until it arrived, messages go one at a time in order, and **Stop the turn** drops what has not run yet. A second list is refused until the first is done.
 
 When every action worked, the turn ends and the chat shows one muted line, such as "Opened a terminal, started Codex on fix-12". Set `orchestrator.after_action = "reply"` to have the model say something too. It always speaks when something failed.
+
+### Questions
+
+The orchestrator asks you with choices in a card, and you may also type your own answer. Claude Code has its own question tool. Codex and API brains get a third tool, `ask`, for one to four questions with two to six choices each.
 
 ### Undo
 
@@ -128,7 +128,7 @@ Below the thread sits the input, one box that grows as you type, with **+** at i
 
 To send something again, or to fix it and send it, press Up in the input. Up on the first line shows your previous message in this thread, and Down on the last line the next one; past the newest you get back what you were typing. Inside a message of several lines the arrows move the caret as usual, and once you edit a recalled message it is your draft. The history is the thread's, so it is still there after a restart.
 
-Point at one of your own messages to get a copy button under it. It copies the text as you typed it, without the list of attached files.
+Point at one of your own messages to get a copy button under it. It copies the text as you typed it, without the list of attached files. Each answer has a copy button under it too.
 
 ### Attach files
 
@@ -170,7 +170,7 @@ models_last = ["fable"]
 The chat fits itself to the surface's width. Under 400 px labels fold into icons; from 768 px (expanded) the thread and the input keep a readable column in the middle.
 
 - **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
-- **Models.** Click the model's name to pick another one. The list has a group for each brain, so **Opus 5.6** under **Claude Code** runs through the CLI you are signed in to and the same model under **Claude API** uses your key. A group shows models once its agent is installed and signed in, or its API key is set. Until then it says **Not signed in** (sign in with the agent's own CLI, then choose **Check again**) or **No API key** (choose it to enter one). Type to search by model or by group. See [Brains](Brains).
+- **Models.** Click the model's name to pick another one, or a brain that needs signing in or a key: see [the model menu](#the-model-menu) and [Brains](Brains).
 - **Files.** See [Attach files](#attach-files).
 - **Actions.** What the orchestrator changes is one line with **Undo**, not a card per call. A helper's report is one line too. See [What the orchestrator can do](#what-the-orchestrator-can-do).
 - **Switching.** Switching applies to the next turn and hands the thread over to the new brain with a packet of memory, summary, latest turns and open work. During a turn it waits for the turn to end, or **Apply now** on its toast stops the turn. See [Brains](Brains#switch-brains-mid-thread). If a brain fails or reaches its limit, a toast follows `[brain] switch`: offer the fallback, switch to it, or only report.
@@ -248,6 +248,7 @@ The value is checked like the file at start. An unknown key or a bad value is re
 | `orchestrator.side` | `right` | The window edge the orchestrator stands at: `right` or `left`. |
 | `orchestrator.width` | `420` | Its width in px until you drag its edge (320..900). |
 | `orchestrator.follow_space` | `true` | The chat follows your active space's project thread. Off: it stays on the project you pick. |
+| `orchestrator.notify` | `away` | When the chat notifies you that it finished, asks, needs your approval or failed: `away` (only while you are not looking at it), `always` or `never`. |
 | `chat.markdown` | `true` | Draw the brain's markdown formatting in the chat. Off shows the plain text. |
 
 See [Config Reference](Config-Reference) for every setting.
@@ -258,7 +259,7 @@ See [Config Reference](Config-Reference) for every setting.
 
 The chat was a mod until it became part of the app. Canopy removes the shipped `mods/chat` folder from your app home. If you had edited it, the folder stays but is not loaded, and a toast says so once.
 
-The chat's two tools travel over the pipe Canopy already holds to the agent: Claude Code sees an MCP server that lives in Canopy (`--mcp-config` of type `sdk`), Codex gets `dynamicTools` on `thread/start`, and an API brain gets them in its request. There is no server, port or token. `src/orchestrator/` holds the one table of actions that makes the schema and the checks, and each action's reverse; `canvas_view/orchestrator.rs` runs them on the window.
+The chat's tools travel over the pipe Canopy already holds to the agent: Claude Code sees an MCP server that lives in Canopy (`--mcp-config` of type `sdk`), Codex gets `dynamicTools` on `thread/start`, and an API brain gets them in its request. There is no server, port or token. `src/orchestrator/` holds the one table of actions that makes the schema and the checks, and each action's reverse; `canvas_view/orchestrator.rs` runs them on the window.
 
 The window receives each request on its control socket. A request with a `caller` is checked by `src/tier.rs`, a pure function of three facts the window gathers: whether the caller is the orchestrator, whether the target is the caller or a transitive child by the core's `parent`, and whether the target is wired to it. Each command declares its required authority in `src/commands.rs`. The runtime calls (run, kill, list, read, send, label, events) go through the `Runtime` trait in `src/runtime.rs`, implemented today by herdr-core.
 

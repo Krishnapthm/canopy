@@ -632,7 +632,7 @@ The main ones:
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
 - The orchestrator chat (see `docs/wiki/Orchestrator.md`) changes the canvas through its own `act` tool (open a pane or
-  space, show a space, close, arrange, group, wire, set, delegate, message, stop, remember) and runs on `chat.*` commands that only the person
+  space, show a space, close, arrange, group, wire, set, delegate, message, stop, remember; a helper starts in the shown space) and runs on `chat.*` commands that only the person
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
@@ -869,7 +869,7 @@ sounds = { enabled = true }
 - `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts. Dragging its edge saves a width of its own. It leaves the canvas 480 px, and covers a window too narrow for that and 320 px.
 - `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error. A system notification says only which of these happened, never the reply, command or error text.
 - `orchestrator.inherit`: `none` (default: only Canopy's own tools), `project` (the project's instructions and settings too) or `all` (the person's MCP servers, plugins and skills too, which costs tokens on every step).
-- `trace.enabled` (default `false`) writes a local trace file per orchestrator turn: model calls and tool calls with time, tokens and errors. `trace.content` (default `false`) adds message text, arguments and results; `trace.keep_days` (default 14, 1..365) is how long files stay. Canopy never sends them.
+- `trace.enabled` (default `false`) writes a local trace file per orchestrator turn: model calls and tool calls with time, tokens and errors. `trace.content` (default `false`) adds message text, arguments, results and, for a question, its choices and answer; `trace.keep_days` (default 14, 1..365) is how long files stay. Canopy never sends them.
 - `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release
   exists and toasts it, with Update now (installs through install.sh, only for a copy it installed)
   or View release. Nothing repeats and nothing is installed unasked. `false` stops the request;

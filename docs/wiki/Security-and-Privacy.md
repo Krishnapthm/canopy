@@ -53,9 +53,9 @@ The orchestrator's [traces](Traces-and-Evals) are files on your machine, off by 
 
 An [API brain](Brains#api-brains) is the one place Canopy itself sends your conversation to a server, and only the one you wrote as `base_url` in its `[brains.<name>]` table.
 
-- **What is sent.** Each model call sends the orchestrator's instructions, your memory boot packet, the thread's summary and recent turns, your message and the output of the tools it ran (for example a pane's text). Pane text goes to the model you chose, so point an API brain at a local server for work that must not leave the machine.
+- **What is sent.** Each model call sends the orchestrator's instructions, your memory boot packet, the thread's summary and recent turns, your message, the files you [attached](Orchestrator#attach-files) and the output of the tools it ran (for example a pane's text). Pane text goes to the model you chose, so point an API brain at a local server for work that must not leave the machine.
 - **When.** Only while a turn runs, one `curl` request per model call. Nothing is sent when the chat is idle, and a brain that is not selected is never contacted.
 - **Where the key lives.** In your system keychain, under the service `canopy` and the profile's name. It is never in `config.toml`, never in a command line (it reaches `curl` on standard input, so `ps` does not show it), never in a log, a toast or a file Canopy writes. The request body sits in a temporary file only you can read, and Canopy deletes it when the request ends.
-- **What the model can do.** It can only run Canopy commands, checked by the same [tiers](Orchestrator) as an orchestrator terminal. It cannot edit files.
+- **What the model can do.** It can only use the orchestrator's tools, with the same checks and [approvals](Orchestrator#when-it-asks) as any brain. It cannot edit files.
 
 See [Browser Pane privacy](Browser-Pane#privacy) for requests from browser panes and [Open a local file](Browser-Pane#open-a-local-file) for what WebKit can read on disk.
