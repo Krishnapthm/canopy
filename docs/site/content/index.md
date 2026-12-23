@@ -5,6 +5,8 @@ description: An open canvas where you and your coding agents work side by side.
 
 Canopy is an AI native, agentic development environment. You, your agents and everything they touch sit on one canvas, and an orchestrator can run the other agents for you.
 
+It runs on macOS with Apple silicon. Linux isn't tested yet, so these docs cover the Mac only.
+
 ![A Canopy canvas with agents, a browser and an iOS simulator side by side](shots/canvas)
 
 ## why
