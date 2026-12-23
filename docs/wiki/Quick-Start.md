@@ -19,10 +19,9 @@ Pick light or dark appearance and a size, then click **Open a space** to go to t
 
 A space is Canopy's room for one project: a folder, a name, a color, and its own canvas where everything for that project lives.
 
-1. In the dialog that opens, click **Open space** (if Canopy lists folders you used before, you can click one of those instead and skip to the end).
-2. Next to **Folder**, click **Add**, then **Choose**, and pick your project's folder.
-3. Optionally type a **Name**. Without one, the space takes the folder's name.
-4. Click **Open space**.
+Your system's folder picker opens. Pick your project's folder, and the space opens, named after it.
+
+If Canopy already knows some folders, it shows them in a small dialog first: click one, or click **Add folder** for the picker.
 
 You now see an empty canvas. Along the top is the top strip, with **Home** and a tab for your new space. At the bottom is the toolbar, where you create new panes.
 
