@@ -51,6 +51,7 @@ mod mods;
 mod mod_files;
 mod process_cwd;
 mod orch_cli;
+mod orchestrator;
 mod runtime;
 mod subs;
 mod tier;

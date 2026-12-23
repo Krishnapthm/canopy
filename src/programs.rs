@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use crate::settings::{HelperMode, Inherit};
+
 const BUILT_IN: &str = include_str!("../defaults/programs.json");
 include!(concat!(env!("OUT_DIR"), "/default_icons.rs"));
 
@@ -179,6 +181,9 @@ struct Entry {
     /// report on its device without permission prompts (sessions you start keep asking).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     device_flags: Vec<String>,
+    /// Added to a helper the orchestrator starts, per `orchestrator.helper_mode`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    helper_mode: Option<HelperModes>,
     /// Released programs.json files declared Claude's hooks as `{"hooks": …}` here; read as `hooks`
     /// with the `claude-plugin` format.
     #[serde(default, skip_serializing)]
@@ -260,14 +265,52 @@ pub enum Sandbox {
     ReadOnly,
 }
 
-/// What keeps the orchestrator from editing: arguments for an agent that restricts by tool name,
-/// a sandbox mode for one that sandboxes.
+/// What keeps a headless agent to Canopy's two tools: arguments for one that restricts on its
+/// command line, a sandbox mode for one that sandboxes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Restrict {
+    /// Added for the orchestrator: its tools and nothing else.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub argv: Vec<String>,
+    pub orchestrator: Vec<String>,
+    /// Added for a memory job, which gets no tools at all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub job: Vec<String>,
+    /// What keeps the user's own setup out, by `orchestrator.inherit`. A job always uses `none`.
+    #[serde(default)]
+    pub inherit: Inherited,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<Sandbox>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Inherited {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub none: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub all: Vec<String>,
+}
+
+/// What a headless process is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The orchestrator chat, with how much of the user's setup it loads.
+    Chat(Inherit),
+    /// A summary or a memory tidy: text in, text out.
+    #[default]
+    Job,
+}
+
+/// An agent's permission-mode arguments, by `orchestrator.helper_mode`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct HelperModes {
+    #[serde(default)]
+    pub auto: Vec<String>,
+    #[serde(default)]
+    pub ask: Vec<String>,
+    #[serde(default)]
+    pub bypass: Vec<String>,
 }
 
 /// How much a [`Note`] asks for attention, which also picks its icon.
@@ -323,6 +366,9 @@ pub struct Headless {
     pub effort_notes: BTreeMap<String, Note>,
     #[serde(default)]
     pub restrict: Restrict,
+    /// The model when the user picked none. Empty: the CLI's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_model: String,
 }
 
 /// What one headless process is started with. Empty text and `None` add nothing.
@@ -333,6 +379,7 @@ pub struct Launch<'a> {
     pub session: Option<&'a SessionId>,
     /// Extra system prompt for the agent; goes in as one operand, never through a shell.
     pub instructions: &'a str,
+    pub mode: Mode,
 }
 
 impl Headless {
@@ -357,9 +404,25 @@ impl Headless {
         if !launch.instructions.is_empty() {
             argv.extend(self.instructions.iter().map(|arg| arg.replace("{instructions}", launch.instructions)));
         }
-        argv.extend(self.restrict.argv.iter().cloned());
+        let r = &self.restrict;
+        let (tools, inherit) = match launch.mode {
+            Mode::Chat(inherit) => (&r.orchestrator, match inherit { Inherit::None => &r.inherit.none, Inherit::Project => &r.inherit.project, Inherit::All => &r.inherit.all }),
+            Mode::Job => (&r.job, &r.inherit.none),
+        };
+        argv.extend(tools.iter().chain(inherit).cloned());
         Ok(argv)
     }
+}
+
+/// The command that starts a helper of `key` in `mode`: its `run` and the mode's arguments. None
+/// when the agent cannot be started from programs.json.
+pub fn helper_argv(key: &ProgramKey, mode: HelperMode) -> Option<Vec<String>> {
+    TABLE.with(|t| {
+        let table = t.borrow();
+        let entry = table.programs.get(&key.0).filter(|e| !e.run.is_empty())?;
+        let flags = entry.helper_mode.as_ref().map(|m| match mode { HelperMode::Auto => &m.auto, HelperMode::Ask => &m.ask, HelperMode::Bypass => &m.bypass });
+        Some(entry.run.iter().chain(flags.into_iter().flatten()).cloned().collect())
+    })
 }
 
 /// The headless contract of an agent, when its programs.json entry has one.
@@ -392,6 +455,7 @@ impl Entry {
         if !mine.continue_session.is_empty() { self.continue_session = mine.continue_session; }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
         if !mine.device_flags.is_empty() { self.device_flags = mine.device_flags; }
+        self.helper_mode = mine.helper_mode.or(self.helper_mode.take());
         if let Some(hooks) = mine.hooks.or_else(|| mine.session_plugin.as_ref().and_then(|p| p.get("hooks").cloned())) {
             self.hook_format = mine.hook_format.or(mine.session_plugin.is_some().then_some(HookFormat::ClaudePlugin)).or(self.hook_format);
             self.hooks = Some(hooks);
@@ -1051,12 +1115,18 @@ mod tests {
         let claude = table.programs["claude"].headless.clone().unwrap();
         assert_eq!(claude.format, EventFormat::ClaudeStreamJson);
         assert_eq!(claude.approval, ApprovalTransport::ControlStdio);
-        let argv = claude.command(&Launch { model: "opus", effort: "high", session: Some(&SessionId("abc".into())), instructions: "be brief" }).unwrap();
+        let argv = claude.command(&Launch { model: "opus", effort: "high", session: Some(&SessionId("abc".into())), instructions: "be brief", mode: Mode::Chat(Inherit::None) }).unwrap();
         let at = |flag: &str| argv.iter().position(|a| a == flag).map(|i| argv[i + 1].as_str());
         assert_eq!((at("--model"), at("--effort"), at("--resume")), (Some("opus"), Some("high"), Some("abc")));
-        assert!(at("--disallowedTools").unwrap().contains("Edit") && at("--disallowedTools").unwrap().contains("MultiEdit"));
         assert_eq!(at("--permission-prompt-tool"), Some("stdio"));
-        assert_eq!(at("--append-system-prompt"), Some("be brief"));
+        assert_eq!(at("--system-prompt"), Some("be brief"));
+        // The chat: its own tools, nothing of the user's, and never `--bare`, which skips their login.
+        assert_eq!((at("--tools"), at("--allowedTools"), at("--setting-sources")), (Some("AskUserQuestion"), Some("mcp__canopy"), Some("")));
+        assert!(at("--mcp-config").unwrap().contains("\"type\":\"sdk\"") && argv.contains(&"--strict-mcp-config".to_owned()) && !argv.contains(&"--bare".to_owned()));
+        let all = claude.command(&Launch { mode: Mode::Chat(Inherit::All), ..Launch::default() }).unwrap();
+        assert!(!all.contains(&"--strict-mcp-config".to_owned()) && !all.contains(&"--setting-sources".to_owned()));
+        let job = claude.command(&Launch::default()).unwrap();
+        assert!(job.windows(2).any(|w| w == ["--tools", ""]) && !job.contains(&"--mcp-config".to_owned()));
         let bare = claude.command(&Launch::default()).unwrap();
         assert!(!bare.contains(&"--model".to_owned()) && !bare.contains(&"--resume".to_owned()));
         assert!(claude.command(&Launch { model: "--dangerously-skip-permissions", ..Launch::default() }).is_err());
@@ -1065,7 +1135,12 @@ mod tests {
         assert_eq!(codex.format, EventFormat::CodexAppServer);
         assert_eq!(codex.models, ModelSource::Rpc { args: vec![] });
         assert_eq!(codex.restrict.sandbox, Some(Sandbox::ReadOnly));
-        assert_eq!(codex.command(&Launch::default()).unwrap(), ["codex", "app-server"]);
+        let chat = codex.command(&Launch { mode: Mode::Chat(Inherit::None), ..Launch::default() }).unwrap();
+        assert_eq!(chat[..2], ["codex", "app-server"]);
+        assert!(chat.contains(&"features.shell_tool=false".to_owned()) && chat.contains(&"project_doc_max_bytes=0".to_owned()));
+        assert_eq!(helper_argv(&ProgramKey("claude".into()), HelperMode::Auto).unwrap(), ["claude", "--permission-mode", "auto"]);
+        assert_eq!(helper_argv(&ProgramKey("codex".into()), HelperMode::Bypass).unwrap().last().unwrap(), "--dangerously-bypass-approvals-and-sandbox");
+        assert_eq!(helper_argv(&ProgramKey("pi".into()), HelperMode::Auto).unwrap(), ["pi"], "no flag of its own: left alone");
         assert!(table.programs["pi"].headless.is_none());
     }
 

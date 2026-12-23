@@ -7,8 +7,12 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Protocol, Step, TokenUsage, classify_failure, one_line};
+use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Protocol, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, one_line};
+use crate::orchestrator::{self, SERVER, Tool};
 use crate::programs::SessionId;
+
+/// The id of the hook that ends a turn after a successful `act`.
+const AFTER_ACT: &str = "canopy-after-act";
 
 struct Pending {
     tool: String,
@@ -27,9 +31,72 @@ pub struct Claude {
     limit: Option<Option<u64>>,
     /// The `usage` of the turn's latest model call. The `result` line only has the turn's sum.
     last_call: Option<Value>,
+    /// The orchestrator: Canopy serves `look` and `act` over the pipe.
+    tools: bool,
+    /// The CLI has asked for the tool list, so a message can go out.
+    listed: bool,
+    /// Messages that wait for that.
+    held: Vec<String>,
+    /// The `look` and `act` calls that wait for a reply, with the id of their JSON-RPC request.
+    calls: HashMap<ToolCallId, Value>,
+    /// The `tool_use` ids of those two tools: the chat draws the canvas and one line, not chips.
+    hidden: HashSet<String>,
+    /// The next hook call ends the turn.
+    quiet: bool,
 }
 
 impl Claude {
+    pub fn new(tools: bool) -> Self { Self { tools, ..Self::default() } }
+
+    fn send_user(&mut self, text: String, step: &mut Step) {
+        if self.tools && !self.listed { self.held.push(text); } else { step.writes.push(Self::user_line(&text)); }
+    }
+
+    fn ready(&mut self, step: &mut Step) {
+        self.listed = true;
+        step.writes.extend(std::mem::take(&mut self.held).iter().map(|t| Self::user_line(t)));
+    }
+
+    /// The answer to one JSON-RPC request of our in-process MCP server.
+    fn mcp_reply(request_id: &str, rpc_id: &Value, result: Value) -> String {
+        Self::answer(request_id, json!({"mcp_response": {"jsonrpc": "2.0", "id": rpc_id, "result": result}}))
+    }
+
+    fn tool_content(reply: &ToolReply) -> Value {
+        use base64::Engine as _;
+        let mut content = vec![json!({"type": "text", "text": reply.text})];
+        if let Some(png) = &reply.image {
+            content.push(json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png"}));
+        }
+        json!({"content": content, "isError": !reply.ok})
+    }
+
+    /// The MCP protocol of the two tools, carried in the CLI's control requests.
+    fn mcp(&mut self, request_id: &str, message: &Value, step: &mut Step) {
+        let rpc_id = message["id"].clone();
+        let result = match message["method"].as_str() {
+            Some("initialize") => json!({"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                "serverInfo": {"name": SERVER, "version": env!("CARGO_PKG_VERSION")}}),
+            Some("tools/list") => json!({"tools": orchestrator::definitions().iter()
+                .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema})).collect::<Vec<_>>()}),
+            Some("tools/call") => {
+                let name = message["params"]["name"].as_str().unwrap_or_default();
+                let id = ToolCallId(request_id.to_owned());
+                match Tool::parse(name) {
+                    Some(tool) => {
+                        self.calls.insert(id.clone(), rpc_id);
+                        step.events.push(BrainEvent::Tool { id, tool, args: message["params"]["arguments"].clone() });
+                        return;
+                    }
+                    None => Self::tool_content(&ToolReply::error(format!("no tool \"{name}\": the tools are look and act"))),
+                }
+            }
+            _ => json!({}),
+        };
+        step.writes.push(Self::mcp_reply(request_id, &rpc_id, result));
+        if message["method"] == "tools/list" { self.ready(step); }
+    }
+
     fn user_line(text: &str) -> String {
         json!({"type": "user", "message": {"role": "user", "content": text}}).to_string()
     }
@@ -80,6 +147,9 @@ impl Claude {
         }).collect()
     }
 
+    /// Whether a `tool_use` block is one of Canopy's two tools.
+    fn ours(name: &str) -> bool { name.starts_with("mcp__") && Tool::parse(name).is_some() }
+
     fn assistant(&mut self, value: &Value, step: &mut Step) {
         if let Some(parent) = value["parent_tool_use_id"].as_str() { return Self::sub_agent(parent, value, step); }
         if value["message"]["usage"].is_object() { self.last_call = Some(value["message"]["usage"].clone()); }
@@ -91,6 +161,10 @@ impl Claude {
                 }
                 Some("tool_use") => {
                     let name = block["name"].as_str().unwrap_or("tool").to_owned();
+                    if Self::ours(&name) {
+                        self.hidden.insert(block["id"].as_str().unwrap_or_default().to_owned());
+                        continue;
+                    }
                     if let Some(plan) = Self::plan(&block["input"]).filter(|_| name == "TodoWrite") { step.events.push(BrainEvent::Plan(plan)); }
                     step.events.push(BrainEvent::ToolCall { id: Self::call_id(&block["id"]), summary: summarize(&name, &block["input"]), name });
                 }
@@ -103,10 +177,10 @@ impl Claude {
         }
     }
 
-    fn tool_results(value: &Value, step: &mut Step) {
+    fn tool_results(&mut self, value: &Value, step: &mut Step) {
         if value["parent_tool_use_id"].is_string() { return; }
         for block in Self::blocks(&value["message"]) {
-            if block["type"] != "tool_result" { continue; }
+            if block["type"] != "tool_result" || self.hidden.remove(block["tool_use_id"].as_str().unwrap_or_default()) { continue; }
             let text = match &block["content"] {
                 Value::String(s) => s.clone(),
                 Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
@@ -157,6 +231,15 @@ impl Claude {
     fn control_request(&mut self, value: &Value, step: &mut Step) {
         let Some(request_id) = value["request_id"].as_str() else { return };
         let request = &value["request"];
+        match request["subtype"].as_str() {
+            Some("mcp_message") if self.tools => return self.mcp(request_id, &request["message"], step),
+            Some("hook_callback") if request["callback_id"] == AFTER_ACT => {
+                let answer = if std::mem::take(&mut self.quiet) { json!({"continue": false, "stopReason": "Done"}) } else { json!({}) };
+                step.writes.push(Self::answer(request_id, answer));
+                return;
+            }
+            _ => {}
+        }
         if request["subtype"] != "can_use_tool" {
             step.writes.push(json!({"type": "control_response", "response": {
                 "subtype": "error", "request_id": request_id, "error": "Canopy does not handle this request."}}).to_string());
@@ -164,6 +247,11 @@ impl Claude {
         }
         let tool = request["tool_name"].as_str().unwrap_or("tool").to_owned();
         let input = request["input"].clone();
+        // Our own tools never ask here: Canopy asks before a list that destroys something.
+        if self.tools && Self::ours(&tool) {
+            step.writes.push(Self::allow(request_id, &input));
+            return;
+        }
         if tool == "AskUserQuestion" {
             let id = ApprovalId(request_id.to_owned());
             step.events.push(BrainEvent::Question { id: id.clone(), questions: Self::questions(&input) });
@@ -181,7 +269,14 @@ impl Claude {
 }
 
 impl Protocol for Claude {
-    fn init(&mut self) -> Step { Step::default() }
+    fn init(&mut self) -> Step {
+        let mut step = Step::default();
+        if self.tools {
+            step.writes.push(json!({"type": "control_request", "request_id": "canopy-init", "request": {"subtype": "initialize",
+                "hooks": {"PostToolUse": [{"matcher": format!("mcp__{SERVER}__act"), "hookCallbackIds": [AFTER_ACT]}]}}}).to_string());
+        }
+        step
+    }
 
     fn line(&mut self, line: &str) -> Step {
         let mut step = Step::default();
@@ -202,7 +297,12 @@ impl Protocol for Claude {
                 }
             }
             Some("assistant") => { self.turn_active = true; self.assistant(&value, &mut step); }
-            Some("user") => Self::tool_results(&value, &mut step),
+            Some("user") => self.tool_results(&value, &mut step),
+            // Without the hook the turns would not end quietly, but the message still has to go.
+            Some("control_response") if value["response"]["request_id"] == "canopy-init" && value["response"]["subtype"] == "error" => {
+                step.events.push(BrainEvent::Error { message: "Claude Code did not accept Canopy's tools. Update the CLI.".into(), fix: super::Fix::None });
+                self.ready(&mut step);
+            }
             Some("result") => self.result(&value, &mut step),
             Some("rate_limit_event") => {
                 let info = &value["rate_limit_info"];
@@ -230,7 +330,14 @@ impl Protocol for Claude {
             // A line sent mid-turn is queued by the CLI: that is how Steer works here.
             BrainCommand::SendUser(text) | BrainCommand::Steer(text) => {
                 self.turn_active = true;
-                step.writes.push(Self::user_line(&text));
+                self.quiet = false;
+                self.send_user(text, &mut step);
+            }
+            BrainCommand::ToolReply { id, reply } => {
+                if let Some(rpc_id) = self.calls.remove(&id) {
+                    self.quiet = reply.ok && reply.end;
+                    step.writes.push(Self::mcp_reply(&id.0, &rpc_id, Self::tool_content(&reply)));
+                }
             }
             BrainCommand::Interrupt => {
                 self.next_request += 1;
@@ -466,4 +573,47 @@ mod tests {
         assert_eq!(summarize("Other", &json!({"x": 1, "y": "first\nsecond"})), "first");
         assert_eq!(summarize("Bash", &json!({"command": "x".repeat(300)})).chars().count(), 100);
     }
+
+    /// Hand-written after the shapes in the plan's reference scripts (Claude Code 2.1.357).
+    #[test]
+    fn the_two_tools_are_served_over_the_pipe_and_a_successful_act_ends_the_turn() {
+        let mut claude = Claude::new(true);
+        let sent = |step: &Step| -> Vec<Value> { step.writes.iter().map(|w| serde_json::from_str(w).unwrap()).collect() };
+        let init = sent(&claude.init());
+        assert_eq!(init[0]["request"]["hooks"]["PostToolUse"][0]["matcher"], "mcp__canopy__act");
+        assert!(claude.command(BrainCommand::SendUser("tile".into())).writes.is_empty(), "held until the CLI has the tools");
+        let mcp = |id: &str, message: Value| json!({"type": "control_request", "request_id": id, "request": {"subtype": "mcp_message", "server_name": "canopy", "message": message}}).to_string();
+        let hello = sent(&claude.line(&mcp("m1", json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}))));
+        assert_eq!(hello[0]["response"]["response"]["mcp_response"]["result"]["protocolVersion"], "2025-11-25");
+        let list = sent(&claude.line(&mcp("m2", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))));
+        let tools = list[0]["response"]["response"]["mcp_response"]["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["look", "act"]);
+        assert_eq!(list[1]["message"]["content"], "tile", "then the held message goes");
+
+        let hook = json!({"type": "control_request", "request_id": "h1", "request": {"subtype": "hook_callback", "callback_id": AFTER_ACT}}).to_string();
+        let mut act = |claude: &mut Claude, ok: bool, end: bool| {
+            let step = claude.line(&mcp("m3", json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "act", "arguments": {"actions": []}}})));
+            let [BrainEvent::Tool { id, tool: Tool::Act, .. }] = step.events.as_slice() else { panic!("{:?}", step.events) };
+            assert!(step.writes.is_empty(), "the reply is held until Canopy has run it");
+            let reply = sent(&claude.command(BrainCommand::ToolReply { id: id.clone(), reply: ToolReply { text: "r".into(), ok, end, image: None } }));
+            let result = &reply[0]["response"]["response"]["mcp_response"];
+            assert_eq!((result["id"].as_u64(), result["result"]["isError"].as_bool()), (Some(2), Some(!ok)));
+            sent(&claude.line(&hook))[0]["response"]["response"].clone()
+        };
+        assert_eq!(act(&mut claude, true, true)["continue"], false);
+        assert_eq!(act(&mut claude, false, false), json!({}), "a failure lets the model explain");
+        assert_eq!(act(&mut claude, true, false), json!({}), "after_action = reply, or then = continue");
+    }
+
+    #[test]
+    fn our_tools_draw_no_chips_and_ask_no_approval() {
+        let mut claude = Claude::new(true);
+        let call = json!({"type": "assistant", "parent_tool_use_id": null, "message": {"content": [{"type": "tool_use", "id": "t1", "name": "mcp__canopy__act", "input": {}}]}});
+        let result = json!({"type": "user", "parent_tool_use_id": null, "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "done"}]}});
+        assert!(claude.line(&call.to_string()).events.is_empty() && claude.line(&result.to_string()).events.is_empty());
+        let ask = json!({"type": "control_request", "request_id": "r", "request": {"subtype": "can_use_tool", "tool_name": "mcp__canopy__look", "input": {}}});
+        let step = claude.line(&ask.to_string());
+        assert!(step.events.is_empty() && step.writes[0].contains("\"allow\""));
+    }
 }
+

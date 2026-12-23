@@ -634,7 +634,8 @@ The main ones:
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
   `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
   `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.memory`
-  (selects the Memory tab of the Files panel), `chat.api_key {name?, key?}` (stores the key of
+  (selects the Memory tab of the Files panel), `chat.undo` (takes back what the orchestrator's last action
+  changed), `chat.api_key {name?, key?}` (stores the key of
   the api brain `name`, default the current one, in the system keychain; without `key` it opens a masked prompt)
   and `chat.api_key_remove {name?}`. The pane is the app's own `chat` pane (`canopy pane new chat`;
   `mod:chat` still opens it), one per window, dockable; `canvas.pane_read` never returns its conversation. The brain's events are the
@@ -852,7 +853,10 @@ sounds = { enabled = true }
 - `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents keep unchecked commands and no one can be made orchestrator.
 - `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first, with an "Always allow" choice), `"always"` (every change it makes asks) or `"never"`.
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
-- `orchestrator.max_helpers` (default 4, 1..32): most helpers an orchestrator keeps running; read by the helper phase, nothing enforces it yet.
+- `orchestrator.max_helpers` (default 4, 1..32): most helpers the chat's orchestrator keeps running at once; `delegate` is refused past it.
+- `orchestrator.after_action`: `quiet` (default: after a successful change the turn ends and the chat shows one line) or `reply` (the model says something too, one more model call).
+- `orchestrator.warm`: `chat` (default: the agent process starts when the chat opens and stops five minutes after it closes), `app` (as long as Canopy runs) or `message` (with the first message). No tokens are used before the user writes.
+- `orchestrator.helper_mode`: permissions of helpers the chat's orchestrator starts: `auto` (default), `ask` or `bypass`, through the agent's `helper_mode` arguments in programs.json.
 - `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). Off keeps the project picked in the chat pane.
 - `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts.
 - `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error.
@@ -865,7 +869,7 @@ sounds = { enabled = true }
 - Memory (the wiki's Memory page has the rest): `memory.enabled` (default `true`) turns the folder
   `memory/` in the app home on or off. `memory.boot_budget` (default `1500`, 100..20000) is the token
   budget (characters / 4) of what the orchestrator reads at session start; the least important part is
-  cut first. `memory.boot` is `index` (default: the profile and one line per note, the rest looked up when needed)
+  cut first. `memory.boot` is `index` (default: the profile and one line per project card and note, the rest looked up when needed)
   or `full` (the project card and latest journal too). `memory.review` (default `ask`) is what happens to changes the tidy proposes: `ask` lists
   them in `review.md` (`canopy memory review accept|reject <n>`), `auto` applies and logs them, `off`
   drops them. `memory.tidy_model` (default empty) is the model the tidy uses; empty means the active
@@ -988,9 +992,12 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   `{session}` and `{instructions}` are replaced, added only when set), `efforts` (the
   effort names to offer), `model_notes` and `effort_notes` (what the chat's model menu says
   beside a model or an effort, as `{"<key>": {"text", "tone"?}}` with `tone` "plain",
-  "info" or "warning"; a model note applies to a model whose id or name contains the key) and `restrict` (`argv` that keeps the orchestrator from editing,
-  or `sandbox`: "read-only"). `models` is `{"source": "static", "list": [{"id", "name"}]}`
+  "info" or "warning"; a model note applies to a model whose id or name contains the key), `default_model`
+  and `restrict` (`orchestrator`: argv that leaves the chat only its own two tools; `job`: argv for a memory
+  job; `inherit` `{none, project, all}`: argv by `orchestrator.inherit`; `sandbox`: "read-only"). `models` is `{"source": "static", "list": [{"id", "name"}]}`
   or `{"source": "rpc", "args"?}` to ask the agent, started with `args` added. Today `claude` and `codex` have one.
+- `helper_mode`: `{auto, ask, bypass}`, the argv added to a helper the chat's orchestrator starts, per
+  `orchestrator.helper_mode`. `claude` and `codex` have one.
 - It follows what runs in the terminal now (lazygit, nvim), else what it
   started with.
 

@@ -101,17 +101,6 @@ pub enum Confirm {
     Never,
 }
 
-impl Confirm {
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.trim() {
-            "destructive" => Some(Self::Destructive),
-            "always" => Some(Self::Always),
-            "never" => Some(Self::Never),
-            _ => None,
-        }
-    }
-}
-
 /// What a command does to the world, for the confirm policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -207,8 +196,6 @@ mod tests {
         assert!(!asks(Confirm::Always, Tier::Orchestrator, Harmless));
         assert!(!asks(Confirm::Never, Tier::Orchestrator, Destroys));
         for t in [Tier::User, Tier::Spawner, Tier::Peer, Tier::Observer] { assert!(!asks(Confirm::Always, t, Destroys)); }
-        assert_eq!(Confirm::parse("always"), Some(Confirm::Always));
-        assert_eq!(Confirm::parse("x"), None);
     }
 
     #[test]
@@ -241,7 +228,7 @@ mod tests {
         let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
         let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
             "canvas.pane_lease", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.stop", "agent.check",
-            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review"];
+            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.undo", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review"];
         want.sort_unstable();
         let mut got = gated.clone();
         got.sort_unstable();

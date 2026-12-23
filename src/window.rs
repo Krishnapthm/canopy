@@ -2474,6 +2474,7 @@ impl AppWindow {
         if self.listed_once {
             // A typed notice first: it replaces the generic alert for the same turn.
             for (addr, notice, turn, looking) in notices {
+                self.chat_helper_notice(&addr, notice.kind, turn, window, cx);
                 self.notice(&addr, notice, turn, looking, window, cx);
             }
             for (addr, alert, looking) in alerts {
@@ -3485,7 +3486,7 @@ impl AppWindow {
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
-            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" => {
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
             "memory.refresh" | "memory.forget" | "memory.review" => {
@@ -4690,7 +4691,6 @@ impl AppWindow {
             self.control_caller = caller.map(str::to_owned);
             let reply = self.lease_gate(name, &args, window, cx).unwrap_or_else(|| self.run_as(name, args.clone(), false, window, cx));
             self.control_caller = None;
-            self.chat_note_helper(caller, name, &args, &reply, cx);
             return reply;
         }
         if let Some(path) = cmd.get("shot").and_then(Value::as_str) {

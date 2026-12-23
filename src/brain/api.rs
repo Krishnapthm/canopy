@@ -5,7 +5,7 @@
 //!   completions) from the conversation so far and the tool definitions.
 //! - [`Stream`] reads that request's server-sent events into [`BrainEvent`]s and the tool calls.
 //! - [`run_turn`] is the loop: ask, run the tools the model called, append the results, ask again,
-//!   until the model answers without a tool or [`MAX_ROUNDS`] is reached.
+//!   until the model answers without a tool, a successful `act` ends the turn or [`MAX_ROUNDS`].
 //! - [`Curl`] makes one request with the system `curl`: the key and headers go to curl's config
 //!   on stdin, the body through a 0600 temp file, so the key is never in an argument list.
 //! - [`start`] runs turns on a worker thread behind the same [`Brain`] handle the CLI brains use.
@@ -23,8 +23,8 @@ use async_channel::Receiver;
 use serde_json::{Value, json};
 
 use super::profile::{ApiProfile, ApiWire};
-use super::tools::{self, ToolDef};
-use super::{Brain, BrainCommand, BrainEvent, CallId, Fix, Input, TokenUsage, one_line};
+use super::{Brain, BrainCommand, BrainEvent, CallId, Fix, Input, TokenUsage, ToolCallId, ToolReply, one_line};
+use crate::orchestrator::{self, Tool, ToolDef};
 
 /// Tool rounds one turn may take before Canopy ends it.
 pub const MAX_ROUNDS: usize = 25;
@@ -265,8 +265,8 @@ pub fn error_detail(text: &str) -> String {
 pub trait Host {
     /// Makes one request and passes each `data:` payload to `data`.
     fn request(&mut self, body: &Value, data: &mut dyn FnMut(&str)) -> Result<(), Failure>;
-    /// Runs one tool. Err: the message the model sees.
-    fn tool(&mut self, name: &str, args: &Value) -> Result<String, String>;
+    /// Runs one of the two tools and waits for its reply.
+    fn tool(&mut self, id: ToolCallId, tool: Tool, args: Value) -> ToolReply;
     /// Messages the person sent during the turn, taken at most once.
     fn steer(&mut self) -> Vec<String>;
     fn stopped(&self) -> bool;
@@ -324,15 +324,25 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         }
         msgs.push(Msg::Assistant { text: stream.text, calls: calls.clone() });
         let mut results = vec![];
+        let (mut quiet, mut failed) = (false, false);
         for c in &calls {
             let args = if c.args.trim().is_empty() { Ok(json!({})) } else { serde_json::from_str::<Value>(&c.args).map_err(|e| format!("the arguments are not valid JSON ({e}): send a JSON object")) };
-            emit(BrainEvent::ToolCall { id: CallId(c.id.clone()), name: c.name.clone(), summary: one_line(&format!("{} {}", c.name, c.args), 120) });
-            let outcome = if host.stopped() { Err("stopped by the person".to_owned()) } else { args.and_then(|a| host.tool(&c.name, &a)) };
-            let (ok, text) = match outcome { Ok(t) => (true, t), Err(e) => (false, e) };
-            emit(BrainEvent::ToolResult { id: CallId(c.id.clone()), ok, summary: one_line(&text, 120) });
-            results.push((c.id.clone(), clip(&text), ok));
+            let tool = Tool::parse(&c.name);
+            // The two tools draw no chip: the canvas and the act's one line are the record.
+            if tool.is_none() { emit(BrainEvent::ToolCall { id: CallId(c.id.clone()), name: c.name.clone(), summary: one_line(&format!("{} {}", c.name, c.args), 120) }); }
+            let reply = match (tool, args) {
+                _ if host.stopped() => ToolReply::error("stopped by the user"),
+                (None, _) => ToolReply::error(format!("no tool `{}`: the tools are look and act", c.name)),
+                (_, Err(e)) => ToolReply::error(e),
+                (Some(tool), Ok(args)) => host.tool(ToolCallId(c.id.clone()), tool, args),
+            };
+            if tool.is_none() { emit(BrainEvent::ToolResult { id: CallId(c.id.clone()), ok: reply.ok, summary: one_line(&reply.text, 120) }); }
+            quiet |= reply.ok && reply.end;
+            failed |= !reply.ok;
+            results.push((c.id.clone(), clip(&reply.text), reply.ok));
         }
         msgs.push(Msg::Results(results));
+        if quiet && !failed { return done(emit, usage); }
     }
     let note = format!("I stopped after {MAX_ROUNDS} tool rounds in one turn. Tell me to continue, or give a narrower task.");
     emit(BrainEvent::Text(note.clone()));
@@ -423,13 +433,14 @@ impl Handle {
     }
 }
 
-/// Requests through the system `curl`, and tools through [`tools::run`].
+/// Requests through the system `curl`, and tools answered by the window.
 struct Curl {
     name: String,
     profile: ApiProfile,
     handle: Arc<Handle>,
     pending: Arc<Mutex<VecDeque<String>>>,
-    cwd: PathBuf,
+    events: async_channel::Sender<BrainEvent>,
+    replies: std::sync::mpsc::Receiver<(ToolCallId, ToolReply)>,
 }
 
 impl Host for Curl {
@@ -471,7 +482,17 @@ impl Host for Curl {
         }
     }
 
-    fn tool(&mut self, name: &str, args: &Value) -> Result<String, String> { tools::run(name, args, &self.cwd) }
+    fn tool(&mut self, id: ToolCallId, tool: Tool, args: Value) -> ToolReply {
+        // A stop from before this call is not an answer to it.
+        while self.replies.try_recv().is_ok() {}
+        let _ = self.events.send_blocking(BrainEvent::Tool { id: id.clone(), tool, args });
+        // The window answers when it has run, which may wait for the user. A stop answers too.
+        while let Ok((answered, reply)) = self.replies.recv() {
+            if answered == id { return reply; }
+            if answered.0.is_empty() { break; }
+        }
+        ToolReply::error("stopped by the user")
+    }
 
     fn steer(&mut self) -> Vec<String> { self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect() }
 
@@ -486,13 +507,12 @@ pub struct ApiSpec {
     /// The profile's name: the keychain account.
     pub name: String,
     pub profile: ApiProfile,
-    /// The orchestrator's role, the memory boot packet and the thread's summary.
+    /// The orchestrator's prompt, the memory boot packet and the thread's summary.
     pub system: String,
     /// The thread's recent turns, as the model should see them.
     pub history: Vec<Msg>,
     /// False for a memory job (summary, tidy): the model only writes text.
     pub tools: bool,
-    pub cwd: PathBuf,
 }
 
 /// Starts the worker behind a [`Brain`]. A turn runs on the worker; `Interrupt` ends curl at once
@@ -504,13 +524,14 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
     let pending = Arc::new(Mutex::new(VecDeque::<String>::new()));
     let (wake, work) = std::sync::mpsc::channel::<()>();
     let stopping = Arc::new(AtomicBool::new(false));
+    let (answer, replies) = std::sync::mpsc::channel::<(ToolCallId, ToolReply)>();
 
     let worker = {
         let (handle, pending, events) = (handle.clone(), pending.clone(), events);
         std::thread::spawn(move || {
-            let setup = Setup { name: spec.name.clone(), profile: spec.profile.clone(), system: spec.system.clone(), tools: if spec.tools { tools::definitions() } else { vec![] } };
+            let setup = Setup { name: spec.name.clone(), profile: spec.profile.clone(), system: spec.system.clone(), tools: if spec.tools { orchestrator::definitions() } else { vec![] } };
             let mut msgs = spec.history;
-            let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), pending: pending.clone(), cwd: spec.cwd };
+            let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), pending: pending.clone(), events: events.clone(), replies };
             while work.recv().is_ok() {
                 let queued: Vec<String> = pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
                 if queued.is_empty() { continue; }
@@ -532,14 +553,20 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
                     pending.lock().unwrap_or_else(|e| e.into_inner()).push_back(t);
                     let _ = wake.send(());
                 }
-                Input::Command(BrainCommand::Interrupt) => handle.stop(),
-                // An API brain asks nothing of the person: tools go through the tier check instead.
+                Input::Command(BrainCommand::ToolReply { id, reply }) => { let _ = answer.send((id, reply)); }
+                Input::Command(BrainCommand::Interrupt) => {
+                    handle.stop();
+                    // Frees a turn that waits for a tool.
+                    let _ = answer.send((ToolCallId(String::new()), ToolReply::default()));
+                }
+                // An API brain asks nothing of the person: Canopy asks before an act that destroys.
                 Input::Command(BrainCommand::Approve { .. } | BrainCommand::Answer { .. }) | Input::Line(_) | Input::Closed { .. } => {}
                 Input::Stop => break,
             }
         }
         stop_flag.store(true, Ordering::SeqCst);
         drop(wake);
+        drop(answer);
         let _ = worker.join();
     });
     (Brain::new(input, kill, stopping), outbox)

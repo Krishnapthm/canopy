@@ -597,7 +597,8 @@ mod tests {
             assert_eq!(this.canvas_state.doc.panes.iter().filter(|p| p.kind == canvas::Kind::Chat).count(), 1);
             let profiles = Profiles::default();
             this.chat_push_state(&profiles, cx);
-            this.chat_note_helper(Some(crate::brain::tools::CHAT_CALLER), "tab.new", &json!({"name":"reviewer"}), &json!({"terminal":"t7"}), cx);
+            let helper = this.chat.add(crate::thread::Entry::Helper { pane: "t7".into(), name: "reviewer".into(), task: String::new() }).unwrap();
+            this.chat_send(helper, cx);
             this.chat_send(vec![
                 json!({"name":"entry","args":{"entry":{"kind":"user","text":"Fix **it**"}}}),
                 json!({"name":"entry","args":{"entry":{"kind":"approval","id":"a1","tool":"Bash","detail":"git push","state":"pending"}}}),
@@ -667,7 +668,10 @@ mod tests {
         let (got, turn) = (home.join("got"), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/headless/claude-turn.jsonl"));
         let bin = home.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
+        // Asks for the tool list as Claude Code does, then takes the message.
+        let list = r#"{"type":"control_request","request_id":"m","request":{"subtype":"mcp_message","message":{"id":1,"method":"tools/list"}}}"#;
+        // The chat starts with `initialize`; the memory tidy that follows sends its prompt at once.
+        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; case \"$line\" in *canopy-init*) printf '%s\\n' '{list}'; read -r listed; read -r line;; esac; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
         std::fs::set_permissions(bin.join("claude"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         // Never the real CLI, which would run a paid turn: the stand-in comes first on this process's own PATH.
         // SAFETY: the test has this process to itself and no other thread reads the environment yet.
@@ -712,7 +716,8 @@ mod tests {
             assert!(chat.transcript.entries.iter().any(|e| matches!(e, Entry::Tool { name, ok: Some(true), .. } if name == "Bash")));
         });
         let line: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&got).unwrap().lines().next().unwrap()).unwrap();
-        assert_eq!(line["message"]["content"], "what is open?");
+        // The canvas goes in front of the message; the user's words end it.
+        assert!(line["message"]["content"].as_str().is_some_and(|c| c.starts_with("<canvas") && c.ends_with("\n\nwhat is open?")), "{line}");
     }
 
     const MENU_TEST: &str = "window::canvas_view::pane_commands::tests::the_model_menu_headless";

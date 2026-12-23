@@ -410,6 +410,12 @@ Delete the key of the api brain name (default: the chat's) from the system keych
 |---|---|
 | `name` | no |
 
+## `chat.undo`
+
+Take back what the orchestrator's last action did to the canvas, newest first. A sent message and an ended agent cannot be undone. Only the person can run it.
+
+No arguments.
+
 ## `chat.memory`
 
 Open the Memory tab of the Files panel. Only the person can run it.

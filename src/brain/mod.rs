@@ -22,7 +22,6 @@ pub mod catalog;
 pub mod claude;
 pub mod codex;
 pub mod profile;
-pub mod tools;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -34,7 +33,9 @@ use std::sync::{Arc, Mutex};
 use async_channel::{Receiver, Sender};
 use serde_json::Value;
 
-use crate::programs::{self, EventFormat, Launch, ModelSource, ProgramKey, SessionId};
+use crate::orchestrator::Tool;
+use crate::programs::{self, EventFormat, Launch, Mode, ModelSource, ProgramKey, SessionId};
+use crate::settings::Inherit;
 
 /// The id of one approval the brain is waiting on; answer it with [`BrainCommand::Approve`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -43,6 +44,26 @@ pub struct ApprovalId(pub String);
 /// The id that ties a tool's result to its call: tools can run side by side.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CallId(pub String);
+
+/// The id of one call of `look` or `act` the brain waits on; answer it with [`BrainCommand::ToolReply`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ToolCallId(pub String);
+
+/// What a `look` or `act` call came to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolReply {
+    pub text: String,
+    pub ok: bool,
+    /// The canvas is the answer: end the turn without another model call.
+    pub end: bool,
+    /// A PNG to show the model, for a screenshot.
+    pub image: Option<Vec<u8>>,
+}
+
+impl ToolReply {
+    pub fn ok(text: impl Into<String>) -> Self { Self { text: text.into(), ok: true, ..Self::default() } }
+    pub fn error(text: impl Into<String>) -> Self { Self { text: text.into(), ..Self::default() } }
+}
 
 /// One question the brain asks the person in the middle of a turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,6 +154,9 @@ pub enum BrainEvent {
     Progress { id: CallId, text: String },
     /// How a tool call ended.
     ToolResult { id: CallId, ok: bool, summary: String },
+    /// The brain calls `look` or `act` and waits: [`BrainCommand::ToolReply`] with this id. The
+    /// arguments are the model's: parse them before anything acts.
+    Tool { id: ToolCallId, tool: Tool, args: Value },
     /// The brain waits for the person's answers: [`BrainCommand::Answer`] with this id.
     Question { id: ApprovalId, questions: Vec<Question> },
     /// The brain waits for an answer: [`BrainCommand::Approve`] with this id.
@@ -156,6 +180,8 @@ pub enum BrainCommand {
     Approve { id: ApprovalId, allow: bool, always: bool },
     /// Answer a [`BrainEvent::Question`]: the chosen labels or the person's own text, by question id.
     Answer { id: ApprovalId, answers: BTreeMap<String, Vec<String>> },
+    /// The result of a [`BrainEvent::Tool`].
+    ToolReply { id: ToolCallId, reply: ToolReply },
     /// Stop the running turn.
     Interrupt,
     /// Add a message to the running turn (starts one when none runs).
@@ -193,8 +219,10 @@ pub struct BrainSpec {
     /// The thread's saved session for this program, to resume.
     pub session: Option<SessionId>,
     pub cwd: PathBuf,
-    /// Extra system prompt (the orchestrator's role).
+    /// The system prompt (the orchestrator's role and memory).
     pub instructions: String,
+    /// Whether this is the orchestrator chat, with its two tools, or a job with none.
+    pub mode: Mode,
     /// Environment for the process, such as `programs::terminal_env()` for Canopy's hooks.
     pub env: Vec<(String, String)>,
 }
@@ -249,9 +277,10 @@ pub fn start(spec: &BrainSpec) -> Result<(Brain, Receiver<BrainEvent>), BrainEve
         effort: &spec.effort,
         session: spec.session.as_ref(),
         instructions: &spec.instructions,
+        mode: spec.mode,
     }).map_err(|e| error(e, Fix::None))?;
     let protocol: Box<dyn Protocol> = match headless.format {
-        EventFormat::ClaudeStreamJson => Box::new(claude::Claude::default()),
+        EventFormat::ClaudeStreamJson => Box::new(claude::Claude::new(matches!(spec.mode, Mode::Chat(_)))),
         EventFormat::CodexAppServer => Box::new(codex::Codex::new(codex::Launch {
             cwd: spec.cwd.clone(),
             model: spec.model.clone(),
@@ -259,6 +288,8 @@ pub fn start(spec: &BrainSpec) -> Result<(Brain, Receiver<BrainEvent>), BrainEve
             session: spec.session.clone(),
             instructions: spec.instructions.clone(),
             sandbox: headless.restrict.sandbox,
+            tools: matches!(spec.mode, Mode::Chat(_)),
+            isolate: spec.mode != Mode::Chat(Inherit::All),
         })),
     };
     spawn(&argv, &spec.cwd, &spec.env, protocol)
@@ -374,7 +405,7 @@ pub fn oneshot_any(spec: &Start, prompt: &str) -> Result<String, String> {
 /// (tidy, thread summaries): nothing is shown, and any approval the brain asks for is denied.
 /// Blocks until the turn ends, so call it off the UI thread.
 pub fn oneshot(spec: &BrainSpec, prompt: &str) -> Result<String, String> {
-    let (brain, events) = start(&BrainSpec { session: None, ..spec.clone() }).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
+    let (brain, events) = start(&BrainSpec { session: None, mode: Mode::Job, ..spec.clone() }).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
     one_turn(brain, &events, prompt, JOB_LIMIT)
 }
 
@@ -399,6 +430,7 @@ fn one_turn_inner(brain: &Brain, events: &Receiver<BrainEvent>, prompt: &str) ->
     while let Ok(event) = events.recv_blocking() {
         match event {
             BrainEvent::Text(text) => reply.push(text),
+            BrainEvent::Tool { id, .. } => brain.send(BrainCommand::ToolReply { id, reply: ToolReply::error(crate::orchestrator::NO_TOOLS) }),
             BrainEvent::ApprovalRequest { id, .. } | BrainEvent::Question { id, .. } => brain.send(BrainCommand::Approve { id, allow: false, always: false }),
             BrainEvent::Error { message, .. } => return Err(message),
             BrainEvent::LimitHit { .. } => return Err("the plan's usage limit is used up".into()),
