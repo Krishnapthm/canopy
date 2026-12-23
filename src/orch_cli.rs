@@ -83,6 +83,12 @@ pub fn cli(args: &[String]) -> i32 {
     let (name, a) = match request(args) { Ok(r) => r, Err(e) => return fail(&e, 2) };
     let reply = match crate::control::call(&json!({"do": name, "args": a})) { Ok(r) => r, Err(e) => return fail(&e, 2) };
     if let Some(e) = reply["error"].as_str() { return fail(e, 1); }
+    // Not run yet: the user's answer comes later.
+    if let Some(asked) = reply["asked"].as_str() {
+        println!("{asked}");
+        return 0;
+    }
+    if reply["approved"] == true { println!("the user approved"); }
     println!("{}", answer(name, &reply));
     0
 }

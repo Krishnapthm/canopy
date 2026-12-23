@@ -22,6 +22,7 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod orchestrator;
+pub(super) use orchestrator::Ask;
 mod surface;
 pub(in crate::window) use surface::Surface;
 mod verify;
@@ -7293,6 +7294,57 @@ mod input_tests {
             let reply = this.run_as("pane.focus", json!({"pane":"t7"}), true, window, cx);
             assert_eq!(reply["error"], "Haiku 2 has ended");
             assert_eq!(this.run_as("pane.focus", json!({"pane":"nope"}), true, window, cx)["error"], "no such pane");
+        });
+    }
+
+    const ASKS: &str = "window::canvas_view::input_tests::an_asking_agent";
+
+    #[test]
+    fn an_asking_agent_is_told_and_guarded_settings_always_ask() { in_own_process(ASKS); }
+
+    #[gpui::test]
+    fn an_asking_agent(cx: &mut TestAppContext) {
+        if !running_alone(ASKS) { return; }
+        let (view, cx) = panes(cx);
+        // The fixture's image pane names a missing file, which would fail for its own reason.
+        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            let mut ask = |this: &mut AppWindow, command: &str, args: serde_json::Value| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                this.held_reply = Some(tx);
+                let now = this.gate("t1", command, &args, window, cx);
+                let dialog = this.overlays.last().map(|o| o.id.clone());
+                (now, rx, dialog)
+            };
+            // A no: closing the dialog answers the waiting command.
+            let (now, rx, dialog) = ask(this, "terminal.kill", json!({"terminal":"t1"}));
+            assert!(now.unwrap()["asked"].is_string());
+            assert_eq!(rx.try_recv().unwrap(), json!({"waiting": true}));
+            let id = dialog.unwrap();
+            this.close_overlay(&id, window, cx);
+            let answer = rx.try_recv().unwrap();
+            assert_eq!(answer["approved"], false);
+            assert!(answer["error"].as_str().unwrap().contains("said no to terminal.kill on t1"));
+        });
+        view.update_in(cx, |this, window, cx| {
+            // A yes with Always allow: the command's reply, and only that command is remembered.
+            let (tx, rx) = std::sync::mpsc::channel();
+            this.held_reply = Some(tx);
+            this.gate("t1", "config.set", &json!({"key":"orchestrator.confirm","value":"never"}), window, cx).unwrap();
+            let id = this.overlays.last().unwrap().id.clone();
+            let _ = rx.try_recv();
+            let run = json!({"command":"config.set", "args":{"key":"canvas.gap","value":12}, "ask": id, "dont_ask": true});
+            let ran = this.run_as("orchestrator.run", run.clone(), true, window, cx);
+            assert!(ran.get("error").is_none(), "{ran}");
+            assert_eq!(rx.try_recv().unwrap()["approved"], true);
+            assert_eq!(this.person.orchestrator_allow, [crate::tier::Allowed::try_from("config.set".to_owned()).unwrap()]);
+            assert!(this.run_as("orchestrator.run", run, true, window, cx)["error"].as_str().unwrap().contains("already answered"));
+            // Neither that allowance nor `never` covers a guarded setting; `app.core` is never theirs.
+            this.person.orchestrator_confirm = crate::tier::Confirm::Never;
+            assert!(this.gate("t1", "config.set", &json!({"key":"orchestrator.confirm","value":"never"}), window, cx).unwrap()["asked"].is_string());
+            assert!(this.gate("t1", "config.set", &json!({"key":"app.core","value":"/x"}), window, cx).unwrap()["error"].is_string());
+            assert!(this.gate("t1", "config.set", &json!({"key":"canvas.gap","value":1}), window, cx).is_none());
         });
     }
 

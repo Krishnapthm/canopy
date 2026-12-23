@@ -88,6 +88,35 @@ const MAX_REQUEST: u64 = 8 << 20;
 /// How long a client has in total to finish sending its request line.
 const REQUEST_TIME: Duration = Duration::from_secs(5);
 
+/// The longest `orchestrator.ask_wait` may hold a request open for the user's answer.
+pub const MAX_ASK_WAIT: u64 = 600;
+
+/// Waits for the window's reply. `{"waiting": true}` first means the user is being asked: the
+/// window then sends the answer, or says when it stops holding the request.
+fn await_reply(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow: bool) -> Value {
+    use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+    match reply.recv_timeout(timeout) {
+        Ok(first) if first["waiting"] == true => reply.recv_timeout(Duration::from_secs(MAX_ASK_WAIT + 5))
+            .unwrap_or_else(|_| json!({ "error": "the Canopy window closed before the user answered; nothing was run" })),
+        Ok(answer) => answer,
+        Err(Timeout) if slow => json!({ "error": format!("no answer within {} s: a page or simulator may still be loading; canopy pane read shows where it is", timeout.as_secs()) }),
+        Err(Timeout | Disconnected) => json!({ "error": "the window did not answer" }),
+    }
+}
+
+/// Writes the reply. `tell` in it is the user's answer to a question: when the command that
+/// asked is no longer there to read it, it is typed into its terminal instead.
+fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(&str, &str) -> Result<(), String>) {
+    let tell = reply.as_object_mut().and_then(|map| map.remove("tell"));
+    if stream.write_all(reply_line(reply).as_bytes()).is_ok() { return; }
+    if let Some(tell) = tell
+        && let (Some(terminal), Some(text)) = (tell["terminal"].as_str(), tell["text"].as_str())
+        && let Err(error) = send(terminal, text)
+    {
+        tracing::warn!("cannot tell {terminal} the answer: {error}");
+    }
+}
+
 /// Reads one request line: at most `max` bytes, and `time` in total from the first read, however
 /// slowly the client sends (a byte at a time does not extend it). A client that stalls, drips or
 /// floods gets an error, not a held thread.
@@ -135,14 +164,11 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
             let timeout = Duration::from_secs(if slow { 30 } else { 5 });
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();
             let _ = tx.send_blocking(Request::Control { cmd, reply: reply_tx });
-            reply_rx.recv_timeout(timeout).unwrap_or_else(|e| match e {
-                std::sync::mpsc::RecvTimeoutError::Timeout if slow => json!({ "error": format!("no answer within {} s: a page or simulator may still be loading; canopy pane read shows where it is", timeout.as_secs()) }),
-                std::sync::mpsc::RecvTimeoutError::Timeout | std::sync::mpsc::RecvTimeoutError::Disconnected => json!({ "error": "the window did not answer" }),
-            })
+            await_reply(&reply_rx, timeout, slow)
         }
         Err(e) => json!({ "error": format!("bad request: {e}") }),
     };
-    let _ = (&stream).write_all(reply_line(reply).as_bytes());
+    write_reply(&stream, reply, crate::runtime::send_cli);
 }
 
 /// A held request ends when the person answers, the hook disconnects, or the deadline expires.
@@ -196,7 +222,7 @@ fn raise_running_at(path: &std::path::Path) -> bool {
 pub fn call(cmd: &Value) -> Result<Value, String> {
     let claimed = std::env::var_os("HC_TERMINAL_ID").is_some_and(|id| !id.is_empty());
     let caller = if claimed && cmd.get("do").is_some() { Some(crate::caller::current()?.id.as_str()) } else { None };
-    let (reply, mismatch) = exchange(&with_caller(cmd, caller), Duration::from_secs(35))?;
+    let (reply, mismatch) = exchange(&with_caller(cmd, caller), Duration::from_secs(MAX_ASK_WAIT + 35))?;
     if let Some(warning) = mismatch { eprintln!("canopy: {warning}"); }
     Ok(reply)
 }
@@ -226,8 +252,8 @@ fn exchange(cmd: &Value, timeout: Duration) -> Result<(Value, Option<String>), S
     let mut stream = UnixStream::connect(&path).map_err(|e| format!("no Canopy window at {}: {e}", path.display()))?;
     let _ = stream.set_read_timeout(Some(timeout));
     let mut line = String::new();
-    if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || BufReader::new(&stream).read_line(&mut line).is_err() {
-        return Err("the window hung up".into());
+    if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || !BufReader::new(&stream).read_line(&mut line).is_ok_and(|n| n > 0) {
+        return Err("the window hung up before it answered".into());
     }
     let mut reply: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
     let mismatch = take_build(&mut reply);
@@ -391,6 +417,27 @@ mod tests {
         assert_eq!(ping(Err("run this inside a Canopy terminal"), live).unwrap_err(), "run this inside a Canopy terminal");
         assert_eq!(ping(Ok("t1"), |_| Err("no Canopy window at x".into())).unwrap_err(), "no Canopy window at x");
         assert_eq!(ping(Ok("t1"), |_| Ok(json!({"live": false}))).unwrap_err(), "the Canopy window does not show terminal t1");
+    }
+
+    #[test]
+    fn a_question_holds_the_request_and_a_gone_command_gets_the_answer_typed() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(json!({"waiting": true})).unwrap();
+        tx.send(json!({"ok": true, "approved": true})).unwrap();
+        assert_eq!(await_reply(&rx, Duration::from_millis(1), false)["approved"], true);
+        tx.send(json!({"waiting": true})).unwrap();
+        drop(tx);
+        assert!(await_reply(&rx, Duration::from_millis(1), false)["error"].as_str().unwrap().contains("closed before the user answered"));
+        let reply = json!({"approved": true, "tell": {"terminal": "t1", "text": "Canopy: yes"}});
+        let (here, there) = UnixStream::pair().unwrap();
+        write_reply(&here, reply.clone(), |_, _| panic!("the command read it"));
+        let mut line = String::new();
+        BufReader::new(&there).read_line(&mut line).unwrap();
+        assert!(!line.contains("tell"), "{line}");
+        drop(there);
+        let mut told = None;
+        write_reply(&here, reply, |t, text| { told = Some((t.to_owned(), text.to_owned())); Ok(()) });
+        assert_eq!(told.unwrap(), ("t1".into(), "Canopy: yes".into()));
     }
 
     #[test]

@@ -19,6 +19,35 @@ pub(crate) const GROUP: &str = "canopy.group";
 /// The value of [`ROLE`] for the orchestrator.
 pub(crate) const ORCHESTRATOR: &str = "orchestrator";
 
+/// A command an agent waits on the user's yes or no for, by its dialog's overlay id.
+pub(crate) struct Ask {
+    /// The held request, until `orchestrator.ask_wait` passes.
+    reply: Option<std::sync::mpsc::Sender<Value>>,
+    /// The terminal that asked.
+    caller: String,
+    /// The command and its targets, in words.
+    what: String,
+}
+
+/// The user's answer as the asking command reads it, with the line typed into its terminal when
+/// it has stopped reading. `result` is the command's reply, `None` for a no.
+fn answer_to(caller: &str, what: &str, result: Option<Value>) -> Value {
+    let (mut reply, text) = match result {
+        Some(result) => {
+            let text = format!("Canopy: the user approved {what}. Result: {result}");
+            let mut reply = if result.is_object() { result } else { json!({"result": result}) };
+            reply["approved"] = json!(true);
+            (reply, text)
+        }
+        None => {
+            let error = format!("the user said no to {what}. Nothing was run.");
+            (json!({"error": error, "approved": false}), format!("Canopy: {error}"))
+        }
+    };
+    reply["tell"] = json!({"terminal": caller, "text": text});
+    reply
+}
+
 /// What a pane is called in the list, for kinds that have no terminal name.
 fn pane_title(pane: &canvas::Pane) -> String {
     let file = |path: &str| std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
@@ -88,20 +117,62 @@ impl AppWindow {
         let guarded = key.is_some_and(orchestrator::guarded);
         if tier::asks(self.person.orchestrator_confirm, tier, command.effect, command.name, guarded, &self.person.orchestrator_allow) {
             let who = self.pill_name(caller);
-            let what = if targets.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, targets.join(", ")) };
+            // The targets are the agent's words: one line, whatever they hold.
+            let what = if targets.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, targets.join(", ").replace(char::is_control, " ")) };
             let choice = if guarded {
                 format!("It changes the guarded setting {}, so Canopy asks every time.", key.unwrap_or_default())
             } else {
                 format!("Allow it once, or choose Always allow to stop asking about {} (orchestrator.allow).", command.name)
             };
-            self.open_overlay(mods::new_overlay_id(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
+            let id = mods::new_overlay_id();
+            self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
                 "title": format!("Let {who} run {}?", command.name),
                 "detail": format!("The orchestrator asks to run {what}. {choice}"),
                 "destructive": guarded || command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": !guarded, "dontAskLabel": "Always allow",
-                "command": {"name": "orchestrator.run", "args": {"command": name, "args": args}}}}), window, cx);
-            return Some(json!({"asked": "the person was asked to confirm; the command has not run. Wait for them, then check the result"}));
+                "command": {"name": "orchestrator.run", "args": {"command": name, "args": args, "ask": id}}}}), window, cx);
+            return Some(self.hold_ask(id, caller, what, window, cx));
         }
         None
+    }
+
+    /// Keeps the asking command waiting for `orchestrator.ask_wait`, then lets it go with a note;
+    /// the answer reaches it either way. Returns what a request nobody holds is told.
+    fn hold_ask(&mut self, id: String, caller: &str, what: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let reply = self.held_reply.take();
+        if let Some(reply) = &reply { let _ = reply.send(json!({"waiting": true})); }
+        self.asks.insert(id.clone(), Ask { reply, caller: caller.to_owned(), what });
+        let wait = std::time::Duration::from_secs(self.person.orchestrator_ask_wait.into());
+        let later = "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do. Nothing runs if the window closes first.";
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, _| {
+                if let Some(reply) = this.asks.get_mut(&id).and_then(|ask| ask.reply.take()) { let _ = reply.send(json!({"asked": later})); }
+            });
+        }).detach();
+        json!({"asked": later})
+    }
+
+    /// Gives the asking agent the user's answer: to the waiting command, else typed into its
+    /// terminal, off the UI thread.
+    pub(in crate::window) fn answer_ask(&mut self, ask: Ask, result: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut answer = answer_to(&ask.caller, &ask.what, result);
+        if let Some(reply) = &ask.reply {
+            match reply.send(answer) {
+                Ok(()) => return,
+                Err(unread) => answer = unread.0,
+            }
+        }
+        let text = answer["tell"]["text"].as_str().unwrap_or_default().to_owned();
+        let caller = ask.caller;
+        let (to, sent) = (caller.clone(), cx.background_executor().spawn(async move { crate::runtime::send_cli(&caller, &text) }));
+        cx.spawn_in(window, async move |this, cx| {
+            let Err(error) = sent.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let who = this.pill_name(&to);
+                this.toast(Toast { title: format!("Could not tell {who} your answer"), body: Some(error), level: Level::Warning,
+                    action: Some(("agent.focus".into(), json!({"terminal": to}))) }, window, cx);
+            });
+        }).detach();
     }
 
     /// Runs one of the commands this file owns and answers the caller (unless it holds the reply).
@@ -238,11 +309,20 @@ impl AppWindow {
     /// What the confirm dialog runs: the command an orchestrator asked for, as the person.
     fn orchestrator_run(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let name = a["command"].as_str().ok_or("orchestrator.run needs command")?.to_owned();
+        // Taken first, so closing the dialog afterwards does not read as a no.
+        let ask = match a["ask"].as_str() {
+            Some(id) => Some(self.asks.remove(id).ok_or("that question was already answered")?),
+            None => None,
+        };
         if a["dont_ask"] == true {
             let command = crate::commands::find(name.split_once(':').map_or(name.as_str(), |(n, _)| n)).ok_or_else(|| format!("no command {name}"))?;
-            self.orchestrator_allow(&[command.name])?;
+            // Failing to remember must not drop the answer the agent waits for.
+            if let Err(e) = self.orchestrator_allow(&[command.name]) {
+                self.toast(Toast { title: "Could not save orchestrator.allow".into(), body: Some(e), level: Level::Error, action: None }, window, cx);
+            }
         }
         let reply = self.run_as(&name, a["args"].clone(), true, window, cx);
+        if let Some(ask) = ask { self.answer_ask(ask, Some(reply.clone()), window, cx); }
         match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(reply) }
     }
 

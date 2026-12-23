@@ -441,6 +441,8 @@ pub struct AppWindow {
     agent_focused: Option<String>,
     /// A CLI of another build was already told.
     warned_build: bool,
+    /// Commands agents wait on the user's answer for, by dialog overlay id.
+    asks: std::collections::HashMap<String, canvas_view::Ask>,
     /// Panes showing another terminal for now (pane → address), e.g. a sub-agent
     /// looked at in place of its parent. Not saved; the pane keeps its own.
     swapped: HashMap<String, String>,
@@ -619,6 +621,7 @@ impl AppWindow {
             agent: None,
             agent_focused: None,
             warned_build: false,
+            asks: Default::default(),
             swapped: HashMap::new(),
             float_drag: None,
             pane_drag: None,
@@ -4590,6 +4593,8 @@ impl AppWindow {
                 mods::set_shared("settings.record-shortcut".into(), Value::Null);
             }
             let o = self.overlays.remove(i);
+            // A question closed without a yes is a no.
+            if let Some(ask) = self.asks.remove(&o.id) { self.answer_ask(ask, None, window, cx); }
             if self.win_drag.as_ref().is_some_and(|d| d.id == o.id) {
                 self.win_drag = None;
             }

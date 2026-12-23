@@ -157,7 +157,9 @@ The card and the dialog have **Allow** and **Always allow**. Always allow adds o
 ```toml
 [orchestrator]
 allow = ["stop", "terminal.kill"]
-``` Until you answer, the orchestrator gets a reply saying you were asked and the command has not run. Closing a plain terminal can show its own close dialog as well.
+``` Closing the dialog any other way is a no.
+
+The agent is told what you chose. Its command waits up to `orchestrator.ask_wait` seconds (90 by default) and then returns your yes, with the command's result, or your no. If you take longer, the command returns saying you have not answered, and your answer is typed into the agent's terminal when you give it. If the window closes first, nothing runs. Closing a plain terminal can show its own close dialog as well.
 
 ## Read and change settings
 
@@ -177,6 +179,7 @@ The value is checked like the file at start. An unknown key or a bad value is re
 | `orchestrator.enabled` | `true` | The role, the pane list and the tiers. Off: agents keep today's unchecked commands. |
 | `orchestrator.confirm` | `destructive` | `destructive`, `always` or `never`. |
 | `orchestrator.allow` | `[]` | Kinds of thing that no longer ask, added by Always allow. |
+| `orchestrator.ask_wait` | `90` | Seconds an asking command waits for your answer (0..600). |
 | `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
 | `orchestrator.max_helpers` | `4` | Most helpers the chat's orchestrator keeps running (1..32). |
 | `orchestrator.after_action` | `quiet` | `quiet` ends the turn after a successful change; `reply` lets the model say something too. |
