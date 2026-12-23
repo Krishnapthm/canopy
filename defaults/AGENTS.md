@@ -570,6 +570,9 @@ tables in config.toml override them. Set a key to `""` to unbind it.
   has focus. Clicking the terminal puts typing, including Escape, back in the program;
   the bar and its matches stay.
   Each terminal keeps its own query, and reopening selects it so typing replaces it. Search covers the screen and scrollback without replacing text selection.
+- Find in files: `ctrl-f` (Cmd-F on macOS) runs `file.find` on the open file or plan
+  (Preview or Source) when a terminal does not have the keyboard. Enter/Shift-Enter
+  steps through matches and Escape closes the bar. Only the user can run `file.find`.
 
 ## Commands
 
@@ -792,6 +795,7 @@ successful reload.
 - `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
 - `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve in a Canopy plan review: `manual` (default), `accept_edits` or `auto`. Codex keeps its own chooser.
+- `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
 - `agents.missing_integration_toast`: true (default) warns once per agent when it starts without reporting through Canopy's hooks.
@@ -1451,6 +1455,8 @@ Write a plan to a Markdown file and open it for review with
 `canopy pane new plan <path>`. Select text in the plan pane to open the comment
 editor. Selections that overlap a saved comment are ignored. Click an
 underline to edit its comment.
+Opening an already open plan shows that copy instead of adding one. To revise a
+plan, rewrite the same file: Canopy marks what changed for the user.
 Unsent comments survive restarts. Any change to the plan file, including
 the person's own edit, clears its old comments. Automatic review tabs send feedback to the originating session.
 When sent, a text comment includes `@<absolute path>` on its own line, then the

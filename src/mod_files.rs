@@ -24,7 +24,30 @@ pub fn read(path: &Path) -> Result<Option<String>, String> {
     Ok(Some(text))
 }
 
+/// The last texts Canopy itself wrote to each file, so a watcher can tell the user's
+/// saves from an agent's writes.
+static OWN_WRITES: std::sync::Mutex<Vec<(std::path::PathBuf, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether `text` is what Canopy wrote to `path` (canonical). Answering forgets that write
+/// and the older ones of the same file.
+pub(crate) fn take_own_write(path: &Path, text: &str) -> bool {
+    let Ok(mut writes) = OWN_WRITES.lock() else { return false };
+    let Some(found) = writes.iter().position(|(p, t)| p == path && t == text) else { return false };
+    let mut at = 0;
+    writes.retain(|(p, _)| {
+        at += 1;
+        at - 1 > found || p != path
+    });
+    true
+}
+
 pub(crate) fn write(path: &Path, text: &str, expected: Option<&str>) -> Result<(), String> {
+    // Recorded before the bytes land, so the watcher can never see them first.
+    if let (Ok(real), Ok(mut writes)) = (path.canonicalize(), OWN_WRITES.lock()) {
+        // shortcut: the last 16 saves across all files, key by file if parallel editors miss.
+        if writes.len() >= 16 { writes.remove(0); }
+        writes.push((real, text.to_owned()));
+    }
     let _guard = WRITES.lock().map_err(|e| e.to_string())?;
     if text.len() as u64 > LIMIT {
         return Err("Text file exceeds 1 MiB".into());
@@ -115,6 +138,20 @@ pub fn write_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_save_from_canopy_is_told_apart_from_an_outside_write() {
+        let path = std::env::temp_dir().join(format!("canopy-own-write-{}.md", std::process::id()));
+        std::fs::write(&path, "agent").unwrap();
+        let real = path.canonicalize().unwrap();
+        assert!(!take_own_write(&real, "agent"));
+        write(&path, "mine", Some("agent")).unwrap();
+        write(&path, "mine again", Some("mine")).unwrap();
+        assert!(!take_own_write(&real, "the agent's next one"));
+        assert!(take_own_write(&real, "mine again"), "a watcher that read only the last save");
+        assert!(!take_own_write(&real, "mine"), "older saves are forgotten with it");
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn creates_updates_and_rejects_stale_text() {
         let root = std::env::temp_dir().join(format!(

@@ -500,6 +500,7 @@ person_settings! {
     browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
     plan_approve: PlanApprove = PlanApprove::Manual, "agents" => "Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser.";
+    agents_plan_revision: PlanRevision = PlanRevision::Show, "agents" => "When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text).";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
     agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
@@ -696,6 +697,19 @@ pub enum PlanApprove {
     Manual,
     AcceptEdits,
     Auto,
+}
+
+/// What happens when an agent rewrites an open plan (`[agents] plan_revision`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanRevision {
+    /// Bring the plan's tab forward at the first change and mark the changes.
+    #[default]
+    Show,
+    /// Toast with a jump; the changes are marked.
+    Toast,
+    /// Only reload the text.
+    Off,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1768,6 +1782,11 @@ mod tests {
         assert_eq!((tuned.quick_commands_menu_bar, tuned.quick_commands_pulse), (QuickMenu::Submenu, false));
         assert!(parse_person("[quick_commands]\nmenu_bar = \"popup\"").is_err());
         assert_eq!(defaults.quick_commands_running_dot, RunningDot::Both);
+        assert_eq!(parse_person("").unwrap().agents_plan_revision, PlanRevision::Show);
+        for (word, expected) in [("show", PlanRevision::Show), ("toast", PlanRevision::Toast), ("off", PlanRevision::Off)] {
+            assert_eq!(parse_person(&format!("[agents]\nplan_revision = \"{word}\"")).unwrap().agents_plan_revision, expected);
+        }
+        assert!(parse_person("[agents]\nplan_revision = true").is_err());
         let dot = parse_person("[quick_commands]\nrunning_dot = \"top_bar\"").unwrap().quick_commands_running_dot;
         assert!(dot.top_bar() && !dot.menu_bar());
         assert!(parse_person("[quick_commands]\nrunning_dot = \"yes\"").is_err());
