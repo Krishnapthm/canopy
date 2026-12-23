@@ -2578,6 +2578,7 @@ impl AppWindow {
 
     /// Where a notification goes: a macOS banner or a Linux `notify-send` while Canopy is in
     /// the background (`desktop_notifications`), else a toast whose action jumps to the pane.
+    /// A `system_body` replaces the body outside Canopy.
     fn deliver(&mut self, addr: &str, notification: Value, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         if settings::get().desktop_notifications
@@ -2587,7 +2588,7 @@ impl AppWindow {
         }
         #[cfg(not(target_os = "macos"))]
         if settings::get().desktop_notifications && !self.window_active
-            && notice::notify_send(notification["title"].as_str().unwrap_or_default(), notification["body"].as_str().unwrap_or_default())
+            && notice::notify_send(notification["title"].as_str().unwrap_or_default(), notification.get("system_body").unwrap_or(&notification["body"]).as_str().unwrap_or_default())
         {
             return;
         }

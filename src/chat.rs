@@ -187,6 +187,8 @@ pub struct Mapped {
     pub tool: Option<(ToolCallId, Tool, Value)>,
     /// Worth telling the user when they are looking elsewhere.
     pub alert: Option<Alert>,
+    /// A question a newer one replaced: the brain still waits and is told no.
+    pub decline: Option<ApprovalId>,
 }
 
 /// Why the chat wants the user's eyes (`orchestrator.notify`).
@@ -263,6 +265,9 @@ fn look_step(args: &Value) -> Option<(&'static str, String)> {
     })
 }
 
+/// A `look` among the open calls, apart from the ids the brain gives its own tools.
+fn look_call(id: &ToolCallId) -> CallId { CallId(format!("look:{}", id.0)) }
+
 /// A question card: `answers` is `None` while it waits, one list per question once answered, and
 /// empty when the turn went on without an answer.
 fn question_card(id: &ApprovalId, questions: &[Question], answers: Option<&[Vec<String>]>) -> Value {
@@ -332,15 +337,20 @@ impl Turn {
                 m.push.push(push("progress", json!({ "id": open.id, "text": text })));
             },
             BrainEvent::Tool { id, tool, args } => {
-                // `act` leaves its own line; a `look` is a step like any tool.
+                // `act` leaves its own line; a `look` is a step like any tool, ended by
+                // [`Chat::looked`].
                 if tool == Tool::Look && let Some((name, summary)) = look_step(&args) {
                     self.seq += 1;
-                    m.push.push(entry_push(json!({ "kind": "tool", "id": format!("tool-{}", self.seq), "name": name, "summary": summary, "ok": null })));
-                    m.record.push(Entry::Tool { name: name.into(), summary, ok: Some(true) });
+                    let step = format!("tool-{}", self.seq);
+                    m.push.push(entry_push(json!({ "kind": "tool", "id": step, "name": name, "summary": summary, "ok": null })));
+                    self.tools.push(OpenCall { call: look_call(&id), id: step, name: name.into(), summary });
                 }
                 m.tool = Some((id, tool, args));
             }
             BrainEvent::Question { id, questions } => {
+                // One card at a time: the earlier one closes and its request is answered.
+                m.decline = self.question.as_ref().map(|(open, _)| open.clone()).filter(|open| *open != id);
+                self.drop_question(brain, &mut m);
                 m.push.push(question_card(&id, &questions, None));
                 m.alert = Some(Alert::Question(brain::one_line(&question_text(&questions), 160)));
                 self.question = Some((id, questions));
@@ -672,7 +682,10 @@ impl Chat {
         let model = if model.is_empty() { programs::headless(&program).map(|h| h.default_model).unwrap_or_default() } else { model };
         let mut r = Resolved { name, program, api: None, model: self.model.clone().unwrap_or(model), effort: self.effort.clone().unwrap_or(effort) };
         // A level the model does not have is never passed on, such as Max after a model switch.
-        if !r.effort.is_empty() && !self.efforts(&r).contains(&r.effort) { r.effort.clear(); }
+        // With no listed model and no list of the agent's, the levels are unknown: it stands.
+        let levels = self.efforts(&r);
+        let known = !levels.is_empty() || self.model_of(&r).is_some();
+        if !r.effort.is_empty() && known && !levels.contains(&r.effort) { r.effort.clear(); }
         Ok(r)
     }
 
@@ -692,17 +705,20 @@ impl Chat {
         Some(switch)
     }
 
-    /// The queued change, applied now: the caller has told the brain to stop. `None` when none waits.
-    pub fn apply_now(&mut self) -> Option<Switch> {
+    /// The queued change, applied now: the caller has told the brain to stop. Also returns the
+    /// pane events that close the stopped turn's cards. `None` when none waits.
+    pub fn apply_now(&mut self) -> Option<(Switch, Vec<Value>)> {
         let switch = self.queued.take()?;
-        self.apply_in_flight(switch.clone());
-        Some(switch)
+        let cards = self.apply_in_flight(switch.clone());
+        Some((switch, cards))
     }
 
-    fn apply_in_flight(&mut self, switch: Switch) {
+    fn apply_in_flight(&mut self, switch: Switch) -> Vec<Value> {
         self.dropped_approvals = self.turn.approvals.values().cloned().collect();
+        let cards = self.close_cards();
         self.reset();
         self.apply(switch);
+        cards
     }
 
     fn apply(&mut self, switch: Switch) {
@@ -907,12 +923,28 @@ impl Chat {
         if let Some(l) = &mut self.live { l.task = Some(task); }
     }
 
+    /// The process that asked is gone or going: its open cards close, and the thread keeps the
+    /// question.
+    fn close_cards(&mut self) -> Vec<Value> {
+        let brain = self.live.as_ref().map_or_else(String::new, |l| l.name.clone());
+        let mut m = Mapped::default();
+        self.turn.drop_question(&brain, &mut m);
+        for (id, (tool, detail)) in std::mem::take(&mut self.turn.approvals) { m.push.push(Turn::approval(&id, &tool, &detail, "denied")); }
+        self.pending_act = None;
+        if let Ok(t) = self.thread() {
+            for e in m.record { if let Err(err) = t.append(e) { tracing::warn!("chat history: {err}"); } }
+        }
+        m.push
+    }
+
     /// The process ended (it exited, or its pipes closed).
     pub fn detach(&mut self, generation: u64) -> Vec<Value> {
         if generation != self.generation { return vec![]; }
+        let mut events = self.close_cards();
         self.live = None;
         self.thread_ended();
-        std::mem::take(&mut self.running).then(|| push("turn", json!({ "running": false }))).into_iter().collect()
+        if std::mem::take(&mut self.running) { events.push(push("turn", json!({ "running": false }))); }
+        events
     }
 
     // ---- turns --------------------------------------------------------------------------
@@ -993,6 +1025,20 @@ impl Chat {
     pub fn act_waiting(&self) -> bool { self.pending_act.is_some() }
 
     pub fn tool_reply(&self, id: ToolCallId, reply: ToolReply) { self.command(BrainCommand::ToolReply { id, reply }); }
+
+    /// The reply of a `look`: ends its step, recorded as ok or not. Returns the pane events; the
+    /// brain still needs [`Chat::tool_reply`].
+    pub fn looked(&mut self, call: &ToolCallId, reply: &ToolReply) -> Vec<Value> {
+        let id = look_call(call);
+        // The turn may have ended while the pane was being read.
+        if !self.turn.tools.iter().any(|t| t.call == id) { return vec![]; }
+        let summary = if reply.ok { String::new() } else { brain::one_line(&reply.text, 160) };
+        let m = self.turn.map(BrainEvent::ToolResult { id, ok: reply.ok, summary }, "", 0);
+        if let Ok(t) = self.thread() {
+            for e in m.record { if let Err(err) = t.append(e) { tracing::warn!("chat history: {err}"); } }
+        }
+        m.push
+    }
 
     /// Holds an `act` until the user answers. Returns the card to show.
     pub fn ask_act(&mut self, call: ToolCallId, args: Value, detail: String) -> Value {
@@ -1077,6 +1123,7 @@ impl Chat {
         // A reply streams many pieces: none of them is stored, so none of them reads the disk.
         let piece = matches!(event, BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Progress { .. } | BrainEvent::Plan(_));
         let mut m = self.turn.map(event, &live.name, now);
+        if let Some(id) = m.decline.take() { live.brain.send(BrainCommand::Approve { id, allow: false, always: false }); }
         if piece { return Some(m); }
         if let Some((_, Fix::Compact)) = &m.problem {
             if self.overflow == Overflow::Retried {
@@ -1246,11 +1293,14 @@ impl Chat {
 
     /// The effort names to offer: the agent's list, else what the chosen model accepts.
     fn efforts(&self, r: &Resolved) -> Vec<String> {
-        let models = self.models_of(&r.name);
-        if let Some(model) = models.iter().find(|m| m.id == r.model).or_else(|| models.iter().find(|m| r.model.is_empty() && m.is_default)) {
-            return model.efforts.clone();
-        }
+        if let Some(model) = self.model_of(r) { return model.efforts.clone(); }
         programs::headless(&r.program).map(|h| h.efforts).unwrap_or_default()
+    }
+
+    /// The listed model `r` runs, once the listing has it.
+    fn model_of(&self, r: &Resolved) -> Option<&ModelInfo> {
+        let models = self.models_of(&r.name);
+        models.iter().find(|m| m.id == r.model).or_else(|| models.iter().find(|m| r.model.is_empty() && m.is_default))
     }
 
     /// The thread's transcript, plus approvals still waiting for an answer.
@@ -1688,7 +1738,10 @@ mod tests {
         // Apply now: the turn is cut and the change is made without waiting.
         chat.send("again", "claude", Scene::default());
         assert_eq!(chat.request(Switch::Effort("high".into())), Requested::Queued);
-        assert_eq!(chat.apply_now(), Some(Switch::Effort("high".into())));
+        chat.turn.map(colour("3"), "claude", 0);
+        let (switch, cards) = chat.apply_now().unwrap();
+        assert_eq!(switch, Switch::Effort("high".into()));
+        assert!(cards.iter().any(closed), "{cards:?}");
         assert!(!chat.running && chat.take_queued().is_none() && chat.apply_now().is_none());
         std::fs::remove_dir_all(dir).ok();
         std::fs::remove_dir_all(idle_dir).ok();
@@ -1760,6 +1813,75 @@ mod tests {
         chat.cool();
         assert!(chat.report(report(crate::orchestrator::Need::Failed)).0.is_none());
         chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn colour(id: &str) -> BrainEvent {
+        let choice = brain::Choice { label: "Blue".into(), description: String::new() };
+        BrainEvent::Question { id: ApprovalId(id.into()), questions: vec![Question { id: "q".into(), text: "Which color?".into(), options: vec![choice], multi: false }] }
+    }
+
+    fn closed(card: &Value) -> bool { card["args"]["entry"]["kind"] == "question" && card["args"]["entry"]["answers"] == json!([]) }
+
+    /// A look is a step that ends with the reply, ok or not: not at the call.
+    #[test]
+    fn a_look_is_recorded_with_its_own_result() {
+        let mut turn = Turn::default();
+        let m = turn.map(BrainEvent::Tool { id: ToolCallId("l1".into()), tool: Tool::Look, args: json!({"what": "pane", "target": "t9"}) }, "claude", 0);
+        assert_eq!(m.push[0]["args"]["entry"]["ok"], json!(null));
+        assert!(m.record.is_empty(), "no result yet");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_look_shows_and_records_its_error() {
+        let (mut chat, dir, generation) = live_chat("look");
+        chat.send("look", "claude", Scene::default());
+        let id = ToolCallId("l1".into());
+        chat.on_event(generation, BrainEvent::Tool { id: id.clone(), tool: Tool::Look, args: json!({"what": "pane", "target": "t9"}) }, 0).unwrap();
+        let shown = chat.looked(&id, &ToolReply::error("no pane \"t9\""));
+        assert_eq!((&shown[0]["args"]["entry"]["ok"], &shown[0]["args"]["entry"]["summary"]), (&json!(false), &json!("no pane \"t9\"")));
+        assert!(matches!(chat.thread().unwrap().entries().last().map(|e| e.entry.clone()), Some(Entry::Tool { ok: Some(false), .. })));
+        assert!(chat.looked(&id, &ToolReply::ok("late")).is_empty());
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_question_card_closes_with_the_process_that_asked() {
+        let (mut chat, dir, generation) = live_chat("detach-question");
+        chat.send("go", "claude", Scene::default());
+        chat.on_event(generation, colour("7"), 0).unwrap();
+        assert!(chat.detach(generation).iter().any(closed));
+        assert!(chat.answer("7", &[vec!["Blue".into()]]).is_err());
+        assert!(chat.thread().unwrap().entries().iter().any(|e| matches!(&e.entry, Entry::Assistant { text, .. } if text.starts_with("Which color?"))));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_second_question_closes_the_first() {
+        let mut turn = Turn::default();
+        turn.map(colour("1"), "claude", 0);
+        let m = turn.map(colour("2"), "claude", 0);
+        assert!(closed(&m.push[0]) && m.push[1]["args"]["entry"]["id"] == "2", "{:?}", m.push);
+        assert_eq!(m.record.len(), 1);
+    }
+
+    #[test]
+    fn an_effort_stands_until_the_models_levels_are_known() {
+        let person = Person::default();
+        let fast = profiles("[brains.fast]\nprogram = \"codex\"\neffort = \"high\"\n");
+        let (mut chat, dir) = chat("effort");
+        chat.brain = Some("fast".into());
+        chat.model = Some("m".into());
+        chat.listing = Some(Listing { installed: vec!["codex".into()], ..Default::default() });
+        assert_eq!(chat.resolve(&fast, &person).unwrap().effort, "high");
+        let model = |efforts: &[&str]| ModelInfo { id: "m".into(), name: "M".into(), efforts: efforts.iter().map(|e| (*e).into()).collect(), default_effort: None, is_default: false };
+        for (efforts, kept) in [(&["high"][..], "high"), (&["low"][..], ""), (&[][..], "")] {
+            chat.listing.as_mut().unwrap().found.insert("fast".into(), Found { access: catalog::Access::Ready, models: vec![model(efforts)] });
+            assert_eq!(chat.resolve(&fast, &person).unwrap().effort, kept, "{efforts:?}");
+        }
         std::fs::remove_dir_all(dir).ok();
     }
 }

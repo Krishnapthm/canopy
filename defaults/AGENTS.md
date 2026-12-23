@@ -859,7 +859,7 @@ sounds = { enabled = true }
 - `orchestrator.helper_mode`: permissions of helpers the chat's orchestrator starts: `auto` (default), `ask` or `bypass`, through the agent's `helper_mode` arguments in programs.json.
 - `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). Off keeps the project picked in the chat.
 - `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts. Dragging its edge saves a width of its own. It leaves the canvas 480 px, and covers a window too narrow for that and 320 px.
-- `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error.
+- `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error. A system notification says only which of these happened, never the reply, command or error text.
 - `orchestrator.inherit`: `none` (default: only Canopy's own tools), `project` (the project's instructions and settings too) or `all` (the person's MCP servers, plugins and skills too, which costs tokens on every step).
 - `trace.enabled` (default `false`) writes a local trace file per orchestrator turn: model calls and tool calls with time, tokens and errors. `trace.content` (default `false`) adds message text; `trace.keep_days` (default 14, 1..365) is how long files stay. Canopy never sends them.
 - `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release

@@ -321,19 +321,26 @@ impl AppWindow {
             Ok(Look::Pane(pane)) => return self.look_pane(call, pane, window, cx),
             Ok(Look::Screenshot(pane)) => return self.look_held(call, "canvas.pane_shot", &pane, window, cx),
         };
+        self.look_reply(call, reply, cx);
+    }
+
+    /// Ends the look's step in the pane and answers the brain.
+    fn look_reply(&mut self, call: ToolCallId, reply: ToolReply, cx: &mut Context<Self>) {
+        let step = self.chat.looked(&call, &reply);
+        self.chat_send(step, cx);
         self.chat.tool_reply(call, reply);
     }
 
     fn look_pane(&mut self, call: ToolCallId, pane: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(found) = self.canvas_state.doc.panes.iter().find(|p| p.id == pane) else {
-            return self.chat.tool_reply(call, ToolReply::error(format!("no pane \"{pane}\"")));
+            return self.look_reply(call, ToolReply::error(format!("no pane \"{pane}\"")), cx);
         };
         if !matches!(found.kind, canvas::Kind::Terminal { .. }) { return self.look_held(call, "canvas.pane_read", &pane, window, cx); }
         let core = self.core.clone();
         let read = cx.background_executor().spawn(async move { core.read(&pane, 100).map(|text| canvas::envelope(&pane, "terminal", &[], &tail(&text))) });
         cx.spawn_in(window, async move |this, cx| {
             let reply = read.await.map_or_else(ToolReply::error, ToolReply::ok);
-            let _ = this.update(cx, |this, _| this.chat.tool_reply(call, reply));
+            let _ = this.update(cx, |this, cx| this.look_reply(call, reply, cx));
         }).detach();
     }
 
@@ -360,7 +367,7 @@ impl AppWindow {
         });
         cx.spawn_in(window, async move |this, cx| {
             let reply = work.await;
-            let _ = this.update(cx, |this, _| this.chat.tool_reply(call, reply));
+            let _ = this.update(cx, |this, cx| this.look_reply(call, reply, cx));
         }).detach();
     }
 }
