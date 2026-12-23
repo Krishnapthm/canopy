@@ -3,7 +3,7 @@
 //
 //   scripts/trace-view --text                print each turn as a tree, newest last
 //   scripts/trace-view                       load the files into a local MLflow and open it
-//   scripts/trace-view [--dir <folder>] [--port 5000] [file.jsonl ...]
+//   scripts/trace-view [--dir <folder>] [--port 5151] [file.jsonl ...]
 //
 // MLflow runs in the foreground on 127.0.0.1 with its telemetry off and its SQLite store in
 // <app home>/mlflow; Ctrl+C ends it. See docs/wiki/Traces-and-Evals.md.
@@ -12,6 +12,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const INSTALL = "uv tool install mlflow==3.19.0";
+/** 5000, MLflow's own default, is taken on macOS by AirPlay Receiver. */
+const PORT = "5151";
 /** MLflow's experiment "Default", which a new store already has. */
 const EXPERIMENT = "0";
 
@@ -125,7 +127,7 @@ function load(dir: string, files: string[]): Span[] {
 
 async function main() {
   const args = process.argv.slice(2), files: string[] = [];
-  let dir = join(appHome(), "traces"), port = "5000", text = false;
+  let dir = join(appHome(), "traces"), port = PORT, text = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--text") text = true;
     else if (args[i] === "--dir" && args[i + 1]) dir = args[++i];
