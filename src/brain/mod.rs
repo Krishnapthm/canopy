@@ -24,6 +24,7 @@ pub mod codex;
 pub mod profile;
 pub mod tools;
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -39,7 +40,32 @@ use crate::programs::{self, EventFormat, Launch, ModelSource, ProgramKey, Sessio
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ApprovalId(pub String);
 
-/// Tokens one turn used, as the CLI reports them.
+/// The id that ties a tool's result to its call: tools can run side by side.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CallId(pub String);
+
+/// One question the brain asks the person in the middle of a turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    /// What [`BrainCommand::Answer`] keys its answer by.
+    pub id: String,
+    pub text: String,
+    /// The answers offered; the person may always write their own.
+    pub options: Vec<Choice>,
+    pub multi: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice { pub label: String, pub description: String }
+
+/// One step of the plan the brain keeps for the turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanStep { pub text: String, pub state: PlanState }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanState { Pending, Running, Done }
+
+/// What fills the context window after a turn: the prompt of its last model call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TokenUsage {
     pub input: u64,
@@ -48,15 +74,15 @@ pub struct TokenUsage {
     pub cache_write: u64,
     /// The model's context window in tokens, when the CLI says (0: it did not).
     pub window: u64,
+    /// Every token of every model call in the turn together: what it cost, not what is in context.
+    pub turn_total: u64,
 }
 
 /// Assumed when the CLI does not report the window: the common size, so compaction still works.
 pub const DEFAULT_WINDOW: u64 = 200_000;
 
 impl TokenUsage {
-    /// The share of the context window the prompt filled (0.0 to 1.0 and above). For a turn with
-    /// many tool calls Claude Code reports the whole turn's sum, which overstates it, so
-    /// compaction may come a little early, never late.
+    /// The share of the context window the prompt filled (0.0 to 1.0 and above).
     pub fn context_share(&self) -> f32 {
         let window = if self.window == 0 { DEFAULT_WINDOW } else { self.window };
         (self.input + self.cache_read + self.cache_write) as f32 / window as f32
@@ -95,10 +121,20 @@ pub enum BrainEvent {
     TextDelta(String),
     /// The finished message. Replaces the deltas shown for it.
     Text(String),
+    /// A piece of the brain's reasoning, or of its summary, as it streams.
+    ReasoningDelta(String),
+    /// The finished piece of reasoning. Replaces the deltas shown for it.
+    Reasoning(String),
+    /// The whole plan, each time a step changes.
+    Plan(Vec<PlanStep>),
     /// A tool the brain is using, as a one-line chip.
-    ToolCall { name: String, summary: String },
-    /// How the latest tool call ended.
-    ToolResult { ok: bool, summary: String },
+    ToolCall { id: CallId, name: String, summary: String },
+    /// What a running tool did next: a line of its output, or a step of the sub-agent it runs.
+    Progress { id: CallId, text: String },
+    /// How a tool call ended.
+    ToolResult { id: CallId, ok: bool, summary: String },
+    /// The brain waits for the person's answers: [`BrainCommand::Answer`] with this id.
+    Question { id: ApprovalId, questions: Vec<Question> },
     /// The brain waits for an answer: [`BrainCommand::Approve`] with this id.
     ApprovalRequest { id: ApprovalId, tool: String, detail: String },
     /// The brain no longer needs the answer (the CLI withdrew the request).
@@ -118,6 +154,8 @@ pub enum BrainCommand {
     SendUser(String),
     /// Answer an [`BrainEvent::ApprovalRequest`]. `always` keeps the answer for the session.
     Approve { id: ApprovalId, allow: bool, always: bool },
+    /// Answer a [`BrainEvent::Question`]: the chosen labels or the person's own text, by question id.
+    Answer { id: ApprovalId, answers: BTreeMap<String, Vec<String>> },
     /// Stop the running turn.
     Interrupt,
     /// Add a message to the running turn (starts one when none runs).
@@ -361,12 +399,12 @@ fn one_turn_inner(brain: &Brain, events: &Receiver<BrainEvent>, prompt: &str) ->
     while let Ok(event) = events.recv_blocking() {
         match event {
             BrainEvent::Text(text) => reply.push(text),
-            BrainEvent::ApprovalRequest { id, .. } => brain.send(BrainCommand::Approve { id, allow: false, always: false }),
+            BrainEvent::ApprovalRequest { id, .. } | BrainEvent::Question { id, .. } => brain.send(BrainCommand::Approve { id, allow: false, always: false }),
             BrainEvent::Error { message, .. } => return Err(message),
             BrainEvent::LimitHit { .. } => return Err("the plan's usage limit is used up".into()),
             BrainEvent::TurnDone { .. } => return Ok(reply.join("\n")),
-            BrainEvent::SessionStarted { .. } | BrainEvent::TextDelta(_) | BrainEvent::ToolCall { .. }
-                | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } => {}
+            BrainEvent::SessionStarted { .. } | BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_)
+                | BrainEvent::Plan(_) | BrainEvent::Progress { .. } | BrainEvent::ToolCall { .. } | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } => {}
         }
     }
     Err("the brain ended before it answered".into())
@@ -506,7 +544,7 @@ mod tests {
 
     #[test]
     fn context_share_uses_the_reported_window_else_a_default() {
-        let u = TokenUsage { input: 50_000, cache_read: 50_000, cache_write: 0, output: 9, window: 0 };
+        let u = TokenUsage { input: 50_000, cache_read: 50_000, cache_write: 0, output: 9, window: 0, turn_total: 0 };
         assert!((u.context_share() - 0.5).abs() < 1e-6);
         assert!((TokenUsage { window: 400_000, ..u }.context_share() - 0.25).abs() < 1e-6);
     }

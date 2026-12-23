@@ -823,7 +823,7 @@ mod tests {
         }
         chat.update(cx, |chat, cx| {
             let mut state = chat.state.clone().unwrap();
-            state.usage = Some(crate::brain::TokenUsage { input: 10, output: 1, cache_read: 0, cache_write: 0, window: 100 });
+            state.usage = Some(crate::brain::TokenUsage { input: 10, output: 1, cache_read: 0, cache_write: 0, window: 100, turn_total: 11 });
             chat.set_state(state, cx);
         });
         settle(cx);

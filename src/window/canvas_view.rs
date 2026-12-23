@@ -5917,12 +5917,15 @@ impl AppWindow {
         let mut dockable = dockable;
         dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
         dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
-        tabs = control()
+        // Buttons that open the dock stay at the window's right edge; the rest stay with the canvas.
+        let dock_tools = control()
             .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
                 .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
                 .on_click(cx.listener(move |this, _, window, cx| this.show_dock(&kind, window, cx)))))
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
+            .child(tabs);
+        let canvas_tools = control()
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
                 panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
                     .relative().aria_label("Usage").tooltip(usage_tooltip)
@@ -5964,8 +5967,11 @@ impl AppWindow {
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c(if state.locked() { "foreground" } else { "muted-foreground" }), c("hover"))
             .when(state.locked(), |d| d.bg(c("selected")))
             .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
-            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
-            .child(tabs);
+            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))));
+        // Panel closed, the dock buttons end the strip; panel open, they end the panel header.
+        let panel_open = state.file.is_some() || state.files;
+        let mut dock_tools = Some(dock_tools);
+        let canvas_tools = if panel_open { canvas_tools } else { canvas_tools.children(dock_tools.take()) };
         let bar = self.window_drag(div().relative().flex().flex_none().items_center().justify_between().w_full().h(px(BAR))
             .child(canvas(|bounds, _, cx| {
                 if cx.try_global::<StripBottom>().map(|b| b.0) != Some(bounds.bottom()) {
@@ -5980,7 +5986,7 @@ impl AppWindow {
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let mut bar = bar;
         if !expanded {
-            bar = bar.child(crumbs.child(div().flex_1().h_full())).child(tabs.flex_none().px(px(8.)));
+            bar = bar.child(crumbs.child(div().flex_1().h_full())).child(canvas_tools.flex_none().px(px(8.)));
         }
         let mut row = div().flex_1().min_h_0().w_full().flex();
         if !expanded {
@@ -6136,7 +6142,8 @@ impl AppWindow {
                     })))
                 .child(panel_button("canvas-panel-close", "mods/pane/close.svg", c("muted-foreground"), c("hover"))
                     .aria_label("Close panel").tooltip(strip_tooltip("Close panel".into(), Some("panel.close")))
-                    .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx)))));
+                    .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx))))
+                .children(dock_tools.take().filter(|_| !expanded)));
             let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
             // The Files tree column, beside a file or a docked PDF or image.
             let tree_column = |cx: &mut Context<Self>| div().w(px(TREE_WIDTH)).h_full().flex_none().border_l_1()
