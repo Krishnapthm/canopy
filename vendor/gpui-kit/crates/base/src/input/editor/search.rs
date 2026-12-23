@@ -181,6 +181,28 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
+    /// HERDR: highlight ranges the host matched itself (byte offsets of the current
+    /// text) and scroll to `ranges[current]` when `reveal`. Any edit drops them, so the
+    /// host matches again; [`Self::close_search`] ends it.
+    pub fn show_search_matches(
+        &mut self,
+        ranges: Vec<Range<usize>>,
+        current: usize,
+        reveal: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.search_session.activate();
+        self.search_session.update_query("", false);
+        self.search_session.matcher.update(&self.text);
+        let range = ranges.get(current).cloned();
+        self.search_session.matcher.matched_ranges = Rc::new(ranges);
+        self.search_session.matcher.set_current_match_index(current);
+        if let Some(range) = range.filter(|_| reveal) {
+            self.scroll_to_with_padding(range.end, None, ScrollPadding::SurroundingLines, cx);
+        }
+        cx.notify();
+    }
+
     /// End the search: hide the built-in panel and the match highlights. The
     /// query is kept so the next [`InputBaseState::open_search`] resumes it.
     pub fn close_search(&mut self, cx: &mut Context<Self>) {

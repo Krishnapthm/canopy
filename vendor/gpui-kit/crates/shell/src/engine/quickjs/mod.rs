@@ -2096,6 +2096,11 @@ impl ShellRuntime {
         self.entities.borrow_mut()
     }
 
+    /// HERDR: the code editor that the script view `view` created, if it has one.
+    pub fn view_editor(&self, view: gpui::EntityId) -> Option<gpui::Entity<gpui_base::input::EditorState>> {
+        self.entities.borrow().editor_of(view)
+    }
+
     fn purge_released_view_aliases(&self, release: &crate::entities::EntityRelease) {
         self.nested_view_handles
             .borrow_mut()
