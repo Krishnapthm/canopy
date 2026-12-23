@@ -335,12 +335,12 @@ mod tests {
         assert_eq!(highlighted(&pane, cx), "sonnet");
         assert!(cx.debug_bounds("command-item-claude-fable").is_none());
         // The group's label finds its models, best first.
-        cx.simulate_keystrokes("ctrl-a backspace");
+        cx.simulate_keystrokes("secondary-a backspace");
         cx.simulate_input("codex");
         assert_eq!(highlighted(&pane, cx), "gpt-5.5");
         assert!(cx.debug_bounds("command-item-codex-gpt-5.5-mini").is_some());
         assert!(cx.debug_bounds("command-item-claude-opus").is_none());
-        cx.simulate_keystrokes("ctrl-a backspace");
+        cx.simulate_keystrokes("secondary-a backspace");
         cx.simulate_input("zzz");
         assert_eq!(highlighted(&pane, cx), "");
         cx.simulate_keystrokes("enter down");

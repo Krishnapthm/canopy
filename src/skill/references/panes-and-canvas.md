@@ -36,7 +36,7 @@ palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 ## Wires
 
 A wire introduces two panes in the same space so their agents can find each
-other. Canopy carries no messages; agents use `hc send`, and a message arrives as
+other. Canopy carries no messages; agents use `canopy send`, and a message arrives as
 `<hc from="tN name">...</hc>`. Spawned helpers and sub-agents are wired to their
 parent already. The person draws a wire by dragging a pane's side "+" onto another.
 
@@ -57,7 +57,8 @@ canopy do wire.remove '{"a":"t7","b":"p3"}'
 ## Spaces, tabs and splits
 
 New spaces and tabs show at once: create them only when asked, and always give
-them a clear name.
+them a clear name. As an agent, `--argv` takes only an installed agent's command as
+listed in programs.json (`["claude"]`), or nothing for a shell; anything else is refused.
 
 ```sh
 canopy do space.new --name api --folder /path/to/api
@@ -128,7 +129,7 @@ cat "${CANOPY_HOME:-$HOME/.config/canopy}/quick-commands.json"    # global comma
 cat .canopy/commands.json                                       # this project's commands
 canopy do quick-commands.run '{"name":"compose up","terminal":"'"$HC_TERMINAL_ID"'"}'
 hc ls --json --label canopy.command.name="compose up"           # find its terminal
-hc read <t> --lines 200                                         # its output
+canopy read <t> --lines 200                                         # its output
 hc get <t> --json                                               # labels: canopy.command.exit is the last exit code
 canopy do quick-commands.stop '{"name":"compose up"}'            # or: hc kill <t>
 canopy do quick-commands.show '{"name":"compose up"}'            # show it to the person

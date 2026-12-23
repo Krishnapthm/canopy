@@ -39,7 +39,7 @@ pub struct ApiProfile {
 
 impl ApiProfile {
     /// The host of `base_url`, lowercase, without port or credentials.
-    pub(super) fn host(&self) -> String {
+    pub(crate) fn host(&self) -> String {
         let rest = self.base_url.split_once("://").map_or(self.base_url.as_str(), |(_, r)| r);
         let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
         let host = authority.rsplit('@').next().unwrap_or_default();

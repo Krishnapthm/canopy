@@ -93,6 +93,16 @@ Sizes are in canvas pixels, the size at 100% zoom; the pane and its header scale
 
 Each entry in `actions` declares `{icon, label, command, args}` and runs an app command with the pane selected. The shared helper bar shows these actions before **Connect** and **Close**.
 
+## Dialogs that run their props
+
+Some dialogs run a command named in their props, such as `confirm` with `props.command`. That command runs with your rights, so put `"runs_props": true` in the mod's `mod.json`:
+
+```json
+{ "place": "none", "runs_props": true }
+```
+
+Then only your clicks and keys, and mods themselves, open it or set its props. `canopy do` with `tab.new`, `pane.split`, `mod.open`, `canvas.pane_new`, `canvas.pane_set` or `layout.set` is refused. A clone keeps the setting.
+
 ## Context menus
 
 A mod opens a context menu with `openMenu({ tab, target })`. Every menu in Canopy opens this way, so they all behave alike: the frame is sized for its rows, moves left at the right window edge so a submenu still fits, scrolls when it is taller than the window, and replaces any other open menu. Escape, a click outside it (even over a web page), resizing the window, or panning or zooming the canvas closes it.

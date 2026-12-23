@@ -315,6 +315,7 @@ fn canopy_status_line(settings: &Map<String, Value>) -> bool {
 
 /// Point Claude's user status line at Canopy so every Claude session reports its plan limits.
 /// Runs at startup. An isolated app home (tests, the dev window) leaves the person's Claude settings alone.
+#[cfg_attr(test, allow(dead_code))] // only the app build uses it
 pub fn track_claude_limits() -> anyhow::Result<()> {
     let claude = crate::programs::usage_programs()
         .iter()

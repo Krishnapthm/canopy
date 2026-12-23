@@ -104,7 +104,7 @@ struct Replay {
     /// What every tool call comes to.
     reply: ToolReply,
     stop_after_requests: Option<usize>,
-    steer: Vec<String>,
+    steer: Vec<crate::brain::Prompt>,
 }
 
 impl Replay {
@@ -123,7 +123,7 @@ impl Host for Replay {
         self.tools.push((tool, args));
         self.reply.clone()
     }
-    fn steer(&mut self) -> Vec<String> { std::mem::take(&mut self.steer) }
+    fn steer(&mut self) -> Vec<crate::brain::Prompt> { std::mem::take(&mut self.steer) }
     fn stopped(&self) -> bool { self.stop_after_requests.is_some_and(|n| self.requests.len() >= n) }
 }
 
@@ -154,8 +154,10 @@ fn a_tool_round_runs_the_tool_feeds_the_result_back_and_ends_with_the_answer() {
     let (events, msgs) = run(&mut host, "http://localhost:11434/v1");
     assert_eq!(events, [
         BrainEvent::TextDelta("Checking.".into()),
+        BrainEvent::ModelCall(TokenUsage { input: 100, output: 5, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 0 }),
         BrainEvent::Text("Checking.".into()),
         BrainEvent::TextDelta("It is idle.".into()),
+        BrainEvent::ModelCall(TokenUsage { input: 140, output: 7, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 0 }),
         BrainEvent::Text("It is idle.".into()),
         BrainEvent::TurnDone { usage: TokenUsage { input: 140, output: 12, cache_read: 0, cache_write: 0, window: 128_000, turn_total: 252 }, cost: None },
     ]);
@@ -183,7 +185,7 @@ fn a_tool_that_does_not_exist_is_refused_without_running() {
     let mut host = Replay::new(vec![calling("nope"), answering("ok")]);
     let (events, _) = run(&mut host, "http://localhost:1234");
     assert!(host.tools.is_empty());
-    assert!(events.iter().any(|e| matches!(e, BrainEvent::ToolResult { ok: false, summary, .. } if summary.contains("look and act"))), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, BrainEvent::ToolResult { ok: false, summary, .. } if summary.contains("look, act and ask"))), "{events:?}");
 }
 
 #[test]

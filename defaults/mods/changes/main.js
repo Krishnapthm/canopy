@@ -4,16 +4,48 @@ import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run } from "canopy";
 
 function location() {
+  // Opened for one helper (`agent.changes`): its repository, against where it stood then.
+  const { folder, base } = props() ?? {};
+  if (base) return { cwd: folder, on: null, base };
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
 const key = () => JSON.stringify(location());
+const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
+
+// Shared with the files and changes mods (a mod is one file): keep the two copies identical.
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
-const countLines = (text) => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
+
+// The `-c` overrides that empty every configured filter: status and diff would run the programs
+// a repository's config names (src/changes.rs does the same).
+async function filtersOff(cwd, on) {
+  const r = await exec("git", ["config", "-z", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], { cwd, on });
+  // 1: no filter is configured.
+  if (r.code !== 0 && r.code !== 1) throw new Error(r.stderr);
+  return r.stdout.split("\0").filter(Boolean).flatMap((name) => {
+    // `-c` splits at the first `=`, so such a name cannot be overridden.
+    if (name.includes("=")) throw new Error("This repository's git filters cannot be turned off, so its changes are not read");
+    return ["-c", `${name}=${name.endsWith(".required") ? "false" : ""}`];
+  });
+}
+// A submodule's work tree has filters of its own config: it is not looked into.
+const IGNORE = "--ignore-submodules=dirty";
+// End of the shared block.
+
+// What changed against `base`, committed or not, in `git status --porcelain -z` entries.
+async function changedSince(git, base) {
+  const diff = await git(["diff", base, "--name-status", "-z", "--no-renames", IGNORE]);
+  if (diff.code !== 0) return diff;
+  const fresh = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
+  if (fresh.code !== 0) return fresh;
+  const fields = diff.stdout.split("\0").filter(Boolean);
+  const tracked = fields.flatMap((status, i) => i % 2 ? [] : [`${status}  ${fields[i + 1]}`]);
+  return { code: 0, stdout: [...tracked, ...fresh.stdout.split("\0").filter(Boolean).map(path => `?? ${path}`)].join("\0") };
+}
 
 // Text draws a tab as nothing: pad each to the next 4-column stop.
 const untab = (text) => {
@@ -88,7 +120,7 @@ export default class Changes extends View {
 
   refresh(cx) {
     if (this.loading) return;
-    const { cwd, on } = location(), context = key();
+    const { cwd, on, base } = location(), context = key();
     if (context !== this.context) {
       this.context = context;
       this.root = null;
@@ -106,12 +138,13 @@ export default class Changes extends View {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (key() !== context) return;
         if (top.code !== 0) { this.root = null; this.files = []; this.open.clear(); this.fileCount = 0; this.publishSummary(); this.error = "Not a git repository"; return; }
-        const root = top.stdout.trim(), git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
-        const status = await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
+        const root = top.stdout.trim(), off = await filtersOff(root, on), git = (args) => exec("git", [...READ, ...off, ...args], { cwd: root, on });
+        const status = base ? await changedSince(git, base) : await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", IGNORE]);
         if (status.code !== 0) throw new Error(status.stderr);
         const head = await git(["rev-parse", "--verify", "HEAD"]);
+        const ref = base ?? (head.code === 0 ? "HEAD" : null);
         const stats = Object.create(null);
-        const results = head.code === 0 ? [await git(["diff", "HEAD", "--numstat", "-z", "--no-renames"])] : [await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]), await git(["diff", "--numstat", "-z", "--no-renames"])];
+        const results = ref ? [await git(["diff", ref, "--numstat", "-z", "--no-renames", IGNORE])] : [await git(["diff", "--cached", "--numstat", "-z", "--no-renames", IGNORE]), await git(["diff", "--numstat", "-z", "--no-renames", IGNORE])];
         for (const result of results) {
           if (result.code !== 0) throw new Error(result.stderr);
           for (const entry of result.stdout.split("\0")) {
@@ -131,7 +164,7 @@ export default class Changes extends View {
           files.push({ path, status: s, fresh, ...stat });
         }
         if (key() !== context) return;
-        this.root = root; this.on = on; this.hasHead = head.code === 0;
+        this.root = root; this.on = on; this.ref = ref; this.off = off;
         this.fileCount = entries.length; this.files = files; this.error = null;
         this.watch(root, cx);
         for (const path of this.open.keys()) {
@@ -150,14 +183,14 @@ export default class Changes extends View {
   async load(path, entry) {
     const file = this.files.find(f => f.path === path);
     if (!file) return;
-    const { root, on, context } = this;
+    const { root, on, off, context } = this;
     const request = {};
     entry.request = request;
     let add = file.add;
     let rows;
     try {
       let lines;
-      if (file.fresh || (!this.hasHead && file.status === "A")) {
+      if (file.fresh || (!this.ref && file.status === "A")) {
         const text = await readTextFile(`${root}/${path}`, { on }).catch(() => null);
         if (text === null) lines = ["Cannot preview this file (binary, too large, or unreadable)"];
         else if (text.includes("\0")) lines = ["Binary file · no text diff"];
@@ -166,7 +199,7 @@ export default class Changes extends View {
           lines = [`@@ -0,0 +1,${add} @@`, ...text.slice(0, 400000).replace(/\n$/, "").split("\n").slice(0, 1500).map(l => `+${l}`)];
         }
       } else {
-        const r = await exec("git", [...READ, "diff", ...(this.hasHead ? ["HEAD"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
+        const r = await exec("git", [...READ, ...off, "diff", IGNORE, ...(this.ref ? [this.ref] : []), "--no-ext-diff", "--no-textconv", "--no-color", "--", path], { cwd: root, on });
         if (r.code !== 0) throw new Error(r.stderr);
         const all = r.stdout.replace(/\n$/, "").split("\n"), first = all.findIndex((l) => l.startsWith("@@"));
         lines = first < 0 ? [file.binary ? "Binary file changed" : "No text diff available"] : all.slice(first);
@@ -228,7 +261,8 @@ export default class Changes extends View {
         cx.notify();
       });
     if (!this.files.length) {
-      return root.child(div().p(10).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")));
+      const none = props()?.base ? `Nothing changed in this repository since ${props().since} started` : "No uncommitted changes";
+      return root.child(div().p(10).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? none : "No folder")));
     }
     const { rows, sections } = reviewRows(this.files, this.open);
     const font = settings().font_family ?? "JetBrains Mono";
@@ -242,6 +276,7 @@ export default class Changes extends View {
     for (const [start, end] of sections) list = list.sticky_section(start, end);
     const diffWidth = rows.reduce((width, row) => row.line ? Math.max(width, row.line.text.length * 7 + 50) : width, 0);
     return root
+      .when(Boolean(props()?.base), el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(`Everything changed in this repository since ${props().since} started, by anyone, with anything uncommitted before`)))
       .when(this.fileCount > 1000, el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
       .child(div().relative().flex_1().min_h(0)
         .child(div().id("changes-x").size_full().overflow_x_scrollbar()

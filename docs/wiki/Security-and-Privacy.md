@@ -11,6 +11,10 @@ Mods have your access, and Canopy does not encrypt the app home.
 Read a mod before installing it. Treat it like a shell script you run yourself.
 Check the mods a layout loads too.
 
+## Dialogs are the user's
+
+A click in a dialog runs a command as you, not as the agent that asked for it. So an agent or a script cannot open a shipped dialog that takes its command from its props (`confirm`, `prompt`, `menu`, `picker`, `toast`, `space-new`, `worktree`) or set its props. Otherwise it could draw its own "Continue?" button over any command. A mod of yours that does the same says so with [`runs_props`](Layouts-and-Mods#dialogs-that-run-their-props).
+
 ## What stays on disk
 
 The app home holds settings and mod data without encryption. See [Files and Folders](Files-and-Folders) for the file list.
@@ -43,14 +47,15 @@ See [Agent Pane Commands](Agent-Pane-Commands#the-envelope) for the envelope.
 Canopy sends no telemetry and uploads no feedback.
 When it opens it asks github.com once whether a newer release exists, and sends nothing but that request. Set `updates.check = false` to stop it. See [Updating](Updating#what-is-sent).
 Programs and mods you run can make network requests.
+The orchestrator's [traces](Traces-and-Evals) are files on your machine, off by default, and Canopy never sends them.
 
 ## API brains
 
 An [API brain](Brains#api-brains) is the one place Canopy itself sends your conversation to a server, and only the one you wrote as `base_url` in its `[brains.<name>]` table.
 
-- **What is sent.** Each model call sends the orchestrator's instructions, your memory boot packet, the thread's summary and recent turns, your message and the output of the tools it ran (for example a pane's text). Pane text goes to the model you chose, so point an API brain at a local server for work that must not leave the machine.
+- **What is sent.** Each model call sends the orchestrator's instructions, your memory boot packet, the thread's summary and recent turns, your message, the files you [attached](Orchestrator#attach-files) and the output of the tools it ran (for example a pane's text). Pane text goes to the model you chose, so point an API brain at a local server for work that must not leave the machine.
 - **When.** Only while a turn runs, one `curl` request per model call. Nothing is sent when the chat is idle, and a brain that is not selected is never contacted.
 - **Where the key lives.** In your system keychain, under the service `canopy` and the profile's name. It is never in `config.toml`, never in a command line (it reaches `curl` on standard input, so `ps` does not show it), never in a log, a toast or a file Canopy writes. The request body sits in a temporary file only you can read, and Canopy deletes it when the request ends.
-- **What the model can do.** It can only run Canopy commands, checked by the same [tiers](Orchestrator) as an orchestrator terminal. It cannot edit files.
+- **What the model can do.** It can only use the orchestrator's tools, with the same checks and [approvals](Orchestrator#when-it-asks) as any brain. It cannot edit files.
 
 See [Browser Pane privacy](Browser-Pane#privacy) for requests from browser panes and [Open a local file](Browser-Pane#open-a-local-file) for what WebKit can read on disk.

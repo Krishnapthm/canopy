@@ -26,10 +26,12 @@ canopy spawn codex --name docs -- Update the README for the new verbose flag.
 The helper starts in the parent's folder and space, wired to the parent. When a task is given, Canopy adds one sentence to the end of it, with `<parent>` replaced by the parent's terminal address:
 
 ```text
-When you are done or stuck, report to your parent with: hc send <parent> "<what you did or need>"
+When you are done or stuck, report to your parent with: canopy send <parent> "<what you did or need>"
 ```
 
 Without a task, nothing is added.
+
+Canopy cannot tell who changed a file, so **Show changes** (right-click a helper's pane) shows everything changed in the repository since the helper started, by anyone: the helper, you or another agent. A Changes pane lists the files and diffs of the repository of the folder the helper was started in, committed or not, even after it moves elsewhere. It counts from where `HEAD` stood then, so work that was uncommitted before the helper started shows too. Git filters the repository configures are turned off while it reads, so a file under one (such as Git LFS) can show its raw content. `canopy changes <terminal>` prints the same, and the chat's orchestrator can read it.
 
 The parent waits for its helpers with `hc wait --children any`, which returns when a helper finishes a turn, blocks, fails or exits. herdr-core also types a short line into the parent when a helper exits. The wire between parent and helper glows briefly whenever the helper's state changes.
 

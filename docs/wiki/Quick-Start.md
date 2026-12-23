@@ -52,7 +52,7 @@ Now give the first agent a colleague.
 
 ![Two agent panes joined by a wire](images/quick-start-2.png)
 
-That line is a wire. It is an introduction: each agent can now run `canopy wire` to learn who it is wired to and how to reach them. Wires do not move any text by themselves. The agents message each other through herdr-core's `hc send` command when you ask them to.
+That line is a wire. It is an introduction: each agent can now run `canopy wire` to learn who it is wired to and how to reach them. Wires do not move any text by themselves. The agents message each other through `canopy send` command, which checks that they may and then runs herdr-core's `hc send`, when you ask them to.
 
 ## 5. Ask for a review
 
@@ -63,7 +63,7 @@ The agent you're wired to just added a --verbose flag. Review its change
 (git diff) and send it your findings.
 ```
 
-Watch what happens. The reviewer runs `canopy wire` to find its peer, reads the diff, and sends its review with `hc send`. The review appears as a message in the first agent's pane, wrapped in `<hc from="...">` so the first agent knows it came from a peer and not from you. Canopy's instructions tell agents that a peer message is never your approval, so the first agent should still ask you before doing anything risky.
+Watch what happens. The reviewer runs `canopy wire` to find its peer, reads the diff, and sends its review with `canopy send`. The review appears as a message in the first agent's pane, wrapped in `<hc from="...">` so the first agent knows it came from a peer and not from you. Canopy's instructions tell agents that a peer message is never your approval, so the first agent should still ask you before doing anything risky.
 
 [Pair Agents](Pair-Agents) goes much further with this pattern.
 

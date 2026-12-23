@@ -5,6 +5,7 @@
 mod bench;
 mod brain;
 mod caller;
+mod changes;
 mod chat;
 mod handoff;
 mod app_menu;
@@ -55,6 +56,9 @@ mod orchestrator;
 mod runtime;
 mod subs;
 mod tier;
+mod trace;
+#[cfg(test)]
+mod eval;
 mod work_hook;
 mod programs;
 mod quick_command;
@@ -97,6 +101,7 @@ Usage:
   canopy group set <pane> <name> | group tile <name>  put a pane in a group (empty name clears); tile one group
   canopy orchestrator set <terminal> | clear  the person picks the one orchestrator agent
   canopy agent stop <terminal>  end an agent you spawned (the orchestrator: any)
+  canopy changes <terminal>     everything changed in its repository since it started
   canopy config get <key> | config set <key> <value>  read or write one config.toml setting (the orchestrator)
   canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not)
   canopy wait <terminal>        wait on an agent, tier-checked
@@ -183,7 +188,7 @@ fn main() {
     if args.get(1).is_some_and(|s| s == "spawn") {
         std::process::exit(wire::spawn_cli(&args[2..]));
     }
-    if matches!(args.get(1).map(String::as_str), Some("group" | "orchestrator" | "agent" | "send" | "wait" | "read"))
+    if matches!(args.get(1).map(String::as_str), Some("group" | "orchestrator" | "agent" | "changes" | "send" | "wait" | "read"))
         || (args.get(1).is_some_and(|s| s == "config") && args.len() > 2)
     {
         std::process::exit(orch_cli::cli(&args[1..]));
@@ -216,7 +221,7 @@ fn main() {
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
         Some("config") => return print!("{}", settings::config()),
         Some("--skill") => return print!("{}", skill::printed()),
-        Some("-V" | "--version" | "version") => return println!("canopy {}", env!("CARGO_PKG_VERSION")),
+        Some("-V" | "--version" | "version") => return println!("canopy {}", control::shown_build(control::build())),
         Some(other) => {
             eprint!("canopy: unknown argument {other:?}\n\n{HELP}");
             std::process::exit(2);

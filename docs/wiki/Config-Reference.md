@@ -163,7 +163,9 @@ This page is generated from the app's settings table, so it always matches the v
 | Key | Default | What it does |
 | --- | --- | --- |
 | `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents keep today's unchecked commands and the role cannot be set. |
-| `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never. The dialog offers Always allow. |
+| `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates and trace sections) always ask. |
+| `allow` | `[]` | Kinds of thing the orchestrator does without asking, added by Always allow: command names such as "agent.stop", chat actions such as "stop", or one setting's changes such as "config.set:canvas.gap". Remove an entry to be asked again. |
+| `ask_wait` | `90` | Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. |
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
 | `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
@@ -305,6 +307,6 @@ effort = "low"
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
 | `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [Brains](Brains#api-brains). |
 
-An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat pane: it goes to your system keychain.
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input: it goes to your system keychain.
 
 A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [Brains](Brains).

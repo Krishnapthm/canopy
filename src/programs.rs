@@ -1180,8 +1180,8 @@ mod tests {
         let allowed = table.programs["claude"].launch_settings.as_ref().unwrap().to_string();
         assert!(allowed.contains("Bash(canopy wire:*)") && !allowed.contains("canopy pane"), "only device helpers skip prompts for pane and verify");
         assert!(["pane", "verify"].iter().all(|verb| table.programs["claude"].device_flags.join(" ").contains(&format!("Bash(canopy {verb}:*)"))));
-        assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
-        assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
+        assert!(!hooks.to_string().contains("hook idle"), "children report with canopy send, not a Stop hook");
+        assert!(note.contains("canopy send") && !note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
         let codex = &table.programs["codex"];
         assert_eq!(codex.hook_format, Some(HookFormat::CodexConfig));
         assert!(codex.flags.join(" ").contains("developer_instructions={note_json}"));

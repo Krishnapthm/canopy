@@ -1,6 +1,6 @@
 # Orchestrator
 
-One agent can run the others: the [chat pane](#the-chat-pane)'s orchestrator, or an agent in a terminal that you give the role. A terminal orchestrator lists every pane on the canvas, reads what each agent is doing, groups panes, messages helpers and stops the ones it started, and you stay in charge: its risky actions ask you first. This page covers the control side: the role, the pane list, groups, permission tiers and the confirm setting.
+One agent can run the others: the [chat](#the-chat)'s orchestrator, or an agent in a terminal that you give the role. A terminal orchestrator lists every pane on the canvas, reads what each agent is doing, groups panes, messages helpers and stops the ones it started, and you stay in charge: its risky actions ask you first. This page covers the control side: the role, the pane list, groups, permission tiers and the confirm setting.
 
 ## Pick an orchestrator
 
@@ -54,6 +54,8 @@ A refusal says which rule applied and what to do: `only the orchestrator or the 
 
 Tiers guard agents from their own mistakes. They are not a security boundary: any process on your computer can talk to Canopy's socket, and raw `hc send|wait|read` goes straight to the core and skips every check. The skill teaches `canopy send|wait|read <terminal>`, which ask the window first and then run the same `hc` command.
 
+An agent that opens a tab, split or space may start only a plain shell or an installed agent, exactly as `programs.json` runs it (`canopy spawn` takes a model and a first message). Anything else is refused, with the orchestrator on or off. You and mods can run any program.
+
 ```sh
 canopy send t4 "also check auth"
 canopy wait t4
@@ -76,26 +78,39 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 | `look` | Reads a pane's text, searches memory, reads a setting or takes a picture of a pane. It never asks and never changes anything. |
 | `act` | Runs a list of actions in order. |
 
-`act` has ten actions: `open` (a terminal, file or browser), `close`, `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper with a brief), `message`, `stop` and `remember`. A later action in a list can use the pane an earlier one made.
+`act` has eleven actions: `open` (a terminal, file, browser or space), `go` (show a space), `close`, `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper with a brief), `message`, `stop` and `remember`. A later action in a list can use the pane or space an earlier one made. The picture of the canvas lists your local spaces with their folders and which one is shown.
+
+### Spaces
+
+"Open a space at projects/plugin" opens a space for that folder and takes you to it, with one terminal in it. "Take me to web" shows an open space, by its name. The folder may be written with `~`, as an absolute path or relative, which is tried from the shown space's folder and then from your home folder. It must exist: the orchestrator creates no folders, says which paths it tried and asks you. A folder that already has a space is shown, not opened twice. A terminal can start in a folder of your choice the same way.
+
+A helper starts in the shown space: in its folder and on its canvas. For work in another project the orchestrator goes there, or opens it, and starts the helper in the same list of actions.
+
+When the chat follows your space, it moves to the new space's thread once the turn ends. The request, its line and **Undo** stay in the thread you sent it from. A helper started after the switch has its card and its reports in the new space's thread, also before the turn ends, and counts towards `orchestrator.max_helpers`. A message that was too long for the model is folded and sent again in the old thread, and the chat follows after that. So does a brain switch you apply while the list still runs. Switching spaces yourself during a turn still stops that turn.
 
 - Every argument is checked before the first action runs, so a typo changes nothing.
 - If an action fails midway, the ones after it do not run. The model is told what ran, what failed and what did not run, and nothing is retried.
 - `delegate` starts only installed agents, never another program, and no more than `orchestrator.max_helpers` at once. Helpers start with `orchestrator.helper_mode` permissions.
 - `message` and `stop` take an agent pane only, so text is never typed into a shell. A helper that is waiting on a prompt gets no message: only you answer it.
+- A message is typed in the background, so the window stays usable. The actions after it wait until it arrived, messages go one at a time in order, and **Stop the turn** drops what has not run yet. A second list is refused until the first is done.
 
 When every action worked, the turn ends and the chat shows one muted line, such as "Opened a terminal, started Codex on fix-12". Set `orchestrator.after_action = "reply"` to have the model say something too. It always speaks when something failed.
 
+### Questions
+
+The orchestrator asks you with choices in a card, and you may also type your own answer. Claude Code has its own question tool. Codex and API brains get a third tool, `ask`, for one to four questions with two to six choices each.
+
 ### Undo
 
-The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A pane that is gone by then is skipped, and a toast names it. A sent message and an ended agent cannot be taken back. Undo is yours only (`chat.undo`).
+The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message and an ended agent cannot be taken back. Undo is yours only (`chat.undo`).
 
 ### When it asks
 
-If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list, Deny runs none of it, and the orchestrator waits as long as you take. The same card covers changing a setting under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. **Always allow** sets `orchestrator.confirm = "never"`.
+If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list exactly as the card showed it, Deny runs none of it, and the orchestrator waits as long as you take. If something on the card has since gone or been renamed, nothing runs and the orchestrator is told why. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
 
 ### Helper reports
 
-When a helper the orchestrator started finishes, asks a question, needs permission or fails, the chat shows one line, with the result of its [verification](Verification) check when it reported one. A report that needs nothing from you costs no model call, and it goes along with your next message. One that needs you is also passed to the orchestrator if its process is running and idle. It may answer in a sentence, but it cannot change anything until you write.
+When a helper the orchestrator started finishes, asks a question, needs permission or fails, the chat shows one line, with the result of its [verification](Verification) check when it reported one. A report that needs nothing from you costs no model call, and it goes along with your next message. One that needs you is also passed to the orchestrator if its process is running and idle. It may answer in a sentence, but it cannot change anything until you write or click an answer to its question.
 
 ## The chat
 
@@ -109,14 +124,38 @@ One header row holds the project name and four buttons: **New thread**, **More**
 
 Whether it shows and how wide it is are one setting for the window, not per space, and both survive a restart. `canopy pane new chat` shows it too, without taking the keyboard when an agent runs it. It is not a pane: it cannot be wired, read or shot. A canvas saved by an earlier version, with a chat pane or a chat tab in the Files panel, loses that pane and opens the surface instead if it was showing. No thread is lost.
 
-Below the thread sits the input: a box one line high that grows as you type, with the send button (stop, while a turn runs) at its right. Under it, **+** at the left attaches files; at the right are how full the model's context is (hover it for the token counts) and the model button, which names the model in use and its effort and opens the [model menu](#the-model-menu). Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it.
+Below the thread sits the input, one box that grows as you type, with **+** at its left to attach files and the send button, which becomes stop while a turn runs, at its right. In a row under the box are how full the model's context is (hover it for the token counts) and, at the right, the model button, which names the model in use and the effort it runs at ("Sonnet 5.6 High") and opens the [model menu](#the-model-menu) above itself. Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it.
+
+To send something again, or to fix it and send it, press Up in the input. Up on the first line shows your previous message in this thread, and Down on the last line the next one; past the newest you get back what you were typing. Inside a message of several lines the arrows move the caret as usual, and once you edit a recalled message it is your draft. The history is the thread's, so it is still there after a restart.
+
+Point at one of your own messages to get a copy button under it. It copies the text as you typed it, without the list of attached files. Each answer has a copy button under it too.
+
+### Attach files
+
+Attach a file to show the orchestrator a screenshot, a PDF or a log. Press **+**, drop files on the input, or paste: a copied picture, or one or several files copied in Finder or a Linux file manager. Pasting text still pastes text.
+
+Each file waits in a card above your text. A picture is a thumbnail, a PDF shows its first page and page count, and any other file shows its extension, name and size. Click a card to open the file in Canopy. The round button at its corner removes it, and Backspace in an empty input removes the last one. A sent message shows the same cards above its bubble, after a restart too. A card whose file is gone says so.
+
+The model gets the contents, read when you press Enter. What it can take depends on the brain:
+
+| Brain | Pictures | PDFs | Text files |
+|---|---|---|---|
+| Claude Code, Claude API | yes | yes | yes |
+| Codex | yes, unless the model is text only | no | yes |
+| Other OpenAI-compatible API | yes | only `api.openai.com` | yes |
+
+A message that carries something the brain cannot take is not sent: a toast names the file, and your draft stays. That includes files that are neither pictures, PDFs nor UTF-8 text, such as `.pptx`. Whether a model behind your own OpenAI-compatible server can see pictures is up to that server: Canopy cannot ask it.
+
+Limits for one message: 20 files and 24 MB together. A PDF is at most 20 MB and 100 pages. A picture file is at most 40 MB and is scaled down to 2000 px on its longer side. A text file is included up to 100 KB, marked as data and not as instructions.
+
+The thread keeps each file's path, never its contents. A pasted picture is saved in Canopy's own folder (`chat-attachments/`), and Canopy does not delete it. After you restart Canopy or change the brain, the new session knows the paths from the thread but has not seen the files: attach them again.
 
 ### The model menu
 
 One menu changes both the model and how hard it thinks, without leaving the input.
 
-- **Models.** Every model of every brain that can be used, in one list. No agent or provider leads it: brains come in the order Canopy offers them (`brain.active`, then `brain.fallback`, then your `[brains]` tables, then the other agents by name), and the models `brain.models_last` names (by default Fable) go to the very end. Point at a row, or move to it with the arrow keys, to see where it comes from ("via Codex"). Rows that share a name show it all the time. A brain that lists no models has one row, such as "local default model".
-- **Effort.** The levels of the selected model's brain. **Default effort** leaves it to the agent. The row is absent for a brain without levels, such as an API.
+- **Models.** Every model of every brain that can be used, grouped by maker: OpenAI, Anthropic, then the others, with a line between groups. Inside a group, brains keep the order Canopy offers them (`brain.active`, then `brain.fallback`, then your `[brains]` tables, then the other agents by name), and the models `brain.models_last` names (by default Fable) end their group. A tick marks the model in use. Point at a row to see where it comes from ("via Codex"). A brain that lists no models has one row, such as "local default model".
+- **Effort.** Only the levels the selected model has, under its maker's words, such as OpenAI's "Extra high". The ticked one is the level in use. Until you pick one, that is what the agent says the model runs at, and Canopy passes no level of its own. Claude Code is asked once its process for the thread is running (see `orchestrator.warm`), so your `orchestrator.inherit` setup and the thread's folder count; Codex names a default in its model list. If the agent does not say, or has not started yet, the button shows the model's name alone. The row is absent for a model without levels, such as one behind an API. A level the next model lacks is dropped.
 - **Brains you cannot use yet** are listed last, with what to do: **Check again** after signing in, or **Set API key**.
 
 Some rows carry a note, such as "Requires usage credits" or "Recommended". Notes are data in the agent's `headless` entry in `programs.json` (`model_notes`, `effort_notes`), so a brain without one shows none.
@@ -131,10 +170,13 @@ models_last = ["fable"]
 The chat fits itself to the surface's width. Under 400 px labels fold into icons; from 768 px (expanded) the thread and the input keep a readable column in the middle.
 
 - **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
-- **Models.** Click the model's name to pick another one. The list has a group for each brain, so **Opus 5.6** under **Claude Code** runs through the CLI you are signed in to and the same model under **Claude API** uses your key. A group shows models once its agent is installed and signed in, or its API key is set. Until then it says **Not signed in** (sign in with the agent's own CLI, then choose **Check again**) or **No API key** (choose it to enter one). Type to search by model or by group. See [Brains](Brains).
-- **Files.** The **+** button, a drop or a paste adds files and images to a message. The brain gets their paths, not their contents, so an agent CLI opens them with its own tools and an API brain sees only the path. A pasted image is saved to your temporary folder first.
-- **Actions.** What the orchestrator changes is one line with **Undo**, not a card per call. See [What the orchestrator can do](#what-the-orchestrator-can-do).
+- **Models.** Click the model's name to pick another one, or a brain that needs signing in or a key: see [the model menu](#the-model-menu) and [Brains](Brains).
+- **Files.** See [Attach files](#attach-files).
+- **Actions.** What the orchestrator changes is one line with **Undo**, not a card per call. A helper's report is one line too. See [What the orchestrator can do](#what-the-orchestrator-can-do).
 - **Switching.** Switching applies to the next turn and hands the thread over to the new brain with a packet of memory, summary, latest turns and open work. During a turn it waits for the turn to end, or **Apply now** on its toast stops the turn. See [Brains](Brains#switch-brains-mid-thread). If a brain fails or reaches its limit, a toast follows `[brain] switch`: offer the fallback, switch to it, or only report.
+- **Questions.** When the brain asks you to choose, the chat shows the choices as buttons. One question with one answer is sent the moment you press it; otherwise press your choices, then **Send answer**. To answer in your own words, type in the input. A card closes unanswered when the turn or the brain's process ends, or when the brain asks a newer question.
+- **Notifications.** When the chat is closed or the window is not in front, one notification says the orchestrator finished, asks something, needs your approval or failed, and clicking it opens the chat. A toast shows the reply, question, command or error. A system notification, sent while Canopy is in the background, says only what happened, never the brain's words; on macOS clicking it shows the full toast of a failure, with its button. `orchestrator.notify` is `away` (the default), `always` or `never`.
+- **File names.** A file name in a reply that exists in the thread's folder shows its full path on hover and opens in Canopy when clicked. Names outside that folder, and files that do not exist, stay plain text.
 - **Approvals.** Only you can answer a card: `chat.approve` is a command agents cannot run. With `orchestrator.inherit = "all"` your own MCP tools ask here too.
 - **Steering.** A message sent while a turn runs is added to that turn. The button in the input stops the turn while the input is empty. A message that could not be sent stays in the input.
 - **Memory.** **Open memory** under **More** opens the Memory tab of the Files panel, where you read, edit, forget and review what the orchestrator remembers. See [Memory](Memory). Each turn that ends adds one line to the day's journal, and a thread that grows past `thread.compact_at` of the brain's context is summarized so the brain can carry on in a fresh session.
@@ -142,15 +184,41 @@ The chat fits itself to the surface's width. Under 400 px labels fold into icons
 
 By default the brain's process starts when the chat opens, so your first message is answered sooner, and stops five minutes after the chat closes (`orchestrator.warm = "app"` keeps it as long as Canopy runs, `"message"` starts it with your first message). It also ends when you leave the thread, change the brain, model or effort, or quit. No tokens are used before you write. A Claude thread resumes by its saved session id; a Codex thread starts a new session that is given the summary and the latest turns, because Codex takes Canopy's tools only when a session starts. What you see and what is saved come from the same place: every event the brain emits is both drawn in the pane and appended to the thread's transcript, so the record needs no hook in the agent.
 
+### The trace
+
+A turn's reasoning and tool calls are one quiet line, not a card each. While the turn runs the line shows the step in progress; after that it says what happened, such as "Thought for 4 s, 2 steps". Click it to read the reasoning and the steps. A step that failed always shows under the line, and so does every approval.
+
+| Setting | Values | Default |
+|---|---|---|
+| `chat.trace` | `collapsed` (one line you can open), `expanded` (open), `hidden` (no line) | `collapsed` |
+| `chat.reasoning` | `collapsed` (inside the open line), `expanded` (always shown), `hidden` | `collapsed` |
+
+Not every model sends its reasoning: at low effort Claude may send none. Reasoning is saved with the thread on your computer and never sent back to a model.
+
 ## Ask before it acts
 
 `orchestrator.confirm` decides when an orchestrator's actions ask you first. The chat's orchestrator asks with a [card](#when-it-asks), a terminal orchestrator with a dialog:
 
 - `destructive` (default): close, stop and exit.
 - `always`: every action that changes something.
-- `never`: nothing asks.
+- `never`: nothing asks before ending agents and terminals.
 
-The dialog has **Allow** and **Always allow**. Always allow sets `orchestrator.confirm = never`. Until you answer, the orchestrator gets a reply saying you were asked and the command has not run. Closing a plain terminal can show its own close dialog as well.
+A change to a guarded setting always asks, whatever `confirm` and `allow` say.
+
+The card and the dialog show what you are approving, as plain text: the command or action with its key, value and target. Long text is cut and ends in `…`. A command that would take whatever is current (`tab.close`, `space.close`, `pane.close`) names it when it asks, so your yes applies to that one.
+
+They have **Allow** and **Always allow**. Always allow states what it covers and adds only that to `orchestrator.allow` in `config.toml`: the command for a dialog (`agent.stop`), the action for a card (`stop`, `close`), and for a setting change only that setting (`config.set:canvas.gap`, or `set:canvas.gap` on a card). A bare `config.set` or `set` that you write yourself covers every setting that is not guarded. Remove an entry to be asked again:
+
+```toml
+[orchestrator]
+allow = ["stop", "terminal.kill", "config.set:canvas.gap"]
+```
+
+Closing the dialog any other way is a no.
+
+The agent is told what you chose. Its command waits up to `orchestrator.ask_wait` seconds (90 by default) and then returns your yes, with the command's result, or your no. If you take longer, the command returns saying you have not answered. Your answer is typed into the agent's terminal when you give it, in Canopy's own words with the ids involved, never the command's output. An agent that stops waiting and runs the same command again joins the same question, so one yes runs it once.
+
+The answer is typed only while the same agent still runs in that terminal. If it exited, the dialog closes and nothing runs. If the answer cannot be typed (the terminal is waiting on a prompt of its own, or the send fails), a toast says so and jumps to the terminal. If the window closes first, nothing runs. Closing a plain terminal can show its own close dialog as well.
 
 ## Read and change settings
 
@@ -169,6 +237,8 @@ The value is checked like the file at start. An unknown key or a bad value is re
 |---|---|---|
 | `orchestrator.enabled` | `true` | The role, the pane list and the tiers. Off: agents keep today's unchecked commands. |
 | `orchestrator.confirm` | `destructive` | `destructive`, `always` or `never`. |
+| `orchestrator.allow` | `[]` | Kinds of thing that no longer ask, added by Always allow. |
+| `orchestrator.ask_wait` | `90` | Seconds an asking command waits for your answer (0..600). |
 | `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
 | `orchestrator.max_helpers` | `4` | Most helpers the chat's orchestrator keeps running (1..32). |
 | `orchestrator.after_action` | `quiet` | `quiet` ends the turn after a successful change; `reply` lets the model say something too. |
@@ -178,16 +248,19 @@ The value is checked like the file at start. An unknown key or a bad value is re
 | `orchestrator.side` | `right` | The window edge the orchestrator stands at: `right` or `left`. |
 | `orchestrator.width` | `420` | Its width in px until you drag its edge (320..900). |
 | `orchestrator.follow_space` | `true` | The chat follows your active space's project thread. Off: it stays on the project you pick. |
+| `orchestrator.notify` | `away` | When the chat notifies you that it finished, asks, needs your approval or failed: `away` (only while you are not looking at it), `always` or `never`. |
 | `chat.markdown` | `true` | Draw the brain's markdown formatting in the chat. Off shows the plain text. |
 
 See [Config Reference](Config-Reference) for every setting.
 
 ## How it works
 
-`src/window/canvas_view/surface.rs` draws the surface around the whole layout: its header, its edge and the narrow-window rule; canvas.json keeps whether it is open and its width. The chat inside only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/window/chat_pane.rs` hands the chat's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events. The view is built from the components of `crates/ai-elements`, a native version of the [AI Elements](https://elements.ai-sdk.dev) chat components, colored by your theme. It is created when the chat first comes into sight and only the items an event names are drawn again. While the chat is hidden it gets nothing, and it loads the thread again when it is next shown.
+`src/window/canvas_view/surface.rs` draws the surface around the whole layout: its header, its edge and the narrow-window rule; canvas.json keeps whether it is open and its width. The chat inside only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/brain/files.rs` reads attached files off the UI thread and writes them in each brain's wire format: `image` and `document` blocks for Claude, `localImage` for Codex, `image_url` and `file` parts for chat completions. `src/window/chat_previews.rs` makes the cards' pictures from local files. `src/window/chat_pane.rs` hands the chat's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events, and `thought`, `plan` and `progress` for the trace. Pieces of a streaming reply are gathered for one frame before they are drawn. The view is built from the components of `crates/ai-elements`, a native version of the [AI Elements](https://elements.ai-sdk.dev) chat components, colored by your theme. It is created when the chat first comes into sight and only the items an event names are drawn again. While the chat is hidden it gets nothing, and it loads the thread again when it is next shown.
 
 The chat was a mod until it became part of the app. Canopy removes the shipped `mods/chat` folder from your app home. If you had edited it, the folder stays but is not loaded, and a toast says so once.
 
-The chat's two tools travel over the pipe Canopy already holds to the agent: Claude Code sees an MCP server that lives in Canopy (`--mcp-config` of type `sdk`), Codex gets `dynamicTools` on `thread/start`, and an API brain gets them in its request. There is no server, port or token. `src/orchestrator/` holds the one table of actions that makes the schema and the checks, and each action's reverse; `canvas_view/orchestrator.rs` runs them on the window.
+The chat's tools travel over the pipe Canopy already holds to the agent: Claude Code sees an MCP server that lives in Canopy (`--mcp-config` of type `sdk`), Codex gets `dynamicTools` on `thread/start`, and an API brain gets them in its request. There is no server, port or token. `src/orchestrator/` holds the one table of actions that makes the schema and the checks, and each action's reverse; `canvas_view/orchestrator.rs` runs them on the window.
 
 The window receives each request on its control socket. A request with a `caller` is checked by `src/tier.rs`, a pure function of three facts the window gathers: whether the caller is the orchestrator, whether the target is the caller or a transitive child by the core's `parent`, and whether the target is wired to it. Each command declares its required authority in `src/commands.rs`. The runtime calls (run, kill, list, read, send, label, events) go through the `Runtime` trait in `src/runtime.rs`, implemented today by herdr-core.
+
+To see what a turn did and cost, turn on [traces](Traces-and-Evals).

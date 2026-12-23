@@ -43,6 +43,9 @@ pub struct Model {
     /// What the menu says beside it, from the agent's programs.json entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<Note>,
+    /// The effort the CLI runs it at when none is picked, when it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -126,7 +129,7 @@ fn api_models(name: &str, profile: &ApiProfile, list: bool, fetch: impl FnOnce()
         fetch().and_then(|body| parse_models(&body, profile.host() == "api.openai.com"))
             .unwrap_or_else(|e| { tracing::warn!("no model list for {name}: {e}"); vec![] })
     } else { vec![] };
-    let info = |id: String, name: String| ModelInfo { id, name, efforts: vec![], default_effort: None, is_default: false };
+    let info = |id: String, name: String| ModelInfo { id, name, efforts: vec![], default_effort: None, is_default: false, text_only: false };
     let configured = listed.iter().find(|(id, _)| *id == profile.model).map_or_else(|| profile.model.clone(), |(_, name)| name.clone());
     let mut models = vec![info(profile.model.clone(), configured)];
     for (id, name) in listed {
@@ -198,6 +201,7 @@ pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
         id: m.id.clone(), name: m.name.clone(),
         default: if configured.is_empty() { m.is_default } else { m.id == configured },
         last: false,
+        effort: m.default_effort.clone(),
         note: notes.iter().find(|(word, _)| holds(&m.id, &m.name, word)).map(|(_, note)| note.clone()),
     }).collect();
     ModelGroup { brain: name.to_owned(), label, kind, icon, tint, access: found.access, models }
@@ -222,7 +226,7 @@ mod tests {
     fn named_models_go_last_and_the_rest_keep_their_order() {
         let order = |last: &[&str]| {
             let mut models: Vec<Model> = [("opus", "Opus 5.6"), ("claude-fable-5-2", "Claude Fable 5.2"), ("sonnet", "Sonnet 5.6")]
-                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false, last: false, note: None }).into();
+                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false, last: false, note: None, effort: None }).into();
             put_last(&mut models, &last.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
             models.into_iter().map(|m| m.id).collect::<Vec<_>>()
         };
@@ -234,7 +238,7 @@ mod tests {
     #[test]
     fn notes_come_from_the_agents_entry_and_an_api_has_none() {
         let profiles = Profiles::from_root(&crate::config::parse("[brains.a]\nkind = \"api\"\nbase_url = \"https://api.anthropic.com\"\nmodel = \"m\"\n").unwrap()).unwrap();
-        let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: false };
+        let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: false, text_only: false };
         let found = Found { access: Access::Ready, models: vec![model("claude-fable-5-2"), model("opus")] };
         let notes = |brain: &str| group(brain, &profiles, &found).models.into_iter().map(|m| m.note.map(|n| n.text)).collect::<Vec<_>>();
         assert_eq!(notes("claude"), [Some("Requires usage credits".to_owned()), None]);
@@ -277,7 +281,7 @@ mod tests {
         let empty = Found::without_models(Access::SignedOut);
         let labels: Vec<String> = ["claude", "codex", "a", "o", "local"].iter().map(|n| group(n, &profiles, &empty).label).collect();
         assert_eq!(labels, ["Claude Code", "Codex", "Claude API", "OpenAI API", "local"]);
-        let model = |id: &str| ModelInfo { id: id.into(), name: id.to_uppercase(), efforts: vec![], default_effort: None, is_default: false };
+        let model = |id: &str| ModelInfo { id: id.into(), name: id.to_uppercase(), efforts: vec![], default_effort: None, is_default: false, text_only: false };
         let found = Found { access: Access::Ready, models: vec![model("opus"), model("sonnet")] };
         assert_eq!(serde_json::to_value(group("fast", &profiles, &found)).unwrap(), serde_json::json!({
             "brain": "fast", "label": "fast", "kind": "cli", "icon": "icons/claude.svg", "tint": false, "access": "ready",

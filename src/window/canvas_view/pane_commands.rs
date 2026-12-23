@@ -638,7 +638,7 @@ mod tests {
         // Asks for the tool list as Claude Code does, then takes the message.
         let list = r#"{"type":"control_request","request_id":"m","request":{"subtype":"mcp_message","message":{"id":1,"method":"tools/list"}}}"#;
         // The chat starts with `initialize`; the memory tidy that follows sends its prompt at once.
-        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; case \"$line\" in *canopy-init*) printf '%s\\n' '{list}'; read -r listed; read -r line;; esac; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
+        std::fs::write(bin.join("claude"), format!("#!/bin/sh\nread -r line; case \"$line\" in *canopy-init*) read -r settings; printf '%s\\n' '{list}'; read -r listed; read -r line;; esac; printf '%s\\n' \"$line\" >>'{}'; cat '{turn}'; cat >/dev/null\n", got.display())).unwrap();
         std::fs::set_permissions(bin.join("claude"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         // Never the real CLI, which would run a paid turn: the stand-in comes first on this process's own PATH.
         // SAFETY: the test has this process to itself and no other thread reads the environment yet.
@@ -680,7 +680,7 @@ mod tests {
         assert!(answered(cx), "{:?}", chat.read_with(cx, |chat, _| chat.transcript.entries.clone()));
         chat.read_with(cx, |chat, _| {
             assert_eq!(chat.transcript.entries[0], Entry::User { text: "what is open?".into() });
-            assert!(chat.transcript.entries.iter().any(|e| matches!(e, Entry::Tool { name, ok: Some(true), .. } if name == "Bash")));
+            assert!(chat.transcript.entries.iter().any(|e| matches!(e, Entry::Trace(trace) if trace.label(false) == "2 steps")));
         });
         let line: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&got).unwrap().lines().next().unwrap()).unwrap();
         // The canvas goes in front of the message; the user's words end it.
@@ -709,7 +709,7 @@ mod tests {
             let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
             this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
             // Picks stay within the brain in use, which looks into no CLI again.
-            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: id == "opus" };
+            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: ["low", "medium", "high"].map(Into::into).into(), default_effort: None, is_default: id == "opus", text_only: false };
             let found = Found { access: Access::Ready, models: ["opus", "sonnet", "fable"].map(model).into() };
             this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into()], found: [("claude".to_owned(), found)].into() });
             this.pane_new(&json!({"kind":"chat"}), true, window, cx).unwrap();

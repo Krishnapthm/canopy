@@ -9,7 +9,7 @@ of those CLIs. A brain can also be a model endpoint you configure, see [API brai
 
 ## Pick a brain
 
-You can also pick from the model button under the chat's input. Its menu lists the models of every brain that can be used in one list, then the selected brain's efforts (see [the model menu](Orchestrator#the-model-menu)). A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
+You can also pick from the model button in the row under the chat's input. Its menu lists the models of every brain that can be used in one list, then the selected brain's efforts (see [the model menu](Orchestrator#the-model-menu)). A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
 
 ```toml
 [brain]
@@ -170,7 +170,8 @@ API key was refused** and offers the same button.
 
 The model gets the same two tools as a CLI brain, `look` and `act` (see
 [What the orchestrator can do](Orchestrator#what-the-orchestrator-can-do)), with
-the same checks, approvals and Undo. A turn ends after a successful `act`, or
+the same checks, approvals and Undo, and `ask` to put a
+[question](Orchestrator#questions) to you. A turn ends after a successful `act`, or
 after 25 rounds of tool calls with a message saying so; tell it to continue.
 **Stop** ends the request in flight at once. An API brain does not see
 screenshots: it is told only where the file is.
@@ -182,7 +183,7 @@ turns folded into the summary, like any brain, and if the provider says the thre
 longer fits, Canopy folds it and sends your message once more.
 
 Canopy makes requests with the system `curl`, one per model call while a turn
-runs, and one for the [model list](#the-model-selector). It must be on the PATH (macOS and most Linux systems have
+runs, and one for the [model list](#the-model-menus-list). It must be on the PATH (macOS and most Linux systems have
 it).
 
 ## No editing

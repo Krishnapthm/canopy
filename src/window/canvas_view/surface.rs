@@ -38,6 +38,8 @@ pub(in crate::window) struct Surface {
     resizing: bool,
     /// What this frame draws.
     place: Placement,
+    /// The window's width this frame, less what the surface takes of it.
+    pub(super) room: f32,
     focus: FocusHandle,
     /// Where the keyboard was before the surface took it.
     back: Option<FocusHandle>,
@@ -45,7 +47,7 @@ pub(in crate::window) struct Surface {
 
 impl Surface {
     pub(in crate::window) fn new(cx: &mut App) -> Self {
-        Self { expanded: false, resizing: false, place: Placement::Hidden, focus: cx.focus_handle(), back: None }
+        Self { expanded: false, resizing: false, place: Placement::Hidden, room: 0., focus: cx.focus_handle(), back: None }
     }
 
     /// Whether the keyboard is inside the surface.
@@ -253,6 +255,7 @@ impl AppWindow {
     /// Before a frame: what the surface takes of it.
     pub(in crate::window) fn place_orchestrator(&mut self, window: &Window) {
         self.surface.place = self.orchestrator_placement(window);
+        self.surface.room = f32::from(window.viewport_size().width) - self.orchestrator_inset(window);
     }
 }
 
@@ -275,6 +278,89 @@ mod tests {
         assert_eq!(placement(850., true, 420.), Placement::Beside(370.));
         assert_eq!(placement(800., true, 420.), Placement::Beside(320.));
         assert_eq!(placement(799., true, 420.), Placement::Narrow);
+    }
+
+    const DOCK_TEST: &str = "window::canvas_view::surface::tests::the_files_dock_headless";
+
+    #[test]
+    fn the_files_dock_fits_what_the_surface_leaves() { in_own_process(DOCK_TEST); }
+
+    #[gpui::test]
+    fn the_files_dock_headless(cx: &mut TestAppContext) {
+        if !running_alone(DOCK_TEST) { return; }
+        let (view, cx) = open_window(cx, "dock-test", "", json!({"id":"root","type":"canvas","titlebar":"none"}));
+        view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat, stale: false });
+            this.canvas_state.files = true;
+        });
+        for side in [crate::settings::Side::Right, crate::settings::Side::Left] {
+            for (window_width, surface, dock) in [(1200., 600., None), (1200., 600., Some(900.)), (860., 380., None), (1600., 420., Some(700.)), (900., 900., None)] {
+                cx.simulate_resize(size(px(window_width), px(800.)));
+                view.update_in(cx, |this, window, cx| {
+                    this.person.orchestrator_side = side;
+                    this.canvas_state.doc.panel.width = dock;
+                    this.canvas_state.doc.orchestrator.width = Some(surface);
+                    this.close_orchestrator(window, cx);
+                });
+                cx.run_until_parked();
+                // Opened over a panel laid out for the whole window: one frame must be enough.
+                view.update_in(cx, |this, window, cx| this.open_orchestrator(false, window, cx));
+                cx.run_until_parked();
+                let at = format!("{side:?} window {window_width} surface {surface} dock {dock:?}");
+                let room = window_width - view.update_in(cx, |this, window, _| this.orchestrator_inset(window));
+                let start = match side { crate::settings::Side::Left => window_width - room, crate::settings::Side::Right => 0. };
+                let panel = cx.debug_bounds("canvas-panel").unwrap();
+                let tree = cx.debug_bounds("panel-tree").unwrap();
+                let separator = cx.debug_bounds("panel-separator").unwrap();
+                assert!(f32::from(panel.right()) <= start + room + 0.5, "{at}: panel {panel:?} past {}", start + room);
+                assert!(f32::from(panel.size.width) <= room * 0.75 + 0.5, "{at}: panel {panel:?}");
+                assert!(tree.right() <= panel.right() + px(0.5) && tree.left() >= panel.left() - px(0.5), "{at}: tree {tree:?} panel {panel:?}");
+                assert_eq!(separator.right(), panel.left(), "{at}: separator");
+                // A tool that does not fit wraps out of the bar; one in it stays clear of Home.
+                let (home, tile) = (cx.debug_bounds("canvas-home").unwrap(), cx.debug_bounds("canvas-tile").unwrap());
+                assert!(tile.top() >= home.bottom() || (tile.left() >= home.right() && tile.right() <= panel.left()), "{at}: home {home:?} tile {tile:?}");
+                // No file is open: without room for both, the tree is the panel.
+                if f32::from(panel.size.width) < 515. { assert_eq!(tree.size.width, panel.size.width, "{at}"); }
+            }
+        }
+    }
+
+    const MESSAGE_TEST: &str = "window::canvas_view::surface::tests::the_users_message_headless";
+
+    #[test]
+    fn a_sent_message_is_copied_from_under_its_bubble_and_recalled_by_up() { in_own_process(MESSAGE_TEST); }
+
+    #[gpui::test]
+    fn the_users_message_headless(cx: &mut TestAppContext) {
+        if !running_alone(MESSAGE_TEST) { return; }
+        let (view, cx) = open_window(cx, "message-test", "", json!({"id":"root","type":"canvas","titlebar":"none"}));
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        let chat = view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+            this.open_orchestrator(true, window, cx);
+            chat.update(cx, |chat, cx| chat.apply(vec![json!({"name": "history", "args": {"entries": [
+                {"kind": "user", "text": "open **it**\n\nAttached files:\n- `/tmp/a.png`"}, {"kind": "assistant", "text": "Done."}]}})], cx)).unwrap();
+            chat
+        });
+        cx.run_until_parked();
+        // The button hangs under the bubble; the pointer gets there without leaving the message.
+        let button = cx.debug_bounds("chat-user-copy-0").unwrap();
+        let bubble = cx.debug_bounds("chat-user-bubble-0").unwrap();
+        let gap = button.top() - bubble.bottom();
+        assert!(gap >= px(5.) && gap <= px(8.), "a clear gap under the bubble: {gap:?}");
+        cx.simulate_mouse_move(button.center() - gpui::point(px(0.), button.size.height), None, Default::default());
+        cx.simulate_mouse_move(gpui::point(button.center().x, bubble.bottom() + gap / 2.), None, Default::default());
+        cx.simulate_mouse_move(button.center(), None, Default::default());
+        cx.simulate_click(button.center(), Default::default());
+        assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("open **it**"));
+        view.update_in(cx, |this, window, cx| this.open_orchestrator(true, window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("up");
+        assert_eq!(chat.read_with(cx, |chat, cx| chat.prompt.read(cx).text(cx).to_string()), "open **it**");
     }
 
     const SURFACE_TEST: &str = "window::canvas_view::surface::tests::the_surface_headless";
@@ -339,6 +425,8 @@ mod tests {
         assert!(canvas(cx).1 < docked);
         let panel = view.read_with(cx, |this, _| this.bounds.borrow()["canvas-panel"]);
         assert_eq!(panel.right(), px(1179.), "canvas, panel, orchestrator");
+        let line = cx.debug_bounds("panel-separator").unwrap();
+        assert_eq!((line.right(), line.top()), (panel.left(), px(0.)), "the panel's edge runs from the top of the window");
         view.update_in(cx, |this, _, cx| { this.canvas_state.files = false; cx.notify(); });
 
         view.update_in(cx, |this, _, cx| { this.person.orchestrator_side = crate::settings::Side::Left; cx.notify(); });

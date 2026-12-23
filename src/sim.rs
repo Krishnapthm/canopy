@@ -117,6 +117,7 @@ pub fn available() -> bool {
 
 /// Asks xcrun about Xcode on a background thread, so the first menu or render that needs
 /// `available` or `xcode_version` reads the answer instead of waiting for the processes.
+#[cfg_attr(test, allow(dead_code))] // only the app build uses it
 pub fn warm() {
     if cfg!(target_os = "macos") {
         let _ = std::thread::Builder::new().name("canopy-xcode-probe".into()).spawn(|| {

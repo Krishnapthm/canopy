@@ -9,7 +9,7 @@ use std::{
 };
 
 /// Checks the signature without opening the PDF for writing.
-pub(super) fn has_pdf_header(path: &Path) -> bool {
+pub(in crate::window) fn has_pdf_header(path: &Path) -> bool {
     if !path.is_file() {
         return false;
     }

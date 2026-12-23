@@ -58,7 +58,12 @@ impl Runtime for Core {
 
 /// `hc send <terminal> <text>`, from any process.
 pub(crate) fn send_cli(terminal: &str, text: &str) -> Result<(), String> {
-    let (code, _out, err) = crate::wire::hc(&["send", terminal, "--", text], Duration::from_secs(10))?;
+    send_cli_within(terminal, text, Duration::from_secs(10))
+}
+
+/// [`send_cli`] waiting up to `limit`.
+pub(crate) fn send_cli_within(terminal: &str, text: &str, limit: Duration) -> Result<(), String> {
+    let (code, _out, err) = crate::wire::hc(&["send", terminal, "--", text], limit)?;
     if code == 0 { Ok(()) } else { Err(crate::wire::hc_message(&err)) }
 }
 

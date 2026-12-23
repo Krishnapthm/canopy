@@ -22,6 +22,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy pane list [--group <name>] [--lines <n>]` | Lists every pane with its status and recent output. See [Orchestrator](Orchestrator). |
 | `canopy group set <pane> <name>` / `canopy group tile <name>` | Puts a pane in a group (empty name clears), or tiles one group. See [Orchestrator](Orchestrator#groups). |
 | `canopy orchestrator set <terminal>` / `canopy orchestrator clear` | You pick the one orchestrator agent. |
+| `canopy changes <terminal>` | Prints everything changed, by anyone, in the git repository the terminal was started in, since it started. Read only, cut at 60 kB. |
 | `canopy agent stop <terminal>` | Ends an agent you started (the orchestrator: any). |
 | `canopy config get <key>` / `canopy config set <key> <value>` | Reads or writes one `config.toml` setting. The orchestrator and you only. |
 | `canopy send <terminal> <text>` / `canopy wait <terminal>` / `canopy read <terminal>` | Messages, waits on or reads an agent after a permission check, then runs the matching `hc` command. |
@@ -34,9 +35,9 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
 | `canopy skill remove` | Removes the skill Canopy installed. See [Agent Setup](Agent-Setup). |
-| `canopy ping` | Exits 0 when the window knows the calling terminal, even if it is parked. Exits 3 if the window or terminal is unavailable. |
+| `canopy ping` | Exits 0 when the window knows the calling terminal, even if it is parked. Exits 3 if the window or terminal is unavailable, and says why on stderr: not in a Canopy terminal, terminal id not proven, window not running, or the window does not show this terminal. |
 | `canopy update [--check]` | Installs the newest release, or with `--check` only says whether there is one. See [Updating](Updating). |
-| `canopy --version` | Prints the Canopy version. |
+| `canopy --version` (`-V`) | Prints the version and the commit it was built from. A build from a source archive has no commit. |
 | `canopy --help` | Prints CLI help. |
 
 `status` includes `memory` with `mb` and `peak_mb`, whole MiB for the app process. On macOS these are physical footprint and its lifetime peak; on Linux they are resident memory and its high-water mark. The field is `null` when unavailable. It excludes the core and terminal processes.
@@ -44,6 +45,8 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 ## Examples
 
 Open the app before using `ls`, `status`, `shot` or `do`.
+
+An older `canopy` on your `PATH` can talk to a newer window. When the version or commit differ, the command prints a line on stderr and the window shows one toast. Reinstall or restart so both match.
 
 ```sh
 canopy ls                       # inspect spaces, tabs and terminals
