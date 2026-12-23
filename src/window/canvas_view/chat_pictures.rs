@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 const NAME: &str = "window::canvas_view::chat_pictures::chat_pictures_headless";
 
 /// Which brains the listing holds.
+#[cfg_attr(test, allow(dead_code))] // only the app build uses it
 #[derive(Clone, Copy)]
 enum Listed { Mixed, Codex, Api, SignedOut }
 
