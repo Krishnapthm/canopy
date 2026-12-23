@@ -6,7 +6,7 @@ use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};
 use crate::control::{Asker, Tell};
-use crate::orchestrator::{self, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene};
+use crate::orchestrator::{self, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
 use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
 
@@ -571,7 +571,27 @@ impl AppWindow {
         let installed = self.chat.listing.as_ref().map(|l| l.installed.as_slice()).unwrap_or_default();
         let agents = crate::chat::agent_commands().into_iter().filter(|(_, command)| installed.contains(command)).map(|(key, _)| key).collect();
         let helpers = self.chat.helpers().into_iter().filter(|(t, _)| self.live.get(t).is_some_and(|r| r["state"] != "finished")).count();
-        Scene { rows, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize }
+        let shown = self.shown_space();
+        let spaces = self.model.spaces.iter().filter(|s| s.machine.is_none() && !root_space(s)).map(|s| SpaceRow {
+            id: s.id.clone(), name: self.model.space_name(s, &home()), folder: s.folder.clone(), shown: shown.as_deref() == Some(s.id.as_str()),
+        }).collect();
+        Scene { rows, spaces, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize }
+    }
+
+    /// The space in front of the user; `None`: Home.
+    fn shown_space(&self) -> Option<String> {
+        if self.has_canvas() { self.canvas_state.doc.room.clone() } else { self.model.active_space().map(|s| s.id.clone()) }
+    }
+
+    /// Whether nothing but its own idle first terminal is in the space: what Undo may close.
+    fn still_empty(&self, id: &str) -> bool {
+        let Some(space) = self.model.space(id) else { return false };
+        let ending = |a: &str| self.closing_terminals.contains_key(a);
+        // A record with no program yet is the one the action that opened it wrote.
+        let idle = |a: &str| ending(a) || self.live.get(a).is_none_or(|r| !is_agent(r) && (r["program"].is_null() || !busy(r)));
+        let own: Vec<String> = space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).filter(|a| !ending(a)).collect();
+        own.len() <= 1 && own.iter().all(|a| idle(a))
+            && self.canvas_state.doc.panes.iter().filter(|p| p.space.as_deref() == Some(id)).all(|p| own.contains(&p.id) || ending(&p.id))
     }
 
     /// Runs a checked list of actions and calls `done` with what came of it: at once, or after
@@ -710,24 +730,43 @@ impl Hands<'_, '_> {
     /// Starts a tab and puts its pane on the canvas now, so a later action can name it. The
     /// core's next listing replaces the record made here.
     fn new_terminal(&mut self, mut args: Value) -> Result<PaneId, String> {
-        if let Some(folder) = self.app.chat.current().folder.clone().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
+        if args["folder"].is_null() && let Some(folder) = self.folder().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
         // Where the user is looking; on Home, the active space.
         if let Some(room) = &self.app.canvas_state.doc.room { args["space"] = json!(room); }
         let reply = self.command("tab.new", args)?;
         let addr = reply["terminal"].as_str().ok_or("the terminal did not start")?.to_owned();
-        self.app.live.entry(addr.clone()).or_insert_with(|| json!({"address": addr, "state": "live", "labels": {}, "status": null, "created_ms": model::now_ms()}));
+        self.record(&addr);
         self.app.sync(self.window, self.cx);
         Ok(PaneId(addr))
+    }
+
+    /// A live record for a terminal just started, until the core's listing brings its own.
+    fn record(&mut self, addr: &str) {
+        self.app.live.entry(addr.to_owned()).or_insert_with(|| json!({"address": addr, "state": "live", "labels": {}, "status": null, "created_ms": model::now_ms()}));
+    }
+
+    /// The folder new things start in: the space the list went to, else the thread's.
+    fn folder(&self) -> Option<std::path::PathBuf> {
+        self.app.chat.going().unwrap_or_else(|| self.app.chat.current()).folder.clone()
+    }
+
+    /// Runs a step that may switch spaces; the chat follows when its turn ends.
+    fn switching<T>(&mut self, step: impl FnOnce(&mut Self) -> T) -> T {
+        self.app.chat.switching_spaces(true);
+        let out = step(self);
+        self.app.sync(self.window, self.cx);
+        self.app.chat.switching_spaces(false);
+        out
     }
 }
 
 impl Canvas for Hands<'_, '_> {
     fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
         let args = match what {
-            Open::Terminal => return self.new_terminal(json!({"name": name.unwrap_or_default()})),
+            Open::Terminal(folder) => return self.new_terminal(json!({"name": name.unwrap_or_default(), "folder": folder})),
             Open::File(path) => {
                 let path = std::path::Path::new(path);
-                let full = match self.app.chat.current().folder.as_ref() { Some(folder) if path.is_relative() => folder.join(path), _ => path.to_owned() };
+                let full = match self.folder() { Some(folder) if path.is_relative() => folder.join(path), _ => path.to_owned() };
                 if !full.is_file() { return Err(format!("no file {}", full.display())); }
                 json!({"kind": "file", "path": full, "place": "canvas"})
             }
@@ -804,7 +843,7 @@ impl Canvas for Hands<'_, '_> {
             .ok_or_else(|| format!("{} cannot be started", agent.0))?;
         let pane = self.new_terminal(json!({"name": name, "argv": argv, "task": brief}))?;
         let entry = crate::thread::Entry::Helper { pane: pane.0.clone(), name: name.to_owned(), task: brief.to_owned() };
-        match self.app.chat.add(entry) {
+        match self.app.chat.add_helper(entry) {
             Ok(events) => self.app.chat_send(events, self.cx),
             Err(e) => tracing::warn!("{e}"),
         }
@@ -829,6 +868,39 @@ impl Canvas for Hands<'_, '_> {
     fn forget(&mut self, line: &str) -> Result<(), String> {
         let store = crate::memory::Store::open().ok_or("memory is off")?;
         store.supersede_line(&crate::memory::Card::Profile, line, crate::memory::now()).map(drop).map_err(|e| e.to_string())
+    }
+
+    fn shown(&self) -> Option<SpaceId> { self.app.shown_space().map(SpaceId) }
+
+    fn space_at(&self, folder: &std::path::Path) -> Option<SpaceId> {
+        self.app.model.spaces.iter()
+            .find(|s| s.machine.is_none() && !root_space(s) && std::path::Path::new(&s.folder).canonicalize().is_ok_and(|f| f == folder))
+            .map(|s| SpaceId(s.id.clone()))
+    }
+
+    fn new_space(&mut self, folder: &std::path::Path, name: Option<&str>) -> Result<SpaceId, String> {
+        self.switching(|hands| {
+            let reply = hands.command("space.new", json!({"folder": folder, "name": name.unwrap_or_default()}))?;
+            if let Some(addr) = reply["terminal"].as_str() { hands.record(addr); }
+            reply["space"].as_str().map(|s| SpaceId(s.to_owned())).ok_or_else(|| "the space did not open".to_owned())
+        })
+    }
+
+    fn go(&mut self, space: Option<&SpaceId>) -> Result<(), String> {
+        self.switching(|hands| match space {
+            Some(space) => hands.command("space.select", json!({"id": space.0})).map(drop),
+            None => { hands.app.go_room(None, hands.window, hands.cx); Ok(()) }
+        })
+    }
+
+    fn close_space(&mut self, space: &SpaceId) -> Result<(), String> {
+        let label = self.space_label(space);
+        if !self.app.still_empty(&space.0) { return Err(format!("space {label} is in use: kept")); }
+        self.switching(|hands| hands.command("space.close", json!({"id": space.0, "confirmed": true})).map(drop))
+    }
+
+    fn space_label(&self, space: &SpaceId) -> String {
+        self.app.model.space(&space.0).map_or_else(|| space.0.clone(), |s| self.app.model.space_name(s, &home()))
     }
 
     fn exists(&self, pane: &PaneId) -> bool { self.pane(pane).is_ok() }

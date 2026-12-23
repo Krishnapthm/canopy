@@ -274,6 +274,8 @@ impl Tracer {
         let name = match call.tool {
             Tool::Look => format!("look {}", call.args["what"].as_str().filter(|w| Look::KINDS.contains(w)).unwrap_or("?")),
             Tool::Act => "act".to_owned(),
+            // Recorded as the wait it is, see `waiting`.
+            Tool::Ask => "ask".to_owned(),
         };
         let mut extra = outcome(ok, (!ok).then_some(result));
         if content {

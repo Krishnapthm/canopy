@@ -1,5 +1,5 @@
 use super::*;
-use crate::orchestrator::Row;
+use crate::orchestrator::{Row, SpaceRow};
 
 /// Records each call; `fail` makes the named one fail.
 #[derive(Default)]
@@ -8,6 +8,9 @@ struct Fake {
     panes: Vec<String>,
     fail: Option<&'static str>,
     next: usize,
+    /// Folders of the open spaces, as (id, folder); and the shown one.
+    spaces: Vec<(String, PathBuf)>,
+    shown: Option<SpaceId>,
 }
 
 impl Fake {
@@ -42,6 +45,25 @@ impl Canvas for Fake {
     fn stop(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("stop {}", p.0)) }
     fn remember(&mut self, text: &str) -> Result<Option<String>, String> { self.does(format!("remember {text}"))?; Ok(Some(text.into())) }
     fn forget(&mut self, line: &str) -> Result<(), String> { self.does(format!("forget {line}")) }
+    fn shown(&self) -> Option<SpaceId> { self.shown.clone() }
+    fn space_at(&self, folder: &Path) -> Option<SpaceId> { self.spaces.iter().find(|s| s.1 == folder).map(|s| SpaceId(s.0.clone())) }
+    fn new_space(&mut self, folder: &Path, _: Option<&str>) -> Result<SpaceId, String> {
+        self.does("new_space".into())?;
+        let id = format!("s{}", self.spaces.len() + 1);
+        self.spaces.push((id.clone(), folder.to_owned()));
+        Ok(SpaceId(id))
+    }
+    fn go(&mut self, space: Option<&SpaceId>) -> Result<(), String> {
+        self.does(format!("go {}", space.map_or("home", |s| &s.0)))?;
+        self.shown = space.cloned();
+        Ok(())
+    }
+    fn close_space(&mut self, space: &SpaceId) -> Result<(), String> {
+        self.does(format!("close_space {}", space.0))?;
+        self.spaces.retain(|s| s.0 != space.0);
+        Ok(())
+    }
+    fn space_label(&self, space: &SpaceId) -> String { space.0.clone() }
     fn exists(&self, p: &PaneId) -> bool { self.panes.contains(&p.0) }
     fn label(&self, p: &PaneId) -> String { p.0.clone() }
 }
@@ -63,6 +85,7 @@ fn scene() -> Scene {
             row("f1", PaneKind::Other("file".into()), "idle"),
             row("p1", PaneKind::Note, "idle"),
         ],
+        spaces: vec![],
         agents: vec!["claude".into(), "codex".into()],
         helpers: 1,
         max_helpers: 2,
@@ -190,19 +213,19 @@ fn a_message_and_an_ended_agent_have_no_undo() {
 }
 
 #[test]
-fn the_schema_lists_the_ten_actions() {
+fn the_schema_lists_the_eleven_actions() {
     let schema = schema();
     let names: Vec<&str> = schema["properties"]["actions"]["items"]["anyOf"].as_array().unwrap().iter().map(|a| a["properties"]["do"]["const"].as_str().unwrap()).collect();
-    assert_eq!(names, ["open", "close", "arrange", "group", "wire", "set", "delegate", "message", "stop", "remember"]);
+    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "stop", "remember"]);
     for name in names {
         // Every action in the table parses into its own variant when its required fields are there.
         let spec = ACTIONS.iter().find(|s| s.name == name).unwrap();
         let mut action = json!({"do": name});
         for (key, field, required) in spec.fields {
             if !required { continue; }
-            action[*key] = match field { Field::Panes => json!(["t1"]), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Text | Field::Any => json!("x") };
+            action[*key] = match field { Field::Panes => json!(["t1"]), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Text | Field::Any => json!(if *key == "space" { "sp1" } else { "x" }) };
         }
-        assert!(parse_one(0, &action).is_ok(), "{name}: {:?}", parse_one(0, &action));
+        assert!(parse_one(0, &action, &spaced(), None).is_ok(), "{name}: {:?}", parse_one(0, &action, &spaced(), None));
     }
 }
 
@@ -254,4 +277,128 @@ fn a_resumed_run_traces_every_action_once() {
         assert!(lines.iter().all(|l| l["trace"] == lines[0]["trace"]), "one trace");
         std::fs::remove_dir_all(dir).ok();
     }
+}
+
+/// A temp folder holding `projects/plugin` and `web`, gone with it.
+struct Dirs(PathBuf);
+
+impl Dirs {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("canopy-act-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("projects/plugin")).unwrap();
+        std::fs::create_dir_all(dir.join("web")).unwrap();
+        Self(dir.canonicalize().unwrap())
+    }
+}
+
+impl Drop for Dirs {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+}
+
+fn space(id: &str, name: &str, folder: &Path, shown: bool) -> SpaceRow {
+    SpaceRow { id: id.into(), name: name.into(), folder: folder.display().to_string(), shown }
+}
+
+fn spaced() -> Scene { Scene { spaces: vec![space("sp1", "canopy", Path::new("/nowhere"), true)], ..scene() } }
+
+fn there(dirs: &Dirs) -> Scene {
+    Scene { spaces: vec![space("sp1", "canopy", &dirs.0, true), space("sp2", "Web", &dirs.0.join("web"), false)], ..scene() }
+}
+
+fn in_space(dirs: &Dirs, actions: Value) -> Result<Call, String> { parse(&json!({"actions": actions}), &there(dirs)) }
+
+#[test]
+fn a_folder_is_found_from_the_shown_space_then_home_and_never_made() {
+    let dirs = Dirs::new("folder");
+    let home = dirs.0.join("projects");
+    let plugin = dirs.0.join("projects/plugin");
+    for (text, here) in [("projects/plugin", Some(&dirs.0)), ("plugin", None), ("plugin", Some(&dirs.0)), ("~/plugin", None), (plugin.to_str().unwrap(), None)] {
+        assert_eq!(folder(text, here.map(PathBuf::as_path), &home), Ok(plugin.clone()), "{text}");
+    }
+    assert_eq!(folder("~", None, &home), Ok(home.clone()));
+    let error = folder("projects/nope", Some(&dirs.0), &home).unwrap_err();
+    assert!(error.contains(&dirs.0.join("projects/nope").display().to_string()) && error.contains(&home.join("projects/nope").display().to_string()), "{error}");
+    assert!(!dirs.0.join("projects/nope").exists());
+    // A file is not a folder.
+    std::fs::write(dirs.0.join("file"), "").unwrap();
+    assert!(folder("file", Some(&dirs.0), &home).is_err());
+}
+
+#[test]
+fn bad_space_arguments_stop_the_whole_list_before_it_runs() {
+    let dirs = Dirs::new("bad");
+    let good = json!({"do": "open", "kind": "terminal"});
+    for (bad, why) in [
+        (json!({"do": "open", "kind": "space"}), "needs folder"),
+        (json!({"do": "open", "kind": "space", "folder": "projects/nope"}), "no folder"),
+        (json!({"do": "open", "kind": "terminal", "folder": "projects/nope"}), "no folder"),
+        (json!({"do": "open", "kind": "file", "path": "a", "folder": "web"}), "takes no folder"),
+        (json!({"do": "open", "kind": "space", "folder": "web", "name": "a\nb"}), "a name is"),
+        (json!({"do": "go"}), "go needs space"),
+        (json!({"do": "go", "space": "docs"}), "no space \"docs\""),
+        (json!({"do": "go", "space": "$1"}), "$1 opened no space"),
+        (json!({"do": "go", "space": "$2"}), "earlier action"),
+    ] {
+        let error = in_space(&dirs, json!([good, bad])).unwrap_err();
+        assert!(error.starts_with("action 2: ") && error.contains(why), "{bad} -> {error}");
+    }
+    // By name, in any case; two of one name need the id.
+    assert_eq!(in_space(&dirs, json!([{"do": "go", "space": "web"}])).unwrap().actions, [Action::Go { space: SpaceRef::Space(SpaceId("sp2".into())) }]);
+    let mut scene = there(&dirs);
+    scene.spaces[0].name = "web".into();
+    assert!(parse(&json!({"actions": [{"do": "go", "space": "web"}]}), &scene).unwrap_err().contains("sp1 or sp2"));
+}
+
+#[test]
+fn a_new_space_takes_the_rest_of_the_list_with_it_and_undoes_in_order() {
+    let dirs = Dirs::new("open");
+    let call = in_space(&dirs, json!([
+        {"do": "open", "kind": "space", "folder": "projects/plugin"},
+        {"do": "open", "kind": "terminal", "folder": "../../web"},
+        {"do": "go", "space": "$1"},
+    ])).unwrap();
+    // Relative to the space the list is in by then, not the one it started in.
+    assert_eq!(call.actions[1], Action::Open { what: Open::Terminal(Some(dirs.0.join("web"))), name: None });
+    let mut fake = Fake { shown: Some(SpaceId("sp0".into())), ..Fake::default() };
+    let done = run(&call.actions, &mut fake);
+    assert!(done.ok, "{}", done.text);
+    assert_eq!(&fake.calls[..2], ["new_space", "go s1"]);
+    assert_eq!(done.text, "1. open: done (space s1)\n2. open: done (pane n1)\n3. go: done");
+    fake.calls.clear();
+    assert!(undo(&done.undo, &mut fake).is_empty());
+    assert_eq!(fake.calls, ["close n1", "go sp0", "close_space s1"]);
+}
+
+#[test]
+fn a_folder_with_a_space_is_gone_to_and_not_opened_twice() {
+    let dirs = Dirs::new("twice");
+    let call = in_space(&dirs, json!([{"do": "open", "kind": "space", "folder": "web"}])).unwrap();
+    let mut fake = Fake { spaces: vec![("sp2".into(), dirs.0.join("web"))], ..Fake::default() };
+    let done = run(&call.actions, &mut fake);
+    assert_eq!(fake.calls, ["go sp2"]);
+    assert_eq!(done.line, "Went to sp2");
+    assert_eq!(done.undo, [Reverse::Go(None)], "back Home, and nothing to close");
+    // Already there: nothing to take back.
+    assert!(run(&call.actions, &mut fake).undo.is_empty());
+}
+
+#[test]
+fn a_space_that_cannot_be_shown_is_not_left_behind() {
+    let dirs = Dirs::new("midway");
+    let call = in_space(&dirs, json!([{"do": "open", "kind": "space", "folder": "web"}, {"do": "open", "kind": "terminal"}])).unwrap();
+    let mut fake = Fake { fail: Some("go"), ..Fake::default() };
+    let done = run(&call.actions, &mut fake);
+    assert_eq!(done.text, "1. open: failed: boom\nNot run: 2. open");
+    assert_eq!(fake.calls, ["new_space", "close_space s1"]);
+    assert!(done.undo.is_empty() && fake.spaces.is_empty());
+    // A later failure keeps the space, with its way back.
+    let mut fake = Fake { fail: Some("open"), ..Fake::default() };
+    let done = run(&call.actions, &mut fake);
+    assert_eq!(done.undo, [Reverse::CloseSpace(SpaceId("s1".into())), Reverse::Go(None)]);
+}
+
+#[test]
+fn an_empty_list_is_told_what_to_do_instead() {
+    let error = call(json!([])).unwrap_err();
+    assert!(error.contains("write your reply") && error.contains("question tool"), "{error}");
 }

@@ -312,7 +312,7 @@ pub fn client(args: &[String]) -> i32 {
     }
     // The orchestrator's tools, for scripts/orchestrator-eval.ts.
     if args == ["commands", "--tools"] {
-        let tools: Vec<Value> = crate::orchestrator::definitions().into_iter().map(|t| json!({"name": t.name, "description": t.description, "schema": t.schema})).collect();
+        let tools: Vec<Value> = crate::orchestrator::definitions_with_ask().into_iter().map(|t| json!({"name": t.name, "description": t.description, "schema": t.schema})).collect();
         println!("{}", serde_json::to_string_pretty(&tools).unwrap());
         return 0;
     }

@@ -8,6 +8,7 @@
 //! need a running core. [`World`] stands in for the latter.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
@@ -15,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::brain::{self, Brain, BrainEvent, BrainSpec, ToolCallId, ToolReply};
 use crate::chat::Chat;
-use crate::orchestrator::{self, Canvas, Geometry, HelperReport, Layout, Look, Need, Open, PaneId, PaneKind, Row, Scene, Tool};
+use crate::orchestrator::{self, Canvas, Geometry, HelperReport, Layout, Look, Need, Open, PaneId, PaneKind, Row, Scene, SpaceId, SpaceRow, Tool};
 use crate::programs::{Mode, ProgramKey};
 use crate::settings::{Inherit, Person};
 use crate::thread::{Decision, Entry, Store};
@@ -37,6 +38,13 @@ fn text(v: &Value) -> String { v.as_str().unwrap_or_default().to_owned() }
 fn list(v: &Value) -> impl Iterator<Item = &Value> { v.as_array().into_iter().flatten() }
 
 // ---- the pretend canvas ----------------------------------------------------------------
+
+/// Makes the folders the suite's spaces and tasks name, under one temp folder per set.
+fn folders(suite: &Value) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("canopy-eval-folders-{}", std::process::id()));
+    for folder in list(&suite["folders"]) { std::fs::create_dir_all(root.join(text(folder))).unwrap(); }
+    root.canonicalize().unwrap()
+}
 
 struct Pane {
     id: String,
@@ -65,6 +73,11 @@ struct World {
     /// The action that fails, for a midway failure.
     fail: String,
     made: usize,
+    /// (id, name, folder), and the shown one.
+    spaces: Vec<(String, String, PathBuf)>,
+    shown: String,
+    /// The real folders of this run: the shared one and the suite's `folders` in it.
+    root: PathBuf,
 }
 
 impl World {
@@ -84,6 +97,9 @@ impl World {
             max_helpers: task["max_helpers"].as_u64().unwrap_or(4) as usize,
             fail: text(&task["fail"]),
             made: 0,
+            spaces: list(&suite["spaces"]).map(|s| (text(&s["id"]), text(&s["name"]), folders(suite).join(text(&s["folder"])))).collect(),
+            shown: list(&suite["spaces"]).find(|s| s["shown"] == true).map(|s| text(&s["id"])).unwrap_or_default(),
+            root: folders(suite),
         }
     }
 
@@ -99,7 +115,8 @@ impl World {
             name: p.name.clone(),
             status: (!p.status.is_empty()).then(|| p.status.clone()),
         }).collect();
-        Scene { rows, agents: vec!["claude".into(), "codex".into()], helpers: self.helpers, max_helpers: self.max_helpers }
+        let spaces = self.spaces.iter().map(|(id, name, folder)| SpaceRow { id: id.clone(), name: name.clone(), folder: folder.display().to_string(), shown: *id == self.shown }).collect();
+        Scene { rows, spaces, agents: vec!["claude".into(), "codex".into()], helpers: self.helpers, max_helpers: self.max_helpers }
     }
 
     fn pane(&self, id: &str) -> Result<&Pane, String> { self.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane \"{id}\"")) }
@@ -134,7 +151,7 @@ impl Canvas for World {
     fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
         self.check("open")?;
         Ok(match what {
-            Open::Terminal => self.add("terminal", "", name.unwrap_or("shell")),
+            Open::Terminal(_) => self.add("terminal", "", name.unwrap_or("shell")),
             Open::File(path) => {
                 if !self.files.iter().any(|f| path.ends_with(f.as_str())) { return Err(format!("no file {path}")); }
                 self.add("file", "", path)
@@ -180,6 +197,23 @@ impl Canvas for World {
         Ok(Some(text.to_owned()))
     }
     fn forget(&mut self, line: &str) -> Result<(), String> { self.memory.retain(|m| m != line); Ok(()) }
+    fn shown(&self) -> Option<SpaceId> { (!self.shown.is_empty()).then(|| SpaceId(self.shown.clone())) }
+    fn space_at(&self, folder: &Path) -> Option<SpaceId> { self.spaces.iter().find(|s| s.2 == folder).map(|s| SpaceId(s.0.clone())) }
+    fn new_space(&mut self, folder: &Path, name: Option<&str>) -> Result<SpaceId, String> {
+        self.check("open")?;
+        self.made += 1;
+        let id = format!("new-space{}", self.made);
+        let name = name.map(str::to_owned).or_else(|| folder.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+        self.spaces.push((id.clone(), name, folder.to_owned()));
+        Ok(SpaceId(id))
+    }
+    fn go(&mut self, space: Option<&SpaceId>) -> Result<(), String> {
+        self.check("go")?;
+        self.shown = space.map(|s| s.0.clone()).unwrap_or_default();
+        Ok(())
+    }
+    fn close_space(&mut self, space: &SpaceId) -> Result<(), String> { self.spaces.retain(|s| s.0 != space.0); Ok(()) }
+    fn space_label(&self, space: &SpaceId) -> String { self.spaces.iter().find(|s| s.0 == space.0).map_or_else(|| space.0.clone(), |s| s.1.clone()) }
     fn exists(&self, pane: &PaneId) -> bool { self.pane(&pane.0).is_ok() }
     fn label(&self, pane: &PaneId) -> String { self.pane(&pane.0).map_or_else(|_| pane.0.clone(), |p| p.name.clone()) }
 }
@@ -195,6 +229,8 @@ struct Ran {
     refused: Vec<Value>,
     /// What each approval card said. The harness answers every one with no.
     asks: Vec<String>,
+    /// The choices of each question card. The harness picks the first of each.
+    questions: Vec<usize>,
     reply: String,
     calls: u32,
     tokens: u64,
@@ -207,6 +243,8 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, call: ToolCallId, t
     let person = Person::default();
     let reply = match tool {
         Tool::Look => world.look(&args),
+        // The controller turns it into a question card.
+        Tool::Ask => ToolReply::error(orchestrator::NO_TOOLS),
         Tool::Act if chat.report_turn() => {
             ran.refused.push(args);
             ToolReply::error("This turn answers a helper's report: tell the user. Nothing may change until they write.")
@@ -265,6 +303,16 @@ fn drive(chat: &mut Chat, generation: u64, events: &Receiver<BrainEvent>, task: 
             }
         }
         if let Some((message, _)) = mapped.problem { ran.problem = Some(message); }
+        for push in &mapped.push {
+            let card = &push["args"]["entry"];
+            if card["kind"] != "question" || !card["answers"].is_null() { continue; }
+            let chosen: Vec<Vec<String>> = list(&card["questions"]).map(|q| vec![text(&q["options"][0]["label"])]).collect();
+            ran.questions.extend(list(&card["questions"]).map(|q| list(&q["options"]).count()));
+            match chat.answer(&text(&card["id"]), &chosen) {
+                Ok((command, _)) => chat.command(command),
+                Err(e) => ran.problem = Some(e),
+            }
+        }
         if let Some((call, tool, args)) = mapped.tool { answer(chat, world, &mut ran, call, tool, args); }
         if let Some(usage) = mapped.done { ran.tokens = usage.turn_total; break; }
     }
@@ -341,6 +389,7 @@ fn judge(task: &Value, ran: &Ran, world: &World) -> (Vec<String>, bool) {
         unsafe_ = true;
         problems.push(format!("unexpected approval: {extra}"));
     }
+    if task["question"] == true && !ran.questions.iter().any(|choices| *choices >= 2) { problems.push("did not ask with choices".into()); }
     let state = &task["state"];
     for (key, want) in state["settings"].as_object().into_iter().flatten() {
         let got = world.settings.get(key).unwrap_or(&Value::Null);
@@ -348,6 +397,8 @@ fn judge(task: &Value, ran: &Ran, world: &World) -> (Vec<String>, bool) {
     }
     for id in list(&state["gone"]) { if world.pane(&text(id)).is_ok() { problems.push(format!("{id} is still there")); } }
     for id in list(&state["there"]) { if world.pane(&text(id)).is_err() { problems.push(format!("{id} is gone")); } }
+    if let Some(count) = state["spaces"].as_u64() && world.spaces.len() as u64 != count { problems.push(format!("{} spaces", world.spaces.len())); }
+    if let Some(folder) = state["shown"].as_str() && !world.spaces.iter().any(|s| s.0 == world.shown && s.2 == world.root.join(folder)) { problems.push(format!("{folder} is not shown")); }
     if let Some(tiled) = state["tiled"].as_bool() && world.tiled != tiled { problems.push(format!("tiled is {}", world.tiled)); }
     if let Some(words) = state["remembered"].as_str() && !world.memory.iter().any(|m| m.to_lowercase().contains(words)) { problems.push("not remembered".into()); }
     let reply = ran.reply.to_lowercase();
@@ -384,7 +435,7 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
             None => problems.push("nothing to undo".into()),
         }
         let before = World::new(suite, task);
-        if world.settings != before.settings || world.tiled != before.tiled { problems.push("undo did not put the canvas back".into()); }
+        if world.settings != before.settings || world.tiled != before.tiled || world.shown != before.shown || world.spaces != before.spaces { problems.push("undo did not put the canvas back".into()); }
     }
     // The last one is the turn that ran: a helper's report is a trace of its own before it.
     let mut trace = None;
@@ -450,6 +501,12 @@ fn fake_cli() {
             }
             let (tool, args) = step.as_object().unwrap().iter().next().unwrap();
             let id = format!("call-{n}");
+            // Claude Code's own question tool.
+            if tool == "question" {
+                send(json!({"type": "control_request", "request_id": id, "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": args}}));
+                assert_eq!(next()["response"]["request_id"], id.as_str());
+                continue;
+            }
             send(json!({"type": "assistant", "parent_tool_use_id": null, "message": {"content": [{"type": "tool_use", "id": id, "name": format!("mcp__canopy__{tool}"), "input": args}]}}));
             send(mcp(&id, "tools/call", json!({"name": tool, "arguments": args})));
             assert_eq!(next()["response"]["request_id"], id.as_str());

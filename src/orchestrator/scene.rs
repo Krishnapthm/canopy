@@ -30,10 +30,34 @@ pub struct Row {
     pub status: Option<String>,
 }
 
+/// The most spaces a snapshot lists.
+const SPACES: usize = 12;
+
+/// A space on this machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceRow {
+    pub id: String,
+    pub name: String,
+    pub folder: String,
+    pub shown: bool,
+}
+
+impl SpaceRow {
+    fn line(&self) -> String {
+        let home = crate::mods::home();
+        let folder = match std::path::Path::new(&self.folder).strip_prefix(&home) {
+            Ok(rest) => format!("~/{}", rest.display()),
+            Err(_) => self.folder.clone(),
+        };
+        format!("space {} \"{}\" {}{}", clean(&self.id, 40), clean(&self.name, 30), clean(&folder, 80), if self.shown { " (shown)" } else { "" })
+    }
+}
+
 /// What the checks and the snapshot need to know about the window.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scene {
     pub rows: Vec<Row>,
+    pub spaces: Vec<SpaceRow>,
     /// The programs.json keys of the installed agents.
     pub agents: Vec<String>,
     /// Helpers the orchestrator started that still run.
@@ -96,6 +120,8 @@ impl Scene {
             if !changes.is_empty() { lines.push(clean(&format!("since the last message: {}", changes.join(", ")), 600).replace(" - ", " -> ")); }
         }
         lines.extend(reports.iter().rev().take(5).map(|r| clean(&r.summary(), 300)));
+        // The shown one first, so the limit never drops it.
+        lines.extend(self.spaces.iter().filter(|s| s.shown).chain(self.spaces.iter().filter(|s| !s.shown)).take(SPACES).map(SpaceRow::line));
         lines.extend(self.rows.iter().map(Row::line));
         if self.rows.is_empty() { lines.push("(no panes)".into()); }
         for (i, line) in lines.iter().enumerate() {

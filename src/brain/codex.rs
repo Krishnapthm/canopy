@@ -101,7 +101,8 @@ impl Codex {
             // the orchestrator never resumes: the chat's own transcript carries the history.
             if !l.instructions.is_empty() { params["baseInstructions"] = json!(l.instructions); }
             params["environments"] = json!([]);
-            params["dynamicTools"] = orchestrator::definitions().iter()
+            // Codex's own `request_user_input` needs Plan mode or an unfinished feature flag.
+            params["dynamicTools"] = orchestrator::definitions_with_ask().iter()
                 .map(|t| json!({"type": "function", "name": t.name, "description": t.description, "inputSchema": t.schema})).collect();
         } else if !l.instructions.is_empty() {
             params["developerInstructions"] = json!(l.instructions);
@@ -716,7 +717,7 @@ mod tests {
         let params = &start[0]["params"];
         assert_eq!(start[0]["method"], "thread/start", "resume takes no tools, so a saved session is not resumed");
         assert_eq!((params["model"].as_str(), params["environments"].clone(), params["baseInstructions"].as_str()), (Some("gpt-6-luna"), json!([]), Some("You orchestrate.")));
-        assert_eq!(params["dynamicTools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["look", "act"]);
+        assert_eq!(params["dynamicTools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["look", "act", "ask"]);
         assert_eq!(params["config"], json!({"mcp_servers.figma.enabled": false}));
         codex.line(r#"{"id":3,"result":{"thread":{"id":"th-1"}}}"#);
         codex.command(BrainCommand::SendUser("go".into()));

@@ -185,7 +185,7 @@ fn a_tool_that_does_not_exist_is_refused_without_running() {
     let mut host = Replay::new(vec![calling("nope"), answering("ok")]);
     let (events, _) = run(&mut host, "http://localhost:1234");
     assert!(host.tools.is_empty());
-    assert!(events.iter().any(|e| matches!(e, BrainEvent::ToolResult { ok: false, summary, .. } if summary.contains("look and act"))), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, BrainEvent::ToolResult { ok: false, summary, .. } if summary.contains("look, act and ask"))), "{events:?}");
 }
 
 #[test]

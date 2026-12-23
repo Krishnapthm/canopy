@@ -78,7 +78,17 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 | `look` | Reads a pane's text, searches memory, reads a setting or takes a picture of a pane. It never asks and never changes anything. |
 | `act` | Runs a list of actions in order. |
 
-`act` has ten actions: `open` (a terminal, file or browser), `close`, `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper with a brief), `message`, `stop` and `remember`. A later action in a list can use the pane an earlier one made.
+`act` has eleven actions: `open` (a terminal, file, browser or space), `go` (show a space), `close`, `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper with a brief), `message`, `stop` and `remember`. A later action in a list can use the pane or space an earlier one made. The picture of the canvas lists your local spaces with their folders and which one is shown.
+
+### Spaces
+
+"Open a space at projects/plugin" opens a space for that folder and takes you to it, with one terminal in it. "Take me to web" shows an open space, by its name. The folder may be written with `~`, as an absolute path or relative, which is tried from the shown space's folder and then from your home folder. It must exist: the orchestrator creates no folders, says which paths it tried and asks you. A folder that already has a space is shown, not opened twice. A terminal can start in a folder of your choice the same way.
+
+When the chat follows your space, it moves to the new space's thread once the turn ends. The request, its line and **Undo** stay in the thread you sent it from. A helper started after the switch has its card, and later its reports, in the new space's thread. Switching spaces yourself during a turn still stops that turn.
+
+### Questions
+
+The orchestrator asks you with choices in a card, and you may also type your own answer. Claude Code has its own question tool. Codex and API brains get a third tool, `ask`, for one to four questions with two to six choices each.
 
 - Every argument is checked before the first action runs, so a typo changes nothing.
 - If an action fails midway, the ones after it do not run. The model is told what ran, what failed and what did not run, and nothing is retried.
@@ -90,7 +100,7 @@ When every action worked, the turn ends and the chat shows one muted line, such 
 
 ### Undo
 
-The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A pane that is gone by then is skipped, and a toast names it. A sent message and an ended agent cannot be taken back. Undo is yours only (`chat.undo`).
+The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, returns to the space you were in, closes a space it made if nothing but its first idle terminal is in it, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A pane that is gone by then is skipped, and a toast names it. A sent message and an ended agent cannot be taken back. Undo is yours only (`chat.undo`).
 
 ### When it asks
 

@@ -631,7 +631,8 @@ The main ones:
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
-- The orchestrator chat (see `docs/wiki/Orchestrator.md`) runs on `chat.*` commands that only the person
+- The orchestrator chat (see `docs/wiki/Orchestrator.md`) changes the canvas through its own `act` tool (open a pane or
+  space, show a space, close, arrange, group, wire, set, delegate, message, stop, remember) and runs on `chat.*` commands that only the person
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;

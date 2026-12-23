@@ -1,6 +1,8 @@
 //! The actions of `act`: parsed and checked against the canvas before the first one runs, run in
 //! order, and each with its own reverse. A list that fails midway stops there; nothing retries.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{Map, Value, json};
 
 use super::{PaneKind, Scene};
@@ -48,7 +50,8 @@ struct Spec {
 }
 
 const ACTIONS: &[Spec] = &[
-    Spec { name: "open", about: "Open a pane: a terminal, a file (path) or a browser (url).", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("name", Field::Text, false)] },
+    Spec { name: "open", about: "Open a terminal, file, browser or space. path: for file. url: for browser. folder: for terminal (where it starts) or space, as ~/, absolute or relative; it must exist. A space is shown at once with one terminal in it; an open space of that folder is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false)] },
+    Spec { name: "go", about: "Show a space, by its id, name, or \"$n\".", fields: &[("space", Field::Text, true)] },
     Spec { name: "close", about: "Close a pane.", fields: &[("pane", Field::Pane, true)] },
     Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Field::Layout, true)] },
     Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Field::Panes, true), ("name", Field::Text, true)] },
@@ -60,7 +63,7 @@ const ACTIONS: &[Spec] = &[
     Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Field::Text, true)] },
 ];
 
-const KINDS: [&str; 3] = ["terminal", "file", "browser"];
+const KINDS: [&str; 4] = ["terminal", "file", "browser", "space"];
 const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
 
 /// The JSON Schema of `act`, from [`ACTIONS`].
@@ -98,9 +101,20 @@ pub struct PaneId(pub String);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Open {
-    Terminal,
+    /// In this folder; `None`: the space's own.
+    Terminal(Option<PathBuf>),
     File(String),
     Browser(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpaceId(pub String);
+
+/// A space an action names: one there is, or the one the n-th action of the list opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpaceRef {
+    Space(SpaceId),
+    Made(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +128,9 @@ pub enum Layout {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Open { what: Open, name: Option<String> },
+    /// `open` kind space: an existing folder.
+    OpenSpace { folder: PathBuf, name: Option<String> },
+    Go { space: SpaceRef },
     Close { pane: Ref },
     Arrange { layout: Layout },
     Group { panes: Vec<Ref>, name: String },
@@ -171,8 +188,41 @@ fn body(value: &str, what: &str) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-/// Reads one action. `at` is its place in the list.
-fn parse_one(at: usize, value: &Value) -> Result<Action, String> {
+/// An existing folder from what the model wrote: `~`, absolute, or relative to `here` (the
+/// shown space's folder) and then `home`. Nothing is created.
+fn folder(text: &str, here: Option<&Path>, home: &Path) -> Result<PathBuf, String> {
+    let text = text.trim();
+    let path = Path::new(text);
+    let mut tries: Vec<PathBuf> = match text.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => vec![home.join(rest.trim_start_matches('/'))],
+        _ if path.is_absolute() => vec![path.to_owned()],
+        _ => here.into_iter().chain([home]).map(|base| base.join(path)).collect(),
+    };
+    tries.dedup();
+    if let Some(found) = tries.iter().filter(|p| p.is_dir()).find_map(|p| p.canonicalize().ok()) { return Ok(found); }
+    let tried = tries.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ");
+    Err(format!("no folder \"{text}\" (tried {tried}). Canopy creates no folders: ask the user which they mean"))
+}
+
+/// The space `text` names, by id or name, or the `$n` of an earlier action.
+fn space_ref(at: usize, text: &str, scene: &Scene) -> Result<SpaceRef, String> {
+    if text.starts_with('$') {
+        return match (Args { at, map: &Map::new() }).pane_ref(text)? { Ref::Made(n) => Ok(SpaceRef::Made(n)), Ref::Pane(_) => Err("not a space".into()) };
+    }
+    let named: Vec<&super::SpaceRow> = match scene.spaces.iter().find(|s| s.id == text) {
+        Some(found) => vec![found],
+        None => scene.spaces.iter().filter(|s| s.name.eq_ignore_ascii_case(text.trim())).collect(),
+    };
+    match named.as_slice() {
+        [one] => Ok(SpaceRef::Space(SpaceId(one.id.clone()))),
+        [] => Err(format!("no space \"{text}\". Spaces: {}", scene.spaces.iter().map(|s| format!("{} {}", s.id, s.name)).collect::<Vec<_>>().join(", "))),
+        many => Err(format!("several spaces are called \"{text}\": use the id, {}", many.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(" or "))),
+    }
+}
+
+/// Reads one action. `at` is its place in the list; `here` is the folder of the space shown when
+/// it runs.
+fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Result<Action, String> {
     let map = value.as_object().ok_or("an action is an object with \"do\"")?;
     let verb = map.get("do").and_then(Value::as_str).unwrap_or_default();
     let names = || ACTIONS.iter().map(|s| s.name).collect::<Vec<_>>().join(", ");
@@ -199,17 +249,22 @@ fn parse_one(at: usize, value: &Value) -> Result<Action, String> {
     }
     let a = Args { at, map };
     Ok(match verb {
+        "go" => Action::Go { space: space_ref(at, &a.text("space").unwrap_or_default(), scene)? },
         "open" => {
             let kind = a.text("kind").unwrap_or_default();
-            let only = |key: &str, want: &str| if a.map.contains_key(key) && kind != want { Err(format!("open {kind} takes no {key}")) } else { Ok(()) };
-            only("path", "file")?;
-            only("url", "browser")?;
+            let only = |key: &str, want: &[&str]| if a.map.contains_key(key) && !want.contains(&kind.as_str()) { Err(format!("open {kind} takes no {key}")) } else { Ok(()) };
+            only("path", &["file"])?;
+            only("url", &["browser"])?;
+            only("folder", &["terminal", "space"])?;
+            let title = a.text("name").map(|n| name(&n)).transpose()?;
+            let dir = a.text("folder").map(|f| folder(&f, here, &crate::mods::home())).transpose()?;
             let what = match kind.as_str() {
+                "space" => return Ok(Action::OpenSpace { folder: dir.ok_or("open space needs folder")?, name: title }),
                 "file" => Open::File(a.text("path").ok_or("open file needs path")?),
                 "browser" => Open::Browser(a.text("url").unwrap_or_default()),
-                _ => Open::Terminal,
+                _ => Open::Terminal(dir),
             };
-            Action::Open { what, name: a.text("name").map(|n| name(&n)).transpose()? }
+            Action::Open { what, name: title }
         }
         "close" => Action::Close { pane: a.pane("pane")? },
         "arrange" => Action::Arrange { layout: match a.text("layout").as_deref() { Some("tidy") => Layout::Tidy, Some("row") => Layout::Row, Some("column") => Layout::Column, _ => Layout::Tile } },
@@ -234,10 +289,22 @@ fn parse_one(at: usize, value: &Value) -> Result<Action, String> {
 /// Reads the whole call and checks it against the canvas, before anything runs. Err: what the
 /// model is told; nothing has changed.
 pub fn parse(args: &Value, scene: &Scene) -> Result<Call, String> {
-    let list = args["actions"].as_array().filter(|a| !a.is_empty()).ok_or("act needs actions: a list")?;
-    let actions = list.iter().enumerate()
-        .map(|(i, v)| parse_one(i, v).map_err(|e| format!("action {}: {e}", i + 1)))
-        .collect::<Result<Vec<_>, _>>()?;
+    let list = args["actions"].as_array().filter(|a| !a.is_empty())
+        .ok_or("act needs at least one action. To answer the user, just write your reply; to ask them something, use your question tool (ask or AskUserQuestion)")?;
+    // The folder a relative path starts from follows the list from space to space.
+    let of = |id: &str| scene.spaces.iter().find(|s| s.id == id).map(|s| PathBuf::from(&s.folder)).filter(|f| !f.as_os_str().is_empty());
+    let mut here = scene.spaces.iter().find(|s| s.shown).and_then(|s| of(&s.id));
+    let mut actions: Vec<Action> = vec![];
+    for (i, value) in list.iter().enumerate() {
+        let action = parse_one(i, value, scene, here.as_deref()).map_err(|e| format!("action {}: {e}", i + 1))?;
+        match &action {
+            Action::OpenSpace { folder, .. } => here = Some(folder.clone()),
+            Action::Go { space: SpaceRef::Space(id) } => here = of(&id.0),
+            Action::Go { space: SpaceRef::Made(n) } => if let Some(Action::OpenSpace { folder, .. }) = actions.get(*n) { here = Some(folder.clone()) },
+            _ => {}
+        }
+        actions.push(action);
+    }
     check(&actions, scene)?;
     Ok(Call { actions, go_on: args["then"] == "continue" })
 }
@@ -284,7 +351,10 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 if scene.of(pane).is_some_and(|r| r.kind == PaneKind::Note) { return Err(fail("that pane holds text the user wrote: only they can close it".into())); }
                 if let Ref::Pane(PaneId(id)) = pane { gone.push(id); }
             }
-            Action::Arrange { .. } => {}
+            Action::Arrange { .. } | Action::OpenSpace { .. } => {}
+            Action::Go { space } => if let SpaceRef::Made(n) = space && !matches!(actions.get(*n), Some(Action::OpenSpace { .. })) {
+                return Err(fail(format!("${} opened no space", n + 1)));
+            },
             Action::Group { panes, .. } => for p in panes { there(p).map_err(&fail)?; },
             Action::Wire { from, to } => {
                 there(from).map_err(&fail)?;
@@ -326,7 +396,7 @@ impl Action {
                 Some(PaneKind::Terminal | PaneKind::Agent(_)) | None => Effect::Destroys,
             },
             Action::Set { .. } if self.guarded() => Effect::Destroys,
-            Action::Open { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
                 | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } => Effect::Changes,
         }
     }
@@ -334,7 +404,7 @@ impl Action {
     /// The action's name, as the model and `orchestrator.allow` spell it.
     pub fn verb(&self) -> &'static str {
         match self {
-            Action::Open { .. } => "open", Action::Close { .. } => "close", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
+            Action::Open { .. } | Action::OpenSpace { .. } => "open", Action::Go { .. } => "go", Action::Close { .. } => "close", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
             Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
             Action::Stop { .. } => "stop", Action::Remember { .. } => "remember",
         }
@@ -360,7 +430,11 @@ impl Action {
             Ref::Made(n) => format!("${}", n + 1),
         };
         match self {
-            Action::Open { what: Open::Terminal, .. } => "open a terminal".into(),
+            Action::Open { what: Open::Terminal(None), .. } => "open a terminal".into(),
+            Action::Open { what: Open::Terminal(Some(folder)), .. } => format!("open a terminal in {}", folder.display()),
+            Action::OpenSpace { folder, .. } => format!("open a space at {}", folder.display()),
+            Action::Go { space: SpaceRef::Space(id) } => format!("show space {}", scene.spaces.iter().find(|s| s.id == id.0).map_or(&id.0, |s| &s.name)),
+            Action::Go { space: SpaceRef::Made(n) } => format!("show ${}", n + 1),
             Action::Open { what: Open::File(path), .. } => format!("open {path}"),
             Action::Open { what: Open::Browser(url), .. } => format!("open a browser at {url}"),
             Action::Close { pane: p } => format!("close {}", pane(p)),
@@ -393,6 +467,10 @@ pub enum Reverse {
     Unwire(PaneId, PaneId),
     Set(String, Value),
     Forget(String),
+    /// Show the space that was shown before; `None`: Home.
+    Go(Option<SpaceId>),
+    /// Close a space the list made, only while it is still empty.
+    CloseSpace(SpaceId),
 }
 
 /// What running needs of the window. Every method does one thing now, or says why not.
@@ -418,6 +496,15 @@ pub trait Canvas {
     /// The saved line, or `None` when it was known already.
     fn remember(&mut self, text: &str) -> Result<Option<String>, String>;
     fn forget(&mut self, line: &str) -> Result<(), String>;
+    /// The space shown; `None`: Home.
+    fn shown(&self) -> Option<SpaceId>;
+    /// The open space of this folder, if there is one.
+    fn space_at(&self, folder: &Path) -> Option<SpaceId>;
+    fn new_space(&mut self, folder: &Path, name: Option<&str>) -> Result<SpaceId, String>;
+    fn go(&mut self, space: Option<&SpaceId>) -> Result<(), String>;
+    /// Refuses a space that holds more than its own idle first terminal.
+    fn close_space(&mut self, space: &SpaceId) -> Result<(), String>;
+    fn space_label(&self, space: &SpaceId) -> String;
     fn exists(&self, pane: &PaneId) -> bool;
     /// What the chat line calls a pane.
     fn label(&self, pane: &PaneId) -> String;
@@ -447,9 +534,16 @@ pub struct Outcome {
     pub steps: Vec<Step>,
 }
 
-/// One action: the pane it made, its reverse and its words.
+/// What a later action of the list can name as `$n`.
+#[derive(Clone)]
+enum Made {
+    Pane(PaneId),
+    Space(SpaceId),
+}
+
+/// One action: what it made, its reverse and its words.
 struct Done {
-    made: Option<PaneId>,
+    made: Option<Made>,
     reverse: Vec<Reverse>,
     words: String,
 }
@@ -460,21 +554,54 @@ enum Applied {
     Type(PaneId, String),
 }
 
-fn resolve(r: &Ref, made: &[Option<PaneId>]) -> Result<PaneId, String> {
+fn resolve(r: &Ref, made: &[Option<Made>]) -> Result<PaneId, String> {
     match r {
         Ref::Pane(id) => Ok(id.clone()),
-        Ref::Made(n) => made.get(*n).cloned().flatten().ok_or_else(|| format!("${} made no pane", n + 1)),
+        Ref::Made(n) => match made.get(*n) {
+            Some(Some(Made::Pane(id))) => Ok(id.clone()),
+            _ => Err(format!("${} made no pane", n + 1)),
+        },
     }
 }
 
-fn apply(action: &Action, made: &[Option<PaneId>], canvas: &mut dyn Canvas) -> Result<Applied, String> {
+fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Result<Applied, String> {
     let resolve = |r: &Ref| resolve(r, made);
     let done = |words: String, reverse: Option<Reverse>| Ok(Applied::Done(Done { made: None, reverse: reverse.into_iter().collect(), words }));
     match action {
         Action::Open { what, name } => {
             let pane = canvas.open(what, name.as_deref())?;
-            let words = match what { Open::Terminal => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into() };
-            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words }))
+            let words = match what { Open::Terminal(_) => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into() };
+            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words }))
+        }
+        Action::OpenSpace { folder, name } => {
+            let from = canvas.shown();
+            let (space, new) = match canvas.space_at(folder) {
+                Some(space) => (space, false),
+                None => (canvas.new_space(folder, name.as_deref())?, true),
+            };
+            if let Err(e) = canvas.go(Some(&space)) {
+                // No space is left behind that the user was not taken to.
+                if new { let _ = canvas.close_space(&space); }
+                return Err(e);
+            }
+            // Undo runs newest first: go back, then close.
+            let mut reverse = vec![];
+            if new { reverse.push(Reverse::CloseSpace(space.clone())); }
+            if from.as_ref() != Some(&space) { reverse.push(Reverse::Go(from)); }
+            let words = if new { format!("opened a space at {}", folder.display()) } else { format!("went to {}", canvas.space_label(&space)) };
+            Ok(Applied::Done(Done { made: Some(Made::Space(space)), reverse, words }))
+        }
+        Action::Go { space } => {
+            let space = match space {
+                SpaceRef::Space(id) => id.clone(),
+                SpaceRef::Made(n) => match made.get(*n) {
+                    Some(Some(Made::Space(id))) => id.clone(),
+                    _ => return Err(format!("${} opened no space", n + 1)),
+                },
+            };
+            let from = canvas.shown();
+            canvas.go(Some(&space))?;
+            done(format!("went to {}", canvas.space_label(&space)), (from.as_ref() != Some(&space)).then(|| Reverse::Go(from)))
         }
         Action::Close { pane } => {
             let id = resolve(pane)?;
@@ -514,7 +641,7 @@ fn apply(action: &Action, made: &[Option<PaneId>], canvas: &mut dyn Canvas) -> R
         Action::Delegate { agent, name, brief } => {
             let pane = canvas.delegate(agent, name, brief)?;
             let label = crate::programs::saved_program(agent)["name"].as_str().unwrap_or(&agent.0).to_owned();
-            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(pane), words: format!("started {label} on {name}") }))
+            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words: format!("started {label} on {name}") }))
         }
         Action::Message { pane, text } => {
             let id = resolve(pane)?;
@@ -545,8 +672,8 @@ fn sentence(words: &[String]) -> String {
 /// after a message runs before it is known to have arrived.
 pub struct Run {
     actions: Vec<Action>,
-    /// One per action done: the pane it made.
-    made: Vec<Option<PaneId>>,
+    /// One per action done: what it made.
+    made: Vec<Option<Made>>,
     undo: Vec<Reverse>,
     words: Vec<String>,
     report: Vec<String>,
@@ -599,7 +726,7 @@ impl Run {
     fn done(&mut self, done: Done) {
         self.step(None);
         let i = self.made.len();
-        let pane = done.made.as_ref().map(|p| format!(" (pane {})", p.0)).unwrap_or_default();
+        let pane = match &done.made { Some(Made::Pane(p)) => format!(" (pane {})", p.0), Some(Made::Space(s)) => format!(" (space {})", s.0), None => String::new() };
         self.report.push(format!("{}. {}: done{pane}", i + 1, self.actions[i].verb()));
         self.made.push(done.made);
         self.undo.extend(done.reverse);
@@ -640,6 +767,8 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
             Reverse::Unwire(a, b) => canvas.unwire(a, b),
             Reverse::Set(key, old) => canvas.set(key, old).map(drop),
             Reverse::Forget(line) => canvas.forget(line),
+            Reverse::Go(space) => canvas.go(space.as_ref()),
+            Reverse::CloseSpace(space) => canvas.close_space(space),
         };
         if let Err(e) = result { skipped.push(e); }
     }

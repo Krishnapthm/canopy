@@ -333,7 +333,7 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
             if tool.is_none() { emit(BrainEvent::ToolCall { id: CallId(c.id.clone()), name: c.name.clone(), summary: one_line(&format!("{} {}", c.name, c.args), 120) }); }
             let reply = match (tool, args) {
                 _ if host.stopped() => ToolReply::error("stopped by the user"),
-                (None, _) => ToolReply::error(format!("no tool `{}`: the tools are look and act", c.name)),
+                (None, _) => ToolReply::error(format!("no tool `{}`: the tools are look, act and ask", c.name)),
                 (_, Err(e)) => ToolReply::error(e),
                 (Some(tool), Ok(args)) => host.tool(ToolCallId(c.id.clone()), tool, args),
             };
@@ -530,7 +530,7 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
     let worker = {
         let (handle, pending, events) = (handle.clone(), pending.clone(), events);
         std::thread::spawn(move || {
-            let setup = Setup { name: spec.name.clone(), profile: spec.profile.clone(), system: spec.system.clone(), tools: if spec.tools { orchestrator::definitions() } else { vec![] } };
+            let setup = Setup { name: spec.name.clone(), profile: spec.profile.clone(), system: spec.system.clone(), tools: if spec.tools { orchestrator::definitions_with_ask() } else { vec![] } };
             let mut msgs = spec.history;
             let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), pending: pending.clone(), events: events.clone(), replies };
             while work.recv().is_ok() {

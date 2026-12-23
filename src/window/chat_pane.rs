@@ -224,6 +224,8 @@ impl AppWindow {
             }
             "chat.stop" => {
                 self.chat.stop_act();
+                let asked = self.chat.stop_ask();
+                self.chat_send(asked, cx);
                 if let Some((pending, card)) = self.chat.drop_act() {
                     self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
                     self.chat_send(vec![card], cx);
@@ -361,6 +363,8 @@ impl AppWindow {
     /// One `look` or `act` call of the brain.
     fn chat_tool(&mut self, call: ToolCallId, tool: orchestrator::Tool, args: Value, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         match tool {
+            // The controller turns `ask` into a question card; none reaches the window.
+            orchestrator::Tool::Ask => self.chat.tool_reply(call, ToolReply::error(orchestrator::NO_TOOLS)),
             orchestrator::Tool::Look => self.orchestrator_look(call, &args, window, cx),
             orchestrator::Tool::Act => {
                 if self.chat.report_turn() {
@@ -434,6 +438,8 @@ impl AppWindow {
         self.chat_write_trace(window, cx);
         let events = self.chat.acted(&outcome.line, outcome.undo);
         self.chat_send(events, cx);
+        // A list that outlived its turn: the chat can follow its switch now.
+        self.chat_follow_space(window, cx);
         self.chat_push_state(profiles, cx);
         if !same {
             self.chat_toast("The last actions finished after the chat changed", outcome.text, Level::Warning, Some(open_chat()), window, cx);
@@ -564,6 +570,7 @@ impl AppWindow {
             let ended = self.chat.detach(generation);
             if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended, cx); self.chat_push_state(&profiles, cx); }
             self.chat_apply_queued(window, cx);
+            self.chat_follow_space(window, cx);
             return self.chat_housekeeping(window, cx);
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -591,6 +598,8 @@ impl AppWindow {
             self.chat_overflowed(&profiles, window, cx);
             self.chat_apply_queued(window, cx);
             self.chat_check_plan(&profiles, window, cx);
+            // A turn that switched spaces takes the chat there now.
+            self.chat_follow_space(window, cx);
             self.chat_housekeeping(window, cx);
         }
     }

@@ -187,8 +187,9 @@ pub struct Mapped {
     pub tool: Option<(ToolCallId, Tool, Value)>,
     /// Worth telling the user when they are looking elsewhere.
     pub alert: Option<Alert>,
-    /// A question a newer one replaced: the brain still waits and is told no.
-    pub decline: Option<ApprovalId>,
+    /// What to tell a brain that still waits for something it will not get: a question a newer
+    /// one replaced, or an `ask` that cannot be shown.
+    pub decline: Option<BrainCommand>,
 }
 
 /// Why the chat wants the user's eyes (`orchestrator.notify`).
@@ -287,13 +288,38 @@ fn question_text(questions: &[Question]) -> String {
     }).collect::<Vec<_>>().join("\n\n")
 }
 
+/// A question waiting for the user: the brain's own, or a call of our `ask` tool.
+struct Waiting {
+    id: ApprovalId,
+    questions: Vec<Question>,
+    tool: bool,
+}
+
+impl Waiting {
+    /// The user's answers, one list per question, as the brain takes them.
+    fn answered(&self, chosen: &[Vec<String>]) -> BrainCommand {
+        let answers = self.questions.iter().zip(chosen);
+        if !self.tool {
+            return BrainCommand::Answer { id: self.id.clone(), answers: answers.map(|(q, picks)| (q.id.clone(), picks.clone())).collect() };
+        }
+        let text = answers.map(|(q, picks)| format!("{}: {}", q.text, picks.join(", "))).collect::<Vec<_>>().join("\n");
+        BrainCommand::ToolReply { id: ToolCallId(self.id.0.clone()), reply: ToolReply::ok(format!("The user answered.\n{text}")) }
+    }
+
+    /// No answer is coming.
+    fn unanswered(&self, why: &str) -> BrainCommand {
+        if self.tool { return BrainCommand::ToolReply { id: ToolCallId(self.id.0.clone()), reply: ToolReply::error(why) }; }
+        BrainCommand::Approve { id: self.id.clone(), allow: false, always: false }
+    }
+}
+
 /// The mapping state of one turn: the tool calls waiting for their results, open approvals and
 /// the questions waiting for an answer.
 #[derive(Default)]
 pub struct Turn {
     seq: u64,
     tools: Vec<OpenCall>,
-    question: Option<(ApprovalId, Vec<Question>)>,
+    question: Option<Waiting>,
     /// When the reasoning that is streaming began, unix seconds.
     thinking_since: Option<u64>,
     approvals: BTreeMap<String, (String, String)>,
@@ -339,6 +365,10 @@ impl Turn {
             BrainEvent::Progress { id: call, text } => if let Some(open) = self.tools.iter().find(|t| t.call == call) {
                 m.push.push(push("progress", json!({ "id": open.id, "text": text })));
             },
+            BrainEvent::Tool { id, tool: Tool::Ask, args } => match orchestrator::questions(&args) {
+                Ok(questions) => self.ask(Waiting { id: ApprovalId(id.0), questions, tool: true }, brain, &mut m),
+                Err(e) => m.decline = Some(BrainCommand::ToolReply { id, reply: ToolReply::error(format!("The user was not asked. {e}")) }),
+            },
             BrainEvent::Tool { id, tool, args } => {
                 // `act` leaves its own line; a `look` is a step like any tool, ended by
                 // [`Chat::looked`].
@@ -350,14 +380,7 @@ impl Turn {
                 }
                 m.tool = Some((id, tool, args));
             }
-            BrainEvent::Question { id, questions } => {
-                // One card at a time: the earlier one closes and its request is answered.
-                m.decline = self.question.as_ref().map(|(open, _)| open.clone()).filter(|open| *open != id);
-                self.drop_question(brain, &mut m);
-                m.push.push(question_card(&id, &questions, None));
-                m.alert = Some(Alert::Question(brain::one_line(&question_text(&questions), 160)));
-                self.question = Some((id, questions));
-            }
+            BrainEvent::Question { id, questions } => self.ask(Waiting { id, questions, tool: false }, brain, &mut m),
             BrainEvent::ToolCall { id: call, name, summary } => {
                 self.seq += 1;
                 let id = format!("tool-{}", self.seq);
@@ -377,7 +400,7 @@ impl Turn {
                 self.approvals.insert(id.0, (tool, detail));
             }
             BrainEvent::ApprovalCancelled { id } => {
-                if self.question.as_ref().is_some_and(|(open, _)| *open == id) { self.drop_question(brain, &mut m); }
+                if self.question.as_ref().is_some_and(|open| open.id == id) { self.drop_question(brain, &mut m); }
                 if let Some((tool, detail)) = self.approvals.remove(&id.0) { m.push.push(Self::approval(&id.0, &tool, &detail, "denied")); }
             }
             BrainEvent::TurnDone { usage, .. } => {
@@ -394,35 +417,41 @@ impl Turn {
         m
     }
 
+    /// Shows a question. One card at a time: an earlier one closes and its request is answered.
+    fn ask(&mut self, new: Waiting, brain: &str, m: &mut Mapped) {
+        m.decline = self.question.as_ref().filter(|open| open.id != new.id).map(|open| open.unanswered("a newer question replaced this one"));
+        self.drop_question(brain, m);
+        m.push.push(question_card(&new.id, &new.questions, None));
+        m.alert = Some(Alert::Question(brain::one_line(&question_text(&new.questions), 160)));
+        self.question = Some(new);
+    }
+
     /// The person's message as the answer to the open question, if there is one, and its card as
     /// answered. With several questions each gets the whole message, so the brain reads the
     /// answers from it.
     fn answer_question(&mut self, text: &str) -> Option<(BrainCommand, Value, String)> {
-        let (id, questions) = self.question.take()?;
-        let chosen = vec![vec![text.to_owned()]; questions.len()];
-        let card = question_card(&id, &questions, Some(&chosen));
-        let asked = question_text(&questions);
-        Some((BrainCommand::Answer { id, answers: questions.into_iter().map(|q| (q.id, vec![text.to_owned()])).collect() }, card, asked))
+        let open = self.question.take()?;
+        let chosen = vec![vec![text.to_owned()]; open.questions.len()];
+        let card = question_card(&open.id, &open.questions, Some(&chosen));
+        Some((open.answered(&chosen), card, question_text(&open.questions)))
     }
 
     /// The buttons' answer to the question `id`, one list per question in order: the command, the
     /// answered card, the question and the answer as the thread keeps them.
     fn choose(&mut self, id: &str, chosen: &[Vec<String>]) -> Option<(BrainCommand, Value, String, String)> {
-        let (open, questions) = self.question.as_ref()?;
-        if open.0 != id || chosen.len() != questions.len() || chosen.iter().any(Vec::is_empty) { return None; }
+        let open = self.question.as_ref()?;
+        if open.id.0 != id || chosen.len() != open.questions.len() || chosen.iter().any(Vec::is_empty) { return None; }
         // Only the offered answers, one of them unless the question takes more.
-        if questions.iter().zip(chosen).any(|(q, picks)| (!q.multi && picks.len() > 1) || picks.iter().any(|p| !q.options.iter().any(|o| o.label == *p))) { return None; }
-        let (id, questions) = self.question.take()?;
-        let card = question_card(&id, &questions, Some(chosen));
-        let asked = question_text(&questions);
+        if open.questions.iter().zip(chosen).any(|(q, picks)| (!q.multi && picks.len() > 1) || picks.iter().any(|p| !q.options.iter().any(|o| o.label == *p))) { return None; }
+        let open = self.question.take()?;
+        let card = question_card(&open.id, &open.questions, Some(chosen));
         let said = chosen.iter().map(|picks| picks.join(", ")).collect::<Vec<_>>().join("\n");
-        let answers = questions.into_iter().zip(chosen).map(|(q, picks)| (q.id, picks.clone())).collect();
-        Some((BrainCommand::Answer { id, answers }, card, asked, said))
+        Some((open.answered(chosen), card, question_text(&open.questions), said))
     }
 
     /// The turn went on without an answer: the card says so and the thread keeps the question.
     fn drop_question(&mut self, brain: &str, m: &mut Mapped) {
-        let Some((id, questions)) = self.question.take() else { return };
+        let Some(Waiting { id, questions, .. }) = self.question.take() else { return };
         m.push.push(question_card(&id, &questions, Some(&[])));
         m.record.push(Entry::Assistant { text: question_text(&questions), brain: brain.to_owned() });
     }
@@ -489,6 +518,11 @@ pub struct Chat {
     follow: bool,
     pick: Project,
     active: Project,
+    /// The space the orchestrator's own list showed during the running turn: the chat follows
+    /// there once the turn ends.
+    going: Option<Project>,
+    /// The canvas is switching spaces because an action of ours says so.
+    ours: bool,
     /// The local spaces, for the project picker: each project and its name.
     spaces: Vec<(Project, String)>,
     thread_id: ThreadId,
@@ -533,8 +567,8 @@ pub struct Chat {
     pending_act: Option<PendingAct>,
     /// Numbers the act cards and lines.
     acts: u64,
-    /// The last act that can be undone: its line's id and the reverses.
-    undo: Option<(String, Vec<Reverse>)>,
+    /// The last act that can be undone: the thread of its line, the line's id and the reverses.
+    undo: Option<(ProjectSlug, ThreadId, String, Vec<Reverse>)>,
     /// An `act` list is running (a message of it is being typed), and whether it was stopped.
     acting: bool,
     act_stopped: bool,
@@ -564,7 +598,7 @@ enum Overflow {
 
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
-        Self { store, follow, pick: Project::general(), active: Project::general(), spaces: vec![], thread_id: ThreadId::main(),
+        Self { store, follow, pick: Project::general(), active: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, overflow: Overflow::None,
@@ -591,7 +625,7 @@ impl Chat {
         self.scene = None;
         self.reports.clear();
         self.pending_act = None;
-        self.undo = None;
+        self.going = None;
         self.act_stopped = true;
         self.report_turn = false;
         self.idle = None;
@@ -627,8 +661,22 @@ impl Chat {
     /// Whether a thread ended since the last call (reset by it), so memory can note it.
     pub fn take_ended(&mut self) -> bool { std::mem::take(&mut self.ended) }
 
+    /// Set around an action that switches spaces, so the running turn is not cut off by it.
+    pub fn switching_spaces(&mut self, on: bool) { self.ours = on; }
+
+    /// The space the running turn's actions went to, if they left the thread's.
+    pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
+
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
+    /// A switch the running turn made itself waits for that turn and its list to end; one the user makes does
+    /// not, and cuts the turn off.
     pub fn set_spaces(&mut self, spaces: Vec<(Project, String)>, active: Project) -> bool {
+        // A stopped turn's list may still be typing a message: its line belongs here too.
+        if (self.running || self.acting) && (self.ours || self.going.as_ref() == Some(&active)) {
+            (self.spaces, self.going) = (spaces, Some(active));
+            return false;
+        }
+        self.going = None;
         self.moving(|c| { c.spaces = spaces; c.active = active; })
     }
 
@@ -974,6 +1022,7 @@ impl Chat {
             if self.running { BrainCommand::Steer(framed) } else { BrainCommand::SendUser(framed) }
         });
         self.report_turn = false;
+        if answered.is_some() { self.trace.waiting(false); }
         let entry = Entry::User { text: text.to_owned() };
         let mut events = vec![];
         if let Some((card, asked)) = answered {
@@ -1027,6 +1076,21 @@ impl Chat {
 
     pub fn running(&self) -> bool { self.running }
 
+    /// The user stopped the turn while our `ask` waited: the brain is told and the card closes.
+    /// A CLI's own question is withdrawn by the CLI itself.
+    pub fn stop_ask(&mut self) -> Vec<Value> {
+        let Some(open) = self.turn.question.as_ref().filter(|q| q.tool) else { return vec![] };
+        self.command(open.unanswered("The user stopped the turn."));
+        let brain = self.live.as_ref().map_or_else(String::new, |l| l.name.clone());
+        let mut m = Mapped::default();
+        self.turn.drop_question(&brain, &mut m);
+        self.trace.waiting(false);
+        if let Ok(t) = self.thread() {
+            for e in m.record { if let Err(err) = t.append(e) { tracing::warn!("chat history: {err}"); } }
+        }
+        m.push
+    }
+
     /// The user picked answers on the card `id`: what to tell the brain and the pane.
     pub fn answer(&mut self, id: &str, chosen: &[Vec<String>]) -> Result<(BrainCommand, Vec<Value>), String> {
         let (command, card, asked, said) = self.turn.choose(id, chosen).ok_or("that question is no longer waiting, or the answer is not one of its choices")?;
@@ -1036,6 +1100,7 @@ impl Chat {
             let _ = t.append(Entry::User { text: said });
             self.store.set_status(&t, Status::Working);
         }
+        self.trace.waiting(false);
         Ok((command, vec![card]))
     }
 
@@ -1077,6 +1142,7 @@ impl Chat {
         let entry = Turn::approval(&card, "act", &detail, "pending");
         self.turn.approvals.insert(card.clone(), ("act".into(), detail));
         self.pending_act = Some(PendingAct { card, call, args });
+        self.trace.waiting(true);
         if let Ok(t) = self.thread() { self.store.set_status(&t, Status::Waiting); }
         entry
     }
@@ -1086,6 +1152,7 @@ impl Chat {
         if self.pending_act.as_ref()?.card != id { return None; }
         let pending = self.pending_act.take()?;
         let (pane, entry) = self.turn.answer(id, decision)?;
+        self.trace.waiting(false);
         if let Ok(t) = self.thread() {
             let _ = t.append(entry);
             self.store.set_status(&t, Status::Working);
@@ -1104,12 +1171,29 @@ impl Chat {
         if line.is_empty() { return vec![]; }
         self.acts += 1;
         let id = format!("act-{}", self.acts);
-        if !reverses.is_empty() { self.undo = Some((id.clone(), reverses)); }
+        if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), reverses)); }
         self.add(Entry::Act { id, line: line.to_owned() }).unwrap_or_default()
     }
 
     /// What the last act did, to take it back. Undo works once.
-    pub fn take_undo(&mut self) -> Option<Vec<Reverse>> { self.undo.take().map(|u| u.1) }
+    pub fn take_undo(&mut self) -> Option<Vec<Reverse>> {
+        self.offers_undo()?;
+        self.undo.take().map(|u| u.3)
+    }
+
+    /// The id of the act line that offers Undo, when its thread is the one shown.
+    fn offers_undo(&self) -> Option<&str> {
+        let (slug, thread, line, _) = self.undo.as_ref()?;
+        (*slug == self.current().slug && *thread == self.thread_id).then_some(line.as_str())
+    }
+
+    /// A helper's card. It goes to the thread of the space the helper runs in, which is where
+    /// its reports are read: after a `go`, not the thread the turn runs in.
+    pub fn add_helper(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
+        let Some(there) = self.going.as_ref().filter(|p| self.follow && p.slug != self.current().slug) else { return self.add(entry) };
+        self.store.open(there, &ThreadId::main()).and_then(|t| t.append(entry)).map_err(|e| format!("could not save to the chat thread: {e}"))?;
+        Ok(vec![])
+    }
 
     /// The check a helper reported: the proof its next report carries.
     pub fn note_check(&mut self, pane: &str, check: Check) { self.checks.insert(pane.to_owned(), check); }
@@ -1157,14 +1241,17 @@ impl Chat {
         let live = self.live.as_ref()?;
         match &event {
             BrainEvent::ModelCall(usage) => self.trace.model_call(usage),
-            BrainEvent::Tool { id, tool, args } => self.trace.tool_started(id, *tool, args),
+            // An `ask` is time waiting for the user, which `trace_wait` records.
+            BrainEvent::Tool { id, tool: tool @ (Tool::Look | Tool::Act), args } => self.trace.tool_started(id, *tool, args),
             _ => {}
         }
         // A reply streams many pieces: none of them is stored, so none of them reads the disk.
         let piece = matches!(event, BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Progress { .. } | BrainEvent::Plan(_));
         let mut m = self.turn.map(event, &live.name, now);
-        if let Some(id) = m.decline.take() { live.brain.send(BrainCommand::Approve { id, allow: false, always: false }); }
+        if let Some(command) = m.decline.take() { live.brain.send(command); }
         if piece { return Some(m); }
+        self.trace.waiting(self.turn.question.is_some() || !self.turn.approvals.is_empty());
+        let live = self.live.as_ref()?;
         if let Some((_, Fix::Compact)) = &m.problem {
             if self.overflow == Overflow::Retried {
                 self.overflow = Overflow::None;
@@ -1319,7 +1406,7 @@ impl Chat {
             running: self.running,
             steer: true,
             usage: self.usage,
-            undo: self.undo.as_ref().map(|u| u.0.clone()),
+            undo: self.offers_undo().map(str::to_owned),
             folder: self.current().folder.clone(),
         }
     }
@@ -1356,7 +1443,7 @@ impl Chat {
     pub fn history(&self) -> Value {
         let stored = self.thread().map(|t| t.entries()).unwrap_or_default();
         let mut entries: Vec<Value> = stored.iter().enumerate().map(|(i, e)| entry_json(&e.entry, i)).collect();
-        entries.extend(self.turn.question.as_ref().map(|(id, questions)| question_card(id, questions, None)["args"]["entry"].clone()));
+        entries.extend(self.turn.question.as_ref().map(|q| question_card(&q.id, &q.questions, None)["args"]["entry"].clone()));
         entries.extend(self.turn.approvals.iter().map(|(id, (tool, detail))| json!({ "kind": "approval", "id": id, "tool": tool, "detail": detail, "state": "pending" })));
         push("history", json!({ "entries": entries }))
     }
@@ -1364,6 +1451,7 @@ impl Chat {
     /// The person answered an approval: the command for the brain and the updated entry for the pane.
     pub fn approve(&mut self, id: &str, decision: Decision) -> Result<(BrainCommand, Value), String> {
         let (pane, entry) = self.turn.answer(id, decision).ok_or("that approval is no longer waiting")?;
+        self.trace.waiting(!self.turn.approvals.is_empty() || self.turn.question.is_some());
         if let Ok(t) = self.thread() {
             let _ = t.append(entry);
             self.store.set_status(&t, if self.turn.approvals.is_empty() { Status::Working } else { Status::Waiting });
@@ -1938,6 +2026,100 @@ mod tests {
             chat.listing.as_mut().unwrap().found.insert("fast".into(), Found { access: catalog::Access::Ready, models: vec![model(efforts)] });
             assert_eq!(chat.resolve(&fast, &person).unwrap().effort, kept, "{efforts:?}");
         }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn space(path: &str) -> Project { Project::folder(std::path::Path::new(path)) }
+
+    #[test]
+    fn a_switch_the_turn_made_waits_for_its_end_and_loses_nothing() {
+        let (mut chat, dir) = chat("going");
+        let (old, new) = (space("/work/old"), space("/work/new"));
+        let spaces = || vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned())];
+        chat.set_spaces(spaces(), old.clone());
+        // Attached once the chat is in its space: moving there ends a process.
+        let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
+        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()));
+        chat.send("open a space and a terminal", "claude", Scene::default());
+        // `[open space, open terminal]`: the list shows the new space, then adds to it.
+        chat.switching_spaces(true);
+        assert!(!chat.set_spaces(spaces(), new.clone()));
+        chat.switching_spaces(false);
+        assert!(!chat.set_spaces(spaces(), new.clone()), "a later sync of the same space holds too");
+        assert_eq!((chat.current(), chat.going()), (&old, Some(&new)));
+        chat.add_helper(Entry::Helper { pane: "t9".into(), name: "fix".into(), task: "go".into() }).unwrap();
+        chat.start_act();
+        // The turn ends while a message of the list is still being typed.
+        chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
+        assert!(!chat.set_spaces(spaces(), new.clone()), "the list's line is not written yet");
+        assert!(chat.finish_act(generation));
+        chat.acted("Opened a space at /work/new, opened a terminal", vec![Reverse::Go(None)]);
+        assert!(chat.set_spaces(spaces(), new.clone()), "the turn is over: the chat follows");
+        assert_eq!((chat.current(), chat.going()), (&new, None));
+        // The new thread has only the helper that runs there; the line stayed where the turn was.
+        let entries = |p: &Project| chat.store.open(p, &ThreadId::main()).unwrap().entries().into_iter().map(|e| e.entry).collect::<Vec<_>>();
+        assert!(matches!(entries(&new).as_slice(), [Entry::Helper { .. }]), "{:?}", entries(&new));
+        assert!(matches!(entries(&old).as_slice(), [Entry::User { .. }, Entry::Act { .. }]), "{:?}", entries(&old));
+        // Its Undo is offered with its line, not in the other thread.
+        assert!(chat.take_undo().is_none());
+        chat.set_spaces(spaces(), old.clone());
+        assert_eq!(chat.take_undo(), Some(vec![Reverse::Go(None)]));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_space_the_user_picks_during_a_turn_still_cuts_it_off() {
+        let (mut chat, dir, _) = live_chat("going-user");
+        let (old, new, other) = (space("/work/old"), space("/work/new"), space("/work/other"));
+        chat.set_spaces(vec![], old.clone());
+        chat.send("go", "claude", Scene::default());
+        chat.switching_spaces(true);
+        chat.set_spaces(vec![], new.clone());
+        chat.switching_spaces(false);
+        assert!(chat.set_spaces(vec![], other.clone()));
+        assert_eq!((chat.current(), chat.going(), chat.running()), (&other, None, false));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    fn ask_tool(id: &str, args: Value) -> BrainEvent { BrainEvent::Tool { id: ToolCallId(id.into()), tool: Tool::Ask, args } }
+
+    fn colours() -> Value { json!({"questions": [{"text": "Which color?", "choices": [{"label": "Blue", "description": "calm"}, {"label": "Red"}]}]}) }
+
+    #[test]
+    fn the_ask_tool_is_a_question_card_answered_as_the_tool_result() {
+        let answer = |command: &BrainCommand| match command {
+            BrainCommand::ToolReply { id, reply } => (id.0.clone(), reply.ok, reply.text.clone()),
+            other => panic!("{other:?}"),
+        };
+        let mut turn = Turn::default();
+        let m = turn.map(ask_tool("c1", colours()), "codex", 0);
+        assert_eq!(m.push[0]["args"]["entry"]["kind"], "question");
+        assert!(m.tool.is_none() && m.alert.is_some());
+        let (command, ..) = turn.choose("c1", &[vec!["Red".into()]]).unwrap();
+        assert_eq!(answer(&command), ("c1".into(), true, "The user answered.\nWhich color?: Red".into()));
+        // A typed answer is the tool result too.
+        turn.map(ask_tool("c2", colours()), "codex", 0);
+        let (command, ..) = turn.answer_question("teal").unwrap();
+        assert!(answer(&command).2.ends_with("Which color?: teal"));
+        // A newer question closes it and says so to the call that waits.
+        turn.map(ask_tool("c3", colours()), "codex", 0);
+        let m = turn.map(ask_tool("c4", colours()), "codex", 0);
+        assert!(closed(&m.push[0]));
+        assert_eq!(answer(&m.decline.unwrap()), ("c3".into(), false, "a newer question replaced this one".into()));
+        // A bad call never shows a card.
+        for bad in [json!({}), json!({"questions": []}), json!({"questions": [{"text": "x", "choices": [{"label": "only"}]}]}), json!({"questions": [{"text": " ", "choices": [{"label": "a"}, {"label": "b"}]}]})] {
+            let mut turn = Turn::default();
+            let m = turn.map(ask_tool("b", bad.clone()), "codex", 0);
+            assert!(m.push.is_empty() && !answer(&m.decline.unwrap()).1, "{bad}");
+        }
+        // Stopping the turn closes the card; a CLI's own question is left to the CLI.
+        let (mut chat, dir, generation) = live_chat("stop-ask");
+        chat.send("go", "codex", Scene::default());
+        chat.on_event(generation, ask_tool("c5", colours()), 0).unwrap();
+        assert!(chat.stop_ask().iter().any(closed));
+        assert!(chat.answer("c5", &[vec!["Red".into()]]).is_err());
+        chat.on_event(generation, colour("7"), 0).unwrap();
+        assert!(chat.stop_ask().is_empty());
         std::fs::remove_dir_all(dir).ok();
     }
 }
