@@ -3838,6 +3838,15 @@ impl AppWindow {
                     cx.notify();
                     return;
                 }
+                // A terminal's canvas pane goes by its address, so `pane` may name either (a helper
+                // card, a toast): go to it as `agent.focus` does.
+                if let Some(id) = Self::owned(a, "pane") && self.model.pane_of(&id).is_some() && self.canvas_state.doc.panes.iter().any(|p| p.id == id) {
+                    // Asked by the user: not left under the orchestrator they clicked in.
+                    if person { self.uncover_orchestrator(window, cx); }
+                    self.focus_agent(&id);
+                    if self.has_canvas() { self.enter_canvas_agent(id, window, cx); }
+                    return;
+                }
                 if Self::arg(a, "pane").is_none()
                     && let Some(terminal) = Self::arg(a, "terminal")
                     && let Some(block) = self.chrome.visible_blocks().into_iter().find(|n| n.terminal() == Some(terminal))
@@ -3853,8 +3862,12 @@ impl AppWindow {
                     cx.notify();
                     return;
                 }
-                let pane = Self::owned(a, "pane").or_else(|| Self::arg(a, "terminal").and_then(|t| self.model.pane_of(t)));
-                let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else { return self.fail("no such pane") };
+                let pane = Self::owned(a, "pane").map(|p| self.model.pane_of(&p).unwrap_or(p)).or_else(|| Self::arg(a, "terminal").and_then(|t| self.model.pane_of(t)));
+                let Some(p) = pane.filter(|p| self.model.tab_of(p).is_some()) else {
+                    // A helper that ended has no pane left: say which one.
+                    let ended = Self::arg(a, "pane").and_then(|id| self.chat.helpers().into_iter().find(|(t, _)| t == id));
+                    return self.fail(ended.map_or_else(|| "no such pane".into(), |(_, name)| format!("{name} has ended")));
+                };
                 self.focused_block = None;
                 self.model.focus_pane(&p);
                 self.focused_pane = None;

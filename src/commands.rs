@@ -210,7 +210,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("tab.next", &[], "Show the next tab."),
     cmd("tab.prev", &[], "Show the previous tab."),
     cmd("pane.zoom", &[opt("pane")], "Toggle a pane between its split and the full tile area or Classic tab. On the free canvas, expand or collapse a terminal pane."),
-    cmd("pane.focus", &[opt("pane"), opt("terminal")], "Focus a pane (or the pane showing a terminal); a file, browser or other canvas pane is selected and brought into view."),
+    cmd("pane.focus", &[opt("pane"), opt("terminal")], "Focus a pane (or the pane showing a terminal; a terminal's address works as its pane); a file, browser or other canvas pane is selected and brought into view."),
     cmd("pane.go", &[req("direction")], "Focus the neighboring pane to the \"left\", \"right\", \"up\" or \"down\". Classic also considers focusable mods."),
     cmd("pane.swap", &[opt("direction"), opt("pane"), opt("target")], "Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or focused Classic pane."),
     cmd("pane.resize", &[req("direction"), opt("px")], "Grow the selected tiled pane toward left, right, up or down by px (defaults to tile.resize_step)."),

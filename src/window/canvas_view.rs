@@ -7262,6 +7262,40 @@ mod input_tests {
         (view, cx)
     }
 
+    const FOCUS: &str = "window::canvas_view::input_tests::pane_focus_by_address";
+
+    #[test]
+    fn pane_focus_takes_a_terminal_address() { in_own_process(FOCUS); }
+
+    /// A helper card and a toast name a terminal by its address, which is its canvas pane's id.
+    #[gpui::test]
+    fn pane_focus_by_address(cx: &mut TestAppContext) {
+        if !running_alone(FOCUS) { return; }
+        let (view, cx) = panes(cx);
+        // The fixture's image pane names a missing file, which would fail for its own reason.
+        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
+        for tiled in [false, true] {
+            view.update_in(cx, |this, window, cx| {
+                if tiled { this.tile_canvas(true, window, cx); }
+                this.canvas_state.selected.clear();
+                this.canvas_state.mode = true;
+                this.surface.expanded = true;
+                let reply = this.run_as("pane.focus", json!({"pane":"t1"}), true, window, cx);
+                assert!(reply.get("error").is_none(), "tiled {tiled}: {reply}");
+                assert_eq!(this.canvas_state.selected, ["t1"], "tiled {tiled}");
+                assert!(!this.canvas_state.mode && !this.surface.expanded, "tiled {tiled}: entered, the chat no longer over it");
+            });
+            cx.run_until_parked();
+        }
+        view.update_in(cx, |this, window, cx| {
+            let helper = crate::thread::Entry::Helper { pane: "t7".into(), name: "Haiku 2".into(), task: String::new() };
+            this.chat.add(helper).unwrap();
+            let reply = this.run_as("pane.focus", json!({"pane":"t7"}), true, window, cx);
+            assert_eq!(reply["error"], "Haiku 2 has ended");
+            assert_eq!(this.run_as("pane.focus", json!({"pane":"nope"}), true, window, cx)["error"], "no such pane");
+        });
+    }
+
     const DRAFT: &str = "window::canvas_view::input_tests::dirty_panel_guard";
 
     #[test]
