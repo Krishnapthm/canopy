@@ -1,6 +1,6 @@
 # Verification
 
-Verification helpers are agents that check your app on a real device, one device each, and bring back evidence. The orchestrator starts them with `canopy spawn --device`, each one drives its own simulator or browser pane, and each reports a check with screenshots that show up in the chat pane. Reach for them when you want "does the login flow still work?" answered by something that tapped through it, not by a guess.
+Verification helpers are agents that check your app on a real device, one device each, and bring back evidence. The orchestrator starts them with `canopy spawn --device`, each one drives its own simulator or browser pane, and each reports a check with screenshots that show up in the chat. Reach for them when you want "does the login flow still work?" answered by something that tapped through it, not by a guess.
 
 Two agents tapping the same simulator corrupt each other's run, so a device has at most one holder at a time. That hold is a lease.
 

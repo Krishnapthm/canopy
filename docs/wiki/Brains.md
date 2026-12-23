@@ -9,7 +9,7 @@ of those CLIs. A brain can also be a model endpoint you configure, see [API brai
 
 ## Pick a brain
 
-You can also pick from the model button under the chat pane's input. Its menu lists the models of every brain that can be used in one list, then the selected brain's efforts (see [the model menu](Orchestrator#the-model-menu)). A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
+You can also pick from the model button under the chat's input. Its menu lists the models of every brain that can be used in one list, then the selected brain's efforts (see [the model menu](Orchestrator#the-model-menu)). A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
 
 ```toml
 [brain]
@@ -159,7 +159,7 @@ without any CLI installed.
 
 A key is optional. A server on this machine needs none. A cloud URL does, and
 without one the toast says **No API key set** with a **Set API key** button. To
-set or replace it, pick the API brain in the chat pane, open the **+** menu in the input and
+set or replace it, pick the API brain in the chat, open the **+** menu in the input and
 choose **Set API key...**; the prompt hides what you type. **Remove API key**
 deletes it. The key goes to your system keychain (macOS Keychain, or the Secret
 Service on Linux, which GNOME Keyring and KWallet provide) under the service
@@ -208,7 +208,7 @@ read-only tools and `canopy` and `hc` commands allowed without asking. Codex
 runs in a read-only sandbox. When it needs a file changed, it starts a
 helper, which is a real terminal pane you can watch.
 
-Anything else the brain wants to run asks you first, in the chat pane. Your
+Anything else the brain wants to run asks you first, in the chat. Your
 answer reaches the CLI as it asked: Claude over the same pipe it writes to,
 Codex as its approval request. "Always" lasts until the brain's process ends.
 
@@ -228,7 +228,7 @@ threads/<project>-<hash>/main.summary.md   the running summary
 threads/<project>-<hash>/main.meta.json    session ids and the brain last used
 ```
 
-Which thread the chat shows follows your active space, unless you turned `orchestrator.follow_space` off or pinned a project in the pane (see [Orchestrator](Orchestrator#the-chat-pane)). The transcript is written from the brain's own events as they arrive, one line per message, tool call and approval. **Open in terminal** in the chat pane starts the agent's own resume command on the thread's saved session id.
+Which thread the chat shows follows your active space, unless you turned `orchestrator.follow_space` off or pinned a project in the chat (see [Orchestrator](Orchestrator#the-chat)). The transcript is written from the brain's own events as they arrive, one line per message, tool call and approval. **Open in terminal** under the chat header's **More** button starts the agent's own resume command on the thread's saved session id.
 
 Quit and reopen Canopy and a thread resumes by its session id. A brain's
 process runs only while a turn is in flight or a session is open, and

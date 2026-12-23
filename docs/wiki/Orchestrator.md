@@ -50,7 +50,7 @@ A command from a Canopy terminal carries the terminal's id. Canopy decides what 
 | Peer | an agent, on panes wired to it | message, read, group and close them |
 | Observer | any agent | list panes |
 
-A refusal says which rule applied and what to do: `only the orchestrator or the agent that spawned t3 may stop it`. It reaches the agent as an error and you see a warning toast naming the agent, with a jump to it. Commands that act on you (for example `orchestrator.set`, resuming a session or anything in the chat pane) are yours only.
+A refusal says which rule applied and what to do: `only the orchestrator or the agent that spawned t3 may stop it`. It reaches the agent as an error and you see a warning toast naming the agent, with a jump to it. Commands that act on you (for example `orchestrator.set`, resuming a session or anything in the chat) are yours only.
 
 Tiers guard agents from their own mistakes. They are not a security boundary: any process on your computer can talk to Canopy's socket, and raw `hc send|wait|read` goes straight to the core and skips every check. The skill teaches `canopy send|wait|read <terminal>`, which ask the window first and then run the same `hc` command.
 
@@ -65,11 +65,19 @@ canopy agent stop t4
 
 A request counts as an agent's only when the terminal it comes from is running an agent. A plain Canopy shell is you: `canopy do` typed there is not checked.
 
-## The chat pane
+## The chat
 
-The chat pane is where you talk to the orchestrator: one conversation per project that runs Canopy for you. Open it with the **Orchestrator** button in the canvas's top strip or with `canopy pane new chat`. It is one of the app's own panes: put it anywhere on the canvas at any size from 240 by 280, or dock it in the Files panel. A window has one chat, so opening it again shows the one that is there. `mod:chat`, its kind when it was a mod, still works in saved canvases, commands and `[keys."mod:chat"]`.
+The chat is where you talk to the orchestrator: one conversation per project that runs Canopy for you. It has its own surface at the right edge of the window, as tall as the window, so it never crowds the canvas with pane or tab headers. Show or hide it with `Cmd+Shift+O` (`Ctrl+Alt+O` on Linux and Windows) or the **Orchestrator** button in the canvas's top strip. Showing it puts the keyboard in its input; hiding it gives the keyboard back to where it was.
 
-The header shows the project. Below the thread sits the input: a box one line high that grows as you type, with the send button (stop, while a turn runs) at its right. Under it, **+** at the left attaches files; at the right are how full the model's context is (hover it for the token counts) and the model button, which names the model in use and its effort and opens the [model menu](#the-model-menu). Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it. The helper bar has **Stop the turn**, **Switch brain**, **Open in terminal**, **New thread** and **Open memory**.
+One header row holds the project name and four buttons: **New thread**, **More** (**Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory**), **Expand orchestrator** (fill the window, and press it again to restore) and **Close orchestrator**. Drag the header to move the window. The canvas, the Files panel and the status strip keep to the rest of the window.
+
+- **Width.** Drag the surface's edge, from 320 to 900 px. The width is saved; until you drag it, it is `orchestrator.width`.
+- **Side.** `orchestrator.side = "left"` puts it on the other edge.
+- **Narrow windows.** It always leaves 480 px for the canvas. It shrinks to do so, and in a window too narrow for that and its 320 px minimum it covers the whole window instead. Close it to get the canvas back.
+
+Whether it shows and how wide it is are one setting for the window, not per space, and both survive a restart. `canopy pane new chat` shows it too, without taking the keyboard when an agent runs it. It is not a pane: it cannot be wired, read or shot. A canvas saved by an earlier version, with a chat pane or a chat tab in the Files panel, loses that pane and opens the surface instead if it was showing. No thread is lost.
+
+Below the thread sits the input: a box one line high that grows as you type, with the send button (stop, while a turn runs) at its right. Under it, **+** at the left attaches files; at the right are how full the model's context is (hover it for the token counts) and the model button, which names the model in use and its effort and opens the [model menu](#the-model-menu). Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it.
 
 ### The model menu
 
@@ -81,26 +89,26 @@ One menu changes both the model and how hard it thinks, without leaving the inpu
 
 Some rows carry a note, such as "Requires usage credits" or "Recommended". Notes are data in the agent's `headless` entry in `programs.json` (`model_notes`, `effort_notes`), so a brain without one shows none.
 
-Keys: Up and Down move, Enter picks, 1 to 9 pick one of the first nine rows, Right opens **Effort**, Left or Escape goes back, and Escape again (or a click outside) closes the menu. In a narrow pane the efforts take the menu's place, with a back row.
+Keys: Up and Down move, Enter picks, 1 to 9 pick one of the first nine rows, Right opens **Effort**, Left or Escape goes back, and Escape again (or a click outside) closes the menu. In a narrow surface the efforts take the menu's place, with a back row.
 
 ```toml
 [brain]
 models_last = ["fable"]
 ```
 
-The pane fits itself to its own width, wherever it is. Under 400 px labels fold into icons; from 768 px the thread and the input keep a readable column in the middle. Zooming the canvas scales it without changing its layout.
+The chat fits itself to the surface's width. Under 400 px labels fold into icons; from 768 px (expanded) the thread and the input keep a readable column in the middle.
 
-- **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the pane's header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
+- **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
 - **Models.** Click the model's name to pick another one. The list has a group for each brain, so **Opus 5.6** under **Claude Code** runs through the CLI you are signed in to and the same model under **Claude API** uses your key. A group shows models once its agent is installed and signed in, or its API key is set. Until then it says **Not signed in** (sign in with the agent's own CLI, then choose **Check again**) or **No API key** (choose it to enter one). Type to search by model or by group. See [Brains](Brains).
 - **Files.** The **+** button, a drop or a paste adds files and images to a message. The brain gets their paths, not their contents, so an agent CLI opens them with its own tools and an API brain sees only the path. A pasted image is saved to your temporary folder first.
 - **Tool calls.** Each call is a card with its state. Open it to see what was asked and what came back.
 - **Switching.** Switching applies to the next turn and hands the thread over to the new brain with a packet of memory, summary, latest turns and open work. During a turn it waits for the turn to end, or **Apply now** on its toast stops the turn. See [Brains](Brains#switch-brains-mid-thread). If a brain fails or reaches its limit, a toast follows `[brain] switch`: offer the fallback, switch to it, or only report.
 - **Approvals.** When the brain wants to run something outside its allowed tools, the chat shows an approval card with the whole command and Allow, Deny and Always allow. Only you can answer: `chat.approve` is a command agents cannot run.
 - **Steering.** A message sent while a turn runs is added to that turn. The button in the input stops the turn while the input is empty. A message that could not be sent stays in the input.
-- **Memory.** **Open memory** in the helper bar opens the Memory tab of the Files panel, where you read, edit, forget and review what the orchestrator remembers. See [Memory](Memory). Each turn that ends adds one line to the day's journal, and a thread that grows past `thread.compact_at` of the brain's context is summarized so the brain can carry on in a fresh session.
-- **Open in terminal.** The terminal button opens a terminal that resumes the thread's brain session with the agent's own resume command, so you can read or continue the same conversation in the CLI. It needs a saved session, so send a message first. An agent whose `programs.json` entry has no resume command shows a toast saying so.
+- **Memory.** **Open memory** under **More** opens the Memory tab of the Files panel, where you read, edit, forget and review what the orchestrator remembers. See [Memory](Memory). Each turn that ends adds one line to the day's journal, and a thread that grows past `thread.compact_at` of the brain's context is summarized so the brain can carry on in a fresh session.
+- **Open in terminal.** This entry under **More** opens a terminal that resumes the thread's brain session with the agent's own resume command, so you can read or continue the same conversation in the CLI. It needs a saved session, so send a message first. An agent whose `programs.json` entry has no resume command shows a toast saying so.
 
-The brain's process starts on the first message of a thread and ends when you leave the thread, change the brain, model or effort, or quit Canopy; nothing runs while the chat is idle. A thread resumes by the CLI's saved session id. What you see and what is saved come from the same place: every event the brain emits is both drawn in the pane and appended to the thread's transcript, so the record needs no hook in the agent.
+The brain's process starts on the first message of a thread and ends when you leave the thread, change the brain, model or effort, or quit Canopy; nothing runs while the chat is idle. A thread resumes by the CLI's saved session id. What you see and what is saved come from the same place: every event the brain emits is both drawn in the chat and appended to the thread's transcript, so the record needs no hook in the agent.
 
 ## Ask before it acts
 
@@ -131,14 +139,16 @@ The value is checked like the file at start. An unknown key or a bad value is re
 | `orchestrator.confirm` | `destructive` | `destructive`, `always` or `never`. |
 | `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
 | `orchestrator.max_helpers` | `4` | Most helpers the orchestrator keeps running. Read by the helper phase; nothing enforces it yet. |
-| `orchestrator.follow_space` | `true` | The chat pane follows your active space's project thread. Off: it stays on the project you pick. |
-| `chat.markdown` | `true` | Draw the brain's markdown formatting in the chat pane. Off shows the plain text. |
+| `orchestrator.side` | `right` | The window edge the orchestrator stands at: `right` or `left`. |
+| `orchestrator.width` | `420` | Its width in px until you drag its edge (320..900). |
+| `orchestrator.follow_space` | `true` | The chat follows your active space's project thread. Off: it stays on the project you pick. |
+| `chat.markdown` | `true` | Draw the brain's markdown formatting in the chat. Off shows the plain text. |
 
 See [Config Reference](Config-Reference) for every setting.
 
 ## How it works
 
-The chat pane only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/window/chat_pane.rs` hands the pane's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events. The view is built from the components of `crates/ai-elements`, a native version of the [AI Elements](https://elements.ai-sdk.dev) chat components, colored by your theme. It is created when the pane first comes into sight and only the items an event names are drawn again. While no chat pane is on screen it gets nothing, and it loads the thread again when it is next shown.
+`src/window/canvas_view/surface.rs` draws the surface around the whole layout: its header, its edge and the narrow-window rule; canvas.json keeps whether it is open and its width. The chat inside only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/window/chat_pane.rs` hands the chat's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events. The view is built from the components of `crates/ai-elements`, a native version of the [AI Elements](https://elements.ai-sdk.dev) chat components, colored by your theme. It is created when the chat first comes into sight and only the items an event names are drawn again. While the chat is hidden it gets nothing, and it loads the thread again when it is next shown.
 
 The chat was a mod until it became part of the app. Canopy removes the shipped `mods/chat` folder from your app home. If you had edited it, the folder stays but is not loaded, and a toast says so once.
 

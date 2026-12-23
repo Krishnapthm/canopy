@@ -64,6 +64,7 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 | Recent space / oldest space | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | [Find in the open file or plan](Files-Panel#find-in-a-file) | `Cmd+F` | `Ctrl+F` |
 | **Go to** | `Cmd+K` or `Cmd+P` | `Ctrl+Shift+K` |
+| Show or hide the [orchestrator](Orchestrator#the-chat) | `Cmd+Shift+O` | `Ctrl+Alt+O` |
 | New space | `Cmd+N` | `Ctrl+Shift+N` |
 | New terminal / terminal like the selection | `Cmd+T` / `Cmd+Shift+T` | `Ctrl+Shift+T` / `Ctrl+Alt+T` |
 | Focus fit / tile view | `Cmd+Shift+F` / `Cmd+Shift+G` | `Ctrl+Shift+F` (canvas focus) / `Ctrl+Shift+G` |

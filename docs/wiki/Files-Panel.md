@@ -160,7 +160,7 @@ An unsaved dot appears on the tab. If you select another file or tab, return to 
 
 ## Memory
 
-Memory is a tab for the orchestrator's memory files and its review list. Click **Memory** (the layers icon) in the top strip, or **Open memory** in the chat pane's helper bar. It follows the same rules as Changes: it opens as a tab, and clicking again returns to it. See [Memory](Memory#the-memory-tab) for what it shows and does.
+Memory is a tab for the orchestrator's memory files and its review list. Click **Memory** (the layers icon) in the top strip, or **Open memory** under the orchestrator header's **More** button. It follows the same rules as Changes: it opens as a tab, and clicking again returns to it. See [Memory](Memory#the-memory-tab) for what it shows and does.
 
 ## Changes
 

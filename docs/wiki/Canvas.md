@@ -162,7 +162,7 @@ Edit these in `config.toml` (see [Config Reference](Config-Reference)).
 
 ## The status strip
 
-A 24px strip under the canvas shows the branch of the open space (when it has one) and one chip per agent: a colored dot and the agent's name, agents that need you first. Click a chip to go to that agent's space and type into it right away. With more than six agents, a final **+N** chip opens the picker. The palette key sits at the right.
+A 24px strip under the canvas shows the branch of the open space (when it has one) and one chip per agent: a colored dot and the agent's name, agents that need you first. Click a chip to go to that agent's space and type into it right away. With more than six agents, a final **+N** chip opens the picker. The strip runs under the canvas and the Files panel, never under the [orchestrator](Orchestrator#the-chat).
 
 The dot beside the branch uses the [space's color](Spaces#rename-recolor-or-delete-a-space). An agent's name and dot use its [pane color](Panes#color-a-pane), including inherited colors. Without a pane color, the dot shows its current state.
 

@@ -563,8 +563,10 @@ pub struct AppWindow {
     toast_clock: Option<Task<()>>,
     /// The orchestrator chat's thread and brain (src/chat.rs; glue in window/chat_pane.rs).
     chat: crate::chat::Chat,
-    /// The chat pane's view, while a chat pane is open (window/chat_view.rs).
+    /// The chat's view, once the chat has been shown (window/chat_view.rs).
     chat_view: Option<chat_pane::ChatSlot>,
+    /// The orchestrator's surface at the window's edge (window/canvas_view/surface.rs).
+    surface: canvas_view::Surface,
     /// The window just came to front: repos are looked at again once (`track_folders`).
     folders_stale: bool,
     /// Wakes housekeeping on every redraw request (anything that changed what shows).
@@ -695,6 +697,7 @@ impl AppWindow {
             toast_clock: None,
             chat: crate::chat::Chat::new(crate::thread::Store::new(crate::thread::default_root()), true),
             chat_view: None,
+            surface: canvas_view::Surface::new(cx),
             folders_stale: false,
             _wake_on_notify: None,
             focus: cx.focus_handle(),
@@ -3485,7 +3488,7 @@ impl AppWindow {
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
-            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" => {
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
             "memory.refresh" | "memory.forget" | "memory.review" => {
@@ -5154,8 +5157,9 @@ impl AppWindow {
         // keyboard is its own (an editor, a board), like a terminal's.
         let in_pane = self.model.tab_of(slot).is_some();
         match self.copies.get(slot) {
-            // A layout block from when the chat was a mod.
-            Some(Copy { inst, .. }) if inst.name == "chat" => self.chat_body(),
+            // A layout block from when the chat was a mod; empty while the surface has the view.
+            Some(Copy { inst, .. }) if inst.name == "chat" && !self.canvas_state.doc.orchestrator.open => self.chat_body(),
+            Some(Copy { inst, .. }) if inst.name == "chat" => div().into_any_element(),
             Some(Copy { root: Some(root), inst, .. }) => div()
                 .size_full()
                 .key_context(format!("Mod mod = {}", inst.name).as_str())
@@ -5798,6 +5802,7 @@ impl Render for AppWindow {
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.sync_viewport(window);
+        self.place_orchestrator(window);
         // Window size and toolbar or status coverage determine the area the split tree fills.
         if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);
@@ -5844,6 +5849,8 @@ impl Render for AppWindow {
         let focused = self.focused_path(window, cx);
         self.layout_overlay_bounds.borrow_mut().clear();
         let tree = self.render_node(&self.chrome, &focused, None, cx);
+        // Inside the frame, so a system title bar or strip stays above both.
+        let tree = self.with_orchestrator(tree, window, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), cx);
         let tracker = self.float_tracker(cx);

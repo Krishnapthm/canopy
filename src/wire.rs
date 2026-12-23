@@ -190,7 +190,7 @@ impl Peer {
             let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_owned());
             return Peer { key: key.into(), name, rec: None, pane: Some(("file".into(), format!("file {path} - canopy pane {} {key}", pane.verbs().join("|")))) };
         }
-        if let Some(pane) = doc.panes.iter().find(|p| p.id == key && (p.mod_name().is_some() || p.kind == crate::canvas::Kind::Chat)) {
+        if let Some(pane) = doc.panes.iter().find(|p| p.id == key && p.mod_name().is_some()) {
             let kind = pane.kind_name();
             return Peer { key: key.into(), name: kind.into(), rec: None, pane: Some((kind.into(), format!("{kind} - canopy pane {} {key}", pane.verbs().join("|")))) };
         }
@@ -205,7 +205,7 @@ impl Peer {
                 crate::canvas::Kind::Sim { .. } => Some("simulator"),
                 crate::canvas::Kind::Terminal { .. } | crate::canvas::Kind::Sub { .. }
                 | crate::canvas::Kind::File { .. } | crate::canvas::Kind::Image { .. }
-                | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } | crate::canvas::Kind::Visual { .. } | crate::canvas::Kind::Chat => None,
+                | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } | crate::canvas::Kind::Visual { .. } => None,
             };
             if let Some(kind) = kind {
                 return Peer { key: key.into(), name: kind.into(), rec: None,
