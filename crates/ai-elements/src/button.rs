@@ -39,6 +39,7 @@ pub struct Button {
     label: Option<SharedString>,
     tooltip: Option<SharedString>,
     fill: Option<(Hsla, Hsla)>,
+    reveal: Option<SharedString>,
     on_click: Option<OnClick>,
     children: Vec<AnyElement>,
 }
@@ -46,7 +47,7 @@ pub struct Button {
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self { id: id.into(), variant: Variant::Default, size: ButtonSize::Default, round: false, has_icon: false, disabled: false, selected: false,
-            shrink: false, label: None, tooltip: None, fill: None, on_click: None, children: vec![] }
+            shrink: false, label: None, tooltip: None, fill: None, reveal: None, on_click: None, children: vec![] }
     }
     pub fn variant(mut self, variant: Variant) -> Self { self.variant = variant; self }
     pub fn size(mut self, size: ButtonSize) -> Self { self.size = size; self }
@@ -63,6 +64,8 @@ impl Button {
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self { self.tooltip = Some(text.into()); self }
     /// Replaces the variant's resting and hover backgrounds, for a `className` override.
     pub fn fill(mut self, rest: Hsla, hover: Hsla) -> Self { self.fill = Some((rest, hover)); self }
+    /// Invisible until the pointer is over the element of the group `name`, or the keyboard is on it.
+    pub fn reveal(mut self, name: impl Into<SharedString>) -> Self { self.reveal = Some(name.into()); self }
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.on_click = Some(Box::new(f)); self }
 }
 
@@ -109,6 +112,7 @@ impl RenderOnce for Button {
         let focus = if self.variant == Variant::Destructive { t.destructive.opacity(if t.dark { 0.4 } else { 0.2 }) } else { t.ring.opacity(0.5) };
         let ring_shadow: Vec<_> = std::iter::once(ring(focus, rem)).chain(shadow.iter().cloned()).collect();
         let radius = match self.size { _ if self.round => 999., ButtonSize::IconXs => RADIUS_SM - 1., _ => RADIUS_MD };
+        let reveal = self.reveal;
         gpui_base::Button::new(self.id)
             .disabled(self.disabled)
             .when(self.disabled && flat, |b| b.opacity(0.5))
@@ -127,11 +131,12 @@ impl RenderOnce for Button {
             .map(|b| if self.shrink { b.min_w_0().overflow_hidden() } else { b.flex_none() })
             .map(|b| if self.disabled { b.cursor_default() } else {
                 // The ring is a shadow, so a see-through button needs a fill to stay see-through.
-                b.cursor_pointer().focus_visible(move |s| s.shadow(ring_shadow).border_color(t.ring).bg(t.background.blend(bg)))
+                b.cursor_pointer().focus_visible(move |s| s.shadow(ring_shadow).border_color(t.ring).bg(t.background.blend(bg)).opacity(1.))
             })
             .on_hover(move |over, _, cx| hovered.update(cx, |h, cx| if *h != *over { *h = *over; cx.notify(); }))
             .when_some(self.tooltip, |b, text| b.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.clone())).into()))
             .when_some(self.on_click, |b, f| b.on_click(f))
+            .when_some(reveal, |b, group| b.opacity(0.).group_hover(group, |s| s.opacity(1.)))
             .children(self.children)
     }
 }

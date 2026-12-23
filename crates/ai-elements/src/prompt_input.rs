@@ -10,7 +10,7 @@ use gpui::{
     ExternalPaths, FocusHandle, Focusable, FontWeight, Image, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, Role,
     SharedString, Subscription, Window, canvas, div, prelude::*,
 };
-use gpui_base::input::{Backspace, Enter, InputEditorStyle, InputEvent, Paste, Textarea, TextareaState};
+use gpui_base::input::{Backspace, Enter, InputEditorStyle, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
 use gpui_base::motion::Presence;
 use gpui_base::transition;
 
@@ -74,6 +74,11 @@ struct OpenMenu {
 pub struct PromptInput {
     input: Entity<TextareaState>,
     attachments: Vec<Attachment>,
+    /// The messages Up and Down walk, oldest first.
+    history: Vec<SharedString>,
+    /// The history entry last shown and the draft it covers. It only counts while the text is
+    /// still that entry: once edited, the text is the draft.
+    recall: Option<(usize, SharedString)>,
     names: bool,
     status: PromptStatus,
     disabled: bool,
@@ -107,7 +112,7 @@ impl PromptInput {
             InputEvent::PressEnter { shift: true, .. } | InputEvent::PasteWithoutText | InputEvent::GutterQuote { .. } => {}
         });
         Self {
-            input, attachments: vec![], names: true, status: PromptStatus::Ready, disabled: false, submit_while_streaming: false,
+            input, attachments: vec![], history: vec![], recall: None, names: true, status: PromptStatus::Ready, disabled: false, submit_while_streaming: false,
             width: Width::Regular, layout: PromptLayout::default(), items: vec![MenuItem::add_attachments()], tools: None, menu: None, geometry: Rc::default(), _events: events,
         }
     }
@@ -169,6 +174,39 @@ impl PromptInput {
         cx.notify();
     }
 
+    /// What Up and Down walk, oldest first; empty ones and repeats in a row are left out. A recalled
+    /// entry gives way to the draft when the history under it changes.
+    pub fn set_history(&mut self, mut history: Vec<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
+        history.retain(|text| !text.is_empty());
+        history.dedup();
+        if history == self.history { return; }
+        if let Some((_, draft)) = self.recalled(cx) { self.set_text(draft, window, cx); }
+        (self.history, self.recall) = (history, None);
+    }
+
+    fn recalled(&self, cx: &App) -> Option<(usize, SharedString)> {
+        let text = self.text(cx);
+        self.recall.clone().filter(|(at, _)| self.history.get(*at) == Some(&text))
+    }
+
+    /// Up (`older`) on the first visual line shows the message before, Down on the last the one
+    /// after, and past the newest the draft. Anywhere else the arrow stays the textarea's.
+    fn walk(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled || self.input.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some() { return; }
+        let input = self.input.read(cx);
+        if !input.selected_range().is_empty() || !input.caret_on_edge_row(older) { return; }
+        let (at, draft) = match (self.recalled(cx), older) {
+            (None, true) if !self.history.is_empty() => (self.history.len() - 1, self.text(cx)),
+            (Some((at, draft)), true) if at > 0 => (at - 1, draft),
+            (Some((at, draft)), false) => (at + 1, draft),
+            _ => return,
+        };
+        let text = self.history.get(at).unwrap_or(&draft).clone();
+        self.recall = (at < self.history.len()).then_some((at, draft));
+        self.set_text(text, window, cx);
+        cx.stop_propagation();
+    }
+
     pub fn text(&self, cx: &App) -> SharedString { self.input.read(cx).value() }
 
     pub fn attachments(&self) -> &[Attachment] { &self.attachments }
@@ -190,6 +228,7 @@ impl PromptInput {
     /// Empties the text and the attachments: call it once a [`PromptEvent::Submit`] is accepted.
     pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.attachments.clear();
+        self.recall = None;
         self.input.update(cx, |input, cx| input.set_value(String::new(), window, cx));
         cx.notify();
     }
@@ -331,8 +370,10 @@ impl Render for PromptInput {
         let t = Tokens::of(cx);
         let rem = window.rem_size();
         let pad = u(12.).to_pixels(rem);
+        // Stacked, the footer is right under the text.
+        let bottom = if self.layout == PromptLayout::Inline { pad } else { u(4.).to_pixels(rem) };
         self.input.update(cx, |input, _| {
-            input.set_editor_paddings(Edges::all(pad));
+            input.set_editor_paddings(Edges { bottom, ..Edges::all(pad) });
             input.set_editor_style(InputEditorStyle {
                 foreground: t.foreground, muted_foreground: t.muted_foreground, caret: t.foreground, selection: t.selection,
                 ..Default::default()
@@ -384,12 +425,14 @@ impl Render for PromptInput {
             .capture_action(cx.listener(Self::paste))
             .capture_action(cx.listener(Self::backspace))
             .capture_action(cx.listener(Self::enter))
+            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.walk(true, window, cx)))
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| this.walk(false, window, cx)))
             // The textarea reports a sending Enter and lets it through; unclaimed, it would type a newline.
             .on_action(|_: &Enter, _, _| {})
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if !this.disabled { this.add_attachments(paths.paths().iter().map(Attachment::from_path).collect(), cx); }
             }));
-        let footer = || addon().justify_between().on_mouse_down(MouseButton::Left, focus_footer);
+        let footer = || addon().justify_between().debug_selector(|| "prompt-footer".into()).on_mouse_down(MouseButton::Left, focus_footer);
         let row = |items: Vec<AnyElement>| div().flex().min_w_0().items_center().gap(u(4.)).children(items);
         let body = if inline {
             let box_ = group.when(!self.attachments.is_empty(), |d| d.child(header.pt(u(12.)).pb(u(0.))))
@@ -402,9 +445,9 @@ impl Render for PromptInput {
                 .child(row(extra).justify_end());
             div().flex().flex_col().w_full().min_w_0().child(box_).child(under).into_any_element()
         } else {
-            group.child(header)
-                .child(textarea.min_h(u(64.)).child(Textarea::new(&self.input)))
-                .child(footer().child(row(trigger.into_iter().chain(extra).collect())).child(submit))
+            group.when(!self.attachments.is_empty(), |d| d.child(header.pb(u(0.))))
+                .child(textarea.child(Textarea::new(&self.input)))
+                .child(footer().pt(u(4.)).pb(u(8.)).child(row(trigger.into_iter().chain(extra).collect())).child(submit))
                 .into_any_element()
         };
 
@@ -506,7 +549,7 @@ mod tests {
         assert_eq!(submits(&events), ["go"]);
         input.update(cx, |input, cx| { input.set_status(PromptStatus::Error, cx); input.set_disabled(true, cx) });
         cx.simulate_keystrokes("enter");
-        click(cx, 515., 121.);
+        click(cx, 515., 73.);
         assert_eq!(submits(&events).len(), 1);
     }
 
@@ -515,12 +558,66 @@ mod tests {
         let (input, events, cx) = open(cx);
         cx.simulate_input("go");
         cx.run_until_parked();
-        click(cx, 515., 121.);
+        click(cx, 515., 73.);
         assert_eq!(submits(&events), ["go"]);
         input.update(cx, |input, cx| { input.set_submit_while_streaming(true); input.set_status(PromptStatus::Streaming, cx) });
         cx.run_until_parked();
-        click(cx, 515., 121.);
+        click(cx, 515., 73.);
         assert_eq!(events.borrow().last(), Some(&PromptEvent::Stop));
+    }
+
+    #[gpui::test]
+    fn up_and_down_walk_the_history_and_give_the_draft_back(cx: &mut TestAppContext) {
+        let (input, _, cx) = open(cx);
+        cx.update(|window, cx| input.update(cx, |input, cx| input.set_history(
+            ["one", "two\nlines", "two\nlines", "", "three"].map(Into::into).into(), window, cx)));
+        cx.simulate_input("draft");
+        for (key, shown) in [("up", "three"), ("up", "two\nlines"),
+            // Inside the message the arrow moves the caret, and at its first line it walks on.
+            ("up", "two\nlines"), ("up", "one"), ("up", "one"),
+            ("down", "two\nlines"), ("down", "three"), ("down", "draft"), ("down", "draft")] {
+            cx.simulate_keystrokes(key);
+            assert_eq!(text(&input, cx), shown, "{key}");
+        }
+        // Editing a recalled message makes it the draft.
+        cx.simulate_keystrokes("up");
+        cx.simulate_input("!");
+        cx.simulate_keystrokes("down");
+        assert_eq!(text(&input, cx), "three!");
+        cx.simulate_keystrokes("up down");
+        assert_eq!(text(&input, cx), "three!");
+        // A selection, Shift and a composing IME keep their arrows.
+        cx.simulate_keystrokes("shift-up");
+        assert_eq!(text(&input, cx), "three!", "shift selects");
+        cx.simulate_keystrokes("up");
+        assert_eq!(text(&input, cx), "three!", "a selection collapses");
+        cx.update(|window, cx| input.read(cx).input.clone().update(cx, |textarea, cx| textarea.replace_and_mark_text_in_range(None, "ni", None, window, cx)));
+        cx.simulate_keystrokes("up");
+        assert_eq!(text(&input, cx), "nithree!", "composing");
+    }
+
+    #[gpui::test]
+    fn another_thread_gives_the_draft_back(cx: &mut TestAppContext) {
+        let (input, _, cx) = open(cx);
+        let set = |history: &[&str], cx: &mut VisualTestContext| {
+            let history: Vec<SharedString> = history.iter().map(|t| (*t).to_owned().into()).collect();
+            cx.update(|window, cx| input.update(cx, |input, cx| input.set_history(history, window, cx)));
+        };
+        set(&["mine"], cx);
+        cx.simulate_input("draft");
+        cx.simulate_keystrokes("up");
+        set(&["theirs"], cx);
+        assert_eq!(text(&input, cx), "draft");
+        cx.simulate_keystrokes("up");
+        assert_eq!(text(&input, cx), "theirs");
+    }
+
+    #[gpui::test]
+    fn a_one_line_draft_is_one_line_high(cx: &mut TestAppContext) {
+        let (_, _, cx) = open(cx);
+        // The border, 12 above and 4 below 20 of text, then 4, the 32 px buttons and 8.
+        let height = cx.debug_bounds("prompt-footer").unwrap().bottom() - px(16.) + px(1.);
+        assert_eq!(height, px(82.));
     }
 
     #[gpui::test]
@@ -580,11 +677,11 @@ mod tests {
         click(cx, 300., 25.);
         assert!(textarea_focused(&input, cx), "header");
         cx.update(|window, cx| window.blur(cx));
-        click(cx, 300., 121.);
+        click(cx, 300., 73.);
         assert!(textarea_focused(&input, cx), "footer");
         input.update(cx, |input, cx| input.set_menu(vec![], cx));
         cx.run_until_parked();
-        click(cx, 515., 121.);
+        click(cx, 515., 73.);
         assert!(!textarea_focused(&input, cx), "the submit button");
     }
 
@@ -598,7 +695,7 @@ mod tests {
         let highlighted = |input: &Entity<PromptInput>, cx: &mut VisualTestContext| {
             input.read_with(cx, |input, cx| input.menu.as_ref().and_then(|menu| menu.view.read(cx).highlighted()))
         };
-        click(cx, 45., 121.);
+        click(cx, 45., 73.);
         assert!(input.read_with(cx, |input, _| input.menu_open()));
         assert_eq!(highlighted(&input, cx), None, "opened by pointer");
         cx.simulate_keystrokes("down");
@@ -626,27 +723,27 @@ mod tests {
     #[gpui::test]
     fn the_menu_picks_by_pointer_and_a_press_outside_only_closes_it(cx: &mut TestAppContext) {
         let (input, events, cx) = open(cx);
-        click(cx, 45., 121.);
-        click(cx, 515., 121.);
+        click(cx, 45., 73.);
+        click(cx, 515., 73.);
         assert!(!input.read_with(cx, |input, _| input.menu_open()));
         assert!(events.borrow().is_empty(), "submit under the layer is not pressed");
-        click(cx, 45., 121.);
-        click(cx, 45., 121.);
+        click(cx, 45., 73.);
+        click(cx, 45., 73.);
         assert!(!input.read_with(cx, |input, _| input.menu_open()), "the trigger closes it");
-        click(cx, 45., 121.);
-        // Below the trigger: 137 + 4, then border and padding.
-        click(cx, 100., 162.);
+        click(cx, 45., 73.);
+        // Below the trigger: 89 + 4, then border and padding.
+        click(cx, 100., 114.);
         assert_eq!(events.borrow().as_slice(), [PromptEvent::PickFiles]);
     }
 
     #[gpui::test]
     fn the_menu_opens_above_when_the_pane_ends_below_the_trigger(cx: &mut TestAppContext) {
         let (input, events, cx) = open(cx);
-        cx.simulate_resize(size(px(560.), px(160.)));
-        click(cx, 45., 121.);
+        cx.simulate_resize(size(px(560.), px(110.)));
+        click(cx, 45., 73.);
         assert!(input.read_with(cx, |input, _| input.menu_open()));
-        // Above the trigger: 105 - 4 - 42, then border and padding.
-        click(cx, 100., 80.);
+        // Above the trigger: 57 - 4 - 42, then border and padding.
+        click(cx, 100., 32.);
         assert_eq!(events.borrow().as_slice(), [PromptEvent::PickFiles]);
     }
 }

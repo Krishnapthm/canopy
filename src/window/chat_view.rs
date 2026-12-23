@@ -29,7 +29,7 @@ use std::rc::Rc;
 
 /// CSS px at 100%, as the components count (`ai_elements::u`).
 /// From the pane's bottom to the model menu's: the composer's padding, the input's footer and a gap.
-const ABOVE_UNDER: f32 = 57.;
+const ABOVE_UNDER: f32 = 53.;
 /// The model menu's width, less in a narrower pane.
 const MENU: f32 = 280.;
 
@@ -535,6 +535,8 @@ pub(in crate::window) struct ChatPane {
     files: Rc<RefCell<HashMap<String, Option<SharedString>>>>,
     /// The composer asks for an answer.
     asking: bool,
+    /// The user's messages changed since the composer last took them.
+    history_stale: bool,
     /// `chat.trace` and `chat.reasoning`.
     trace: Fold,
     reasoning: Fold,
@@ -559,7 +561,7 @@ impl ChatPane {
         let thread = cx.new(ai::ConversationState::new);
         Self {
             app, this: cx.weak_entity(), state: None, transcript: Transcript::default(), thread, prompt, menu: None,
-            texts: HashMap::new(), live: None, open: HashMap::new(), picked: HashMap::new(), files: Rc::default(), asking: false,
+            texts: HashMap::new(), live: None, open: HashMap::new(), picked: HashMap::new(), files: Rc::default(), asking: false, history_stale: false,
             trace: Fold::default(), reasoning: Fold::default(), width: Width::Regular, markdown, _events: events,
         }
     }
@@ -579,6 +581,7 @@ impl ChatPane {
     }
 
     fn event(&mut self, event: Event, cx: &mut Context<Self>) {
+        self.history_stale |= matches!(event, Event::History { .. } | Event::Entry { entry: Entry::User { .. } });
         match &event {
             Event::History { .. } => { self.texts.clear(); self.open.clear(); self.picked.clear(); self.files.borrow_mut().clear(); self.live = None; }
             Event::Delta { text } => match &self.live {
@@ -855,6 +858,28 @@ impl ChatPane {
             .into_any_element()
     }
 
+    /// The user's message. Its copy button shows on hover, and hangs into the gap under the
+    /// bubble, so it takes no room; the group spans both, so the pointer can reach it.
+    fn user(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> AnyElement {
+        let body = self.text(ix, text, cx);
+        let group = SharedString::from(format!("chat-user-{ix}"));
+        let copied = Some(typed(text)).filter(|t| !t.is_empty()).unwrap_or(text).to_owned();
+        ai::Message::new(("chat-message", ix), ai::Role::User)
+            .child(div().group(group.clone()).flex().flex_col().items_end().max_w_full().min_w_0().mb(u(-24.))
+                .child(ai::MessageContent::new(ai::Role::User).child(body))
+                .child(div().debug_selector(move || format!("chat-user-copy-{ix}")).child(ai::MessageAction::new(("chat-copy", ix), "copy-lucide")
+                    .label("Copy").tooltip("Copy").reveal(group)
+                    .on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()))))))
+            .into_any_element()
+    }
+
+    /// Gives the composer the messages Up and Down walk.
+    fn sync_history(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let history = self.transcript.entries.iter()
+            .filter_map(|e| match e { Entry::User { text } => Some(SharedString::from(typed(text).to_owned())), _ => None }).collect();
+        self.prompt.update(cx, |prompt, cx| prompt.set_history(history, window, cx));
+    }
+
     /// A card the person can fold: open or closed as they left it, else `default`.
     fn card(&self, ix: usize, title: String, state: ai::ToolState, default: bool, cx: &mut Context<Self>) -> ai::Tool {
         let this = cx.weak_entity();
@@ -986,7 +1011,7 @@ impl ChatPane {
     fn item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(entry) = self.transcript.entries.get(ix).cloned() else { return self.tail(ix, cx) };
         match entry {
-            Entry::User { text } => { let body = self.text(ix, &text, cx); Self::message(ix, ai::Role::User, body).into_any_element() }
+            Entry::User { text } => self.user(ix, &text, cx),
             Entry::Assistant { text } => self.assistant(ix, text, cx),
             // Folded into the trace before they get here.
             Entry::Tool { .. } | Entry::Reasoning { .. } => div().into_any_element(),
@@ -1041,6 +1066,15 @@ impl ChatPane {
     }
 }
 
+/// What the user typed, without the list of attached files [`with_files`] put under it.
+fn typed(text: &str) -> &str {
+    const HEAD: &str = "Attached files:\n";
+    let Some(at) = text.rfind(HEAD) else { return text };
+    let before = &text[..at];
+    let listed = text[at + HEAD.len()..].lines().all(|line| line.starts_with("- `") && line.ends_with('`'));
+    if listed && (before.is_empty() || before.ends_with("\n\n")) { before.trim_end() } else { text }
+}
+
 /// Presses `label` on one question: its only choice, or one of several.
 fn choose(picks: &mut Vec<String>, multi: bool, label: String) {
     if let Some(at) = picks.iter().position(|p| *p == label) { picks.remove(at); return; }
@@ -1056,6 +1090,7 @@ impl Render for ChatPane {
             let text = if asking { "Type your own answer" } else { "Ask the orchestrator" };
             self.prompt.update(cx, |prompt, cx| prompt.set_placeholder(text, window, cx));
         }
+        if std::mem::take(&mut self.history_stale) { self.sync_history(window, cx); }
         let (rows, joins, measured) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
         let conversation = ai::Conversation::new("chat-thread", &self.thread, move |ix, _, _, cx| {
                 rows.update(cx, |this, cx| this.item(ix, cx)).unwrap_or_else(|_| div().into_any_element())
@@ -1085,7 +1120,7 @@ impl Render for ChatPane {
 
 #[cfg(test)]
 mod tests {
-    use super::{ApprovalState, Change, Entry, Event, Transcript, choose, file_in, model_menu, trigger};
+    use super::{ApprovalState, Change, Entry, Event, Transcript, choose, file_in, model_menu, trigger, typed, with_files};
     use crate::brain::catalog::{Access, Kind, Model, ModelGroup};
     use crate::chat::{BrainInfo, BrainKind, ChatState, ThreadRow};
     use crate::programs::{Note, Tone};
@@ -1163,6 +1198,22 @@ mod tests {
     }
 
     #[test]
+    fn an_unpicked_effort_shows_the_level_the_model_runs_at() {
+        let mut listed = group("a", "Claude Code", Access::Ready, &["Opus 5", "Haiku 5"]);
+        listed.models[0].effort = Some("high".into());
+        let shown = |model: &str, picked: &str| {
+            let mut s = state("a", model, vec![listed.clone()], &["low", "high"]);
+            s.effort = picked.into();
+            let ticked: Vec<String> = model_menu(&s).0.iter().flat_map(|r| &r.submenu).filter(|r| r.selected).map(|r| r.label.to_string()).collect();
+            (trigger(&s).effort, ticked)
+        };
+        assert_eq!(shown("opus-5", ""), (Some("High".into()), vec!["High".into()]));
+        assert_eq!(shown("opus-5", "low"), (Some("Low".into()), vec!["Low".into()]));
+        // A model whose level is not known goes by its name alone.
+        assert_eq!(shown("haiku-5", ""), (None, vec![]));
+    }
+
+    #[test]
     fn the_button_names_the_model_and_its_effort() {
         let groups = || vec![group("a", "Claude Code", Access::Ready, &["Opus 5"])];
         let mut s = state("a", "opus-5", groups(), &["medium"]);
@@ -1197,22 +1248,6 @@ mod tests {
         assert_eq!(read[4], Entry::Helper { terminal: "t2".into(), name: "reviewer".into() });
         assert_eq!(read[5], Entry::Verify { check: "login".into(), ok: true, shots: vec!["/tmp/a.png".into()], steps: None });
         assert!(matches!((&read[6], &read[7]), (Entry::Notice { .. }, Entry::Notice { .. })));
-    #[test]
-    fn an_unpicked_effort_shows_the_level_the_model_runs_at() {
-        let mut listed = group("a", "Claude Code", Access::Ready, &["Opus 5", "Haiku 5"]);
-        listed.models[0].effort = Some("high".into());
-        let shown = |model: &str, picked: &str| {
-            let mut s = state("a", model, vec![listed.clone()], &["low", "high"]);
-            s.effort = picked.into();
-            let ticked: Vec<String> = model_menu(&s).0.iter().flat_map(|r| &r.submenu).filter(|r| r.selected).map(|r| r.label.to_string()).collect();
-            (trigger(&s).effort, ticked)
-        };
-        assert_eq!(shown("opus-5", ""), (Some("High".into()), vec!["High".into()]));
-        assert_eq!(shown("opus-5", "low"), (Some("Low".into()), vec!["Low".into()]));
-        // A model whose level is not known goes by its name alone.
-        assert_eq!(shown("haiku-5", ""), (None, vec![]));
-    }
-
         assert_eq!(read[8], Entry::Report { line: "login-test finished".into() });
         assert_eq!(read[9], Entry::Reasoning { text: "look first".into(), seconds: 2 });
         assert!(Entry::deserialize(&json!({"kind":"video"})).is_err());
@@ -1282,6 +1317,14 @@ mod tests {
         t.apply(event("turn", json!({"running":false})));
         t.apply(event("history", json!({"entries":[{"kind":"user","text":"hi"},{"kind":"reasoning","text":"a","seconds":0},{"kind":"tool","name":"Bash","summary":"ls","ok":null}]})));
         assert_eq!((t.len(), traced(&t).label(false).as_str()), (2, "Thought, 1 step"));
+    }
+
+    #[test]
+    fn copy_and_history_take_what_was_typed() {
+        let file = ai::Attachment::from_path("/tmp/a.png");
+        assert_eq!(typed(&with_files("look at\n\nthis", &[file.clone()])), "look at\n\nthis");
+        assert_eq!(typed(&with_files("", &[file])), "");
+        for text in ["plain", "Attached files: none", "see\n\nAttached files:\nnothing"] { assert_eq!(typed(text), text); }
     }
 
     #[test]

@@ -324,6 +324,38 @@ mod tests {
         }
     }
 
+    const MESSAGE_TEST: &str = "window::canvas_view::surface::tests::the_users_message_headless";
+
+    #[test]
+    fn a_sent_message_is_copied_from_under_its_bubble_and_recalled_by_up() { in_own_process(MESSAGE_TEST); }
+
+    #[gpui::test]
+    fn the_users_message_headless(cx: &mut TestAppContext) {
+        if !running_alone(MESSAGE_TEST) { return; }
+        let (view, cx) = open_window(cx, "message-test", "", json!({"id":"root","type":"canvas","titlebar":"none"}));
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        let chat = view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
+            this.open_orchestrator(true, window, cx);
+            chat.update(cx, |chat, cx| chat.apply(vec![json!({"name": "history", "args": {"entries": [
+                {"kind": "user", "text": "open **it**\n\nAttached files:\n- `/tmp/a.png`"}, {"kind": "assistant", "text": "Done."}]}})], cx)).unwrap();
+            chat
+        });
+        cx.run_until_parked();
+        // The button hangs under the bubble; the pointer gets there without leaving the message.
+        let button = cx.debug_bounds("chat-user-copy-0").unwrap();
+        cx.simulate_mouse_move(button.center() - gpui::point(px(0.), button.size.height), None, Default::default());
+        cx.simulate_mouse_move(button.center(), None, Default::default());
+        cx.simulate_click(button.center(), Default::default());
+        assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("open **it**"));
+        view.update_in(cx, |this, window, cx| this.open_orchestrator(true, window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("up");
+        assert_eq!(chat.read_with(cx, |chat, cx| chat.prompt.read(cx).text(cx).to_string()), "open **it**");
+    }
+
     const SURFACE_TEST: &str = "window::canvas_view::surface::tests::the_surface_headless";
 
     #[test]
