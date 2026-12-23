@@ -479,7 +479,9 @@ mod tests {
         let mut line = String::new();
         BufReader::new(&there).read_line(&mut line).unwrap();
         assert!(!line.contains("tell"), "{line}");
+        // Also shut our own side: a dropped peer can stay open in another test's child until it execs.
         drop(there);
+        let _ = here.shutdown(std::net::Shutdown::Write); // errors when the peer is already gone
         let mut told = None;
         write_reply(&here, reply, |t| told = Some(t));
         assert_eq!(told, Some(tell));
