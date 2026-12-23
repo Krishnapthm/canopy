@@ -1,0 +1,69 @@
+---
+title: quick start
+description: From nothing to a small team of agents in about fifteen minutes.
+---
+
+You end with two wired agents, then let the orchestrator add a third. You need a project folder and Claude Code or Codex, signed in.
+
+## install
+
+Run this in your terminal, then open Canopy from your apps.
+
+```sh
+curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh
+```
+
+You see **Welcome to Canopy**.
+
+## open
+
+1. Click **Open a space**.
+2. Next to **Folder**, click **Add**, then **Choose**, and pick your project.
+3. Click **Open space**.
+
+You get an empty canvas, with your space in the top strip and the toolbar at the bottom.
+
+![A new empty space with the top strip above and the toolbar below](shots/empty-space)
+
+## start
+
+1. Click **Agent** on the toolbar and pick one.
+2. Double-click its pane so your typing goes to it.
+3. Ask for something small and real:
+
+```text
+Add a --verbose flag to the CLI and update the README.
+```
+
+A spinner shows it is working. If it needs you, you see a bell. Press `Cmd+Esc` to get back to the canvas.
+
+## wire
+
+1. Start a second agent from **Agent**.
+2. Hover the first agent's pane and drag a **+** handle onto the second.
+
+A line joins them. That [wire](wiring) lets each agent find and message the other.
+
+![Two agent panes joined by a wire](shots/wire)
+
+## review
+
+When the first agent finishes, double-click the second and type:
+
+```text
+Review the diff from the agent you're wired to and send it your findings.
+```
+
+The findings arrive in the first agent's prompt, marked as coming from its peer. A peer's message never counts as your approval.
+
+## orchestrate
+
+Press `Cmd+Shift+O` to open the [orchestrator](orchestrator) chat, and ask:
+
+```text
+Start a helper to write tests for --verbose, then tile everything.
+```
+
+A new agent appears and your panes snap into a grid. The chat shows one line of what it did, with **Undo**. The orchestrator asks before it ends an agent or closes a running terminal.
+
+That's the whole loop. [Concepts](concepts) explains the words you just met.

@@ -1,0 +1,25 @@
+{
+  "name": "canopy-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fumadocs-core": "^17.0.4",
+    "fumadocs-mdx": "^16.1.6",
+    "fumadocs-ui": "^17.0.4",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "shiki": "^4.8.2"
+  },
+  "devDependencies": {
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "typescript": "5.9"
+  }
+}

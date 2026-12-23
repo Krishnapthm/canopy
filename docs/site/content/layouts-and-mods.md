@@ -1,0 +1,66 @@
+---
+title: layouts and mods
+description: Reshape the window with plain files, or ask an agent to.
+---
+
+A **layout** is a JSON file that arranges the window. A **mod** is a small JavaScript program that draws part of it. Both live in `~/.config/canopy`, and saving one reloads it.
+
+![The layout cards under Look in Settings](shots/layouts)
+
+## ask
+
+The quickest way is to tell an agent in Canopy what you want:
+
+```text
+Read ~/.config/canopy/AGENTS.md, then move the toolbar to the top.
+```
+
+That file is the guide to layouts and mods, installed with the app.
+
+## layouts
+
+1. Press `Cmd+Shift+P` and run **Duplicate layout**.
+2. Edit `layouts/main-copy.json` and save.
+
+Change the copy, not the original. Shipped layouts and mods are replaced on every start, and an original you edited is moved aside under a new name.
+
+If a layout locks you out, press `Ctrl+Option+Shift+Esc` to get the default back.
+
+## mods
+
+> **Careful:** a mod has your full access. It can read files and run programs, so read one before you install it.
+
+This one lists your spaces and jumps to the one you click. Create two files in `~/.config/canopy/mods/spaces-list/`.
+
+`mod.json` says where it first appears:
+
+```json
+{ "place": "right", "size": 240 }
+```
+
+`main.js` draws it:
+
+```js
+import { View, div } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { spaces, theme, run } from "canopy";
+
+export default class SpacesList extends View {
+  render() {
+    const t = theme();
+    return v_flex().size_full().bg(t.surface).p(10).gap(4).children(
+      spaces().map((s) =>
+        div().id(`space-${s.id}`).text_color(s.active ? t.foreground : t.muted)
+          .on_click(() => run("space.select", { id: s.id }))
+          .child(s.name)));
+  }
+}
+```
+
+Then check it:
+
+```sh
+canopy check ~/.config/canopy/mods/spaces-list
+```
+
+The check loads the mod but does not lay it out, so look at it in the app too. The full API is in `canopy.d.ts` next to the guide. To start from a shipped mod, run **Duplicate mod**.

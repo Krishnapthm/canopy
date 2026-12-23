@@ -1,0 +1,43 @@
+---
+title: browser
+description: See your app beside the agent building it, and point at what's wrong.
+---
+
+A browser pane keeps web pages right next to your agents. Put your dev server on the canvas and watch changes land.
+
+## open
+
+Click **Browser** in the top strip, type `localhost:3000` and press `Enter`. The page opens in the [files panel](files). Choose **Move to canvas** from the **⋯** menu to place it with your other panes.
+
+Click the page to use it. Click outside to rest it as a snapshot, which keeps the canvas fast. `Cmd`-click a link in a terminal to open it here.
+
+## annotate
+
+Click **Annotate** to freeze the page. Then:
+
+1. Click an element, or drag over an area, and type your note.
+2. Click **Choose agent** if Canopy hasn't picked one.
+3. Click **Send all**.
+
+Your agent gets the note, the address, the element and a marked-up picture. **Pen**, **Box** and **Text** let you draw on the page too. Hold `Space` to use the live page, and press `Esc` to leave.
+
+![A browser pane in annotate mode with a comment on a button](shots/annotate-web)
+
+## agents
+
+An agent can open a page beside itself, then check its own work:
+
+```sh
+canopy pane new browser localhost:3000 --wire
+canopy pane read p2   # title and text of the page
+canopy pane shot p2   # a screenshot
+```
+
+To stop other agents from steering it, one agent can run `canopy pane lease p2`. You can always take it back with the lock button.
+
+## limits
+
+- Downloads are blocked.
+- Cookies are cleared when you quit. Change **Keep cookies** to **Forever** in the **⋯** menu to stay signed in (macOS 14 or later).
+- Local files open too. If styles or images are missing, choose **⋯** > **Allow folder assets…**.
+- `Cmd+Option+I` opens Web Inspector.

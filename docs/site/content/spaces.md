@@ -1,0 +1,37 @@
+---
+title: spaces
+description: One canvas per project, all visible from Home.
+---
+
+A space is one project: a folder, a name, a color and its own canvas. New terminals and agents start in that folder.
+
+## create
+
+Click **+** in the top strip, or press `Cmd+N`. Pick a recent folder, or click **Open space** to choose a name and folder. Without a folder, it opens in your home folder.
+
+## switch
+
+**Home** shows every space as a card, with a bell when an agent needs you. Double-click a card to go in, or press `Cmd+Shift+H` to come back.
+
+- `Cmd+1` to `Cmd+9` jump to a space in tab order.
+- `Ctrl+Tab` flips to the last one.
+- `Cmd+K` opens **Go to**, where you type a name.
+
+## edit
+
+Right-click a card for **Rename**, **Color** or **Delete space**. A color tints the space's panes so you can tell projects apart.
+
+> **Careful:** deleting a space ends all its terminals and agents, and can't be undone.
+
+Home lists recently closed spaces, so you can reopen one in the same folder.
+
+## worktrees
+
+Two agents editing one checkout trip over each other. A worktree space gives each branch its own checkout and canvas.
+
+1. Right-click the space's tab and choose **New worktree**.
+2. Type a branch name and press `Enter`.
+
+Canopy creates the branch if needed, puts the checkout under `~/.canopy/worktrees` and opens it. **Open worktree** on the same menu reopens an existing one. These appear only for Git repositories.
+
+When you're done, choose **Remove worktree**. The branch stays, but the checkout folder and its terminals go, along with any uncommitted changes.
