@@ -16,7 +16,8 @@ pub enum Role {
 }
 
 /// The role from `$HC_TERMINAL_ID` and what the core says about that terminal: its `canopy.role`
-/// label and whether an agent runs in it. With the core unreachable (None) a set terminal id means helper.
+/// label and whether an agent runs in it. When the id is unproven (`crate::caller`) or the core is
+/// unreachable (None), a set terminal id means helper, the role that may do least.
 pub fn role_from(terminal: Option<&str>, core: Option<&crate::wire::TerminalInfo>) -> Result<Role, MemoryError> {
     let Some(id) = terminal.filter(|t| !t.is_empty()) else { return Ok(Role::Person) };
     match core {
@@ -28,7 +29,7 @@ pub fn role_from(terminal: Option<&str>, core: Option<&crate::wire::TerminalInfo
 
 fn role_here() -> Result<Role, MemoryError> {
     let terminal = std::env::var("HC_TERMINAL_ID").ok();
-    let info = terminal.as_deref().filter(|t| !t.is_empty()).and_then(crate::wire::terminal_info);
+    let info = crate::caller::trusted().and_then(|caller| crate::wire::terminal_info(&caller.id));
     role_from(terminal.as_deref(), info.as_ref())
 }
 

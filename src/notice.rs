@@ -84,13 +84,10 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The terminal and socket this process may report through, else None: a hook never starts a
-/// core or reaches another window's.
+/// The terminal this process may report for, proven by its core (`crate::caller`), else None: a
+/// hook never starts a core or reaches another window's.
 fn terminal() -> Option<String> {
-    let terminal = std::env::var("HC_TERMINAL_ID").ok().filter(|t| !t.is_empty())?;
-    let socket = std::env::var_os("HC_SOCKET").filter(|s| !s.is_empty() && std::path::Path::new(s).exists())?;
-    drop(socket);
-    Some(terminal)
+    crate::caller::trusted().map(|caller| caller.id.clone())
 }
 
 fn write(terminal: &str, notice: &Notice) -> Result<(), String> {

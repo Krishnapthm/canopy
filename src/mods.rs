@@ -946,10 +946,15 @@ fn exec_limit(options: Option<&HostValue>) -> Result<Duration, HostError> {
 }
 
 pub(crate) fn run_blocking(command: &str, args: &[String], cwd: Option<String>, limit: Duration) -> Result<(i32, String, String), String> {
+    let mut cmd = crate::spawn::command(command);
+    cmd.args(args).current_dir(cwd.map(PathBuf::from).unwrap_or_else(home));
+    run_command(cmd, command, limit)
+}
+
+/// Runs a prepared command to completion within `limit`: its exit code, output and error text.
+pub(crate) fn run_command(mut cmd: std::process::Command, command: &str, limit: Duration) -> Result<(i32, String, String), String> {
     use std::io::Read;
-    let mut child = crate::spawn::command(command)
-        .args(args)
-        .current_dir(cwd.map(PathBuf::from).unwrap_or_else(home))
+    let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
