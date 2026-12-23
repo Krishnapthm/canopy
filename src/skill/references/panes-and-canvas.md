@@ -57,7 +57,8 @@ canopy do wire.remove '{"a":"t7","b":"p3"}'
 ## Spaces, tabs and splits
 
 New spaces and tabs show at once: create them only when asked, and always give
-them a clear name.
+them a clear name. As an agent, `--argv` takes only an installed agent's command as
+listed in programs.json (`["claude"]`), or nothing for a shell; anything else is refused.
 
 ```sh
 canopy do space.new --name api --folder /path/to/api

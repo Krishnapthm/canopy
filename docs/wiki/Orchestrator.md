@@ -54,6 +54,8 @@ A refusal says which rule applied and what to do: `only the orchestrator or the 
 
 Tiers guard agents from their own mistakes. They are not a security boundary: any process on your computer can talk to Canopy's socket, and raw `hc send|wait|read` goes straight to the core and skips every check. The skill teaches `canopy send|wait|read <terminal>`, which ask the window first and then run the same `hc` command.
 
+An agent that opens a tab, split or space may start only a plain shell or an installed agent, exactly as `programs.json` runs it (`canopy spawn` takes a model and a first message). Anything else is refused, with the orchestrator on or off. You and mods can run any program.
+
 ```sh
 canopy send t4 "also check auth"
 canopy wait t4

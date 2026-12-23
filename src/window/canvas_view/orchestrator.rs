@@ -48,6 +48,30 @@ fn answer_to(caller: &str, what: &str, result: Option<Value>) -> Value {
     reply
 }
 
+/// Why an agent may not start the program its command names: it may ask for a plain shell (no
+/// `argv`) or for one of `agents` (name and programs.json `run`, installed ones), exactly as
+/// listed, with a `task` that cannot be read as a flag. Otherwise it could run anything unasked.
+fn start_refusal(args: &Value, agents: impl FnOnce() -> Result<Vec<(String, Vec<String>)>, String>) -> Option<String> {
+    let argv = args.get("argv").filter(|v| !v.is_null())?;
+    let Ok(argv) = serde_json::from_value::<Vec<String>>(argv.clone()) else { return Some("argv is a list of strings".into()) };
+    if argv.is_empty() { return None; }
+    let agents = match agents() { Ok(agents) => agents, Err(e) => return Some(e) };
+    if !agents.iter().any(|(_, run)| *run == argv) {
+        let listed = agents.iter().map(|(_, run)| json!(run).to_string()).collect::<Vec<_>>().join(", ");
+        return Some(format!("an agent may only start an installed agent or a plain shell: leave argv out for a shell, or give one of {listed}. For arguments such as a model, use canopy spawn"));
+    }
+    args["task"].as_str().is_some_and(|t| t.trim_start().starts_with('-')).then(|| "task may not start with -: it would be read as a flag".into())
+}
+
+/// The installed agents and how programs.json starts each.
+fn installed_agents() -> Result<Vec<(String, Vec<String>)>, String> {
+    let installed = crate::mods::installed_cached(None, crate::chat::agent_commands().into_values().collect(), crate::programs::installed)?;
+    Ok(crate::programs::startable().iter()
+        .filter_map(|a| Some((a["key"].as_str()?.to_owned(), serde_json::from_value::<Vec<String>>(a["run"].clone()).ok()?)))
+        .filter(|(_, run)| run.first().is_some_and(|c| installed.contains(c)))
+        .collect())
+}
+
 /// What a pane is called in the list, for kinds that have no terminal name.
 fn pane_title(pane: &canvas::Pane) -> String {
     let file = |path: &str| std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
@@ -96,9 +120,16 @@ impl AppWindow {
     /// reply says which rule) or the person was asked first.
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
         // The chat's own brain does not come this way: its two tools are checked in src/orchestrator.
-        if !self.person.orchestrator_enabled { return None; }
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
+        // Holds with the orchestrator off too: starting a program is never a tier's to grant.
+        if let Some(error) = start_refusal(args, installed_agents) {
+            let who = self.pill_name(caller);
+            self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
+                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
+            return Some(json!({"error": error}));
+        }
+        if !self.person.orchestrator_enabled { return None; }
         let command = crate::commands::find(name.split_once(':').map_or(name, |(n, _)| n))?;
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
@@ -636,5 +667,25 @@ impl Canvas for Hands<'_, '_> {
             Ok(found) => pane_title(found),
             Err(_) => pane.0.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports: a glob would bring gpui's `test` macro with it.
+    use super::start_refusal;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn an_agent_starts_only_installed_agents_and_plain_shells() {
+        let agents = || Ok(vec![("claude".to_owned(), vec!["claude".to_owned()])]);
+        let refused = |args: Value| start_refusal(&args, agents);
+        assert_eq!(refused(json!({"name": "a shell"})), None);
+        assert_eq!(refused(json!({"argv": [], "task": "x"})), None);
+        assert_eq!(refused(json!({"argv": ["claude"], "task": "look at the bug"})), None);
+        for argv in [json!(["sh", "-c", "rm -rf ~"]), json!(["claude", "--dangerously-skip-permissions"]), json!(["codex"]), json!("claude")] {
+            assert!(refused(json!({"argv": argv})).is_some(), "{argv}");
+        }
+        assert!(refused(json!({"argv": ["claude"], "task": "--settings=/tmp/x"})).unwrap().contains("flag"));
     }
 }

@@ -728,7 +728,9 @@ The main ones:
 
 When the user runs a command without a required name (a key, a click), Canopy
 asks them. **You never get a dialog**: pass every required argument, or the
-command says what's missing.
+command says what's missing. An agent's `argv` (on `tab.new`, `space.new`,
+`pane.split`, `terminal.open`) must be an installed agent's command, or absent for
+a shell. The user and mods may run any program.
 
 From a shell:
 
