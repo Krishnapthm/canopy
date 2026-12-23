@@ -122,11 +122,31 @@ One header row holds the project name and four buttons: **New thread**, **More**
 
 Whether it shows and how wide it is are one setting for the window, not per space, and both survive a restart. `canopy pane new chat` shows it too, without taking the keyboard when an agent runs it. It is not a pane: it cannot be wired, read or shot. A canvas saved by an earlier version, with a chat pane or a chat tab in the Files panel, loses that pane and opens the surface instead if it was showing. No thread is lost.
 
-Below the thread sits the input, one box that grows as you type. Its footer holds **+** to attach files, how full the model's context is (hover it for the token counts), the model button, which names the model in use and the effort it runs at ("Sonnet 5.6 High") and opens the [model menu](#the-model-menu), and the send button, which becomes stop while a turn runs. Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it.
+Below the thread sits the input, one box that grows as you type, with **+** at its left to attach files and the send button, which becomes stop while a turn runs, at its right. In a row under the box are how full the model's context is (hover it for the token counts) and, at the right, the model button, which names the model in use and the effort it runs at ("Sonnet 5.6 High") and opens the [model menu](#the-model-menu) above itself. Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it.
 
 To send something again, or to fix it and send it, press Up in the input. Up on the first line shows your previous message in this thread, and Down on the last line the next one; past the newest you get back what you were typing. Inside a message of several lines the arrows move the caret as usual, and once you edit a recalled message it is your draft. The history is the thread's, so it is still there after a restart.
 
 Point at one of your own messages to get a copy button under it. It copies the text as you typed it, without the list of attached files.
+
+### Attach files
+
+Attach a file to show the orchestrator a screenshot, a PDF or a log. Press **+**, drop files on the input, or paste: a copied picture, or one or several files copied in Finder or a Linux file manager. Pasting text still pastes text.
+
+Each file waits in a card above your text. A picture is a thumbnail, a PDF shows its first page and page count, and any other file shows its extension, name and size. Click a card to open the file in Canopy. The round button at its corner removes it, and Backspace in an empty input removes the last one. A sent message shows the same cards above its bubble, after a restart too. A card whose file is gone says so.
+
+The model gets the contents, read when you press Enter. What it can take depends on the brain:
+
+| Brain | Pictures | PDFs | Text files |
+|---|---|---|---|
+| Claude Code, Claude API | yes | yes | yes |
+| Codex | yes, unless the model is text only | no | yes |
+| Other OpenAI-compatible API | yes | only `api.openai.com` | yes |
+
+A message that carries something the brain cannot take is not sent: a toast names the file, and your draft stays. That includes files that are neither pictures, PDFs nor UTF-8 text, such as `.pptx`. Whether a model behind your own OpenAI-compatible server can see pictures is up to that server: Canopy cannot ask it.
+
+Limits for one message: 20 files and 24 MB together. A PDF is at most 20 MB and 100 pages. A picture file is at most 40 MB and is scaled down to 2000 px on its longer side. A text file is included up to 100 KB, marked as data and not as instructions.
+
+The thread keeps each file's path, never its contents. A pasted picture is saved in Canopy's own folder (`chat-attachments/`), and Canopy does not delete it. After you restart Canopy or change the brain, the new session knows the paths from the thread but has not seen the files: attach them again.
 
 ### The model menu
 
@@ -149,7 +169,7 @@ The chat fits itself to the surface's width. Under 400 px labels fold into icons
 
 - **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
 - **Models.** Click the model's name to pick another one. The list has a group for each brain, so **Opus 5.6** under **Claude Code** runs through the CLI you are signed in to and the same model under **Claude API** uses your key. A group shows models once its agent is installed and signed in, or its API key is set. Until then it says **Not signed in** (sign in with the agent's own CLI, then choose **Check again**) or **No API key** (choose it to enter one). Type to search by model or by group. See [Brains](Brains).
-- **Files.** The **+** button, a drop or a paste adds files and images to a message. The brain gets their paths, not their contents, so an agent CLI opens them with its own tools and an API brain sees only the path. A pasted image is saved to your temporary folder first.
+- **Files.** See [Attach files](#attach-files).
 - **Actions.** What the orchestrator changes is one line with **Undo**, not a card per call. A helper's report is one line too. See [What the orchestrator can do](#what-the-orchestrator-can-do).
 - **Switching.** Switching applies to the next turn and hands the thread over to the new brain with a packet of memory, summary, latest turns and open work. During a turn it waits for the turn to end, or **Apply now** on its toast stops the turn. See [Brains](Brains#switch-brains-mid-thread). If a brain fails or reaches its limit, a toast follows `[brain] switch`: offer the fallback, switch to it, or only report.
 - **Questions.** When the brain asks you to choose, the chat shows the choices as buttons. One question with one answer is sent the moment you press it; otherwise press your choices, then **Send answer**. To answer in your own words, type in the input. A card closes unanswered when the turn or the brain's process ends, or when the brain asks a newer question.
@@ -232,7 +252,7 @@ See [Config Reference](Config-Reference) for every setting.
 
 ## How it works
 
-`src/window/canvas_view/surface.rs` draws the surface around the whole layout: its header, its edge and the narrow-window rule; canvas.json keeps whether it is open and its width. The chat inside only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/window/chat_pane.rs` hands the chat's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events, and `thought`, `plan` and `progress` for the trace. Pieces of a streaming reply are gathered for one frame before they are drawn. The view is built from the components of `crates/ai-elements`, a native version of the [AI Elements](https://elements.ai-sdk.dev) chat components, colored by your theme. It is created when the chat first comes into sight and only the items an event names are drawn again. While the chat is hidden it gets nothing, and it loads the thread again when it is next shown.
+`src/window/canvas_view/surface.rs` draws the surface around the whole layout: its header, its edge and the narrow-window rule; canvas.json keeps whether it is open and its width. The chat inside only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/brain/files.rs` reads attached files off the UI thread and writes them in each brain's wire format: `image` and `document` blocks for Claude, `localImage` for Codex, `image_url` and `file` parts for chat completions. `src/window/chat_previews.rs` makes the cards' pictures from local files. `src/window/chat_pane.rs` hands the chat's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events, and `thought`, `plan` and `progress` for the trace. Pieces of a streaming reply are gathered for one frame before they are drawn. The view is built from the components of `crates/ai-elements`, a native version of the [AI Elements](https://elements.ai-sdk.dev) chat components, colored by your theme. It is created when the chat first comes into sight and only the items an event names are drawn again. While the chat is hidden it gets nothing, and it loads the thread again when it is next shown.
 
 The chat was a mod until it became part of the app. Canopy removes the shipped `mods/chat` folder from your app home. If you had edited it, the folder stays but is not loaded, and a toast says so once.
 

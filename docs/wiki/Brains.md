@@ -9,7 +9,7 @@ of those CLIs. A brain can also be a model endpoint you configure, see [API brai
 
 ## Pick a brain
 
-You can also pick from the model button under the chat's input. Its menu lists the models of every brain that can be used in one list, then the selected brain's efforts (see [the model menu](Orchestrator#the-model-menu)). A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
+You can also pick from the model button in the row under the chat's input. Its menu lists the models of every brain that can be used in one list, then the selected brain's efforts (see [the model menu](Orchestrator#the-model-menu)). A pick applies from the next turn. A profile that names an agent without a `headless` entry in `programs.json` is reported with a warning toast as soon as `config.toml` or `programs.json` loads, not only when it first runs.
 
 ```toml
 [brain]

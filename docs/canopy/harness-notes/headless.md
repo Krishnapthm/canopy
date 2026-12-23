@@ -262,6 +262,37 @@ with a throwaway `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`; neither command s
 - Memory jobs (tidy, thread summaries) run `brain::oneshot`: the same headless command with the read-only
   restrictions, a fresh session, no role and none of Canopy's hook env, one `SendUser`, every approval denied.
 
+## Attached files (Claude Code 2.1.357, codex-cli 0.177.3)
+
+The orchestrator runs without file tools (`--tools AskUserQuestion` for Claude; no shell and `environments: []`
+for Codex), so a path in the text is all it would get. Canopy sends the contents instead (`src/brain/files.rs`).
+
+Verified with the installed CLIs against a fake endpoint on localhost, in an isolated `HOME`, `CLAUDE_CONFIG_DIR`
+and `CODEX_HOME`, with outbound network denied except to localhost. No model ran.
+
+- Claude: a stream-json user line whose `content` is `image`, `document` (`application/pdf`, with `title`) and
+  `text` blocks reaches `/v1/messages` with all three blocks in that order.
+- Codex: `turn/start` input `{"type":"localImage","path"}` becomes an `input_image` data URL, scaled to 2048 px
+  (3000x200 arrived as 2048x137), with the path in the text around it. `{"type":"image","url":"data:..."}` also
+  arrives as `input_image`.
+- Codex has no document or file input: `UserInput` in the generated schema is `text`, `image`, `localImage`,
+  `audio`, `localAudio`, `skill` and `mention`. A PDF is refused before sending.
+- `model/list` gives `inputModalities`; a model without `image` takes no pictures (schema).
+
+Limits, from the documentation (not tested against the services):
+
+- Claude API: JPEG, PNG, GIF and WebP; 10 MB base64 per image and 8000 px a side; a stricter side limit above
+  20 images; PDFs up to 600 pages, 100 when the context window is under 1M tokens
+  (platform.claude.com/docs/en/build-with-claude/vision and pdf-support).
+- OpenAI chat completions: `file` parts take PDFs only, under 50 MB
+  (developers.openai.com/api/docs/guides/file-inputs). Canopy sends them to `api.openai.com` only.
+
+Canopy's own limits are below these: 2000 px and 3.75 MB per picture, 100 pages and 20 MB per PDF, 100 KB per
+text file, 24 MB and 20 files per message.
+
+**Unverified:** that a model reads what it is sent, that a real OpenAI-compatible server accepts these parts,
+and how a model without vision behind such a server answers a picture.
+
 ## What is not verified
 
 - Exact Claude `system/init`, `assistant`, `rate_limit_event` and `control_request`
