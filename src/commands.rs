@@ -298,6 +298,23 @@ pub fn shorthand(c: &Command, value: &str) -> Value {
     }
 }
 
+/// A request as it will run: a 0.1.0 name renamed and `name:value` moved into the arguments.
+/// Resolve before anything checks a request, so no check sees less than the run does.
+pub fn resolve(name: &str, args: Value) -> Result<(String, Value), String> {
+    let name = crate::keys::current(name);
+    let Some((n, v)) = name.split_once(':') else { return Ok((name, args)) };
+    let Some(c) = find(n) else { return Ok((name, args)) };
+    validate_args(c, &args)?;
+    if c.args.is_empty() {
+        return Err(format!("{n}: unexpected shorthand argument; valid arguments: none"));
+    }
+    let mut short = shorthand(c, v);
+    if let (Some(short), Some(extra)) = (short.as_object_mut(), args.as_object()) {
+        short.extend(extra.clone());
+    }
+    Ok((n.to_owned(), short))
+}
+
 /// Reject misspelled arguments before a command can use its current-target default.
 /// Null is the argument-free form used by keys and mods.
 pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {

@@ -3335,27 +3335,12 @@ impl AppWindow {
 
     /// Runs a command and says what it made or why not. Scripts and agents
     /// (`person: false`) never get a dialog: a missing argument is an error.
-    fn run_as(&mut self, name: &str, mut args: Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Value {
-        // A mod someone edited under 0.1.0 still says project.* / context.*.
-        let current = crate::keys::current(name);
-        let name = current.as_str();
-        // `name:value`, as in keys.json.
-        if let Some((n, v)) = name.split_once(':')
-            && let Some(c) = crate::commands::find(n)
-        {
-            if let Err(error) = crate::commands::validate_args(c, &args) {
-                return json!({ "error": error });
-            }
-            if c.args.is_empty() {
-                return json!({ "error": format!("{n}: unexpected shorthand argument; valid arguments: none") });
-            }
-            let mut short = crate::commands::shorthand(c, v);
-            if let (Some(s), Some(extra)) = (short.as_object_mut(), args.as_object()) {
-                s.extend(extra.clone());
-            }
-            args = short;
-            return self.run_as(n, args, person, window, cx);
-        }
+    fn run_as(&mut self, name: &str, args: Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let (name, mut args) = match crate::commands::resolve(name, args) {
+            Ok(resolved) => resolved,
+            Err(error) => return json!({ "error": error }),
+        };
+        let name = name.as_str();
         let Some(command) = crate::commands::find(name) else {
             // `<mod>.<command>` goes to that mod's nextCommand().
             if let Some((m, c)) = name.split_once('.')
@@ -4712,7 +4697,12 @@ impl AppWindow {
             return json!({ "live": self.live.contains_key(terminal) });
         }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
-            let args = cmd.get("args").cloned().unwrap_or(Value::Null);
+            // Before any gate: each checks the command and arguments that will run.
+            let (name, args) = match crate::commands::resolve(name, cmd.get("args").cloned().unwrap_or(Value::Null)) {
+                Ok(resolved) => resolved,
+                Err(error) => return json!({ "error": error }),
+            };
+            let name = name.as_str();
             // An agent's request names its terminal; no caller is the person at the window.
             let caller = cmd.get("caller").and_then(Value::as_str).filter(|c| !c.is_empty());
             if let Some(caller) = caller
