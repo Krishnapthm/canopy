@@ -1,4 +1,6 @@
-// The three feature shots on index.html, drawn from Scenes' parts:
+// The orchestrator and feature shots on index.html, drawn from Scenes' parts:
+// - orchestrator: you type one sentence in the chat; a Codex helper and the bag page arrive, the panes
+//   tile, and the helper later reports that its check passed.
 // - wire: Claude Code adds promo codes to the orders api while Codex builds the bag page; Claude Code messages
 //   the Codex it is wired to, and Codex replies. A message shows in full only in the agent that receives it.
 // - sim: you ask Codex to test checkout on the iPhone; it taps through, you mark the delivery rows, it
@@ -9,11 +11,11 @@
 //   Markdown files open rendered: scroll, or use the outline bars in the gutter, to move between headings.
 // - plan: an agent's plan opens beside its terminal. You select two lines and comment on each, request
 //   changes, and the agent revises the plan.
-// The two stories are GSAP timelines, built fresh for every run so each starts from a clean slate. They
+// The stories are GSAP timelines, built fresh for every run so each starts from a clean slate. They
 // play only while their shot is on screen. Needs gsap and scenes.js.
 
 (() => {
-  const { esc, CH, ROW, BG, PIN, ACCENT, term, pane, wire, tx, md, mdView, outline, activeAt, harborCheckout, phone } = Scenes;
+  const { esc, CH, ROW, BG, PIN, ACCENT, term, pane, wire, tx, md, mdView, outline, activeAt, harborCheckout, harborWeb, browser, wirePath, phone } = Scenes;
   const NS = "http://www.w3.org/2000/svg";
   const W = 740, H = 560;
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1069,6 +1071,217 @@
     Promise.all([document.fonts.load("13px Geist"), document.fonts.load("650 22px Geist")]).then(start);
   }
 
+  // --- orchestrator: you say what you want in the chat, and the canvas arranges itself ----------------
+  // One Claude Code pane is on the canvas. You type one sentence; a Codex helper (wired back) and the bag
+  // page arrive, everything tiles, the chat says so in one muted line, and later the helper reports.
+  // Narrow screens stack the panes over the chat.
+  function orchShot(el) {
+    const narrow = matchMedia("(max-width: 720px)").matches;
+    // Frame, canvas and chat boxes. `tile` is each pane's place once tiled, at full size; `free` is where
+    // it stands before that, drawn at .8 as on a zoomed-out canvas. `alone` is Claude Code before company.
+    const L = narrow ? {
+      W: 360, H: 744, chat: { x: 0, y: 472, w: 360, h: 272 },
+      tile: { claude: [8, 8, 344, 148], codex: [8, 164, 344, 174], browser: [8, 346, 344, 118] },
+      alone: [42, 170], free: { claude: [16, 16], codex: [68, 196], browser: [28, 362] },
+    } : {
+      W: 1280, H: 720, chat: { x: 940, y: 0, w: 340, h: 720 },
+      tile: { claude: [10, 10, 455, 700], codex: [475, 10, 455, 345], browser: [475, 365, 455, 345] },
+      alone: [288, 80], free: { claude: [60, 80], codex: [510, 54], browser: [530, 378] },
+    };
+    const C = L.chat;
+    const ASK = "fix the promo code bug. get codex on it, open the bag page, and tile everything";
+    const DONE = "Opened localhost:5173/bag, started Codex on promo-fix\u00a0·\u00a0Undo"; // Undo never wraps alone
+    const REPORT = "promo-fix finished · check passed";
+
+    const size = (k) => ({ w: L.tile[k][2], h: L.tile[k][3] });
+    const icon = (x, d) => `<path transform="translate(${x} 22)" d="${d}" fill="none" stroke="#9a9a9a" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const chatSvg = `<svg x="${C.x}" y="${C.y}" width="${C.w}" height="${C.h}" viewBox="0 0 ${C.w} ${C.h}">
+      <rect width="${C.w}" height="${C.h}" fill="#0c0c0c"/>
+      <rect width="${narrow ? C.w : 1}" height="${narrow ? 1 : C.h}" fill="#fff" fill-opacity=".08"/>
+      <text class="sv-ui" x="16" y="26.5" style="font-size:13px">harbor</text>
+      ${icon(C.w - 106, "M0-5.5v11M-5.5 0h11")}
+      ${icon(C.w - 78, "M-5 0h.1M0 0h.1M5 0h.1")}
+      ${icon(C.w - 50, "M1-5h4v4M5-5 1-1M-1 5h-4v-4M-5 5l4-4")}
+      ${icon(C.w - 22, "M-4.5-4.5l9 9M4.5-4.5l-9 9")}
+      <rect y="44" width="${C.w}" height="1" fill="#fff" fill-opacity=".08"/>
+      <g data-thread>
+        <g data-bubble></g>
+        <g data-working><text class="sv-ui c-dim c-shimmer" x="16" y="0" style="font-size:13px">Working…</text></g>
+        <g data-done></g>
+        <g data-report></g>
+      </g>
+      <g data-input></g>
+      <path d="M22 ${C.h - 26}v11M16.5 ${C.h - 20.5}h11" fill="none" stroke="#9a9a9a" stroke-width="1.3" stroke-linecap="round"/>
+      <text class="sv-ui c-dim" x="${C.w - 30}" y="${C.h - 16}" text-anchor="end">Sonnet 5.6 · medium</text>
+      <path d="M${C.w - 22} ${C.h - 22}l3.5 3.5 3.5-3.5" fill="none" stroke="#8d8d8d" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+
+    const PAGE = browser("localhost:5173/bag", harborWeb(false), false);
+    const paneSvg = {
+      claude: pane({ ...size("claude"), title: "Claude Code", sub: "checkout", icon: "claude", body: liveTerm("claude") }),
+      codex: pane({ ...size("codex"), title: "Codex", sub: "promo-fix", icon: "codex", body: liveTerm("codex") }),
+      browser: pane({ ...size("browser"), title: "Harbor · Your bag", icon: "globe", dot: null, body: PAGE }),
+    };
+    el.innerHTML = `<svg class="sv" viewBox="0 0 ${L.W} ${L.H}" role="img" aria-label="${esc(`You ask the orchestrator: ${ASK}. A Codex helper and the bag page open and tile beside Claude Code, and the helper reports that its check passed.`)}">
+      <g data-wire><path class="wire" pathLength="1" stroke-dasharray="1"/><circle class="wire-end" r="3.5"/><circle class="wire-end" r="3.5"/></g>
+      ${Object.entries(paneSvg).map(([k, s]) => `<g data-p="${k}">${s}</g>`).join("")}
+      ${chatSvg}</svg>`;
+
+    const svg = el.firstElementChild, $ = (sel) => svg.querySelector(sel);
+    const G = Object.fromEntries(["claude", "codex", "browser"].map((k) => [k, $(`[data-p="${k}"]`)]));
+    const [claude, codex] = [G.claude, G.codex].map((g) => terminal(g.querySelector("[data-term]")));
+    const wireG = $("[data-wire]"), path = wireG.querySelector("path"), ends = wireG.querySelectorAll("circle");
+    const thread = $("[data-thread]"), bubble = $("[data-bubble]"), working = $("[data-working]"),
+      done = $("[data-done]"), report = $("[data-report]"), input = $("[data-input]");
+
+    // Where each pane is now ({x, y, s} and its opacity o); tweens write here and paint() draws it.
+    const at = { claude: {}, codex: {}, browser: {} };
+    function paint() {
+      for (const [k, p] of Object.entries(at)) {
+        G[k].setAttribute("transform", `translate(${p.x} ${p.y}) scale(${p.s})`);
+        G[k].setAttribute("opacity", p.o);
+      }
+      const box = (k) => ({ x: at[k].x, y: at[k].y, w: size(k).w * at[k].s, h: size(k).h * at[k].s });
+      const { d, p1, p2 } = wirePath(box("claude"), box("codex"));
+      path.setAttribute("d", d);
+      [p1, p2].forEach((p, i) => { ends[i].setAttribute("cx", p[0]); ends[i].setAttribute("cy", p[1]); });
+    }
+    const move = (tl, t, k, to, duration = .45) => tl.to(at[k], { ...to, duration, ease: "power2.out", onUpdate: paint }, t);
+
+    // --- the chat's text, measured so it wraps in Geist
+    const probe = svg.appendChild(document.createElementNS(NS, "text"));
+    probe.setAttribute("class", "sv-ui");
+    probe.style.fontSize = "13px";
+    probe.setAttribute("opacity", 0);
+    const width = (s) => { probe.textContent = s; return probe.getComputedTextLength(); };
+    const fit = (text, max) => {
+      const lines = [""];
+      for (const word of text.split(" ")) {
+        const last = lines.length - 1, next = lines[last] ? `${lines[last]} ${word}` : word;
+        if (!lines[last] || width(next) <= max) lines[last] = next;
+        else lines.push(word);
+      }
+      return lines;
+    };
+    const lines = (list, x, y, cls = "") => list.map((l, i) => `<text class="sv-ui ${cls}" x="${x}" y="${y + i * 19}" style="font-size:13px" xml:space="preserve">${esc(l)}</text>`).join("");
+    // The input: one line high, growing as you type, with the round send button at its foot.
+    function compose(text = "", typing = false) {
+      const list = fit(text, C.w - 90), h = 40 + (list.length - 1) * 19, y = C.h - 40 - h;
+      input.innerHTML = `<rect x="12.5" y="${y + .5}" width="${C.w - 25}" height="${h - 1}" rx="14" fill="#141414" stroke="#fff" stroke-opacity=".08"/>
+        ${text ? lines(list, 26, y + 25) : `<text class="sv-ui c-dim" x="26" y="${y + 25}" style="font-size:13px">Ask the orchestrator</text>`}
+        ${typing ? `<rect class="caret" x="${26 + width(list.at(-1)) + 1}" y="${y + 12 + (list.length - 1) * 19}" width="1.5" height="17" fill="#ececec"/>` : ""}
+        <circle cx="${C.w - 32}" cy="${y + h - 20}" r="12" fill="#ececec" fill-opacity="${text ? 1 : .25}"/>
+        <path d="M${C.w - 32} ${y + h - 15}v-10M${C.w - 36.5} ${y + h - 20.5}l4.5-4.5 4.5 4.5" fill="none" stroke="#0c0c0c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    // The sent message, the muted line of what was done and the helper's report, stacked under the header.
+    function drawThread() {
+      const said = fit(ASK, narrow ? 290 : 248), bw = Math.ceil(Math.max(...said.map(width))) + 28, bh = 19 * said.length + 17;
+      bubble.innerHTML = `<rect x="${C.w - 16 - bw}" y="56" width="${bw}" height="${bh}" rx="14" fill="#1f1f1f"/>${lines(said, C.w - 2 - bw, 78)}`;
+      const y = 56 + bh + (narrow ? 22 : 30), note = fit(DONE, C.w - 32);
+      working.firstElementChild.setAttribute("y", y);
+      done.innerHTML = lines(note, 16, y, "c-dim");
+      // Undo is the one word of the line you can press.
+      const last = done.lastElementChild;
+      last.innerHTML = last.textContent.replace("Undo", `<tspan class="c-hi">Undo</tspan>`);
+      const r = y + note.length * 19 + (narrow ? 6 : 12);
+      report.innerHTML = `<circle class="dot done" cx="20" cy="${r - 4.5}" r="3.5"/>${lines([REPORT], 31, r, "c-dim")}`;
+    }
+
+    const CLAUDE_PRIOR = [
+      { t: "{dim|❯} tidy up the checkout summary", bg: "umsg" },
+      "{@rec.green} {b|Read} src/routes/bag.tsx",
+      "  {@elbow.dim}  {dim|96 lines}",
+      "{@rec.green} {b|Update}(src/routes/bag.tsx)",
+      "  {@elbow.dim}  {dim|Added} {b|12} {dim|lines}",
+      "{@rec.green} {b|Read} src/lib/cart.ts",
+      "  {@elbow.dim}  {dim|58 lines}",
+      "{@rec.green} {b|Update}(src/lib/cart.ts)",
+      "  {@elbow.dim}  {dim|Totals now come from one place}",
+      "{@rec.green} {b|Bash}(npm test -- bag)",
+      "  {@elbow.dim}  {dim|7 passed}",
+      "{@rec} The summary reads cleanly.",
+      "  Checking the narrow layout next.",
+      "",
+    ];
+    // What Claude Code prints while the story runs, as [seconds, row].
+    const CLAUDE_LIVE = [
+      [2.2, "{@rec.green} {b|Read} src/routes/checkout.tsx"],
+      [2.8, "  {@elbow.dim}  {dim|72 lines}"],
+      [6.2, "{@rec.green} {b|Update}(src/routes/checkout.tsx)"],
+      [7, "  {@elbow.dim}  {dim|Added} {b|4} {dim|lines}"],
+      [9.4, "{@rec.green} {b|Bash}(npm test -- checkout)"],
+      [10.6, "  {@elbow.dim}  {dim|8 passed}"],
+    ];
+
+    const start = () => {
+      drawThread();
+      play(el, () => {
+        claude.reset(narrow ? CLAUDE_PRIOR.slice(0, 1) : CLAUDE_PRIOR);
+        codex.reset();
+        compose();
+        gsap.set([thread, G.claude, wireG], { opacity: 1 });
+        gsap.set([bubble, working, done, report], { opacity: 0, y: 0 });
+        Object.assign(at.claude, { x: L.alone[0], y: L.alone[1], s: .8, o: 1 });
+        for (const k of ["codex", "browser"]) Object.assign(at[k], { x: L.free[k][0], y: L.free[k][1] + 14, s: .8, o: 0 });
+        path.setAttribute("stroke-dashoffset", 1);
+        gsap.set(ends, { opacity: 0 });
+        paint();
+      }, (tl) => {
+        open(tl, [G.claude, thread]);
+        // Claude Code keeps working on its own thing throughout.
+        claude.busy(tl, 0, 11);
+        claude.state(tl, 0, "work");
+        if (!narrow) for (const [when, r] of CLAUDE_LIVE) claude.say(tl, when, r); // the phone pane is too short to scroll
+
+        // You type one sentence and send it.
+        const { out, end } = keystrokes(ASK);
+        const stretch = 3.2 / end; // the same hand, whatever the dice said
+        for (const [n, when] of out) tl.call(compose, [ASK.slice(0, n), true], .8 + when * stretch);
+        let t = 4.5;
+        tl.call(compose, [""], t);
+        tl.fromTo([bubble, working], { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: .35, ease: "power2.out", immediateRender: false }, t);
+
+        // Claude Code makes room, the helper arrives and is wired back.
+        t += .6;
+        move(tl, t, "claude", { x: L.free.claude[0], y: L.free.claude[1] });
+        move(tl, t + .2, "codex", { y: L.free.codex[1], o: 1 });
+        tl.to(path, { attr: { "stroke-dashoffset": 0 }, duration: .5, ease: "power2.out" }, t + .55);
+        tl.to(ends, { opacity: 1, duration: .3 }, t + .55);
+        let x = codex.trace(tl, t + .7, [{ t: "{b|›} fix the promo code bug", bg: "umsg" }]);
+        x = codex.busy(tl, x, 1.6);
+        x = codex.say(tl, x, "{green|•} {b|Explored}", 0);
+        x = codex.say(tl, x, "  {dim|└ Read src/lib/promo.ts}", .3);
+
+        // The bag page.
+        t += .9;
+        move(tl, t, "browser", { y: L.free.browser[1], o: 1 });
+
+        // Tile everything. In tiles the panes sit side by side, so the wire steps back.
+        t += 1;
+        tl.to(wireG, { opacity: 0, duration: .25 }, t);
+        for (const k of ["claude", "codex", "browser"]) move(tl, t, k, { x: L.tile[k][0], y: L.tile[k][1], s: 1 }, .5);
+        t += .7;
+        tl.to(working, { opacity: 0, duration: .2 }, t);
+        tl.fromTo(done, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: .35, ease: "power2.out", immediateRender: false }, t + .15);
+
+        // The helper gets on with it, then reports.
+        x = codex.say(tl, x, "{green|•} Valid codes were rejected.", .3);
+        x = codex.say(tl, x, "{green|•} {b|Edited} src/lib/promo.ts {green|+6} {red|-2}", .9);
+        x = codex.busy(tl, x, .9);
+        x = codex.say(tl, x, "{green|•} {b|Ran} npm test -- promo", .5);
+        x = codex.say(tl, x, "  {dim|└} {green|9 passed}", .5);
+        x = codex.state(tl, x, "done");
+        const r = Math.max(x, t + 2.2);
+        tl.fromTo(report, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: .4, ease: "power2.out", immediateRender: false }, r);
+        claude.state(tl, r + .2, "done");
+        close(tl, r, [G.claude, G.codex, G.browser, thread]);
+      });
+    };
+    // Text is measured, so the run waits for Geist.
+    document.fonts.load("13px Geist").then(start);
+  }
+
+  orchShot(document.querySelector('[data-scene="orchestrator"]'));
   wireShot(document.querySelector('[data-scene="wire"]'));
   simShot(document.querySelector('[data-scene="sim"]'));
   filesShot(document.querySelector('[data-scene="files"]'));

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="canopy is a desktop workspace where you can run coding agents and terminals, preview your app, and share files or screenshots without leaving the canvas.">
+  <meta name="description" content="canopy is a native macos app with coding agents, terminals, browsers, simulators and files on one canvas, and an orchestrator that runs it for you.">
   <meta name="theme-color" content="#f6f5f1">
   <title>canopy</title>
   <script>
@@ -70,7 +70,7 @@
     </a>
     <nav aria-label="Main">
       <a href="#features">features</a>
-      <a href="https://github.com/Krishnapthm/canopy/wiki" target="_blank" rel="noopener">docs</a>
+      <a href="docs/">docs</a>
       <a href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener">github</a>
     </nav>
   </header>
@@ -79,11 +79,11 @@
     <section class="hero gutter" aria-labelledby="hero-title">
       <h1 id="hero-title" class="t-display">open canvas for your coding agents</h1>
       <!-- <p class="t-display quiet">run your agents and terminals on a canvas alongside your files, a browser and an mobile simulator, so you can see what they’re working on and when they need you.</p> -->
-      <p class="t-display quiet">run coding agents, terminals, simulators, browsers and project files on a single canvas. </p>
+      <p class="t-display quiet">run coding agents, terminals, simulators, browsers and project files on a single canvas, with one chat that runs it for you.</p>
       <p class="t-display quieter">built with rust, open source</p>
       <div class="actions">
         <a class="pill dark" href="#install">get canopy</a>
-        <a class="pill" href="https://github.com/Krishnapthm/canopy/wiki/Quick-Start" target="_blank" rel="noopener">quick start</a>
+        <a class="pill" href="docs/quick-start/">quick start</a>
       </div>
     </section>
 
@@ -127,6 +127,13 @@
     </script>
 
     <div id="features">
+      <section class="orch gutter" aria-labelledby="orch-title">
+        <h2 id="orch-title" class="t-display">one agent to run the rest <span class="quiet">tell the orchestrator what you want. it opens panes, starts helpers, wires them up and reports back. it asks before it ends anything, and one click undoes what it arranged.</span></h2>
+        <figure class="shot" data-scene="orchestrator"></figure>
+        <p class="t-display">bring your own brain <span class="quiet">works with claude code, codex or any model endpoint, even a local one. memory stays in plain files on your mac, and helpers check their work on their own simulator.</span></p>
+      </section>
+
+      <div class="features">
       <section class="feature">
         <h2 class="t-display feature-text">let your agents work together <span class="quiet">draw a wire between two agent panes so they can find and message each other. you can ask one agent to review a diff and send its feedback directly to the agent that wrote it.</span></h2>
         <figure class="shot" data-scene="wire"></figure>
@@ -143,7 +150,18 @@
         <h2 class="t-display feature-text">review plans before they run <span class="quiet">when an agent proposes a plan, it opens beside the terminal. select any line and leave a comment, then request changes to send every comment back to the agent that wrote it.</span> <span class="quieter"> works with claude code and codex.</span></h2>
         <figure class="shot" data-scene="plan"></figure>
       </section>
+      </div>
     </div>
+
+    <section class="speed gutter" aria-labelledby="speed-title">
+      <h2 id="speed-title" class="t-display">fast, and it stays out of the way <span class="quiet">written in rust. it works when something happens and waits when nothing does.</span></h2>
+      <ul class="numbers">
+        <li class="t-display"><strong>~4 ms</strong> <span class="quiet">to draw a frame, with four shells, a streaming agent, a file and a 30-page pdf open.</span> <span class="quieter">a 120 Hz screen gives you 8.3.</span></li>
+        <li class="t-display"><strong>99 MB</strong> <span class="quiet">at launch, counting the app, its helpers and the terminal engine.</span></li>
+        <li class="t-display"><strong>0.1%</strong> <span class="quiet">cpu while idle. nothing polls.</span></li>
+      </ul>
+      <p class="t-ui quieter">measured on a macbook air (apple silicon), macOS 27.2. frame time is render to paint, before the gpu. idle cpu is from a debug build. <a class="link" href="docs/performance/">how we measured</a></p>
+    </section>
 
     <section class="faq gutter" aria-labelledby="faq-title">
       <h2 id="faq-title" class="t-display">questions</h2>
@@ -160,7 +178,7 @@
         
         <details>
           <summary>which platforms are supported?</summary>
-          <p>macOS and Linux. iOS simulators on macOS is supported for now. android simulator and windows support otw.</p>
+          <p>macOS on apple silicon. linux is not tested yet. the simulator is iOS only for now, with android and windows support otw.</p>
         </details>
         
         <details>
@@ -173,7 +191,7 @@
     <section class="install gutter" id="install" aria-labelledby="install-title">
       <div>
         <h2 id="install-title" class="t-display">get canopy</h2>
-        <p class="t-display quiet">macOS and Linux</p>
+        <p class="t-display quiet">macOS on apple silicon. linux not tested yet.</p>
       </div>
       <div class="install-body">
         <div class="command">
@@ -181,7 +199,7 @@
           <button class="pill dark copy-button" type="button" hidden>copy</button>
         </div>
         <p id="copy-status" class="sr-only" role="status"></p>
-        <p class="t-ui quiet">the installer sets up the <a class="link" href="https://github.com/herdrdev/herdr-core" target="_blank" rel="noopener">herdr-core</a> runtime if you need it. once canopy opens, the <a class="link" href="https://github.com/Krishnapthm/canopy/wiki/Quick-Start" target="_blank" rel="noopener">quick start</a> walks you through your first project.</p>
+        <p class="t-ui quiet">the installer sets up the <a class="link" href="https://github.com/herdrdev/herdr-core" target="_blank" rel="noopener">herdr-core</a> runtime if you need it. once canopy opens, the <a class="link" href="docs/quick-start/">quick start</a> walks you through your first project.</p>
       </div>
     </section>
   </main>
@@ -233,7 +251,7 @@
       <p>open canvas for your coding agents</p>
       <nav aria-label="Project">
         <a href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener">github</a>
-        <a href="https://github.com/Krishnapthm/canopy/wiki" target="_blank" rel="noopener">docs</a>
+        <a href="docs/">docs</a>
       </nav>
     </div>
     <!-- The grain lies over the links so they read as printed on the sheet. It ignores the pointer. -->
