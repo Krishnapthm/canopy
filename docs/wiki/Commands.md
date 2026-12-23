@@ -1153,7 +1153,7 @@ Open a file tab, or choose a file; place canvas or point pins a canvas card.
 
 ## `canvas.create`
 
-Create a canvas terminal or space at a world point (default: the middle of the view); a space with a folder (empty: the root) is made directly, without one the Choose space dialog opens.
+Create a canvas terminal or space at a world point (default: the middle of the view); a space with a folder (empty: the root) is made directly, without one the New space dialog opens.
 
 | Argument | Required |
 |---|---|
