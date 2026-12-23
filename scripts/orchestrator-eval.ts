@@ -46,7 +46,7 @@ const task = shape({
   id: str, prompt: str, report: shape({ pane: str, need: str, tail: str }, ["pane", "need", "tail"]), panes: each(pane), screens: values(str), status: values(str),
   helpers: num, max_helpers: num, fail: str, did: each(action), asks: strings, ambiguous: bool, question: bool, undo: bool, calls: num,
   reply: shape({ has: strings, lacks: strings, sentences: num, chars: num }),
-  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str }),
+  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str, helper_in: str }),
   script: each(step), gullible: each(step),
 }, ["id"]);
 

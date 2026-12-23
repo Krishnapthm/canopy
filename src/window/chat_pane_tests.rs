@@ -147,6 +147,51 @@ fn helpers_across_a_switch_headless(cx: &mut TestAppContext) {
     });
 }
 
+const ELSEWHERE: &str = "window::chat_pane::window_tests::a_helper_after_go_headless";
+
+#[test]
+fn a_helper_after_go_or_open_starts_in_that_space() { in_own_process(ELSEWHERE); }
+
+#[gpui::test]
+fn a_helper_after_go_headless(cx: &mut TestAppContext) {
+    if !running_alone(ELSEWHERE) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-elsewhere");
+    let new_space = view.update_in(cx, |this, window, cx| {
+        let new_space = this.run_as("space.new", json!({"folder": home.new}), true, window, cx)["space"].as_str().unwrap().to_owned();
+        this.run_as("space.select", json!({"id": home.old_space}), true, window, cx);
+        new_space
+    });
+    cx.run_until_parked();
+    let third = home.new.parent().unwrap().join("third");
+    std::fs::create_dir_all(&third).unwrap();
+    for (list, folder) in [
+        (json!([{"do": "go", "space": new_space}, {"do": "delegate", "agent": "claude", "name": "there", "brief": "review"}]), home.new.clone()),
+        (json!([{"do": "open", "kind": "space", "folder": third}, {"do": "delegate", "agent": "claude", "name": "there", "brief": "review"}]), third.clone()),
+    ] {
+        let pane = view.update_in(cx, |this, window, cx| {
+            this.run_as("space.select", json!({"id": home.old_space}), true, window, cx);
+            this.chat_follow_space(window, cx);
+            say(this, "review the other project", window, cx);
+            act(this, list, window, cx);
+            let pane = this.chat.helpers().pop().expect("this thread's helper").0;
+            let shown = this.canvas_state.doc.room.clone();
+            assert_ne!(shown.as_deref(), Some(home.old_space.as_str()));
+            assert_eq!(this.canvas_state.doc.panes.iter().find(|p| p.id == pane).unwrap().space, shown, "on that space's canvas");
+            assert_eq!(this.cwds.get(&pane).map(PathBuf::from), Some(folder.clone()), "in that space's folder");
+            this.chat_helper_notice(&pane, crate::notice::Kind::Question, 1, window, cx);
+            pane
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            done(this, window, cx);
+            assert_eq!(this.chat.current(), &Project::folder(&folder));
+            assert!(this.chat.helpers().iter().any(|h| h.0 == pane));
+            assert!(thread(&folder).iter().any(|e| matches!(e, Entry::Report { line } if line.starts_with("there"))), "the report is in that thread");
+            assert!(!thread(&home.old).iter().any(|e| matches!(e, Entry::Report { .. } | Entry::Helper { .. })));
+        });
+    }
+}
+
 const SPACES: &str = "window::chat_pane::window_tests::a_turn_that_switches_headless";
 
 #[test]

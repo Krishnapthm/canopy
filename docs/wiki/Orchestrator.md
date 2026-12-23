@@ -84,6 +84,8 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 
 "Open a space at projects/plugin" opens a space for that folder and takes you to it, with one terminal in it. "Take me to web" shows an open space, by its name. The folder may be written with `~`, as an absolute path or relative, which is tried from the shown space's folder and then from your home folder. It must exist: the orchestrator creates no folders, says which paths it tried and asks you. A folder that already has a space is shown, not opened twice. A terminal can start in a folder of your choice the same way.
 
+A helper starts in the shown space: in its folder and on its canvas. For work in another project the orchestrator goes there, or opens it, and starts the helper in the same list of actions.
+
 When the chat follows your space, it moves to the new space's thread once the turn ends. The request, its line and **Undo** stay in the thread you sent it from. A helper started after the switch has its card and its reports in the new space's thread, also before the turn ends, and counts towards `orchestrator.max_helpers`. A message that was too long for the model is folded and sent again in the old thread, and the chat follows after that. So does a brain switch you apply while the list still runs. Switching spaces yourself during a turn still stops that turn.
 
 ### Questions

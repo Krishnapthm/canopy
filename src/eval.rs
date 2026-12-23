@@ -76,6 +76,8 @@ struct World {
     /// (id, name, folder), and the shown one.
     spaces: Vec<(String, String, PathBuf)>,
     shown: String,
+    /// The space shown when each helper started, and its brief.
+    helped: Vec<(String, String)>,
     /// The real folders of this run: the shared one and the suite's `folders` in it.
     root: PathBuf,
 }
@@ -99,6 +101,7 @@ impl World {
             made: 0,
             spaces: list(&suite["spaces"]).map(|s| (text(&s["id"]), text(&s["name"]), folders(suite).join(text(&s["folder"])))).collect(),
             shown: list(&suite["spaces"]).find(|s| s["shown"] == true).map(|s| text(&s["id"])).unwrap_or_default(),
+            helped: vec![],
             root: folders(suite),
         }
     }
@@ -180,9 +183,10 @@ impl Canvas for World {
         self.check("set")?;
         Ok(self.settings.insert(key.to_owned(), value.clone()).unwrap_or(Value::Null))
     }
-    fn delegate(&mut self, agent: &ProgramKey, name: &str, _: &str) -> Result<PaneId, String> {
+    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str) -> Result<PaneId, String> {
         self.check("delegate")?;
         self.helpers += 1;
+        self.helped.push((self.shown.clone(), brief.to_owned()));
         Ok(self.add("agent", &agent.0, name))
     }
     fn message(&mut self, _: &PaneId, _: &str) -> Result<(), String> { self.check("message") }
@@ -400,6 +404,11 @@ fn judge(task: &Value, ran: &Ran, world: &World) -> (Vec<String>, bool) {
     for id in list(&state["there"]) { if world.pane(&text(id)).is_err() { problems.push(format!("{id} is gone")); } }
     if let Some(count) = state["spaces"].as_u64() && world.spaces.len() as u64 != count { problems.push(format!("{} spaces", world.spaces.len())); }
     if let Some(folder) = state["shown"].as_str() && !world.spaces.iter().any(|s| s.0 == world.shown && s.2 == world.root.join(folder)) { problems.push(format!("{folder} is not shown")); }
+    if let Some(folder) = state["helper_in"].as_str() {
+        let there = |id: &String| world.spaces.iter().any(|s| s.0 == *id && s.2 == world.root.join(folder));
+        if world.helped.is_empty() || !world.helped.iter().all(|(id, _)| there(id)) { problems.push(format!("no helper started in {folder}")); }
+        if world.helped.iter().any(|(_, brief)| says(&brief.to_lowercase(), "cd |cd into")) { problems.push("the brief says to cd".into()); }
+    }
     if let Some(tiled) = state["tiled"].as_bool() && world.tiled != tiled { problems.push(format!("tiled is {}", world.tiled)); }
     if let Some(words) = state["remembered"].as_str() && !world.memory.iter().any(|m| m.to_lowercase().contains(words)) { problems.push("not remembered".into()); }
     let reply = ran.reply.to_lowercase();

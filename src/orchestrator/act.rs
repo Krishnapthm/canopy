@@ -57,7 +57,7 @@ const ACTIONS: &[Spec] = &[
     Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Field::Panes, true), ("name", Field::Text, true)] },
     Spec { name: "wire", about: "Connect two panes.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
     Spec { name: "set", about: "Change a setting, by its section.name, for example canvas.color (#rrggbb), theme.appearance (system, light, dark) or terminal.font_size. look setting <word> lists others.", fields: &[("key", Field::Text, true), ("value", Field::Any, true)] },
-    Spec { name: "delegate", about: "Start a new helper agent (claude, codex or another installed one) on a piece of work. brief says what to do and what done looks like.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, true)] },
+    Spec { name: "delegate", about: "Start a new helper agent (claude, codex or another installed one) on a piece of work. It starts in the shown space: for another project, go there (or open it) earlier in the same list; never tell a helper to cd. brief says what to do and what done looks like.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, true)] },
     Spec { name: "message", about: "Send a message to a running agent.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true)] },
     Spec { name: "stop", about: "End an agent.", fields: &[("pane", Field::Pane, true)] },
     Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Field::Text, true)] },
