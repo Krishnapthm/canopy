@@ -6,6 +6,7 @@ use crate::window::AppWindow;
 use crate::window::chat_pane::ChatSlot;
 use crate::window::chat_view::{ChatPane, Menu};
 use crate::programs::{Note, Tone};
+use crate::settings::Side;
 use crate::window::tests::{in_own_process, running_alone, write_test_home};
 use crate::brain::{TokenUsage, catalog::{Access, Kind, Model, ModelGroup}};
 use crate::chat::{BrainInfo, BrainKind, ChatState, ThreadRow};
@@ -140,6 +141,15 @@ const MENUS: [(&str, Listed, &str); 4] = [
     ("menu-signed-out", Listed::SignedOut, ""),
 ];
 
+/// The window with the Files dock open beside the surface: name, window and surface widths, side.
+const DOCKS: [(&str, f32, f32, Side); 5] = [
+    ("dock-1600", 1600., 600., Side::Right),
+    ("dock-1200-600", 1200., 600., Side::Right),
+    ("dock-1200-left", 1200., 600., Side::Left),
+    ("dock-860", 860., 420., Side::Right),
+    ("dock-860-left", 860., 420., Side::Left),
+];
+
 #[test]
 #[ignore = "writes pictures to look at; needs CANOPY_PICTURES"]
 fn chat_pictures() { in_own_process(NAME); }
@@ -153,7 +163,12 @@ fn chat_pictures_headless() {
     write_test_home("unused", "", json!({"id": "root", "type": "canvas"}));
     let home = crate::mods::app_dir();
     std::fs::write(home.join("config.toml"), format!("[theme]\nappearance = \"{}\"\n", if dark { "dark" } else { "light" })).unwrap();
-    let mut cx = HeadlessAppContext::with_platform(gpui_platform::current_platform(true).text_system(),
+    // The Mac platform is only made on the main thread, which no test runs on: its text system is enough.
+    #[cfg(target_os = "macos")]
+    let text = std::sync::Arc::new(gpui_macos::MacTextSystem::new());
+    #[cfg(not(target_os = "macos"))]
+    let text = gpui_platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(text,
         std::sync::Arc::new(gpui_shell::AppAssets::new(home).following_links()), gpui_platform::current_headless_renderer);
     cx.allow_parking();
     let requests = cx.update(|cx| {
@@ -163,18 +178,24 @@ fn chat_pictures_headless() {
         crate::mods::install_policy()
     });
     let window = cx.open_window(size(px(1400.), px(900.)), |window, cx| cx.new(|cx| AppWindow::new(crate::hc::offline(), requests, window, cx))).unwrap();
-    let plain = SHOTS.iter().map(|shot| (shot.name.to_owned(), shot.size, shot.entries, shot.running, shot.open, None));
+    let plain = SHOTS.iter().map(|shot| (shot.name.to_owned(), shot.size, shot.entries, shot.running, shot.open, None, None));
     let menus = MENUS.iter().flat_map(|&(name, listed, keys)| [560., 320.].map(|w| {
         let entries: fn() -> Vec<Value> = Vec::new;
-        (format!("{name}-{w}"), [w, 640.], entries, false, false, Some((listed, keys)))
+        (format!("{name}-{w}"), [w, 640.], entries, false, false, Some((listed, keys)), None)
     }));
-    for (name, size, entries, running, open, menu) in plain.chain(menus) {
+    let docks = DOCKS.iter().map(|&(name, window, surface, side)| {
+        let entries: fn() -> Vec<Value> = thread;
+        (name.to_owned(), [surface, 700.], entries, false, false, None, Some((window, side)))
+    });
+    for (name, size, entries, running, open, menu, dock) in plain.chain(menus).chain(docks) {
         let chat = cx.update_window(window.into(), |root, window, cx| {
             root.downcast::<AppWindow>().unwrap().update(cx, |this, cx| {
                 let app = cx.weak_entity();
                 let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
                 this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
                 this.canvas_state.doc.orchestrator.width = Some(size[0]);
+                this.canvas_state.files = dock.is_some();
+                this.person.orchestrator_side = dock.map_or(Side::Right, |d| d.1);
                 this.open_orchestrator(true, window, cx);
                 chat.update(cx, |chat, cx| {
                     let mut person = crate::settings::Person::default();
@@ -187,7 +208,10 @@ fn chat_pictures_headless() {
             })
         }).unwrap();
         // The window's height, so each picture has the height asked for.
-        cx.update_window(window.into(), |_, window, _| window.resize(gpui::size(px(1400.), px(size[1])))).unwrap();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.resize(gpui::size(px(dock.map_or(1400., |d| d.0)), px(size[1])));
+            window.bounds_changed(cx);
+        }).unwrap();
         let settle = |cx: &mut HeadlessAppContext| for _ in 0..8 {
             cx.run_until_parked();
             cx.advance_clock(std::time::Duration::from_millis(400));
