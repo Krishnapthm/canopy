@@ -21,7 +21,7 @@ const NAME: &str = "window::canvas_view::chat_pictures::chat_pictures_headless";
 enum Listed { Mixed, Codex, Api, SignedOut }
 
 fn state(running: bool, listed: Listed) -> ChatState {
-    let model = |id: &str, name: &str, default| Model { id: id.into(), name: name.into(), default, last: id == "fable", note: (id == "fable").then(|| Note { text: "Requires usage credits".into(), tone: Tone::Info }) };
+    let model = |id: &str, name: &str, default| Model { effort: Some("high".into()), id: id.into(), name: name.into(), default, last: id == "fable", note: (id == "fable").then(|| Note { text: "Requires usage credits".into(), tone: Tone::Info }) };
     let group = |brain: &str, label: &str, kind, access, models| ModelGroup { brain: brain.into(), label: label.into(), kind, icon: None, tint: false, access, models };
     let claude = || group("claude", "Claude Code", Kind::Cli, Access::Ready,
         vec![model("opus", "Opus 5.6", true), model("sonnet", "Sonnet 5.6", false), model("haiku", "Haiku 5.5", false), model("fable", "Fable 5.2", false)]);
@@ -46,7 +46,7 @@ fn state(running: bool, listed: Listed) -> ChatState {
     } else { Default::default() };
     ChatState {
         brain: Some(info.clone()), brains: vec![info], model: String::new(), model_groups: groups,
-        effort: if efforts.is_empty() { String::new() } else { "medium".into() }, efforts, effort_notes,
+        effort: String::new(), efforts, effort_notes,
         project: ThreadRow { slug: ProjectSlug::general(), name: "canopy".into(), status: if running { Status::Working } else { Status::Idle } },
         threads: vec![ThreadRow { slug: ProjectSlug::general(), name: "canopy".into(), status: Status::Idle }],
         follow: true, running, steer: true,

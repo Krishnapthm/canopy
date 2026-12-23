@@ -58,7 +58,7 @@ pub fn listing_request(profiles: &Profiles, person: &Person, cwd: PathBuf) -> Re
     let any: Vec<String> = commands.values().cloned().collect();
     let brains = brain_list(profiles, person, &commands, &any).into_iter().filter_map(|name| {
         let probe = match profiles.get(&name) {
-            Profile::Cli(cli) => Probe::Cli { command: commands.get(&cli.program.0)?.clone(), headless: Box::new(programs::headless(&cli.program)?) },
+            Profile::Cli(cli) => Probe::Cli { command: commands.get(&cli.program.0)?.clone(), headless: Box::new(programs::headless(&cli.program)?), inherit: person.orchestrator_inherit },
             Profile::Api(api) => Probe::Api(api),
         };
         Some((name, probe))

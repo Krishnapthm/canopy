@@ -120,6 +120,18 @@ answer's `response.models` lists `value` (what `--model` takes), `resolvedModel`
 question; `--settings '{"disableAllHooks":true}'` prevents it. No session file
 was written. A recorded answer: `tests/fixtures/headless/claude-models.json`.
 
+### The effort in use (verified, Claude Code 2.1.357)
+
+The model list names each model's `supportedEffortLevels` but no default. A
+`{"subtype":"get_settings"}` control request after `initialize`, with no user
+message and so no turn, answers `response.applied.model` and
+`response.applied.effort`: the level the process would run at. It follows the
+flags: with `--setting-sources ""` (`orchestrator.inherit = "none"`) or
+`project,local` every model answered `medium`; with the user's settings loaded
+one model answered `high`. So Canopy asks once per listed model, started with
+the chat's `inherit` flags, and only shows the answer. Not covered: project
+settings of a thread folder other than the one the listing ran in.
+
 The chat's notes beside efforts ("Recommended" on medium, "5× or more usage" on max) and
 "Requires usage credits" on Fable are not from the CLI: its model list says none of it. They
 come from the Claude app's own model menu as the maintainer showed it, and live in the `claude`

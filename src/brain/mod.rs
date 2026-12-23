@@ -458,7 +458,8 @@ pub struct ModelInfo {
 
 /// The models and effort names to offer for an agent, from the CLI where it can list them and
 /// from programs.json otherwise. May start a short-lived process, so call it off the UI thread.
-pub fn models(headless: &programs::Headless, cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
+/// `inherit` is the chat's, as it can change the effort a model runs at.
+pub fn models(headless: &programs::Headless, inherit: Inherit, cwd: &std::path::Path) -> Result<Vec<ModelInfo>, String> {
     match &headless.models {
         ModelSource::Static { list } => Ok(list.iter().map(|m| ModelInfo {
             id: m.id.clone(), name: m.name.clone(), efforts: headless.efforts.clone(), default_effort: None, is_default: false,
@@ -467,7 +468,11 @@ pub fn models(headless: &programs::Headless, cwd: &std::path::Path) -> Result<Ve
             let argv = [headless.argv.as_slice(), args].concat();
             match headless.format {
                 EventFormat::CodexAppServer => codex::list_models(&argv, cwd),
-                EventFormat::ClaudeStreamJson => claude::list_models(&argv, cwd),
+                EventFormat::ClaudeStreamJson => {
+                    let mut models = claude::list_models(&argv, cwd)?;
+                    claude::default_efforts(&mut models, &argv, headless, inherit, cwd);
+                    Ok(models)
+                }
             }
         }
     }

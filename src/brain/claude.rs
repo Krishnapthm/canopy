@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 
 use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Protocol, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, one_line};
 use crate::orchestrator::{self, SERVER, Tool};
-use crate::programs::SessionId;
+use crate::programs::{Headless, SessionId};
+use crate::settings::Inherit;
 
 /// The id of the hook that ends a turn after a successful `act`.
 const AFTER_ACT: &str = "canopy-after-act";
@@ -415,6 +416,35 @@ pub fn list_models(argv: &[String], cwd: &std::path::Path) -> Result<Vec<ModelIn
     if models.is_empty() { Err("this version of the CLI lists no models".into()) } else { Ok(models) }
 }
 
+/// Sets each model's `default_effort` to what the CLI says it runs at when none is passed,
+/// started with the chat's own setup (`inherit`). `get_settings` sends no message, so no turn
+/// runs. The model list does not say it. A model the CLI does not answer for stays unknown.
+pub fn default_efforts(models: &mut [ModelInfo], argv: &[String], headless: &Headless, inherit: Inherit, cwd: &std::path::Path) {
+    let setup = match inherit {
+        Inherit::None => &headless.restrict.inherit.none,
+        Inherit::Project => &headless.restrict.inherit.project,
+        Inherit::All => &headless.restrict.inherit.all,
+    };
+    let ask = &|id: &str| {
+        let mut argv = [argv, setup.as_slice()].concat();
+        argv.extend(headless.model.iter().map(|arg| arg.replace("{model}", id)));
+        let request = |id: &str, subtype: &str| json!({"type": "control_request", "request_id": id, "request": {"subtype": subtype}});
+        let reply = super::ask(&argv, cwd, &[request("models", "initialize"), request("settings", "get_settings")],
+            |v| v["type"] == "control_response" && v["response"]["request_id"] == "settings");
+        reply.ok().and_then(|reply| applied_effort(&reply["response"]["response"]))
+    };
+    // Side by side: each is a process start.
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = models.iter_mut().filter(|m| !m.efforts.is_empty() && !m.id.starts_with('-'))
+            .map(|m| { let id = m.id.clone(); (m, scope.spawn(move || ask(&id))) }).collect();
+        for (model, effort) in asked {
+            model.default_effort = effort.join().ok().flatten().filter(|e| model.efforts.contains(e));
+        }
+    });
+}
+
+fn applied_effort(settings: &Value) -> Option<String> { settings["applied"]["effort"].as_str().map(str::to_owned) }
+
 /// `displayName` is only the family ("Opus"); the description opens with the full name
 /// ("Opus 5.6 \u{b7} For complex work"). The `default` entry repeats another model, so it only marks that one.
 fn parse_models(result: &Value) -> Vec<ModelInfo> {
@@ -502,6 +532,12 @@ mod tests {
         assert_eq!(models[0].efforts, ["low", "medium", "high", "xhigh", "max"]);
         let odd = json!({"models": [{"value": "custom", "displayName": "Mine", "description": "No name here"}]});
         assert_eq!(parse_models(&odd)[0].name, "Mine");
+    }
+
+    #[test]
+    fn the_effort_in_use_is_read_from_the_settings_reply() {
+        assert_eq!(applied_effort(&json!({"effective": {}, "applied": {"model": "claude-opus-5-6", "effort": "medium"}})).as_deref(), Some("medium"));
+        assert_eq!(applied_effort(&json!({"applied": {"effort": null}})), None);
     }
 
     #[test]

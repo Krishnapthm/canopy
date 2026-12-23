@@ -369,7 +369,7 @@ fn maker(icon: Option<&str>, id: &str, name: &str) -> Maker {
 fn effort_name(effort: &str, maker: Maker) -> String {
     if effort == "xhigh" { return if maker == Maker::Anthropic { "xHigh" } else { "Extra high" }.into(); }
     let mut letters = effort.chars();
-    letters.next().map_or_else(|| "Default".to_owned(), |first| first.to_uppercase().chain(letters).collect())
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// The maker of the model in use.
@@ -393,6 +393,15 @@ fn in_use(s: &ChatState) -> (Option<&catalog::ModelGroup>, &str) {
     (group, if s.model.is_empty() { default() } else { &s.model })
 }
 
+/// The effort the brain in use runs at: the picked one, else what its CLI says the model takes
+/// when none is picked. `None` when neither is known. Only shown: nothing is sent from it.
+fn effort_in_use(s: &ChatState) -> Option<&str> {
+    if s.efforts.is_empty() { return None; }
+    let (group, chosen) = in_use(s);
+    let listed = || group?.models.iter().find(|m| m.id == chosen)?.effort.as_deref();
+    Some(s.effort.as_str()).filter(|e| !e.is_empty()).or_else(listed)
+}
+
 /// What the model button says: the model, its effort when the brain has any, and its name for
 /// assistive tech.
 struct Trigger { name: String, effort: Option<String>, label: String }
@@ -403,7 +412,7 @@ fn trigger(s: &ChatState) -> Trigger {
     let brain = s.brain.as_ref().map(|b| b.label.clone());
     let name = group.and_then(|g| g.models.iter().find(|m| m.id == chosen)).map(|m| m.name.clone())
         .or_else(|| Some(chosen.to_owned()).filter(|m| !m.is_empty())).or_else(|| brain.clone()).unwrap_or_else(|| "Select model".into());
-    let effort = (!s.efforts.is_empty()).then(|| effort_name(&s.effort, current_maker(s)));
+    let effort = effort_in_use(s).map(|e| effort_name(e, current_maker(s)));
     let label = std::iter::once(format!("Model: {name}")).chain(brain.filter(|b| *b != name))
         .chain(effort.as_ref().map(|e| format!("effort {e}"))).collect::<Vec<_>>().join(", ");
     Trigger { name, effort, label }
@@ -447,14 +456,15 @@ pub(in crate::window) fn model_menu(s: &ChatState) -> (Vec<ai::MenuItem>, Vec<Pi
         items.push(if n < DIGITS { item.digit(n as u8 + 1) } else { item });
     }
     if !s.efforts.is_empty() {
-        let efforts = std::iter::once("").chain(s.efforts.iter().map(String::as_str)).map(|e| {
-            let on = e == s.effort;
-            let name = if e.is_empty() { "Default effort".to_owned() } else { effort_name(e, current_maker(s)) };
-            row(&name, on, "chat.effort", json!({"effort": e})).selected(on).badge(badge(s.effort_notes.get(e)))
+        let level = effort_in_use(s);
+        let efforts = s.efforts.iter().map(|e| {
+            let on = level == Some(e.as_str());
+            row(&effort_name(e, current_maker(s)), on, "chat.effort", json!({"effort": e})).selected(on).badge(badge(s.effort_notes.get(e)))
         });
         let rows = std::iter::once(ai::MenuItem::text(EFFORT_TEXT)).chain(efforts).collect();
         if !items.is_empty() { items.push(ai::MenuItem::separator().pinned()); }
-        items.push(ai::MenuItem::new("effort", "Effort").value(effort_name(&s.effort, current_maker(s))).submenu(rows).pinned());
+        let menu = ai::MenuItem::new("effort", "Effort").submenu(rows).pinned();
+        items.push(match level { Some(level) => menu.value(effort_name(level, current_maker(s))), None => menu });
     }
     for (n, g) in s.model_groups.iter().filter(|g| g.access != Access::Ready).enumerate() {
         let (why, action) = match g.access {
@@ -759,8 +769,7 @@ impl ChatPane {
                 .selected(self.menu.as_ref().is_some_and(|open| open.menu == Menu::Model))
                 .on_click(move |event, window, cx| { this.update(cx, |this, cx| this.toggle_menu(Menu::Model, event.is_keyboard(), window, cx)).ok(); })
                 .child(div().min_w_0().truncate().text_color(t.foreground).child(name))
-                // A narrow panel keeps the name whole; the effort is in the menu and the button's label.
-                .children(effort.filter(|_| self.width > Width::Compact).map(|effort| div().flex_none().text_color(t.muted_foreground).child(effort))))
+                .children(effort.map(|effort| div().flex_none().text_color(t.muted_foreground).child(effort))))
             .into_any_element()
     }
 
@@ -1090,7 +1099,7 @@ mod tests {
     fn group(brain: &str, label: &str, access: Access, models: &[&str]) -> ModelGroup {
         let models = models.iter().map(|name| {
             let id = name.to_lowercase().replace(' ', "-");
-            Model { default: false, last: id.contains("fable"), note: id.contains("fable").then(|| Note { text: "Credits".into(), tone: Tone::Info }), id, name: (*name).into() }
+            Model { default: false, last: id.contains("fable"), note: id.contains("fable").then(|| Note { text: "Credits".into(), tone: Tone::Info }), id, name: (*name).into(), effort: None }
         }).collect();
         ModelGroup { brain: brain.into(), label: label.into(), kind: Kind::Cli, icon: None, tint: false, access, models }
     }
@@ -1126,7 +1135,7 @@ mod tests {
         // Badges come from the data alone.
         assert_eq!(rows.iter().filter_map(|r| r.badge.as_ref().map(|b| (r.label.as_ref(), b.text.as_ref()))).collect::<Vec<_>>(), [("Fable 5", "Credits")]);
         let effort = rows.iter().find(|r| r.label == "Effort").unwrap();
-        assert_eq!(labels(&effort.submenu)[1..], ["Default effort", "Low", "xHigh", "Max"]);
+        assert_eq!(labels(&effort.submenu)[1..], ["Low", "xHigh", "Max"]);
         assert_eq!(effort.submenu.last().unwrap().badge.as_ref().map(|b| (b.text.as_ref(), b.warning)), Some(("Much", true)));
         let commands: Vec<_> = picks.iter().map(|p| (p.command, p.args.clone())).collect();
         assert_eq!(commands[0], ("chat.brain", json!({"name": "o", "model": "gpt-6"})));
@@ -1188,6 +1197,22 @@ mod tests {
         assert_eq!(read[4], Entry::Helper { terminal: "t2".into(), name: "reviewer".into() });
         assert_eq!(read[5], Entry::Verify { check: "login".into(), ok: true, shots: vec!["/tmp/a.png".into()], steps: None });
         assert!(matches!((&read[6], &read[7]), (Entry::Notice { .. }, Entry::Notice { .. })));
+    #[test]
+    fn an_unpicked_effort_shows_the_level_the_model_runs_at() {
+        let mut listed = group("a", "Claude Code", Access::Ready, &["Opus 5", "Haiku 5"]);
+        listed.models[0].effort = Some("high".into());
+        let shown = |model: &str, picked: &str| {
+            let mut s = state("a", model, vec![listed.clone()], &["low", "high"]);
+            s.effort = picked.into();
+            let ticked: Vec<String> = model_menu(&s).0.iter().flat_map(|r| &r.submenu).filter(|r| r.selected).map(|r| r.label.to_string()).collect();
+            (trigger(&s).effort, ticked)
+        };
+        assert_eq!(shown("opus-5", ""), (Some("High".into()), vec!["High".into()]));
+        assert_eq!(shown("opus-5", "low"), (Some("Low".into()), vec!["Low".into()]));
+        // A model whose level is not known goes by its name alone.
+        assert_eq!(shown("haiku-5", ""), (None, vec![]));
+    }
+
         assert_eq!(read[8], Entry::Report { line: "login-test finished".into() });
         assert_eq!(read[9], Entry::Reasoning { text: "look first".into(), seconds: 2 });
         assert!(Entry::deserialize(&json!({"kind":"video"})).is_err());

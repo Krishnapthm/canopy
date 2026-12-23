@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::profile::{ApiProfile, Profile, Profiles};
 use super::{ModelInfo, api};
 use crate::programs::{self, Headless, Note};
+use crate::settings::Inherit;
 
 /// Whether a brain can be used as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -43,6 +44,9 @@ pub struct Model {
     /// What the menu says beside it, from the agent's programs.json entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<Note>,
+    /// The effort the CLI runs it at when none is picked, when it says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -61,7 +65,7 @@ pub struct ModelGroup {
 #[derive(Clone, Debug)]
 pub enum Probe {
     /// `command` starts the agent, for the install check.
-    Cli { command: String, headless: Box<Headless> },
+    Cli { command: String, headless: Box<Headless>, inherit: Inherit },
     Api(ApiProfile),
 }
 
@@ -84,14 +88,14 @@ const MAX_MODELS: usize = 500;
 /// Looks into the brain `name`. `list` is `brain.list_models`.
 pub fn find(name: &str, probe: &Probe, list: bool, cwd: &Path) -> Found {
     match probe {
-        Probe::Cli { headless, .. } => {
+        Probe::Cli { headless, inherit, .. } => {
             let access = match headless.auth.split_first() {
                 None => Access::Ready,
                 Some((program, args)) => cli_access(crate::mods::run_blocking(program, args, Some(cwd.to_string_lossy().into_owned()), AUTH_LIMIT)
                     .map(|(code, _, _)| code)),
             };
             if access != Access::Ready { return Found::without_models(access); }
-            let models = super::models(headless, cwd).unwrap_or_else(|e| { tracing::warn!("no model list for {name}: {e}"); vec![] });
+            let models = super::models(headless, *inherit, cwd).unwrap_or_else(|e| { tracing::warn!("no model list for {name}: {e}"); vec![] });
             Found { access, models }
         }
         Probe::Api(profile) => {
@@ -198,6 +202,7 @@ pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
         id: m.id.clone(), name: m.name.clone(),
         default: if configured.is_empty() { m.is_default } else { m.id == configured },
         last: false,
+        effort: m.default_effort.clone(),
         note: notes.iter().find(|(word, _)| holds(&m.id, &m.name, word)).map(|(_, note)| note.clone()),
     }).collect();
     ModelGroup { brain: name.to_owned(), label, kind, icon, tint, access: found.access, models }
@@ -222,7 +227,7 @@ mod tests {
     fn named_models_go_last_and_the_rest_keep_their_order() {
         let order = |last: &[&str]| {
             let mut models: Vec<Model> = [("opus", "Opus 5.6"), ("claude-fable-5-2", "Claude Fable 5.2"), ("sonnet", "Sonnet 5.6")]
-                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false, last: false, note: None }).into();
+                .map(|(id, name)| Model { id: id.into(), name: name.into(), default: false, last: false, note: None, effort: None }).into();
             put_last(&mut models, &last.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
             models.into_iter().map(|m| m.id).collect::<Vec<_>>()
         };
