@@ -7,7 +7,7 @@ use crate::vt::{self, CursorShape, Rgb, Select, Vt};
 use ghostty_sys::*;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState};
+use gpui_base::input::{InputEvent, InputState};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -984,7 +984,7 @@ impl TerminalView {
         };
         // Re-applied on every open, so a theme change while the bar was closed
         // doesn't leave the field with the old colors.
-        input.update(cx, |state, _| state.set_editor_style(find_input_style()));
+        input.update(cx, |state, _| state.set_editor_style(crate::find::input_style()));
 
         self.search_open = true;
         self.search_keys = true;
@@ -2081,19 +2081,6 @@ fn row_ops(row: &[vt::Cell], cell: Size<Pixels>, cursor: Option<usize>, window: 
     ops
 }
 
-/// The find field's editor colors, following the theme at open time.
-fn find_input_style() -> InputEditorStyle {
-    InputEditorStyle {
-        foreground: crate::settings::color("foreground"),
-        muted_foreground: crate::settings::color("muted"),
-        background: crate::settings::color("input"),
-        border: crate::settings::color("border"),
-        selection: crate::settings::color("selection"),
-        caret: crate::settings::color("foreground"),
-        ..InputEditorStyle::default()
-    }
-}
-
 /// `corner` rounds the background's bottom corners to sit inside a rounded pane frame.
 fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, corner: Pixels, window: &mut Window, cx: &mut App) {
     crate::bench::count(&crate::bench::GRID);
@@ -2637,79 +2624,20 @@ impl Render for TerminalView {
                 .size_full(),
             )
             .when_some(search_input, |d, input| {
-                d.child(
-                    div()
-                        .flex()
-                        .id(SharedString::from(format!("find-bar-{address}")))
-                        .debug_selector(|| "find-bar".to_owned())
-                        .absolute()
-                        .top_2()
-                        .right_2()
-                        .w_full()
-                        .max_w(px(460.0))
-                        .h(px(38.0))
-                        .gap_1()
-                        .items_center()
-                        .px_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(crate::settings::color("border"))
-                        .bg(crate::settings::color("popover"))
-                        .shadow_md()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(div().flex_1().min_w(px(48.0)).h_full().child(Input::new(&input)))
-                        .child(div().w(px(58.0)).text_xs().text_color(crate::settings::color("muted")).child(search_label))
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-next-{address}")))
-                                .debug_selector(|| "find-up".to_owned())
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.queue_search_navigation(false, cx);
-                                    this.focus_search_input(window, cx);
-                                }))
-                                .child("↑"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-prev-{address}")))
-                                .debug_selector(|| "find-down".to_owned())
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.queue_search_navigation(true, cx);
-                                    this.focus_search_input(window, cx);
-                                }))
-                                .child("↓"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-close-{address}")))
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)))
-                                .child("×"),
-                        ),
-                )
+                d.child(crate::find::bar(
+                    &address,
+                    &input,
+                    search_label,
+                    cx.listener(|this, _, window, cx| {
+                        this.queue_search_navigation(false, cx);
+                        this.focus_search_input(window, cx);
+                    }),
+                    cx.listener(|this, _, window, cx| {
+                        this.queue_search_navigation(true, cx);
+                        this.focus_search_input(window, cx);
+                    }),
+                    cx.listener(|this, _, window, cx| this.close_search(window, cx)),
+                ))
             })
             .when_some(ended, |d, why| {
                 d.child(

@@ -51,8 +51,10 @@ Canopy shows the rendered file in a tab in the Files panel, switches
 the panel to the current space, and remembers the calling agent as the first
 comment target. Plan tabs fill the panel while selected. Select text to add a
 comment, or choose **Edit plan** to change its Markdown in the Source editor.
-When the plan file changes, from your edit or from an agent, Canopy clears its
-comments and shows a toast. See [Comments](Comments) for how comments are stored and sent.
+Running the command again shows the copy that is already open. When the plan
+file changes, from your edit or from an agent, Canopy clears its comments and
+shows a toast; an agent's change is also
+[marked and brought forward](Plan-Review#when-the-agent-revises-a-plan). See [Comments](Comments) for how comments are stored and sent.
 
 ```sh
 canopy pane new plan ./docs/plan.md

@@ -214,9 +214,11 @@ impl AppWindow {
         Some((canophy::Layout::docked([f32::from(body.size.width), f32::from(body.size.height)]), body))
     }
 
-    /// The measured body of the panel's active pane.
+    /// The measured body of the panel's active tab, when it is pane `id` or the file
+    /// tab that holds it.
     pub(super) fn docked_bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
-        if !self.has_canvas() || self.canvas_state.active_panel_pane() != Some(id) { return None; }
+        let active = self.canvas_state.file.as_ref().and_then(PanelTab::pane_id);
+        if !self.has_canvas() || active.is_none_or(|active| active != id) { return None; }
         self.bounds.borrow().get(&format!("panel-body:{id}")).copied()
             .filter(|b| b.size.width > px(0.) && b.size.height > px(0.))
     }

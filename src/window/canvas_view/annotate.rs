@@ -491,50 +491,44 @@ impl AppWindow {
         }
     }
 
-    /// Repaints open text and plan comments when their ranges or theme colors change.
-    pub(in crate::window) fn refresh_preview_comment_highlights(&self, cx: &mut Context<Self>) {
-        for target in self.canvas_state.comment_sets.keys() {
-            let (crate::comments::Target::File(path) | crate::comments::Target::Plan(path)) = target else { continue };
-            for view in self.canvas_state.previews.get(path.to_string_lossy().as_ref()).into_iter().flat_map(|p| p.views.values()) {
-                self.refresh_text_comment_highlights(target, view, cx);
-            }
+    /// Repaints open previews when comment ranges or theme colors change.
+    pub(in crate::window) fn refresh_preview_comment_highlights(&mut self, cx: &mut Context<Self>) {
+        let paths: Vec<_> = self.canvas_state.previews.keys().cloned().collect();
+        for path in paths {
+            self.repaint_previews(&path, cx);
         }
     }
 
-    /// Projects stored source ranges onto a parsed preview for the matching revision.
-    pub(super) fn refresh_text_comment_highlights(
+    /// Stored comments' source ranges as highlights of a parsed preview, none for a plan
+    /// whose text has moved on.
+    pub(super) fn comment_highlights(
         &self,
         target: &crate::comments::Target,
         view: &Entity<gpui_base::TextViewState>,
         cx: &mut Context<Self>,
-    ) {
-        let Some(set) = self.canvas_state.comment_sets.get(target) else { return };
+    ) -> Vec<gpui_base::RangeHighlight> {
+        let Some(set) = self.canvas_state.comment_sets.get(target) else { return Vec::new() };
         let app = cx.weak_entity();
-        view.update(cx, |state, cx| {
-            let rendered = state.rendered_text();
-            let plan = matches!(target, crate::comments::Target::Plan(_));
-            if plan && set.revision != crate::comments::Revision::from_bytes(rendered.source().as_bytes())
-            {
-                state.clear_range_highlights(cx);
-                return;
-            }
-            let (fill, line) = if plan {
-                (c("plan-comment"), c("plan-underline"))
-            } else {
-                (c("accent").opacity(0.18), c("accent"))
-            };
-            let highlights = set.comments.iter().filter_map(|comment| {
-                let crate::comments::Anchor::Text { start, end, .. } = &comment.anchor else { return None };
-                if start == end { return None; }
-                let range = rendered.range_for_source(*start..*end)?;
-                let (app, target, id) = (app.clone(), target.clone(), comment.id.clone());
-                Some(gpui_base::RangeHighlight::new(range, fill).with_underline(line)
-                    .on_click(move |at, window, cx| {
-                        let _ = app.update(cx, |this, cx| this.open_text_comment(&target, &id, at, window, cx));
-                    }))
-            });
-            let _ = state.set_range_highlights(highlights, cx);
-        });
+        let rendered = view.read(cx).rendered_text();
+        let plan = matches!(target, crate::comments::Target::Plan(_));
+        if plan && set.revision != crate::comments::Revision::from_bytes(rendered.source().as_bytes()) {
+            return Vec::new();
+        }
+        let (fill, line) = if plan {
+            (c("plan-comment"), c("plan-underline"))
+        } else {
+            (c("accent").opacity(0.18), c("accent"))
+        };
+        set.comments.iter().filter_map(|comment| {
+            let crate::comments::Anchor::Text { start, end, .. } = &comment.anchor else { return None };
+            if start == end { return None; }
+            let range = rendered.range_for_source(*start..*end)?;
+            let (app, target, id) = (app.clone(), target.clone(), comment.id.clone());
+            Some(gpui_base::RangeHighlight::new(range, fill).with_underline(line)
+                .on_click(move |at, window, cx| {
+                    let _ = app.update(cx, |this, cx| this.open_text_comment(&target, &id, at, window, cx));
+                }))
+        }).collect()
     }
 
     pub(super) fn ensure_comment_input(

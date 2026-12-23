@@ -85,6 +85,26 @@ edits, so switching or closing one never changes the other.
 - Open **More** to copy the open file's absolute path with **Copy path**, or to find **Auto save**. The checked setting is the default and is shared across spaces.
 - When you drag the panel narrower than about 520 px, the header's icon buttons fold into **More**. Each one keeps its icon there, so the file's path and the **Open** button keep their room. Docked panes do the same once their buttons would crowd the title.
 
+## Find in a file
+
+Press `Cmd+F` (`Ctrl+F` on Linux and Windows) to find text in the open file or
+plan, or click **Find** in the panel header or a file pane's helper bar. It
+works in the rendered Preview and in Source, for Markdown, plans, plain text,
+Word previews and transcripts. HTML and SVG previews cannot be searched: switch
+to Source.
+
+- Every match is highlighted, the current one more strongly, and the view
+  scrolls to it. The bar shows its number and the total, such as `3 / 12`.
+- `Enter` or the down arrow goes to the next match, `Shift+Enter` or the up
+  arrow to the previous one. Both wrap around.
+- `Esc` closes the bar and returns the keyboard to where it was.
+- Matching ignores case. When the file changes on disk, the new text is
+  searched without moving the view.
+
+The key searches the viewer that has the keyboard. From the canvas it searches
+the selected file pane, else the panel's file. In a terminal it keeps its
+terminal meaning. PDFs have their own [find](Images-and-PDFs).
+
 ## Read Markdown
 
 A Markdown preview renders the file the way a chat reply looks, so a README or a

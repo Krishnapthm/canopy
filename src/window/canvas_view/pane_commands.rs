@@ -406,7 +406,7 @@ impl AppWindow {
         let doc = &self.canvas_state.doc;
         let pane = doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         let (bounds, [x, y, w, h]) = if doc.docked(id) {
-            let bounds = self.docked_bounds(id).ok_or("Open the pane's Files panel tab first")?;
+            let bounds = self.docked_bounds(id).ok_or_else(|| format!("pane {id} is in a background Files panel tab: bring its tab forward first"))?;
             (bounds, [0., 0., f32::from(bounds.size.width), f32::from(bounds.size.height)])
         } else {
             if !doc.shows(pane.space.as_ref()) { return Err(format!("pane {id} is in another space: go there first")); }

@@ -517,6 +517,14 @@ impl EntityStore {
         }
     }
 
+    // HERDR: the code editor a view created, for the host's find bar.
+    pub(crate) fn editor_of(&self, view: EntityId) -> Option<Entity<EditorState>> {
+        self.records.values().find_map(|stored| match &stored.record {
+            Record::Editor { state, .. } if stored.owner == Some(view) => Some(state.clone()),
+            _ => None,
+        })
+    }
+
     // HERDR: theme defaults are resolved at render time, not frozen at construction.
     pub(crate) fn editor_font(&self, handle: EntityHandle) -> (Option<String>, Option<f32>) {
         match self.record(handle) {

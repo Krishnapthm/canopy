@@ -9,6 +9,35 @@ use std::time::Duration;
 
 pub(crate) const WAIT: Duration = Duration::from_secs(300);
 
+/// Where the lines `new` changed are: the byte offset of the first difference and the
+/// ranges of the lines `old` did not have (none when lines were only removed). `None` when
+/// nothing differs. Moved lines are not marked.
+pub(crate) fn changed_lines(old: &str, new: &str) -> Option<(usize, Vec<std::ops::Range<usize>>)> {
+    let mut left = std::collections::HashMap::<&str, usize>::new();
+    for line in old.lines() {
+        *left.entry(line.trim_end()).or_default() += 1;
+    }
+    let (mut marks, mut moved, mut at) = (Vec::new(), None, 0);
+    let mut before = old.lines();
+    for raw in new.split_inclusive('\n') {
+        let line = raw.trim_end();
+        if before.next().map(str::trim_end) != Some(line) {
+            moved.get_or_insert(at);
+        }
+        match left.get_mut(line) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ if !line.is_empty() => marks.push(at..at + line.len()),
+            _ => {}
+        }
+        at += raw.len();
+    }
+    if before.next().is_some() {
+        moved.get_or_insert(at);
+    }
+    let first = marks.first().map(|mark: &std::ops::Range<usize>| mark.start).or(moved)?;
+    Some((first, marks))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ReviewId(pub(crate) u64);
 
@@ -468,5 +497,28 @@ mod tests {
         assert!(!is_plan_path_in(&draft.canonicalize().unwrap(), &temps), "a temporary prompt draft stays in the person's editor");
         assert!(!is_plan_path_in(&project.join("missing.md"), &temps));
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod changed_lines_tests {
+    use super::changed_lines;
+
+    fn marked(old: &str, new: &str) -> Vec<String> {
+        changed_lines(old, new).map_or_else(Vec::new, |(_, marks)| marks.into_iter().map(|m| new[m].to_owned()).collect())
+    }
+
+    #[test]
+    fn a_revision_marks_new_lines_and_starts_at_the_first_difference() {
+        let old = "# Plan\n\n1. read\n2. write\n";
+        assert_eq!(changed_lines(old, old), None);
+        let new = "# Plan\n\n1. read\n2. test é\n3. write\n";
+        assert_eq!(marked(old, new), ["2. test é", "3. write"]);
+        assert_eq!(changed_lines(old, new).unwrap().0, new.find("2. test").unwrap());
+        // Only removed lines: nothing to mark, but the view still goes there.
+        assert_eq!(changed_lines(old, "# Plan\n\n2. write\n"), Some((8, vec![])));
+        assert_eq!(changed_lines(old, "# Plan\n\n1. read\n"), Some((16, vec![])));
+        // A repeated line is new the second time.
+        assert_eq!(marked("a\n", "a\na\n"), ["a"]);
     }
 }

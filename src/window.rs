@@ -3957,6 +3957,9 @@ impl AppWindow {
                 t.view.update(cx, |view, cx| view.open_search(window, cx));
                 return;
             }
+            "file.find" => {
+                if person { self.find_command(a, window, cx) } else { return self.fail("only the person can open find") }
+            }
             "terminal.paste" if self.panel_paste_focus.is_focused(window) => {
                 self.paste_open_file(window, cx);
                 return;
@@ -5881,6 +5884,11 @@ impl Render for AppWindow {
             .on_action(cx.listener(|this, a: &ShellAction, w, cx| {
                 // Canvas-only keys reach a focused terminal untouched.
                 if matches!(a.id(), "canvas.close" | "canvas.undo" | "canvas.select_all") && !this.focus.is_focused(w) {
+                    cx.propagate();
+                    return;
+                }
+                // Nothing to search here: the chord goes to whoever has the keyboard.
+                if a.id() == "file.find" && !this.has_find_target(w, cx) {
                     cx.propagate();
                     return;
                 }

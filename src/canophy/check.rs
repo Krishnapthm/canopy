@@ -58,8 +58,10 @@ pub fn at_least(size: Point, min: Point) -> Result<(), Violation> {
 
 /// I3: no two of `rects` come closer than `gap` (touching at exactly `gap` is fine).
 pub fn apart(rects: &[Rect], gap: f32) -> Result<(), Violation> {
-    // A hair of slack: solve places rects at exact float sums.
-    let gap = gap - 1e-3;
+    // A hair of slack: solve places rects at exact float sums, and far from the origin one
+    // rounding step of an f32 is already more than a thousandth of a pixel.
+    let far = rects.iter().flat_map(|r| [r[0], r[1], r[0] + r[2], r[1] + r[3]]).fold(0f32, |m, v| m.max(v.abs()));
+    let gap = gap - (far * 4. * f32::EPSILON).max(1e-3);
     for a in 0..rects.len() {
         for b in a + 1..rects.len() {
             let (r, s) = (rects[a], rects[b]);

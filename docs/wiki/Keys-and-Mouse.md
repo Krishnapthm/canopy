@@ -62,6 +62,7 @@ These shortcuts apply while the canvas layout is shown, including with a termina
 | Leave an entered pane | `Cmd+Esc` or `Cmd+J` | `Ctrl+Esc` or `Ctrl+Shift+J` |
 | Space 1 through 9 / Home | `Cmd+1` through `Cmd+9` / `Cmd+Shift+H` | `Ctrl+1` through `Ctrl+9` / `Ctrl+Shift+H` |
 | Recent space / oldest space | `Ctrl+Tab` / `Ctrl+Shift+Tab` | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
+| [Find in the open file or plan](Files-Panel#find-in-a-file) | `Cmd+F` | `Ctrl+F` |
 | **Go to** | `Cmd+K` or `Cmd+P` | `Ctrl+Shift+K` |
 | New space | `Cmd+N` | `Ctrl+Shift+N` |
 | New terminal / terminal like the selection | `Cmd+T` / `Cmd+Shift+T` | `Ctrl+Shift+T` / `Ctrl+Alt+T` |

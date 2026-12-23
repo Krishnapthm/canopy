@@ -130,6 +130,7 @@ This page is generated from the app's settings table, so it always matches the v
 | --- | --- | --- |
 | `open_plans` | `true` | Open supported agents' plan reviews in Canopy. |
 | `plan_approve` | `"manual"` | Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser. |
+| `plan_revision` | `"show"` | When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text). |
 | `integration` | `"auto"` | Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off. |
 | `integration_off_for` | `[]` | Agents (programs.json keys such as "codex") that get no Canopy skill or hooks while integration is auto. |
 | `missing_integration_toast` | `true` | Warn when an agent starts in a Canopy terminal without Canopy's hooks. |

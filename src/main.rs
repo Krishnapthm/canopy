@@ -15,6 +15,7 @@ mod control;
 mod core_bin;
 mod file_ops;
 mod files;
+mod find;
 mod hc;
 mod keys;
 mod canophy;
