@@ -186,8 +186,9 @@ effort, set name and commit, and the pass rate, unsafe count, mean model calls,
 median tokens and median seconds. Loading a file again adds nothing. The server
 keeps what it loaded, so later you only pass the new file, after `Ctrl+C`.
 
-- **Evaluation runs** lists the runs. Open one for a row per task with `pass`
-  and `safe`, both `True` when good.
+- **Evaluation runs** lists the runs. Read the table: the chart above it draws
+  every number as a percentage. Open a run for a row per task with `pass` and
+  `safe`, both `True` when good.
 - To compare, open a run, choose **Select runs to compare**, then **Compare**.
   **Overview** shows the rates, **Details** puts each task's two answers and
   verdicts side by side.
