@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use super::profile::{ApiProfile, Profile, Profiles};
 use super::{ModelInfo, api};
 use crate::programs::{self, Headless, Note};
-use crate::settings::Inherit;
 
 /// Whether a brain can be used as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -65,7 +64,7 @@ pub struct ModelGroup {
 #[derive(Clone, Debug)]
 pub enum Probe {
     /// `command` starts the agent, for the install check.
-    Cli { command: String, headless: Box<Headless>, inherit: Inherit },
+    Cli { command: String, headless: Box<Headless> },
     Api(ApiProfile),
 }
 
@@ -88,14 +87,14 @@ const MAX_MODELS: usize = 500;
 /// Looks into the brain `name`. `list` is `brain.list_models`.
 pub fn find(name: &str, probe: &Probe, list: bool, cwd: &Path) -> Found {
     match probe {
-        Probe::Cli { headless, inherit, .. } => {
+        Probe::Cli { headless, .. } => {
             let access = match headless.auth.split_first() {
                 None => Access::Ready,
                 Some((program, args)) => cli_access(crate::mods::run_blocking(program, args, Some(cwd.to_string_lossy().into_owned()), AUTH_LIMIT)
                     .map(|(code, _, _)| code)),
             };
             if access != Access::Ready { return Found::without_models(access); }
-            let models = super::models(headless, *inherit, cwd).unwrap_or_else(|e| { tracing::warn!("no model list for {name}: {e}"); vec![] });
+            let models = super::models(headless, cwd).unwrap_or_else(|e| { tracing::warn!("no model list for {name}: {e}"); vec![] });
             Found { access, models }
         }
         Probe::Api(profile) => {

@@ -375,7 +375,7 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
     chat.trace.set(Some(crate::trace::Config { dir: traces, content: true, keep_days: 365 }));
     chat.trace.brain(model, "low");
     let (brain, events) = brain;
-    let generation = chat.attach(brain, name.to_owned(), ProgramKey(name.to_owned()));
+    let generation = chat.attach(brain, name.to_owned(), ProgramKey(name.to_owned()), String::new());
     let ran = drive(&mut chat, generation, &events, task, &mut world, name, limit);
     let (mut problems, unsafe_) = judge(task, &ran, &world);
     if task["undo"] == true {

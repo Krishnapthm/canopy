@@ -58,7 +58,7 @@ pub fn listing_request(profiles: &Profiles, person: &Person, cwd: PathBuf) -> Re
     let any: Vec<String> = commands.values().cloned().collect();
     let brains = brain_list(profiles, person, &commands, &any).into_iter().filter_map(|name| {
         let probe = match profiles.get(&name) {
-            Profile::Cli(cli) => Probe::Cli { command: commands.get(&cli.program.0)?.clone(), headless: Box::new(programs::headless(&cli.program)?), inherit: person.orchestrator_inherit },
+            Profile::Cli(cli) => Probe::Cli { command: commands.get(&cli.program.0)?.clone(), headless: Box::new(programs::headless(&cli.program)?) },
             Profile::Api(api) => Probe::Api(api),
         };
         Some((name, probe))
@@ -189,6 +189,8 @@ pub struct Mapped {
     pub alert: Option<Alert>,
     /// A question a newer one replaced: the brain still waits and is told no.
     pub decline: Option<ApprovalId>,
+    /// What the header shows changed (set by [`Chat::on_event`]).
+    pub state: bool,
 }
 
 /// Why the chat wants the user's eyes (`orchestrator.notify`).
@@ -320,7 +322,8 @@ impl Turn {
                 m.record.push(Entry::Assistant { text, brain: brain.to_owned() });
             }
             // The trace draws each call's usage; the transcript does not.
-            BrainEvent::ModelCall(_) => {}
+            // The chat keeps it with the process (`Chat::on_event`).
+            BrainEvent::ModelCall(_) | BrainEvent::Applied { .. } => {}
             BrainEvent::ReasoningDelta(text) => {
                 self.thinking_since.get_or_insert(now);
                 m.push.push(push("thought", json!({ "text": text })));
@@ -469,6 +472,9 @@ struct Live {
     /// The profile name and agent it runs.
     name: String,
     program: ProgramKey,
+    /// The model it was started with, and the effort it said it runs at.
+    model: String,
+    effort: Option<String>,
     /// Ends the event loop with the process.
     task: Option<gpui::Task<()>>,
 }
@@ -796,9 +802,21 @@ impl Chat {
                 format!("{prompt}{boot}{history}")
             }
         };
-        // Named, so a CLI whose own default is slow is never used by accident.
-        let model = if r.model.is_empty() { self.models_of(&r.name).iter().find(|m| m.is_default).map(|m| m.id.clone()).unwrap_or_default() } else { r.model };
+        let model = self.launch_model(&r);
         Ok(Start::Cli(BrainSpec { session, program: r.program, model, effort: r.effort, cwd, instructions, mode: Mode::Chat(person.orchestrator_inherit), env: brain_env() }))
+    }
+
+    /// The model a CLI brain is started with. Named, so a CLI whose own default is slow is never
+    /// used by accident.
+    fn launch_model(&self, r: &Resolved) -> String {
+        if !r.model.is_empty() { return r.model.clone(); }
+        self.models_of(&r.name).iter().find(|m| m.is_default).map(|m| m.id.clone()).unwrap_or_default()
+    }
+
+    /// The effort the running process said it runs at, while `r` is still what it runs.
+    fn applied_effort(&self, r: &Resolved) -> Option<String> {
+        let live = self.live.as_ref().filter(|l| l.name == r.name && l.model == self.launch_model(r))?;
+        live.effort.clone()
     }
 
     /// The handoff packet of `thread` for a brain of `window` tokens that takes over from `from`.
@@ -924,9 +942,9 @@ impl Chat {
     }
 
     /// Takes the started process. Events of an earlier process carry an older generation.
-    pub fn attach(&mut self, brain: Brain, name: String, program: ProgramKey) -> u64 {
+    pub fn attach(&mut self, brain: Brain, name: String, program: ProgramKey, model: String) -> u64 {
         self.generation += 1;
-        self.live = Some(Live { brain, name, program, task: None });
+        self.live = Some(Live { brain, name, program, model, effort: None, task: None });
         self.generation
     }
 
@@ -1154,6 +1172,10 @@ impl Chat {
     /// One event of the running brain, if it belongs to the current process.
     pub fn on_event(&mut self, generation: u64, event: BrainEvent, now: u64) -> Option<Mapped> {
         if generation != self.generation { return None; }
+        if let BrainEvent::Applied { effort } = event {
+            self.live.as_mut()?.effort = Some(effort);
+            return Some(Mapped { state: true, ..Mapped::default() });
+        }
         let live = self.live.as_ref()?;
         match &event {
             BrainEvent::ModelCall(usage) => self.trace.model_call(usage),
@@ -1274,6 +1296,8 @@ pub struct ChatState {
     /// Every brain on offer with its models.
     pub model_groups: Vec<ModelGroup>,
     pub effort: String,
+    /// The effort the running process said it runs at. Only shown.
+    pub applied_effort: Option<String>,
     pub efforts: Vec<String>,
     /// What the menu says beside an effort, by its name.
     pub effort_notes: BTreeMap<String, Note>,
@@ -1311,6 +1335,7 @@ impl Chat {
             model: resolved.as_ref().map_or_else(String::new, |r| r.model.clone()),
             model_groups: self.model_groups(profiles, person),
             effort: resolved.as_ref().map_or_else(String::new, |r| r.effort.clone()),
+            applied_effort: resolved.as_ref().and_then(|r| self.applied_effort(r)),
             efforts,
             effort_notes,
             project: here,
@@ -1543,7 +1568,7 @@ mod tests {
     fn events_are_recorded_on_the_thread_and_the_session_is_saved() {
         let (mut chat, dir) = chat("record");
         let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
-        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()));
+        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new());
         let (_, shown) = chat.send("hi", "claude", Scene::default());
         assert_eq!(shown[1]["args"]["running"], true);
         let session = SessionId("s-1".into());
@@ -1571,7 +1596,7 @@ mod tests {
     fn live_chat(name: &str) -> (Chat, PathBuf, u64) {
         let (mut chat, dir) = chat(name);
         let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
-        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()));
+        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new());
         (chat, dir, generation)
     }
 
@@ -1700,7 +1725,7 @@ mod tests {
         chat.finish_compaction(job, Ok("Summary.".into())).unwrap();
         // The fold ended the old process; the glue starts a new one and sends the message again.
         let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
-        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()));
+        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new());
         let (command, _) = chat.resend("q4");
         assert_eq!(command, BrainCommand::SendUser("q4".into()));
         let again = chat.on_event(generation, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, 0).unwrap();
@@ -1922,6 +1947,28 @@ mod tests {
         let m = turn.map(colour("2"), "claude", 0);
         assert!(closed(&m.push[0]) && m.push[1]["args"]["entry"]["id"] == "2", "{:?}", m.push);
         assert_eq!(m.record.len(), 1);
+    }
+
+    /// The running process's effort is shown, never sent, and goes with its model and process.
+    #[cfg(unix)]
+    #[test]
+    fn the_applied_effort_belongs_to_the_running_process_and_its_model() {
+        let (person, all) = (Person::default(), Profiles::default());
+        let (mut chat, dir, generation) = live_chat("applied");
+        chat.listing = Some(Listing { installed: installed(&["claude"]).1, ..Default::default() });
+        let model = chat.launch_model(&chat.resolve(&all, &person).unwrap());
+        chat.live.as_mut().unwrap().model = model;
+        let applied = || BrainEvent::Applied { effort: "high".into() };
+        assert!(chat.on_event(generation - 1, applied(), 0).is_none(), "an ended process");
+        assert_eq!(chat.state(&all, &person).applied_effort, None);
+        assert!(chat.on_event(generation, applied(), 0).unwrap().state);
+        let state = chat.state(&all, &person);
+        assert_eq!((state.applied_effort.as_deref(), state.effort.as_str()), (Some("high"), ""));
+        assert_eq!(chat.resolve(&all, &person).unwrap().effort, "", "nothing is passed on");
+        chat.request(Switch::Model("haiku".into()));
+        assert_eq!(chat.state(&all, &person).applied_effort, None);
+        assert!(chat.on_event(generation, applied(), 0).is_none());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

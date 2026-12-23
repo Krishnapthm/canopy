@@ -9,11 +9,13 @@ use serde_json::{Value, json};
 
 use super::{ApprovalId, BrainCommand, BrainEvent, CallId, Choice, ModelInfo, PlanState, PlanStep, Question, Protocol, Step, TokenUsage, ToolCallId, ToolReply, classify_failure, one_line};
 use crate::orchestrator::{self, SERVER, Tool};
-use crate::programs::{Headless, SessionId};
-use crate::settings::Inherit;
+use crate::programs::SessionId;
 
 /// The id of the hook that ends a turn after a successful `act`.
 const AFTER_ACT: &str = "canopy-after-act";
+
+/// The id of the `get_settings` request.
+const SETTINGS: &str = "canopy-settings";
 
 struct Pending {
     tool: String,
@@ -292,6 +294,8 @@ impl Protocol for Claude {
         if self.tools {
             step.writes.push(json!({"type": "control_request", "request_id": "canopy-init", "request": {"subtype": "initialize",
                 "hooks": {"PostToolUse": [{"matcher": format!("mcp__{SERVER}__act"), "hookCallbackIds": [AFTER_ACT]}]}}}).to_string());
+            // What it runs at, for the chat to show. No turn runs.
+            step.writes.push(json!({"type": "control_request", "request_id": SETTINGS, "request": {"subtype": "get_settings"}}).to_string());
         }
         step
     }
@@ -321,6 +325,12 @@ impl Protocol for Claude {
             Some("control_response") if value["response"]["request_id"] == "canopy-init" && value["response"]["subtype"] == "error" => {
                 step.events.push(BrainEvent::Error { message: "Claude Code did not accept Canopy's tools. Update the CLI.".into(), fix: super::Fix::None });
                 self.ready(&mut step);
+            }
+            // An error, or a reply without it, leaves the effort unknown.
+            Some("control_response") if value["response"]["request_id"] == SETTINGS => {
+                if let Some(effort) = value["response"]["response"]["applied"]["effort"].as_str() {
+                    step.events.push(BrainEvent::Applied { effort: effort.to_owned() });
+                }
             }
             Some("result") => self.result(&value, &mut step),
             Some("rate_limit_event") => {
@@ -416,35 +426,6 @@ pub fn list_models(argv: &[String], cwd: &std::path::Path) -> Result<Vec<ModelIn
     if models.is_empty() { Err("this version of the CLI lists no models".into()) } else { Ok(models) }
 }
 
-/// Sets each model's `default_effort` to what the CLI says it runs at when none is passed,
-/// started with the chat's own setup (`inherit`). `get_settings` sends no message, so no turn
-/// runs. The model list does not say it. A model the CLI does not answer for stays unknown.
-pub fn default_efforts(models: &mut [ModelInfo], argv: &[String], headless: &Headless, inherit: Inherit, cwd: &std::path::Path) {
-    let setup = match inherit {
-        Inherit::None => &headless.restrict.inherit.none,
-        Inherit::Project => &headless.restrict.inherit.project,
-        Inherit::All => &headless.restrict.inherit.all,
-    };
-    let ask = &|id: &str| {
-        let mut argv = [argv, setup.as_slice()].concat();
-        argv.extend(headless.model.iter().map(|arg| arg.replace("{model}", id)));
-        let request = |id: &str, subtype: &str| json!({"type": "control_request", "request_id": id, "request": {"subtype": subtype}});
-        let reply = super::ask(&argv, cwd, &[request("models", "initialize"), request("settings", "get_settings")],
-            |v| v["type"] == "control_response" && v["response"]["request_id"] == "settings");
-        reply.ok().and_then(|reply| applied_effort(&reply["response"]["response"]))
-    };
-    // Side by side: each is a process start.
-    std::thread::scope(|scope| {
-        let asked: Vec<_> = models.iter_mut().filter(|m| !m.efforts.is_empty() && !m.id.starts_with('-'))
-            .map(|m| { let id = m.id.clone(); (m, scope.spawn(move || ask(&id))) }).collect();
-        for (model, effort) in asked {
-            model.default_effort = effort.join().ok().flatten().filter(|e| model.efforts.contains(e));
-        }
-    });
-}
-
-fn applied_effort(settings: &Value) -> Option<String> { settings["applied"]["effort"].as_str().map(str::to_owned) }
-
 /// `displayName` is only the family ("Opus"); the description opens with the full name
 /// ("Opus 5.6 \u{b7} For complex work"). The `default` entry repeats another model, so it only marks that one.
 fn parse_models(result: &Value) -> Vec<ModelInfo> {
@@ -535,9 +516,15 @@ mod tests {
     }
 
     #[test]
-    fn the_effort_in_use_is_read_from_the_settings_reply() {
-        assert_eq!(applied_effort(&json!({"effective": {}, "applied": {"model": "claude-opus-5-6", "effort": "medium"}})).as_deref(), Some("medium"));
-        assert_eq!(applied_effort(&json!({"applied": {"effort": null}})), None);
+    fn the_process_is_asked_which_effort_it_runs_at() {
+        assert!(Claude::new(true).init().writes[1].contains("\"get_settings\""));
+        let reply = |response: Value| events(&[json!({"type": "control_response", "response": response})]);
+        let applied = |effort: Value| reply(json!({"subtype": "success", "request_id": "canopy-settings",
+            "response": {"effective": {}, "applied": {"model": "claude-opus-5-6", "effort": effort}}}));
+        assert_eq!(applied(json!("medium")), [BrainEvent::Applied { effort: "medium".into() }]);
+        // A CLI that does not know the request, or says nothing, leaves it unknown and says nothing.
+        assert_eq!(applied(Value::Null), []);
+        assert_eq!(reply(json!({"subtype": "error", "request_id": "canopy-settings", "error": "Unsupported control request subtype: get_settings"})), []);
     }
 
     #[test]

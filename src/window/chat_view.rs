@@ -393,13 +393,14 @@ fn in_use(s: &ChatState) -> (Option<&catalog::ModelGroup>, &str) {
     (group, if s.model.is_empty() { default() } else { &s.model })
 }
 
-/// The effort the brain in use runs at: the picked one, else what its CLI says the model takes
-/// when none is picked. `None` when neither is known. Only shown: nothing is sent from it.
+/// The effort the brain in use runs at: the picked one, else what its running process said
+/// (Claude), else the default its model list names (Codex). `None` when none is known. Only
+/// shown: nothing is sent from it.
 fn effort_in_use(s: &ChatState) -> Option<&str> {
     if s.efforts.is_empty() { return None; }
     let (group, chosen) = in_use(s);
     let listed = || group?.models.iter().find(|m| m.id == chosen)?.effort.as_deref();
-    Some(s.effort.as_str()).filter(|e| !e.is_empty()).or_else(listed)
+    Some(s.effort.as_str()).filter(|e| !e.is_empty()).or(s.applied_effort.as_deref()).or_else(listed)
 }
 
 /// What the model button says: the model, its effort when the brain has any, and its name for
@@ -1142,7 +1143,7 @@ mod tests {
     fn state(current: &str, model: &str, groups: Vec<ModelGroup>, efforts: &[&str]) -> ChatState {
         let brain = groups.iter().find(|g| g.brain == current).map(|g| BrainInfo { name: g.brain.clone(), label: g.label.clone(), icon: None, kind: BrainKind::Cli });
         ChatState {
-            brain, brains: vec![], model: model.into(), model_groups: groups, effort: String::new(),
+            brain, brains: vec![], model: model.into(), model_groups: groups, effort: String::new(), applied_effort: None,
             efforts: efforts.iter().map(|e| (*e).into()).collect(), effort_notes: [("max".to_owned(), Note { text: "Much".into(), tone: Tone::Warning })].into(),
             project: ThreadRow { slug: ProjectSlug::general(), name: "General".into(), status: Status::Idle }, threads: vec![],
             follow: true, running: false, steer: true, usage: None, undo: None, folder: None,
@@ -1201,16 +1202,18 @@ mod tests {
     fn an_unpicked_effort_shows_the_level_the_model_runs_at() {
         let mut listed = group("a", "Claude Code", Access::Ready, &["Opus 5", "Haiku 5"]);
         listed.models[0].effort = Some("high".into());
-        let shown = |model: &str, picked: &str| {
+        let shown = |model: &str, picked: &str, applied: Option<&str>| {
             let mut s = state("a", model, vec![listed.clone()], &["low", "high"]);
             s.effort = picked.into();
+            s.applied_effort = applied.map(str::to_owned);
             let ticked: Vec<String> = model_menu(&s).0.iter().flat_map(|r| &r.submenu).filter(|r| r.selected).map(|r| r.label.to_string()).collect();
             (trigger(&s).effort, ticked)
         };
-        assert_eq!(shown("opus-5", ""), (Some("High".into()), vec!["High".into()]));
-        assert_eq!(shown("opus-5", "low"), (Some("Low".into()), vec!["Low".into()]));
+        assert_eq!(shown("opus-5", "", None), (Some("High".into()), vec!["High".into()]));
+        assert_eq!(shown("opus-5", "", Some("low")), (Some("Low".into()), vec!["Low".into()]));
+        assert_eq!(shown("opus-5", "high", Some("low")), (Some("High".into()), vec!["High".into()]));
         // A model whose level is not known goes by its name alone.
-        assert_eq!(shown("haiku-5", ""), (None, vec![]));
+        assert_eq!(shown("haiku-5", "", None), (None, vec![]));
     }
 
     #[test]

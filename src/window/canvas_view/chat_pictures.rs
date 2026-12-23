@@ -46,7 +46,7 @@ fn state(running: bool, listed: Listed) -> ChatState {
     } else { Default::default() };
     ChatState {
         brain: Some(info.clone()), brains: vec![info], model: String::new(), model_groups: groups,
-        effort: String::new(), efforts, effort_notes,
+        effort: String::new(), applied_effort: None, efforts, effort_notes,
         project: ThreadRow { slug: ProjectSlug::general(), name: "canopy".into(), status: if running { Status::Working } else { Status::Idle } },
         threads: vec![ThreadRow { slug: ProjectSlug::general(), name: "canopy".into(), status: Status::Idle }],
         follow: true, running, steer: true,
