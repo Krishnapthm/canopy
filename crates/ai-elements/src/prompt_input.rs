@@ -27,6 +27,9 @@ impl PromptStatus {
     pub fn generating(self) -> bool { matches!(self, Self::Submitted | Self::Streaming) }
 }
 
+/// The icons of the footer's 24 px buttons.
+const GLYPH: f32 = 14.;
+
 /// Where the tools and the model picker sit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Placement {
@@ -315,7 +318,7 @@ impl PromptInput {
     /// The "+" button, which opens the menu.
     fn trigger(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let geometry = self.geometry.clone();
-        div().relative().flex_none()
+        div().relative().flex_none().debug_selector(|| "prompt-menu".into())
             .child(canvas(move |bounds, _, _| {
                 let mut g = geometry.get();
                 g.trigger = bounds;
@@ -327,18 +330,18 @@ impl PromptInput {
                     cx.stop_propagation();
                 }
             }))
-            .child(Button::new("prompt-menu").variant(Variant::Ghost).size(ButtonSize::IconSm).disabled(self.disabled)
-                .label("Add attachment").on_click(cx.listener(Self::toggle_menu)).child(Icon::new("plus")))
+            .child(Button::new("prompt-menu").variant(Variant::Ghost).size(ButtonSize::IconXs).disabled(self.disabled)
+                .label("Add attachment").on_click(cx.listener(Self::toggle_menu)).child(Icon::new("plus").size(GLYPH)))
     }
 
     fn submit_button(&self, variant: Variant, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let icon = match self.status {
-            PromptStatus::Ready => Icon::new("corner-down-left").into_any_element(),
-            PromptStatus::Submitted => Spinner::new().into_any_element(),
-            PromptStatus::Streaming => Icon::new("square").into_any_element(),
-            PromptStatus::Error => Icon::new("x").into_any_element(),
+            PromptStatus::Ready => Icon::new("corner-down-left").size(GLYPH).into_any_element(),
+            PromptStatus::Submitted => Spinner::new().size(GLYPH).into_any_element(),
+            PromptStatus::Streaming => Icon::new("square").size(GLYPH).into_any_element(),
+            PromptStatus::Error => Icon::new("x").size(GLYPH).into_any_element(),
         };
-        Button::new("prompt-submit").variant(variant).size(ButtonSize::IconSm).disabled(self.disabled)
+        Button::new("prompt-submit").variant(variant).size(ButtonSize::IconXs).disabled(self.disabled)
             .label(if self.status.generating() { "Stop" } else { "Submit" })
             .on_click(cx.listener(|this, _, _, cx| this.click_submit(cx))).child(icon)
     }
@@ -396,7 +399,8 @@ impl Render for PromptInput {
                 window.prevent_default();
             }
         });
-        let addon = || div().flex().w_full().items_center().px(u(12.)).pt(u(6.)).pb(u(12.)).gap(u(4.)).cursor_text()
+        // The buttons sit as far from the box's sides as from its bottom.
+        let addon = || div().flex().w_full().items_center().px(u(8.)).pt(u(4.)).pb(u(8.)).gap(u(4.)).cursor_text()
             .text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::MEDIUM).text_color(t.muted_foreground);
 
         let header = (!self.attachments.is_empty()).then(|| {
@@ -453,7 +457,8 @@ impl Render for PromptInput {
         if let Some(trigger) = trigger { inside.insert(0, trigger); }
         let group = group.children(header)
             .child(textarea.child(Textarea::new(&self.input)))
-            .child(footer().pt(u(4.)).pb(u(8.)).debug_selector(|| "prompt-footer".into()).child(row(inside)).child(submit));
+            // Held to the buttons' height: a taller model button stays centred on their line.
+            .child(footer().debug_selector(|| "prompt-footer".into()).child(row(inside).h(u(24.))).child(submit));
         let body = div().flex().flex_col().w_full().min_w_0().child(group).children(under);
 
         let geometry = self.geometry.clone();
@@ -621,9 +626,13 @@ mod tests {
     #[gpui::test]
     fn a_one_line_draft_is_one_line_high(cx: &mut TestAppContext) {
         let (_, _, cx) = open(cx);
-        // The border, 12 above and 4 below 20 of text, then 4, the 32 px buttons and 8.
-        let height = cx.debug_bounds("prompt-footer").unwrap().bottom() - px(16.) + px(1.);
-        assert_eq!(height, px(82.));
+        // The border, 12 above and 4 below 20 of text, then 4, the 24 px buttons and 8.
+        let footer = cx.debug_bounds("prompt-footer").unwrap();
+        assert_eq!(footer.bottom() - px(16.) + px(1.), px(74.));
+        let (add, submit) = (cx.debug_bounds("prompt-menu").unwrap(), cx.debug_bounds("prompt-submit").unwrap());
+        assert_eq!([add.size, submit.size], [size(px(24.), px(24.)); 2]);
+        assert_eq!([add.left() - footer.left(), footer.right() - submit.right(), footer.bottom() - submit.bottom()], [px(8.); 3]);
+        assert_eq!(add.center().y, submit.center().y);
     }
 
     #[gpui::test]
@@ -737,7 +746,7 @@ mod tests {
         click(cx, 45., 73.);
         assert!(!input.read_with(cx, |input, _| input.menu_open()), "the trigger closes it");
         click(cx, 45., 73.);
-        // Below the trigger: 89 + 4, then border and padding.
+        // Below the trigger: 81 + 4, then border and padding.
         click(cx, 100., 114.);
         assert_eq!(events.borrow().as_slice(), [PromptEvent::PickFiles]);
     }
@@ -806,6 +815,9 @@ mod tests {
             let trigger = cx.debug_bounds("model-trigger").unwrap();
             let footer = cx.debug_bounds("prompt-footer").unwrap();
             assert_eq!(trigger.top() >= footer.bottom(), placement == Placement::Below, "{placement:?}: {trigger:?} {footer:?}");
+            let submit = cx.debug_bounds("prompt-submit").unwrap();
+            assert_eq!(footer.bottom() - submit.bottom(), px(8.), "{placement:?}: the box is no taller for it");
+            if placement == Placement::Inside { assert_eq!(trigger.center().y, submit.center().y); }
             cx.simulate_click(trigger.center(), Modifiers::default());
             cx.run_until_parked();
             let menu = cx.debug_bounds("menu").unwrap();
