@@ -5,7 +5,7 @@ description: Have an agent tap through your app and show you the proof.
 
 A verification helper gets its own simulator or browser, tries your app and reports back with screenshots. You get evidence instead of "it should work".
 
-![A report in the chat with PASS, screenshots and the steps taken](shots/verification)
+![A report in the chat marked Completed, with screenshots and the steps taken](shots/verification)
 
 ## ask
 
@@ -28,7 +28,7 @@ A simulator needs Xcode. In a browser, agents can load pages but not click or ty
 
 ## report
 
-Each report lands in the project's chat with PASS or FAIL, the steps and the screenshots. Click one to open it. A failure also raises a toast. A helper that finishes without reporting is marked **unverified**.
+Each report is a card in the project's chat, marked **Completed** when the check passed and as an error when it didn't. Open it for the steps and screenshots. A failure also raises a toast. A helper that finishes without reporting is marked **unverified**.
 
 ## devices
 

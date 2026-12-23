@@ -8,10 +8,10 @@ description: Point at the thing instead of describing it.
 ## add
 
 1. Select lines in a file, or mark part of an [image, PDF](images-and-pdfs), [web page](browser#annotate) or [simulator](simulator#send).
-2. Choose **Add comment** if a menu appears.
+2. Click the quote button beside the selection, then **Add comment**.
 3. Type your note and press `Enter`.
 
-![The quote menu over selected lines in a file](shots/quote)
+![A selected line in a file with the quote button beside it](shots/quote)
 
 In the file editor, you can also click the **+** beside a line number, or drag it to cover a range.
 

@@ -19,7 +19,7 @@ The agent gets the file path and the region, along with your words.
 
 Double-click the PDF to enter it, then scroll. Click outside to leave.
 
-![A PDF pane with a highlighted passage and its comment](shots/pdf)
+![A PDF pane with a highlighted passage, wired to an agent](shots/pdf)
 
 Press `/` to find text, and `[` or `]` to change pages.
 
