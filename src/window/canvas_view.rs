@@ -25,6 +25,7 @@ mod orchestrator;
 pub(super) use orchestrator::Ask;
 mod surface;
 pub(in crate::window) use surface::Surface;
+pub(in crate::window) use pdf::has_pdf_header;
 mod verify;
 mod pane_commands;
 mod wired_close;

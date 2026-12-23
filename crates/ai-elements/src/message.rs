@@ -32,7 +32,7 @@ impl ParentElement for Message {
 
 impl RenderOnce for Message {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let row = div().id(self.id).w(relative(0.95)).min_w_0().flex().flex_col().gap(u(4.)).children(self.children);
+        let row = div().id(self.id).w(relative(0.95)).min_w_0().flex().flex_col().gap(u(6.)).children(self.children);
         div().w_full().min_w_0().flex().flex_col().map(|d| match self.role {
             Role::User => d.items_end().child(row.items_end()),
             Role::Assistant => d.items_start().child(row),

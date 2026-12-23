@@ -1470,7 +1470,10 @@ fn image_file(item: &ClipboardItem) -> Option<std::path::PathBuf> {
 }
 
 /// A pasted image as a file of its own, in the temporary folder.
-pub(crate) fn save_image(image: &gpui::Image) -> Option<std::path::PathBuf> {
+pub(crate) fn save_image(image: &gpui::Image) -> Option<std::path::PathBuf> { save_image_in(image, &std::env::temp_dir()) }
+
+/// [`save_image`] in a folder of the caller's.
+pub(crate) fn save_image_in(image: &gpui::Image, dir: &std::path::Path) -> Option<std::path::PathBuf> {
     let (format, bytes) = paste_image_bytes(image.format, &image.bytes)?;
     let ext = match format {
         ImageFormat::Jpeg => "jpg",
@@ -1480,7 +1483,7 @@ pub(crate) fn save_image(image: &gpui::Image) -> Option<std::path::PathBuf> {
         _ => "png",
     };
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    let path = std::env::temp_dir().join(format!("herdr-paste-{stamp}.{ext}"));
+    let path = dir.join(format!("herdr-paste-{stamp}.{ext}"));
     std::fs::write(&path, bytes).ok()?;
     Some(path)
 }

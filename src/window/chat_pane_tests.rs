@@ -360,3 +360,36 @@ fn undo_of_go_and_arrange_headless(cx: &mut TestAppContext) {
 fn rects(this: &AppWindow, space: &str) -> Vec<[f32; 4]> {
     this.canvas_state.doc.panes.iter().filter(|p| p.space.as_deref() == Some(space)).map(|p| p.rect.array()).collect()
 }
+
+const ATTACH: &str = "window::chat_pane::window_tests::attached_files_headless";
+
+#[test]
+fn a_file_the_brain_cannot_read_keeps_the_draft_and_a_readable_one_is_stored_by_path() { in_own_process(ATTACH); }
+
+#[gpui::test]
+fn attached_files_headless(cx: &mut TestAppContext) {
+    if !running_alone(ATTACH) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-attach");
+    let (notes, deck) = (home.old.join("notes.txt"), home.old.join("deck.pptx"));
+    std::fs::write(&notes, "SECRET-CONTENTS").unwrap();
+    std::fs::write(&deck, b"PK\x03\x04\0\0").unwrap();
+    view.update_in(cx, |this, window, cx| this.chat_command("chat.toggle", &json!({}), window, cx));
+    cx.run_until_parked();
+    let chat = view.read_with(cx, |this, _| this.chat_view.as_ref().unwrap().view.clone());
+    let send = |cx: &mut VisualTestContext, file: &std::path::Path| {
+        chat.update_in(cx, |chat, window, cx| chat.prompt.update(cx, |prompt, cx| {
+            prompt.clear(window, cx);
+            prompt.set_text("read it", window, cx);
+            prompt.add_attachments(vec![ai_elements::Attachment::from_path(file)], cx);
+        }));
+        let text = crate::brain::files::with_files("read it", [file]);
+        view.update_in(cx, |this, window, cx| say(this, &text, window, cx));
+        cx.run_until_parked();
+        chat.read_with(cx, |chat, cx| (chat.prompt.read(cx).text(cx).to_string(), chat.prompt.read(cx).attachments().len()))
+    };
+    assert_eq!(send(cx, &deck), ("read it".to_owned(), 1), "refused, so the draft stays");
+    assert!(thread(&home.old).is_empty());
+    assert_eq!(send(cx, &notes), (String::new(), 0));
+    let stored = thread(&home.old);
+    assert!(matches!(&stored[0], Entry::User { text } if text.contains("notes.txt") && !text.contains("SECRET")), "{stored:?}");
+}

@@ -349,7 +349,11 @@ mod tests {
         cx.run_until_parked();
         // The button hangs under the bubble; the pointer gets there without leaving the message.
         let button = cx.debug_bounds("chat-user-copy-0").unwrap();
+        let bubble = cx.debug_bounds("chat-user-bubble-0").unwrap();
+        let gap = button.top() - bubble.bottom();
+        assert!(gap >= px(5.) && gap <= px(8.), "a clear gap under the bubble: {gap:?}");
         cx.simulate_mouse_move(button.center() - gpui::point(px(0.), button.size.height), None, Default::default());
+        cx.simulate_mouse_move(gpui::point(button.center().x, bubble.bottom() + gap / 2.), None, Default::default());
         cx.simulate_mouse_move(button.center(), None, Default::default());
         cx.simulate_click(button.center(), Default::default());
         assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("open **it**"));

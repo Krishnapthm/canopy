@@ -4,7 +4,7 @@
 
 use crate::window::AppWindow;
 use crate::window::chat_pane::ChatSlot;
-use crate::window::chat_view::{ChatPane, Menu};
+use crate::window::chat_view::ChatPane;
 use crate::programs::{Note, Tone};
 use crate::settings::Side;
 use crate::window::tests::{in_own_process, running_alone, write_test_home};
@@ -113,10 +113,55 @@ fn long_thread() -> Vec<Value> {
     (0..200).map(|n| if n % 2 == 0 { json!({"kind": "user", "text": format!("Message {n}")}) } else { json!({"kind": "assistant", "text": format!("Answer {n}")}) }).collect()
 }
 
+/// Where [`sample_files`] writes what the attachment pictures show.
+fn samples() -> std::path::PathBuf { std::env::temp_dir().join("canopy-chat-pictures") }
+
+/// A screenshot, a PDF of 78 pages, a slide deck and a picture that is not there.
+const SAMPLES: [&str; 3] = ["testing-bro.png", "2438-2026 1.pdf", "ignsight.pptx"];
+
+fn sample_files() -> Vec<std::path::PathBuf> {
+    let dir = samples();
+    std::fs::create_dir_all(&dir).unwrap();
+    image::RgbImage::from_fn(300, 240, |x, y| {
+        let bubble = (40..220).contains(&x) && (50..120).contains(&y);
+        let button = (180..220).contains(&x) && (140..170).contains(&y);
+        image::Rgb(if bubble { [70, 70, 70] } else if button { [230, 230, 230] } else { [18, 18, 18] })
+    }).save(dir.join(SAMPLES[0])).unwrap();
+    let kids = (10..88).map(|n| format!("{n} 0 R ")).collect::<String>();
+    let pages = (10..88).map(|n| format!("{n} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 290]/Contents 4 0 R>>endobj\n")).collect::<String>();
+    let lines = (0..22).map(|n| format!("20 {} {} 4 re f ", 262 - n * 11, if n % 4 == 3 { 90 } else { 160 })).collect::<String>();
+    std::fs::write(dir.join(SAMPLES[1]), format!("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[{kids}]/Count 78>>endobj\n{pages}4 0 obj<</Length {}>>stream\n0.3 g {lines}\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n", lines.len() + 7)).unwrap();
+    std::fs::File::create(dir.join(SAMPLES[2])).unwrap().set_len(13_700_000).unwrap();
+    SAMPLES.iter().map(|name| dir.join(name)).collect()
+}
+
+fn attached() -> Vec<Value> {
+    let files: Vec<_> = SAMPLES.iter().copied().chain(["gone.png"]).map(|name| samples().join(name)).collect();
+    vec![
+        json!({"kind": "user", "text": crate::brain::files::with_files("testing bro", files.iter().map(std::path::PathBuf::as_path))}),
+        json!({"kind": "assistant", "text": "I can see them."}),
+        json!({"kind": "user", "text": "and a message with no files"}),
+        json!({"kind": "assistant", "text": "Done."}),
+    ]
+}
+
+/// The composer with files waiting: name, width, how many, and where the pointer rests.
+const DRAFTS: [(&str, f32, usize, Option<(f32, f32)>); 6] = [
+    ("draft-320", 320., 3, None),
+    ("draft-420", 420., 3, None),
+    ("draft-900", 900., 3, None),
+    ("draft-many-320", 320., 12, None),
+    ("draft-many-900", 900., 12, None),
+    ("draft-hover-900", 900., 3, Some((244., 606.))),
+];
+
 /// What a picture shows: the pane's width and height, its thread, and whether traces start open.
 struct Shot { name: &'static str, size: [f32; 2], entries: fn() -> Vec<Value>, running: bool, open: bool }
 
-const SHOTS: [Shot; 14] = [
+const SHOTS: [Shot; 17] = [
+    Shot { name: "sent-320", size: [320., 760.], entries: attached, running: false, open: false },
+    Shot { name: "sent-420", size: [420., 760.], entries: attached, running: false, open: false },
+    Shot { name: "sent-900", size: [900., 760.], entries: attached, running: false, open: false },
     Shot { name: "thread-320", size: [320., 860.], entries: thread, running: false, open: false },
     Shot { name: "thread-420", size: [420., 860.], entries: thread, running: false, open: false },
     Shot { name: "thread-900", size: [900., 860.], entries: thread, running: false, open: false },
@@ -178,16 +223,21 @@ fn chat_pictures_headless() {
         crate::mods::install_policy()
     });
     let window = cx.open_window(size(px(1400.), px(900.)), |window, cx| cx.new(|cx| AppWindow::new(crate::hc::offline(), requests, window, cx))).unwrap();
-    let plain = SHOTS.iter().map(|shot| (shot.name.to_owned(), shot.size, shot.entries, shot.running, shot.open, None, None));
-    let menus = MENUS.iter().flat_map(|&(name, listed, keys)| [560., 320.].map(|w| {
+    let samples = sample_files();
+    let drafts = DRAFTS.iter().map(|&(name, w, count, pointer)| {
         let entries: fn() -> Vec<Value> = Vec::new;
-        (format!("{name}-{w}"), [w, 640.], entries, false, false, Some((listed, keys)), None)
+        (name.to_owned(), [w, 760.], entries, false, false, None, None, count, pointer)
+    });
+    let plain = SHOTS.iter().map(|shot| (shot.name.to_owned(), shot.size, shot.entries, shot.running, shot.open, None, None, 0, None));
+    let menus = MENUS.iter().flat_map(|&(name, listed, keys)| [320., 420., 900.].map(|w| {
+        let entries: fn() -> Vec<Value> = Vec::new;
+        (format!("{name}-{w}"), [w, 640.], entries, false, false, Some((listed, keys)), None, 0, None)
     }));
     let docks = DOCKS.iter().map(|&(name, window, surface, side)| {
         let entries: fn() -> Vec<Value> = thread;
-        (name.to_owned(), [surface, 700.], entries, false, false, None, Some((window, side)))
+        (name.to_owned(), [surface, 700.], entries, false, false, None, Some((window, side)), 0, None)
     });
-    for (name, size, entries, running, open, menu, dock) in plain.chain(menus).chain(docks) {
+    for (name, size, entries, running, open, menu, dock, files, pointer) in plain.chain(menus).chain(docks).chain(drafts) {
         let chat = cx.update_window(window.into(), |root, window, cx| {
             root.downcast::<AppWindow>().unwrap().update(cx, |this, cx| {
                 let app = cx.weak_entity();
@@ -203,6 +253,8 @@ fn chat_pictures_headless() {
                     chat.set_prefs(&person, cx);
                     chat.apply(vec![json!({"name": "history", "args": {"entries": entries()}})], cx).unwrap();
                     chat.set_state(state(running, menu.map_or(Listed::Mixed, |m| m.0)), cx);
+                    let waiting = samples.iter().cycle().take(files).map(ai_elements::Attachment::from_path).collect();
+                    chat.prompt.update(cx, |prompt, cx| prompt.add_attachments(waiting, cx));
                 });
                 chat
             })
@@ -219,12 +271,20 @@ fn chat_pictures_headless() {
         };
         settle(&mut cx);
         if let Some((_, keys)) = menu {
-            cx.update_window(window.into(), |_, window, cx| chat.update(cx, |chat, cx| chat.toggle_menu(Menu::Model, true, window, cx))).unwrap();
+            cx.update_window(window.into(), |_, window, cx| { let model = chat.read(cx).model.clone(); model.update(cx, |model, cx| model.toggle(true, window, cx)) }).unwrap();
             settle(&mut cx);
             for key in keys.split_whitespace() {
                 cx.update_window(window.into(), |_, window, cx| window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx)).unwrap();
                 settle(&mut cx);
             }
+        }
+        if let Some((x, y)) = pointer {
+            // From the pane's left edge.
+            cx.update_window(window.into(), |_, window, cx| {
+                let position = gpui::point(px(1400. - size[0] + x), px(y));
+                window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }), cx);
+            }).unwrap();
+            settle(&mut cx);
         }
         let image = cx.update_window(window.into(), |_, window, _| window.render_to_image().unwrap()).unwrap();
         image.save(out.join(format!("{name}-{}.png", if dark { "dark" } else { "light" }))).unwrap();

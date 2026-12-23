@@ -4,7 +4,7 @@
 //! brain's channel and exists only while a process does.
 use super::*;
 use super::chat_view::ChatPane;
-use crate::brain::{self, BrainCommand, BrainEvent, Fix, profile::{Profile, Profiles}};
+use crate::brain::{self, BrainCommand, BrainEvent, Fix, files, profile::{Profile, Profiles}};
 use crate::chat::{self, Requested, Switch, SwitchPlan};
 use crate::handoff::{Helper, OpenWork};
 use crate::memory;
@@ -220,7 +220,13 @@ impl AppWindow {
             },
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
-                self.chat_message(body, &profiles, window, cx);
+                if files::split(body).1.is_empty() { return self.chat_message(body, vec![], &profiles, window, cx); }
+                let text = body.to_owned();
+                self.chat_load(body, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
+                    (Ok(files), Ok(profiles)) => this.chat_message(&text, files, &profiles, window, cx),
+                    (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
+                    (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
+                });
             }
             "chat.stop" => {
                 self.chat.stop_act();
@@ -525,8 +531,43 @@ impl AppWindow {
         }).detach();
     }
 
+    /// Reads the files `text` lists, off the UI thread, for the brain in use, then runs `then`.
+    /// One load at a time; one that ends on another thread sends nothing.
+    fn chat_load(&mut self, text: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Result<Vec<files::Part>, String>, &mut Window, &mut Context<Self>) + 'static)
+    {
+        if self.chat.loading { return; }
+        let accepts = match self.chat_installed().and_then(|()| self.chat.accepts(profiles, &self.person)) {
+            Ok(accepts) => accepts,
+            Err(e) => return then(self, Err(e), window, cx),
+        };
+        self.chat.loading = true;
+        let (thread, paths) = (self.chat.trace_thread(), files::split(text).1);
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx.background_executor().spawn(async move { files::load(&paths, accepts) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.chat.loading = false;
+                let loaded = if this.chat.trace_thread() == thread { loaded } else { Err("The chat moved to another thread while the files were read.".into()) };
+                then(this, loaded, window, cx);
+            });
+        }).detach();
+    }
+
+    /// Which agents are installed, when the pane's first listing has not said yet.
+    fn chat_installed(&mut self) -> Result<(), String> {
+        if self.chat.listing.is_none() {
+            // It normally has: the cached check is quick.
+            let installed = mods::installed_cached(None, chat::agent_commands().into_values().collect(), crate::programs::installed)?;
+            self.chat.listing = Some(chat::Listing { installed, ..Default::default() });
+        }
+        Ok(())
+    }
+
     /// The person's message: starts the brain when the thread has none, then sends it.
-    fn chat_message(&mut self, text: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+    fn chat_message(&mut self, text: &str, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        if !files.is_empty() && self.chat.question_waiting() {
+            return self.chat_toast("Not sent", "The question above takes text only. Answer it, then send the files.".into(), Level::Info, Some(open_chat()), window, cx);
+        }
         if self.chat.compacting() {
             return self.chat_toast("The thread is being summarized", "Its older turns are being folded into a summary. Send your message again in a moment.".into(), Level::Info, Some(open_chat()), window, cx);
         }
@@ -540,19 +581,21 @@ impl AppWindow {
         self.chat.trace.configure(&self.person);
         self.chat.trace.brain(&brain.model, &brain.effort);
         let scene = self.orchestrator_scene();
-        let (command, events) = self.chat.send(text, &brain.name, scene);
+        let (mut command, events) = self.chat.send(text, &brain.name, scene);
+        if let BrainCommand::SendUser(prompt) | BrainCommand::Steer(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
         self.chat_push_state(profiles, cx);
+        // The composer lets go of the draft only now that the message is on its way.
+        if let Some(view) = self.chat_view.as_ref().map(|slot| slot.view.clone()) {
+            let sent = text.to_owned();
+            window.defer(cx, move |window, cx| view.update(cx, |view, cx| view.accepted(&sent, window, cx)));
+        }
     }
 
     /// Starts the brain for the current thread, resuming its saved session, and its event loop.
     fn chat_start(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        if self.chat.listing.is_none() {
-            // The pane's first listing has not finished (it normally has): the cached check is quick.
-            let installed = mods::installed_cached(None, chat::agent_commands().into_values().collect(), crate::programs::installed)?;
-            self.chat.listing = Some(chat::Listing { installed, ..Default::default() });
-        }
+        self.chat_installed()?;
         let spec = self.chat.spec(profiles, &self.person, self.chat_open_work())?;
         let resolved = self.chat.resolve(profiles, &self.person)?;
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
@@ -656,7 +699,20 @@ impl AppWindow {
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
         let resend = self.chat.overflow_resend();
         match self.chat.finish_compaction(job, reply) {
-            Ok(()) => if let (Some(ask), Ok(profiles)) = (resend, Profiles::load()) { return self.chat_resend(&ask, &profiles, window, cx); },
+            Ok(()) => if let (Some(ask), Ok(profiles)) = (resend, Profiles::load()) {
+                if files::split(&ask).1.is_empty() { return self.chat_resend(&ask, vec![], &profiles, window, cx); }
+                // The thread keeps paths only, so the files are read again.
+                let text = ask.clone();
+                return self.chat_load(&text, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
+                    (Ok(files), Ok(profiles)) => this.chat_resend(&ask, files, &profiles, window, cx),
+                    (loaded, profiles) => {
+                        this.chat.overflow_cancel();
+                        this.chat_follow_space(window, cx);
+                        let why = loaded.err().or(profiles.err()).unwrap_or_default();
+                        this.chat_toast("Not sent again", why, Level::Warning, Some(open_chat()), window, cx);
+                    }
+                });
+            },
             Err(e) => {
                 self.chat.overflow_cancel();
                 self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
@@ -668,13 +724,14 @@ impl AppWindow {
     }
 
     /// The thread was too long for the model: its older turns are folded, so the same message goes again, once.
-    fn chat_resend(&mut self, ask: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+    fn chat_resend(&mut self, ask: &str, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = self.chat_start(profiles, window, cx) {
             self.chat.overflow_cancel();
             self.chat_follow_space(window, cx);
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
-        let (command, events) = self.chat.resend(ask);
+        let (mut command, events) = self.chat.resend(ask);
+        if let BrainCommand::SendUser(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
         self.chat_push_state(profiles, cx);

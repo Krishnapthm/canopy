@@ -13,6 +13,8 @@
 //! draws the plain text.
 
 use super::*;
+use super::chat_previews;
+use crate::brain::files;
 use crate::chat::{BrainInfo, BrainKind, ChatState};
 use crate::programs::{Note, Tone};
 use crate::settings::{Fold, Person};
@@ -28,12 +30,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// CSS px at 100%, as the components count (`ai_elements::u`).
-/// From the pane's bottom to the model menu's: the composer's padding, the input's footer and a gap.
-const ABOVE_UNDER: f32 = 53.;
-/// The model menu's width, less in a narrower pane.
-const MENU: f32 = 280.;
-
-/// The composer's side padding, which the model menu's column shares.
+/// The composer's side padding, which the suggestions share.
 fn side(width: Width) -> f32 { if width == Width::Compact { 8. } else { 16. } }
 const COLUMN: f32 = 768. + 32.;
 
@@ -323,10 +320,6 @@ impl Transcript {
     }
 }
 
-/// A list that opens over the pane: the projects below the header, or the models above the input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::window) enum Menu { Project, Model }
-
 /// One row of an open list and the command it runs.
 pub(in crate::window) struct Pick {
     pub label: String,
@@ -501,30 +494,25 @@ pub(in crate::window) fn file_in(folder: &Path, token: &str) -> Option<PathBuf> 
     (path.starts_with(folder.canonicalize().ok()?) && path.is_file()).then_some(path)
 }
 
-/// The message as the brain gets it. Brains take text only, so files go as their paths.
-pub(in crate::window) fn with_files(text: &str, files: &[ai::Attachment]) -> String {
-    let mut out = text.trim().to_owned();
-    if files.is_empty() { return out; }
-    if !out.is_empty() { out.push_str("\n\n"); }
-    out.push_str("Attached files:");
-    for file in files { out.push_str(&format!("\n- `{}`", file.path.display())); }
-    out
-}
-
 fn status_color(status: Status) -> Hsla {
     c(match status { Status::Idle => "muted", Status::Working => "working", Status::Waiting => "blocked", Status::Failed => "ansi1" })
 }
 
-struct OpenMenu { menu: Menu, view: Entity<ai::Menu>, _events: Subscription }
+struct OpenMenu { view: Entity<ai::Menu>, _events: Subscription }
 
 pub(in crate::window) struct ChatPane {
     app: WeakEntity<AppWindow>,
-    this: WeakEntity<Self>,
     pub(in crate::window) state: Option<ChatState>,
     pub(in crate::window) transcript: Transcript,
     thread: Entity<ai::ConversationState>,
     pub(in crate::window) prompt: Entity<ai::PromptInput>,
+    /// The project list, under the header.
     menu: Option<OpenMenu>,
+    /// The model button under the input, with its menu, and what the open menu's rows run.
+    pub(in crate::window) model: Entity<ai::ModelPicker>,
+    picks: Rc<RefCell<Vec<Pick>>>,
+    /// What each attached file looks like, made once.
+    previews: HashMap<PathBuf, ai::Preview>,
     /// The formatted text of entries drawn so far, and of the reply that streams.
     texts: HashMap<usize, Entity<TextViewState>>,
     live: Option<Entity<TextViewState>>,
@@ -544,26 +532,48 @@ pub(in crate::window) struct ChatPane {
     width: Width,
     /// `chat.markdown`.
     markdown: bool,
-    _events: Subscription,
+    _events: [Subscription; 2],
 }
 
 impl ChatPane {
     pub fn new(app: WeakEntity<AppWindow>, markdown: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let this = cx.weak_entity();
+        let picks: Rc<RefCell<Vec<Pick>>> = Rc::default();
+        let model = cx.new(|_| {
+            let (this, picks) = (this.clone(), picks.clone());
+            ai::ModelPicker::new(move |cx| {
+                // The rows and their commands are taken together, so a later state cannot move them apart.
+                let Some((items, rows)) = this.upgrade().and_then(|this| this.read(cx).state.as_ref().map(model_menu)) else { return vec![] };
+                *picks.borrow_mut() = rows;
+                items
+            })
+        });
+        let picked = cx.subscribe_in(&model, window, |this: &mut Self, _, event, window, cx| {
+            if let ai::ModelPickerEvent::Picked(id) = event {
+                let pick = id.parse().ok().and_then(|ix: usize| this.picks.borrow().get(ix).map(|p| (p.command, p.args.clone())));
+                if let Some((command, args)) = pick { this.act(command, args, window, cx); }
+            }
+            this.prompt.update(cx, |prompt, cx| prompt.focus(window, cx));
+        });
+        let picker = model.clone();
         let prompt = cx.new(|cx| {
             let mut prompt = ai::PromptInput::new(window, cx);
             prompt.set_placeholder("Ask the orchestrator", window, cx);
             // A message sent during a turn steers it or waits for it: the controller decides.
             prompt.set_submit_while_streaming(true);
-            prompt.tools(move |_, _, cx| this.upgrade().map_or_else(Vec::new, |this| this.read(cx).tools(cx)), cx);
+            prompt.set_placement(ai::Placement::Below, cx);
+            prompt.set_model(picker, cx);
+            let previews = this.clone();
+            prompt.set_previews(Rc::new(move |file, cx| previews.update(cx, |this, cx| this.preview(&file.path, cx)).unwrap_or_default()), cx);
+            prompt.tools(move |_, _, cx| this.upgrade().map_or_else(Vec::new, |this| this.read(cx).tools()), cx);
             prompt
         });
         let events = cx.subscribe_in(&prompt, window, Self::prompted);
         let thread = cx.new(ai::ConversationState::new);
         Self {
-            app, this: cx.weak_entity(), state: None, transcript: Transcript::default(), thread, prompt, menu: None,
+            app, state: None, transcript: Transcript::default(), thread, prompt, menu: None, model, picks, previews: HashMap::new(),
             texts: HashMap::new(), live: None, open: HashMap::new(), picked: HashMap::new(), files: Rc::default(), asking: false, history_stale: false,
-            trace: Fold::default(), reasoning: Fold::default(), width: Width::Regular, markdown, _events: events,
+            trace: Fold::default(), reasoning: Fold::default(), width: Width::Regular, markdown, _events: [events, picked],
         }
     }
 
@@ -584,7 +594,7 @@ impl ChatPane {
     fn event(&mut self, event: Event, cx: &mut Context<Self>) {
         self.history_stale |= matches!(event, Event::History { .. } | Event::Entry { entry: Entry::User { .. } });
         match &event {
-            Event::History { .. } => { self.texts.clear(); self.open.clear(); self.picked.clear(); self.files.borrow_mut().clear(); self.live = None; }
+            Event::History { .. } => { self.previews.retain(|_, p| !matches!(p, ai::Preview::Missing)); self.texts.clear(); self.open.clear(); self.picked.clear(); self.files.borrow_mut().clear(); self.live = None; }
             Event::Delta { text } => match &self.live {
                 Some(live) => live.update(cx, |live, cx| live.push_str(text, cx)),
                 None if text.is_empty() => {}
@@ -613,9 +623,40 @@ impl ChatPane {
             items.push(ai::MenuItem::new("chat.api_key_remove", "Remove API key").icon("trash-2"));
         }
         self.prompt.update(cx, |prompt, cx| prompt.set_menu(items, cx));
+        let Trigger { name, effort, label } = trigger(&state);
+        let tip = state.brain.as_ref().map_or_else(|| "Model and effort".to_owned(), |b| format!("Model and effort, via {}", b.label));
+        self.model.update(cx, |model, cx| model.set_label(name, effort.map(Into::into), label, tip, cx));
         self.state = Some(state);
         self.sync_status(cx);
         cx.notify();
+    }
+
+    /// The preview of an attached file: made once, off the UI thread, the card's size meanwhile.
+    fn preview(&mut self, path: &Path, cx: &mut Context<Self>) -> ai::Preview {
+        if let Some(preview) = self.previews.get(path) { return preview.clone(); }
+        self.previews.insert(path.to_owned(), ai::Preview::Loading);
+        let path = path.to_owned();
+        cx.spawn(async move |this, cx| {
+            let file = path.clone();
+            let preview = cx.background_executor().spawn(async move { chat_previews::preview(&file) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.previews.insert(path, preview);
+                // A card can turn out wider than its placeholder and wrap: the messages are measured
+                // again where the reader left them.
+                this.thread.update(cx, |thread, cx| { let count = thread.count(); thread.splice(0..count, count, cx); });
+                this.prompt.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            });
+        }).detach();
+        ai::Preview::Loading
+    }
+
+    /// The message `sent` is on its way: the composer lets go of it, unless the draft changed.
+    pub(in crate::window) fn accepted(&mut self, sent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.prompt.read(cx);
+        if files::with_files(&draft.text(cx), draft.attachments().iter().map(|a| a.path.as_path())) != sent { return; }
+        self.prompt.update(cx, |prompt, cx| prompt.clear(window, cx));
+        self.thread.update(cx, |thread, cx| thread.scroll_to_bottom(cx));
     }
 
     pub fn set_prefs(&mut self, person: &Person, cx: &mut Context<Self>) {
@@ -662,24 +703,18 @@ impl ChatPane {
     fn prompted(&mut self, prompt: &Entity<ai::PromptInput>, event: &ai::PromptEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             ai::PromptEvent::Submit { text, attachments } => {
-                let (text, before) = (with_files(text, attachments), self.transcript.entries.len());
-                if text.is_empty() { return; }
-                self.act("chat.send", json!({ "text": text }), window, cx);
-                // Runs after the command. The draft stays when the message was refused (a toast says why).
-                let this = cx.weak_entity();
-                window.defer(cx, move |window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        let sent = this.transcript.entries.get(before..).is_some_and(|new| new.iter().any(|e| matches!(e, Entry::User { .. })));
-                        if sent {
-                            this.prompt.update(cx, |prompt, cx| prompt.clear(window, cx));
-                            this.thread.update(cx, |thread, cx| thread.scroll_to_bottom(cx));
-                        }
-                    });
-                });
+                let text = files::with_files(text, attachments.iter().map(|a| a.path.as_path()));
+                // The draft stays until the command says it is on its way: a refusal is a toast.
+                // A name the list cannot hold would reach the model as text only.
+                if files::split(&text).1.len() != attachments.len() { return self.fail("A file with a line break in its name cannot be attached.".into(), window, cx); }
+                if !text.is_empty() { self.act("chat.send", json!({ "text": text }), window, cx); }
             }
+            ai::PromptEvent::Open(path) => self.act("preview.open", json!({ "path": path }), window, cx),
             ai::PromptEvent::Stop => self.act("chat.stop", json!({}), window, cx),
             ai::PromptEvent::Menu(command) => self.act(command.to_string(), json!({}), window, cx),
-            ai::PromptEvent::PasteImage(image) => match crate::terminal::save_image(image) {
+            // In the app's own folder, as the thread keeps the path and a temporary file would not last.
+            // shortcut: never pruned; prune with the thread once threads can be deleted.
+            ai::PromptEvent::PasteImage(image) => match save_pasted(image) {
                 Some(path) => prompt.update(cx, |prompt, cx| prompt.add_attachments(vec![ai::Attachment::from_path(path)], cx)),
                 None => self.fail("The pasted image could not be saved.".into(), window, cx),
             },
@@ -700,23 +735,14 @@ impl ChatPane {
         }
     }
 
-    pub(in crate::window) fn toggle_menu(&mut self, menu: Menu, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn toggle_projects(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-        if self.menu.take().is_some_and(|open| open.menu == menu) { return; }
+        if self.menu.take().is_some() { return; }
         let Some(state) = &self.state else { return };
         // The rows and their commands are taken together, so a later state cannot move them apart.
-        let (items, picks) = match menu {
-            Menu::Project => {
-                let picks = project_picks(state);
-                (picks.iter().enumerate().map(|(ix, pick)| ai::MenuItem::new(ix.to_string(), pick.label.clone()).checked(pick.on)).collect(), picks)
-            }
-            Menu::Model => model_menu(state),
-        };
-        if items.is_empty() { return; }
-        let view = cx.new(|cx| {
-            let view = ai::Menu::new(items, keyboard, cx);
-            match menu { Menu::Project => view, Menu::Model => view.width(MENU) }
-        });
+        let picks = project_picks(state);
+        let items: Vec<ai::MenuItem> = picks.iter().enumerate().map(|(ix, pick)| ai::MenuItem::new(ix.to_string(), pick.label.clone()).checked(pick.on)).collect();
+        let view = cx.new(|cx| ai::Menu::new(items, keyboard, cx));
         window.focus(&view.focus_handle(cx), cx);
         let events = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
             this.menu = None;
@@ -728,7 +754,7 @@ impl ChatPane {
             }
             this.prompt.update(cx, |prompt, cx| prompt.focus(window, cx));
         });
-        self.menu = Some(OpenMenu { menu, view, _events: events });
+        self.menu = Some(OpenMenu { view, _events: events });
     }
 
     // ---- header and the row under the input -----------------------------------
@@ -741,7 +767,7 @@ impl ChatPane {
         let follows = if s.is_none_or(|s| s.follow) { "follows space" } else { "pinned" };
         div().flex().min_w_0()
             .child(ai::Button::new("chat-project").variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).shrink().label(format!("Project: {project}, {follows}"))
-                .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| this.toggle_menu(Menu::Project, event.is_keyboard(), window, cx)))
+                .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| this.toggle_projects(event.is_keyboard(), window, cx)))
                 .child(div().size(u(8.)).flex_none().rounded_full().bg(status_color(s.map_or(Status::Idle, |s| s.project.status))))
                 .child(div().min_w_0().truncate().child(project))
                 .when(self.width > Width::Compact, |b| b.child(div().flex_none().text_color(t.muted_foreground).child(follows)))
@@ -749,48 +775,23 @@ impl ChatPane {
             .into_any_element()
     }
 
-    /// The right end of the row under the input: how full the context is, and the model button.
-    fn tools(&self, cx: &App) -> Vec<AnyElement> {
-        let Some(s) = &self.state else { return vec![] };
-        let context = s.usage.map(|used| {
-            let cached = used.cache_read + used.cache_write;
-            div().flex_none().debug_selector(|| "chat-context".into()).child(ai::ContextUsage::new("chat-context").size(ai::ButtonSize::Sm).usage(ai::Usage {
-                used: used.input + cached, max: (used.window > 0).then_some(used.window),
-                input: used.input, output: used.output, cached, ..Default::default()
-            })).into_any_element()
-        });
-        context.into_iter().chain([self.model_button(s, cx)]).collect()
+    /// Beside the model button: how full the context is.
+    fn tools(&self) -> Vec<AnyElement> {
+        let Some(used) = self.state.as_ref().and_then(|s| s.usage) else { return vec![] };
+        let cached = used.cache_read + used.cache_write;
+        vec![div().flex_none().debug_selector(|| "chat-context".into()).child(ai::ContextUsage::new("chat-context").size(ai::ButtonSize::Sm).usage(ai::Usage {
+            used: used.input + cached, max: (used.window > 0).then_some(used.window),
+            input: used.input, output: used.output, cached, ..Default::default()
+        })).into_any_element()]
     }
 
-    /// The model in use and its effort, which opens the menu that changes both.
-    fn model_button(&self, s: &ChatState, cx: &App) -> AnyElement {
-        let t = ai::Tokens::of(cx);
-        let Trigger { name, effort, label } = trigger(s);
-        let tip = s.brain.as_ref().map_or_else(|| "Model and effort".to_owned(), |b| format!("Model and effort, via {}", b.label));
-        let this = self.this.clone();
-        div().flex().min_w_0().debug_selector(|| "model-trigger".into())
-            .child(ai::Button::new("chat-model").variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).has_icon().shrink().label(label).tooltip(tip)
-                .selected(self.menu.as_ref().is_some_and(|open| open.menu == Menu::Model))
-                .on_click(move |event, window, cx| { this.update(cx, |this, cx| this.toggle_menu(Menu::Model, event.is_keyboard(), window, cx)).ok(); })
-                .child(div().min_w_0().truncate().text_color(t.foreground).child(name))
-                .children(effort.map(|effort| div().flex_none().text_color(t.muted_foreground).child(effort))))
-            .into_any_element()
-    }
-
-    /// The open list, over the pane and a layer that takes a press outside it: below the header, or
-    /// above the row its button is in, never past the pane's edges.
+    /// The project list, under the header, over a layer that takes a press outside it.
     fn menu_layer(&self) -> Option<AnyElement> {
         let open = self.menu.as_ref()?;
-        let list = match open.menu {
-            Menu::Project => div().absolute().left(u(8.)).right(u(8.)).top(u(2.)).flex()
-                .child(div().id("chat-menu").max_w_full().max_h(u(280.)).overflow_y_scroll().child(open.view.clone())),
-            // In the composer's column, at its right end.
-            Menu::Model => div().absolute().left_0().right_0().top(u(8.)).bottom(u(ABOVE_UNDER)).flex().justify_center()
-                .child(div().flex().flex_col().justify_end().items_end().w_full().max_w(u(COLUMN)).h_full().px(u(side(self.width))).child(open.view.clone())),
-        };
         Some(div().absolute().inset_0()
             .child(div().absolute().inset_0().occlude().on_any_mouse_down(|_, window, _| window.prevent_default()))
-            .child(list)
+            .child(div().absolute().left(u(8.)).right(u(8.)).top(u(2.)).flex()
+                .child(div().id("chat-menu").max_w_full().max_h(u(280.)).overflow_y_scroll().child(open.view.clone())))
             .into_any_element())
     }
 
@@ -859,15 +860,27 @@ impl ChatPane {
             .into_any_element()
     }
 
-    /// The user's message. Its copy button shows on hover, and hangs into the gap under the
-    /// bubble, so it takes no room; the group spans both, so the pointer can reach it.
+    /// The user's message: its files, then the bubble. The copy button shows on hover, and hangs
+    /// into the gap under the bubble, so it takes no room; the group spans both and the gap between
+    /// them, so the pointer can reach it.
     fn user(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> AnyElement {
-        let body = self.text(ix, text, cx);
+        let (typed, paths) = files::split(text);
+        let cards = (!paths.is_empty()).then(|| {
+            // Ids that stay the same between draws, which hover and focus hang on.
+            let items = paths.into_iter().enumerate().map(|(n, path)| ai::Attachment { id: format!("sent-{ix}-{n}").into(), ..ai::Attachment::from_path(path) });
+            let (previews, open) = (cx.weak_entity(), cx.weak_entity());
+            ai::Attachments::new(items).end()
+                .previews(Rc::new(move |file, cx| previews.update(cx, |this, cx| this.preview(&file.path, cx)).unwrap_or_default()))
+                .on_open(move |file, window, cx| { open.update(cx, |this, cx| this.act("preview.open", json!({ "path": file.path }), window, cx)).ok(); })
+        });
+        let message = ai::Message::new(("chat-message", ix), ai::Role::User).children(cards);
+        if typed.is_empty() { return message.into_any_element(); }
+        let body = self.text(ix, typed, cx);
         let group = SharedString::from(format!("chat-user-{ix}"));
-        let copied = Some(typed(text)).filter(|t| !t.is_empty()).unwrap_or(text).to_owned();
-        ai::Message::new(("chat-message", ix), ai::Role::User)
-            .child(div().group(group.clone()).flex().flex_col().items_end().max_w_full().min_w_0().mb(u(-24.))
-                .child(ai::MessageContent::new(ai::Role::User).child(body))
+        let copied = typed.to_owned();
+        message
+            .child(div().group(group.clone()).flex().flex_col().items_end().gap(u(6.)).max_w_full().min_w_0().mb(u(-24.))
+                .child(div().debug_selector(move || format!("chat-user-bubble-{ix}")).max_w_full().child(ai::MessageContent::new(ai::Role::User).child(body)))
                 .child(div().debug_selector(move || format!("chat-user-copy-{ix}")).child(ai::MessageAction::new(("chat-copy", ix), "copy-lucide")
                     .label("Copy").tooltip("Copy").reveal(group)
                     .on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()))))))
@@ -877,7 +890,7 @@ impl ChatPane {
     /// Gives the composer the messages Up and Down walk.
     fn sync_history(&self, window: &mut Window, cx: &mut Context<Self>) {
         let history = self.transcript.entries.iter()
-            .filter_map(|e| match e { Entry::User { text } => Some(SharedString::from(typed(text).to_owned())), _ => None }).collect();
+            .filter_map(|e| match e { Entry::User { text } => Some(SharedString::from(files::split(text).0.to_owned())), _ => None }).collect();
         self.prompt.update(cx, |prompt, cx| prompt.set_history(history, window, cx));
     }
 
@@ -1067,15 +1080,6 @@ impl ChatPane {
     }
 }
 
-/// What the user typed, without the list of attached files [`with_files`] put under it.
-fn typed(text: &str) -> &str {
-    const HEAD: &str = "Attached files:\n";
-    let Some(at) = text.rfind(HEAD) else { return text };
-    let before = &text[..at];
-    let listed = text[at + HEAD.len()..].lines().all(|line| line.starts_with("- `") && line.ends_with('`'));
-    if listed && (before.is_empty() || before.ends_with("\n\n")) { before.trim_end() } else { text }
-}
-
 /// Presses `label` on one question: its only choice, or one of several.
 fn choose(picks: &mut Vec<String>, multi: bool, label: String) {
     if let Some(at) = picks.iter().position(|p| *p == label) { picks.remove(at); return; }
@@ -1114,14 +1118,21 @@ impl Render for ChatPane {
             }, |_, _, _, _| {}).absolute().inset_0())
             .child(conversation)
             .when(self.transcript.len() == 0, |d| d.child(self.suggestions(cx)))
-            .child(div().debug_selector(|| "chat-composer".into()).flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(side(self.width))).pt(u(8.)).pb(u(8.)).child(self.prompt.clone()))
+            .child(div().debug_selector(|| "chat-composer".into()).flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(side(self.width))).pt(u(8.)).pb(u(4.)).child(self.prompt.clone()))
             .children(self.menu_layer())
     }
 }
 
+/// Saves a pasted picture for the thread to point at.
+fn save_pasted(image: &gpui::Image) -> Option<PathBuf> {
+    let dir = mods::app_dir().join("chat-attachments");
+    std::fs::create_dir_all(&dir).ok()?;
+    crate::terminal::save_image_in(image, &dir)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ApprovalState, Change, Entry, Event, Transcript, choose, file_in, model_menu, trigger, typed, with_files};
+    use super::{ApprovalState, Change, Entry, Event, Transcript, choose, file_in, model_menu, trigger};
     use crate::brain::catalog::{Access, Kind, Model, ModelGroup};
     use crate::chat::{BrainInfo, BrainKind, ChatState, ThreadRow};
     use crate::programs::{Note, Tone};
@@ -1320,14 +1331,6 @@ mod tests {
         t.apply(event("turn", json!({"running":false})));
         t.apply(event("history", json!({"entries":[{"kind":"user","text":"hi"},{"kind":"reasoning","text":"a","seconds":0},{"kind":"tool","name":"Bash","summary":"ls","ok":null}]})));
         assert_eq!((t.len(), traced(&t).label(false).as_str()), (2, "Thought, 1 step"));
-    }
-
-    #[test]
-    fn copy_and_history_take_what_was_typed() {
-        let file = ai::Attachment::from_path("/tmp/a.png");
-        assert_eq!(typed(&with_files("look at\n\nthis", &[file.clone()])), "look at\n\nthis");
-        assert_eq!(typed(&with_files("", &[file])), "");
-        for text in ["plain", "Attached files: none", "see\n\nAttached files:\nnothing"] { assert_eq!(typed(text), text); }
     }
 
     #[test]
