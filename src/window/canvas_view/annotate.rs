@@ -1013,7 +1013,7 @@ impl AppWindow {
                 Some(("preview.open".into(), json!({"path": path})))
             }
             crate::comments::Target::Visual(dir) => crate::visual::working(dir)
-                .map(|path| ("canvas.visual_open".into(), json!({"path": path}))),
+                .map(|path| ("preview.open".into(), json!({"path": path}))),
             crate::comments::Target::Browser(_) | crate::comments::Target::Sim(_) => None,
         }
     }

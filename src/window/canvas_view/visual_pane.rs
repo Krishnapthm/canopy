@@ -202,7 +202,8 @@ impl AppWindow {
             {
                 let fresh = changed == Some(path.as_str());
                 if !fresh && self.canvas_state.visual_stills.contains_key(&path) { continue; }
-                if !fresh && self.canvas_state.visual_redraw.get(&path) == Some(&Redraw::Pending) { continue; }
+                // Pending or failed: only a changed file tries again, not every canvas sync.
+                if !fresh && self.canvas_state.visual_redraw.contains_key(&path) { continue; }
                 self.canvas_state.visual_redraw.insert(path.clone(), Redraw::Pending);
                 cx.spawn_in(window, async move |this, cx| {
                     let file = path.clone();
@@ -322,7 +323,10 @@ impl AppWindow {
                 match shown {
                     // The agent switched format (index.svg to index.html): follow it when showing latest.
                     Some((id, Some(path))) if path != working_path && Visual::parse(Path::new(&path)).is_some_and(|v| v.at == Version::Working) => {
-                        if let Err(e) = self.show_visual_version(&id, Version::Working, window, cx) { self.fail(e); }
+                        if let Err(e) = self.show_visual_version(&id, Version::Working, window, cx) {
+                            self.toast(Toast { title: "Visual not redrawn".into(), body: Some(e), level: Level::Error,
+                                action: Some(("pane.focus".into(), json!({"pane": id}))) }, window, cx);
+                        }
                     }
                     Some(_) => {}
                     None => match self.pane_new(&json!({"kind": "file", "path": working_path, "wire": terminal}), false, window, cx) {
