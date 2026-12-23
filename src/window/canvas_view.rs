@@ -6176,6 +6176,8 @@ impl AppWindow {
             .items_center().justify_between().overflow_hidden());
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let mut bar = bar;
+        // The bar's part above the open panel, and the panel's width.
+        let mut above_panel: Option<(Div, f32)> = None;
         if !expanded {
             bar = bar.child(crumbs.child(div().flex_1().h_full())).child(canvas_tools.flex_none().px(px(8.)));
         }
@@ -6318,14 +6320,10 @@ impl AppWindow {
                     this.select_panel_tab(None, window, cx);
                     cx.notify();
                 })));
-            // The panel's left border runs through the bar too, from the top of the window down.
-            if !expanded {
-                bar = bar.child(div().debug_selector(|| "panel-separator".into()).flex_none().w(px(1.)).h_full().bg(c("border")));
-            }
             // The panel's part of the bar is the strip; its active tab flows into the panel body.
-            bar = bar.child(div().capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
+            let strip = div().capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
                 if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
-            })).flex().flex_none().when(expanded, |d| d.flex_1()).when(!expanded, |d| d.w(px(width))).h_full().items_center()
+            })).flex().flex_1().min_w_0().h_full().items_center()
                 .pr(px(8.)).gap(px(4.))
                 .bg(c("chrome"))
                 .child(tabs)
@@ -6340,7 +6338,8 @@ impl AppWindow {
                 .child(panel_button("canvas-panel-close", "mods/pane/close.svg", c("muted-foreground"), c("hover"))
                     .aria_label("Close panel").tooltip(strip_tooltip("Close panel".into(), Some("panel.close")))
                     .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx))))
-                .children(dock_tools.take().filter(|_| !expanded)));
+                .children(dock_tools.take().filter(|_| !expanded));
+            if expanded { bar = bar.child(strip); } else { above_panel = Some((strip, width)); }
             let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
             // The Files tree column, beside a file or a docked PDF or image.
             let tree_column = |cx: &mut Context<Self>| div().w(px(TREE_WIDTH)).h_full().flex_none().border_l_1()
@@ -6528,9 +6527,12 @@ impl AppWindow {
             row = row.child(panel);
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let bar = self.canvas_strip(frame, bar, [!owns_left, !owns_right], cx);
+        let bar = self.canvas_strip(frame, bar, above_panel, [!owns_left, !owns_right], cx);
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-        let _ = owns_right;
+        let bar = {
+            let _ = owns_right;
+            bar.children(above_panel.map(|(strip, width)| self::above_panel(div().child(strip), width)))
+        };
         div().relative().size_full().flex().flex_col().child(bar).child(row)
             .when(self.canvas_state.resizing, |d| d.child(surface::edge_drag(Self::drag_panel, |this| this.canvas_state.resizing = false, cx)))
             .on_mouse_up(
@@ -6708,6 +6710,14 @@ fn pin_below_strip(view: AnyView, window: &mut Window, cx: &mut App) -> AnyView 
     let top = window.tooltip_anchor().map_or(window.mouse_position().y + px(1.), |anchor| anchor.bottom());
     let pad = (bottom + px(1.)) - top - px(TOOLTIP_MARGIN);
     cx.new(|_| PinnedTooltip(view, pad.max(Pixels::ZERO))).into()
+}
+
+/// The bar's part above the open side panel, as wide as the panel. The panel's left border runs
+/// through it, from the top of the window down.
+pub(super) fn above_panel(content: Div, width: f32) -> Div {
+    div().flex().flex_none().h_full()
+        .child(div().debug_selector(|| "panel-separator".into()).flex_none().w(px(1.)).h_full().bg(c("border")))
+        .child(content.flex().flex_none().items_center().w(px(width)).h_full().bg(c("chrome")))
 }
 
 /// A tooltip for a top-strip button: `strip_tooltip`, pinned just below the strip.

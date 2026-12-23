@@ -191,11 +191,12 @@ impl AppWindow {
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    pub(super) fn canvas_strip(&self, bar: Div, content: Div, sides: [bool; 2], cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn canvas_strip(&self, bar: Div, content: Div, panel: Option<(Div, f32)>, sides: [bool; 2], cx: &mut Context<Self>) -> AnyElement {
         linux::CanvasStrip {
             sides,
             bar,
             content,
+            panel,
             menu: self.main_menu_button(cx),
             owner: cx.entity().downgrade(),
         }.into_any_element()
@@ -245,6 +246,8 @@ pub(crate) mod linux {
     pub(super) struct CanvasStrip {
         pub(super) bar: Div,
         pub(super) content: Div,
+        /// The strip above the open side panel, and that panel's width.
+        pub(super) panel: Option<(Div, f32)>,
         pub(super) menu: AnyElement,
         pub(super) owner: WeakEntity<AppWindow>,
         /// Which window edges this strip reaches; the orchestrator's header holds the others.
@@ -259,18 +262,20 @@ pub(crate) mod linux {
             });
             let menu_on_left = left.is_empty();
             let [left, right] = [if self.sides[0] { left } else { vec![] }, if self.sides[1] { right } else { vec![] }];
-            let mut bar = self.bar.pr(px(12.)).gap(px(4.));
+            let mut bar = self.bar.gap(px(4.));
             let caption = |buttons: Vec<gpui_base::Button>| (!buttons.is_empty()).then(|| {
                 div().flex().flex_none().items_center().gap(px(4.)).children(buttons)
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
             });
             bar = bar.children(caption(left));
-            if menu_on_left {
-                bar = bar.child(self.menu).child(self.content);
-            } else {
-                bar = bar.child(self.content).child(self.menu);
+            let (menu_left, menu_right) = if menu_on_left { (Some(self.menu), None) } else { (None, Some(self.menu)) };
+            bar = bar.children(menu_left).child(self.content);
+            // The menu and window buttons sit inside the panel's width, so its edge meets the panel below.
+            match self.panel {
+                Some((strip, width)) => bar.child(canvas_view::above_panel(div().pr(px(12.)).gap(px(4.))
+                    .child(strip.pr_0()).children(menu_right).children(caption(right)), width)),
+                None => bar.pr(px(12.)).children(menu_right).children(caption(right)),
             }
-            bar.children(caption(right))
         }
     }
 
