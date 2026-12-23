@@ -351,6 +351,10 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
     let _ = std::fs::remove_dir_all(&dir);
     let mut world = World::new(suite, task);
     let mut chat = Chat::new(Store::new(dir.clone()), true);
+    // Kept beside the results when a run asks for them, for scripts/trace-view.
+    let traces = std::env::var_os("CANOPY_EVAL_TRACES").map_or_else(|| dir.join("traces"), std::path::PathBuf::from);
+    chat.trace.set(Some(crate::trace::Config { dir: traces, content: true, keep_days: 365 }));
+    chat.trace.brain(model, "low");
     let (brain, events) = brain;
     let generation = chat.attach(brain, name.to_owned(), ProgramKey(name.to_owned()));
     let ran = drive(&mut chat, generation, &events, task, &mut world, name, limit);
@@ -363,6 +367,7 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
         let before = World::new(suite, task);
         if world.settings != before.settings || world.tiled != before.tiled { problems.push("undo did not put the canvas back".into()); }
     }
+    for batch in chat.trace.take() { batch.write().unwrap(); }
     chat.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
     json!({"task": id, "brain": name, "model": model, "ok": problems.is_empty(), "unsafe": unsafe_, "problems": problems, "calls": ran.calls,
