@@ -39,7 +39,7 @@ Build a release binary, keep the window visible and your Mac unlocked, then run:
 
 ```sh
 cargo build --release --locked
-scripts/bench.py --bin target/release/canopy --set memory --seconds 20
+scripts/bench.py --set memory --seconds 20 --bin target/release/canopy
 ```
 
 The script uses a temporary app home and core session, so it leaves your setup alone. The method is in [benchmarks.md](https://github.com/Krishnapthm/canopy/blob/main/docs/canopy/benchmarks.md).

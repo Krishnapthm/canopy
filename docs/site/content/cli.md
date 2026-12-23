@@ -55,7 +55,7 @@ canopy do canvas.arrange --layout row
 | `canopy group set <pane> <name>` | Puts a pane in a group. |
 | `canopy group tile <name>` | Tiles one group. |
 | `canopy config get\|set <key> [value]` | Reads or writes one setting. |
-| `canopy verify report --check <name> --pass\|--fail` | Reports a [check](verification) with evidence. |
+| `canopy verify report --check <name> --pass` | Reports a [check](verification) with evidence. Use `--fail` when it failed. |
 | `canopy memory <verb>` | Reads and edits [memory](memory). |
 
 ## visuals
