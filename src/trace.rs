@@ -86,7 +86,8 @@ pub struct Tracer {
 
 /// The lines of one finished turn, ready to append.
 pub struct Batch {
-    /// The turn's trace id.
+    /// The turn's trace id, which the evals write beside each verdict.
+    #[cfg(test)]
     pub trace: String,
     path: PathBuf,
     day: NaiveDate,
@@ -291,7 +292,7 @@ impl Tracer {
         if !turn.output.is_empty() { root["output"] = turn.output.into(); }
         let text = std::iter::once(&root).chain(&turn.spans).map(|s| format!("{s}\n")).collect();
         let day = crate::memory::now().date();
-        self.ready.push(Batch { trace: turn.trace, path: config.dir.join(format!("{}.{day}.jsonl", turn.thread)), day, keep_days: config.keep_days, text });
+        self.ready.push(Batch { #[cfg(test)] trace: turn.trace, path: config.dir.join(format!("{}.{day}.jsonl", turn.thread)), day, keep_days: config.keep_days, text });
     }
 
     /// The turn was cut off: the process ended, or the thread was left.
