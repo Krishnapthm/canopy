@@ -424,6 +424,7 @@ fn fake_cli() {
     let init = next();
     assert_eq!(init["request"]["subtype"], "initialize");
     let hook = init["request"]["hooks"]["PostToolUse"][0]["hookCallbackIds"][0].clone();
+    assert_eq!(next()["request"]["subtype"], "get_settings");
     send(json!({"type": "control_response", "response": {"subtype": "success", "request_id": init["request_id"], "response": {}}}));
     let mcp = |id: &str, method: &str, params: Value| json!({"type": "control_request", "request_id": id,
         "request": {"subtype": "mcp_message", "server_name": "canopy", "message": {"jsonrpc": "2.0", "id": id, "method": method, "params": params}}});
