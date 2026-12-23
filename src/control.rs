@@ -155,9 +155,12 @@ fn raise_running_at(path: &std::path::Path) -> bool {
     true
 }
 
-/// Sends one command to the window and reads its reply.
+/// Sends one command to the window and reads its reply. A `do` whose inherited terminal id cannot
+/// be proven is refused here: sent without a caller, it would run as the user.
 pub fn call(cmd: &Value) -> Result<Value, String> {
-    call_timeout(&with_caller(cmd, std::env::var("HC_TERMINAL_ID").ok().as_deref()), Duration::from_secs(35))
+    let claimed = std::env::var_os("HC_TERMINAL_ID").is_some_and(|id| !id.is_empty());
+    let caller = if claimed && cmd.get("do").is_some() { Some(crate::caller::current()?.id.as_str()) } else { None };
+    call_timeout(&with_caller(cmd, caller), Duration::from_secs(35))
 }
 
 /// A `do` request from a Canopy terminal says which one, so the window can check its tier. No
@@ -186,8 +189,8 @@ pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, Stri
 /// The client side; returns the process exit code.
 pub fn client(args: &[String]) -> i32 {
     if args == ["ping"] {
-        return if std::env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty())
-            .and_then(|id| call(&json!({ "ping": id })).ok())
+        return if crate::caller::trusted()
+            .and_then(|caller| call(&json!({ "ping": caller.id })).ok())
             .is_some_and(|reply| reply["live"] == true)
         { 0 } else { 3 };
     }

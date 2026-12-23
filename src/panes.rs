@@ -149,7 +149,7 @@ fn answer(name: &str, args: &Value, reply: &Value) -> String {
 /// window refused, 0 after printing the answer.
 pub fn cli(args: &[String]) -> i32 {
     let fail = |message: &str, code| { eprintln!("canopy pane: {message}"); code };
-    let caller = std::env::var("HC_TERMINAL_ID").ok();
+    let caller = crate::caller::trusted().map(|caller| caller.id.clone());
     let (name, a) = match request(args, caller.as_deref()) { Ok(r) => r, Err(e) => return fail(&e, 2) };
     let reply = match crate::control::call(&json!({"do":name,"args":a})) { Ok(r) => r, Err(e) => return fail(&e, 2) };
     if let Some(e) = reply["error"].as_str() { return fail(e, 1); }

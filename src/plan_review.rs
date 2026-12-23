@@ -285,15 +285,10 @@ pub(crate) fn hook_claude() {
     }
 }
 
-/// The terminal a hook or editor call came from, only when `HC_SOCKET` came with it. A Claude
-/// background session hosted by its daemon inherits a stale `HC_TERMINAL_ID` and neither
-/// `HC_SOCKET` nor `CANOPY_HOME`, so its calls would reach the default window, not this one.
+/// The terminal a hook or editor call came from, proven by its core (`crate::caller`). A Claude
+/// background session inherits another terminal's id from its daemon and gets None.
 fn calling_terminal() -> Option<String> {
-    terminal_with_socket(std::env::var("HC_TERMINAL_ID").ok(), std::env::var_os("HC_SOCKET"))
-}
-
-fn terminal_with_socket(id: Option<String>, socket: Option<std::ffi::OsString>) -> Option<String> {
-    id.filter(|id| !id.is_empty()).filter(|_| socket.is_some_and(|s| !s.is_empty()))
+    crate::caller::trusted().map(|caller| caller.id.clone())
 }
 
 /// Acts as a waiting editor only for the calling terminal's current plan.
@@ -361,15 +356,6 @@ fn choose_editor<'a>(visual: Option<&'a str>, editor: Option<&'a str>, has: impl
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn terminal_needs_its_core_socket() {
-        let sock = Some("/tmp/c.sock".into());
-        assert_eq!(terminal_with_socket(Some("t2".into()), sock.clone()).as_deref(), Some("t2"));
-        assert_eq!(terminal_with_socket(Some("t5x".into()), None), None);
-        assert_eq!(terminal_with_socket(Some("t5x".into()), Some("".into())), None);
-        assert_eq!(terminal_with_socket(None, sock), None);
-    }
 
     #[test]
     fn editor_fallback_order() {

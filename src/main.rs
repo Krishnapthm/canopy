@@ -4,6 +4,7 @@
 
 mod bench;
 mod brain;
+mod caller;
 mod chat;
 mod handoff;
 mod app_menu;

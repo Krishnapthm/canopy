@@ -130,6 +130,19 @@ output at turn completion or a permission prompt still needs a session.
 
 Claude Code 2.1.332 lists `auto` as a `--permission-mode` choice in CLI help.
 
+## Background daemon environment, 2026-12-21 (2.1.353)
+
+Observed on a live machine with `ps eww`. `claude daemon run` takes the
+environment of the `claude` process that starts it (`--spawned-by` names that
+pid), and its spare processes and every hosted background session inherit it.
+The requesting client forwarded `CLAUDE_CODE_PLUGIN_DIRS` but not `HC_*`,
+`CANOPY_*`, `XDG_*` or `TMPDIR`. A `claude` left running in a closed dev window
+started the daemon, so later background sessions carried that window's
+`HC_TERMINAL_ID`, `HC_SOCKET`, `CANOPY_HOME` and `XDG_CONFIG_HOME` (which hid
+`gh`'s login). The dev core was still answering for that terminal. Canopy
+therefore proves a caller by process ancestry (`src/caller.rs`), not by
+variables.
+
 ## Pre-allowed commands for helpers, 2026-12-21 (2.1.353)
 
 `claude --help` documents `--settings <file-or-json>` and `--allowedTools, --allowed-tools <tools...>`.
