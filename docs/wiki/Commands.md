@@ -416,6 +416,15 @@ Delete the key of the api brain name (default: the chat's) from the system keych
 |---|---|
 | `name` | no |
 
+## `chat.answer`
+
+Answer a question the brain is waiting on (id): answers is one list of the offered choices per question, in order. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+| `answers` | yes |
+
 ## `chat.undo`
 
 Take back what the orchestrator's last action did to the canvas, newest first. A sent message and an ended agent cannot be undone. Only the person can run it.

@@ -4,7 +4,7 @@
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui::{
-    App, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
+    App, AppContext as _, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, StyledText,
     TextLayout, TextRun, Window, fill, outline, point, px, size,
 };
@@ -29,6 +29,9 @@ pub(crate) enum Marker {
 /// Calls the host with a link's URL.
 pub(crate) type OnLink = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
+/// What to say on hover over a link, when there is something.
+pub(crate) type Tip = Rc<dyn Fn(&str) -> Option<SharedString>>;
+
 pub(crate) struct RichText {
     id: ElementId,
     text: SharedString,
@@ -36,6 +39,7 @@ pub(crate) struct RichText {
     chips: Vec<Range<usize>>,
     links: Vec<(Range<usize>, SharedString)>,
     on_link: Option<OnLink>,
+    tip: Option<Tip>,
     marker: Option<Marker>,
 }
 
@@ -43,7 +47,7 @@ impl RichText {
     /// `runs` must cover `text` exactly.
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>, runs: Vec<TextRun>) -> Self {
         let text = text.into();
-        Self { id: id.into(), styled: StyledText::new(text.clone()).with_runs(runs), text, chips: vec![], links: vec![], on_link: None, marker: None }
+        Self { id: id.into(), styled: StyledText::new(text.clone()).with_runs(runs), text, chips: vec![], links: vec![], on_link: None, tip: None, marker: None }
     }
     pub fn chips(mut self, chips: Vec<Range<usize>>) -> Self { self.chips = chips; self }
     pub fn links(mut self, links: Vec<(Range<usize>, SharedString)>, on_link: Option<OnLink>) -> Self {
@@ -51,6 +55,7 @@ impl RichText {
         self.on_link = on_link;
         self
     }
+    pub fn tip(mut self, tip: Option<Tip>) -> Self { self.tip = tip; self }
     pub fn marker(mut self, marker: Option<Marker>) -> Self { self.marker = marker; self }
 }
 
@@ -128,6 +133,16 @@ impl Element for RichText {
             .with_text_bounds(vec![bounds])
             .with_rendered_element(&retained.handle, window, cx);
         retained.handle.register(registration, window, cx);
+        if hitbox.is_hovered(window)
+            && let Some(tip) = self.tip.as_ref()
+            && let Some(ix) = link_at(self.styled.layout(), &self.links, window.mouse_position())
+            && let Some(text) = tip(&self.links[ix].1)
+        {
+            window.set_tooltip(gpui::AnyTooltip {
+                view: cx.new(|_| crate::tooltip::Tooltip(text)).into(), mouse_position: window.mouse_position(), anchor: None,
+                check_visible_and_update: Rc::new(move |_, window, _| bounds.contains(&window.mouse_position())),
+            });
+        }
         hitbox
     }
 
@@ -138,8 +153,9 @@ impl Element for RichText {
         let z = window.rem_size() / 13.;
         for chip in &self.chips {
             for b in boxes(&layout, &self.text, chip.clone()) {
-                let chip = Bounds::new(point(b.left(), b.top() - z), size(b.size.width, b.size.height + z * 2.));
-                window.paint_quad(fill(chip, t.muted).corner_radii(z * (RADIUS_SM - 2.)));
+                // `px-1.5` around the text, and no taller than the line.
+                let chip = Bounds::new(point(b.left() + z, b.top() + z), size((b.size.width - z * 2.).max(px(0.)), b.size.height - z * 2.));
+                window.paint_quad(fill(chip, t.muted.opacity(0.7)).corner_radii(z * (RADIUS_SM - 2.)));
             }
         }
         if let Some(marker) = self.marker

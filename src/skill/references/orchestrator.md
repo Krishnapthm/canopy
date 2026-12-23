@@ -37,6 +37,6 @@ yourself. Never drive a leased device you did not lease: the orchestrator may, b
 
 ## The chat is the person's
 
-The person talks to the orchestrator brain in the chat, a surface at the window's edge (not a pane). Its `chat.*` commands, including every approval and
+The person talks to the orchestrator brain in the chat, a surface at the window's edge (not a pane). Its `chat.*` commands, including every approval, question answer and
 `chat.undo`, are the person's alone: an agent cannot run them, so never try to approve your own request. That brain
 has two tools of its own, `look` and `act`, and no shell; `canopy` commands are for agents in terminals.

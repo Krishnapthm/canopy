@@ -94,6 +94,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("chat.apply_now", &[], "Stop the chat's running turn and make the brain, model or effort change that waits for it to end. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.api_key", &[opt("name"), opt("key")], "Store the API key of the api brain name (default: the chat's) in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.api_key_remove", &[opt("name")], "Delete the key of the api brain name (default: the chat's) from the system keychain. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.answer", &[req("id"), req("answers")], "Answer a question the brain is waiting on (id): answers is one list of the offered choices per question, in order. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.undo", &[], "Take back what the orchestrator's last action did to the canvas, newest first. A sent message and an ended agent cannot be undone. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.memory", &[], "Open the Memory tab of the Files panel. Only the person can run it.").with(Authority::User, Effect::Harmless),
     cmd("memory.refresh", &[], "Send the Memory pane the files and review items of the memory folder. Only the person can run it.").with(Authority::User, Effect::Harmless),

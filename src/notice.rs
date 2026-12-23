@@ -4,6 +4,14 @@
 //! terminal; the window reads it, decides once whether it is news, and words it from the kind and
 //! the program's name, never from free agent text, except a note, which is shown as plain text.
 
+/// The address of a notification that opens the orchestrator instead of a terminal.
+pub const CHAT: &str = "chat";
+
+/// The command a click on the notification for `address` runs.
+pub fn jump(address: &str) -> (&'static str, serde_json::Value) {
+    if address == CHAT { ("canvas.pane_new", serde_json::json!({"kind": CHAT})) } else { ("agent.focus", serde_json::json!({"terminal": address})) }
+}
+
 use crate::settings::Notify;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

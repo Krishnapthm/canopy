@@ -11,16 +11,68 @@ use crate::memory;
 use crate::runtime::Runtime as _;
 use crate::orchestrator::{self, HelperReport, Need};
 use crate::brain::{ToolCallId, ToolReply};
-use crate::settings::{AfterAction, Warm};
+use crate::settings::{AfterAction, NotifyWhen, Warm};
+use serde::Deserialize as _;
 use crate::tier;
 use crate::thread::{Decision, Project};
 
 /// How long a warm process outlives a closed chat.
 const COOL: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// The most a streaming reply waits before it is drawn.
+const FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+
+/// Joins neighbouring pieces of a reply, or of reasoning, into one.
+fn coalesce(events: Vec<BrainEvent>) -> Vec<BrainEvent> {
+    let mut out: Vec<BrainEvent> = Vec::with_capacity(events.len());
+    for event in events {
+        match (out.last_mut(), event) {
+            (Some(BrainEvent::TextDelta(all)), BrainEvent::TextDelta(more))
+            | (Some(BrainEvent::ReasoningDelta(all)), BrainEvent::ReasoningDelta(more)) => all.push_str(&more),
+            (_, event) => out.push(event),
+        }
+    }
+    out
+}
+
 /// Opens the orchestrator (a toast's jump target).
 fn open_chat() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "chat"})) }
 fn open_config() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "file", "path": crate::config::path()})) }
+
+/// The body of a problem's system notification.
+const SEE_WHY: &str = "Open Canopy to see why.";
+
+/// A brain failure as its toast, the same wherever it is delivered, and the switch `[brain] switch
+/// = "auto"` made with it. `request` asks for that switch.
+fn problem_report(message: &str, fix: Fix, plan: SwitchPlan, request: impl FnOnce(Switch) -> Requested) -> (Toast, Option<Switch>) {
+    let title = match fix {
+        Fix::Login => "The brain needs you to sign in",
+        Fix::Install => "The brain's CLI is missing",
+        Fix::KeyMissing => "No API key set",
+        Fix::KeyRefused => "The API key was refused",
+        Fix::Config => "The brain's endpoint needs attention",
+        Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => "The brain stopped",
+    };
+    let toast = |title: &str, body: String, level, action| Toast { title: title.into(), body: Some(body), level, action: Some(action) };
+    let report = match fix {
+        // A key problem is fixed in place: the toast opens the prompt for it, whatever fallback exists.
+        Fix::KeyMissing | Fix::KeyRefused => toast(title, message.to_owned(), Level::Error, ("chat.api_key".into(), json!({}))),
+        Fix::Config => toast(title, message.to_owned(), Level::Error, open_config()),
+        Fix::Login | Fix::Install | Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => match plan {
+            SwitchPlan::Auto(next) => {
+                let switch = Switch::Brain(next.clone());
+                return match request(switch.clone()) {
+                    Requested::Applied => (toast(title, format!("{message} Switched to {next}: send your message again."), Level::Warning, open_chat()), Some(switch)),
+                    Requested::Queued => (toast(&format!("Switching to {next} after this turn"), format!("{message} The turn in progress finishes first."),
+                        Level::Warning, ("chat.apply_now".into(), json!({}))), None),
+                };
+            }
+            SwitchPlan::Ask(next) => toast(title, format!("{message} Click to switch to {next}."), Level::Warning, ("chat.brain".into(), json!({"name": next}))),
+            SwitchPlan::Report => toast(title, message.to_owned(), Level::Error, open_chat()),
+        },
+    };
+    (report, None)
+}
 
 impl AppWindow {
     /// Whether the chat is drawn now: in its surface, or as a `chat` block of the layout.
@@ -39,8 +91,9 @@ impl AppWindow {
             Some(slot) if !slot.stale => return,
             Some(slot) => slot.stale = false,
             None => {
-                let (app, markdown) = (cx.weak_entity(), self.person.chat_markdown);
-                let view = cx.new(|cx| ChatPane::new(app, markdown, window, cx));
+                let app = cx.weak_entity();
+                let view = cx.new(|cx| ChatPane::new(app, true, window, cx));
+                view.update(cx, |view, cx| view.set_prefs(&self.person, cx));
                 self.chat_view = Some(ChatSlot { view, stale: false });
             }
         }
@@ -114,6 +167,36 @@ impl AppWindow {
         self.toast(Toast { title: title.into(), body: Some(body), level, action }, window, cx);
     }
 
+    /// Whether the user is looking at something else: the chat is closed or the window is not.
+    fn chat_away(&self, window: &Window) -> bool { !self.chat_shown() || !window.is_window_active() }
+
+    /// One notification that jumps to the chat: a system one while Canopy is in the background,
+    /// else a toast. `orchestrator.notify` says when. A system notification never carries the
+    /// brain's words (see src/notice.rs): the toast keeps them.
+    fn chat_alert(&mut self, alert: chat::Alert, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = match self.person.orchestrator_notify {
+            NotifyWhen::Away => self.chat_away(window),
+            NotifyWhen::Always => true,
+            NotifyWhen::Never => false,
+        };
+        if !wanted { return; }
+        let (title, level, body, system) = match alert {
+            chat::Alert::Finished(body) => ("The orchestrator finished", Level::Success, body, "Open Canopy to read the reply."),
+            chat::Alert::Question(body) => ("The orchestrator has a question", Level::Warning, body, "Open Canopy to answer it."),
+            chat::Alert::Approval(body) => ("The orchestrator needs your approval", Level::Warning, body, "Open Canopy to allow or deny it."),
+        };
+        self.chat_deliver(Toast { title: title.into(), body: Some(body), level, action: Some(open_chat()) }, system, false, window, cx);
+    }
+
+    /// `toast`, or while Canopy is in the background a system notification that says only `system`.
+    /// `offer`: clicking that notification shows the whole toast, for what the chat does not show.
+    fn chat_deliver(&mut self, toast: Toast, system: &str, offer: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut notification = toast_json(&toast)["notification"].clone();
+        notification["system_body"] = json!(system);
+        notification["offer"] = json!(offer);
+        self.deliver(crate::notice::CHAT, notification, window, cx);
+    }
+
     /// Runs one `chat.*` command, sent by the pane.
     pub(in crate::window) fn chat_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // Needs no brain, so it works even when the profiles do not load.
@@ -148,6 +231,13 @@ impl AppWindow {
                 self.chat.command(BrainCommand::Interrupt);
             }
             "chat.undo" => self.chat_undo(&profiles, window, cx),
+            "chat.answer" => {
+                let Some(chosen) = a.get("answers").and_then(|v| Vec::<Vec<String>>::deserialize(v).ok()) else { return self.fail("chat.answer answers is one list of choices per question") };
+                match self.chat.answer(text("id").unwrap_or_default(), &chosen) {
+                    Ok((command, events)) => { self.chat.command(command); self.chat_send(events, cx); self.chat_push_state(&profiles, cx); }
+                    Err(e) => self.fail(e),
+                }
+            }
             "chat.approve" => {
                 let decision = match text("decision") {
                     Some("allow") => Decision::Allowed,
@@ -175,7 +265,7 @@ impl AppWindow {
             "chat.apply_now" => {
                 self.chat.command(BrainCommand::Interrupt);
                 match self.chat.apply_now() {
-                    Some(switch) => self.chat_switched(&switch, &profiles, window, cx),
+                    Some((switch, cards)) => { self.chat_send(cards, cx); self.chat_switched(&switch, &profiles, window, cx) }
                     None => self.fail("no switch is waiting"),
                 }
             }
@@ -287,9 +377,7 @@ impl AppWindow {
                 };
                 let card = self.chat.ask_act(call, args, detail.clone());
                 self.chat_send(vec![card], cx);
-                if !self.chat_shown() || !window.is_window_active() {
-                    self.chat_toast("The orchestrator needs your approval", detail, Level::Warning, Some(open_chat()), window, cx);
-                }
+                self.chat_alert(chat::Alert::Approval(detail), window, cx);
             }
         }
     }
@@ -422,8 +510,14 @@ impl AppWindow {
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
         let generation = self.chat.attach(process, resolved.name, resolved.program);
         let task = cx.spawn_in(window, async move |this, cx| {
-            while let Ok(event) = events.recv().await {
-                if this.update_in(cx, |this, window, cx| this.chat_event(generation, Some(event), window, cx)).is_err() { return; }
+            while let Ok(first) = events.recv().await {
+                // A streaming reply is drawn once a frame: its pieces are gathered for one.
+                if matches!(first, BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_)) { cx.background_executor().timer(FRAME).await; }
+                let mut batch = vec![first];
+                while let Ok(next) = events.try_recv() { batch.push(next); }
+                for event in coalesce(batch) {
+                    if this.update_in(cx, |this, window, cx| this.chat_event(generation, Some(event), window, cx)).is_err() { return; }
+                }
             }
             let _ = this.update_in(cx, |this, window, cx| this.chat_event(generation, None, window, cx));
         });
@@ -448,6 +542,7 @@ impl AppWindow {
         {
             self.chat_tool(call, tool, args, &profiles, window, cx);
         }
+        if let Some(alert) = mapped.alert { self.chat_alert(alert, window, cx); }
         if mapped.done.is_none() && mapped.problem.is_none() { return; }
         // The journal does not depend on config.toml reading well.
         if let Some(line) = &mapped.journal
@@ -607,39 +702,19 @@ impl AppWindow {
         self.chat_housekeeping(window, cx);
     }
 
-    /// A brain failure as a toast. With a fallback brain it offers the switch (`[brain] switch =
-    /// "ask"`), makes it (`"auto"`) or only reports.
+    /// A brain failure. With a fallback brain it offers the switch (`[brain] switch = "ask"`),
+    /// makes it (`"auto"`) or only reports.
     fn chat_problem(&mut self, message: &str, fix: Fix, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let title = match fix {
-            Fix::Login => "The brain needs you to sign in",
-            Fix::Install => "The brain's CLI is missing",
-            Fix::KeyMissing => "No API key set",
-            Fix::KeyRefused => "The API key was refused",
-            Fix::Config => "The brain's endpoint needs attention",
-            Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => "The brain stopped",
-        };
-        // A key problem is fixed in place: the toast opens the prompt for it, whatever fallback exists.
-        if matches!(fix, Fix::KeyMissing | Fix::KeyRefused) {
-            return self.chat_toast(title, message.to_owned(), Level::Error, Some(("chat.api_key".into(), json!({}))), window, cx);
-        }
-        if fix == Fix::Config {
-            return self.chat_toast(title, message.to_owned(), Level::Error, Some(open_config()), window, cx);
-        }
         let current = self.chat.resolve(profiles, &self.person).map(|r| r.name).unwrap_or_default();
-        match chat::plan_switch(&self.person, &self.chat.offered(profiles, &self.person), &current) {
-            SwitchPlan::Auto(next) => match self.chat.request(Switch::Brain(next.clone())) {
-                Requested::Applied => {
-                    self.chat_toast(title, format!("{message} Switched to {next}: send your message again."), Level::Warning, Some(open_chat()), window, cx);
-                    self.chat_switched(&Switch::Brain(next), profiles, window, cx);
-                }
-                Requested::Queued => self.chat_toast(&format!("Switching to {next} after this turn"), format!("{message} The turn in progress finishes first."),
-                    Level::Warning, Some(("chat.apply_now".into(), json!({}))), window, cx),
-            },
-            SwitchPlan::Ask(next) => {
-                self.chat_toast(title, format!("{message} Click to switch to {next}."), Level::Warning, Some(("chat.brain".into(), json!({"name": next}))), window, cx);
-            }
-            SwitchPlan::Report => self.chat_toast(title, message.to_owned(), Level::Error, Some(open_chat()), window, cx),
+        let plan = chat::plan_switch(&self.person, &self.chat.offered(profiles, &self.person), &current);
+        let (report, switched) = problem_report(message, fix, plan, |switch| self.chat.request(switch));
+        // While Canopy is in the background a toast would be missed: one system notification instead.
+        if !window.is_window_active() && self.person.orchestrator_notify != NotifyWhen::Never {
+            self.chat_deliver(report, SEE_WHY, true, window, cx);
+        } else {
+            self.toast(report, window, cx);
         }
+        if let Some(switch) = switched { self.chat_switched(&switch, profiles, window, cx); }
     }
 
     /// Follows the active space: its folder's thread, or the general one at Home.
@@ -658,7 +733,7 @@ impl AppWindow {
     /// config.toml or programs.json changed: follow_space, and brain profiles that name an agent that cannot run.
     pub(in crate::window) fn chat_config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A broken file was already reported by the settings loader.
-        if let Some(slot) = &self.chat_view { let markdown = self.person.chat_markdown; slot.view.update(cx, |view, cx| view.set_markdown(markdown, cx)); }
+        if let Some(slot) = &self.chat_view { slot.view.update(cx, |view, cx| view.set_prefs(&self.person, cx)); }
         let Ok(profiles) = Profiles::load() else { return };
         if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); }
         let problems = profiles.program_problems(&self.person);
@@ -697,4 +772,31 @@ impl AppWindow {
 pub(in crate::window) struct ChatSlot {
     pub(in crate::window) view: Entity<ChatPane>,
     pub(in crate::window) stale: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BrainEvent, Fix, Requested, Switch, SwitchPlan, coalesce, problem_report};
+
+    #[test]
+    fn neighbouring_pieces_join_and_their_order_stays() {
+        let text = |t: &str| BrainEvent::TextDelta(t.into());
+        let thought = |t: &str| BrainEvent::ReasoningDelta(t.into());
+        let events = vec![thought("a"), thought("b"), text("c"), text("d"), BrainEvent::Text("cd".into()), text("e")];
+        assert_eq!(coalesce(events), [thought("ab"), text("cd"), BrainEvent::Text("cd".into()), text("e")]);
+    }
+
+    #[test]
+    fn a_failure_offers_or_makes_the_switch_wherever_it_is_shown() {
+        let next = || "codex".to_owned();
+        let action = |t: &super::Toast| t.action.as_ref().map(|a| a.0.clone()).unwrap_or_default();
+        let (ask, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Ask(next()), |_| panic!("asked, not made"));
+        assert_eq!((action(&ask).as_str(), made), ("chat.brain", None));
+        let (_, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Auto(next()), |_| Requested::Applied);
+        assert_eq!(made, Some(Switch::Brain(next())));
+        let (queued, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Auto(next()), |_| Requested::Queued);
+        assert_eq!((action(&queued).as_str(), made), ("chat.apply_now", None));
+        let (key, _) = problem_report("No key.", Fix::KeyMissing, SwitchPlan::Auto(next()), |_| panic!("a key is fixed in place"));
+        assert_eq!(action(&key), "chat.api_key");
+    }
 }

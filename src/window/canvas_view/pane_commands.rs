@@ -680,7 +680,7 @@ mod tests {
         assert!(answered(cx), "{:?}", chat.read_with(cx, |chat, _| chat.transcript.entries.clone()));
         chat.read_with(cx, |chat, _| {
             assert_eq!(chat.transcript.entries[0], Entry::User { text: "what is open?".into() });
-            assert!(chat.transcript.entries.iter().any(|e| matches!(e, Entry::Tool { name, ok: Some(true), .. } if name == "Bash")));
+            assert!(chat.transcript.entries.iter().any(|e| matches!(e, Entry::Trace(trace) if trace.label(false) == "2 steps")));
         });
         let line: serde_json::Value = serde_json::from_str(std::fs::read_to_string(&got).unwrap().lines().next().unwrap()).unwrap();
         // The canvas goes in front of the message; the user's words end it.
@@ -709,7 +709,7 @@ mod tests {
             let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
             this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
             // Picks stay within the brain in use, which looks into no CLI again.
-            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: vec![], default_effort: None, is_default: id == "opus" };
+            let model = |id: &str| ModelInfo { id: id.into(), name: id.into(), efforts: ["low", "medium", "high"].map(Into::into).into(), default_effort: None, is_default: id == "opus" };
             let found = Found { access: Access::Ready, models: ["opus", "sonnet", "fable"].map(model).into() };
             this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into()], found: [("claude".to_owned(), found)].into() });
             this.pane_new(&json!({"kind":"chat"}), true, window, cx).unwrap();

@@ -122,6 +122,9 @@ pub enum Entry {
     Act { id: String, line: String },
     /// A helper's report, shown as one line.
     Report { line: String },
+    /// A finished piece of the brain's reasoning and how long it took. Shown in the turn's
+    /// trace; never sent back to a model.
+    Reasoning { text: String, seconds: u64 },
 }
 
 impl Entry {
@@ -134,6 +137,7 @@ impl Entry {
         match &mut self {
             Entry::User { text } | Entry::Assistant { text, .. } => cap(text),
             Entry::Tool { summary, .. } => cap(summary),
+            Entry::Reasoning { text, .. } => cap(text),
             Entry::Verification { summary, steps, .. } => { cap(summary); if let Some(s) = steps { cap(s); } }
             Entry::Approval { detail, .. } => cap(detail),
             Entry::Helper { task, .. } => cap(task),
@@ -246,7 +250,7 @@ pub fn transcript_text(entries: &[Stamped], max: usize) -> String {
         Entry::Unverified { helper } => format!("[unverified: {helper} finished without evidence]"),
         Entry::Act { line, .. } => format!("[did: {line}]"),
         Entry::Report { line } => format!("[helper: {line}]"),
-        Entry::Switched { .. } => return None,
+        Entry::Switched { .. } | Entry::Reasoning { .. } => return None,
     })).collect();
     let text = lines.join("\n");
     let skip = text.len().saturating_sub(max);

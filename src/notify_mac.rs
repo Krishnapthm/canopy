@@ -39,6 +39,10 @@ define_class!(
                 )
             {
                 mods::request(Request::FocusNotification { address });
+                // The banner carried no words or choice of its own: show them now.
+                if let Some(offer) = offer(&response.notification().request().content().userInfo()) {
+                    toast(offer);
+                }
             }
             complete.call(());
         }
@@ -54,12 +58,13 @@ define_class!(
             let content = notification.request().content();
             let info = content.userInfo();
             if let Some(address) = field(&info, ns_string!("address")) {
-                toast(json!({
+                let (command, args) = crate::notice::jump(&address);
+                toast(offer(&info).unwrap_or_else(|| json!({
                     "title": content.title().to_string(),
                     "body": Some(content.body().to_string()).filter(|body| !body.is_empty()),
                     "level": field(&info, ns_string!("toastLevel")),
-                    "action": { "name": "agent.focus", "args": { "terminal": address } },
-                }));
+                    "action": { "name": command, "args": args },
+                })));
             }
             complete.call((UNNotificationPresentationOptions::empty(),));
         }
@@ -95,6 +100,11 @@ fn field(info: &NSDictionary, key: &NSString) -> Option<String> {
         .downcast::<NSString>()
         .ok()
         .map(|s| s.to_string())
+}
+
+/// The whole notification of a banner that says less than its toast.
+fn offer(info: &NSDictionary) -> Option<Value> {
+    serde_json::from_str(&field(info, ns_string!("offer"))?).ok()
 }
 
 fn toast(notification: Value) {
@@ -133,17 +143,20 @@ pub(crate) fn post(address: &str, fallback: &Value, cx: &gpui::App) -> bool {
 
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(fallback["title"].as_str().unwrap_or_default()));
-    content.setBody(&NSString::from_str(fallback["body"].as_str().unwrap_or_default()));
+    let system = fallback.get("system_body");
+    content.setBody(&NSString::from_str(system.unwrap_or(&fallback["body"]).as_str().unwrap_or_default()));
     // One identifier per pane: a typed notice replaces the generic alert of the same turn.
     let identifier = NSString::from_str(&format!("canopy.alert.{address}"));
     let address = NSString::from_str(address);
     let toast_level = NSString::from_str(fallback["level"].as_str().unwrap_or_default());
+    let offer = NSString::from_str(&if fallback["offer"] == true { fallback.to_string() } else { String::new() });
     let info = NSDictionary::from_slices(
         &[
             ns_string!("address"),
             ns_string!("toastLevel"),
+            ns_string!("offer"),
         ],
-        &[&*address, &*toast_level],
+        &[&*address, &*toast_level, &*offer],
     );
     // Each value is a property-list string.
     unsafe { content.setUserInfo(info.cast_unchecked()) };

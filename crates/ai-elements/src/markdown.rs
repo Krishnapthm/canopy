@@ -10,8 +10,8 @@ use gpui::{relative,
 use gpui_base::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast as ast};
 
 use crate::code_block::{CodeBlock, Highlighter, scroller};
-use crate::rich_text::{BREAK, MARKER, Marker, OnLink, PAD, RichText};
-use crate::theme::{RADIUS_LG, RADIUS_MD};
+use crate::rich_text::{BREAK, MARKER, Marker, OnLink, PAD, RichText, Tip};
+use crate::theme::{RADIUS_LG, RADIUS_MD, no_ligatures};
 use crate::{Button, ButtonSize, Icon, Tokens, Variant, shadow_lg, u};
 
 #[derive(Clone, Default, PartialEq)]
@@ -108,6 +108,7 @@ fn block(node: &ast::Node) -> Option<Block> {
 pub(crate) struct Ctx {
     pub source: SharedString,
     pub on_link: Option<OnLink>,
+    pub file: Option<Tip>,
     pub highlight: Option<Highlighter>,
     pub download: Option<Rc<dyn Fn(&str, &str, &mut Window, &mut App)>>,
     pub expand: Option<Rc<dyn Fn(&str, &mut Window, &mut App)>>,
@@ -177,6 +178,7 @@ impl Draw<'_> {
             let mut face = font(family.clone());
             face.weight = if style.bold { FontWeight::SEMIBOLD } else if style.link.is_some() { FontWeight::MEDIUM } else { weight };
             if style.italic || italic { face.style = FontStyle::Italic; }
+            if style.code { face.features = no_ligatures(); }
             let color = if style.link.is_some() { t.primary } else if style.muted { t.muted_foreground } else if style.code { t.foreground } else { color };
             TextRun { len, font: face, color, background_color: None,
                 underline: style.link.is_some().then(|| UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false }),
@@ -202,7 +204,8 @@ impl Draw<'_> {
             let url = match &style.link {
                 Some(Link::Url(url)) => Some(url.clone()),
                 Some(Link::Reference(id)) => definition(&source, id),
-                None => None,
+                // Code that names a file the host knows opens like a link, without looking like one.
+                None => self.ctx.read(cx).file.clone().filter(|file| style.code && file(part).is_some()).map(|_| SharedString::from(part.clone())),
             };
             if let Some(url) = url {
                 match links.last_mut() {
@@ -211,7 +214,7 @@ impl Draw<'_> {
                 }
             }
         }
-        RichText::new(self.id("text"), text, runs).chips(chips).links(links, self.ctx.read(cx).on_link.clone()).marker(marker)
+        RichText::new(self.id("text"), text, runs).chips(chips).links(links, self.ctx.read(cx).on_link.clone()).tip(self.ctx.read(cx).file.clone()).marker(marker)
     }
 
     fn blocks(&mut self, blocks: &[Block], italic: bool, color: Hsla, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {

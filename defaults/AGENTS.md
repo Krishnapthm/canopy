@@ -634,7 +634,7 @@ The main ones:
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
   `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
   `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.memory`
-  (selects the Memory tab of the Files panel), `chat.undo` (takes back what the orchestrator's last action
+  (selects the Memory tab of the Files panel), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of
   the api brain `name`, default the current one, in the system keychain; without `key` it opens a masked prompt)
   and `chat.api_key_remove {name?}`. The chat has its own full-height surface at the window's edge, not a pane or a
@@ -859,7 +859,7 @@ sounds = { enabled = true }
 - `orchestrator.helper_mode`: permissions of helpers the chat's orchestrator starts: `auto` (default), `ask` or `bypass`, through the agent's `helper_mode` arguments in programs.json.
 - `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). Off keeps the project picked in the chat.
 - `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts. Dragging its edge saves a width of its own. It leaves the canvas 480 px, and covers a window too narrow for that and 320 px.
-- `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error.
+- `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error. A system notification says only which of these happened, never the reply, command or error text.
 - `orchestrator.inherit`: `none` (default: only Canopy's own tools), `project` (the project's instructions and settings too) or `all` (the person's MCP servers, plugins and skills too, which costs tokens on every step).
 - `trace.enabled` (default `false`) writes a local trace file per orchestrator turn: model calls and tool calls with time, tokens and errors. `trace.content` (default `false`) adds message text, arguments and results; `trace.keep_days` (default 14, 1..365) is how long files stay. Canopy never sends them.
 - `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release
