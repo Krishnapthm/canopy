@@ -800,6 +800,7 @@ successful reload.
 - `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). It never lists the active brain twice.
 - `brain.switch`: what happens then. "ask" (default) offers the fallback in a toast, "auto" switches to the first fallback and says so, "off" only reports it. A limit counts when the CLI reports one or when the agent's own usage files show the 5-hour or weekly limit at 100%. The new brain starts from a handoff packet (memory, summary, latest turns, open work); a switch asked for during a turn waits for the turn to end.
 - `orchestrator.follow_space`: true (default) makes the chat pane follow the active space's project thread. Off keeps the project the person picked.
+- `chat.trace` and `chat.reasoning`: `collapsed` (default), `expanded` or `hidden`: how the steps of a turn and the model's reasoning show in the chat. Failures and approvals always show.
 - `chat.markdown`: true (default) draws the brain's markdown formatting in the chat pane. Off shows the plain text. Images are never loaded either way.
 - `brain.list_models`: whether each API brain's endpoint is asked for its models (default true). The request goes to the person's own `base_url` when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's `model`. The model menu also leaves out the models of an agent that is signed out and of a cloud API brain with no key.
 - `brain.models_last`: words that send a model to the bottom of the chat's model menu (one list of every brain's models) when its id or name contains one (default `["fable"]`: Fable runs on usage credits only). `[]` keeps the lists' own order.
@@ -839,6 +840,10 @@ sounds = { enabled = true }
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
 - `orchestrator.max_helpers` (default 4, 1..32): most helpers an orchestrator keeps running; read by the helper phase, nothing enforces it yet.
 - `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). Off keeps the project picked in the chat pane.
+- `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts.
+- `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error.
+- `orchestrator.inherit`: `none` (default: only Canopy's own tools), `project` (the project's instructions and settings too) or `all` (the person's MCP servers, plugins and skills too, which costs tokens on every step).
+- `trace.enabled` (default `false`) writes a local trace file per orchestrator turn: model calls and tool calls with time, tokens and errors. `trace.content` (default `false`) adds message text; `trace.keep_days` (default 14, 1..365) is how long files stay. Canopy never sends them.
 - `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release
   exists and toasts it, with Update now (installs through install.sh, only for a copy it installed)
   or View release. Nothing repeats and nothing is installed unasked. `false` stops the request;
@@ -846,7 +851,8 @@ sounds = { enabled = true }
 - Memory (the wiki's Memory page has the rest): `memory.enabled` (default `true`) turns the folder
   `memory/` in the app home on or off. `memory.boot_budget` (default `1500`, 100..20000) is the token
   budget (characters / 4) of what the orchestrator reads at session start; the least important part is
-  cut first. `memory.review` (default `ask`) is what happens to changes the tidy proposes: `ask` lists
+  cut first. `memory.boot` is `index` (default: the profile and one line per note, the rest looked up when needed)
+  or `full` (the project card and latest journal too). `memory.review` (default `ask`) is what happens to changes the tidy proposes: `ask` lists
   them in `review.md` (`canopy memory review accept|reject <n>`), `auto` applies and logs them, `off`
   drops them. `memory.tidy_model` (default empty) is the model the tidy uses; empty means the active
   brain's. `memory.profile_cap` (default `2000`) and `memory.project_cap` (default `3000`) are the

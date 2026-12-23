@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::brain::catalog::{self, Found, ModelGroup, Probe};
 use crate::brain::profile::{ApiProfile, CliProfile, Profile, Profiles};
 use crate::handoff::{Handoff, OpenWork};
-use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
+use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, CallId, Question, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
 use crate::programs::{self, Note, ProgramKey, SessionId};
 use crate::settings::{BrainSwitch, Person};
 use crate::thread::{Decision, Entry, Project, ProjectSlug, Stamped, Status, Store, Thread, ThreadId, transcript_text};
@@ -222,18 +222,33 @@ pub fn resume_context(thread: &Thread) -> String {
     format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(&thread.since_fold(), 20_000))
 }
 
-/// The mapping state of one turn: the tool call waiting for its result and open approvals.
+/// A tool call that runs: the pane's entry id, its name and its summary.
+struct OpenCall { call: CallId, id: String, name: String, summary: String }
+
+/// The questions as a message the person can answer by writing back.
+fn question_text(questions: &[Question]) -> String {
+    questions.iter().map(|q| {
+        let options: String = q.options.iter().map(|o| {
+            if o.description.is_empty() { format!("\n- **{}**", o.label) } else { format!("\n- **{}**: {}", o.label, o.description) }
+        }).collect();
+        format!("{}{options}", q.text)
+    }).collect::<Vec<_>>().join("\n\n")
+}
+
+/// The mapping state of one turn: the tool calls waiting for their results, open approvals and
+/// the questions waiting for an answer.
 #[derive(Default)]
 pub struct Turn {
     seq: u64,
-    tool: Option<(String, String, String)>,
+    tools: Vec<OpenCall>,
+    question: Option<(ApprovalId, Vec<Question>)>,
     approvals: BTreeMap<String, (String, String)>,
 }
 
 impl Turn {
-    /// A tool call that never got a result is still part of the record.
+    /// Tool calls that never got a result are still part of the record.
     fn flush(&mut self, m: &mut Mapped) {
-        if let Some((_, name, summary)) = self.tool.take() { m.record.push(Entry::Tool { name, summary, ok: None }); }
+        for OpenCall { name, summary, .. } in self.tools.drain(..) { m.record.push(Entry::Tool { name, summary, ok: None }); }
     }
 
     fn approval(id: &str, tool: &str, detail: &str, state: &str) -> Value {
@@ -250,15 +265,23 @@ impl Turn {
                 m.push.push(entry_push(json!({ "kind": "assistant", "text": text })));
                 m.record.push(Entry::Assistant { text, brain: brain.to_owned() });
             }
-            BrainEvent::ToolCall { name, summary } => {
-                self.flush(&mut m);
+            // The trace draws these; the transcript keeps answers and tool calls only.
+            BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_) | BrainEvent::Plan(_) | BrainEvent::Progress { .. } => {}
+            BrainEvent::Question { id, questions } => {
+                let text = question_text(&questions);
+                m.push.push(entry_push(json!({ "kind": "assistant", "text": text })));
+                m.record.push(Entry::Assistant { text, brain: brain.to_owned() });
+                self.question = Some((id, questions));
+            }
+            BrainEvent::ToolCall { id: call, name, summary } => {
                 self.seq += 1;
                 let id = format!("tool-{}", self.seq);
                 m.push.push(entry_push(json!({ "kind": "tool", "id": id, "name": name, "summary": summary, "ok": null })));
-                self.tool = Some((id, name, summary));
+                self.tools.push(OpenCall { call, id, name, summary });
             }
-            BrainEvent::ToolResult { ok, summary } => {
-                let (id, name, call) = self.tool.take().unwrap_or_else(|| { self.seq += 1; (format!("tool-{}", self.seq), "tool".into(), String::new()) });
+            BrainEvent::ToolResult { id: call, ok, summary } => {
+                let open = self.tools.iter().position(|t| t.call == call).map(|at| self.tools.remove(at));
+                let (id, name, call) = open.map(|t| (t.id, t.name, t.summary)).unwrap_or_else(|| { self.seq += 1; (format!("tool-{}", self.seq), "tool".into(), String::new()) });
                 let summary = if summary.is_empty() { call.clone() } else { summary };
                 m.push.push(entry_push(json!({ "kind": "tool", "id": id, "name": name, "input": call, "summary": summary, "ok": ok })));
                 m.record.push(Entry::Tool { name, summary, ok: Some(ok) });
@@ -268,11 +291,13 @@ impl Turn {
                 self.approvals.insert(id.0, (tool, detail));
             }
             BrainEvent::ApprovalCancelled { id } => {
+                self.question.take_if(|(open, _)| *open == id);
                 if let Some((tool, detail)) = self.approvals.remove(&id.0) { m.push.push(Self::approval(&id.0, &tool, &detail, "denied")); }
             }
             BrainEvent::TurnDone { usage, .. } => {
                 self.flush(&mut m);
                 self.approvals.clear();
+                self.question = None;
                 m.push.push(push("turn", json!({ "running": false })));
                 m.done = Some(usage);
             }
@@ -280,6 +305,13 @@ impl Turn {
             BrainEvent::Error { message, fix } => m.problem = Some((message, fix)),
         }
         m
+    }
+
+    /// The person's message as the answer to the open question, if there is one. With several
+    /// questions each gets the whole message, so the brain reads the answers from it.
+    fn answer_question(&mut self, text: &str) -> Option<BrainCommand> {
+        let (id, questions) = self.question.take()?;
+        Some(BrainCommand::Answer { id, answers: questions.into_iter().map(|q| (q.id, vec![text.to_owned()])).collect() })
     }
 
     /// The person answered an open approval: the pane's updated entry and the transcript line.
@@ -741,7 +773,8 @@ impl Chat {
     /// The person's message: recorded, shown, and the command for the brain (a turn already
     /// running is steered).
     pub fn send(&mut self, text: &str, brain: &str) -> (BrainCommand, Vec<Value>) {
-        let command = if self.running { BrainCommand::Steer(text.to_owned()) } else { BrainCommand::SendUser(text.to_owned()) };
+        let answer = self.turn.answer_question(text);
+        let command = answer.unwrap_or_else(|| if self.running { BrainCommand::Steer(text.to_owned()) } else { BrainCommand::SendUser(text.to_owned()) });
         let entry = Entry::User { text: text.to_owned() };
         let mut events = vec![];
         if let Ok(t) = self.thread() {
@@ -806,7 +839,7 @@ impl Chat {
             if let Some(s) = &m.session { let _ = t.set_session(&live.program, s); }
             let status = if m.problem.is_some() { self.failed = true; Some(Status::Failed) }
                 else if m.done.is_some() { Some(if self.failed { Status::Failed } else { Status::Idle }) }
-                else if !self.turn.approvals.is_empty() { Some(Status::Waiting) }
+                else if !self.turn.approvals.is_empty() || self.turn.question.is_some() { Some(Status::Waiting) }
                 else if m.push.iter().any(|p| p["name"] == "entry") { Some(if self.failed { Status::Failed } else { Status::Working }) }
                 else { None };
             if let Some(s) = status { self.store.set_status(&t, s); }
@@ -1034,6 +1067,30 @@ mod tests {
     }
 
     #[test]
+    fn tools_that_run_side_by_side_keep_their_own_results() {
+        let mut turn = Turn::default();
+        let id = |s: &str| CallId(s.into());
+        for (call, name) in [("a", "Read"), ("b", "Bash")] { turn.map(BrainEvent::ToolCall { id: id(call), name: name.into(), summary: name.into() }, "claude", 0); }
+        let first = turn.map(BrainEvent::ToolResult { id: id("a"), ok: true, summary: "text".into() }, "claude", 0);
+        assert_eq!(first.record, [Entry::Tool { name: "Read".into(), summary: "text".into(), ok: Some(true) }]);
+        assert_eq!(first.push[0]["args"]["entry"]["id"], "tool-1");
+        // The one that never answered is still recorded when the turn ends.
+        let end = turn.map(BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, "claude", 0);
+        assert_eq!(end.record, [Entry::Tool { name: "Bash".into(), summary: "Bash".into(), ok: None }]);
+    }
+
+    #[test]
+    fn the_next_message_answers_an_open_question_once() {
+        let mut turn = Turn::default();
+        let question = |id: &str| Question { id: id.into(), text: "Which color?".into(), options: vec![brain::Choice { label: "Blue".into(), description: "calm".into() }], multi: false };
+        let m = turn.map(BrainEvent::Question { id: ApprovalId("7".into()), questions: vec![question("q1"), question("q2")] }, "codex", 0);
+        assert!(m.push[0]["args"]["entry"]["text"].as_str().unwrap().contains("Which color?\n- **Blue**: calm"));
+        let answers = [("q1".to_owned(), vec!["Blue".to_owned()]), ("q2".to_owned(), vec!["Blue".to_owned()])].into();
+        assert_eq!(turn.answer_question("Blue"), Some(BrainCommand::Answer { id: ApprovalId("7".into()), answers }));
+        assert_eq!(turn.answer_question("Blue"), None);
+    }
+
+    #[test]
     fn errors_and_limits_become_problems_not_entries() {
         let mut turn = Turn::default();
         let m = turn.map(BrainEvent::LimitHit { reset: Some(7200) }, "claude", 0);
@@ -1139,7 +1196,7 @@ mod tests {
         chat.send("fix the login page", "claude");
         chat.send("and the tests", "claude");
         chat.on_event(generation, BrainEvent::Text("Done.\nSecond line.".into()), 0).unwrap();
-        let mid = chat.on_event(generation, BrainEvent::ToolCall { name: "Bash".into(), summary: "ls".into() }, 0).unwrap();
+        let mid = chat.on_event(generation, BrainEvent::ToolCall { id: CallId("c1".into()), name: "Bash".into(), summary: "ls".into() }, 0).unwrap();
         assert!(mid.journal.is_none(), "only the end of a turn journals");
         let m = chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
         assert_eq!(m.journal, Some(JournalLine { project: ProjectSlug::general(), brain: "claude".into(), ask: "fix the login page".into(), outcome: "Done.".into() }));

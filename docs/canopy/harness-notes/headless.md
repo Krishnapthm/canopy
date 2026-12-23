@@ -49,6 +49,9 @@ queued behind it.
 | `{"type":"system","subtype":"init","session_id":...}` | `SessionStarted` | field names unverified; `session_id` appears in 95 places of the bundle |
 | `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":...}}}` | `TextDelta` | bundle has `content_block_delta`, `text_delta`, `input_json_delta`, `thinking_delta` |
 | `{"type":"assistant","message":{"content":[{"type":"text"},{"type":"tool_use","id","name","input"}]}}` | `Text`, `ToolCall` | content block types unverified |
+| `thinking_delta` in a `content_block_delta`; a `thinking` block in an `assistant` message | `ReasoningDelta`, `Reasoning` | whether the CLI sends thinking text in this mode is unverified; empty thinking is skipped |
+| a `TodoWrite` `tool_use` | `Plan`, `ToolCall` | shape unverified |
+| `assistant` with a `parent_tool_use_id` | `Progress` of that call | a sub-agent's messages; its text and results are not shown as the orchestrator's |
 | `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id","content","is_error"}]}}` | `ToolResult` | bundle has `tool_use_id`, `is_error` |
 | `{"type":"result","subtype","is_error","session_id","total_cost_usd","usage":{...},"num_turns","duration_ms"}` | `TurnDone`, errors | bundle has `total_cost_usd`, `permission_denials`, `num_turns`, `duration_ms`; subtypes `error_max_turns`, `error_during_execution`, `error_max_budget_usd` |
 | `{"type":"rate_limit_event","rate_limit_info":{"status","resetsAt","rateLimitType"}}` | `LimitHit` | bundle has `rate_limit_event`, `rate_limit_info`, `resetsAt`, `allowed_warning`, `five_hour`, `seven_day`; the exact field set is unverified |
@@ -91,6 +94,13 @@ withdraw a pending request with `{"type":"control_cancel_request","request_id"}`
 (present in the bundle) is what "always allow" should echo back as
 `updatedPermissions`. Until recorded, "always" is kept by Canopy: it remembers the
 tool name and detail for the session and answers the repeat itself.
+
+### Questions (documented, not run)
+
+`AskUserQuestion` arrives as a `can_use_tool` request with `input.questions[]` (`question`, `header`,
+`options[].label` and `.description`, `multiSelect`). The answer is an allow whose `updatedInput` has the
+same `questions` plus `answers`, keyed by the question's text, with several choices joined by `, `
+([Agent SDK: user input](https://code.claude.com/docs/en/agent-sdk/user-input)).
 
 ### Interrupt (partly verified)
 
@@ -184,7 +194,8 @@ non-empty string advertised per model, so the effort picker for Codex reads
 | `item/commandExecution/requestApproval` | `command`, `cwd`, `reason`, `itemId` | `{"decision": "accept" \| "acceptForSession" \| "decline" \| "cancel"}` |
 | `item/fileChange/requestApproval` | `reason`, `grantRoot`, `itemId` | same four decisions |
 | `item/permissions/requestApproval` | `permissions`, `reason`, `cwd` | `{"permissions": {...}, "scope"}`; Canopy denies with an empty grant (unverified) |
-| `item/tool/requestUserInput`, `mcpServer/elicitation/request`, `item/tool/call` | | Canopy declines or cancels; unverified shapes |
+| `item/tool/requestUserInput` | `questions[]` with `id`, `question`, `options[].label`, `isSecret` | `{"answers": {"<id>": {"answers": [...]}}}` (schema of 0.177.3). Canopy asks in the chat; the person's next message is the answer. A secret is not asked, because the chat saves what you type |
+| `mcpServer/elicitation/request`, `item/tool/call` | | Canopy declines or cancels; unverified shapes |
 
 The response goes back with the request's own `id`. `serverRequest/resolved`
 tells the client a request no longer needs an answer. `acceptForSession` is
@@ -224,6 +235,9 @@ with a throwaway `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`; neither command s
 - Codex `thread/resume` when the rollout file moved.
 - Live behaviour of `--permission-prompt-tool stdio` on 2.1.353.
 - That Claude's `result` event carries `modelUsage.<model>.contextWindow` (read for compaction; missing
-  means Canopy assumes 200,000 tokens), and what `usage` sums over a turn with several tool calls.
+  means Canopy assumes 200,000 tokens).
+- That each `assistant` line carries its own call's `message.usage`. Canopy reads the context size from
+  the last one, because `result.usage` is the sum of every model call in the turn; without it the sum
+  is used.
 
 Re-record the fixtures from a paid session when the maintainer allows one.

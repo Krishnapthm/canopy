@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::profile::{ApiProfile, ApiWire};
 use super::tools::{self, ToolDef};
-use super::{Brain, BrainCommand, BrainEvent, Fix, Input, TokenUsage, one_line};
+use super::{Brain, BrainCommand, BrainEvent, CallId, Fix, Input, TokenUsage, one_line};
 
 /// Tool rounds one turn may take before Canopy ends it.
 pub const MAX_ROUNDS: usize = 25;
@@ -113,6 +113,7 @@ struct Partial {
 pub struct Stream {
     wire: ApiWire,
     pub text: String,
+    pub reasoning: String,
     calls: Vec<Partial>,
     /// Anthropic content block index to `calls` index.
     blocks: HashMap<u64, usize>,
@@ -126,7 +127,7 @@ pub struct Stream {
 
 impl Stream {
     pub fn new(wire: ApiWire) -> Self {
-        Self { wire, text: String::new(), calls: vec![], blocks: HashMap::new(), input: 0, output: 0, cache_read: 0, cache_write: 0, error: None }
+        Self { wire, text: String::new(), reasoning: String::new(), calls: vec![], blocks: HashMap::new(), input: 0, output: 0, cache_read: 0, cache_write: 0, error: None }
     }
 
     /// The tool calls so far, with an id made up for a server that sent none.
@@ -140,6 +141,12 @@ impl Stream {
         if text.is_empty() { return; }
         self.text.push_str(text);
         out.push(BrainEvent::TextDelta(text.to_owned()));
+    }
+
+    fn think(&mut self, text: &str, out: &mut Vec<BrainEvent>) {
+        if text.is_empty() { return; }
+        self.reasoning.push_str(text);
+        out.push(BrainEvent::ReasoningDelta(text.to_owned()));
     }
 
     /// One `data:` payload. Returns the pane events it carries (text as it streams).
@@ -170,6 +177,7 @@ impl Stream {
             }
             Some("content_block_delta") => match v["delta"]["type"].as_str() {
                 Some("text_delta") => self.delta(v["delta"]["text"].as_str().unwrap_or_default(), out),
+                Some("thinking_delta") => self.think(v["delta"]["thinking"].as_str().unwrap_or_default(), out),
                 Some("input_json_delta") => {
                     if let Some(i) = self.blocks.get(&n(&v["index"])) { self.calls[*i].args.push_str(v["delta"]["partial_json"].as_str().unwrap_or_default()); }
                 }
@@ -189,6 +197,8 @@ impl Stream {
             (self.input, self.cache_read, self.output) = (n(&u["prompt_tokens"]).saturating_sub(cached), cached, n(&u["completion_tokens"]));
         }
         let delta = &v["choices"][0]["delta"];
+        // Not in OpenAI's own API: open-model servers stream reasoning under one of these names.
+        self.think(delta["reasoning_content"].as_str().or(delta["reasoning"].as_str()).unwrap_or_default(), out);
         self.delta(delta["content"].as_str().unwrap_or_default(), out);
         for c in delta["tool_calls"].as_array().into_iter().flatten() {
             let i = c["index"].as_u64().unwrap_or(0) as usize;
@@ -282,6 +292,7 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
     let wire = setup.profile.wire();
     let mut usage = TokenUsage { window: setup.profile.window(), ..TokenUsage::default() };
     let mut output = 0;
+    let mut turn_total = 0;
     let done = |emit: &mut dyn FnMut(BrainEvent), usage: TokenUsage| emit(BrainEvent::TurnDone { usage, cost: None });
     for round in 0..MAX_ROUNDS {
         if round > 0 { msgs.extend(host.steer().into_iter().map(Msg::User)); }
@@ -298,9 +309,11 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
             return done(emit, usage);
         }
         output += stream.output;
+        turn_total += stream.input + stream.cache_read + stream.cache_write + stream.output;
         // The prompt of the latest request is what fills the window.
-        usage = TokenUsage { input: stream.input, output, cache_read: stream.cache_read, cache_write: stream.cache_write, window: usage.window };
+        usage = TokenUsage { input: stream.input, output, cache_read: stream.cache_read, cache_write: stream.cache_write, window: usage.window, turn_total };
         let calls = stream.calls();
+        if !stream.reasoning.trim().is_empty() { emit(BrainEvent::Reasoning(std::mem::take(&mut stream.reasoning))); }
         if !stream.text.is_empty() { emit(BrainEvent::Text(stream.text.clone())); }
         if calls.is_empty() {
             if stream.text.is_empty() {
@@ -313,10 +326,10 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         let mut results = vec![];
         for c in &calls {
             let args = if c.args.trim().is_empty() { Ok(json!({})) } else { serde_json::from_str::<Value>(&c.args).map_err(|e| format!("the arguments are not valid JSON ({e}): send a JSON object")) };
-            emit(BrainEvent::ToolCall { name: c.name.clone(), summary: one_line(&format!("{} {}", c.name, c.args), 120) });
+            emit(BrainEvent::ToolCall { id: CallId(c.id.clone()), name: c.name.clone(), summary: one_line(&format!("{} {}", c.name, c.args), 120) });
             let outcome = if host.stopped() { Err("stopped by the person".to_owned()) } else { args.and_then(|a| host.tool(&c.name, &a)) };
             let (ok, text) = match outcome { Ok(t) => (true, t), Err(e) => (false, e) };
-            emit(BrainEvent::ToolResult { ok, summary: one_line(&text, 120) });
+            emit(BrainEvent::ToolResult { id: CallId(c.id.clone()), ok, summary: one_line(&text, 120) });
             results.push((c.id.clone(), clip(&text), ok));
         }
         msgs.push(Msg::Results(results));
@@ -521,7 +534,7 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
                 }
                 Input::Command(BrainCommand::Interrupt) => handle.stop(),
                 // An API brain asks nothing of the person: tools go through the tier check instead.
-                Input::Command(BrainCommand::Approve { .. }) | Input::Line(_) | Input::Closed { .. } => {}
+                Input::Command(BrainCommand::Approve { .. } | BrainCommand::Answer { .. }) | Input::Line(_) | Input::Closed { .. } => {}
                 Input::Stop => break,
             }
         }
