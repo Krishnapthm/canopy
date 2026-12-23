@@ -216,7 +216,7 @@ fn main() {
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
         Some("config") => return print!("{}", settings::config()),
         Some("--skill") => return print!("{}", skill::printed()),
-        Some("-V" | "--version" | "version") => return println!("canopy {}", env!("CARGO_PKG_VERSION")),
+        Some("-V" | "--version" | "version") => return println!("canopy {}", control::shown_build(control::build())),
         Some(other) => {
             eprint!("canopy: unknown argument {other:?}\n\n{HELP}");
             std::process::exit(2);

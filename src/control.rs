@@ -14,6 +14,42 @@ use uds_windows::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// This build: the version and the commit it was built from (empty without git). The CLI and the
+/// window each send theirs, so a mismatch is told.
+pub fn build() -> &'static str {
+    // Optional: a target folder shared between worktrees can hand over the output of a build
+    // script that predates the variable.
+    static BUILD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| format!("{} {}", env!("CARGO_PKG_VERSION"), option_env!("CANOPY_COMMIT").unwrap_or_default()));
+    &BUILD
+}
+
+/// A build as people read it: `0.1.0 (abc123)`, or the version alone without a commit.
+pub fn shown_build(build: &str) -> String {
+    match build.trim().split_once(' ') {
+        Some((version, commit)) => format!("{version} ({commit})"),
+        None => build.trim().to_owned(),
+    }
+}
+
+/// What to say when the other side's build is not this one. `None` for theirs: it predates this.
+pub fn other_build(theirs: Option<&str>) -> Option<String> {
+    (theirs != Some(build())).then(|| theirs.map_or_else(|| "an older build".into(), shown_build))
+}
+
+/// Takes the window's build off a reply and returns the warning the CLI prints for it.
+fn take_build(reply: &mut Value) -> Option<String> {
+    let map = reply.as_object_mut()?;
+    let theirs = map.remove("app_build");
+    let other = other_build(theirs.as_ref().and_then(Value::as_str))?;
+    Some(format!("the running Canopy window is {other} and this command is {}: restart or reinstall so both match", shown_build(build())))
+}
+
+/// One reply line, naming this window's build.
+fn reply_line(mut reply: Value) -> String {
+    if let Some(map) = reply.as_object_mut() { map.insert("app_build".into(), json!(build())); }
+    format!("{reply}\n")
+}
+
 fn socket() -> PathBuf {
     mods::app_dir().join("canopy.sock")
 }
@@ -85,7 +121,7 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
     let line = match read_request(&stream, MAX_REQUEST, REQUEST_TIME) {
         Ok(line) => line,
         Err(e) => {
-            let _ = (&stream).write_all(format!("{}\n", json!({ "error": e })).as_bytes());
+            let _ = (&stream).write_all(reply_line(json!({ "error": e })).as_bytes());
             return;
         }
     };
@@ -106,7 +142,7 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         }
         Err(e) => json!({ "error": format!("bad request: {e}") }),
     };
-    let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
+    let _ = (&stream).write_all(reply_line(reply).as_bytes());
 }
 
 /// A held request ends when the person answers, the hook disconnects, or the deadline expires.
@@ -160,7 +196,9 @@ fn raise_running_at(path: &std::path::Path) -> bool {
 pub fn call(cmd: &Value) -> Result<Value, String> {
     let claimed = std::env::var_os("HC_TERMINAL_ID").is_some_and(|id| !id.is_empty());
     let caller = if claimed && cmd.get("do").is_some() { Some(crate::caller::current()?.id.as_str()) } else { None };
-    call_timeout(&with_caller(cmd, caller), Duration::from_secs(35))
+    let (reply, mismatch) = exchange(&with_caller(cmd, caller), Duration::from_secs(35))?;
+    if let Some(warning) = mismatch { eprintln!("canopy: {warning}"); }
+    Ok(reply)
 }
 
 /// A `do` request from a Canopy terminal says which one, so the window can check its tier. No
@@ -175,7 +213,15 @@ pub(crate) fn with_caller(cmd: &Value, caller: Option<&str>) -> Value {
     cmd
 }
 
+/// As [`call`], without the build warning: hooks must print nothing of their own.
 pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, String> {
+    exchange(cmd, timeout).map(|(reply, _)| reply)
+}
+
+/// The reply, and the warning when the window is another build.
+fn exchange(cmd: &Value, timeout: Duration) -> Result<(Value, Option<String>), String> {
+    let mut cmd = cmd.clone();
+    if let Some(map) = cmd.as_object_mut() { map.insert("build".into(), json!(build())); }
     let path = running_socket();
     let mut stream = UnixStream::connect(&path).map_err(|e| format!("no Canopy window at {}: {e}", path.display()))?;
     let _ = stream.set_read_timeout(Some(timeout));
@@ -183,7 +229,9 @@ pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, Stri
     if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || BufReader::new(&stream).read_line(&mut line).is_err() {
         return Err("the window hung up".into());
     }
-    Ok(serde_json::from_str(&line).unwrap_or(Value::Null))
+    let mut reply: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+    let mismatch = take_build(&mut reply);
+    Ok((reply, mismatch))
 }
 
 /// The client side; returns the process exit code.
@@ -307,6 +355,20 @@ mod tests {
         assert_eq!(with_caller(&cmd, Some("t1"))["caller"], "t1");
         assert!(with_caller(&cmd, None).get("caller").is_none() && with_caller(&cmd, Some("")).get("caller").is_none());
         assert!(with_caller(&json!({"ls":true}), Some("t1")).get("caller").is_none());
+    }
+
+    #[test]
+    fn another_build_is_told_and_never_reaches_the_reply() {
+        let line = reply_line(json!({"ok": true}));
+        let mut same: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(take_build(&mut same), None);
+        assert_eq!(same, json!({"ok": true}));
+        let mut other = json!({"ok": true, "app_build": "0.0.1 abc"});
+        assert!(take_build(&mut other).unwrap().contains("0.0.1 (abc)"));
+        assert_eq!(other, json!({"ok": true}));
+        // A window that predates this names no build.
+        assert!(take_build(&mut json!({"ok": true})).unwrap().contains("older"));
+        assert_eq!(shown_build("1.2.3 "), "1.2.3");
     }
 
     #[test]

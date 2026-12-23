@@ -36,7 +36,7 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy skill remove` | Removes the skill Canopy installed. See [Agent Setup](Agent-Setup). |
 | `canopy ping` | Exits 0 when the window knows the calling terminal, even if it is parked. Exits 3 if the window or terminal is unavailable. |
 | `canopy update [--check]` | Installs the newest release, or with `--check` only says whether there is one. See [Updating](Updating). |
-| `canopy --version` | Prints the Canopy version. |
+| `canopy --version` (`-V`) | Prints the version and the commit it was built from. A build from a source archive has no commit. |
 | `canopy --help` | Prints CLI help. |
 
 `status` includes `memory` with `mb` and `peak_mb`, whole MiB for the app process. On macOS these are physical footprint and its lifetime peak; on Linux they are resident memory and its high-water mark. The field is `null` when unavailable. It excludes the core and terminal processes.
@@ -44,6 +44,8 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 ## Examples
 
 Open the app before using `ls`, `status`, `shot` or `do`.
+
+An older `canopy` on your `PATH` can talk to a newer window. When the version or commit differ, the command prints a line on stderr and the window shows one toast. Reinstall or restart so both match.
 
 ```sh
 canopy ls                       # inspect spaces, tabs and terminals

@@ -439,6 +439,8 @@ pub struct AppWindow {
     agent: Option<String>,
     /// The agent view that has the keyboard, so it's only taken on change.
     agent_focused: Option<String>,
+    /// A CLI of another build was already told.
+    warned_build: bool,
     /// Panes showing another terminal for now (pane → address), e.g. a sub-agent
     /// looked at in place of its parent. Not saved; the pane keeps its own.
     swapped: HashMap<String, String>,
@@ -616,6 +618,7 @@ impl AppWindow {
             layout_name: "main".into(),
             agent: None,
             agent_focused: None,
+            warned_build: false,
             swapped: HashMap::new(),
             float_drag: None,
             pane_drag: None,
@@ -4679,6 +4682,14 @@ impl AppWindow {
     }
 
     fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        // A second launch (`raise`) is a plain socket write; every CLI request names its build.
+        if cmd.get("raise").is_none()
+            && let Some(other) = crate::control::other_build(cmd.get("build").and_then(Value::as_str))
+            && !std::mem::replace(&mut self.warned_build, true)
+        {
+            let body = format!("It is {other}; this window is {}. Reinstall or restart so both match.", crate::control::shown_build(crate::control::build()));
+            self.toast(Toast { title: "The canopy command is another build".into(), body: Some(body), level: Level::Warning, action: None }, window, cx);
+        }
         if let Some(terminal) = cmd.get("ping").and_then(Value::as_str) {
             return json!({ "live": self.live.contains_key(terminal) });
         }
