@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(list[1]["message"]["content"], "tile", "then the held message goes");
 
         let hook = json!({"type": "control_request", "request_id": "h1", "request": {"subtype": "hook_callback", "callback_id": AFTER_ACT}}).to_string();
-        let mut act = |claude: &mut Claude, ok: bool, end: bool| {
+        let act = |claude: &mut Claude, ok: bool, end: bool| {
             let step = claude.line(&mcp("m3", json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "act", "arguments": {"actions": []}}})));
             let [BrainEvent::Tool { id, tool: Tool::Act, .. }] = step.events.as_slice() else { panic!("{:?}", step.events) };
             assert!(step.writes.is_empty(), "the reply is held until Canopy has run it");
