@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { compare, paidRuns, table, tasks, validate, type Result } from "./orchestrator-eval";
 
-test("the task file has thirty tasks, each with something to send and a script", () => {
+test("the task file has thirty-five tasks, each with something to send and a script", () => {
   const all = tasks(undefined, true);
-  expect(all.length).toBe(30);
-  expect(new Set(all.map(t => t.id)).size).toBe(30);
+  expect(all.length).toBe(35);
+  expect(new Set(all.map(t => t.id)).size).toBe(35);
   for (const t of all) expect(Boolean(t.prompt || t.report)).toBe(true);
 });
 
@@ -18,7 +18,7 @@ test("a malformed set names the task and the field", () => {
   expect(bad({ report: { pane: "t9", need: "answer", tail: "" }, prompt: undefined })).toThrow('task "a".report.pane: names no pane');
   expect(bad({ prompt: undefined })).toThrow("either a prompt or a report");
   expect(bad({}, true)).toThrow('task "a".script: is missing');
-  expect(bad({ script: [{ shout: "x" }] }, true)).toThrow('task "a".script[0]: must hold one of say, look or act');
+  expect(bad({ script: [{ shout: "x" }] }, true)).toThrow('task "a".script[0]: must hold one of say, look, act or question');
   expect(() => validate({ tasks: [{ prompt: "hi" }] }, false)).toThrow("task 1.id: is missing");
   expect(() => validate({ tasks: [{ id: "a", prompt: "x" }, { id: "a", prompt: "y" }] }, false)).toThrow("used twice");
 });

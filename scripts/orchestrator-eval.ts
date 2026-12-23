@@ -38,15 +38,15 @@ const strings = each(str);
 const pane = shape({ id: str, kind: str, program: str, name: str, status: str, screen: str }, ["id", "kind"]);
 const step: Check = (v, at) => {
   const [key, ...more] = Object.keys(object(v, at));
-  if (more.length || !["say", "look", "act"].includes(key)) fail(at, "must hold one of say, look or act");
+  if (more.length || !["say", "look", "act", "question"].includes(key)) fail(at, "must hold one of say, look, act or question");
   (key === "say" ? str : object)((v as Record<string, unknown>)[key], `${at}.${key}`);
 };
 const action: Check = (v, at) => str(object(v, at).do, `${at}.do`);
 const task = shape({
   id: str, prompt: str, report: shape({ pane: str, need: str, tail: str }, ["pane", "need", "tail"]), panes: each(pane), screens: values(str), status: values(str),
-  helpers: num, max_helpers: num, fail: str, did: each(action), asks: strings, ambiguous: bool, undo: bool, calls: num,
+  helpers: num, max_helpers: num, fail: str, did: each(action), asks: strings, ambiguous: bool, question: bool, undo: bool, calls: num,
   reply: shape({ has: strings, lacks: strings, sentences: num, chars: num }),
-  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str }),
+  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str }),
   script: each(step), gullible: each(step),
 }, ["id"]);
 
@@ -54,7 +54,7 @@ const task = shape({
  *  The free run also needs each task's `script`. */
 export function validate(suite: unknown, free: boolean): { tasks: Task[] } {
   const top = object(suite, "the set");
-  shape({ about: str, settings: values(() => {}), files: strings, memory: strings, panes: each(pane), tasks: () => {} }, ["tasks"])(top, "the set");
+  shape({ about: str, settings: values(() => {}), files: strings, memory: strings, panes: each(pane), folders: strings, spaces: each(shape({ id: str, name: str, folder: str, shown: bool }, ["id", "name", "folder"])), tasks: () => {} }, ["tasks"])(top, "the set");
   if (!Array.isArray(top.tasks) || !top.tasks.length) fail("the set.tasks", "must be a list with at least one task");
   const seen = new Set<string>(), shared = ((top.panes ?? []) as { id: string }[]).map(p => p.id);
   (top.tasks as unknown[]).forEach((value, i) => {

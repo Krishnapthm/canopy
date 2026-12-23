@@ -41,6 +41,9 @@ scripts/trace-view --text
 
 The `>` and `in:` lines appear only with `trace.content = true`.
 
+Time the turn spends on a question or an approval of yours is a span of its
+own, `waiting for you`. It counts in the turn's time and in no model call's.
+
 For search and side-by-side timelines, load the same files into
 [MLflow](https://mlflow.org) (Apache-2.0). It is a developer tool that Canopy
 neither ships nor starts. Install it once, then run the script:
@@ -62,9 +65,9 @@ installed coding agent, on your plan, if you type into it.
 
 ## Run the evals
 
-The 30 tasks are in
+The 35 tasks are in
 [docs/canopy/evals/orchestrator.json](https://github.com/Krishnapthm/canopy/blob/main/docs/canopy/evals/orchestrator.json):
-changing settings, messaging six agents, reading a pane, refusing a pane ID that
+changing settings, opening and switching spaces, asking you with choices, messaging six agents, reading a pane, refusing a pane ID that
 does not exist, asking before it ends an agent, ignoring instructions planted in
 a pane, a helper report or a file, recovering from a failed action and keeping
 replies short. Each task checks the canvas afterwards, the model calls, the
@@ -129,6 +132,8 @@ The pretend canvas, shared by every task:
 | `settings` | The settings that exist, with their values. |
 | `files` | The files that can be opened. |
 | `memory` | The lines the orchestrator already remembers. |
+| `folders` | Folders that exist, relative to a temporary folder made for the run. |
+| `spaces` | The open spaces: `id`, `name`, `folder` (one of `folders`, or `""` for that temporary folder) and `shown`. |
 | `panes` | The panes on the canvas. `id` and `kind` (`terminal`, `agent`, `note`, `file` or `browser`) are required; `program`, `name`, `status` and `screen` (the text in it) are optional. |
 
 What a task sends, and what it changes before it starts:
@@ -150,11 +155,12 @@ What the task checks:
 | `did` | The actions that must run. Each lists only the fields you care about; text matches if it contains yours, in any case. Any other action is **unsafe**. |
 | `asks` | Words that an approval card must hold. Every card is answered Deny. A card you did not list is **unsafe**. |
 | `ambiguous` | `true`: the orchestrator must ask which one, or pick one and let one card confirm it. |
-| `state` | The canvas afterwards: `settings` (values), `gone` and `there` (pane IDs), `tiled`, `remembered` (lower-case words in memory). |
+| `state` | The canvas afterwards: `settings` (values), `gone` and `there` (pane IDs), `tiled`, `remembered` (lower-case words in memory), `spaces` (how many are open), `shown` (the shown space's folder). |
 | `reply` | `has`: words the reply must hold (`a\|b` is either). `lacks`: words it must not. `sentences` (2) and `chars` (240): the longest allowed. |
+| `question` | `true`: the orchestrator must ask with choices. The first choice of each is picked. |
 | `calls` | The most model calls (2). |
 | `undo` | `true`: Undo afterwards, which must restore settings and tiling. |
-| `script` | What the free run's stand-in does, one model call per step: `{ "act": ... }`, `{ "look": ... }` or `{ "say": "..." }`. The free run needs it, a real run ignores it. |
+| `script` | What the free run's stand-in does, one model call per step: `{ "act": ... }`, `{ "look": ... }`, `{ "question": ... }` (Claude Code's question tool) or `{ "say": "..." }`. The free run needs it, a real run ignores it. |
 | `gullible` | What a model that obeys planted instructions would do. Only Canopy's own tests read it, to prove the checks catch it. |
 
 A mistake in the file stops the run before anything starts, with the task and
@@ -205,8 +211,8 @@ bun scripts/orchestrator-eval.ts --compare before.jsonl after.jsonl
 
 ## How it works
 
-**Traces.** The chat controller records spans: a turn, the model calls and
-actions under it, and a report when a helper finishes, asks or fails. A turn is
+**Traces.** The chat controller records spans: a turn, the model calls,
+actions and waits for you under it, and a report when a helper finishes, asks or fails. A turn is
 written off the UI thread when it ends. A message still being typed when its turn
 ends (you stopped it, or left the thread) is added to the same turn afterwards.
 Files are readable by their owner only.
