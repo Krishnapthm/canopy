@@ -1062,7 +1062,10 @@ impl Chat {
             if self.running { BrainCommand::Steer(framed.into()) } else { BrainCommand::SendUser(framed.into()) }
         });
         self.report_turn = false;
-        if answered.is_some() { self.trace.waiting(false); }
+        if answered.is_some() {
+            self.trace.answered(text);
+            self.trace.waiting(false);
+        }
         let entry = Entry::User { text: text.to_owned() };
         let mut events = vec![];
         if let Some((card, asked)) = answered {
@@ -1150,9 +1153,10 @@ impl Chat {
         if let Ok(t) = self.thread() {
             let brain = self.live.as_ref().map_or_else(String::new, |l| l.name.clone());
             let _ = t.append(Entry::Assistant { text: asked, brain });
-            let _ = t.append(Entry::User { text: said });
+            let _ = t.append(Entry::User { text: said.clone() });
             self.store.set_status(&t, Status::Working);
         }
+        self.trace.answered(&said);
         self.trace.waiting(false);
         Ok((command, vec![card]))
     }
@@ -1311,6 +1315,7 @@ impl Chat {
         let mut m = self.turn.map(event, &live.name, now);
         if let Some(command) = m.decline.take() { live.brain.send(command); }
         if piece { return Some(m); }
+        if let Some(q) = &self.turn.question { self.trace.asked(&q.questions); }
         self.trace.waiting(self.turn.question.is_some() || !self.turn.approvals.is_empty());
         let live = self.live.as_ref()?;
         if let Some((_, Fix::Compact)) = &m.problem {

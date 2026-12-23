@@ -43,6 +43,14 @@ The `>` and `in:` lines appear only with `trace.content = true`.
 
 Time the turn spends on a question or an approval of yours is a span of its
 own, `waiting for you`. It counts in the turn's time and in no model call's.
+With `content = true` the span of a question also holds what was asked, the
+choices offered and your answer:
+
+```text
+|- waiting for you  +2.1 s  8.4 s
+|      in: Which space should the reviewer work in? [health | canopy]
+|      out: canopy
+```
 
 For search and side-by-side timelines, load the same files into
 [MLflow](https://mlflow.org) (Apache-2.0). It is a developer tool that Canopy

@@ -11,7 +11,7 @@ use std::time::Instant;
 use chrono::NaiveDate;
 use serde_json::{Map, Value, json};
 
-use crate::brain::{TokenUsage, ToolCallId};
+use crate::brain::{Question, TokenUsage, ToolCallId};
 use crate::orchestrator::{Look, Step, Tool};
 
 /// The most bytes of one stored text.
@@ -69,6 +69,8 @@ struct Turn {
     calls: Vec<Call>,
     /// Since when the turn waits for the user's answer or approval.
     asking: Option<Instant>,
+    /// The question of that wait and its answer, for its span; empty without `content`.
+    asked: Map<String, Value>,
     usage: TokenUsage,
     /// The prompt size of the latest model call.
     context: u64,
@@ -191,10 +193,26 @@ impl Tracer {
             return;
         }
         let Some(since) = turn.asking.take() else { return };
-        turn.span("wait", "waiting for you", since, millis(since, now), Map::new());
+        let asked = std::mem::take(&mut turn.asked);
+        turn.span("wait", "waiting for you", since, millis(since, now), asked);
         if turn.answered.is_some() { turn.freed = Some(now); } else { turn.waiting_since = now; }
         // A held `act` runs from the answer on.
         for call in &mut turn.calls { call.start = now; }
+    }
+
+    /// The questions the current wait is about.
+    pub fn asked(&mut self, questions: &[Question]) {
+        if !self.content() { return; }
+        let Some(turn) = &mut self.turn else { return };
+        let text = questions.iter().map(|q| format!("{} [{}]", q.text, q.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>().join(" | ")))
+            .collect::<Vec<_>>().join("\n");
+        turn.asked.insert("input".into(), clean(&text, TEXT_BYTES).into());
+    }
+
+    /// The user's answer to them. Call before [`Tracer::waiting`] ends the wait.
+    pub fn answered(&mut self, answer: &str) {
+        if !self.content() { return; }
+        if let Some(turn) = &mut self.turn { turn.asked.insert("output".into(), clean(answer, TEXT_BYTES).into()); }
     }
 
     fn content(&self) -> bool { self.config.as_ref().is_some_and(|c| c.content) }
@@ -207,7 +225,7 @@ impl Tracer {
         self.turn = Some(Turn {
             thread: thread.to_owned(), trace: id(2), root: id(1), name, start: now, start_ms: crate::model::now_ms(), waiting_since: now, answered: None, freed: None, usage_first: false,
             input: if self.content() { clean(input, TEXT_BYTES) } else { String::new() },
-            output: String::new(), error: None, spans: vec![], calls: vec![], asking: None, usage: TokenUsage::default(), context: 0,
+            output: String::new(), error: None, spans: vec![], calls: vec![], asking: None, asked: Map::new(), usage: TokenUsage::default(), context: 0,
         });
     }
 
@@ -532,6 +550,30 @@ mod tests {
         t.waiting(true);
         t.finish(None);
         assert!(written(&mut t).iter().any(|l| l["kind"] == "wait"));
+    }
+
+    #[test]
+    fn a_wait_records_its_question_and_answer_only_with_content() {
+        let key = "sk-abcdefghijklmnopqrstuvwx";
+        let choice = |label: &str| crate::brain::Choice { label: label.into(), description: String::new() };
+        let questions = [Question { id: "0".into(), text: format!("Use {key}?"), options: vec![choice("health"), choice("canopy")], multi: false }];
+        for content in [false, true] {
+            let (mut t, _dir) = tracer(if content { "asked" } else { "asked-not" }, content);
+            t.begin("general.main", "turn", "x");
+            t.asked(&questions);
+            t.waiting(true);
+            t.answered("canopy");
+            t.waiting(false);
+            // An approval's wait after it carries nothing of the question.
+            t.waiting(true);
+            t.waiting(false);
+            t.finish(None);
+            let waits: Vec<Value> = written(&mut t).into_iter().filter(|l| l["kind"] == "wait").collect();
+            let want = content.then_some(("Use [redacted]? [health | canopy]", "canopy"));
+            assert_eq!(waits[0]["input"].as_str(), want.map(|w| w.0));
+            assert_eq!(waits[0]["output"].as_str(), want.map(|w| w.1));
+            assert!(waits[1]["input"].is_null() && waits[1]["output"].is_null());
+        }
     }
 
     #[test]
