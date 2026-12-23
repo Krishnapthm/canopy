@@ -207,7 +207,9 @@ bun scripts/orchestrator-eval.ts --compare before.jsonl after.jsonl
 
 **Traces.** The chat controller records spans: a turn, the model calls and
 actions under it, and a report when a helper finishes, asks or fails. A turn is
-written off the UI thread when it ends. Files are readable by their owner only.
+written off the UI thread when it ends. A message still being typed when its turn
+ends (you stopped it, or left the thread) is added to the same turn afterwards.
+Files are readable by their owner only.
 Text is stored only with `trace.content = true`, and goes through the same
 [redaction as memory](Memory) first. Arguments are redacted string by string, before
 they are turned into text. Error messages are stored either way, cut
