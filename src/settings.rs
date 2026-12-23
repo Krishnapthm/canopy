@@ -519,6 +519,15 @@ person_settings! {
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
     orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents an orchestrator may keep running at once. Read by the orchestrator phases that start helpers (chat pane, helpers); nothing enforces it yet.";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
+    orchestrator_side: Side = Side::Right, "orchestrator" as "side" => "The window edge the orchestrator stands at: right or left.";
+    orchestrator_width: f32 = 420.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
+    orchestrator_notify: NotifyWhen = NotifyWhen::Away, "orchestrator" as "notify" => "When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never.";
+    orchestrator_inherit: Inherit = Inherit::None, "orchestrator" as "inherit" => "What the orchestrator's agent loads besides Canopy's own tools: none, project (the project's instructions and settings) or all (your personal MCP servers, plugins and skills too). More of it makes every step slower and use more tokens.";
+    chat_trace: Fold = Fold::Collapsed, "chat" => "The steps of a turn in the orchestrator chat: collapsed (one line you can open), expanded or hidden. Failures and approvals always show.";
+    chat_reasoning: Fold = Fold::Collapsed, "chat" => "The model's reasoning in the orchestrator chat: collapsed, expanded or hidden.";
+    trace_enabled: bool = false, "trace" => "Write a local trace file of each orchestrator turn: its model calls and tool calls with their time, tokens and errors. Canopy never sends it anywhere.";
+    trace_content: bool = false, "trace" => "Also save the text of messages and tool calls in the trace files.";
+    trace_keep_days: u32 = 14, "trace" => "Days a trace file is kept (1..365).";
     chat_markdown: bool = true, "chat" => "Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text.";
     verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
@@ -526,6 +535,7 @@ person_settings! {
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
     memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
     memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
+    memory_boot: MemoryBoot = MemoryBoot::Index, "memory" => "What the orchestrator reads of its memory at session start: index (the profile and one line per note; it looks up the rest when needed) or full (the project card and the latest journal too).";
     memory_review: ReviewMode = ReviewMode::Ask, "memory" => "What happens to memory changes the tidy or a helper proposes: ask (list them in review.md for you to accept or reject), auto (apply and log them) or off (drop them).";
     memory_tidy_model: String = String::new(), "memory" => "Model for the memory tidy. Empty uses the active brain's model; a cheaper model of the same provider is allowed.";
     memory_profile_cap: u32 = 2000, "memory" => "Most characters in profile.md (200..20000). A longer write is refused: condense first.";
@@ -585,6 +595,55 @@ pub enum BrainSwitch {
     Auto,
     /// Only report the failure.
     Off,
+}
+
+/// The window edge the orchestrator stands at (`[orchestrator] side`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    #[default]
+    Right,
+    Left,
+}
+
+/// When the orchestrator notifies (`[orchestrator] notify`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotifyWhen {
+    /// Only while the person is not looking at the chat.
+    #[default]
+    Away,
+    Always,
+    Never,
+}
+
+/// What the orchestrator's agent CLI loads of the person's own setup (`[orchestrator] inherit`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Inherit {
+    #[default]
+    None,
+    Project,
+    All,
+}
+
+/// How a part of the chat that is not the answer shows (`[chat] trace` and `reasoning`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fold {
+    #[default]
+    Collapsed,
+    Expanded,
+    Hidden,
+}
+
+/// What is loaded of the memory at session start (`[memory] boot`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryBoot {
+    #[default]
+    Index,
+    Full,
 }
 
 /// What happens to a proposed memory change (`[memory] review`).
@@ -1152,6 +1211,8 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((1..=1000).contains(&person.thread_keep_turns), "thread.keep_turns must be in 1..1000"),
         ((0.0..=1.0).contains(&person.space_fill), "canvas.space_fill must be in 0..1"),
         ((0..=200).contains(&person.orchestrator_recent_lines), "orchestrator.recent_lines must be in 0..200"),
+        ((320.0..=900.0).contains(&person.orchestrator_width), "orchestrator.width must be in 320..900"),
+        ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
