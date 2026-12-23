@@ -598,7 +598,7 @@ impl AppWindow {
             canvas::Kind::Image { path } => Some(crate::comments::Target::Image(Path::new(path).to_owned())),
             canvas::Kind::Sim { .. } => pane.sim().map(|device| crate::comments::Target::Sim(device.to_owned())),
             canvas::Kind::Visual { path, .. } => visual_pane::target(path),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } => None,
         }).collect()
     }
 

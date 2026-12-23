@@ -22,6 +22,8 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod orchestrator;
+mod surface;
+pub(in crate::window) use surface::Surface;
 mod verify;
 mod pane_commands;
 mod wired_close;
@@ -744,7 +746,7 @@ impl AppWindow {
     fn canvas_members(&self) -> Vec<Option<String>> {
         self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
-                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return c.space.clone(),
+                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return c.space.clone(),
                 canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return c.space.clone(),
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
@@ -893,6 +895,7 @@ impl AppWindow {
     /// chrome, or the open Files panel (its text scrolls and pinches as itself).
     fn canvas_input_covered(&self, position: Point<Pixels>) -> bool {
         self.canvas_overlay_at(position)
+            || self.orchestrator_at(position)
             || self.canvas_chrome_at(position)
             || self.files_panel_at(position)
             || self.layout_overlay_bounds.borrow().iter().any(|b| b.contains(&position))
@@ -1218,7 +1221,7 @@ impl AppWindow {
             .iter()
             .map(|i| {
                 doc.panes.get(*i)
-                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => None })
+                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => None })
                     .and_then(|p| indices.iter().position(|j| ids[*j] == p))
             })
             .collect();
@@ -1250,8 +1253,14 @@ impl AppWindow {
     }
     pub(super) fn tile_geometry_changed(&self, window: &Window) -> bool {
         self.canvas_state.tile.as_ref().is_some_and(|tile| {
-            tile.window != window_size(window) || tile.screen != self.tile_screen(tile.size, window)
+            tile.window != self.tile_window(window) || tile.screen != self.tile_screen(tile.size, window)
         })
+    }
+
+    /// The window less what the orchestrator takes beside the canvas: tiles keep to this size.
+    fn tile_window(&self, window: &Window) -> canophy::Point {
+        let [w, h] = window_size(window);
+        [w - self.orchestrator_inset(window), h]
     }
 
     /// Canvas-local screen area the splits share before reserving space for pills.
@@ -1306,8 +1315,8 @@ impl AppWindow {
             self.canvas_command("panel.close", window, cx);
             if self.canvas_state.dock_content().is_some() { return; }
         }
+        let win = self.tile_window(window);
         let state = &mut self.canvas_state;
-        let win = window_size(window);
         if let Some(t) = &mut state.tile {
             t.size = [t.size[0] + win[0] - t.window[0], t.size[1] + win[1] - t.window[1]];
             t.window = win;
@@ -1579,6 +1588,8 @@ impl AppWindow {
 
     /// Cmd+W: close the active Files tab when the panel has the focus, else the one selected pane.
     pub(super) fn close_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Typing in the orchestrator, Cmd+W closes it, never a pane behind it.
+        if self.surface.has_focus(window, cx) { return self.close_orchestrator(window, cx); }
         if let Some(id) = self.popped_pane(window) { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
         // A closed panel has no active tab, so a stale panel click does not swallow the key.
         if let Some(tab) = self.canvas_state.file.clone().filter(|_| self.canvas_state.close_panel_focus) {
@@ -2846,7 +2857,7 @@ impl AppWindow {
                     });
                 }
                 canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. }
-                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => {}
+                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } => {}
             }
         }
         if let Some(id) = state.active_panel_pane()
@@ -2978,7 +2989,7 @@ impl AppWindow {
         let kind_name = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id).map_or(kind_name, |pane| pane.kind_name().into());
         Ok((id, path, kind_name))
     }
-    /// Adds a mod or chat pane at `point` without arranging the canvas around it (the caller decides:
+    /// Adds a mod pane at `point` without arranging the canvas around it (the caller decides:
     /// a docked one never shows there); its mod copy receives the pane id.
     fn add_app_pane(&mut self, kind: canvas::Kind, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
@@ -3004,7 +3015,7 @@ impl AppWindow {
             canvas::Kind::File { path, role: canvas::FileRole::Plan } => Some(path.clone()),
             canvas::Kind::File { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. }
             | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. }
-            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } | canvas::Kind::Chat => None,
+            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } => None,
         })).collect();
         let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
             .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
@@ -3071,7 +3082,7 @@ impl AppWindow {
         let paths: HashSet<_> = state.doc.panes.iter().filter_map(|pane| match &pane.kind {
             canvas::Kind::Browser { source, .. } => source.as_deref(),
             canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } | canvas::Kind::Visual { .. } => pane.path(),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Chat => None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } => None,
         }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
             .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
         state.file_watches.retain(|path, _| paths.contains(path));
@@ -3688,6 +3699,8 @@ impl AppWindow {
     /// callers check who asked. A pinned or docked pane, or one in another place, is already
     /// where the person sees it.
     pub(super) fn show_full_size(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // What was asked for must be seen, not left under an expanded orchestrator.
+        self.surface.expanded = false;
         self.glide_to(id, 1., window, cx);
     }
 
@@ -4441,7 +4454,7 @@ impl AppWindow {
         // The core says where a cell lives (None: Home); one it does not know yet keeps its last space.
         let members: Vec<_> = self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
-                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => return None,
+                canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return None,
                 canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return None,
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
@@ -5581,7 +5594,6 @@ impl AppWindow {
                     };
                     self.pane_card(card, icon, title, String::new(), None, body, cam(card), cx)
                 }
-                canvas::Kind::Chat => self.pane_card(card, "icons/chat.svg".into(), "Orchestrator".into(), String::new(), None, self.chat_body(), cam(card), cx),
                 canvas::Kind::Sim { .. } => {
                     drawn_sims.push(card.id.clone());
                     let (title, detail) = self.sim_title(card, cx);
@@ -5980,6 +5992,8 @@ impl AppWindow {
         // Expanded, the file panel fills the window: no space tabs, canvas or canvas controls.
         let expanded = state.panel_expanded && (state.file.is_some() || state.files);
         let strip = "chrome";
+        // Which window edges the orchestrator's header holds, and so which window buttons.
+        let [owns_left, owns_right] = self.orchestrator_edges();
         // The expanded browser's tab is the active one; the place it came from draws inactive.
         let home_active = state.doc.room.is_none() && state.browser_tab.is_none();
         let home_tab = strip_tab("canvas-home", home_active, c(bg), c(strip)).role(gpui::Role::Tab).aria_label("Home").aria_selected(home_active).flex_none().w(px(36.)).h(px(BAR)).flex().items_center().justify_center()
@@ -6083,15 +6097,21 @@ impl AppWindow {
             let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
             shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
         }).collect();
-        // The chat's button stands between Changes and Memory, where its mod's did.
+        // The orchestrator's button stands between Changes and Memory; it toggles the surface.
         let mut dockable = dockable;
         dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
         dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
         // Buttons that open the dock stay at the window's right edge; the rest stay with the canvas.
         let dock_tools = control()
-            .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
-                .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
-                .on_click(cx.listener(move |this, _, window, cx| this.show_dock(&kind, window, cx)))))
+            .children(dockable.into_iter().map(|(kind, icon, label)| {
+                let toggle = (kind == "chat").then_some("chat.toggle");
+                panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
+                    .aria_label(label.clone()).tooltip(top_strip_tooltip(label, toggle))
+                    .on_click(cx.listener(move |this, _, window, cx| match toggle {
+                        Some(command) => this.run_key(command, json!({}), window, cx),
+                        None => this.show_dock(&kind, window, cx),
+                    }))
+            }))
             .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
             .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
             .child(tabs);
@@ -6148,7 +6168,8 @@ impl AppWindow {
                     cx.set_global(StripBottom(bounds.bottom()));
                 }
             }, |_, _, _, _| {}).absolute().size_full())
-            .pl(px(bar_inset(cfg!(target_os = "macos"), self.fullscreen)))
+            // With the orchestrator on the left, the traffic lights sit over its header.
+            .pl(px(bar_inset(cfg!(target_os = "macos") && !owns_left, self.fullscreen)))
             .bg(c(strip)), cx);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let (frame, mut bar) = (bar, div().flex().flex_1().min_w_0().h_full()
@@ -6501,15 +6522,19 @@ impl AppWindow {
             row = row.child(panel);
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let bar = self.canvas_strip(frame, bar, cx);
+        let bar = self.canvas_strip(frame, bar, [!owns_left, !owns_right], cx);
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _ = owns_right;
         div().relative().size_full().flex().flex_col().child(bar).child(row)
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
                 if this.canvas_state.resizing {
-                    let width = f32::from(window.viewport_size().width - e.position.x);
+                    // The panel ends where the orchestrator starts, when that stands to its right.
+                    let right = f32::from(window.viewport_size().width) - this.orchestrator_right_inset(window);
+                    let width = right - f32::from(e.position.x);
                     this.canvas_state.panel_expanded = false;
                     this.canvas_state.doc.panel.width = Some(width.clamp(
                         360.,
-                        (f32::from(window.viewport_size().width) * 0.75).max(360.),
+                        ((f32::from(window.viewport_size().width) - this.orchestrator_inset(window)) * 0.75).max(360.),
                     ));
                     this.canvas_changed(cx);
                     cx.notify();

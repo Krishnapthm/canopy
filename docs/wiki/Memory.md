@@ -48,7 +48,7 @@ canopy memory list
 
 A save that would pass a cap is refused, with the numbers: `profile.md would be 2140 characters, over its 2000 cap: condense first`. Merge or supersede some lines, then save again.
 
-Canopy appends the journal line for each chat turn itself, with no model call: when a turn in the chat pane ends it writes the time, the brain, the project, your first message of the turn and the first line of the brain's last reply. A turn that failed says `failed:` and the reason. If the line cannot be written, a toast says so.
+Canopy appends the journal line for each chat turn itself, with no model call: when a turn in the chat ends it writes the time, the brain, the project, your first message of the turn and the first line of the brain's last reply. A turn that failed says `failed:` and the reason. If the line cannot be written, a toast says so.
 
 ### What is never saved
 
@@ -61,7 +61,7 @@ Dates, times and issue numbers stay. Hand edits in an editor are yours and are n
 
 ## The Memory tab
 
-Open memory from the chat pane's helper bar (**Open memory**) or the **Memory** button in the top strip beside Changes. It docks as a tab in the [Files panel](Files-Panel) and lists what memory holds: the review list first, then the profile, project cards, notes and the last 14 days of journals.
+Open memory from the orchestrator header's **More** button (**Open memory**) or the **Memory** button in the top strip beside Changes. It docks as a tab in the [Files panel](Files-Panel) and lists what memory holds: the review list first, then the profile, project cards, notes and the last 14 days of journals.
 
 - Click a file to open it in a file pane, where you can read and edit it. Edits made in any editor, by you or by an agent, show up in the list on their own: the tab watches the folder, so nothing polls.
 - Right-click a file, or click its **...** button, for **Open** and **Forget**. Forget does what `canopy memory forget <file>` does: it writes tombstones for the file's lines to `forgotten.md`, then deletes the file.

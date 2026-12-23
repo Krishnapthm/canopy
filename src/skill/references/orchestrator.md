@@ -35,7 +35,7 @@ helper that finishes with no report shows as "unverified": ask it to report, or 
 yourself. Never drive a leased device you did not lease: the orchestrator may, but only to take it back
 (`canopy pane release <pane>`), for example when its holder is stuck.
 
-## The chat pane is the person's
+## The chat is the person's
 
-The person talks to the orchestrator brain in the chat pane. Its `chat.*` commands, including every approval, are
+The person talks to the orchestrator brain in the chat, a surface at the window's edge (not a pane). Its `chat.*` commands, including every approval, are
 the person's alone: an agent cannot run them, so never try to approve your own request.

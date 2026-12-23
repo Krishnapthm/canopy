@@ -23,7 +23,6 @@ fn pane_title(pane: &canvas::Pane) -> String {
         // The visual's name, not the version file it happens to show.
         canvas::Kind::Visual { path, .. } => crate::visual::Visual::parse(std::path::Path::new(path)).map_or_else(|| file(path), |v| v.name.as_str().to_owned()),
         canvas::Kind::Mod { kind, .. } => kind.clone(),
-        canvas::Kind::Chat => "Orchestrator".into(),
         canvas::Kind::Sim { udid } => if udid.is_empty() { "simulator".into() } else { format!("simulator {udid}") },
         canvas::Kind::Sub { sub, .. } => format!("sub-agent {sub}"),
         canvas::Kind::Terminal { .. } => pane.id.clone(),

@@ -191,8 +191,9 @@ impl AppWindow {
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    pub(super) fn canvas_strip(&self, bar: Div, content: Div, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn canvas_strip(&self, bar: Div, content: Div, sides: [bool; 2], cx: &mut Context<Self>) -> AnyElement {
         linux::CanvasStrip {
+            sides,
             bar,
             content,
             menu: self.main_menu_button(cx),
@@ -246,15 +247,19 @@ pub(crate) mod linux {
         pub(super) content: Div,
         pub(super) menu: AnyElement,
         pub(super) owner: WeakEntity<AppWindow>,
+        /// Which window edges this strip reaches; the orchestrator's header holds the others.
+        pub(super) sides: [bool; 2],
     }
 
     impl RenderOnce for CanvasStrip {
         fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+            let owner = self.owner.clone();
             let [left, right] = caption_buttons(window, cx, move |window, cx| {
-                let _ = self.owner.update(cx, |this, cx| this.close_window(window, cx));
+                let _ = owner.update(cx, |this, cx| this.close_window(window, cx));
             });
-            let mut bar = self.bar.pr(px(12.)).gap(px(4.));
             let menu_on_left = left.is_empty();
+            let [left, right] = [if self.sides[0] { left } else { vec![] }, if self.sides[1] { right } else { vec![] }];
+            let mut bar = self.bar.pr(px(12.)).gap(px(4.));
             let caption = |buttons: Vec<gpui_base::Button>| (!buttons.is_empty()).then(|| {
                 div().flex().flex_none().items_center().gap(px(4.)).children(buttons)
                     .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
@@ -267,6 +272,17 @@ pub(crate) mod linux {
             }
             bar.children(caption(right))
         }
+    }
+
+    /// The window buttons on the edges `sides` names, for the orchestrator's header.
+    pub(crate) fn header_buttons(owner: WeakEntity<AppWindow>, sides: [bool; 2], window: &Window, cx: &App) -> [Option<Div>; 2] {
+        let [left, right] = caption_buttons(window, cx, move |window, cx| {
+            let _ = owner.update(cx, |this, cx| this.close_window(window, cx));
+        });
+        let group = |shown: bool, buttons: Vec<gpui_base::Button>| (shown && !buttons.is_empty()).then(|| {
+            div().flex().flex_none().items_center().gap(px(4.)).children(buttons).on_any_mouse_down(|_, _, cx| cx.stop_propagation())
+        });
+        [group(sides[0], left), group(sides[1], right)]
     }
 
     /// Builds both sides in desktop order, filtering buttons the compositor handles or disables.
