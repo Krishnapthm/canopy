@@ -38,6 +38,7 @@ pub struct Button {
     shrink: bool,
     label: Option<SharedString>,
     tooltip: Option<SharedString>,
+    fill: Option<(Hsla, Hsla)>,
     on_click: Option<OnClick>,
     children: Vec<AnyElement>,
 }
@@ -45,7 +46,7 @@ pub struct Button {
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self { id: id.into(), variant: Variant::Default, size: ButtonSize::Default, round: false, has_icon: false, disabled: false, selected: false,
-            shrink: false, label: None, tooltip: None, on_click: None, children: vec![] }
+            shrink: false, label: None, tooltip: None, fill: None, on_click: None, children: vec![] }
     }
     pub fn variant(mut self, variant: Variant) -> Self { self.variant = variant; self }
     pub fn size(mut self, size: ButtonSize) -> Self { self.size = size; self }
@@ -60,6 +61,8 @@ impl Button {
     /// The name for assistive tech; needed when the button only shows an icon.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self { self.label = Some(label.into()); self }
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self { self.tooltip = Some(text.into()); self }
+    /// Replaces the variant's resting and hover backgrounds, for a `className` override.
+    pub fn fill(mut self, rest: Hsla, hover: Hsla) -> Self { self.fill = Some((rest, hover)); self }
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self { self.on_click = Some(Box::new(f)); self }
 }
 
@@ -94,6 +97,7 @@ impl RenderOnce for Button {
         let (bg, bg_on, mut text, text_on, border) = colors(self.variant, &t);
         // The originals set no resting text color on these, so they take their surroundings'.
         if matches!(self.variant, Variant::Ghost | Variant::Outline) { text = window.text_style().color; }
+        let (bg, bg_on) = self.fill.unwrap_or((bg, bg_on));
         let bg = transition((self.id.clone(), "bg"), if on { bg_on } else { bg }, color_transition(), window, cx);
         // CSS fades a disabled button as one picture; GPUI fades each part over the one below, which
         // washes the icon out. So mix each color with the page instead.

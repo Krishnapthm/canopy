@@ -12,19 +12,29 @@
 
 mod attachments;
 mod button;
+mod code_block;
 mod command;
+mod conversation;
 mod icon;
+mod markdown;
 mod menu;
+mod message;
 mod model_selector;
 mod prompt_input;
+mod rich_text;
+mod shimmer;
 pub mod theme;
 mod tooltip;
 
 pub use attachments::{Attachment, AttachmentKind, Attachments};
 pub use button::{Button, ButtonSize, Variant};
+pub use code_block::{CodeBlock, Highlighter};
 pub use command::{Command, CommandEvent, CommandGroup, CommandItem, RowContent, command_score};
+pub use conversation::{Conversation, ConversationEmptyState, ConversationState};
 pub use icon::{Icon, Logo, Spinner};
 pub use menu::{Menu, MenuEvent, MenuItem};
+pub use message::{Message, MessageAction, MessageActions, MessageContent, MessageResponse, Role, markdown};
 pub use model_selector::{GroupNote, Model, ModelGroup, ModelSelector, ModelSelectorEvent, ModelTrigger};
 pub use prompt_input::{PromptEvent, PromptInput, PromptStatus};
+pub use shimmer::Shimmer;
 pub use theme::{Tokens, Width, color_transition, css_transition, ring, shadow_lg, shadow_md, shadow_xs, u};
