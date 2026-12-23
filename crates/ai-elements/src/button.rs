@@ -126,7 +126,8 @@ impl RenderOnce for Button {
             })
             .map(|b| if self.shrink { b.min_w_0().overflow_hidden() } else { b.flex_none() })
             .map(|b| if self.disabled { b.cursor_default() } else {
-                b.cursor_pointer().focus_visible(move |s| s.shadow(ring_shadow).border_color(t.ring))
+                // The ring is a shadow, so a see-through button needs a fill to stay see-through.
+                b.cursor_pointer().focus_visible(move |s| s.shadow(ring_shadow).border_color(t.ring).bg(t.background.blend(bg)))
             })
             .on_hover(move |over, _, cx| hovered.update(cx, |h, cx| if *h != *over { *h = *over; cx.notify(); }))
             .when_some(self.tooltip, |b, text| b.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(text.clone())).into()))
