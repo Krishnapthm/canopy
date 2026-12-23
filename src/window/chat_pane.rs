@@ -18,29 +18,23 @@ use crate::thread::{Decision, Project};
 /// How long a warm process outlives a closed chat.
 const COOL: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// Opens the chat pane (a toast's jump target).
+/// Opens the orchestrator (a toast's jump target).
 fn open_chat() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "chat"})) }
 fn open_config() -> (String, Value) { ("canvas.pane_new".into(), json!({"kind": "file", "path": crate::config::path()})) }
 
 impl AppWindow {
-    /// Whether a chat pane is drawn now: on the canvas, as the Files panel's tab, or as a
-    /// `chat` block of the layout.
+    /// Whether the chat is drawn now: in its surface, or as a `chat` block of the layout.
     fn chat_shown(&self) -> bool {
-        let block = self.chrome.walk().iter().any(|n| matches!(n.content(), Some(Content::Mod { name, .. }) if name == "chat"));
-        let doc = &self.canvas_state.doc;
-        block || self.has_canvas() && (doc.panes.iter().any(|p| p.kind == canvas::Kind::Chat && doc.shown(p) && !doc.docked(&p.id))
-            || self.canvas_state.active_panel_pane().is_some_and(|id| doc.panes.iter().any(|p| p.id == id && p.kind == canvas::Kind::Chat)))
+        self.canvas_state.doc.orchestrator.open
+            || self.chrome.walk().iter().any(|n| matches!(n.content(), Some(Content::Mod { name, .. }) if name == "chat"))
     }
 
-    /// Before a frame: creates the chat's view when a chat pane comes into sight, loads it again
-    /// when it missed events while hidden, and drops it once no chat pane is left.
+    /// Before a frame: creates the chat's view when it first comes into sight and loads it again
+    /// when it missed events while hidden. The view stays, so a draft survives closing.
     pub(in crate::window) fn sync_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.chat_shown();
         self.chat_keep_warm(shown, window, cx);
-        if !shown {
-            if self.chat_view.is_some() && !self.canvas_state.doc.panes.iter().any(|p| p.kind == canvas::Kind::Chat) { self.chat_view = None; }
-            return;
-        }
+        if !shown { return; }
         match &mut self.chat_view {
             Some(slot) if !slot.stale => return,
             Some(slot) => slot.stale = false,
@@ -76,7 +70,7 @@ impl AppWindow {
 
     /// Starts the brain before the first message, so that message is answered at once. No tokens
     /// are used. A CLI that cannot start is reported when the user sends.
-    fn chat_warm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn chat_warm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wanted = match self.person.orchestrator_warm { Warm::Message => false, Warm::App => true, Warm::Chat => self.chat_shown() };
         // A test must never start the real CLI by opening a chat pane.
         if cfg!(test) || !wanted || self.chat.is_live() || self.chat.listing.is_none() { return; }
@@ -84,7 +78,7 @@ impl AppWindow {
         if let Err(e) = self.chat_start(&profiles, window, cx) { tracing::debug!("warm start: {e}"); }
     }
 
-    /// The pane's body, the same view wherever it is drawn.
+    /// The chat's body, in its surface or a layout block.
     pub(in crate::window) fn chat_body(&self) -> AnyElement {
         div().size_full().children(self.chat_view.as_ref().map(|slot| slot.view.clone())).into_any_element()
     }
@@ -122,6 +116,8 @@ impl AppWindow {
 
     /// Runs one `chat.*` command, sent by the pane.
     pub(in crate::window) fn chat_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        // Needs no brain, so it works even when the profiles do not load.
+        if name == "chat.toggle" { return self.toggle_orchestrator(window, cx); }
         let profiles = match Profiles::load() {
             Ok(p) => p,
             Err(e) => return self.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
@@ -134,7 +130,10 @@ impl AppWindow {
                 if self.chat.listing.is_some() { self.chat_push_state(&profiles, cx); }
                 self.chat_refresh(window, cx);
             }
-            "chat.memory" => if self.has_canvas() { self.show_dock("mod:memory", window, cx) } else {
+            "chat.memory" => if self.has_canvas() {
+                self.uncover_orchestrator(window, cx);
+                self.show_dock("mod:memory", window, cx)
+            } else {
                 self.chat_toast("Memory opens in the Canvas layout", "The Memory tab lives in the Files panel of the canvas.".into(), Level::Info, None, window, cx)
             },
             "chat.send" => {

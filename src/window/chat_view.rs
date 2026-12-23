@@ -1,9 +1,9 @@
-//! The orchestrator chat pane's view: one GPUI entity that draws the header, the transcript and
+//! The orchestrator chat's view: one GPUI entity that draws the transcript and
 //! the composer, and sends `chat.*` commands. The controller (src/chat.rs) owns the thread and
 //! the brain; src/window/chat_pane.rs runs the commands and hands this view what it shows.
 //!
-//! The window creates it when a chat pane first comes into view and draws the same entity
-//! wherever the pane is (canvas, Files panel, layout block). Every part is a component of
+//! The window creates it when the chat first comes into view and draws the same entity in the
+//! orchestrator's surface (window/canvas_view/surface.rs, which owns the header) or a layout block. Every part is a component of
 //! crates/ai-elements; this file gives them the chat's data and turns their events into commands.
 //! Events change only the items they name in a virtual list, so a streamed reply redraws its last
 //! item, once a frame. Everything a brain writes is untrusted: markdown draws formatting only (no
@@ -22,7 +22,6 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 /// CSS px at 100%, as the components count (`ai_elements::u`).
-const HEADER: f32 = 44.;
 /// From the pane's bottom to the model menu's: the composer's padding, the row under the input and a gap.
 const ABOVE_UNDER: f32 = 44.;
 /// The model menu's width, less in a narrower pane.
@@ -497,14 +496,13 @@ impl ChatPane {
 
     // ---- header and the row under the input -----------------------------------
 
-    /// The project this thread belongs to.
-    fn header(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The project this thread belongs to, for the surface's header; its menu opens below.
+    pub(in crate::window) fn project_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = ai::Tokens::of(cx);
         let s = self.state.as_ref();
         let project = s.map_or("General", |s| s.project.name.as_str()).to_owned();
         let follows = if s.is_none_or(|s| s.follow) { "follows space" } else { "pinned" };
-        div().debug_selector(|| "chat-header".into()).flex_none().flex().items_center().h(u(HEADER)).px(u(8.))
-            .border_b_1().border_color(t.border)
+        div().flex().min_w_0()
             .child(ai::Button::new("chat-project").variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).shrink().label(format!("Project: {project}, {follows}"))
                 .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| this.toggle_menu(Menu::Project, event.is_keyboard(), window, cx)))
                 .child(div().size(u(8.)).flex_none().rounded_full().bg(status_color(s.map_or(Status::Idle, |s| s.project.status))))
@@ -547,7 +545,7 @@ impl ChatPane {
     fn menu_layer(&self) -> Option<AnyElement> {
         let open = self.menu.as_ref()?;
         let list = match open.menu {
-            Menu::Project => div().absolute().left(u(8.)).right(u(8.)).top(u(HEADER - 2.)).flex()
+            Menu::Project => div().absolute().left(u(8.)).right(u(8.)).top(u(2.)).flex()
                 .child(div().id("chat-menu").max_w_full().max_h(u(280.)).overflow_y_scroll().child(open.view.clone())),
             // In the composer's column, at its right end.
             Menu::Model => div().absolute().left_0().right_0().top(u(8.)).bottom(u(ABOVE_UNDER)).flex().justify_center()
@@ -777,7 +775,6 @@ impl Render for ChatPane {
                 }).unwrap_or(false);
                 if changed { window.request_animation_frame(); }
             }, |_, _, _, _| {}).absolute().inset_0())
-            .child(self.header(cx))
             .child(conversation)
             .when(self.transcript.len() == 0, |d| d.child(self.suggestions(cx)))
             .child(div().debug_selector(|| "chat-composer".into()).flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(side(self.width))).pt(u(8.)).pb(u(8.)).child(self.prompt.clone()))

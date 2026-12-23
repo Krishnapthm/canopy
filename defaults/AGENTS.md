@@ -628,8 +628,8 @@ The main ones:
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
-- The orchestrator chat pane (see `docs/wiki/Orchestrator.md`) runs on `chat.*` commands that only the person
-  can run, so an agent cannot answer its own approvals: `chat.hello` (the pane opened: it gets the state and
+- The orchestrator chat (see `docs/wiki/Orchestrator.md`) runs on `chat.*` commands that only the person
+  can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
   `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
@@ -637,8 +637,8 @@ The main ones:
   (selects the Memory tab of the Files panel), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of
   the api brain `name`, default the current one, in the system keychain; without `key` it opens a masked prompt)
-  and `chat.api_key_remove {name?}`. The pane is the app's own `chat` pane (`canopy pane new chat`;
-  `mod:chat` still opens it), one per window, dockable; `canvas.pane_read` never returns its conversation. The brain's events are the
+  and `chat.api_key_remove {name?}`. The chat has its own full-height surface at the window's edge, not a pane or a
+  panel tab: one per window, shown by `canopy pane new chat` (`mod:chat` too). It cannot be wired, read or shot. The brain's events are the
   thread's record. The Memory tab is the dockable mod `mod:memory`: it asks the app for its list with
   `memory.refresh` (answered through its `nextCommand` as `{name: "index", args}`), forgets a file with
   `memory.forget {file}` and answers a review item with `memory.review {action, n}`; all three are the person's
@@ -814,12 +814,12 @@ successful reload.
 - `brain.active`: the brain the orchestrator chat starts with (default `"claude"`): a `[brains.<name>]` profile, or a programs.json key that has a `headless` entry (`claude`, `codex`). A change applies on the next turn, no restart.
 - `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). It never lists the active brain twice.
 - `brain.switch`: what happens then. "ask" (default) offers the fallback in a toast, "auto" switches to the first fallback and says so, "off" only reports it. A limit counts when the CLI reports one or when the agent's own usage files show the 5-hour or weekly limit at 100%. The new brain starts from a handoff packet (memory, summary, latest turns, open work); a switch asked for during a turn waits for the turn to end.
-- `orchestrator.follow_space`: true (default) makes the chat pane follow the active space's project thread. Off keeps the project the person picked.
+- `orchestrator.follow_space`: true (default) makes the orchestrator chat follow the active space's project thread. Off keeps the project the person picked.
 - `chat.trace` and `chat.reasoning`: `collapsed` (default), `expanded` or `hidden`: how the steps of a turn and the model's reasoning show in the chat. Failures and approvals always show.
-- `chat.markdown`: true (default) draws the brain's markdown formatting in the chat pane. Off shows the plain text. Images are never loaded either way.
+- `chat.markdown`: true (default) draws the brain's markdown formatting in the chat. Off shows the plain text. Images are never loaded either way.
 - `brain.list_models`: whether each API brain's endpoint is asked for its models (default true). The request goes to the person's own `base_url` when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's `model`. The model menu also leaves out the models of an agent that is signed out and of a cloud API brain with no key.
 - `brain.models_last`: words that send a model to the bottom of the chat's model menu (one list of every brain's models) when its id or name contains one (default `["fable"]`: Fable runs on usage credits only). `[]` keeps the lists' own order.
-- `[brains.<name>]` tables (not in Settings, hand-edited): `kind` is "cli" (default) or "api"; a cli profile has `program` (a programs.json key, default the profile's name), `model` and `effort` (empty means the CLI's own default). An api profile has only `base_url` and `model` (both required): Canopy runs its own tool loop on that endpoint through the system `curl`. The same `base_url` takes a cloud URL (`https://api.anthropic.com`, `https://api.openai.com`) or a local one (`http://localhost:11434/v1` for Ollama); a host ending in `anthropic.com` speaks Anthropic Messages and any other URL OpenAI chat completions. An API key is optional, never in config.toml: the person sets it in the chat pane's + menu (it goes to the system keychain, service `canopy`, account the profile's name). A wrong key or value is an error toast naming the profile.
+- `[brains.<name>]` tables (not in Settings, hand-edited): `kind` is "cli" (default) or "api"; a cli profile has `program` (a programs.json key, default the profile's name), `model` and `effort` (empty means the CLI's own default). An api profile has only `base_url` and `model` (both required): Canopy runs its own tool loop on that endpoint through the system `curl`. The same `base_url` takes a cloud URL (`https://api.anthropic.com`, `https://api.openai.com`) or a local one (`http://localhost:11434/v1` for Ollama); a host ending in `anthropic.com` speaks Anthropic Messages and any other URL OpenAI chat completions. An API key is optional, never in config.toml: the person sets it in the chat's + menu (it goes to the system keychain, service `canopy`, account the profile's name). A wrong key or value is an error toast naming the profile.
 - `canvas.random_pane_colors`: off (default) makes every new space gray, so its panes have no color until the user picks one. On gives each new space a random unused color that its panes inherit.
 - `canvas.space_fill`: space background opacity (default 0.04, 0..1).
 - `terminal.size`: new expanded cell [columns, rows] (default [100, 30], ranges 20..500 and 5..200).
@@ -857,8 +857,8 @@ sounds = { enabled = true }
 - `orchestrator.after_action`: `quiet` (default: after a successful change the turn ends and the chat shows one line) or `reply` (the model says something too, one more model call).
 - `orchestrator.warm`: `chat` (default: the agent process starts when the chat opens and stops five minutes after it closes), `app` (as long as Canopy runs) or `message` (with the first message). No tokens are used before the user writes.
 - `orchestrator.helper_mode`: permissions of helpers the chat's orchestrator starts: `auto` (default), `ask` or `bypass`, through the agent's `helper_mode` arguments in programs.json.
-- `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). Off keeps the project picked in the chat pane.
-- `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts.
+- `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). Off keeps the project picked in the chat.
+- `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts. Dragging its edge saves a width of its own. It leaves the canvas 480 px, and covers a window too narrow for that and 320 px.
 - `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error.
 - `orchestrator.inherit`: `none` (default: only Canopy's own tools), `project` (the project's instructions and settings too) or `all` (the person's MCP servers, plugins and skills too, which costs tokens on every step).
 - `trace.enabled` (default `false`) writes a local trace file per orchestrator turn: model calls and tool calls with time, tokens and errors. `trace.content` (default `false`) adds message text; `trace.keep_days` (default 14, 1..365) is how long files stay. Canopy never sends them.
@@ -985,7 +985,7 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   include functions in bash and zsh; fish checks find executables only. Installation
   checks are cached for up to a minute; changing the commands checks again.
   Invalid JSON is reported in `programs.error` (a valid file has no error).
-- `headless`: how the orchestrator's chat pane runs the agent without a terminal. It
+- `headless`: how the orchestrator's chat runs the agent without a terminal. It
   needs `format` ("claude-stream-json" or "codex-app-server", one parser each), `argv`,
   `approval` ("control-stdio" or "server-requests") and `models`; it may add `model`,
   `effort`, `resume` and `instructions` (argument groups where `{model}`, `{effort}`,
@@ -1517,7 +1517,7 @@ Right-click empty canvas and choose **New Sticky Note**, or press Option+Cmd+N (
 
 Canvas zoom preserves the pane's layout at 100%, while resizing changes the space available to its content.
 
-Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" | "mod:<name>", path?, url?, udid?, wire?, point?, place?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims, the chat and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim, chat or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
+Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" (shows the orchestrator; no pane) | "mod:<name>", path?, url?, udid?, wire?, point?, place?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
 `canvas.pane_shot {pane, path?}`, `canvas.pane_open {pane, target, tab?}` (browser panes load the URL in the active tab, or a new tab with `tab: "new"`; sim panes take a udid,
 `booted` or a URL to open on the device; a script's reply waits for the page to load or the
 device to be ready and includes the new browser tab ID when requested. A newer simulator open or device selection cancels the previous pending open), `canvas.close {pane}`. Mods read `canvasPanes()` and `paneKinds()`; `panes()` is

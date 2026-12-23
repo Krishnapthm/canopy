@@ -2,7 +2,6 @@
 //! change: `CANOPY_PICTURES=<dir> cargo test chat_pictures -- --ignored`. The window has no core
 //! and no agent; the thread and models below are samples.
 
-use crate::canvas;
 use crate::window::AppWindow;
 use crate::window::chat_pane::ChatSlot;
 use crate::window::chat_view::{ChatPane, Menu};
@@ -127,28 +126,20 @@ fn chat_pictures_headless() {
         (format!("{name}-{w}"), Some([w, height]), entries, false, Some((listed, keys)))
     }));
     for (name, size, entries, running, menu) in plain.chain(menus) {
-        let id = cx.update_window(window.into(), |root, window, cx| {
+        let chat = cx.update_window(window.into(), |root, window, cx| {
             root.downcast::<AppWindow>().unwrap().update(cx, |this, cx| {
                 let app = cx.weak_entity();
                 let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
                 this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
-                let id = this.pane_new(&json!({"kind": "chat", "place": "canvas"}), true, window, cx).unwrap()["pane"].as_str().unwrap().to_owned();
-                if let Some([w, h]) = size {
-                    let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
-                    pane.rect = [0., 0., w, h].into();
-                    this.show_full_size(&id, window, cx);
-                } else {
-                    this.pane_dock(&id, Some(true), window, cx).unwrap();
-                    this.select_panel_tab(Some(canvas::PanelTab::Pane(id.clone())), window, cx);
-                }
+                this.canvas_state.doc.orchestrator.width = size.map(|[w, _]| w);
+                this.open_orchestrator(true, window, cx);
                 chat.update(cx, |chat, cx| {
                     chat.apply(vec![json!({"name": "history", "args": {"entries": entries()}})], cx).unwrap();
                     chat.set_state(state(running, menu.map_or(Listed::Mixed, |m| m.0)), cx);
                 });
-                (id, chat)
+                chat
             })
         }).unwrap();
-        let (id, chat) = id;
         let settle = |cx: &mut HeadlessAppContext| for _ in 0..8 {
             cx.run_until_parked();
             cx.advance_clock(std::time::Duration::from_millis(400));
@@ -166,7 +157,7 @@ fn chat_pictures_headless() {
         let image = cx.update_window(window.into(), |_, window, _| window.render_to_image().unwrap()).unwrap();
         image.save(out.join(format!("{name}-{}.png", if dark { "dark" } else { "light" }))).unwrap();
         cx.update_window(window.into(), |root, window, cx| {
-            root.downcast::<AppWindow>().unwrap().update(cx, |this, cx| this.close_canvas_cell(&json!({"panes": [id]}), window, cx));
+            root.downcast::<AppWindow>().unwrap().update(cx, |this, cx| this.close_orchestrator(window, cx));
         }).unwrap();
         cx.run_until_parked();
     }

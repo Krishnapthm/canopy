@@ -28,7 +28,6 @@ fn pane_title(pane: &canvas::Pane) -> String {
         // The visual's name, not the version file it happens to show.
         canvas::Kind::Visual { path, .. } => crate::visual::Visual::parse(std::path::Path::new(path)).map_or_else(|| file(path), |v| v.name.as_str().to_owned()),
         canvas::Kind::Mod { kind, .. } => kind.clone(),
-        canvas::Kind::Chat => "Orchestrator".into(),
         canvas::Kind::Sim { udid } => if udid.is_empty() { "simulator".into() } else { format!("simulator {udid}") },
         canvas::Kind::Sub { sub, .. } => format!("sub-agent {sub}"),
         canvas::Kind::Terminal { .. } => pane.id.clone(),
@@ -273,7 +272,7 @@ impl AppWindow {
     /// The canvas as the orchestrator sees it now.
     pub(in crate::window) fn orchestrator_scene(&self) -> Scene {
         let doc = &self.canvas_state.doc;
-        let rows = doc.panes.iter().filter(|p| p.kind != canvas::Kind::Chat).map(|pane| {
+        let rows = doc.panes.iter().map(|pane| {
             let terminal = matches!(pane.kind, canvas::Kind::Terminal { .. });
             let kind = if terminal {
                 match self.live.get(&pane.id).filter(|r| is_agent(r)) {
