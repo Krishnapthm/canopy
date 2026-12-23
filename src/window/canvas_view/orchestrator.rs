@@ -207,7 +207,7 @@ impl AppWindow {
     }
 
     /// Runs one of the commands this file owns and answers the caller (unless it holds the reply).
-    pub(in crate::window) fn orchestrator_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn orchestrator_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let r = match name {
             "canvas.pane_list" => match self.pane_list(a, cx) { Some(r) => r, None => return },
             "group.set" => self.group_set(a, cx),
@@ -217,6 +217,7 @@ impl AppWindow {
             "orchestrator.run" => self.orchestrator_run(a, window, cx),
             "config.get" => Self::config_get(a),
             "config.set" => self.config_set(a),
+            "agent.changes" => match self.agent_changes(a, person, window, cx) { Some(r) => r, None => return },
             "agent.stop" => self.agent_stop(a, cx),
             "agent.check" => Ok(json!({"ok": true})),
             other => Err(format!("{other} is not an orchestrator command")),
@@ -275,6 +276,55 @@ impl AppWindow {
             }
             None => Some(Ok(finish(rows))),
         }
+    }
+
+    // ---- what a helper changed ------------------------------------------------------------
+
+    /// Where `terminal`'s repository stood when it started, read off the UI thread.
+    fn changes_of(&self, terminal: &str, cx: &mut Context<Self>) -> Result<gpui::Task<Result<crate::changes::Since, String>>, String> {
+        let record = self.live.get(terminal).ok_or_else(|| format!("no running terminal {terminal:?}"))?;
+        if terminal.contains('/') { return Err(format!("{terminal} runs on another computer: its changes are not read")); }
+        let folder = std::path::PathBuf::from(self.cwds.get(terminal).ok_or_else(|| format!("{terminal}'s folder is not known yet"))?);
+        let started = record["created_ms"].as_u64().ok_or_else(|| format!("when {terminal} started is not known"))?;
+        Ok(cx.background_executor().spawn(async move { crate::changes::since(&folder, started) }))
+    }
+
+    /// `agent.changes`: the user gets a Changes pane (`None` once it is on its way), an agent
+    /// the report.
+    fn agent_changes(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<Result<Value, String>> {
+        let terminal = a["terminal"].as_str().unwrap_or_default().to_owned();
+        let since = match self.changes_of(&terminal, cx) { Ok(since) => since, Err(e) => return Some(Err(e)) };
+        if person {
+            let name = self.pill_name(&terminal);
+            cx.spawn_in(window, async move |this, cx| {
+                let since = since.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let opened = since.and_then(|since| this.open_changes(&since, &name, window, cx));
+                    if let Err(e) = opened {
+                        this.toast(Toast { title: format!("Cannot show what {name} changed"), body: Some(e), level: Level::Error,
+                            action: Some(("agent.focus".into(), json!({"terminal": terminal}))) }, window, cx);
+                    }
+                });
+            }).detach();
+            return Some(Ok(json!({"ok": true})));
+        }
+        let Some(reply) = self.held_reply.take() else { return Some(Err("agent.changes answers a command line request".into())) };
+        cx.background_executor().spawn(async move {
+            let answer = match since.await.and_then(|since| since.report().map(|text| (since, text))) {
+                Ok((since, text)) => json!({"terminal": terminal, "folder": since.folder, "base": since.base, "text": crate::canvas::envelope(&terminal, "changes", &[], &text)}),
+                Err(e) => json!({"error": e}),
+            };
+            let _ = reply.send(answer);
+        }).detach();
+        None
+    }
+
+    fn open_changes(&mut self, since: &crate::changes::Since, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let reply = self.run_as("canvas.pane_new", json!({"kind": "mod:changes", "place": "canvas"}), true, window, cx);
+        let pane = reply["pane"].as_str().ok_or_else(|| reply["error"].as_str().unwrap_or("the Changes pane did not open").to_owned())?.to_owned();
+        let props = json!({"folder": since.folder, "base": since.base, "since": name});
+        let set = self.run_as("canvas.pane_set", json!({"pane": pane, "props": props}), true, window, cx);
+        set["error"].as_str().map_or(Ok(()), |e| Err(e.to_owned()))
     }
 
     // ---- groups -------------------------------------------------------------------------
@@ -452,10 +502,22 @@ impl AppWindow {
                 Ok(text) => ToolReply::ok(text),
                 Err(e) => ToolReply::error(e),
             },
+            Ok(Look::Changes(pane)) => return self.look_changes(call, pane, window, cx),
             Ok(Look::Pane(pane)) => return self.look_pane(call, pane, window, cx),
             Ok(Look::Screenshot(pane)) => return self.look_held(call, "canvas.pane_shot", &pane, window, cx),
         };
         self.chat.tool_reply(call, reply);
+    }
+
+    fn look_changes(&mut self, call: ToolCallId, pane: String, window: &mut Window, cx: &mut Context<Self>) {
+        let since = match self.changes_of(&pane, cx) { Ok(since) => since, Err(e) => return self.chat.tool_reply(call, ToolReply::error(e)) };
+        let read = cx.background_executor().spawn(async move {
+            since.await.and_then(|since| since.report()).map(|text| canvas::envelope(&pane, "changes", &[], &cut(&text)))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = read.await.map_or_else(ToolReply::error, ToolReply::ok);
+            let _ = this.update(cx, |this, _| this.chat.tool_reply(call, reply));
+        }).detach();
     }
 
     fn look_pane(&mut self, call: ToolCallId, pane: String, window: &mut Window, cx: &mut Context<Self>) {

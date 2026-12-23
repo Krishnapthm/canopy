@@ -1,4 +1,4 @@
-//! `canopy group|orchestrator|agent|config get|config set|send|wait|read`: the orchestrator verbs.
+//! `canopy group|orchestrator|agent|changes|config get|config set|send|wait|read`: the orchestrator verbs.
 //! The first group are sugar over app commands on the control socket; `send`, `wait` and `read`
 //! first ask the window whether the caller may (`agent.check`), then run the core's `hc` command.
 //! The check guards agents from mistakes. It is not a security boundary: raw `hc` skips it.
@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const USAGE: &str = "usage: canopy group set <pane> <name> | group tile <name> | orchestrator set <terminal> | orchestrator clear | agent stop <terminal> | config get <key> | config set <key> <value> | send <terminal> <text> | wait <terminal> [hc wait flags] | read <terminal> [hc read flags]";
+const USAGE: &str = "usage: canopy group set <pane> <name> | group tile <name> | orchestrator set <terminal> | orchestrator clear | agent stop <terminal> | changes <terminal> | config get <key> | config set <key> <value> | send <terminal> <text> | wait <terminal> [hc wait flags] | read <terminal> [hc read flags]";
 
 /// The app command and its arguments for a control verb.
 pub(crate) fn request(args: &[String]) -> Result<(&'static str, Value), String> {
@@ -17,6 +17,7 @@ pub(crate) fn request(args: &[String]) -> Result<(&'static str, Value), String> 
         ["group", "tile", name] => Ok(("group.tile", json!({"name": name}))),
         ["orchestrator", "set", terminal] => Ok(("orchestrator.set", json!({"terminal": terminal}))),
         ["orchestrator", "clear"] => Ok(("orchestrator.clear", json!({}))),
+        ["changes", terminal] => Ok(("agent.changes", json!({"terminal": terminal}))),
         ["agent", "stop", terminal] => Ok(("agent.stop", json!({"terminal": terminal}))),
         ["config", "get", key] => Ok(("config.get", json!({"key": key}))),
         // A value that parses as JSON is JSON (true, 20, ["a"]), else text.
@@ -37,6 +38,7 @@ pub(crate) fn answer(name: &str, reply: &Value) -> String {
             Some(t) => format!("{t} is the orchestrator"),
             None => "no orchestrator".into(),
         },
+        "agent.changes" => reply["text"].as_str().unwrap_or_default().to_owned(),
         "agent.stop" => format!("stopped {}", reply["stopped"].as_str().unwrap_or_default()),
         "config.get" | "config.set" => format!("{} = {}", reply["key"].as_str().unwrap_or_default(), reply["value"]),
         _ => "ok".into(),

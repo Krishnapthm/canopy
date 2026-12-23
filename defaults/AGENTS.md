@@ -619,7 +619,9 @@ The main ones:
   `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
   group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view
   of one group), `orchestrator.set {terminal}` and `orchestrator.clear` (only the person), `orchestrator.run
-  {command, args?, dont_ask?}` (what the confirm dialog runs; only the person), `config.get {key}` and
+  {command, args?, dont_ask?, ask?}` (what the confirm dialog runs; only the person), `agent.changes {terminal}`
+  (the files and diff its folder's git repository changed since the terminal started, read only; for yourself,
+  agents you spawned and wired panes, or any as the orchestrator; CLI `canopy changes <terminal>`), `config.get {key}` and
   `config.set {key, value}` (the orchestrator only; `section.name` keys, validated like the file), `agent.stop
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
   may send, wait or read). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is

@@ -3494,7 +3494,7 @@ impl AppWindow {
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
-            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, window, cx),
+            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }

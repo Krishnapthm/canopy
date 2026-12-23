@@ -59,10 +59,11 @@ pub enum Look {
     Memory(String),
     Setting(String),
     Screenshot(String),
+    Changes(String),
 }
 
 impl Look {
-    const KINDS: [&str; 4] = ["pane", "memory", "setting", "screenshot"];
+    const KINDS: [&str; 5] = ["pane", "memory", "setting", "screenshot", "changes"];
 
     pub fn parse(args: &Value) -> Result<Self, String> {
         let what = args["what"].as_str().unwrap_or_default();
@@ -73,6 +74,7 @@ impl Look {
             "memory" => Ok(Self::Memory(target)),
             "setting" => Ok(Self::Setting(target)),
             "screenshot" => Ok(Self::Screenshot(target)),
+            "changes" => Ok(Self::Changes(target)),
             _ => Err(format!("look reads {}", Self::KINDS.join(", "))),
         }
     }
@@ -88,7 +90,7 @@ pub fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: Tool::Look.name().into(),
-            description: "Read something. Never changes anything. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane.".into(),
+            description: "Read something. Never changes anything. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane. changes: the files and diff a terminal or agent pane changed since it started.".into(),
             schema: json!({"type": "object", "additionalProperties": false, "required": ["what", "target"], "properties": {
                 "what": {"enum": Look::KINDS},
                 "target": {"type": "string", "description": "The pane id, the search words or the setting's key."}}}),

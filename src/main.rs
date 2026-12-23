@@ -5,6 +5,7 @@
 mod bench;
 mod brain;
 mod caller;
+mod changes;
 mod chat;
 mod handoff;
 mod app_menu;
@@ -183,7 +184,7 @@ fn main() {
     if args.get(1).is_some_and(|s| s == "spawn") {
         std::process::exit(wire::spawn_cli(&args[2..]));
     }
-    if matches!(args.get(1).map(String::as_str), Some("group" | "orchestrator" | "agent" | "send" | "wait" | "read"))
+    if matches!(args.get(1).map(String::as_str), Some("group" | "orchestrator" | "agent" | "changes" | "send" | "wait" | "read"))
         || (args.get(1).is_some_and(|s| s == "config") && args.len() > 2)
     {
         std::process::exit(orch_cli::cli(&args[1..]));

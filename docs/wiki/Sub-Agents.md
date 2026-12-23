@@ -31,6 +31,8 @@ When you are done or stuck, report to your parent with: canopy send <parent> "<w
 
 Without a task, nothing is added.
 
+To see what a helper changed, right-click its pane and choose **Show changes**: a Changes pane lists the files and diffs of its folder's repository since it started, committed or not. It counts from where `HEAD` stood then, so work that was uncommitted before the helper started shows too. `canopy changes <terminal>` prints the same, and the chat's orchestrator can read it.
+
 The parent waits for its helpers with `hc wait --children any`, which returns when a helper finishes a turn, blocks, fails or exits. herdr-core also types a short line into the parent when a helper exits. The wire between parent and helper glows briefly whenever the helper's state changes.
 
 Helpers are ordinary agent panes. Everything on [Agents](Agents) and [Terminals](Terminals) applies to them.
