@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, ui, run, window, keys, openOverlay } from "canopy";
+import { spaces, agents, panes, theme, ui, run, openOverlay } from "canopy";
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 
@@ -11,17 +11,6 @@ function chips(list, space, max = 6) {
 }
 
 export default class WorkspaceStatus extends View {
-  // The palette key as actually bound, not a hardcoded one; without a
-  // binding the hint stays useful ("commands") instead of lying.
-  hint(t) {
-    const mac = window()?.platform === "macos";
-    const mod = { cmd: mac ? "⌘" : "Ctrl+", ctrl: mac ? "⌃" : "Ctrl+", shift: mac ? "⇧" : "Shift+", alt: mac ? "⌥" : "Alt+", option: mac ? "⌥" : "Alt+" };
-    const b = keys().find((k) => k.section === "global" && k.action === "app.palette");
-    const parts = b && b.keys.endsWith("--") ? [...b.keys.slice(0, -2).split("-"), "-"] : b?.keys.split("-");
-    const key = parts && parts.map((p) => mod[p.toLowerCase()] ?? p.toUpperCase()).join("");
-    return key ? `${key}  commands` : "commands";
-  }
-
   render() {
     const t = theme();
     const space = spaces().find(s => s.active);
@@ -44,8 +33,6 @@ export default class WorkspaceStatus extends View {
           .child(colorDot(paneTint ?? dot[a.status] ?? t.dim, a.status))
           .child(div().max_w(120).truncate().text_color(paneTint ?? (a.status === "blocked" ? t.blocked : t.muted)).child(a.program?.name || a.title || a.address));
       }))
-      .when(more > 0, el => el.child(chip("agents-more").on_click(() => openOverlay({ mod: "picker", kind: "popup", width: 460, props: { agentSpace: space.id } })).child(`+${more}`)))
-      .child(div().flex_1())
-      .child(div().id("palette").text_color(t.dim).on_click(() => run("app.palette")).child(this.hint(t)));
+      .when(more > 0, el => el.child(chip("agents-more").on_click(() => openOverlay({ mod: "picker", kind: "popup", width: 460, props: { agentSpace: space.id } })).child(`+${more}`)));
   }
 }
