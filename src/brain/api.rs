@@ -1,0 +1,551 @@
+//! API brains: Canopy's own agent loop for a model reached over HTTP (`kind = "api"`).
+//!
+//! The pieces, all pure except [`Curl`] and [`start`]:
+//! - [`body`] builds one request for either wire format (Anthropic Messages, OpenAI chat
+//!   completions) from the conversation so far and the tool definitions.
+//! - [`Stream`] reads that request's server-sent events into [`BrainEvent`]s and the tool calls.
+//! - [`run_turn`] is the loop: ask, run the tools the model called, append the results, ask again,
+//!   until the model answers without a tool or [`MAX_ROUNDS`] is reached.
+//! - [`Curl`] makes one request with the system `curl`: the key and headers go to curl's config
+//!   on stdin, the body through a 0600 temp file, so the key is never in an argument list.
+//! - [`start`] runs turns on a worker thread behind the same [`Brain`] handle the CLI brains use.
+//!
+//! The model is only contacted while a turn runs; between turns no thread polls.
+
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use async_channel::Receiver;
+use serde_json::{Value, json};
+
+use super::profile::{ApiProfile, ApiWire};
+use super::tools::{self, ToolDef};
+use super::{Brain, BrainCommand, BrainEvent, Fix, Input, TokenUsage, one_line};
+
+/// Tool rounds one turn may take before Canopy ends it.
+pub const MAX_ROUNDS: usize = 25;
+/// The longest reply asked of the model in one request.
+const MAX_TOKENS: u64 = 8192;
+/// How much of a tool's output goes back to the model.
+const RESULT_LIMIT: usize = 12_000;
+/// The line `curl -w` appends after the body: the HTTP status.
+const STATUS_MARK: &str = "canopy-status:";
+
+// ---- the conversation ---------------------------------------------------------------
+
+/// One tool call the model made. `args` is the JSON text as streamed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    pub id: String,
+    pub name: String,
+    pub args: String,
+}
+
+/// A conversation in neutral form; [`body`] writes it in the wire format.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Msg {
+    User(String),
+    Assistant { text: String, calls: Vec<Call> },
+    /// The results of the previous assistant message's calls: call id, text, ok.
+    Results(Vec<(String, String, bool)>),
+}
+
+/// One request's JSON body.
+pub fn body(wire: ApiWire, model: &str, system: &str, msgs: &[Msg], tools: &[ToolDef]) -> Value {
+    let args = |c: &Call| serde_json::from_str::<Value>(&c.args).unwrap_or_else(|_| json!({}));
+    match wire {
+        ApiWire::Anthropic => {
+            let messages: Vec<Value> = msgs.iter().map(|m| match m {
+                Msg::User(t) => json!({"role": "user", "content": t}),
+                Msg::Assistant { text, calls } => {
+                    let mut content = vec![];
+                    if !text.is_empty() { content.push(json!({"type": "text", "text": text})); }
+                    content.extend(calls.iter().map(|c| json!({"type": "tool_use", "id": c.id, "name": c.name, "input": args(c)})));
+                    json!({"role": "assistant", "content": content})
+                }
+                Msg::Results(rs) => json!({"role": "user", "content": rs.iter()
+                    .map(|(id, text, ok)| json!({"type": "tool_result", "tool_use_id": id, "content": text, "is_error": !ok})).collect::<Vec<_>>()}),
+            }).collect();
+            let mut b = json!({"model": model, "max_tokens": MAX_TOKENS, "stream": true, "system": system, "messages": messages});
+            if !tools.is_empty() {
+                b["tools"] = json!(tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.schema})).collect::<Vec<_>>());
+            }
+            b
+        }
+        ApiWire::Openai => {
+            let mut messages = vec![json!({"role": "system", "content": system})];
+            for m in msgs {
+                match m {
+                    Msg::User(t) => messages.push(json!({"role": "user", "content": t})),
+                    Msg::Assistant { text, calls } => {
+                        let mut a = json!({"role": "assistant", "content": text});
+                        if !calls.is_empty() {
+                            a["tool_calls"] = json!(calls.iter().map(|c| json!({"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.args}})).collect::<Vec<_>>());
+                        }
+                        messages.push(a);
+                    }
+                    Msg::Results(rs) => messages.extend(rs.iter().map(|(id, text, _)| json!({"role": "tool", "tool_call_id": id, "content": text}))),
+                }
+            }
+            let mut b = json!({"model": model, "stream": true, "stream_options": {"include_usage": true}, "messages": messages});
+            if !tools.is_empty() {
+                b["tools"] = json!(tools.iter().map(|t| json!({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}})).collect::<Vec<_>>());
+            }
+            b
+        }
+    }
+}
+
+// ---- reading one response -----------------------------------------------------------
+
+#[derive(Default)]
+struct Partial {
+    id: String,
+    name: String,
+    args: String,
+}
+
+/// One streamed response: feed it each `data:` payload.
+pub struct Stream {
+    wire: ApiWire,
+    pub text: String,
+    calls: Vec<Partial>,
+    /// Anthropic content block index to `calls` index.
+    blocks: HashMap<u64, usize>,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// The provider's own error message, when the stream carried one.
+    pub error: Option<String>,
+}
+
+impl Stream {
+    pub fn new(wire: ApiWire) -> Self {
+        Self { wire, text: String::new(), calls: vec![], blocks: HashMap::new(), input: 0, output: 0, cache_read: 0, cache_write: 0, error: None }
+    }
+
+    /// The tool calls so far, with an id made up for a server that sent none.
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls.iter().enumerate().map(|(i, c)| Call {
+            id: if c.id.is_empty() { format!("call_{i}") } else { c.id.clone() }, name: c.name.clone(), args: c.args.clone(),
+        }).collect()
+    }
+
+    fn delta(&mut self, text: &str, out: &mut Vec<BrainEvent>) {
+        if text.is_empty() { return; }
+        self.text.push_str(text);
+        out.push(BrainEvent::TextDelta(text.to_owned()));
+    }
+
+    /// One `data:` payload. Returns the pane events it carries (text as it streams).
+    pub fn data(&mut self, data: &str) -> Vec<BrainEvent> {
+        let mut out = vec![];
+        let Ok(v) = serde_json::from_str::<Value>(data) else { return out };
+        if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
+            self.error = Some(e["message"].as_str().or(e.as_str()).unwrap_or("the provider reported an error").to_owned());
+            return out;
+        }
+        match self.wire {
+            ApiWire::Anthropic => self.anthropic(&v, &mut out),
+            ApiWire::Openai => self.openai(&v, &mut out),
+        }
+        out
+    }
+
+    fn anthropic(&mut self, v: &Value, out: &mut Vec<BrainEvent>) {
+        let n = |x: &Value| x.as_u64().unwrap_or(0);
+        match v["type"].as_str() {
+            Some("message_start") => {
+                let u = &v["message"]["usage"];
+                (self.input, self.cache_read, self.cache_write) = (n(&u["input_tokens"]), n(&u["cache_read_input_tokens"]), n(&u["cache_creation_input_tokens"]));
+            }
+            Some("content_block_start") if v["content_block"]["type"] == "tool_use" => {
+                self.blocks.insert(n(&v["index"]), self.calls.len());
+                self.calls.push(Partial { id: v["content_block"]["id"].as_str().unwrap_or_default().into(), name: v["content_block"]["name"].as_str().unwrap_or_default().into(), args: String::new() });
+            }
+            Some("content_block_delta") => match v["delta"]["type"].as_str() {
+                Some("text_delta") => self.delta(v["delta"]["text"].as_str().unwrap_or_default(), out),
+                Some("input_json_delta") => {
+                    if let Some(i) = self.blocks.get(&n(&v["index"])) { self.calls[*i].args.push_str(v["delta"]["partial_json"].as_str().unwrap_or_default()); }
+                }
+                _ => {}
+            },
+            Some("message_delta") => self.output = n(&v["usage"]["output_tokens"]).max(self.output),
+            Some("error") => self.error = Some(v["error"]["message"].as_str().unwrap_or("the provider reported an error").to_owned()),
+            _ => {}
+        }
+    }
+
+    fn openai(&mut self, v: &Value, out: &mut Vec<BrainEvent>) {
+        let n = |x: &Value| x.as_u64().unwrap_or(0);
+        if v["usage"].is_object() {
+            let u = &v["usage"];
+            let cached = n(&u["prompt_tokens_details"]["cached_tokens"]);
+            (self.input, self.cache_read, self.output) = (n(&u["prompt_tokens"]).saturating_sub(cached), cached, n(&u["completion_tokens"]));
+        }
+        let delta = &v["choices"][0]["delta"];
+        self.delta(delta["content"].as_str().unwrap_or_default(), out);
+        for c in delta["tool_calls"].as_array().into_iter().flatten() {
+            let i = c["index"].as_u64().unwrap_or(0) as usize;
+            while self.calls.len() <= i { self.calls.push(Partial::default()); }
+            let call = &mut self.calls[i];
+            if let Some(id) = c["id"].as_str().filter(|s| !s.is_empty()) { call.id = id.to_owned(); }
+            if call.name.is_empty() { call.name = c["function"]["name"].as_str().unwrap_or_default().to_owned(); }
+            call.args.push_str(c["function"]["arguments"].as_str().unwrap_or_default());
+        }
+    }
+}
+
+// ---- failures -----------------------------------------------------------------------
+
+/// Why a request did not give an answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// A cloud endpoint and no key in the keychain.
+    NoKey,
+    /// The server answered with an error status; `detail` is its message.
+    Http { status: u16, detail: String },
+    /// curl could not make the request (its exit code and stderr).
+    Curl { exit: i32, stderr: String },
+    /// Something on this machine (the keychain, a temp file).
+    Local(String),
+}
+
+/// Words providers use for a prompt longer than the model's window.
+fn overflows(detail: &str) -> bool {
+    let d = detail.to_lowercase();
+    ["context length", "context_length", "context window", "maximum context", "prompt is too long", "too many tokens", "token limit"].iter().any(|w| d.contains(w))
+}
+
+/// The toast a failure becomes: what happened and what to do (`name` is the profile).
+pub fn explain(f: &Failure, name: &str, p: &ApiProfile) -> (String, Fix) {
+    match f {
+        Failure::NoKey => (format!("No API key set for brains.{name}. Choose Set API key in the + menu: it is stored in your system keychain."), Fix::KeyMissing),
+        Failure::Http { detail, .. } if overflows(detail) => ("The thread no longer fits the model's context window. Canopy folds the older turns into a summary and tries once more.".into(), Fix::Compact),
+        Failure::Http { status: status @ (401 | 403), detail } => (format!("{} refused the API key (HTTP {status}): {detail}", p.url()), Fix::KeyRefused),
+        Failure::Http { status: 404, detail } => (format!("The endpoint does not know the model `{}` or the URL is wrong ({detail}). Check model and base_url in [brains.{name}].", p.model), Fix::Config),
+        Failure::Http { status: 429, .. } => ("The provider is rate limiting requests (HTTP 429). Wait a moment and send again.".into(), Fix::Retry),
+        Failure::Http { status, detail } if *status >= 500 => (format!("The model server failed (HTTP {status}): {detail}"), Fix::Retry),
+        Failure::Http { status, detail } => (format!("The model request was refused (HTTP {status}): {detail}"), Fix::Retry),
+        Failure::Curl { exit: 6 | 7, .. } => (format!("Could not connect to {}. Start the model server, or fix base_url in [brains.{name}].", p.base_url), Fix::Config),
+        Failure::Curl { exit: 28, .. } => (format!("{} did not answer in time. Try again.", p.base_url), Fix::Retry),
+        Failure::Curl { exit: 35 | 51 | 58 | 60, stderr } => (format!("The secure connection to {} failed: {}", p.base_url, one_line(stderr, 160)), Fix::Config),
+        Failure::Curl { exit: 127 | 2, stderr } if stderr.contains("cannot run curl") => ("curl is not installed or not on the PATH; API brains use it for requests.".into(), Fix::Install),
+        Failure::Curl { exit, stderr } => (format!("The request to {} failed (curl {exit}): {}", p.base_url, one_line(stderr, 160)), Fix::Retry),
+        Failure::Local(e) => (e.clone(), Fix::Retry),
+    }
+}
+
+/// The provider's message in an error body: `{"error": {"message"}}`, `{"error": "text"}` or plain text.
+pub fn error_detail(text: &str) -> String {
+    let trimmed = text.trim();
+    let Ok(v) = serde_json::from_str::<Value>(trimmed) else { return one_line(trimmed, 300) };
+    let msg = v["error"]["message"].as_str().or(v["error"].as_str()).or(v["message"].as_str()).unwrap_or(trimmed);
+    one_line(msg, 300)
+}
+
+// ---- the loop -----------------------------------------------------------------------
+
+/// What the loop needs from the outside: a request, a tool, the person's steering, a stop flag.
+pub trait Host {
+    /// Makes one request and passes each `data:` payload to `data`.
+    fn request(&mut self, body: &Value, data: &mut dyn FnMut(&str)) -> Result<(), Failure>;
+    /// Runs one tool. Err: the message the model sees.
+    fn tool(&mut self, name: &str, args: &Value) -> Result<String, String>;
+    /// Messages the person sent during the turn, taken at most once.
+    fn steer(&mut self) -> Vec<String>;
+    fn stopped(&self) -> bool;
+}
+
+/// What stays the same for a brain's turns.
+pub struct Setup {
+    pub name: String,
+    pub profile: ApiProfile,
+    pub system: String,
+    pub tools: Vec<ToolDef>,
+}
+
+fn clip(text: &str) -> String {
+    if text.len() <= RESULT_LIMIT { return text.to_owned(); }
+    let at = (0..=RESULT_LIMIT).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+    format!("{}\n...(cut at {RESULT_LIMIT} bytes: ask for less, or for a narrower part)", &text[..at])
+}
+
+/// Runs one turn on `msgs` (which ends with the person's message): emits the events and always
+/// ends with `TurnDone`, after an `Error` when it failed.
+pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &mut dyn FnMut(BrainEvent)) {
+    let wire = setup.profile.wire();
+    let mut usage = TokenUsage { window: setup.profile.window(), ..TokenUsage::default() };
+    let mut output = 0;
+    let done = |emit: &mut dyn FnMut(BrainEvent), usage: TokenUsage| emit(BrainEvent::TurnDone { usage, cost: None });
+    for round in 0..MAX_ROUNDS {
+        if round > 0 { msgs.extend(host.steer().into_iter().map(Msg::User)); }
+        if host.stopped() { return done(emit, usage); }
+        let mut stream = Stream::new(wire);
+        let sent = host.request(&body(wire, &setup.profile.model, &setup.system, msgs, &setup.tools), &mut |d| {
+            for event in stream.data(d) { emit(event); }
+        });
+        if host.stopped() { return done(emit, usage); }
+        let failure = sent.err().or_else(|| stream.error.take().map(|detail| Failure::Http { status: 400, detail }));
+        if let Some(f) = failure {
+            let (message, fix) = explain(&f, &setup.name, &setup.profile);
+            emit(BrainEvent::Error { message, fix });
+            return done(emit, usage);
+        }
+        output += stream.output;
+        // The prompt of the latest request is what fills the window.
+        usage = TokenUsage { input: stream.input, output, cache_read: stream.cache_read, cache_write: stream.cache_write, window: usage.window };
+        let calls = stream.calls();
+        if !stream.text.is_empty() { emit(BrainEvent::Text(stream.text.clone())); }
+        if calls.is_empty() {
+            if stream.text.is_empty() {
+                emit(BrainEvent::Error { message: format!("{} sent an empty reply. Send your message again, or pick another model.", setup.profile.model), fix: Fix::Retry });
+            }
+            msgs.push(Msg::Assistant { text: stream.text, calls });
+            return done(emit, usage);
+        }
+        msgs.push(Msg::Assistant { text: stream.text, calls: calls.clone() });
+        let mut results = vec![];
+        for c in &calls {
+            let args = if c.args.trim().is_empty() { Ok(json!({})) } else { serde_json::from_str::<Value>(&c.args).map_err(|e| format!("the arguments are not valid JSON ({e}): send a JSON object")) };
+            emit(BrainEvent::ToolCall { name: c.name.clone(), summary: one_line(&format!("{} {}", c.name, c.args), 120) });
+            let outcome = if host.stopped() { Err("stopped by the person".to_owned()) } else { args.and_then(|a| host.tool(&c.name, &a)) };
+            let (ok, text) = match outcome { Ok(t) => (true, t), Err(e) => (false, e) };
+            emit(BrainEvent::ToolResult { ok, summary: one_line(&text, 120) });
+            results.push((c.id.clone(), clip(&text), ok));
+        }
+        msgs.push(Msg::Results(results));
+    }
+    let note = format!("I stopped after {MAX_ROUNDS} tool rounds in one turn. Tell me to continue, or give a narrower task.");
+    emit(BrainEvent::Text(note.clone()));
+    msgs.push(Msg::Assistant { text: note, calls: vec![] });
+    done(emit, usage);
+}
+
+// ---- curl ---------------------------------------------------------------------------
+
+/// curl's arguments for one request. Nothing secret: the key and URL are in [`config`].
+fn curl_args(body_file: &Path) -> Vec<String> {
+    ["-sS", "-N", "--fail-with-body", "--connect-timeout", "10", "--proto", "=http,https", "-K", "-", "--data-binary"]
+        .into_iter().map(String::from)
+        .chain([format!("@{}", body_file.display()), "-w".into(), format!("\n{STATUS_MARK}%{{http_code}}\n")]).collect()
+}
+
+/// The curl config written to its stdin: the URL, the headers and the key.
+fn config(profile: &ApiProfile, key: Option<&str>) -> String {
+    config_for(profile.wire(), &profile.url(), "text/event-stream", key)
+}
+
+fn config_for(wire: ApiWire, url: &str, accept: &str, key: Option<&str>) -> String {
+    let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r");
+    let mut c = format!("url = \"{}\"\nheader = \"content-type: application/json\"\nheader = \"accept: {accept}\"\n", q(url));
+    match (wire, key) {
+        (ApiWire::Anthropic, key) => {
+            c.push_str("header = \"anthropic-version: 2023-06-01\"\n");
+            if let Some(k) = key { c.push_str(&format!("header = \"x-api-key: {}\"\n", q(k))); }
+        }
+        (ApiWire::Openai, Some(k)) => c.push_str(&format!("header = \"authorization: Bearer {}\"\n", q(k))),
+        (ApiWire::Openai, None) => {}
+    }
+    c
+}
+
+/// The body of one `GET <root>/models`, the key in curl's config as for a request. Given 10 seconds.
+pub(super) fn get_models(profile: &ApiProfile, key: Option<&str>) -> Result<String, String> {
+    let mut child = crate::spawn::command("curl")
+        .args(["-sS", "--fail-with-body", "--max-time", "10", "--max-filesize", "4000000", "--proto", "=http,https", "-K", "-"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("cannot run curl: {e}"))?;
+    // A failed write shows as curl's own error below.
+    if let Some(mut stdin) = child.stdin.take() { let _ = stdin.write_all(config_for(profile.wire(), &profile.models_url(), "application/json", key).as_bytes()); }
+    let done = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
+    let body = String::from_utf8_lossy(&done.stdout).into_owned();
+    if done.status.success() { return Ok(body); }
+    let detail = if body.trim().is_empty() { one_line(&String::from_utf8_lossy(&done.stderr), 160) } else { error_detail(&body) };
+    Err(format!("{}: {detail}", done.status))
+}
+
+/// The request body on disk, readable by its owner only; gone when dropped.
+struct BodyFile(PathBuf);
+
+impl BodyFile {
+    fn write(body: &Value) -> Result<Self, String> { Self::write_in(&crate::mods::app_dir().join("tmp"), body) }
+
+    fn write_in(dir: &Path, body: &Value) -> Result<Self, String> {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let path = dir.join(format!("request-{}-{}.json", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&path).map_err(|e| format!("cannot write the request: {e}"))?;
+        let guard = Self(path);
+        file.write_all(body.to_string().as_bytes()).map_err(|e| format!("cannot write the request: {e}"))?;
+        Ok(guard)
+    }
+}
+
+impl Drop for BodyFile {
+    fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+}
+
+/// The running curl, so a stop can end it.
+#[derive(Default)]
+struct Handle {
+    stopped: AtomicBool,
+    child: Mutex<Option<Child>>,
+}
+
+impl Handle {
+    /// Ends the request in flight and makes the loop stop at its next check.
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        if let Some(child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { let _ = child.kill(); }
+    }
+}
+
+/// Requests through the system `curl`, and tools through [`tools::run`].
+struct Curl {
+    name: String,
+    profile: ApiProfile,
+    handle: Arc<Handle>,
+    pending: Arc<Mutex<VecDeque<String>>>,
+    cwd: PathBuf,
+}
+
+impl Host for Curl {
+    fn request(&mut self, body: &Value, data: &mut dyn FnMut(&str)) -> Result<(), Failure> {
+        let key = crate::secret::get(&self.name).map_err(Failure::Local)?;
+        if key.is_none() && !self.profile.is_local() { return Err(Failure::NoKey); }
+        let file = BodyFile::write(body).map_err(Failure::Local)?;
+        let mut child = crate::spawn::command("curl").args(curl_args(&file.0))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .spawn().map_err(|e| Failure::Curl { exit: 127, stderr: format!("cannot run curl: {e}") })?;
+        let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let (Some(mut stdin), Some(stdout), Some(mut stderr)) = (stdin, stdout, stderr) else {
+            let _ = child.kill();
+            return Err(Failure::Local("curl's pipes did not open".into()));
+        };
+        *self.handle.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+        // A stop that came before the child was stored must still end it.
+        if self.handle.stopped.load(Ordering::SeqCst) { self.handle.stop(); }
+        let wrote = stdin.write_all(config(&self.profile, key.as_deref()).as_bytes());
+        drop(stdin);
+        wrote.map_err(|e| Failure::Local(format!("cannot talk to curl: {e}")))?;
+        let (mut plain, mut status) = (String::new(), 0u16);
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Some(payload) = line.strip_prefix("data:") { data(payload.trim_start()); }
+            else if let Some(code) = line.strip_prefix(STATUS_MARK) { status = code.trim().parse().unwrap_or(0); }
+            else if !line.starts_with("event:") && !line.trim().is_empty() && plain.len() < 4000 { plain.push_str(&line); plain.push('\n'); }
+        }
+        let exit = {
+            let mut child = self.handle.child.lock().unwrap_or_else(|e| e.into_inner());
+            child.take().and_then(|mut c| c.wait().ok()).and_then(|s| s.code()).unwrap_or(-1)
+        };
+        let mut err = String::new();
+        let _ = stderr.read_to_string(&mut err);
+        if self.handle.stopped.load(Ordering::SeqCst) { return Ok(()); }
+        match (status, exit) {
+            (s, _) if s >= 400 => Err(Failure::Http { status: s, detail: error_detail(&plain) }),
+            (_, 0) => Ok(()),
+            (_, exit) => Err(Failure::Curl { exit, stderr: err.trim().to_owned() }),
+        }
+    }
+
+    fn tool(&mut self, name: &str, args: &Value) -> Result<String, String> { tools::run(name, args, &self.cwd) }
+
+    fn steer(&mut self) -> Vec<String> { self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect() }
+
+    fn stopped(&self) -> bool { self.handle.stopped.load(Ordering::SeqCst) }
+}
+
+// ---- the brain ----------------------------------------------------------------------
+
+/// What an API brain starts with.
+#[derive(Clone, Debug)]
+pub struct ApiSpec {
+    /// The profile's name: the keychain account.
+    pub name: String,
+    pub profile: ApiProfile,
+    /// The orchestrator's role, the memory boot packet and the thread's summary.
+    pub system: String,
+    /// The thread's recent turns, as the model should see them.
+    pub history: Vec<Msg>,
+    /// False for a memory job (summary, tidy): the model only writes text.
+    pub tools: bool,
+    pub cwd: PathBuf,
+}
+
+/// Starts the worker behind a [`Brain`]. A turn runs on the worker; `Interrupt` ends curl at once
+/// from the dispatcher, which is why they are two threads. Both block on channels.
+pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
+    let (input, inbox) = async_channel::unbounded::<Input>();
+    let (events, outbox) = async_channel::unbounded::<BrainEvent>();
+    let handle = Arc::new(Handle::default());
+    let pending = Arc::new(Mutex::new(VecDeque::<String>::new()));
+    let (wake, work) = std::sync::mpsc::channel::<()>();
+    let stopping = Arc::new(AtomicBool::new(false));
+
+    let worker = {
+        let (handle, pending, events) = (handle.clone(), pending.clone(), events);
+        std::thread::spawn(move || {
+            let setup = Setup { name: spec.name.clone(), profile: spec.profile.clone(), system: spec.system.clone(), tools: if spec.tools { tools::definitions() } else { vec![] } };
+            let mut msgs = spec.history;
+            let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), pending: pending.clone(), cwd: spec.cwd };
+            while work.recv().is_ok() {
+                let queued: Vec<String> = pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
+                if queued.is_empty() { continue; }
+                handle.stopped.store(false, Ordering::SeqCst);
+                msgs.extend(queued.into_iter().map(Msg::User));
+                run_turn(&setup, &mut msgs, &mut host, &mut |e| { let _ = events.send_blocking(e); });
+            }
+        })
+    };
+    let kill = {
+        let handle = handle.clone();
+        Arc::new(move || handle.stop())
+    };
+    let stop_flag = stopping.clone();
+    std::thread::spawn(move || {
+        while let Ok(item) = inbox.recv_blocking() {
+            match item {
+                Input::Command(BrainCommand::SendUser(t) | BrainCommand::Steer(t)) => {
+                    pending.lock().unwrap_or_else(|e| e.into_inner()).push_back(t);
+                    let _ = wake.send(());
+                }
+                Input::Command(BrainCommand::Interrupt) => handle.stop(),
+                // An API brain asks nothing of the person: tools go through the tier check instead.
+                Input::Command(BrainCommand::Approve { .. }) | Input::Line(_) | Input::Closed { .. } => {}
+                Input::Stop => break,
+            }
+        }
+        stop_flag.store(true, Ordering::SeqCst);
+        drop(wake);
+        let _ = worker.join();
+    });
+    (Brain::new(input, kill, stopping), outbox)
+}
+
+/// The history of a thread as the model should see it: the person's messages and its own
+/// replies. Tool chips and notices are not replayed; the summary carries what mattered.
+pub fn history(entries: &[crate::thread::Stamped]) -> Vec<Msg> {
+    use crate::thread::Entry;
+    let mut out: Vec<Msg> = vec![];
+    for e in entries.iter().skip_while(|e| !matches!(e.entry, Entry::User { .. })) {
+        match &e.entry {
+            Entry::User { text } => out.push(Msg::User(text.clone())),
+            Entry::Assistant { text, .. } => out.push(Msg::Assistant { text: text.clone(), calls: vec![] }),
+            _ => {}
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

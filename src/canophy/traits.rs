@@ -83,6 +83,10 @@ pub const BROWSER: WorldSize = WorldSize::new(960., 680.);
 /// A phone in its bezel (about 1:2) under the header.
 pub const SIM: WorldSize = WorldSize::new(340., 700.);
 
+/// The orchestrator chat: its opening size, and the smallest that keeps its composer usable.
+pub const CHAT: WorldSize = WorldSize::new(460., 680.);
+pub const CHAT_MIN: WorldSize = WorldSize::new(240., 280.);
+
 /// The declared behavior of a pane of `kind`.
 pub fn traits(kind: &Kind) -> Traits {
     let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, scrolls: false, enter: Enter::Never, content: Content::Text };
@@ -98,6 +102,7 @@ pub fn traits(kind: &Kind) -> Traits {
             Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), dockable: shape.dock, scrolls: shape.scroll, content: Content::Mod, ..base }
         }
         Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, scrolls: true, enter: Enter::Click, content: Content::Page, ..base },
+        Kind::Chat => Traits { default: CHAT, min: CHAT_MIN, dockable: true, scrolls: true, ..base },
         Kind::Sim { .. } => Traits { default: SIM, dockable: true, content: Content::Device, ..base },
     }
 }

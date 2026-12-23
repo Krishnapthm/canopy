@@ -20,6 +20,7 @@ canopy spawn codex --name docs -- Update the README for the new verbose flag.
 - `<program>` is any agent key from `programs.json`, such as `claude` or `codex`.
 - `--name` names the helper's pane.
 - `--model <model>` picks a model, when the agent CLI supports one.
+- `--device sim[:<udid>]` or `--device browser[:<url>]` also gives the helper a simulator or browser pane, leased to it. See [Verification](Verification).
 - Everything after `--` is the helper's first message, its task.
 
 The helper starts in the parent's folder and space, wired to the parent. When a task is given, Canopy adds one sentence to the end of it, with `<parent>` replaced by the parent's terminal address:

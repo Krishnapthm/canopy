@@ -62,7 +62,7 @@ pub(crate) fn hc_at<S: AsRef<str>>(socket: Option<&std::ffi::OsStr>, args: &[S],
 }
 
 /// The message in an `hc` error (`{"error":{"message":...}}` on stderr), else the text.
-fn hc_message(err: &str) -> String {
+pub(crate) fn hc_message(err: &str) -> String {
     serde_json::from_str::<Value>(err.trim()).ok().and_then(|v| v["error"]["message"].as_str().map(str::to_owned)).unwrap_or_else(|| err.trim().to_owned())
 }
 
@@ -102,6 +102,21 @@ impl Rec {
         // Some core versions wrap the record as {"terminal": {...}}.
         Rec::parse(addr, if v["terminal"].is_object() { &v["terminal"] } else { &v })
     }
+}
+
+/// What the core says about a terminal that Canopy's memory needs: its `canopy.role` and
+/// `canopy.project` labels and whether an agent runs in it.
+pub struct TerminalInfo {
+    pub role: Option<String>,
+    pub project: Option<String>,
+    pub agent: bool,
+}
+
+/// The core's record of a terminal; None when the core cannot be reached or the terminal is finished.
+pub fn terminal_info(addr: &str) -> Option<TerminalInfo> {
+    let rec = Rec::get(addr)?;
+    let label = |k: &str| rec.raw["labels"][k].as_str().filter(|v| !v.is_empty()).map(str::to_owned);
+    Some(TerminalInfo { role: label("canopy.role"), project: label("canopy.project"), agent: rec.agent })
 }
 
 // ---- `canopy wire` ------------------------------------------------------------------
@@ -175,7 +190,7 @@ impl Peer {
             let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_owned());
             return Peer { key: key.into(), name, rec: None, pane: Some(("file".into(), format!("file {path} - canopy pane {} {key}", pane.verbs().join("|")))) };
         }
-        if let Some(pane) = doc.panes.iter().find(|p| p.id == key && p.mod_name().is_some()) {
+        if let Some(pane) = doc.panes.iter().find(|p| p.id == key && (p.mod_name().is_some() || p.kind == crate::canvas::Kind::Chat)) {
             let kind = pane.kind_name();
             return Peer { key: key.into(), name: kind.into(), rec: None, pane: Some((kind.into(), format!("{kind} - canopy pane {} {key}", pane.verbs().join("|")))) };
         }
@@ -185,7 +200,7 @@ impl Peer {
                 crate::canvas::Kind::Sim { .. } => Some("simulator"),
                 crate::canvas::Kind::Terminal { .. } | crate::canvas::Kind::Sub { .. }
                 | crate::canvas::Kind::File { .. } | crate::canvas::Kind::Image { .. }
-                | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } => None,
+                | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } | crate::canvas::Kind::Chat => None,
             };
             if let Some(kind) = kind {
                 return Peer { key: key.into(), name: kind.into(), rec: None,
@@ -259,8 +274,10 @@ pub fn hook_idle() {}
 /// The argv `canopy spawn` runs: the program's `run` from programs.json, Canopy's flags, the
 /// model, then the first message with one sentence telling the child to report to `parent`
 /// (the terminal that spawned it) with `hc send` (nothing is added without a first message).
-fn spawn_argv(run: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
-    let mut argv = run.to_vec();
+fn spawn_argv(run: &[String], device_flags: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
+    // Device flags go first: `--allowedTools` takes many values, and the options session_launch
+    // adds after them (`--settings`) end the list before the prompt.
+    let mut argv = [run, device_flags].concat();
     let env = crate::programs::session_launch(&mut argv, exe);
     argv = crate::programs::env_argv(argv, env);
     if let Some(m) = model {
@@ -270,20 +287,22 @@ fn spawn_argv(run: &[String], model: Option<&str>, prompt: Option<&str>, parent:
     argv
 }
 
-/// `canopy spawn <program> --name <n> [--model <m>] [-- <prompt>]`: starts another agent as a
-/// real terminal beside the caller, wired to it (the core records the caller as its parent).
+/// `canopy spawn <program> --name <n> [--model <m>] [--device <spec>] [-- <prompt>]`: starts another
+/// agent as a real terminal beside the caller, wired to it (the core records the caller as its
+/// parent). With `--device` it first opens a simulator or browser pane for it (see src/verify.rs).
 fn spawn(args: &[String]) -> Result<String, Failed> {
-    const USAGE: &str = "usage: canopy spawn <program> --name <name> [--model <model>] [-- <first message>]";
+    const USAGE: &str = "usage: canopy spawn <program> --name <name> [--model <model>] [--device sim[:<udid>]|browser[:<url>]] [-- <first message>]";
     let (head, prompt) = match args.iter().position(|a| a == "--") {
         Some(i) => (&args[..i], Some(args[i + 1..].join(" ")).filter(|p| !p.trim().is_empty())),
         None => (args, None),
     };
-    let (mut program, mut name, mut model) = (None, None, None);
+    let (mut program, mut name, mut model, mut device) = (None, None, None, None);
     let mut words = head.iter();
     while let Some(w) = words.next() {
         match w.as_str() {
             "--name" => name = words.next().cloned(),
             "--model" => model = words.next().cloned(),
+            "--device" => device = Some(crate::verify::DeviceSpec::parse(words.next().ok_or_else(|| (2, "--device needs sim[:<udid>] or browser[:<url>]".to_owned()))?).map_err(|e| (2, e))?),
             _ if program.is_none() && !w.starts_with('-') => program = Some(w.clone()),
             _ => return fail(format!("unexpected '{w}'\n{USAGE}")),
         }
@@ -296,10 +315,22 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
         let keys: Vec<&str> = known.iter().filter_map(|p| p["key"].as_str()).collect();
         return fail(format!("'{program}' is not an agent Canopy knows: {}", keys.join(", ")));
     };
+    // Only a device helper gets the agent's `device_flags` (pre-allowed pane and verify commands).
+    let device_flags: Vec<String> = if device.is_some() { serde_json::from_value(run["device_flags"].clone()).unwrap_or_default() } else { Vec::new() };
     let run: Vec<String> = serde_json::from_value(run["run"].clone()).unwrap_or_default();
     let me = Me::new()?;
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "canopy".into());
-    let argv = spawn_argv(&run, model.as_deref(), prompt.as_deref(), &me.rec.addr, &exe);
+    // A device opens first, so the helper's message can name its pane; the app wires it to the
+    // helper and leases it when the helper's terminal shows up (label canopy.device).
+    let mut device_pane = None;
+    if let Some(spec) = &device {
+        let shared = crate::settings::load_person().is_ok_and(|p| p.verify_devices == crate::lease::Devices::Shared);
+        let reply = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, shared)})).map_err(|e| (2, e))?;
+        if let Some(error) = reply["error"].as_str() { return fail(error); }
+        device_pane = Some(reply["pane"].as_str().ok_or_else(|| (2, "the window opened no device pane".to_owned()))?.to_owned());
+    }
+    let prompt = match &device_pane { Some(pane) => Some(crate::verify::start_message(prompt.as_deref(), pane)), None => prompt };
+    let argv = spawn_argv(&run, &device_flags, model.as_deref(), prompt.as_deref(), &me.rec.addr, &exe);
     // `hc run` from inside a core terminal makes the caller the parent. `hc()` runs it from the
     // home folder, so the child's folder is passed: the one the caller works in.
     let mut hc_args = vec!["run".to_owned(), "--bg".into(), "--name".into(), name.clone()];
@@ -310,11 +341,15 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     if let Some(space) = me.rec.raw["labels"]["herdr.space"].as_str().filter(|v| !v.is_empty()) {
         hc_args.extend(["--label".into(), format!("herdr.space={space}")]);
     }
+    if let Some(pane) = &device_pane {
+        hc_args.extend(["--label".into(), format!("{}={pane}", crate::verify::DEVICE_LABEL)]);
+    }
     hc_args.push("--".into());
     hc_args.extend(argv);
     let refs: Vec<&str> = hc_args.iter().map(String::as_str).collect();
     match hc(&refs, Duration::from_secs(30)) {
-        Ok((0, ..)) => Ok(format!("started {name}, wired to you. It reports back with hc send; wait for it with hc wait --children any, and find its address with canopy wire")),
+        Ok((0, ..)) => Ok(format!("started {name}{}, wired to you. It reports back with hc send; wait for it with hc wait --children any, and find its address with canopy wire",
+            device_pane.map(|p| format!(" with device {p} (leased to it, wired to you)")).unwrap_or_default())),
         Ok((_, _, err)) => fail(hc_message(&err)),
         Err(e) => fail(e),
     }
@@ -441,7 +476,9 @@ pub fn hook(program: Option<&str>) {
         Err(error) => eprintln!("Canopy could not save the session: {error}"),
     }
     let fresh = matches!(event, WireEvent::SessionStart);
-    let session_note = fresh.then(crate::programs::session_note);
+    // The orchestrator's memory (L0) rides along once, at session start. Other terminals get nothing.
+    let memory_note = if fresh && std::env::var_os("HC_SOCKET").is_some_and(|s| Path::new(&s).exists()) { crate::memory::boot_note(&terminal, None) } else { None };
+    let session_note = fresh.then(crate::programs::session_note).map(|note| match memory_note { Some(m) => format!("{note}\n\n{m}"), None => note });
     let Ok(doc) = load_doc() else {
         if let Some(note) = session_note {
             println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": note}}));
@@ -588,7 +625,7 @@ mod tests {
     #[test]
     fn spawn_runs_the_program_with_flags_model_and_task() {
         let run = vec!["claude".to_owned()];
-        let argv = spawn_argv(&run, Some("haiku"), Some("review src/x.rs"), "t7", "/c");
+        let argv = spawn_argv(&run, &[], Some("haiku"), Some("review src/x.rs"), "t7", "/c");
         let program = argv.iter().position(|arg| arg == "claude").unwrap();
         if cfg!(unix) {
             assert_eq!(argv[0], "env");
@@ -599,8 +636,18 @@ mod tests {
         assert_eq!(argv[argv.len() - 3..argv.len() - 1], ["--model", "haiku"]);
         let task = argv.last().unwrap();
         assert!(task.starts_with("review src/x.rs\n\n") && task.contains("hc send t7 "), "{task}");
-        let pi = spawn_argv(&["pi".to_owned()], None, None, "t7", "/c");
+        let pi = spawn_argv(&["pi".to_owned()], &[], None, None, "t7", "/c");
         assert_eq!(pi.last().map(String::as_str), Some("pi"), "no task, nothing appended");
+    }
+
+    #[test]
+    fn device_flags_never_swallow_the_task() {
+        let device = ["--allowedTools".to_owned(), "Bash(canopy pane:*)".to_owned()];
+        let argv = spawn_argv(&["claude".to_owned()], &device, None, Some("check login"), "t7", "/c");
+        let at = argv.iter().position(|arg| arg == "--allowedTools").unwrap();
+        assert_eq!(argv[at + 1], "Bash(canopy pane:*)");
+        assert!(argv[at + 2].starts_with("--"), "an option ends the many-valued list before the task: {argv:?}");
+        assert!(!spawn_argv(&["claude".to_owned()], &[], None, None, "t7", "/c").contains(&"--allowedTools".to_owned()), "no device, no extra allows");
     }
 
     #[test]

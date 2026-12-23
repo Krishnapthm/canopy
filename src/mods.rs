@@ -97,14 +97,26 @@ pub fn write_workspace() -> std::io::Result<()> {
     sync_defaults(&mods_dir(), &dir.join("installed.json"), DEFAULT_MODS)
 }
 
-static SYNC_NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Something installing the defaults did to the person's own files, to tell them.
+pub enum SyncNote {
+    /// Their edits of a shipped mod or layout moved to this name.
+    Edited(String),
+    /// Their edited copy of this mod stays, but the app now draws it itself.
+    Native(String),
+}
 
-pub fn take_sync_notes() -> Vec<String> {
+static SYNC_NOTES: std::sync::Mutex<Vec<SyncNote>> = std::sync::Mutex::new(Vec::new());
+
+pub fn take_sync_notes() -> Vec<SyncNote> {
     std::mem::take(&mut *SYNC_NOTES.lock().unwrap())
 }
 
 fn edited_note(clone: &str) {
-    SYNC_NOTES.lock().unwrap().push(clone.to_owned());
+    SYNC_NOTES.lock().unwrap().push(SyncNote::Edited(clone.to_owned()));
+}
+
+fn replaced_note(name: &str) {
+    SYNC_NOTES.lock().unwrap().push(SyncNote::Native(name.to_owned()));
 }
 
 fn edited_name(parent: &Path, name: &str, suffix: &str) -> String {
@@ -133,6 +145,10 @@ fn layout_mods(dir: &Path) -> std::collections::BTreeSet<String> {
     out
 }
 
+/// Names that were shipped mods and are now drawn by the app. An untouched shipped copy is
+/// removed even while a layout names it; an edited one stays on disk and is not loaded.
+const NATIVE: &[&str] = &["chat"];
+
 fn sync_defaults(mods: &Path, installed_path: &Path, shipped_mods: &[(&str, &[u8])]) -> std::io::Result<()> {
     let text = std::fs::read_to_string(installed_path).unwrap_or_default();
     let mut installed: Installed = serde_json::from_str(&text).unwrap_or_default();
@@ -141,10 +157,13 @@ fn sync_defaults(mods: &Path, installed_path: &Path, shipped_mods: &[(&str, &[u8
     // A layout that survived the update (edited, or a clone) keeps the mods it names: they stay
     // recorded, so they go on a later start once no layout uses them.
     let used = layout_mods(&installed_path.with_file_name("layouts"));
-    for name in dropped.into_iter().filter(|n| !used.contains(n)) {
+    for name in dropped.into_iter().filter(|n| NATIVE.contains(&n.as_str()) || !used.contains(n)) {
         let target = mods.join(&name);
         if installed.get(&name).is_some_and(|was| target.exists() && as_shipped(&target, was)) {
             std::fs::remove_dir_all(&target)?;
+        } else if NATIVE.contains(&name.as_str()) && target.exists() {
+            // Kept, but no longer run: say so once (the name leaves the record below).
+            replaced_note(&name);
         }
         installed.remove(&name);
     }
@@ -449,6 +468,7 @@ pub fn pane_shape(kind: &str) -> Option<PaneShape> {
 /// Every mod folder that has a main.js. Refreshes the canvas pane shapes.
 pub fn scan() -> Vec<Found> {
     let mut found = scan_dir(&mods_dir(), "");
+    found.retain(|f| !NATIVE.contains(&f.id.as_str()));
     found.extend(scan_dir(&frame_dir(), "frame-"));
     found.sort_by(|a, b| a.id.cmp(&b.id));
     let shapes = found.iter().filter_map(|f| {
@@ -1274,6 +1294,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         })
         .function("paneKinds", |_| {
             let mut kinds: Vec<_> = crate::canvas::PANE_KINDS.iter().filter(|(kind, _)| *kind != "sim" || crate::sim::available()).map(|(kind, verbs)| json!({"kind":kind,"verbs":verbs})).collect();
+            if let Some(chat) = kinds.iter_mut().find(|k| k["kind"] == "chat") { *chat = json!({"kind":"chat","verbs":chat["verbs"],"label":"Orchestrator","icon":"icons/chat.svg","dock":true}); }
             kinds.extend(scan().into_iter().filter_map(|f| f.hint.pane.map(|p| json!({"kind":format!("mod:{}", f.id),"verbs":crate::canvas::MOD_VERBS,"label":p.label,"icon":p.icon,"dock":p.shape.is_some_and(|s| s.dock)}))));
             Ok(to_host(&Value::Array(kinds)))
         })
@@ -1386,6 +1407,20 @@ pub fn apply_theme(cx: &mut App) {
             theme.tokens.colors = colors;
         }
         Err(e) => tracing::error!("theme did not map onto mod tokens: {e}"),
+    }
+    chat_tokens().set(cx);
+}
+
+/// The theme as the chat's components read it (shadcn's names).
+fn chat_tokens() -> ai_elements::Tokens {
+    let c = crate::settings::color_or_literal;
+    let s = crate::settings::get();
+    ai_elements::Tokens {
+        dark: s.dark, background: c("background"), foreground: c("foreground"), popover: c("popover"), popover_foreground: c("foreground"),
+        primary: c("solid"), primary_foreground: c("solid_foreground"), secondary: c("raised"), secondary_foreground: c("foreground"),
+        muted: c("raised"), muted_foreground: c("muted"), accent: c("hover"), accent_foreground: c("foreground"),
+        destructive: c("blocked"), warning: c("working"), info: c("blue"), border: c("border"), input: c("input"), ring: c("ring"), selection: c("selection"),
+        font_sans: s.ui_font_family.clone().into(), font_mono: s.font_family.clone().into(),
     }
 }
 
@@ -1876,6 +1911,26 @@ mod tests {
         sync_layouts(&root, &[("a", "a3")]).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("a.json")).unwrap(), "a3");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_mod_the_app_now_draws_is_removed_unless_edited() {
+        let root = std::env::temp_dir().join(format!("canopy-native-mod-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (mods, record) = (root.join("mods"), root.join("installed.json"));
+        std::fs::create_dir_all(root.join("layouts")).unwrap();
+        // A layout naming it does not keep it, unlike other dropped mods.
+        std::fs::write(root.join("layouts/mine.json"), r#"{"id":"b","type":"block","content":{"mod":"chat"}}"#).unwrap();
+        let v1: &[(&str, &[u8])] = &[("chat/main.js", b"c1")];
+        sync_defaults(&mods, &record, v1).unwrap();
+        sync_defaults(&mods, &record, &[]).unwrap();
+        assert!(!mods.join("chat").exists());
+        sync_defaults(&mods, &record, v1).unwrap();
+        std::fs::write(mods.join("chat/main.js"), "mine").unwrap();
+        sync_defaults(&mods, &record, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(mods.join("chat/main.js")).unwrap(), "mine", "edits stay on disk");
+        assert!(!std::fs::read_to_string(&record).unwrap().contains("chat"), "and are reported once");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

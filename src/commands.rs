@@ -3,6 +3,7 @@
 //! `canopy do` all run these; key checks, `canopy commands` and the docs come
 //! from this list. Mods' own commands are `<mod>.<command>`.
 
+use crate::tier::{Authority, Effect};
 use serde_json::{Value, json};
 
 pub struct Arg {
@@ -14,18 +15,31 @@ pub struct Command {
     pub name: &'static str,
     pub args: &'static [Arg],
     pub about: &'static str,
+    /// The least an agent caller must be to run it on its target (see src/tier.rs).
+    pub authority: Authority,
+    /// What it does to the world, for `orchestrator.confirm`.
+    pub effect: Effect,
 }
 
-const fn req(name: &'static str) -> Arg {
+impl Command {
+    /// Sets who may run it and what it does, for commands that agents must not run freely.
+    const fn with(mut self, authority: Authority, effect: Effect) -> Self {
+        self.authority = authority;
+        self.effect = effect;
+        self
+    }
+}
+
+pub(crate) const fn req(name: &'static str) -> Arg {
     Arg { name, required: true }
 }
 
-const fn opt(name: &'static str) -> Arg {
+pub(crate) const fn opt(name: &'static str) -> Arg {
     Arg { name, required: false }
 }
 
 const fn cmd(name: &'static str, args: &'static [Arg], about: &'static str) -> Command {
-    Command { name, args, about }
+    Command { name, args, about, authority: Authority::Anyone, effect: Effect::Harmless }
 }
 
 pub const COMMANDS: &[Command] = &[
@@ -49,19 +63,49 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.nudge", &[req("direction")], "Move the selected cell left, right, up or down by one canvas gap, with one undo step."),
     cmd("canvas.new", &[opt("like")], "Create a terminal beside the selected cell, in its space. With like: true, start what the selected cell runs (an agent or other startable program), else a plain terminal."),
     cmd("canvas.agents", &[], "Open the installed agent list beside the selected cell."),
-    cmd("canvas.resume", &[req("pane")], "Resume the saved agent session in its terminal pane. Only the person can run it."),
-    cmd("canvas.close_focused", &[], "Close the focused Files panel tab, or the one selected canvas pane. A browser closes its active tab, and its last tab closes the pane; with several or no panes selected, nothing closes. Only the person can run it."),
-    cmd("canvas.close", &[opt("terminal"), opt("terminals"), opt("confirmed"), opt("dont_ask"), opt("pane"), opt("panes"), opt("wired")], "Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking; working sub-agents refuse. Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts."),
+    cmd("canvas.resume", &[req("pane")], "Resume the saved agent session in its terminal pane. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("canvas.close_focused", &[], "Close the focused Files panel tab, or the one selected canvas pane. A browser closes its active tab, and its last tab closes the pane; with several or no panes selected, nothing closes. Only the person can run it.").with(Authority::User, Effect::Destroys),
+    cmd("canvas.close", &[opt("terminal"), opt("terminals"), opt("confirmed"), opt("dont_ask"), opt("pane"), opt("panes"), opt("wired")], "Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking; working sub-agents refuse. Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.").with(Authority::Peer, Effect::Destroys),
     cmd("canvas.note_new", &[opt("point")], "Open a sticky note on the canvas. The optional point is in world coordinates."),
-    cmd("canvas.pane_new", &[req("kind"), opt("path"), opt("url"), opt("udid"), opt("wire"), opt("point"), opt("place"), opt("pinned"), opt("opener"), opt("reuse")], "Open a file, browser, sim (on a Mac with Xcode), plan preview, or mod:<name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or \"booted\") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is \"panel\" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), \"canvas\" (at point, the middle of the view by default) or \"pinned\" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise."),
+    cmd("canvas.pane_new", &[req("kind"), opt("path"), opt("url"), opt("udid"), opt("wire"), opt("point"), opt("place"), opt("pinned"), opt("opener"), opt("reuse"), opt("device")], "Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window), or mod:<name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or \"booted\") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is \"panel\" (a tab in the Files panel, the default for browsers, sims, the chat and dockable mod panes such as mod:changes), \"canvas\" (at point, the middle of the view by default) or \"pinned\" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device: true marks a pane opened for `canopy spawn --device`: with reuse it takes only a wired pane nobody has leased, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise."),
     cmd("canvas.pane_comment_add", &[req("target"), req("anchor"), req("text"), opt("point")], "Add a pane comment or open its shared inline editor when text is empty. Targets and anchors use the typed shapes in paneComments and addPaneComment; the optional point is in window coordinates."),
     cmd("canvas.pane_comment_target", &[req("target"), req("to")], "Choose the running agent a pane's comments go to, as the Choose agent menu does. to is a terminal address from the pane's ranked agents."),
     cmd("canvas.pane_comment_send", &[req("target"), opt("to"), opt("id")], "Send one pane comment by id, or the full target set when id is omitted, to a running agent. Pass to to choose the recipient; otherwise Canopy uses the live choice or sole wire."),
-    cmd("canvas.pane_dock", &[opt("pane"), opt("docked")], "Dock a browser, sim or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in the Files panel, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked."),
+    cmd("canvas.pane_dock", &[opt("pane"), opt("docked")], "Dock a browser, sim, chat or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in the Files panel, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked."),
     cmd("canvas.pane_pin", &[opt("pane"), opt("pinned")], "Pin a pane where it shows on screen, so it stays there while the canvas pans and zooms, or with pinned false move it back onto the canvas. Without pinned it toggles. Acts on pane, else the selected pane. Replies with pane and pinned."),
     cmd("canvas.pane_set", &[req("pane"), req("props")], "Merge props (an object) into a mod pane's saved props; mods save their state with it, and a string props.text is what canopy pane read returns. Replies with nothing."),
     cmd("canvas.hand", &[opt("on")], "Hand tool: while on, a left drag anywhere on the canvas pans, as with Space held. Without on it toggles."),
     cmd("canvas.pane_read", &[req("pane")], "A pane's text inside a <pane-content> envelope that marks it as untrusted, cut at 256 KiB. Replies with text."),
+    cmd("canvas.pane_lease", &[req("pane")], "Hold a simulator or browser pane so no other agent drives it (tap, swipe, type, press, open and the browser's page changes are refused for them; read and shot never are). The person and the orchestrator are never refused. The lease ends when you release it, your terminal exits, or verify.lease_timeout seconds pass without you driving the pane. Needs the pane wired to you or the orchestrator role. Replies with pane and holder.").with(Authority::Peer, Effect::Changes),
+    cmd("canvas.pane_release", &[req("pane")], "End the lease on a pane. Its holder, the orchestrator and the person may; another agent is refused. Replies with pane and the former holder."),
+    cmd("verify.report", &[req("check"), req("pass"), opt("shots"), opt("steps")], "A helper reports one check to the orchestrator chat: check (a short name), pass (true or false), shots (absolute paths of saved screenshots, the evidence) and steps (how to reproduce, plain text). The chat shows it; a helper started with --device that finishes without one is flagged unverified. Only an agent can run it."),
+    cmd("canvas.pane_list", &[opt("group"), opt("lines")], "List every pane on the canvas: id, kind, name, project, group, status, role, parent, wired peers, lease holder and, for each terminal, its last lines (lines, default orchestrator.recent_lines) inside a <pane-content> envelope that marks them untrusted. group keeps one group's panes. Any agent may run it."),
+    cmd("chat.hello", &[], "The orchestrator chat pane opened: send it the chat's state and the thread's history. Only the person can run it.").with(Authority::User, Effect::Harmless),
+    cmd("chat.send", &[req("text")], "Send a message to the orchestrator chat's brain. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.stop", &[], "Interrupt the chat's running turn. Only the person can run it.").with(Authority::User, Effect::Harmless),
+    cmd("chat.approve", &[req("id"), req("decision")], "Answer a tool approval the brain is waiting on (id): decision is allow, deny or always. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.brain", &[opt("name"), opt("model")], "Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. model picks one of its models in the same switch. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.model", &[opt("model")], "Pick the brain's model; empty is the CLI's default. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.effort", &[opt("effort")], "Pick the brain's effort; empty is the CLI's default. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.project", &[opt("slug"), opt("follow")], "Show the chat thread of the project slug, or with follow: true follow the active space again. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.new_thread", &[], "Start a new, empty chat thread in the current project. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.terminal", &[], "Open a terminal that resumes the chat thread's brain session. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.apply_now", &[], "Stop the chat's running turn and make the brain, model or effort change that waits for it to end. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.api_key", &[opt("name"), opt("key")], "Store the API key of the api brain name (default: the chat's) in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.api_key_remove", &[opt("name")], "Delete the key of the api brain name (default: the chat's) from the system keychain. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.memory", &[], "Open the Memory tab of the Files panel. Only the person can run it.").with(Authority::User, Effect::Harmless),
+    cmd("memory.refresh", &[], "Send the Memory pane the files and review items of the memory folder. Only the person can run it.").with(Authority::User, Effect::Harmless),
+    cmd("memory.forget", &[req("file")], "Forget a memory file (a path like notes/x.md relative to the memory folder): its lines are tombstoned in forgotten.md, then it is deleted, as `canopy memory forget` does. Only the person can run it.").with(Authority::User, Effect::Destroys),
+    cmd("memory.review", &[req("action"), req("n")], "Accept or reject item n of the memory review list: action is accept or reject, as `canopy memory review accept|reject <n>` does. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("group.set", &[req("pane"), opt("name")], "Put a pane in the named group, or take it out with an empty name. A terminal keeps its group as the core label canopy.group; another pane keeps it in canvas.json. Replies with pane and group.").with(Authority::Peer, Effect::Changes),
+    cmd("group.tile", &[req("name")], "Turn on tile view for the panes in a group only (two or more terminals or agents). Leaves tile view first when it is already on."),
+    cmd("orchestrator.set", &[req("terminal")], "Make a terminal the one orchestrator (core label canopy.role=orchestrator); the previous one loses the role. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("orchestrator.clear", &[], "Take the orchestrator role away. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("orchestrator.run", &[req("command"), opt("args"), opt("dont_ask")], "What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also sets orchestrator.confirm to never. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("config.get", &[req("key")], "Read one config.toml setting by its section.name (for example orchestrator.confirm). Replies with key and value. Only the orchestrator may run it.").with(Authority::Orchestrator, Effect::Harmless),
+    cmd("config.set", &[req("key"), req("value")], "Write one config.toml setting, checked like the file is at start (an unknown key or a bad value is refused and nothing is written). Only the orchestrator may run it.").with(Authority::Orchestrator, Effect::Changes),
+    cmd("agent.stop", &[req("terminal")], "End an agent's terminal and the helpers it started. The orchestrator or the agent that spawned it may; an orchestrator's stop asks the person per orchestrator.confirm.").with(Authority::Spawner, Effect::Destroys),
+    cmd("agent.check", &[req("terminal"), req("verb")], "Ask whether the caller may send to, wait for or read a terminal (verb: send, wait or read). Replies with ok or the refusal. `canopy send|wait|read` call it first.").with(Authority::Peer, Effect::Harmless),
     cmd("canvas.pane_shot", &[req("pane"), opt("path")], "Save a pane as drawn on screen to a PNG (default: <temp>/canopy/<pane>.png); refuses when it is off screen. Replies with path."),
     cmd("canvas.pane_open", &[req("pane"), req("target"), opt("tab")], "Point a browser or simulator pane at a target. A browser loads an HTTP(S) address, an absolute local path or a file URL in its active tab and makes it Home. Pass tab: new to open the URL in a new browser tab. A bare localhost:3000 uses http. Open URL without a target focuses the address field when a browser pane is given or selected. A sim takes a udid or \"booted\" (refreshing the screenshot when already showing that device) or a URL to open on its device, booting it first; the reply waits for the device and includes name, runtime, state and url, or a screenshot path when no url was opened. A browser reply waits until the page has loaded and adds title."),
     cmd("canvas.browser_tab_new", &[opt("pane"), opt("url")], "Open a new tab in a browser pane. Pass an HTTP(S) address, an absolute local path or a file URL, or omit url for an empty tab. Replies with pane and tab. With no pane and no single browser pane selected, runs canvas.new."),
@@ -139,16 +183,16 @@ pub const COMMANDS: &[Command] = &[
     cmd("space.move", &[req("id"), req("index")], "Move a space to a position (1 = first)."),
     cmd("tab.new", &[opt("name"), opt("space"), opt("folder"), opt("argv"), opt("task"), opt("mod"), opt("props")],
         "Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). With no space open, a person's new tab starts a space (as space.new)."),
-    cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked)."),
+    cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked).").with(Authority::Orchestrator, Effect::Destroys),
     cmd("tab.rename", &[opt("id"), opt("name")], "Rename a tab (asks the person when no name; an empty name: called by its number again)."),
     cmd("tab.move", &[req("id"), req("index")], "Move a tab to a position in its space (1 = first)."),
     cmd("pane.split", &[req("direction"), opt("pane"), opt("argv"), opt("mod"), opt("props")], "Open a terminal to the \"right\" or \"down\" of the pane. Defaults to the selected canvas pane or focused Classic pane. Classic also accepts a mod and its props."),
-    cmd("pane.close", &[opt("pane")], "Close a pane. On the canvas, use the canvas pane ID and its normal close confirmations."),
+    cmd("pane.close", &[opt("pane")], "Close a pane. On the canvas, use the canvas pane ID and its normal close confirmations.").with(Authority::Peer, Effect::Destroys),
     cmd("terminal.open", &[opt("argv"), opt("folder"), opt("place"), opt("name")], "Start a terminal: as a new tab (place \"tab\", default), or \"right\"/\"down\" of the focused pane."),
     cmd("terminal.keep", &[req("terminal"), opt("place")], "Give a running terminal without a pane (a sub-agent) a pane: a new tab, or \"right\"/\"down\"."),
     cmd("terminal.park", &[req("terminal")], "Take a terminal's pane away and disable core keep; it keeps running (a sub-agent shows under its parent again)."),
     cmd("terminal.pin", &[req("terminal"), req("pinned")], "Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pins are kept with the terminal, so every Canopy client shows them, and end with it."),
-    cmd("terminal.kill", &[req("terminal")], "End a terminal. The core also ends the helpers it started, unless they were started with --outlive-parent."),
+    cmd("terminal.kill", &[req("terminal")], "End a terminal. The core also ends the helpers it started, unless they were started with --outlive-parent.").with(Authority::Spawner, Effect::Destroys),
     // What you see.
     cmd("space.select", &[opt("index"), opt("id")], "Show a space (by position or id). On the canvas this enters the space, like opening its card on Home."),
     cmd("space.next", &[], "Show the next space."),
@@ -194,7 +238,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("usage.refresh", &[], "Reread every agent's plan limits in the open Usage popup."),
     cmd("app.settings", &[opt("section")], "Open the settings (section: look, keyboard, shortcuts, alerts)."),
     cmd("app.open_config", &[], "Open config.toml as a source tab in the Files panel."),
-    cmd("app.reset", &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),
+    cmd("app.reset", &[], "The escape hatch: set the shown layout and keys aside, back to the default screen.").with(Authority::Orchestrator, Effect::Destroys),
     cmd("app.theme", &[req("name")], "Use a theme (a preset or themes/<name>.json)."),
     cmd("app.zoom_in", &[], "Make everything bigger."),
     cmd("app.zoom_out", &[], "Make everything smaller."),
@@ -202,11 +246,11 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.menu", &[opt("group")], "Open the shared primary command menu, optionally a named group."),
     cmd("app.update_check", &[], "Ask GitHub for the newest Canopy release and toast whether this one is current. Works whatever updates.check says."),
     cmd("app.update", &[opt("version")], "Install the newest release with install.sh when this copy came from it, then toast to relaunch; any other copy opens the release page (version, from the update toast, names the page). Only the person can run it."),
-    cmd("app.quit", &[], "Quit Canopy. Terminals keep running in the core."),
+    cmd("app.quit", &[], "Quit Canopy. Terminals keep running in the core.").with(Authority::Orchestrator, Effect::Destroys),
     cmd("app.hide", &[], "Hide the app (macOS)."),
     cmd("app.hide_others", &[], "Hide other apps (macOS)."),
     cmd("app.show_all", &[], "Show all apps (macOS)."),
-    cmd("window.close", &[], "Close the window (on Linux, quits)."),
+    cmd("window.close", &[], "Close the window (on Linux, quits).").with(Authority::Orchestrator, Effect::Destroys),
     cmd("window.minimize", &[], "Minimize the window."),
     cmd("window.maximize", &[], "Maximize the window, or back."),
     cmd("canvas.pane_quote", &[], "Send the selected PDF text to its wired agent, or add a comment to the selected image."),

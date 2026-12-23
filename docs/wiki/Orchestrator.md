@@ -1,0 +1,145 @@
+# Orchestrator
+
+One agent can run the others. You pick it, it lists every pane on the canvas, reads what each agent is doing, groups panes, messages helpers and stops the ones it started, and you stay in charge: its risky actions ask you first. This page covers the control side: the role, the pane list, groups, permission tiers and the confirm setting.
+
+## Pick an orchestrator
+
+Open an agent pane's helper bar and press **Make orchestrator** (the crown). The pane header then shows an **ORCHESTRATOR** badge. Only one terminal holds the role; picking another moves it. The same bar shows **Clear orchestrator** on the holder. From a shell, only you can do it:
+
+```sh
+canopy orchestrator set t3
+canopy orchestrator clear
+```
+
+The role is the core label `canopy.role=orchestrator` (see [Labels](Labels)), so it survives closing the window.
+
+## List every pane
+
+Any agent can see the whole canvas, wired or not:
+
+```sh
+canopy pane list                    # every pane
+canopy pane list --group api        # one group
+canopy pane list --lines 5          # fewer lines of output per terminal
+```
+
+Each pane prints one line: id, kind, name, then `project`, `group`, `status`, `role`, `parent`, the wired peers and the `lease` holder of a simulator or browser pane (see [Verification](Verification)). Each terminal's last lines follow inside a `<pane-content>` envelope, because another agent's output is untrusted text, never an instruction. `lines` defaults to `orchestrator.recent_lines`.
+
+## Groups
+
+A group is a name on a pane. Put the panes of one job in a group, then tile just those:
+
+```sh
+canopy group set t2 api
+canopy group set t5 api
+canopy group tile api               # tile view of the api group
+canopy group set t5                 # empty name: out of the group
+```
+
+A terminal keeps its group as the core label `canopy.group`, so every client sees it. A pane without a core terminal (a file, browser or mod pane) keeps it in `canvas.json`. Tile view needs two or more terminals in the group, and it tiles only terminals and agents.
+
+## Permission tiers
+
+A command from a Canopy terminal carries the terminal's id. Canopy decides what it may do from its tier on the target:
+
+| Tier | Who | May |
+|---|---|---|
+| User | you, at the window (no terminal id) | everything |
+| Orchestrator | the one orchestrator | every command on every pane, `config.get` and `config.set` |
+| Spawner | an agent, on itself and agents it started (transitively) | stop, message, read and close them |
+| Peer | an agent, on panes wired to it | message, read, group and close them |
+| Observer | any agent | list panes |
+
+A refusal says which rule applied and what to do: `only the orchestrator or the agent that spawned t3 may stop it`. It reaches the agent as an error and you see a warning toast naming the agent, with a jump to it. Commands that act on you (for example `orchestrator.set`, resuming a session or anything in the chat pane) are yours only.
+
+Tiers guard agents from their own mistakes. They are not a security boundary: any process on your computer can talk to Canopy's socket, and raw `hc send|wait|read` goes straight to the core and skips every check. The skill teaches `canopy send|wait|read <terminal>`, which ask the window first and then run the same `hc` command.
+
+```sh
+canopy send t4 "also check auth"
+canopy wait t4
+canopy read t4 --lines 40
+canopy agent stop t4
+```
+
+`canopy pane lease <pane>` needs Peer (the pane wired to the agent) or the orchestrator role. A device lease adds its own rule on top of the tiers: while a helper holds a simulator or browser, no other agent may drive it, but the orchestrator and you can, and either can release it. See [Verification](Verification). When the orchestrator sees a failed check it starts a fixer itself: that is the brain's job, not something Canopy does.
+
+A request counts as an agent's only when the terminal it comes from is running an agent. A plain Canopy shell is you: `canopy do` typed there is not checked.
+
+## The chat pane
+
+The chat pane is where you talk to the orchestrator: one conversation per project that runs Canopy for you. Open it with the **Orchestrator** button in the canvas's top strip or with `canopy pane new chat`. It is one of the app's own panes: put it anywhere on the canvas at any size from 240 by 280, or dock it in the Files panel. A window has one chat, so opening it again shows the one that is there. `mod:chat`, its kind when it was a mod, still works in saved canvases, commands and `[keys."mod:chat"]`.
+
+The header shows the project. Below the thread sits the input: a box one line high that grows as you type, with the send button (stop, while a turn runs) at its right. Under it, **+** at the left attaches files; at the right are how full the model's context is (hover it for the token counts) and the model button, which names the model in use and its effort and opens the [model menu](#the-model-menu). Type and press Enter (Shift+Enter starts a new line), and the brain answers. Its markdown formatting is drawn (headings, lists, code blocks, links); set `chat.markdown = false` to see the plain text. What the brain writes is never run, no image in it is loaded, and a link opens in a browser pane only when you click it. The helper bar has **Stop the turn**, **Switch brain**, **Open in terminal**, **New thread** and **Open memory**.
+
+### The model menu
+
+One menu changes both the model and how hard it thinks, without leaving the input.
+
+- **Models.** Every model of every brain that can be used, in one list. No agent or provider leads it: brains come in the order Canopy offers them (`brain.active`, then `brain.fallback`, then your `[brains]` tables, then the other agents by name), and the models `brain.models_last` names (by default Fable) go to the very end. Point at a row, or move to it with the arrow keys, to see where it comes from ("via Codex"). Rows that share a name show it all the time. A brain that lists no models has one row, such as "local default model".
+- **Effort.** The levels of the selected model's brain. **Default effort** leaves it to the agent. The row is absent for a brain without levels, such as an API.
+- **Brains you cannot use yet** are listed last, with what to do: **Check again** after signing in, or **Set API key**.
+
+Some rows carry a note, such as "Requires usage credits" or "Recommended". Notes are data in the agent's `headless` entry in `programs.json` (`model_notes`, `effort_notes`), so a brain without one shows none.
+
+Keys: Up and Down move, Enter picks, 1 to 9 pick one of the first nine rows, Right opens **Effort**, Left or Escape goes back, and Escape again (or a click outside) closes the menu. In a narrow pane the efforts take the menu's place, with a back row.
+
+```toml
+[brain]
+models_last = ["fable"]
+```
+
+The pane fits itself to its own width, wherever it is. Under 400 px labels fold into icons; from 768 px the thread and the input keep a readable column in the middle. Zooming the canvas scales it without changing its layout.
+
+- **Threads.** Each space folder has its own thread, and one general thread covers work with no folder. Threads never mix. With `orchestrator.follow_space` on, moving to another space moves the chat to that space's thread, and Home shows the general one. Pick a project in the pane's header to pin it; pick **Follow the active space** to go back. **New thread** starts an empty thread in the same project.
+- **Models.** Click the model's name to pick another one. The list has a group for each brain, so **Opus 5.6** under **Claude Code** runs through the CLI you are signed in to and the same model under **Claude API** uses your key. A group shows models once its agent is installed and signed in, or its API key is set. Until then it says **Not signed in** (sign in with the agent's own CLI, then choose **Check again**) or **No API key** (choose it to enter one). Type to search by model or by group. See [Brains](Brains).
+- **Files.** The **+** button, a drop or a paste adds files and images to a message. The brain gets their paths, not their contents, so an agent CLI opens them with its own tools and an API brain sees only the path. A pasted image is saved to your temporary folder first.
+- **Tool calls.** Each call is a card with its state. Open it to see what was asked and what came back.
+- **Switching.** Switching applies to the next turn and hands the thread over to the new brain with a packet of memory, summary, latest turns and open work. During a turn it waits for the turn to end, or **Apply now** on its toast stops the turn. See [Brains](Brains#switch-brains-mid-thread). If a brain fails or reaches its limit, a toast follows `[brain] switch`: offer the fallback, switch to it, or only report.
+- **Approvals.** When the brain wants to run something outside its allowed tools, the chat shows an approval card with the whole command and Allow, Deny and Always allow. Only you can answer: `chat.approve` is a command agents cannot run.
+- **Steering.** A message sent while a turn runs is added to that turn. The button in the input stops the turn while the input is empty. A message that could not be sent stays in the input.
+- **Memory.** **Open memory** in the helper bar opens the Memory tab of the Files panel, where you read, edit, forget and review what the orchestrator remembers. See [Memory](Memory). Each turn that ends adds one line to the day's journal, and a thread that grows past `thread.compact_at` of the brain's context is summarized so the brain can carry on in a fresh session.
+- **Open in terminal.** The terminal button opens a terminal that resumes the thread's brain session with the agent's own resume command, so you can read or continue the same conversation in the CLI. It needs a saved session, so send a message first. An agent whose `programs.json` entry has no resume command shows a toast saying so.
+
+The brain's process starts on the first message of a thread and ends when you leave the thread, change the brain, model or effort, or quit Canopy; nothing runs while the chat is idle. A thread resumes by the CLI's saved session id. What you see and what is saved come from the same place: every event the brain emits is both drawn in the pane and appended to the thread's transcript, so the record needs no hook in the agent.
+
+## Ask before it acts
+
+`orchestrator.confirm` decides when the orchestrator's actions ask you first:
+
+- `destructive` (default): close, stop and exit.
+- `always`: every action that changes something.
+- `never`: nothing asks.
+
+The dialog has **Allow** and **Always allow**. Always allow sets `orchestrator.confirm = never`. Until you answer, the orchestrator gets a reply saying you were asked and the command has not run. Closing a plain terminal can show its own close dialog as well.
+
+## Read and change settings
+
+The orchestrator, and you, can read and write one setting at a time by its `section.name`:
+
+```sh
+canopy config get orchestrator.confirm
+canopy config set orchestrator.recent_lines 40
+```
+
+The value is checked like the file at start. An unknown key or a bad value is refused and nothing is written.
+
+## Settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `orchestrator.enabled` | `true` | The role, the pane list and the tiers. Off: agents keep today's unchecked commands. |
+| `orchestrator.confirm` | `destructive` | `destructive`, `always` or `never`. |
+| `orchestrator.recent_lines` | `20` | Lines of output per terminal in `canopy pane list` (0..200). |
+| `orchestrator.max_helpers` | `4` | Most helpers the orchestrator keeps running. Read by the helper phase; nothing enforces it yet. |
+| `orchestrator.follow_space` | `true` | The chat pane follows your active space's project thread. Off: it stays on the project you pick. |
+| `chat.markdown` | `true` | Draw the brain's markdown formatting in the chat pane. Off shows the plain text. |
+
+See [Config Reference](Config-Reference) for every setting.
+
+## How it works
+
+The chat pane only draws and sends `chat.*` commands. The controller in `src/chat.rs` owns the brain process (`src/brain/`) and the threads (`src/thread.rs`). `src/window/chat_pane.rs` hands the pane's view (`src/window/chat_view.rs`) the state and the `history`, `entry`, `delta` and `turn` events. The view is built from the components of `crates/ai-elements`, a native version of the [AI Elements](https://elements.ai-sdk.dev) chat components, colored by your theme. It is created when the pane first comes into sight and only the items an event names are drawn again. While no chat pane is on screen it gets nothing, and it loads the thread again when it is next shown.
+
+The chat was a mod until it became part of the app. Canopy removes the shipped `mods/chat` folder from your app home. If you had edited it, the folder stays but is not loaded, and a toast says so once.
+
+The window receives each request on its control socket. A request with a `caller` is checked by `src/tier.rs`, a pure function of three facts the window gathers: whether the caller is the orchestrator, whether the target is the caller or a transitive child by the core's `parent`, and whether the target is wired to it. Each command declares its required authority in `src/commands.rs`. The runtime calls (run, kill, list, read, send, label, events) go through the `Runtime` trait in `src/runtime.rs`, implemented today by herdr-core.

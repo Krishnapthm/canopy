@@ -7,16 +7,26 @@ The `canopy` command opens the app and lets you (or an agent) inspect and drive 
 | `canopy` | Opens the window, or brings the running window to the front. |
 | `canopy ls` | Prints the open window's spaces, tabs and terminals as JSON. |
 | `canopy do <command> [args]` | Runs an app command. See [Commands](Commands). |
-| `canopy commands` | Prints app commands, their arguments and descriptions as JSON, without an open window. |
+| `canopy commands` | Prints app commands, their arguments and descriptions as JSON, without an open window. `--tools` prints the tool list an [API brain](Brains#api-brains) gives its model. |
 | `canopy status` | Prints what the window shows and any errors as JSON. |
 | `canopy shot [file.png]` | Saves the last window frame as a PNG and prints its path. The default is `canopy-shot.png`. |
 | `canopy hook <event>` | Used by agent session hooks. |
+| `canopy notify "<text>"` | Sends a short note (15 words or fewer) from the calling agent to the person. See [Notifications](Notifications). |
 | `canopy wire` | Lists your wired peers and panes. See [Wiring](Wiring). |
 | `canopy pane <verb> [args]` | Controls canvas panes. See [Agent Pane Commands](Agent-Pane-Commands). |
 | `canopy pane new plan <path>` | Opens a Markdown plan in the Files panel. See [File and Note Panes](File-and-Note-Panes#plan-previews). |
-| `canopy spawn <program> --name <n> [--model <m>] [-- <message>]` | Starts a helper agent. See [Sub-Agents](Sub-Agents). |
+| `canopy pane list [--group <name>] [--lines <n>]` | Lists every pane with its status and recent output. See [Orchestrator](Orchestrator). |
+| `canopy group set <pane> <name>` / `canopy group tile <name>` | Puts a pane in a group (empty name clears), or tiles one group. See [Orchestrator](Orchestrator#groups). |
+| `canopy orchestrator set <terminal>` / `canopy orchestrator clear` | You pick the one orchestrator agent. |
+| `canopy agent stop <terminal>` | Ends an agent you started (the orchestrator: any). |
+| `canopy config get <key>` / `canopy config set <key> <value>` | Reads or writes one `config.toml` setting. The orchestrator and you only. |
+| `canopy send <terminal> <text>` / `canopy wait <terminal>` / `canopy read <terminal>` | Messages, waits on or reads an agent after a permission check, then runs the matching `hc` command. |
+| `canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]\|browser[:<url>]] [-- <message>]` | Starts a helper agent, with its own leased device when `--device` is given. See [Sub-Agents](Sub-Agents) and [Verification](Verification). |
+| `canopy pane lease <pane>` / `canopy pane release <pane>` | Holds a simulator or browser pane so other agents cannot drive it, and gives it back. See [Verification](Verification). |
+| `canopy verify report --check <name> --pass [--shot <png>]... [--steps "<repro>"]` | A helper reports a check with evidence to the orchestrator chat; `--fail` instead of `--pass` reports a failure. See [Verification](Verification). |
 | `canopy edit <file>` | The editor agents open (`$VISUAL`): Markdown in the Files panel, anything else in your editor. |
 | `canopy check <mod folder>` | Loads a mod once and reports errors. |
+| `canopy memory <verb>` | Reads and edits the local memory files: `list`, `search <terms>`, `read <file>`, `edit <file>`, `forget <text-or-file>`, `remember [--project <name>] <text>`, `review [accept\|reject <n>]`, `promote <scratch file>`, `boot [--project <name>]`. Needs no open window. See [Memory](Memory). |
 | `canopy config` | Prints settings defaults and explanations. |
 | `canopy --skill` | Prints the Canopy skill. |
 | `canopy skill remove` | Removes the skill Canopy installed. See [Agent Setup](Agent-Setup). |

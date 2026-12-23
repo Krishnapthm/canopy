@@ -85,6 +85,7 @@ impl AppWindow {
         let hint = p.mod_name().and_then(|n| self.folders.get(n)).and_then(|f| f.hint.pane.as_ref());
         let file = p.file().map(|f| Path::new(f).file_name().map_or(f.to_owned(), |n| n.to_string_lossy().into_owned()));
         let (name, icon) = match (&p.kind, hint) {
+            (canvas::Kind::Chat, _) => ("Orchestrator".to_owned(), "icons/chat.svg"),
             (canvas::Kind::Browser { .. }, _) => (p.url().unwrap_or("browser").to_owned(), "icons/globe.svg"),
             (canvas::Kind::Image { .. }, _) => (file.unwrap_or_else(|| "image".into()), "icons/image.svg"),
             (_, Some(h)) => (h.label.clone(), h.icon.as_str()),

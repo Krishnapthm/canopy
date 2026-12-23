@@ -1,0 +1,97 @@
+//! The chat components of [AI Elements](https://elements.ai-sdk.dev) (shadcn/ui, new-york style)
+//! as native GPUI elements: same sizes, colors, states and motion as the React originals.
+//!
+//! The crate knows nothing of Canopy. The app sets [`Tokens`] once per theme, draws the elements
+//! with its own data and gets the person's actions through callbacks.
+//!
+//! - Lengths are CSS px at 100%, written `u(14.)`: rems, so a component follows the UI zoom in a
+//!   dock and the pane's scale on the canvas. Never write `px()` for a component's own size.
+//! - A component adapts to the width of the pane it is in, not the window: see [`Width`].
+//! - Overlays (dialog, menu, hover card) draw inside the pane, which plays the part of the web
+//!   page's viewport. They are plain absolute children, so they scale and clip with the pane.
+
+mod attachments;
+mod badge;
+mod button;
+mod checkpoint;
+mod code_block;
+mod collapsible;
+mod command;
+mod confirmation;
+mod context;
+mod conversation;
+mod icon;
+mod inline;
+mod markdown;
+mod menu;
+mod message;
+mod model_selector;
+mod prompt_input;
+mod reasoning;
+mod rich_text;
+mod shimmer;
+mod suggestion;
+mod task;
+pub mod theme;
+mod tool;
+mod tooltip;
+
+pub use attachments::{Attachment, AttachmentKind, Attachments};
+pub use badge::Badge;
+pub use button::{Button, ButtonSize, Variant};
+pub use checkpoint::Checkpoint;
+pub use code_block::{CodeBlock, Highlighter};
+pub use command::{Command, CommandEvent, CommandGroup, CommandItem, RowContent, command_score};
+pub use confirmation::{APPROVE, Confirmation, ConfirmationState, REJECT};
+pub use context::{ContextUsage, Costs, Usage};
+pub use conversation::{Conversation, ConversationEmptyState, ConversationState};
+pub use icon::{Icon, Logo, Spinner};
+pub use inline::Sentence;
+pub use menu::{Menu, MenuBadge, MenuEvent, MenuItem};
+pub use message::{Message, MessageAction, MessageActions, MessageContent, MessageResponse, Role, markdown};
+pub use model_selector::{GroupNote, Model, ModelGroup, ModelSelector, ModelSelectorEvent, ModelTrigger};
+pub use prompt_input::{PromptEvent, PromptInput, PromptLayout, PromptStatus};
+pub use reasoning::Reasoning;
+pub use shimmer::Shimmer;
+pub use suggestion::{Suggestion, Suggestions};
+pub use task::{Task, TaskItem, TaskItemFile};
+pub use theme::{Tokens, Width, color_transition, css_transition, ring, shadow_lg, shadow_md, shadow_xs, u};
+pub use tool::{Tool, ToolSection, ToolState};
+
+/// What the interaction tests share: a window that draws one element, and real key presses.
+#[cfg(test)]
+pub(crate) mod testing {
+    use gpui::{AnyElement, App, Context, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Render, TestAppContext, VisualTestContext, Window};
+
+    pub struct Harness(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>);
+
+    impl Render for Harness {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement { (self.0)(window, cx) }
+    }
+
+    pub fn open<E: IntoElement>(cx: &mut TestAppContext, f: impl Fn(&mut Window, &mut App) -> E + 'static) -> &mut VisualTestContext {
+        cx.update(|cx| { gpui_base::init(cx); cx.set_reduce_motion(true); });
+        let (_, cx) = cx.add_window_view(|_, _| Harness(Box::new(move |w, cx| f(w, cx).into_any_element())));
+        draw(cx);
+        cx
+    }
+
+    pub fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| { window.refresh(); window.draw(cx).clear(cx) });
+    }
+
+    /// Moves focus to the next tab stop, as Tab does in the app.
+    pub fn tab(cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes("f19");
+        cx.update(|window, cx| window.focus_next(cx));
+        draw(cx);
+    }
+
+    pub fn press(cx: &mut VisualTestContext, key: &str) {
+        let keystroke = Keystroke::parse(key).unwrap();
+        cx.simulate_event(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false });
+        cx.simulate_event(KeyUpEvent { keystroke });
+        draw(cx);
+    }
+}

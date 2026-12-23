@@ -39,15 +39,20 @@ Guides tell the story and link to feature pages for each control.
 | Quick-Commands | Saved commands, the top-right pill and dropdown, headless command terminals, quick-commands.json. | `defaults/mods/quick-commands`, `src/quick_command.rs` |
 | Terminals | Terminal panes: expand, enter, rename, pop out, text zoom, restored shells. | `src/window/canvas_view*` |
 | Agents | Starting agents, agent states and notifications, the status bar's agent chips, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/workspace-status` |
+| Notifications | Typed hook notifications, `canopy notify` notes, one-per-event rules, `[notify]` settings, desktop banners. | `src/notice.rs`, `defaults/programs.json` |
 | Sub-Agents | Helper and in-process sub-agent panes, the spawn task sentence, clearing. | `src/wire.rs`, `src/subs.rs` |
 | Wiring | Drawing and removing wires, `canopy wire`, `hc` messaging commands, the wire hook. | `src/wire.rs`, `wire_view.rs` |
+| Memory | The orchestrator's memory folder, its caps, L0 and L1 loading, redaction, forgetting, helper scratch, tidy and review, the Memory tab, thread compaction, `canopy memory`, the `memory.*` and `thread.*` settings. | `src/memory.rs`, `src/memory/`, `defaults/mods/memory` |
 | Quotes | The quote menu and quote formats. | `defaults/mods/quote`, `canvas_view.rs` `format_quote` |
 | Comments | Typed anchors, comment persistence, revisions, message formatting and prompt delivery, including mod access. | `src/comments.rs`, `src/mods.rs`, `defaults/canopy.d.ts`, `src/window/canvas_view.rs` |
 | Plan-Review | Automatic plan tabs, the review setting, approval and request changes. | `src/plan_review.rs`, `src/window/canvas_view.rs` |
+| Brains | Which agent CLI runs the orchestrator, `[brain]` and `[brains.<name>]`, no-edit rules, approvals, thread files and session resume. | `src/brain/`, `src/thread.rs`, `defaults/programs.json` |
 | File-and-Note-Panes, Images-and-PDFs, Browser-Pane, Simulator-Devices | Each pane kind: use, helper bar, limits. | their `canvas_view/*.rs` |
 | Files-Panel | The side panel: tree, previews, editing, the Changes pane, transcripts. | `defaults/mods/files`, `changes` |
 | Go-To-and-Palette | Go to and the command palette. | `defaults/mods/picker`, `defaults/frame/palette` |
 | Machines | Remote machine and mobile availability. | `src/hc.rs`, `src/window.rs` |
+| Verification | `canopy spawn --device`, device leases and their rules, `canopy pane lease` and `release`, `canopy verify report`, the unverified rule, the low-memory warning, the `verify.*` settings. | `src/lease.rs`, `src/verify.rs`, `canvas_view/verify.rs` |
+| Orchestrator | The orchestrator role, `canopy pane list`, groups, permission tiers, `canopy send`, `wait` and `read` checks, `config get/set`, `orchestrator.confirm`, the chat pane and its model picker. | `src/tier.rs`, `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |
 | Agent-Setup | The `canopy` skill, the launch note and `canopy --skill`. | `src/skill.rs` |
 | Agent-Pane-Commands | `canopy pane` verbs and the envelope. | `src/panes.rs`, `pane_commands.rs` |
 

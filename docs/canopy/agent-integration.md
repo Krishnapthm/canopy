@@ -1,6 +1,6 @@
 # Agent integration recommendation
 
-Phase R no-token result, 2026-11-12. **Recommend one terminal-first design: a shared preview/editor and explicit review-before-submit text delivery, with optional blocking external-editor handoff once proven live.** Native plan Save must never imply agent acknowledgment. Keep Phase 3 live acceptance gated. Evidence: [Claude 2.1.322](harness-notes/claude-code.md), [Codex 0.167.1](harness-notes/codex.md).
+Phase R no-token result, 2026-11-12. **Recommend one terminal-first design for terminal panes: a shared preview/editor and explicit review-before-submit text delivery, with optional blocking external-editor handoff once proven live.** Native plan Save must never imply agent acknowledgment. Keep Phase 3 live acceptance gated. Evidence: [Claude 2.1.322](harness-notes/claude-code.md), [Codex 0.167.1](harness-notes/codex.md).
 
 Extend the existing program description (`src/programs.rs`) with data for launch argv, editor environment, plan source and send policy. Reuse its existing detection, label and icon fields. Do not create a second registry or add these fields in this research phase. The plan's core detect-manifest paths are missing at the fetched upstream revision, so resolve ownership before implementing a schema extension. Per-agent code is limited to plan/session mapping when the evidence requires it.
 
@@ -22,7 +22,7 @@ Use current core OSC status and real terminal-parent edges where available. Spin
 
 Rejected: screen scraping for plans/spinner words - unstable rendering and ambiguous session identity.
 Rejected: editing rollouts/databases - no supported plan-edit contract and risks history corruption.
-Rejected: vendor API/app-server/ACP replacement - changes the terminal ownership model and exceeds this phase.
+Rejected for terminal panes: vendor API/app-server/ACP replacement - changes the terminal ownership model and exceeds this phase. Revised for the orchestrator (2026-12-20, issue #168): its chat pane is chat-first on the CLI's headless JSON (`claude -p` stream-json, `codex app-server`), described in `headless` entries of `defaults/programs.json` and verified in [headless](harness-notes/headless.md). Helpers and every agent a person starts stay terminal-first. ACP stays out.
 Rejected: persistent hook/config installation - unapproved user-state mutation; no need for the fallback.
 
 A third agent needs one existing program entry and evidence for launch, editor target/wait behavior, plan source, paste semantics, naming and child identity. Unknown capabilities remain unavailable. No new trait/plugin system is needed.

@@ -602,7 +602,7 @@ impl AppWindow {
             canvas::Kind::Pdf { path, .. } => Some(crate::comments::Target::Pdf(Path::new(path).to_owned())),
             canvas::Kind::Image { path } => Some(crate::comments::Target::Image(Path::new(path).to_owned())),
             canvas::Kind::Sim { .. } => pane.sim().map(|device| crate::comments::Target::Sim(device.to_owned())),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } => None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Chat => None,
         }).collect()
     }
 

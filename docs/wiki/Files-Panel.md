@@ -138,6 +138,10 @@ The editor colors code and Markdown by syntax, using the theme's code colors (se
 
 An unsaved dot appears on the tab. If you select another file or tab, return to the tree, or hide the panel, choose **Keep editing** to stay in the same editor with your draft, or **Discard** to lose the edits and continue. Enter and Escape keep your draft.
 
+## Memory
+
+Memory is a tab for the orchestrator's memory files and its review list. Click **Memory** (the layers icon) in the top strip, or **Open memory** in the chat pane's helper bar. It follows the same rules as Changes: it opens as a tab, and clicking again returns to it. See [Memory](Memory#the-memory-tab) for what it shows and does.
+
 ## Changes
 
 Changes is a quick review screen for what your agents did: every uncommitted file in the repository, with its diff. Click **Changes** (the compare icon) in the top strip. It opens as a tab in the Files panel and shows the uncommitted changes in the active space's Git repository. Click it again later to return to the same tab.

@@ -15,10 +15,14 @@ Read AGENTS.local.md too when present.
   Build and checks). Never run a bare app binary.
 - Never leave an app or core you started running after a step, except the dev
   window.
-- No telemetry, feedback uploads or app-owned network requests, with one exception:
-  the update check (src/update.rs), a single request to github.com for the newest
+- No telemetry, feedback uploads or app-owned network requests, with two exceptions.
+  First, the update check (src/update.rs): a single request to github.com for the newest
   release when the app starts, off with `updates.check = false`. It never repeats,
-  never sends anything but the request, and never installs unasked.
+  never sends anything but the request, and never installs unasked. Second, the model
+  endpoint the user wrote as `base_url` in a `[brains.<name>]` `kind = "api"` table
+  (src/brain/api.rs): requests go only to that URL, only while a turn runs, through
+  the system `curl`, and its key lives only in the system keychain (src/secret.rs),
+  never in config.toml, argv, logs or Canopy's files.
 - Every feature PR reports before and after memory and benchmark numbers.
 - No push, repo creation, publishing or release without the maintainer's instruction.
 - No em dashes. Commit as type(scope): description, lowercase, imperative,
@@ -32,7 +36,12 @@ Read AGENTS.local.md too when present.
 - Agent features stay agent agnostic. Reuse programs.json/detect manifests.
   Vendor-specific code belongs in a small capability function only when data
   cannot express it. Use CLI files, editor integration, flags and hooks, never
-  vendor APIs or credentials.
+  vendor APIs or credentials. One purpose-built exception: the orchestrator's
+  chat pane runs the real, unmodified CLI in its headless JSON mode
+  (`claude -p` stream-json, `codex app-server`) with Canopy's hooks, so the
+  person's own login applies. Each such contract is data in programs.json
+  (`headless`), with one event parser per wire format. Helpers stay real
+  terminal panes. Canopy never reads or forwards the CLI's credentials.
 - Preserve released data and APIs unless the task explicitly changes them.
 - Keep defaults/AGENTS.md and src/skill/ (SKILL.md and its references) current with agent-facing behavior.
   The generated .d.ts files describe the full mod API.

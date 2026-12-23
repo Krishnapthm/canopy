@@ -187,7 +187,7 @@ Open a sticky note on the canvas. The optional point is in world coordinates.
 
 ## `canvas.pane_new`
 
-Open a file, browser, sim (on a Mac with Xcode), plan preview, or mod:<name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
+Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window), or mod:<name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims, the chat and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device: true marks a pane opened for `canopy spawn --device`: with reuse it takes only a wired pane nobody has leased, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
 
 | Argument | Required |
 |---|---|
@@ -201,6 +201,7 @@ Open a file, browser, sim (on a Mac with Xcode), plan preview, or mod:<name> pan
 | `pinned` | no |
 | `opener` | no |
 | `reuse` | no |
+| `device` | no |
 
 ## `canvas.pane_comment_add`
 
@@ -234,7 +235,7 @@ Send one pane comment by id, or the full target set when id is omitted, to a run
 
 ## `canvas.pane_dock`
 
-Dock a browser, sim or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in the Files panel, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
+Dock a browser, sim, chat or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in the Files panel, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
 
 | Argument | Required |
 |---|---|
@@ -274,6 +275,244 @@ A pane's text inside a <pane-content> envelope that marks it as untrusted, cut a
 | Argument | Required |
 |---|---|
 | `pane` | yes |
+
+## `canvas.pane_lease`
+
+Hold a simulator or browser pane so no other agent drives it (tap, swipe, type, press, open and the browser's page changes are refused for them; read and shot never are). The person and the orchestrator are never refused. The lease ends when you release it, your terminal exits, or verify.lease_timeout seconds pass without you driving the pane. Needs the pane wired to you or the orchestrator role. Replies with pane and holder.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `canvas.pane_release`
+
+End the lease on a pane. Its holder, the orchestrator and the person may; another agent is refused. Replies with pane and the former holder.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `verify.report`
+
+A helper reports one check to the orchestrator chat: check (a short name), pass (true or false), shots (absolute paths of saved screenshots, the evidence) and steps (how to reproduce, plain text). The chat shows it; a helper started with --device that finishes without one is flagged unverified. Only an agent can run it.
+
+| Argument | Required |
+|---|---|
+| `check` | yes |
+| `pass` | yes |
+| `shots` | no |
+| `steps` | no |
+
+## `canvas.pane_list`
+
+List every pane on the canvas: id, kind, name, project, group, status, role, parent, wired peers, lease holder and, for each terminal, its last lines (lines, default orchestrator.recent_lines) inside a <pane-content> envelope that marks them untrusted. group keeps one group's panes. Any agent may run it.
+
+| Argument | Required |
+|---|---|
+| `group` | no |
+| `lines` | no |
+
+## `chat.hello`
+
+The orchestrator chat pane opened: send it the chat's state and the thread's history. Only the person can run it.
+
+No arguments.
+
+## `chat.send`
+
+Send a message to the orchestrator chat's brain. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `text` | yes |
+
+## `chat.stop`
+
+Interrupt the chat's running turn. Only the person can run it.
+
+No arguments.
+
+## `chat.approve`
+
+Answer a tool approval the brain is waiting on (id): decision is allow, deny or always. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+| `decision` | yes |
+
+## `chat.brain`
+
+Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. model picks one of its models in the same switch. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `name` | no |
+| `model` | no |
+
+## `chat.model`
+
+Pick the brain's model; empty is the CLI's default. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `model` | no |
+
+## `chat.effort`
+
+Pick the brain's effort; empty is the CLI's default. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `effort` | no |
+
+## `chat.project`
+
+Show the chat thread of the project slug, or with follow: true follow the active space again. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `slug` | no |
+| `follow` | no |
+
+## `chat.new_thread`
+
+Start a new, empty chat thread in the current project. Only the person can run it.
+
+No arguments.
+
+## `chat.terminal`
+
+Open a terminal that resumes the chat thread's brain session. Only the person can run it.
+
+No arguments.
+
+## `chat.apply_now`
+
+Stop the chat's running turn and make the brain, model or effort change that waits for it to end. Only the person can run it.
+
+No arguments.
+
+## `chat.api_key`
+
+Store the API key of the api brain name (default: the chat's) in the system keychain; without key, ask for it in a masked prompt. The key is never written to config.toml. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `name` | no |
+| `key` | no |
+
+## `chat.api_key_remove`
+
+Delete the key of the api brain name (default: the chat's) from the system keychain. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `name` | no |
+
+## `chat.memory`
+
+Open the Memory tab of the Files panel. Only the person can run it.
+
+No arguments.
+
+## `memory.refresh`
+
+Send the Memory pane the files and review items of the memory folder. Only the person can run it.
+
+No arguments.
+
+## `memory.forget`
+
+Forget a memory file (a path like notes/x.md relative to the memory folder): its lines are tombstoned in forgotten.md, then it is deleted, as `canopy memory forget` does. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `file` | yes |
+
+## `memory.review`
+
+Accept or reject item n of the memory review list: action is accept or reject, as `canopy memory review accept|reject <n>` does. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `action` | yes |
+| `n` | yes |
+
+## `group.set`
+
+Put a pane in the named group, or take it out with an empty name. A terminal keeps its group as the core label canopy.group; another pane keeps it in canvas.json. Replies with pane and group.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `name` | no |
+
+## `group.tile`
+
+Turn on tile view for the panes in a group only (two or more terminals or agents). Leaves tile view first when it is already on.
+
+| Argument | Required |
+|---|---|
+| `name` | yes |
+
+## `orchestrator.set`
+
+Make a terminal the one orchestrator (core label canopy.role=orchestrator); the previous one loses the role. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+
+## `orchestrator.clear`
+
+Take the orchestrator role away. Only the person can run it.
+
+No arguments.
+
+## `orchestrator.run`
+
+What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also sets orchestrator.confirm to never. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `command` | yes |
+| `args` | no |
+| `dont_ask` | no |
+
+## `config.get`
+
+Read one config.toml setting by its section.name (for example orchestrator.confirm). Replies with key and value. Only the orchestrator may run it.
+
+| Argument | Required |
+|---|---|
+| `key` | yes |
+
+## `config.set`
+
+Write one config.toml setting, checked like the file is at start (an unknown key or a bad value is refused and nothing is written). Only the orchestrator may run it.
+
+| Argument | Required |
+|---|---|
+| `key` | yes |
+| `value` | yes |
+
+## `agent.stop`
+
+End an agent's terminal and the helpers it started. The orchestrator or the agent that spawned it may; an orchestrator's stop asks the person per orchestrator.confirm.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+
+## `agent.check`
+
+Ask whether the caller may send to, wait for or read a terminal (verb: send, wait or read). Replies with ok or the refusal. `canopy send|wait|read` call it first.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+| `verb` | yes |
 
 ## `canvas.pane_shot`
 

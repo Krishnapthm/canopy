@@ -142,3 +142,14 @@ started the daemon, so later background sessions carried that window's
 `gh`'s login). The dev core was still answering for that terminal. Canopy
 therefore proves a caller by process ancestry (`src/caller.rs`), not by
 variables.
+
+## Pre-allowed commands for helpers, 2026-12-21 (2.1.353)
+
+`claude --help` documents `--settings <file-or-json>` and `--allowedTools, --allowed-tools <tools...>`.
+`--allowedTools` is variadic, so a prompt placed after it would be read as a tool name. Every
+Canopy-started session gets only `Bash(canopy wire:*)`, through the `--settings` JSON
+(`launch_settings.permissions.allow`). A helper started with `canopy spawn --device` also gets the
+entry's `device_flags`: `--allowedTools "Bash(canopy pane:*)" "Bash(canopy verify:*)"`, placed
+right after `claude` so the options Canopy adds after it (`--settings`) end the list before the
+prompt. Sessions the user starts keep asking for pane and verify commands. Checked against
+`claude --help` only; no session was started, so the flags taking effect live are unverified here.
