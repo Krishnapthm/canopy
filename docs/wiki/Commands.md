@@ -1464,6 +1464,15 @@ Search the focused terminal's screen and scrollback; the find bar and query stay
 
 No arguments.
 
+## `file.find`
+
+Find text in an open file or plan: a file pane, the Files panel's file, or the one with the keyboard.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `path` | no |
+
 ## `agent.focus`
 
 Show an agent (sub-agents too). On the canvas it also enters its pane.
