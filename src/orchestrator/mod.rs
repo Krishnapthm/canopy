@@ -7,7 +7,7 @@
 mod act;
 mod scene;
 
-pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, Run, SpaceId, Step, guarded, is_action, never_set, parse, undo};
+pub use act::{Action, Call, Canvas, Geometry, Layout, Open, Outcome, PaneId, Ref, Reverse, Run, SpaceId, Step, check, guarded, is_action, never_set, parse, undo};
 pub use scene::{Check, HelperReport, Need, PaneKind, Row, Scene, SpaceRow};
 
 use serde_json::{Value, json};
@@ -84,11 +84,16 @@ impl Look {
     }
 }
 
+/// What a list does, one line per action, as the approval card says it.
+pub fn said(actions: &[Action], scene: &Scene) -> String {
+    actions.iter().map(|a| a.describe(scene)).collect::<Vec<_>>().join("\n")
+}
+
 /// What the approval card says, one line per action, when the user is asked before this list.
 pub fn card(actions: &[Action], scene: &Scene, policy: crate::tier::Confirm, allow: &[crate::tier::Allowed]) -> Option<String> {
     let asking: Vec<&Action> = actions.iter().filter(|a| a.asks(scene, policy, allow)).collect();
     if asking.is_empty() { return None; }
-    let mut lines: Vec<String> = actions.iter().map(|a| a.describe(scene)).collect();
+    let mut lines = vec![said(actions, scene)];
     let mut covers: Vec<String> = asking.iter().filter(|a| !a.guarded())
         .filter_map(|a| crate::tier::Allowed::try_from(a.kind()).ok()).map(|a| a.covers()).collect();
     covers.dedup();

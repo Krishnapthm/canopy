@@ -267,7 +267,12 @@ impl AppWindow {
             "chat.apply_now" => {
                 self.chat.command(BrainCommand::Interrupt);
                 match self.chat.apply_now() {
-                    Some((switch, cards)) => { self.chat_send(cards, cx); self.chat_switched(&switch, &profiles, window, cx) }
+                    Some((switch, cards)) => {
+                        self.chat_send(cards, cx);
+                        self.chat_switched(&switch, &profiles, window, cx);
+                        // The stopped turn may have switched spaces.
+                        self.chat_follow_space(window, cx);
+                    }
                     None => self.fail("no switch is waiting"),
                 }
             }
@@ -384,7 +389,8 @@ impl AppWindow {
                 let Some(detail) = orchestrator::card(&checked.actions, &scene, self.person.orchestrator_confirm, &self.person.orchestrator_allow) else {
                     return self.chat_run_act(call, checked, profiles, window, cx);
                 };
-                let card = self.chat.ask_act(call, args, detail.clone());
+                let said = orchestrator::said(&checked.actions, &scene);
+                let card = self.chat.ask_act(call, checked, said, detail.clone());
                 self.chat_send(vec![card], cx);
                 self.chat_alert(chat::Alert::Approval(detail), window, cx);
             }
@@ -398,10 +404,14 @@ impl AppWindow {
         }
         // The canvas may have changed while the card waited.
         let scene = self.orchestrator_scene();
-        match orchestrator::parse(&pending.args, &scene) {
-            Ok(checked) => {
-                if decision == Decision::Always { self.chat_always_allow(&checked.actions, &scene, window, cx); }
-                self.chat_run_act(pending.call, checked, profiles, window, cx)
+        let still = orchestrator::check(&pending.list.actions, &scene).and_then(|()| {
+            let now = orchestrator::said(&pending.list.actions, &scene);
+            if now == pending.said { Ok(()) } else { Err(format!("The card said:\n{}\nIt would now read:\n{now}", pending.said)) }
+        });
+        match still {
+            Ok(()) => {
+                if decision == Decision::Always { self.chat_always_allow(&pending.list.actions, &scene, window, cx); }
+                self.chat_run_act(pending.call, pending.list, profiles, window, cx)
             }
             Err(e) => self.chat.tool_reply(pending.call, ToolReply::error(format!("The canvas changed. Nothing was done. {e}"))),
         }
@@ -650,6 +660,8 @@ impl AppWindow {
                 self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
             }
         }
+        // No retry is coming: a switch that waited for it happens now.
+        self.chat_follow_space(window, cx);
         self.chat_housekeeping(window, cx);
     }
 
@@ -657,6 +669,7 @@ impl AppWindow {
     fn chat_resend(&mut self, ask: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = self.chat_start(profiles, window, cx) {
             self.chat.overflow_cancel();
+            self.chat_follow_space(window, cx);
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
         let (command, events) = self.chat.resend(ask);
@@ -843,3 +856,7 @@ mod tests {
         assert_eq!(action(&key), "chat.api_key");
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "chat_pane_tests.rs"]
+mod window_tests;

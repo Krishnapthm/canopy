@@ -31,7 +31,7 @@ pub struct Row {
 }
 
 /// The most spaces a snapshot lists.
-const SPACES: usize = 12;
+pub(super) const SPACES: usize = 12;
 
 /// A space on this machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +43,8 @@ pub struct SpaceRow {
 }
 
 impl SpaceRow {
-    fn line(&self) -> String {
+    /// One space as the model reads it: its text is cleaned and capped.
+    pub(super) fn line(&self) -> String {
         let home = crate::mods::home();
         let folder = match std::path::Path::new(&self.folder).strip_prefix(&home) {
             Ok(rest) => format!("~/{}", rest.display()),

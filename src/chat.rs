@@ -206,7 +206,10 @@ pub struct PendingAct {
     /// The approval card's id.
     pub card: String,
     pub call: ToolCallId,
-    pub args: Value,
+    /// The list as checked when the card was made: exactly this runs on a yes.
+    pub list: orchestrator::Call,
+    /// What the card said it does ([`orchestrator::said`]).
+    pub said: String,
 }
 
 /// One finished turn, for `memory::journal_append`.
@@ -584,6 +587,11 @@ pub struct Chat {
     reported: BTreeMap<String, (u64, Need)>,
 }
 
+/// The helper cards of `thread`, as (terminal, name).
+fn helpers_of(thread: &Thread) -> impl Iterator<Item = (String, String)> {
+    thread.entries().into_iter().filter_map(|e| match e.entry { Entry::Helper { pane, name, .. } => Some((pane, name)), _ => None })
+}
+
 /// What the chat does when the model says the thread outgrew its window: fold the older turns
 /// into the summary and send the message again, once.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -625,7 +633,6 @@ impl Chat {
         self.scene = None;
         self.reports.clear();
         self.pending_act = None;
-        self.going = None;
         self.act_stopped = true;
         self.report_turn = false;
         self.idle = None;
@@ -652,6 +659,8 @@ impl Chat {
             if !t.entries().is_empty() { self.thread_ended(); }
         }
         if self.current() != &before.0 { self.thread_id = ThreadId::main(); }
+        // What waited on the thread left behind: a follow, and a message to send again.
+        (self.going, self.overflow) = (None, Overflow::None);
         self.reset();
         true
     }
@@ -668,16 +677,26 @@ impl Chat {
     pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
 
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
-    /// A switch the running turn made itself waits for that turn and its list to end; one the user makes does
-    /// not, and cuts the turn off.
+    /// A switch the running turn made itself waits for that turn, its list and the retry of an
+    /// overflowed message to end; one the user makes does not, and cuts the turn off.
     pub fn set_spaces(&mut self, spaces: Vec<(Project, String)>, active: Project) -> bool {
         // A stopped turn's list may still be typing a message: its line belongs here too.
-        if (self.running || self.acting) && (self.ours || self.going.as_ref() == Some(&active)) {
+        let busy = self.running || self.acting || matches!(self.overflow, Overflow::Folding(_));
+        if busy && (self.ours || self.going.as_ref() == Some(&active)) {
             (self.spaces, self.going) = (spaces, Some(active));
             return false;
         }
         self.going = None;
-        self.moving(|c| { c.spaces = spaces; c.active = active; })
+        // Reports of helpers that run in the thread now shown still go with its next message.
+        let reports = std::mem::take(&mut self.reports);
+        let moved = self.moving(|c| { c.spaces = spaces; c.active = active; });
+        if moved {
+            let here = self.helpers();
+            self.reports = reports.into_iter().filter(|r| here.iter().any(|(pane, _)| *pane == r.pane)).collect();
+        } else {
+            self.reports = reports;
+        }
+        moved
     }
 
     pub fn set_follow(&mut self, follow: bool) -> bool { self.moving(|c| c.follow = follow) }
@@ -1056,11 +1075,20 @@ impl Chat {
     /// The name of the current thread's trace files.
     fn trace_thread(&self) -> String { format!("{}.{}", self.current().slug.as_str(), self.thread_id.as_str()) }
 
-    /// The helpers the chat started in this thread, as (terminal, name), oldest first.
+    /// The thread of the space the turn went to, until the chat follows it there.
+    fn there(&self) -> Option<Thread> {
+        let there = self.going.as_ref().filter(|p| self.follow && p.slug != self.current().slug)?;
+        self.store.open(there, &ThreadId::main()).ok()
+    }
+
+    /// The helpers the chat started, as (terminal, name), oldest first: this thread's, and those
+    /// of the thread the turn went to.
     pub fn helpers(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = vec![];
-        for e in self.thread().map(|t| t.entries()).unwrap_or_default() {
-            if let Entry::Helper { pane, name, .. } = e.entry && !out.iter().any(|(p, _)| *p == pane) { out.push((pane, name)); }
+        for t in self.thread().ok().into_iter().chain(self.there()) {
+            for (pane, name) in helpers_of(&t) {
+                if !out.iter().any(|(p, _)| *p == pane) { out.push((pane, name)); }
+            }
         }
         out
     }
@@ -1075,6 +1103,9 @@ impl Chat {
     // ---- the orchestrator's tools --------------------------------------------------------
 
     pub fn running(&self) -> bool { self.running }
+
+    #[cfg(test)]
+    pub fn generation(&self) -> u64 { self.generation }
 
     /// The user stopped the turn while our `ask` waited: the brain is told and the card closes.
     /// A CLI's own question is withdrawn by the CLI itself.
@@ -1094,6 +1125,7 @@ impl Chat {
     /// The user picked answers on the card `id`: what to tell the brain and the pane.
     pub fn answer(&mut self, id: &str, chosen: &[Vec<String>]) -> Result<(BrainCommand, Vec<Value>), String> {
         let (command, card, asked, said) = self.turn.choose(id, chosen).ok_or("that question is no longer waiting, or the answer is not one of its choices")?;
+        self.report_turn = false;
         if let Ok(t) = self.thread() {
             let brain = self.live.as_ref().map_or_else(String::new, |l| l.name.clone());
             let _ = t.append(Entry::Assistant { text: asked, brain });
@@ -1136,12 +1168,12 @@ impl Chat {
     pub fn finish_act(&mut self, generation: u64) -> bool { self.acting = false; self.generation == generation }
 
     /// Holds an `act` until the user answers. Returns the card to show.
-    pub fn ask_act(&mut self, call: ToolCallId, args: Value, detail: String) -> Value {
+    pub fn ask_act(&mut self, call: ToolCallId, list: orchestrator::Call, said: String, detail: String) -> Value {
         self.acts += 1;
         let card = format!("act-{}", self.acts);
         let entry = Turn::approval(&card, "act", &detail, "pending");
         self.turn.approvals.insert(card.clone(), ("act".into(), detail));
-        self.pending_act = Some(PendingAct { card, call, args });
+        self.pending_act = Some(PendingAct { card, call, list, said });
         self.trace.waiting(true);
         if let Ok(t) = self.thread() { self.store.set_status(&t, Status::Waiting); }
         entry
@@ -1190,8 +1222,8 @@ impl Chat {
     /// A helper's card. It goes to the thread of the space the helper runs in, which is where
     /// its reports are read: after a `go`, not the thread the turn runs in.
     pub fn add_helper(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
-        let Some(there) = self.going.as_ref().filter(|p| self.follow && p.slug != self.current().slug) else { return self.add(entry) };
-        self.store.open(there, &ThreadId::main()).and_then(|t| t.append(entry)).map_err(|e| format!("could not save to the chat thread: {e}"))?;
+        let Some(there) = self.there() else { return self.add(entry) };
+        there.append(entry).map_err(|e| format!("could not save to the chat thread: {e}"))?;
         Ok(vec![])
     }
 
@@ -1209,12 +1241,16 @@ impl Chat {
 
     /// A helper finished, asks or failed. The line shows at once, without a model call. One that
     /// needs the user also goes to a brain that is running and idle, which may only answer; else
-    /// it waits for the next message.
+    /// it waits for the next message. A helper in the space the turn went to is reported there.
     pub fn report(&mut self, report: HelperReport) -> (Option<BrainCommand>, Vec<Value>) {
         let line = report.line();
-        let mut events = self.add(Entry::Report { line: line.clone() }).unwrap_or_default();
+        let there = self.there().filter(|t| helpers_of(t).any(|(pane, _)| pane == report.pane));
+        let mut events = match there {
+            Some(t) => { if let Err(e) = t.append(Entry::Report { line: line.clone() }) { tracing::warn!("chat history: {e}"); } vec![] }
+            None => self.add(Entry::Report { line: line.clone() }).unwrap_or_default(),
+        };
         let need = format!("{:?}", report.need).to_lowercase();
-        if !report.needs_user() || self.running || self.live.is_none() {
+        if !report.needs_user() || self.running || self.going.is_some() || self.live.is_none() {
             // A report during a turn is a span of it.
             self.trace.report(&self.trace_thread(), &need, &line);
             self.reports.push(report);
@@ -1918,7 +1954,8 @@ mod tests {
         chat.send("close it", "claude", Scene::default());
         let call = chat.on_event(generation, BrainEvent::Tool { id: ToolCallId("r1".into()), tool: Tool::Act, args: json!({}) }, 0).unwrap();
         assert!(call.tool.is_some() && call.push.is_empty(), "no chip for our own tool");
-        let card = chat.ask_act(ToolCallId("r1".into()), json!({"actions": []}), "end api (t2)".into());
+        let list = orchestrator::Call { actions: vec![], go_on: false };
+        let card = chat.ask_act(ToolCallId("r1".into()), list, String::new(), "end api (t2)".into());
         assert_eq!(card["args"]["entry"]["state"], "pending");
         let id = card["args"]["entry"]["id"].as_str().unwrap().to_owned();
         assert!(chat.answer_act("act-99", Decision::Allowed).is_none());

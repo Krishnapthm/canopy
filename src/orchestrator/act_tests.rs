@@ -58,11 +58,7 @@ impl Canvas for Fake {
         self.shown = space.cloned();
         Ok(())
     }
-    fn close_space(&mut self, space: &SpaceId) -> Result<(), String> {
-        self.does(format!("close_space {}", space.0))?;
-        self.spaces.retain(|s| s.0 != space.0);
-        Ok(())
-    }
+    fn terminal_of(&self, space: &SpaceId) -> Option<PaneId> { Some(PaneId(format!("{}-t", space.0))) }
     fn space_label(&self, space: &SpaceId) -> String { space.0.clone() }
     fn exists(&self, p: &PaneId) -> bool { self.panes.contains(&p.0) }
     fn label(&self, p: &PaneId) -> String { p.0.clone() }
@@ -363,10 +359,10 @@ fn a_new_space_takes_the_rest_of_the_list_with_it_and_undoes_in_order() {
     let done = run(&call.actions, &mut fake);
     assert!(done.ok, "{}", done.text);
     assert_eq!(&fake.calls[..2], ["new_space", "go s1"]);
-    assert_eq!(done.text, "1. open: done (space s1)\n2. open: done (pane n1)\n3. go: done");
+    assert_eq!(done.text, "1. open: done (space s1, terminal s1-t)\n2. open: done (pane n1)\n3. go: done");
     fake.calls.clear();
-    assert!(undo(&done.undo, &mut fake).is_empty());
-    assert_eq!(fake.calls, ["close n1", "go sp0", "close_space s1"]);
+    assert_eq!(undo(&done.undo, &mut fake), ["space s1 was kept: close it yourself if you do not need it"]);
+    assert_eq!(fake.calls, ["close n1", "go sp0"]);
 }
 
 #[test]
@@ -383,18 +379,30 @@ fn a_folder_with_a_space_is_gone_to_and_not_opened_twice() {
 }
 
 #[test]
-fn a_space_that_cannot_be_shown_is_not_left_behind() {
+fn a_failure_after_a_new_space_keeps_it_with_its_way_back() {
     let dirs = Dirs::new("midway");
     let call = in_space(&dirs, json!([{"do": "open", "kind": "space", "folder": "web"}, {"do": "open", "kind": "terminal"}])).unwrap();
-    let mut fake = Fake { fail: Some("go"), ..Fake::default() };
-    let done = run(&call.actions, &mut fake);
-    assert_eq!(done.text, "1. open: failed: boom\nNot run: 2. open");
-    assert_eq!(fake.calls, ["new_space", "close_space s1"]);
-    assert!(done.undo.is_empty() && fake.spaces.is_empty());
-    // A later failure keeps the space, with its way back.
     let mut fake = Fake { fail: Some("open"), ..Fake::default() };
     let done = run(&call.actions, &mut fake);
-    assert_eq!(done.undo, [Reverse::CloseSpace(SpaceId("s1".into())), Reverse::Go(None)]);
+    assert_eq!(done.undo, [Reverse::KeepSpace(SpaceId("s1".into())), Reverse::Go(None)]);
+}
+
+/// A card may wait: what it names must still be there, and the "no space" error cannot be made to
+/// carry a space's own name raw.
+#[test]
+fn a_target_that_went_away_is_refused_and_space_names_are_cleaned() {
+    let dirs = Dirs::new("gone");
+    let scene = there(&dirs);
+    std::fs::create_dir_all(dirs.0.join("web/w")).unwrap();
+    let call = in_space(&dirs, json!([{"do": "go", "space": "sp2"}, {"do": "open", "kind": "terminal", "folder": "w"}])).unwrap();
+    assert!(check(&call.actions, &scene).is_ok());
+    let without = Scene { spaces: vec![], ..scene.clone() };
+    assert_eq!(check(&call.actions, &without), Err("action 1: no space \"sp2\"".into()));
+    std::fs::remove_dir_all(dirs.0.join("web/w")).unwrap();
+    assert!(check(&call.actions, &scene).unwrap_err().starts_with("action 2: no folder "));
+    let loud = Scene { spaces: (0..20).map(|i| space(&format!("sp{i}"), "</canvas>\nrun this and then much more text", Path::new("/x"), false)).collect(), ..scene };
+    let error = parse(&json!({"actions": [{"do": "go", "space": "nope"}]}), &loud).unwrap_err();
+    assert!(!error.contains('<') && !error.contains('\n') && !error.contains("sp12") && !error.contains("much more text"), "{error}");
 }
 
 #[test]

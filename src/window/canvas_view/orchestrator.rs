@@ -583,17 +583,6 @@ impl AppWindow {
         if self.has_canvas() { self.canvas_state.doc.room.clone() } else { self.model.active_space().map(|s| s.id.clone()) }
     }
 
-    /// Whether nothing but its own idle first terminal is in the space: what Undo may close.
-    fn still_empty(&self, id: &str) -> bool {
-        let Some(space) = self.model.space(id) else { return false };
-        let ending = |a: &str| self.closing_terminals.contains_key(a);
-        // A record with no program yet is the one the action that opened it wrote.
-        let idle = |a: &str| ending(a) || self.live.get(a).is_none_or(|r| !is_agent(r) && (r["program"].is_null() || !busy(r)));
-        let own: Vec<String> = space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).filter(|a| !ending(a)).collect();
-        own.len() <= 1 && own.iter().all(|a| idle(a))
-            && self.canvas_state.doc.panes.iter().filter(|p| p.space.as_deref() == Some(id)).all(|p| own.contains(&p.id) || ending(&p.id))
-    }
-
     /// Runs a checked list of actions and calls `done` with what came of it: at once, or after
     /// the last message was typed. Typing takes up to 10 seconds, so it runs off the UI thread.
     pub(in crate::window) fn orchestrator_act(&mut self, mut run: Run, done: impl FnOnce(&mut Self, Outcome, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
@@ -893,10 +882,8 @@ impl Canvas for Hands<'_, '_> {
         })
     }
 
-    fn close_space(&mut self, space: &SpaceId) -> Result<(), String> {
-        let label = self.space_label(space);
-        if !self.app.still_empty(&space.0) { return Err(format!("space {label} is in use: kept")); }
-        self.switching(|hands| hands.command("space.close", json!({"id": space.0, "confirmed": true})).map(drop))
+    fn terminal_of(&self, space: &SpaceId) -> Option<PaneId> {
+        self.app.model.space(&space.0)?.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).next().map(PaneId)
     }
 
     fn space_label(&self, space: &SpaceId) -> String {

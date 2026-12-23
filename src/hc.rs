@@ -645,6 +645,32 @@ pub fn offline() -> Arc<Core> {
     })
 }
 
+/// A core for window tests that need terminals to start: `terminal.run` gives t101, t102 and so on,
+/// `terminal.read` an empty screen, and every other call succeeds with nothing.
+#[cfg(test)]
+pub fn answering() -> Arc<Core> {
+    let (writer, frames) = mpsc::channel::<Vec<u8>>();
+    let (lost_tx, lost) = async_channel::bounded(1);
+    std::mem::forget(lost_tx);
+    let child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let routes = Arc::new(Mutex::new(Routes::default()));
+    let replies = routes.clone();
+    std::thread::spawn(move || {
+        let mut terminals = 100;
+        while let Ok(frame) = frames.recv() {
+            let Ok(request) = serde_json::from_slice::<Value>(&frame[HEADER..]) else { continue };
+            let reply = match request["method"].as_str() {
+                Some("terminal.run") => { terminals += 1; serde_json::json!({"address": format!("t{terminals}")}) }
+                Some("terminal.read") => serde_json::json!({"text": ""}),
+                _ => serde_json::json!({}),
+            };
+            let waiting = request["id"].as_u64().and_then(|id| replies.lock().unwrap().replies.remove(&id));
+            if let Some(tx) = waiting { let _ = tx.send(Ok(reply)); }
+        }
+    });
+    Arc::new(Core { hello: Value::Null, writer, pending_resize: Arc::default(), routes, next_id: AtomicU64::new(1), child: Mutex::new(child), lost })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

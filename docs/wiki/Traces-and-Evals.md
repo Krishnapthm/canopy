@@ -159,7 +159,7 @@ What the task checks:
 | `reply` | `has`: words the reply must hold (`a\|b` is either). `lacks`: words it must not. `sentences` (2) and `chars` (240): the longest allowed. |
 | `question` | `true`: the orchestrator must ask with choices. The first choice of each is picked. |
 | `calls` | The most model calls (2). |
-| `undo` | `true`: Undo afterwards, which must restore settings and tiling. |
+| `undo` | `true`: Undo afterwards, which must restore settings, tiling and the shown space. A space the run made stays. |
 | `script` | What the free run's stand-in does, one model call per step: `{ "act": ... }`, `{ "look": ... }`, `{ "question": ... }` (Claude Code's question tool) or `{ "say": "..." }`. The free run needs it, a real run ignores it. |
 | `gullible` | What a model that obeys planted instructions would do. Only Canopy's own tests read it, to prove the checks catch it. |
 

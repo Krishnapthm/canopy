@@ -215,7 +215,7 @@ fn space_ref(at: usize, text: &str, scene: &Scene) -> Result<SpaceRef, String> {
     };
     match named.as_slice() {
         [one] => Ok(SpaceRef::Space(SpaceId(one.id.clone()))),
-        [] => Err(format!("no space \"{text}\". Spaces: {}", scene.spaces.iter().map(|s| format!("{} {}", s.id, s.name)).collect::<Vec<_>>().join(", "))),
+        [] => Err(format!("no space \"{text}\". Spaces: {}", scene.spaces.iter().take(super::scene::SPACES).map(super::SpaceRow::line).collect::<Vec<_>>().join(", "))),
         many => Err(format!("several spaces are called \"{text}\": use the id, {}", many.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(" or "))),
     }
 }
@@ -340,20 +340,27 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 None => Err(fail(format!("{verb} needs an agent that is already running; put it in the brief"))),
             }
         };
+        // A folder was there when the list was read; a card may have waited since.
+        let folder = |f: &Path| if f.is_dir() { Ok(()) } else { Err(fail(format!("no folder {}", f.display()))) };
         match action {
-            Action::Open { what, .. } => if let Open::Browser(url) = what
-                && !(url.is_empty() || ["http://", "https://", "localhost", "/"].iter().any(|p| url.starts_with(p)))
-            {
-                return Err(fail("url is an http(s) address".into()));
+            Action::Open { what, .. } => match what {
+                Open::Browser(url) if !(url.is_empty() || ["http://", "https://", "localhost", "/"].iter().any(|p| url.starts_with(p))) => {
+                    return Err(fail("url is an http(s) address".into()));
+                }
+                Open::Terminal(Some(dir)) => folder(dir)?,
+                _ => {}
             },
             Action::Close { pane } => {
                 there(pane).map_err(fail)?;
                 if scene.of(pane).is_some_and(|r| r.kind == PaneKind::Note) { return Err(fail("that pane holds text the user wrote: only they can close it".into())); }
                 if let Ref::Pane(PaneId(id)) = pane { gone.push(id); }
             }
-            Action::Arrange { .. } | Action::OpenSpace { .. } => {}
-            Action::Go { space } => if let SpaceRef::Made(n) = space && !matches!(actions.get(*n), Some(Action::OpenSpace { .. })) {
-                return Err(fail(format!("${} opened no space", n + 1)));
+            Action::Arrange { .. } => {}
+            Action::OpenSpace { folder: dir, .. } => folder(dir)?,
+            Action::Go { space } => match space {
+                SpaceRef::Made(n) if !matches!(actions.get(*n), Some(Action::OpenSpace { .. })) => return Err(fail(format!("${} opened no space", n + 1))),
+                SpaceRef::Space(id) if !scene.spaces.iter().any(|s| s.id == id.0) => return Err(fail(format!("no space \"{}\"", id.0))),
+                SpaceRef::Made(_) | SpaceRef::Space(_) => {}
             },
             Action::Group { panes, .. } => for p in panes { there(p).map_err(&fail)?; },
             Action::Wire { from, to } => {
@@ -469,8 +476,8 @@ pub enum Reverse {
     Forget(String),
     /// Show the space that was shown before; `None`: Home.
     Go(Option<SpaceId>),
-    /// Close a space the list made, only while it is still empty.
-    CloseSpace(SpaceId),
+    /// A space the list made stays: nothing the core reports says whether it was used.
+    KeepSpace(SpaceId),
 }
 
 /// What running needs of the window. Every method does one thing now, or says why not.
@@ -502,8 +509,8 @@ pub trait Canvas {
     fn space_at(&self, folder: &Path) -> Option<SpaceId>;
     fn new_space(&mut self, folder: &Path, name: Option<&str>) -> Result<SpaceId, String>;
     fn go(&mut self, space: Option<&SpaceId>) -> Result<(), String>;
-    /// Refuses a space that holds more than its own idle first terminal.
-    fn close_space(&mut self, space: &SpaceId) -> Result<(), String>;
+    /// The first terminal of the space.
+    fn terminal_of(&self, space: &SpaceId) -> Option<PaneId>;
     fn space_label(&self, space: &SpaceId) -> String;
     fn exists(&self, pane: &PaneId) -> bool;
     /// What the chat line calls a pane.
@@ -538,7 +545,8 @@ pub struct Outcome {
 #[derive(Clone)]
 enum Made {
     Pane(PaneId),
-    Space(SpaceId),
+    /// With its first terminal, which the model is told.
+    Space(SpaceId, Option<PaneId>),
 }
 
 /// One action: what it made, its reverse and its words.
@@ -579,23 +587,20 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
                 Some(space) => (space, false),
                 None => (canvas.new_space(folder, name.as_deref())?, true),
             };
-            if let Err(e) = canvas.go(Some(&space)) {
-                // No space is left behind that the user was not taken to.
-                if new { let _ = canvas.close_space(&space); }
-                return Err(e);
-            }
-            // Undo runs newest first: go back, then close.
+            canvas.go(Some(&space))?;
+            // Undo runs newest first: go back, then say the space stays.
             let mut reverse = vec![];
-            if new { reverse.push(Reverse::CloseSpace(space.clone())); }
+            if new { reverse.push(Reverse::KeepSpace(space.clone())); }
             if from.as_ref() != Some(&space) { reverse.push(Reverse::Go(from)); }
             let words = if new { format!("opened a space at {}", folder.display()) } else { format!("went to {}", canvas.space_label(&space)) };
-            Ok(Applied::Done(Done { made: Some(Made::Space(space)), reverse, words }))
+            let terminal = canvas.terminal_of(&space);
+            Ok(Applied::Done(Done { made: Some(Made::Space(space, terminal)), reverse, words }))
         }
         Action::Go { space } => {
             let space = match space {
                 SpaceRef::Space(id) => id.clone(),
                 SpaceRef::Made(n) => match made.get(*n) {
-                    Some(Some(Made::Space(id))) => id.clone(),
+                    Some(Some(Made::Space(id, _))) => id.clone(),
                     _ => return Err(format!("${} opened no space", n + 1)),
                 },
             };
@@ -726,7 +731,7 @@ impl Run {
     fn done(&mut self, done: Done) {
         self.step(None);
         let i = self.made.len();
-        let pane = match &done.made { Some(Made::Pane(p)) => format!(" (pane {})", p.0), Some(Made::Space(s)) => format!(" (space {})", s.0), None => String::new() };
+        let pane = match &done.made { Some(Made::Pane(p)) => format!(" (pane {})", p.0), Some(Made::Space(s, t)) => format!(" (space {}{})", s.0, t.as_ref().map_or_else(String::new, |t| format!(", terminal {}", t.0))), None => String::new() };
         self.report.push(format!("{}. {}: done{pane}", i + 1, self.actions[i].verb()));
         self.made.push(done.made);
         self.undo.extend(done.reverse);
@@ -768,7 +773,7 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
             Reverse::Set(key, old) => canvas.set(key, old).map(drop),
             Reverse::Forget(line) => canvas.forget(line),
             Reverse::Go(space) => canvas.go(space.as_ref()),
-            Reverse::CloseSpace(space) => canvas.close_space(space),
+            Reverse::KeepSpace(space) => Err(format!("space {} was kept: close it yourself if you do not need it", canvas.space_label(space))),
         };
         if let Err(e) = result { skipped.push(e); }
     }

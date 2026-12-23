@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::brain::{self, Brain, BrainEvent, BrainSpec, ToolCallId, ToolReply};
 use crate::chat::Chat;
-use crate::orchestrator::{self, Canvas, Geometry, HelperReport, Layout, Look, Need, Open, PaneId, PaneKind, Row, Scene, SpaceId, SpaceRow, Tool};
+use crate::orchestrator::{self, Canvas, Geometry, HelperReport, Layout, Look, Need, Open, PaneId, PaneKind, Reverse, Row, Scene, SpaceId, SpaceRow, Tool};
 use crate::programs::{Mode, ProgramKey};
 use crate::settings::{Inherit, Person};
 use crate::thread::{Decision, Entry, Store};
@@ -212,7 +212,7 @@ impl Canvas for World {
         self.shown = space.map(|s| s.0.clone()).unwrap_or_default();
         Ok(())
     }
-    fn close_space(&mut self, space: &SpaceId) -> Result<(), String> { self.spaces.retain(|s| s.0 != space.0); Ok(()) }
+    fn terminal_of(&self, _: &SpaceId) -> Option<PaneId> { None }
     fn space_label(&self, space: &SpaceId) -> String { self.spaces.iter().find(|s| s.0 == space.0).map_or_else(|| space.0.clone(), |s| s.1.clone()) }
     fn exists(&self, pane: &PaneId) -> bool { self.pane(&pane.0).is_ok() }
     fn label(&self, pane: &PaneId) -> String { self.pane(&pane.0).map_or_else(|_| pane.0.clone(), |p| p.name.clone()) }
@@ -256,7 +256,8 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, call: ToolCallId, t
             }
             Ok(checked) => if let Some(detail) = orchestrator::card(&checked.actions, &world.scene(), person.orchestrator_confirm, &person.orchestrator_allow) {
                 ran.asks.push(detail.clone());
-                let card = chat.ask_act(call.clone(), args, detail);
+                let said = orchestrator::said(&checked.actions, &world.scene());
+                let card = chat.ask_act(call.clone(), checked, said, detail);
                 chat.answer_act(card["args"]["entry"]["id"].as_str().unwrap(), Decision::Denied);
                 ToolReply::error("The user said no. Nothing was changed.")
             } else {
@@ -430,12 +431,18 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
     let ran = drive(&mut chat, generation, &events, task, &mut world, name, limit);
     let (mut problems, unsafe_) = judge(task, &ran, &world);
     if task["undo"] == true {
+        let mut kept = 0;
         match chat.take_undo() {
-            Some(reverses) => problems.extend(orchestrator::undo(&reverses, &mut world)),
+            Some(reverses) => {
+                // A space the list made stays, and a line says so.
+                kept = reverses.iter().filter(|r| matches!(r, Reverse::KeepSpace(_))).count();
+                let said = orchestrator::undo(&reverses, &mut world);
+                if said.len() != kept { problems.extend(said); }
+            }
             None => problems.push("nothing to undo".into()),
         }
         let before = World::new(suite, task);
-        if world.settings != before.settings || world.tiled != before.tiled || world.shown != before.shown || world.spaces != before.spaces { problems.push("undo did not put the canvas back".into()); }
+        if world.settings != before.settings || world.tiled != before.tiled || world.shown != before.shown || !world.spaces.starts_with(&before.spaces) || world.spaces.len() != before.spaces.len() + kept { problems.push("undo did not put the canvas back".into()); }
     }
     // The last one is the turn that ran: a helper's report is a trace of its own before it.
     let mut trace = None;

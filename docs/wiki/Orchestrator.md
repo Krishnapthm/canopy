@@ -84,7 +84,7 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 
 "Open a space at projects/plugin" opens a space for that folder and takes you to it, with one terminal in it. "Take me to web" shows an open space, by its name. The folder may be written with `~`, as an absolute path or relative, which is tried from the shown space's folder and then from your home folder. It must exist: the orchestrator creates no folders, says which paths it tried and asks you. A folder that already has a space is shown, not opened twice. A terminal can start in a folder of your choice the same way.
 
-When the chat follows your space, it moves to the new space's thread once the turn ends. The request, its line and **Undo** stay in the thread you sent it from. A helper started after the switch has its card, and later its reports, in the new space's thread. Switching spaces yourself during a turn still stops that turn.
+When the chat follows your space, it moves to the new space's thread once the turn ends. The request, its line and **Undo** stay in the thread you sent it from. A helper started after the switch has its card and its reports in the new space's thread, also before the turn ends, and counts towards `orchestrator.max_helpers`. A message that was too long for the model is folded and sent again in the old thread, and the chat follows after that. So does a brain switch you apply while the list still runs. Switching spaces yourself during a turn still stops that turn.
 
 ### Questions
 
@@ -100,15 +100,15 @@ When every action worked, the turn ends and the chat shows one muted line, such 
 
 ### Undo
 
-The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, returns to the space you were in, closes a space it made if nothing but its first idle terminal is in it, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A pane that is gone by then is skipped, and a toast names it. A sent message and an ended agent cannot be taken back. Undo is yours only (`chat.undo`).
+The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message and an ended agent cannot be taken back. Undo is yours only (`chat.undo`).
 
 ### When it asks
 
-If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list, Deny runs none of it, and the orchestrator waits as long as you take. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
+If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list exactly as the card showed it, Deny runs none of it, and the orchestrator waits as long as you take. If something on the card has since gone or been renamed, nothing runs and the orchestrator is told why. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
 
 ### Helper reports
 
-When a helper the orchestrator started finishes, asks a question, needs permission or fails, the chat shows one line, with the result of its [verification](Verification) check when it reported one. A report that needs nothing from you costs no model call, and it goes along with your next message. One that needs you is also passed to the orchestrator if its process is running and idle. It may answer in a sentence, but it cannot change anything until you write.
+When a helper the orchestrator started finishes, asks a question, needs permission or fails, the chat shows one line, with the result of its [verification](Verification) check when it reported one. A report that needs nothing from you costs no model call, and it goes along with your next message. One that needs you is also passed to the orchestrator if its process is running and idle. It may answer in a sentence, but it cannot change anything until you write or click an answer to its question.
 
 ## The chat
 
