@@ -374,7 +374,9 @@ impl Render for PromptInput {
         let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
 
         let group = div().id("prompt-input-group").role(Role::Group)
-            .flex().flex_col().w_full().min_w_0().overflow_hidden()
+            .flex().flex_col().w_full().min_w_0()
+            // The footer's hover cards reach above the box, so only the inline box clips.
+            .when(inline, |d| d.overflow_hidden())
             .rounded(u(if inline { RADIUS_LG + 2. } else { RADIUS_MD })).border_1().border_color(border)
             // Opaque, as GPUI paints a shadow under the whole box and CSS only outside it.
             .bg(if inline { t.muted } else if t.dark { t.background.blend(t.input.opacity(0.3)) } else { t.background })

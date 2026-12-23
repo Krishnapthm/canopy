@@ -1,8 +1,8 @@
 //! Colors, lengths and shadows shared by every component.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use gpui::{App, BoxShadow, Global, Hsla, Pixels, Rems, SharedString, point, px, rems, rgb, rgba};
+use gpui::{App, BoxShadow, FontFeatures, Global, Hsla, Pixels, Rems, SharedString, point, px, rems, rgb, rgba};
 use gpui_base::{Easing, Transition};
 
 /// The UI font size the app sets the rem to at 100% zoom.
@@ -100,6 +100,12 @@ impl Tokens {
             selection: rgba(0x3390ff55).into(), font_sans: "Geist".into(), font_mono: "Geist Mono".into(),
         }
     }
+}
+
+/// Off for code, which reads as typed: Geist Mono joins `--`, drawn outside its chip and over the
+/// space before it.
+pub(crate) fn no_ligatures() -> FontFeatures {
+    FontFeatures(Arc::new(["calt", "liga"].map(|tag| (tag.to_owned(), 0)).into()))
 }
 
 /// Tailwind's `transition-*` default: 150 ms, cubic-bezier(0.4, 0, 0.2, 1).

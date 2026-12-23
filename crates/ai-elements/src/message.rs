@@ -80,6 +80,9 @@ impl MessageResponse {
     pub fn plain(mut self) -> Self { self.plain = true; self }
     /// A link was clicked; nothing opens unless the host does it.
     pub fn on_link(mut self, f: impl Fn(&str, &mut Window, &mut App) + 'static) -> Self { self.ctx.on_link = Some(Rc::new(f)); self }
+    /// Which inline code and link targets are files, and their full path for the hover. A click
+    /// hands the text as written to [`MessageResponse::on_link`], which must check it again.
+    pub fn files(mut self, file: impl Fn(&str) -> Option<SharedString> + 'static) -> Self { self.ctx.file = Some(Rc::new(file)); self }
     pub fn highlight(mut self, highlight: Highlighter) -> Self { self.ctx.highlight = Some(highlight); self }
     /// Shows the download buttons of tables and code; the host saves `(file name, text)`.
     pub fn on_download(mut self, f: impl Fn(&str, &str, &mut Window, &mut App) + 'static) -> Self { self.ctx.download = Some(Rc::new(f)); self }

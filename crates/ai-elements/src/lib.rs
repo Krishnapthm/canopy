@@ -35,9 +35,11 @@ mod task;
 pub mod theme;
 mod tool;
 mod tooltip;
+mod trace;
 
 pub use attachments::{Attachment, AttachmentKind, Attachments};
 pub use badge::Badge;
+pub use trace::{Activity, Question, Questions, StepState, Trace, TraceStep};
 pub use button::{Button, ButtonSize, Variant};
 pub use checkpoint::Checkpoint;
 pub use code_block::{CodeBlock, Highlighter};

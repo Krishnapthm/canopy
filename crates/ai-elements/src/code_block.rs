@@ -103,7 +103,7 @@ impl RenderOnce for CodeBlock {
         let t = Tokens::of(cx);
         let code: SharedString = self.code.strip_suffix('\n').map_or_else(|| self.code.clone(), |c| c.to_owned().into());
         let spans = self.highlight.as_ref().map(|h| h(&code, &self.language)).unwrap_or_default();
-        let mono = font(t.font_mono.clone());
+        let mono = Font { features: crate::theme::no_ligatures(), ..font(t.font_mono.clone()) };
         // Streamdown's numbered lines are 20.5625 px: the counter's 13 px mono shares their baseline.
         let line = if self.framed { 20.5625 } else { 20. };
         let lines = code.split('\n').count();
