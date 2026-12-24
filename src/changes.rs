@@ -61,8 +61,20 @@ pub fn since(folder: &Path, started_ms: u64) -> Result<Since, String> {
     let folder = PathBuf::from(top.trim_end_matches(['\r', '\n']));
     let at = format!("HEAD@{{{} +0000}}", started_ms / 1000);
     let (base, _, ok) = git(&folder, &[], &["rev-parse", "--verify", "-q", &at])?;
-    let base = if ok { base.trim().to_owned() } else { EMPTY.to_owned() };
+    // For a time before the reflog's first entry git answers with that entry's commit, which the
+    // start did not have yet.
+    let base = if ok && !before_reflog(&folder, started_ms / 1000)? { base.trim().to_owned() } else { EMPTY.to_owned() };
     Ok(Since { folder, base })
+}
+
+/// Whether `at` (unix seconds) is earlier than everything HEAD's reflog holds.
+fn before_reflog(folder: &Path, at: u64) -> Result<bool, String> {
+    let (count, ..) = git(folder, &[], &["rev-list", "-g", "--count", "HEAD"])?;
+    let Some(oldest) = count.trim().parse::<u64>().ok().and_then(|n| n.checked_sub(1)) else { return Ok(false) };
+    // With `--date=unix` the entry's name is `HEAD@{<seconds>}`, unless it was asked for by number,
+    // so the oldest is reached by skipping the rest.
+    let (name, ..) = git(folder, &[], &["log", "-g", "-1", "--no-show-signature", "--date=unix", "--format=%gd", &format!("--skip={oldest}"), "HEAD"])?;
+    Ok(name.trim().strip_suffix('}').and_then(|n| n.rsplit_once('{')).and_then(|(_, date)| date.parse::<u64>().ok()).is_some_and(|date| date > at))
 }
 
 impl Since {
@@ -142,6 +154,28 @@ mod tests {
         std::fs::write(dir.join("new"), "x\n".repeat(BYTES)).unwrap();
         let report = since.report().unwrap();
         assert!(report.len() < BYTES + 100 && report.ends_with("[diff cut]\n"), "{}", report.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_repository_made_after_the_start_reports_its_first_commit() {
+        let dir = std::env::temp_dir().join(format!("canopy-first-commit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let run = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args)
+            .env("GIT_COMMITTER_DATE", "1700001000 +0000").env("GIT_AUTHOR_DATE", "1700001000 +0000").output().unwrap().status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        std::fs::write(dir.join("first"), "by the helper\n").unwrap();
+        run(&["add", "first"]);
+        run(&["commit", "-qm", "first"]);
+        let before = since(&dir, 1_700_000_500_000).unwrap();
+        assert_eq!(before.base, EMPTY);
+        let report = before.report().unwrap();
+        assert!(report.contains("A first") && report.contains("+by the helper"), "{report}");
+        // From the commit's own second on, it was there.
+        assert!(since(&dir, 1_700_001_000_000).unwrap().report().unwrap().starts_with("No changes"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
