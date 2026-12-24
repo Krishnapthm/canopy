@@ -221,6 +221,16 @@ impl Store {
         Ok(thread)
     }
 
+    /// Every thread with a transcript, in every project.
+    pub fn threads(&self) -> Vec<Thread> {
+        let names = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        names(&self.root).iter().filter_map(|name| ProjectSlug::parse(name).ok()).flat_map(|project| {
+            let dir = self.root.join(project.as_str());
+            names(&dir).iter().filter_map(|file| file.strip_suffix(".jsonl").filter(|id| valid_slug(id))
+                .map(|id| Thread { project: project.clone(), id: ThreadId(id.to_owned()), dir: dir.clone() })).collect::<Vec<_>>()
+        }).collect()
+    }
+
     pub fn set_status(&self, thread: &Thread, status: Status) {
         let mut map = self.status.lock().unwrap_or_else(|e| e.into_inner());
         if status == Status::Idle { map.remove(&(thread.project.clone(), thread.id.clone())); }

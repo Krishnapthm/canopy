@@ -9,7 +9,7 @@
 //! Idle costs nothing: a brain starts on the first message of a thread and ends when the
 //! thread is left, the brain or model changes, or the app quits. Nothing polls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -603,6 +603,9 @@ pub struct Chat {
     report_turn: bool,
     /// The local trace of each turn (`trace.enabled`); the window configures and writes it.
     pub trace: crate::trace::Tracer,
+    /// The terminals of the helpers the chat started, in every thread: read from disk when
+    /// first asked, then added to.
+    started: std::cell::OnceCell<BTreeSet<String>>,
     /// The wait before an unused warm process ends. Only exists while that is pending.
     pub idle: Option<gpui::Task<()>>,
     /// The app-long warm start happened (`orchestrator.warm = app`).
@@ -654,7 +657,7 @@ impl Chat {
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
-            warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
+            warmed: false, started: Default::default(), reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -1201,6 +1204,12 @@ impl Chat {
         out
     }
 
+    /// The terminals of every helper the chat started, whichever thread or project it was in:
+    /// what `orchestrator.max_helpers` counts.
+    pub fn started_helpers(&self) -> &BTreeSet<String> {
+        self.started.get_or_init(|| self.store.threads().iter().flat_map(helpers_of).map(|(pane, _)| pane).collect())
+    }
+
     /// A line the window adds to the thread: a helper's report, or the note that a helper
     /// finished without one. Returns the pane events that show it.
     pub fn add(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
@@ -1340,6 +1349,7 @@ impl Chat {
     /// A helper's card. It goes to the thread of the space the helper runs in, which is where
     /// its reports are read: after a `go`, not the thread the turn runs in.
     pub fn add_helper(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
+        if let (Some(started), Entry::Helper { pane, .. }) = (self.started.get_mut(), &entry) { started.insert(pane.clone()); }
         let Some(there) = self.there() else { return self.add(entry) };
         there.append(entry).map_err(|e| format!("could not save to the chat thread: {e}"))?;
         Ok(vec![])
@@ -2024,6 +2034,23 @@ mod tests {
         let after = id(&mut again);
         assert_ne!(before, after);
         assert_eq!(again.state(&profiles(""), &Person::default()).undo.as_deref(), after.as_str());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn helpers_are_counted_across_threads_projects_and_restarts() {
+        let (mut chat, dir) = chat("count");
+        let helper = |pane: &str| Entry::Helper { pane: pane.into(), name: "h".into(), task: "go".into() };
+        chat.set_spaces(vec![], space("/work/a"));
+        chat.add_helper(helper("t1")).unwrap();
+        chat.new_thread();
+        chat.add_helper(helper("t2")).unwrap();
+        // A second run reads them from disk, then adds its own.
+        let mut again = Chat::new(Store::new(dir.clone()), true);
+        again.set_spaces(vec![], space("/work/b"));
+        assert_eq!(again.started_helpers().len(), 2);
+        again.add_helper(helper("t3")).unwrap();
+        assert_eq!(again.started_helpers().iter().map(String::as_str).collect::<Vec<_>>(), ["t1", "t2", "t3"]);
         std::fs::remove_dir_all(dir).ok();
     }
 
