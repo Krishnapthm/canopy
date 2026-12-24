@@ -328,14 +328,22 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     let run: Vec<String> = serde_json::from_value(run["run"].clone()).unwrap_or_default();
     let me = Me::new()?;
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "canopy".into());
-    // A device opens first, so the helper's message can name its pane; the app wires it to the
-    // helper and leases it when the helper's terminal shows up (label canopy.device).
+    // A device opens first, so the helper's message can name its pane. The app holds it for this
+    // helper from then on, and wires and leases it when its terminal shows up (label canopy.device).
+    // Every failure below gives it back.
     let mut device_pane = None;
     if let Some(spec) = &device {
         let shared = crate::settings::load_person().is_ok_and(|p| p.verify_devices == crate::lease::Devices::Shared);
-        let reply = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, shared)})).map_err(|e| (2, e))?;
-        if let Some(error) = reply["error"].as_str() { return fail(error); }
-        device_pane = Some(reply["pane"].as_str().ok_or_else(|| (2, "the window opened no device pane".to_owned()))?.to_owned());
+        let opened = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, &name, shared)}))
+            .map_err(|e| (2, e))
+            .and_then(|reply| match reply["error"].as_str() {
+                Some(error) => Err((1, error.to_owned())),
+                None => reply["pane"].as_str().map(str::to_owned).ok_or_else(|| (2, "the window opened no device pane".to_owned())),
+            });
+        match opened {
+            Ok(pane) => device_pane = Some(pane),
+            Err(failed) => { release_device(&name); return Err(failed); }
+        }
     }
     let prompt = match &device_pane { Some(pane) => Some(crate::verify::start_message(prompt.as_deref(), pane)), None => prompt };
     let argv = spawn_argv(&run, &device_flags, &template, model.as_deref(), prompt.as_deref(), &me.rec.addr, &exe);
@@ -355,11 +363,21 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     hc_args.push("--".into());
     hc_args.extend(argv);
     let refs: Vec<&str> = hc_args.iter().map(String::as_str).collect();
-    match hc(&refs, Duration::from_secs(30)) {
+    let started = hc(&refs, Duration::from_secs(30));
+    if device_pane.is_some() && !matches!(started, Ok((0, ..))) { release_device(&name); }
+    match started {
         Ok((0, ..)) => Ok(format!("started {name}{}, wired to you. It reports back with canopy send; wait for it with hc wait --children any, and find its address with canopy wire",
             device_pane.map(|p| format!(" with device {p} (leased to it, wired to you)")).unwrap_or_default())),
         Ok((_, _, err)) => fail(hc_message(&err)),
         Err(e) => fail(e),
+    }
+}
+
+/// Frees the device held for a helper that did not start.
+fn release_device(helper: &str) {
+    let reply = crate::control::call(&serde_json::json!({"do": "canvas.pane_release", "args": {"starting": helper}}));
+    if let Some(error) = reply.map_or_else(Some, |r| r["error"].as_str().map(str::to_owned)) {
+        eprintln!("canopy spawn: the device stays held until its lease times out: {error}");
     }
 }
 

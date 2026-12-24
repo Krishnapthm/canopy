@@ -35,9 +35,10 @@ impl DeviceSpec {
         }
     }
 
-    /// The `canvas.pane_new` arguments that open it beside `caller`. `shared` reuses a wired
-    /// device nobody holds; otherwise the pane is a fresh one.
-    pub fn pane_args(&self, caller: &str, shared: bool) -> Value {
+    /// The `canvas.pane_new` arguments that open it beside `caller` for the helper named `helper`,
+    /// which it is held for. `shared` reuses a wired device nobody holds; otherwise the pane is
+    /// a fresh one.
+    pub fn pane_args(&self, caller: &str, helper: &str, shared: bool) -> Value {
         let mut a = match self {
             Self::Sim(_) => json!({"kind": "sim"}),
             Self::Browser(_) => json!({"kind": "browser"}),
@@ -49,7 +50,7 @@ impl DeviceSpec {
         }
         a["wire"] = json!(caller);
         a["place"] = json!("canvas");
-        a["device"] = json!(true);
+        a["device"] = json!(helper);
         a["reuse"] = json!(shared);
         a
     }
@@ -110,7 +111,10 @@ impl Helpers {
         new
     }
 
-    /// Whether `add` has seen this terminal (a finished helper stays known).
+    /// Knows a helper that had already ended when first seen: nothing is left to watch.
+    pub fn skip(&mut self, terminal: &str) { self.ever.insert(terminal.to_owned()); }
+
+    /// Whether `add` or `skip` has seen this terminal (a finished helper stays known).
     pub fn knows(&self, terminal: &str) -> bool { self.ever.contains(terminal) }
 
     pub fn reported(&mut self, terminal: &str) {
@@ -215,9 +219,9 @@ mod tests {
         assert_eq!(DeviceSpec::parse("browser:http://localhost:3000/a").unwrap(), DeviceSpec::Browser(Some("http://localhost:3000/a".into())));
         assert_eq!(DeviceSpec::parse("browser:").unwrap(), DeviceSpec::Browser(None));
         assert!(DeviceSpec::parse("phone").unwrap_err().contains("sim[:<udid>]"));
-        let fresh = DeviceSpec::Sim(Some("booted".into())).pane_args("t1", false);
-        assert_eq!(fresh, json!({"kind":"sim","udid":"booted","wire":"t1","place":"canvas","device":true,"reuse":false}));
-        assert_eq!(DeviceSpec::Browser(None).pane_args("t1", true)["reuse"], true);
+        let fresh = DeviceSpec::Sim(Some("booted".into())).pane_args("t1", "check", false);
+        assert_eq!(fresh, json!({"kind":"sim","udid":"booted","wire":"t1","place":"canvas","device":"check","reuse":false}));
+        assert_eq!(DeviceSpec::Browser(None).pane_args("t1", "check", true)["reuse"], true);
         assert!(start_message(Some("check login"), "p4").starts_with("check login\n\nYour device: pane p4."));
         assert!(start_message(None, "p4").contains("you hold its lease") && start_message(None, "p4").contains("never xcrun simctl"));
     }

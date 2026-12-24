@@ -67,6 +67,13 @@ impl AppWindow {
     }
 
     fn release_pane(&mut self, a: &Value, cx: &mut Context<Self>) -> Result<Value, String> {
+        // `canopy spawn` gave up on the helper it was starting.
+        if let Some(helper) = a["starting"].as_str() {
+            let parent = self.control_caller.as_deref().ok_or("only the terminal that starts a helper can free its device")?;
+            let released = self.leases.cancel(parent, helper);
+            cx.notify();
+            return Ok(json!({"released": released}));
+        }
         let pane = a["pane"].as_str().ok_or("canvas.pane_release needs pane")?;
         let agent = self.lease_agent();
         let holder = self.leases.release(pane, agent_who(&agent))?;
@@ -133,14 +140,19 @@ impl AppWindow {
         let (live, panes) = (&self.live, &self.canvas_state.doc.panes);
         let ended = self.leases.retain(|pane, holder| running(live, holder) && panes.iter().any(|p| p.id == pane));
         self.lease_ended(ended, "ended with its terminal", window, cx);
-        let devices: Vec<(String, String)> = self.live.iter()
-            .filter(|(a, r)| r["state"] != "finished" && !self.device_helpers.knows(a))
-            .filter_map(|(a, r)| Some((a.clone(), r["labels"][DEVICE_LABEL].as_str().filter(|p| !p.is_empty())?.to_owned()))).collect();
-        for (helper, pane) in devices {
+        let devices: Vec<(String, String, bool)> = self.live.iter()
+            .filter(|(a, _)| !self.device_helpers.knows(a))
+            .filter_map(|(a, r)| Some((a.clone(), r["labels"][DEVICE_LABEL].as_str().filter(|p| !p.is_empty())?.to_owned(), r["state"] == "finished"))).collect();
+        for (helper, pane, ended) in devices {
+            if ended {
+                self.device_helpers.skip(&helper);
+                self.leases.unreserve(&pane);
+                continue;
+            }
             self.device_helpers.add(&helper);
             let exists = self.canvas_state.doc.panes.iter().any(|p| p.id == pane);
             if exists && self.canvas_state.doc.connect(&pane, &helper) { self.canvas_changed(cx); }
-            let leased = if exists { self.leases.acquire(&pane, &helper, Instant::now()) } else { Err(format!("{pane} is gone")) };
+            let leased = if exists { self.leases.start(&pane, &helper, Instant::now()) } else { Err(format!("{pane} is gone")) };
             match leased {
                 Ok(()) => self.arm_lease_clock(window, cx),
                 Err(e) => {

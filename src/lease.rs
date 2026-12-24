@@ -40,31 +40,38 @@ pub fn needs_lease(command: &str) -> bool {
         | "canvas.browser_home" | "canvas.browser_viewport")
 }
 
+struct Lease {
+    holder: String,
+    /// The pane is reserved for the helper of this name, which `holder` (its parent) is starting.
+    starting: Option<String>,
+    /// The last driving action.
+    last: Instant,
+}
+
 #[derive(Default)]
 pub struct Leases {
-    /// Pane to (holder terminal, last driving action).
-    held: HashMap<String, (String, Instant)>,
+    held: HashMap<String, Lease>,
 }
 
 impl Leases {
     /// Every held lease as (pane, holder terminal).
     pub fn held(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.held.iter().map(|(p, (h, _))| (p.as_str(), h.as_str()))
+        self.held.iter().map(|(p, l)| (p.as_str(), l.holder.as_str()))
     }
 
     pub fn holder(&self, pane: &str) -> Option<&str> {
-        self.held.get(pane).map(|(h, _)| h.as_str())
+        self.held.get(pane).map(|l| l.holder.as_str())
     }
 
-    /// Whether another agent's lease on `pane` keeps `who` off it.
+    /// Whether another agent's lease on `pane`, or a helper still starting on it, keeps `who` off it.
     pub fn refuses(&self, pane: &str, who: Who) -> bool {
-        matches!(who, Who::Agent(a) if self.holder(pane).is_some_and(|holder| holder != a))
+        matches!(who, Who::Agent(a) if self.held.get(pane).is_some_and(|l| l.starting.is_some() || l.holder != a))
     }
 
     /// A driving action on `pane`. Other agents are refused with the holder and the fix; the
     /// holder's own action restarts its timeout.
     pub fn check(&mut self, pane: &str, who: Who, now: Instant) -> Result<(), String> {
-        let Some((holder, last)) = self.held.get_mut(pane) else { return Ok(()) };
+        let Some(Lease { holder, last, .. }) = self.held.get_mut(pane) else { return Ok(()) };
         match who {
             Who::User | Who::Orchestrator => Ok(()),
             Who::Agent(a) if a == holder => { *last = now; Ok(()) }
@@ -77,8 +84,36 @@ impl Leases {
         if let Some(holder) = self.holder(pane).filter(|h| *h != agent) {
             return Err(format!("{pane} is already leased by {holder}: ask the orchestrator or the person to release it (canopy pane release {pane})"));
         }
-        self.held.insert(pane.to_owned(), (agent.to_owned(), now));
+        self.held.insert(pane.to_owned(), Lease { holder: agent.to_owned(), starting: None, last: now });
         Ok(())
+    }
+
+    /// Holds `pane` for the helper `name` that `parent` is starting, from the moment it is picked
+    /// until the helper's terminal shows up, so no second helper is given it.
+    pub fn reserve(&mut self, pane: &str, parent: &str, name: &str, now: Instant) -> Result<(), String> {
+        self.acquire(pane, parent, now)?;
+        if let Some(lease) = self.held.get_mut(pane) { lease.starting = Some(name.to_owned()); }
+        Ok(())
+    }
+
+    /// The helper started for `pane` takes it: over its reservation, or a free pane.
+    pub fn start(&mut self, pane: &str, helper: &str, now: Instant) -> Result<(), String> {
+        self.unreserve(pane);
+        self.acquire(pane, helper, now)
+    }
+
+    /// Frees `pane` if it is only reserved: its helper ended before it could take it.
+    pub fn unreserve(&mut self, pane: &str) {
+        if self.held.get(pane).is_some_and(|l| l.starting.is_some()) { self.held.remove(pane); }
+    }
+
+    /// `parent` could not start the helper `name`: frees what was reserved for it.
+    pub fn cancel(&mut self, parent: &str, name: &str) -> Vec<String> {
+        let gone: Vec<String> = self.held.iter()
+            .filter(|(_, l)| l.holder == parent && l.starting.as_deref() == Some(name))
+            .map(|(p, _)| p.clone()).collect();
+        for p in &gone { self.held.remove(p); }
+        gone
     }
 
     /// Ends the lease on `pane`: its holder, the orchestrator or the person may. Returns the holder.
@@ -94,7 +129,7 @@ impl Leases {
     /// Keeps the leases `keep(pane, holder)` accepts (the pane is still there and the holder's
     /// terminal still runs). Returns the (pane, holder) of each one ended.
     pub fn retain(&mut self, keep: impl Fn(&str, &str) -> bool) -> Vec<(String, String)> {
-        let gone: Vec<(String, String)> = self.held.iter().filter(|(p, (h, _))| !keep(p, h)).map(|(p, (h, _))| (p.clone(), h.clone())).collect();
+        let gone: Vec<(String, String)> = self.held.iter().filter(|(p, l)| !keep(p, &l.holder)).map(|(p, l)| (p.clone(), l.holder.clone())).collect();
         for (p, _) in &gone { self.held.remove(p); }
         gone
     }
@@ -102,15 +137,15 @@ impl Leases {
     /// Ends leases idle for `timeout`. Returns (pane, holder) for each.
     pub fn expire(&mut self, now: Instant, timeout: Duration) -> Vec<(String, String)> {
         let gone: Vec<(String, String)> = self.held.iter()
-            .filter(|(_, (_, last))| now.saturating_duration_since(*last) >= timeout)
-            .map(|(p, (h, _))| (p.clone(), h.clone())).collect();
+            .filter(|(_, l)| now.saturating_duration_since(l.last) >= timeout)
+            .map(|(p, l)| (p.clone(), l.holder.clone())).collect();
         for (p, _) in &gone { self.held.remove(p); }
         gone
     }
 
     /// When the first lease runs out, or None with no lease (then no clock needs to run).
     pub fn next_deadline(&self, timeout: Duration) -> Option<Instant> {
-        self.held.values().map(|(_, last)| *last + timeout).min()
+        self.held.values().map(|l| l.last + timeout).min()
     }
 }
 
@@ -140,6 +175,25 @@ mod tests {
         assert!(!l.refuses("p1", Who::User) && !l.refuses("p1", Who::Orchestrator));
         assert!(l.acquire("p1", "t2", now).unwrap_err().contains("already leased by t1"));
         assert!(l.acquire("p1", "t1", now).is_ok());
+    }
+
+    #[test]
+    fn a_reserved_pane_goes_to_its_helper_and_to_nobody_else_first() {
+        let mut l = Leases::default();
+        let now = Instant::now();
+        l.reserve("p1", "t1", "a", now).unwrap();
+        assert!(l.reserve("p1", "t2", "b", now).is_err());
+        assert!(l.refuses("p1", Who::Agent("t1")), "the parent does not reuse its helper's device");
+        l.start("p1", "t3", now).unwrap();
+        assert_eq!(l.holder("p1"), Some("t3"));
+        assert!(l.start("p1", "t4", now).is_err(), "a real lease is not taken over");
+        // A failed start frees only that helper's reservation.
+        l.reserve("p2", "t1", "a", now).unwrap();
+        l.reserve("p3", "t1", "b", now).unwrap();
+        assert!(l.cancel("t2", "a").is_empty());
+        assert_eq!(l.cancel("t1", "a"), ["p2"]);
+        l.unreserve("p1");
+        assert_eq!((l.holder("p1"), l.holder("p3")), (Some("t3"), Some("t1")));
     }
 
     #[test]

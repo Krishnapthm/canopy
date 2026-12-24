@@ -141,7 +141,18 @@ impl AppWindow {
         a["pane"].as_str().is_some_and(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.url().is_some()))
     }
 
+    /// canvas.pane_new. With `device` (a helper's name) the pane is held for that helper from
+    /// this moment, so one starting at the same time is given another.
     pub(super) fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
+        let reply = self.open_new_pane(a, person, window, cx)?;
+        if let (Some(helper), Some(parent), Some(pane)) = (a["device"].as_str(), a["wire"].as_str(), reply["pane"].as_str()) {
+            self.leases.reserve(pane, parent, helper, std::time::Instant::now())?;
+            self.arm_lease_clock(window, cx);
+        }
+        Ok(reply)
+    }
+
+    fn open_new_pane(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         // "mod:chat" was the chat's kind while it was a mod.
         let kind = match a["kind"].as_str().unwrap_or_default() { "mod:chat" => "chat", kind => kind };
         if kind == "plan" {
@@ -206,7 +217,7 @@ impl AppWindow {
             (target, sim_url)
         } else { (None, None) };
         // An agent never reuses a pane another agent holds, and a helper's device is never a held one.
-        let device = a["device"] == true;
+        let device = a["device"].is_string();
         let agent = self.lease_agent();
         let leased = |id: &str| if device { self.leases.holder(id).is_some() } else { self.leases.refuses(id, agent_who(&agent)) };
         if !person && reuse == Some(true) && let Some(caller) = &wire {
@@ -511,6 +522,39 @@ mod tests {
             let second = reuse(this, Some("t1"));
             assert_ne!(second, first);
             assert_eq!(reuse(this, Some("t1")), second);
+            this.control_caller = None;
+        });
+    }
+
+    const START_TEST: &str = "window::canvas_view::pane_commands::tests::shared_device_start_headless_run";
+
+    #[test]
+    fn helpers_started_together_get_different_devices() { in_own_process(START_TEST); }
+
+    #[gpui::test]
+    fn shared_device_start_headless_run(cx: &mut TestAppContext) {
+        if !running_alone(START_TEST) { return; }
+        let (view, cx) = open_window(cx, "shared-device-start", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), json!({"state":"live","program":{"agent":true}}));
+            this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
+            this.control_caller = Some("t1".into());
+            let args = |name: &str| crate::verify::DeviceSpec::Browser(None).pane_args("t1", name, true);
+            let open = |this: &mut crate::window::AppWindow, name: &str, window: &mut _, cx: &mut _| {
+                this.pane_new(&args(name), false, window, cx).unwrap()["pane"].as_str().unwrap().to_owned()
+            };
+            let first = open(this, "a", window, cx);
+            let second = open(this, "b", window, cx);
+            assert_ne!(first, second, "the second helper does not get the pane the first one is starting on");
+            // A start that fails frees its pane for the next one.
+            this.verify_command("canvas.pane_release", &json!({"starting":"a"}), window, cx);
+            assert_eq!(open(this, "c", window, cx), first);
+            // The helper takes its reservation when its terminal shows up; one that ended frees it.
+            let label = |pane: &str, state: &str| json!({"state":state,"program":{"agent":true},"labels":{"canopy.device":pane}});
+            this.live.insert("t2".into(), label(&second, "live"));
+            this.live.insert("t3".into(), label(&first, "finished"));
+            this.sync_verify(window, cx);
+            assert_eq!((this.leases.holder(&second), this.leases.holder(&first)), (Some("t2"), None));
             this.control_caller = None;
         });
     }
