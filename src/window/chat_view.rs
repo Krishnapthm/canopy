@@ -416,7 +416,8 @@ fn trigger(s: &ChatState) -> Trigger {
 /// The model menu: every model of every brain that can be used, grouped by maker with a line
 /// between groups; what `brain.models_last` names ends its group. A row says where it comes from
 /// in a tooltip. Below the list
-/// stay the efforts of the selected model's brain, then each brain that cannot be used yet. A row's
+/// stay the efforts of the selected model's brain, then a note for each brain that cannot be used yet
+/// or whose sign-in is not confirmed (its models are listed all the same). A row's
 /// id is the index of its pick.
 pub(in crate::window) fn model_menu(s: &ChatState) -> (Vec<ai::MenuItem>, Vec<Pick>) {
     let picks = std::cell::RefCell::new(Vec::new());
@@ -426,7 +427,7 @@ pub(in crate::window) fn model_menu(s: &ChatState) -> (Vec<ai::MenuItem>, Vec<Pi
         ai::MenuItem::new((picks.len() - 1).to_string(), label.to_owned())
     };
     let (current, chosen) = in_use(s);
-    let ready = || s.model_groups.iter().filter(|g| g.access == Access::Ready);
+    let ready = || s.model_groups.iter().filter(|g| g.access != Access::NeedsKey);
     let mut listed: Vec<(&catalog::ModelGroup, Option<&catalog::Model>)> = ready().flat_map(|g| {
         // A brain with no list is still offered, with the model it starts with.
         let bare = g.models.is_empty().then_some((g, None));
@@ -464,7 +465,7 @@ pub(in crate::window) fn model_menu(s: &ChatState) -> (Vec<ai::MenuItem>, Vec<Pi
     for (n, g) in s.model_groups.iter().filter(|g| g.access != Access::Ready).enumerate() {
         let (why, action) = match g.access {
             Access::Ready => continue,
-            Access::SignedOut => ("Not signed in", "Check again"),
+            Access::SignedOut => ("Sign-in not confirmed", "Check again"),
             Access::NeedsKey => ("No API key", "Set API key"),
         };
         let (command, args) = note_command(g);
@@ -1181,9 +1182,9 @@ mod tests {
         let (rows, picks) = model_menu(&s);
         // A separator has no label.
         let listed: Vec<&str> = rows.iter().take_while(|r| r.label != "Effort").map(|r| r.label.as_ref()).collect();
-        assert_eq!(listed, ["GPT 6", "o3 mini", "", "Opus 5", "Opus 5", "Fable 5", "", "Nova", ""]);
+        assert_eq!(listed, ["GPT 6", "o3 mini", "", "Opus 5", "Opus 5", "Fable 5", "", "Codex default model", "Nova", ""]);
         assert_eq!(rows.iter().filter(|r| r.selected).map(|r| r.source.as_deref()).collect::<Vec<_>>(), [Some("via Claude API")]);
-        assert_eq!(rows.iter().filter_map(|r| r.digit).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+        assert_eq!(rows.iter().filter_map(|r| r.digit).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 7]);
         // Badges come from the data alone.
         assert_eq!(rows.iter().filter_map(|r| r.badge.as_ref().map(|b| (r.label.as_ref(), b.text.as_ref()))).collect::<Vec<_>>(), [("Fable 5", "Credits")]);
         let effort = rows.iter().find(|r| r.label == "Effort").unwrap();
