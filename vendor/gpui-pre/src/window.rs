@@ -3452,7 +3452,7 @@ impl Window {
             }
         });
         // HERDR: glyphs and icons at sizes no longer drawn. Both scenes, as above.
-        self.sprite_atlas.trim(&mut || {
+        let trimmed = self.sprite_atlas.trim(&mut || {
             let mut live = crate::LiveTiles::default();
             for scene in [&self.next_frame.scene, &self.rendered_frame.scene] {
                 live.extend(scene.monochrome_sprites.iter().map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0)));
@@ -3461,6 +3461,9 @@ impl Window {
             }
             live
         });
+        if trimmed {
+            self.text_system().forget_sizes();
+        }
         let rendered_entities = cx.entities.accessed_entities.borrow();
         self.image_assets.retain(|key, load| {
             self.accessed_image_assets.contains(key) || load.loading_for(&rendered_entities) || load.get().is_some_and(|result| {

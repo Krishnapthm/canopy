@@ -124,8 +124,8 @@ impl PlatformAtlas for WgpuAtlas {
     }
 
     // HERDR: see `AtlasState::trim`.
-    fn trim(&self, live: &mut dyn FnMut() -> gpui::LiveTiles) {
-        self.0.lock().trim(live);
+    fn trim(&self, live: &mut dyn FnMut() -> gpui::LiveTiles) -> bool {
+        self.0.lock().trim(live)
     }
 
     fn remove_svg(&self, path: &str) {

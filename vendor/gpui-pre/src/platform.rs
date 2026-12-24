@@ -1450,6 +1450,8 @@ pub trait PlatformTextSystem: Send + Sync {
     fn font_id(&self, descriptor: &Font) -> Result<FontId>;
     /// Prewarm any system font caches needed to shape text.
     fn prewarm_fonts(&self, _font_ids: &[FontId]) {}
+    /// HERDR: drop the system's own copies of drawn glyphs, which the atlas makes useless.
+    fn forget_glyphs(&self) {}
     /// HERDR: Read an OpenType table from the selected face for terminal metrics.
     fn font_table(&self, _font_id: FontId, _tag: [u8; 4]) -> Option<Vec<u8>> { None }
     /// Get metrics for a font.
@@ -1707,9 +1709,11 @@ pub trait PlatformAtlas {
     fn read(&self, _key: &AtlasKey) -> Option<Vec<u8>> {
         None
     }
-    /// HERDR: called after each frame. Once a few megabytes of glyphs and icons were added, drops
-    /// those not in `live`, the tiles the window's scenes use.
-    fn trim(&self, _live: &mut dyn FnMut() -> LiveTiles) {}
+    /// HERDR: called after each frame. Once a megabyte of glyphs and icons was added, drops those
+    /// not in `live`, the tiles the window's scenes use, and returns true.
+    fn trim(&self, _live: &mut dyn FnMut() -> LiveTiles) -> bool {
+        false
+    }
     /// Remove every cached size of SVG assets at or beneath this path.
     fn remove_svg(&self, path: &str);
 
@@ -1806,10 +1810,11 @@ impl<Backend: AtlasBackend> AtlasState<Backend> {
 
     /// HERDR: every size a glyph or icon was drawn at is a tile of its own, and a zooming canvas
     /// goes through many: without this the textures only grow. What comes back is drawn again.
-    pub fn trim(&mut self, live: &mut dyn FnMut() -> LiveTiles) {
-        const LOOSE: usize = 2 << 20;
+    /// (Packed as they come, a megabyte of glyphs fills about five megabytes of textures.)
+    pub fn trim(&mut self, live: &mut dyn FnMut() -> LiveTiles) -> bool {
+        const LOOSE: usize = 1 << 20;
         if self.added < LOOSE {
-            return;
+            return false;
         }
         self.added = 0;
         let live = live();
@@ -1820,6 +1825,8 @@ impl<Backend: AtlasBackend> AtlasState<Backend> {
             }
             keep
         });
+        self.tiles_by_key.shrink_to_fit();
+        true
     }
 
     /// Remove SVGs at or beneath this path, releasing all their atlas tiles.

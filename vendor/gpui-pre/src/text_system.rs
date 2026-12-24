@@ -558,6 +558,14 @@ impl TextSystem {
         }
     }
 
+    /// HERDR: drops what is kept per text size and quick to make again. A zooming canvas brings
+    /// new sizes without end; the window calls this when its atlas trims.
+    pub(crate) fn forget_sizes(&self) {
+        *self.raster_bounds.write() = FxHashMap::default();
+        *self.wrapper_pool.lock() = FxHashMap::default();
+        self.platform_text_system.forget_glyphs();
+    }
+
     /// Returns a handle to a line wrapper, for the given font and font size.
     pub fn line_wrapper(self: &Arc<Self>, font: Font, font_size: Pixels) -> LineWrapperHandle {
         let lock = &mut self.wrapper_pool.lock();
@@ -587,10 +595,6 @@ impl TextSystem {
         } else {
             let mut raster_bounds = RwLockUpgradableReadGuard::upgrade(raster_bounds);
             let bounds = self.platform_text_system.glyph_raster_bounds(params)?;
-            // HERDR: a zooming canvas brings new sizes without end; a full cache starts over.
-            if raster_bounds.len() >= 8192 {
-                raster_bounds.clear();
-            }
             raster_bounds.insert(params.clone(), bounds);
             Ok(bounds)
         }
@@ -1126,12 +1130,13 @@ impl Drop for LineWrapperHandle {
     fn drop(&mut self) {
         let mut state = self.text_system.wrapper_pool.lock();
         let wrapper = self.wrapper.take().unwrap();
+        // HERDR: `forget_sizes` may have run since it was taken.
         state
-            .get_mut(&FontIdWithSize {
+            .entry(FontIdWithSize {
                 font_id: wrapper.font_id,
                 font_size: wrapper.font_size,
             })
-            .unwrap()
+            .or_default()
             .push(wrapper);
     }
 }

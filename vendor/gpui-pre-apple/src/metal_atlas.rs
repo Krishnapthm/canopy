@@ -60,8 +60,8 @@ impl PlatformAtlas for MetalAtlas {
         Some(state.backend.texture(tile.texture_id)?.download(tile.bounds))
     }
 
-    fn trim(&self, live: &mut dyn FnMut() -> gpui::LiveTiles) {
-        self.0.lock().trim(live);
+    fn trim(&self, live: &mut dyn FnMut() -> gpui::LiveTiles) -> bool {
+        self.0.lock().trim(live)
     }
 
     fn remove_svg(&self, path: &str) {
@@ -461,12 +461,12 @@ mod tests {
             })
             .collect();
         let live = |tile: &AtlasTile| [(tile.texture_id, tile.tile_id.0)].into_iter().collect::<gpui::LiveTiles>();
-        atlas.trim(&mut || live(&tiles[9].1));
+        assert!(atlas.trim(&mut || live(&tiles[9].1)));
         let kept = |key: &AtlasKey| atlas.0.lock().contains(key);
         assert!(kept(&tiles[9].0));
         assert!(tiles[..9].iter().all(|(key, _)| !kept(key)));
         // Little was added since, so the next frames leave the atlas alone.
-        atlas.trim(&mut || unreachable!());
+        assert!(!atlas.trim(&mut || unreachable!()));
     }
 
     #[test]

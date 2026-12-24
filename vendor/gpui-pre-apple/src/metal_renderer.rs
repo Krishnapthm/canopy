@@ -59,7 +59,8 @@ pub struct InstanceBufferPool {
 impl Default for InstanceBufferPool {
     fn default() -> Self {
         Self {
-            buffer_size: 2 * 1024 * 1024,
+            // HERDR: a frame that needs more doubles it (`InstanceBufferWriter::grow`).
+            buffer_size: 256 * 1024,
             buffers: Vec::new(),
         }
     }
