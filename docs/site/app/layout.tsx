@@ -24,7 +24,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <body>
         <script dangerouslySetInnerHTML={{ __html: apple }} />
         <Providers>
-          <DocsLayout tree={source.getPageTree()} nav={{ title: <><Mark />canopy docs</> }} links={[{ text: "home", url: "https://krishnapthm.github.io/canopy/" }]} themeSwitch={{ enabled: false }} sidebar={{ collapsible: false, footer: <a className="ghost" href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener"><GitHub />github</a> }}>
+          <DocsLayout tree={source.getPageTree()} nav={{ title: <><Mark />docs</>, children: <a className="ghost" href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener" aria-label="Canopy on GitHub"><GitHub /></a> }} links={[{ text: "home", url: "https://krishnapthm.github.io/canopy/" }]} themeSwitch={{ enabled: false }} sidebar={{ collapsible: false }}>
             {children}
           </DocsLayout>
         </Providers>
