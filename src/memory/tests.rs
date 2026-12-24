@@ -164,6 +164,21 @@ fn a_fact_is_not_found_by_a_piece_of_a_word() {
 }
 
 #[test]
+fn a_forgotten_card_does_not_forget_its_heading() {
+    let (s, _d) = store("headings");
+    let p = slug("my-website");
+    s.remember(Some(&p), "Hosted on the old box").unwrap();
+    s.forget_file("projects/my-website.md", today()).unwrap();
+    assert!(!s.read(&s.forgotten_path()).contains("my-website"), "the heading is not a fact");
+    assert!(s.remember(None, "Deploys my website on Fridays").unwrap());
+    // A heading saved by an earlier version stops blocking once the project is known.
+    s.write(&s.forgotten_path(), "# Forgotten\n\n- 2026-12-01: my-website\n- 2026-12-01: Hosted on the old box\n").unwrap();
+    std::fs::create_dir_all(s.threads_dir(&p)).unwrap();
+    assert!(s.remember(None, "Sells my website in May").unwrap());
+    assert_eq!(s.remember(None, "Hosted on the old box"), Err(MemoryError::Forgotten), "facts still block");
+}
+
+#[test]
 fn journal_lines_append_and_the_digest_keeps_the_last_five() {
     let (s, _d) = store("journal");
     let p = slug("canopy");

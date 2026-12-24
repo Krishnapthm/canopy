@@ -239,7 +239,15 @@ impl Store {
 
     /// Normalized forgotten texts (lowercase words), from `forgotten.md`.
     fn tombstones(&self) -> Vec<String> {
-        self.read(&self.forgotten_path()).lines().filter_map(|l| l.strip_prefix("- ")).map(|l| norm(l.split_once(": ").map_or(l, |(_, t)| t))).filter(|t| t.len() >= 4).collect()
+        self.read(&self.forgotten_path()).lines().filter_map(|l| l.strip_prefix("- ")).map(|l| l.split_once(": ").map_or(l, |(_, t)| t))
+            .filter(|t| !self.is_card_heading(t)).map(norm).filter(|t| t.len() >= 4).collect()
+    }
+
+    /// Whether a saved tombstone is only a project card's `# <name>` heading. Forgetting a card
+    /// used to save it, which refused every later line that names the project.
+    fn is_card_heading(&self, tombstone: &str) -> bool {
+        crate::thread::valid_slug(tombstone)
+            && (self.root.join("threads").join(tombstone).is_dir() || self.root.join("projects").join(format!("{tombstone}.md")).is_file())
     }
 
     /// Whether `text` contains a forgotten fact.
@@ -282,14 +290,17 @@ impl Store {
         Ok(changed)
     }
 
-    /// Forgets a whole file: tombstones its lines (up to 20 of 8 characters or more), then deletes it.
+    /// Forgets a whole file: tombstones its lines (up to 20 of 8 characters or more, headings apart),
+    /// then deletes it.
     pub fn forget_file(&self, rel: &str, now: NaiveDateTime) -> Res<()> {
         // Deleting the tombstones would bring every forgotten fact back.
         if rel == "forgotten.md" { return Err(MemoryError::Invalid("forgotten.md is the list of what was forgotten: edit it by hand to remove a tombstone".into())); }
         let path = self.safe_path(rel)?;
         let text = std::fs::read_to_string(&path).map_err(|_| MemoryError::Invalid(format!("{rel} is not a memory file")))?;
         let body = Note::parse(&text, "").body;
-        for line in body.lines().map(|l| l.trim().trim_start_matches(['-', '*', ' ', '#'])).filter(|l| l.chars().count() >= 8).take(20) {
+        // A heading names the file or a part of it: it is not a fact to keep out.
+        let facts = body.lines().map(str::trim).filter(|l| !(l.starts_with('#') && l.trim_start_matches('#').starts_with(' ')));
+        for line in facts.map(|l| l.trim_start_matches(['-', '*', ' '])).filter(|l| l.chars().count() >= 8).take(20) {
             self.add_tombstone(&redact(line), now)?;
         }
         std::fs::remove_file(&path)?;
