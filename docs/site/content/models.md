@@ -39,4 +39,4 @@ What each one can read is under [attachments](attachments#brains).
 
 ## limits
 
-When a brain hits its limit, Canopy offers the next one in `fallback`. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told.
+When a brain hits its limit, Canopy offers the next one in `fallback`, skipping the active brain if the list names it. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told.
