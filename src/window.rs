@@ -1627,6 +1627,12 @@ impl AppWindow {
         self.model.pane_of(addr).and_then(|p| self.terms.get(&p)).or_else(|| self.terms.get(block).filter(|t| t.address == addr))
     }
 
+    /// The terminal view of a tab's pane: its own, or the canvas cell's when that is the one
+    /// attached (`sync` never attaches a terminal twice).
+    fn tab_term(&self, pane: &str) -> Option<&Term> {
+        self.terms.get(pane).or_else(|| self.terms.get(&canvas_view::cell_slot(&self.model.address_of(pane)?)))
+    }
+
     /// What's on screen now, for done-vs-seen.
     fn visible_addresses(&self) -> Vec<String> {
         let (terms, _) = self.visible();
@@ -1710,10 +1716,13 @@ impl AppWindow {
         }
         // Every tab's terminals stay attached (only visible ones are drawn): tab
         // switches are instant and kitty images survive, which a repaint can't bring back.
+        // One on the canvas already is, through its cell: a second view would hold its screen
+        // and history twice and take its output twice. An agent block still needs its own.
+        let agent = self.shows_agent().then(|| self.shown_agent()).flatten();
         for c in self.model.tabs() {
             for n in c.root.terminals() {
                 if let Some(a) = n.terminal()
-                    && !terms.iter().any(|(id, _)| *id == n.id)
+                    && !terms.iter().any(|(id, _)| *id == n.id || (agent.as_deref() != Some(a) && *id == canvas_view::cell_slot(a)))
                 {
                     terms.push((n.id.clone(), a.to_owned()));
                 }
@@ -1901,7 +1910,7 @@ impl AppWindow {
 
     /// The terminal view a pane shows: the swapped-in one, else its own.
     fn pane_term(&self, pane: &str) -> Option<&Term> {
-        self.swapped.get(pane).and_then(|_| self.terms.get(&format!("{pane}{SWAP}"))).or_else(|| self.terms.get(pane))
+        self.swapped.get(pane).and_then(|_| self.terms.get(&format!("{pane}{SWAP}"))).or_else(|| self.tab_term(pane))
     }
 
     /// Key path for `terminal.copy`. Copies and clears when there is a selection.
@@ -2056,7 +2065,7 @@ impl AppWindow {
                     }
                     let Some(addr) = p.terminal() else { continue };
                     let a = m.agents.get(addr);
-                    let title = self.terms.get(&p.id).map(|t| t.view.read(cx).title.clone()).or_else(|| {
+                    let title = self.tab_term(&p.id).map(|t| t.view.read(cx).title.clone()).or_else(|| {
                         self.live.get(addr).and_then(|r| r.get("title")).and_then(Value::as_str).map(str::to_owned)
                     });
                     panes.push(json!({
@@ -2830,6 +2839,9 @@ impl AppWindow {
             self.focused_pane = None;
             return self.sync(window, cx);
         }
+        // A canvas cell's view is its tab pane's too: that pane is what closes.
+        let pane = block.strip_prefix(canvas_view::CELL_SLOT).and_then(|address| self.model.pane_of(address));
+        let block = pane.as_deref().unwrap_or(block);
         if let Some(address) = self.model.address_of(block) {
             self.notify_launch_failure(&address, window, cx);
         }
@@ -2838,19 +2850,17 @@ impl AppWindow {
             return self.close_overlay(&id, window, cx);
         }
         // How its stream ended, for `reconcile` (`hc run --rm` leaves no record).
-        if let Some(t) = self.terms.get(block)
-            && let Some(why) = t.view.read(cx).ended.clone()
-        {
+        if let Some((address, why)) = self.tab_term(block).and_then(|t| Some((t.address.clone(), t.view.read(cx).ended.clone()?))) {
             // The program ended on its own (or was killed): its pane goes now. A
             // stream that just broke (the core died) says neither.
             let closed = matches!(why.as_str(), "exited" | "killed" | "finished");
             // Its pane goes before the live listing drops it; until then nothing may adopt it again.
-            if closed { self.closing_terminals.insert(t.address.clone(), true); }
-            if closed && self.chrome.find(block).and_then(Node::terminal) == Some(t.address.as_str()) {
+            if closed { self.closing_terminals.insert(address.clone(), true); }
+            if closed && self.chrome.find(block).and_then(Node::terminal) == Some(address.as_str()) {
                 self.chrome.remove_slot(block);
                 return self.sync(window, cx);
             }
-            if closed && self.model.address_of(block).as_deref() == Some(t.address.as_str()) {
+            if closed && self.model.address_of(block).as_deref() == Some(address.as_str()) {
                 self.model.remove_pane(block, self.has_canvas());
                 return self.sync(window, cx);
             }
@@ -5913,6 +5923,10 @@ impl Render for AppWindow {
         let tree = self.with_orchestrator(tree, window, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), cx);
+        // Everything on screen is marked by now; the rest gives its drawing back.
+        for t in self.terms.values() {
+            if !t.view.read(cx).on_screen_this_frame() { t.view.update(cx, |v, cx| v.rest_soon(cx)); }
+        }
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);

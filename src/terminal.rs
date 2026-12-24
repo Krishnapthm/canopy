@@ -211,6 +211,8 @@ pub struct TerminalView {
     /// When the person last typed here: output right after is shown at once.
     typed_at: Cell<Option<Instant>>,
     redraw_queued: bool,
+    /// A `rest_soon` is waiting or packing.
+    resting: bool,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
     /// Search UI and query belong to this terminal view, not the window. Each
@@ -247,6 +249,9 @@ thread_local! {
     /// Terminals with output waiting for the next tick of the output clock.
     static OUTPUT_CLOCK: RefCell<Vec<WeakEntity<TerminalView>>> = const { RefCell::new(Vec::new()) };
 }
+
+/// How long a terminal stays as it is before it gives memory back (`TerminalView::rest_soon`).
+const REST: Duration = Duration::from_secs(2);
 
 /// The window's frame number, counted where the window renders.
 static FRAME: AtomicU64 = AtomicU64::new(0);
@@ -409,6 +414,7 @@ impl TerminalView {
             standalone: false,
             typed_at: Cell::new(None),
             redraw_queued: false,
+            resting: false,
             scrolled: point(0.0, 0.0),
             search_open: false,
             search_keys: false,
@@ -730,13 +736,45 @@ impl TerminalView {
         if self.on_screen_this_frame() && self.grid.borrow_mut().vt.shows_change() {
             self.redraw_soon(cx);
         }
+        self.rest_soon(cx);
         open
+    }
+
+    /// Gives back memory nothing is using: history out of view is packed, and a terminal off
+    /// screen lets go of its drawing. Waits `REST` first, so a burst of output, a scroll or a
+    /// quick look elsewhere costs nothing, then works a millisecond at a time between frames.
+    /// Asks for no timer when there is nothing to give back.
+    pub fn rest_soon(&mut self, cx: &mut Context<Self>) {
+        if self.resting || !self.can_rest() { return; }
+        self.resting = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            while let Ok(true) = this.update(cx, |this, _| {
+                if !this.on_screen_this_frame() {
+                    let mut g = this.grid.borrow_mut();
+                    if g.vt.holds_drawing() { g.vt.forget_drawing(); }
+                    g.painted = Vec::new();
+                }
+                this.resting = this.grid.borrow_mut().vt.pack_some();
+                this.resting
+            }) {
+                cx.background_executor().timer(Duration::from_millis(8)).await;
+            }
+        }).detach();
+    }
+
+    fn can_rest(&self) -> bool {
+        let g = self.grid.borrow();
+        g.vt.wants_packing() || (g.vt.holds_drawing() && !self.on_screen_this_frame())
     }
 
     #[cfg(test)]
     pub(crate) fn ingest_test(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
         self.ingest([Stream::Data(bytes.to_vec())], cx);
     }
+
+    #[cfg(test)]
+    pub(crate) fn holds_drawing_test(&self) -> bool { self.grid.borrow().vt.holds_drawing() }
 
     #[cfg(test)]
     pub(crate) fn first_row_test(&self) -> String {
@@ -2385,6 +2423,7 @@ impl EntityInputHandler for TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.redraw_queued = false;
+        self.rest_soon(cx);
         crate::bench::count(&crate::bench::TERMINAL);
         let terminal_focused = self.focus.is_focused(window);
         if terminal_focused {

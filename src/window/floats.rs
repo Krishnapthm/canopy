@@ -360,7 +360,7 @@ impl AppWindow {
         }
         let term = match self.agent_block() {
             Some(block) => self.shown_agent().and_then(|a| self.agent_view(&block, &a)),
-            None => self.focused_pane.as_ref().and_then(|p| self.terms.get(p)),
+            None => self.focused_pane.as_ref().and_then(|p| self.tab_term(p)),
         };
         if let Some(t) = term {
             t.focus.focus(window, cx);
