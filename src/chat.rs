@@ -51,6 +51,8 @@ pub struct Request {
     brains: Vec<(String, Probe)>,
     list_models: bool,
     cwd: PathBuf,
+    /// The last listing's findings, which stand until each brain answers again.
+    pub known: BTreeMap<String, Found>,
 }
 
 pub fn listing_request(profiles: &Profiles, person: &Person, cwd: PathBuf) -> Request {
@@ -64,24 +66,45 @@ pub fn listing_request(profiles: &Profiles, person: &Person, cwd: PathBuf) -> Re
         };
         Some((name, probe))
     }).collect();
-    Request { commands, brains, list_models: person.brain_list_models, cwd }
+    Request { commands, brains, list_models: person.brain_list_models, cwd, known: BTreeMap::new() }
 }
 
 /// The slow part of a listing (a login shell, sign-in checks, model lists): run it off the UI
-/// thread. Brains are looked into side by side, so a slow one does not hold up the rest. The
-/// first part is why the install check failed, if it did; API brains are listed anyway.
-pub fn load_listing(request: Request) -> (Result<(), String>, Listing) {
-    let Request { commands, brains, list_models, cwd } = request;
+/// thread. Brains are looked into side by side, and `each` gets the listing so far after the
+/// install check and after every brain's answer, so a slow one holds up no other. Returns why
+/// the install check failed, if it did; API brains are listed anyway.
+pub fn load_listing(request: Request, mut each: impl FnMut(Listing)) -> Result<(), String> {
+    let Request { commands, brains, list_models, cwd, known } = request;
     let checked = crate::mods::installed_cached(None, commands.into_values().collect(), programs::installed);
     let installed = checked.as_deref().unwrap_or_default().to_vec();
-    let found = std::thread::scope(|scope| {
-        let running: Vec<_> = brains.iter()
-            .filter(|(_, probe)| match probe { Probe::Cli { command, .. } => installed.contains(command), Probe::Api(_) => true })
-            .map(|(name, probe)| (name, scope.spawn(|| catalog::find(name, probe, list_models, &cwd))))
-            .collect();
-        running.into_iter().filter_map(|(name, thread)| Some((name.clone(), thread.join().ok()?))).collect()
+    let looked: Vec<_> = brains.into_iter()
+        .filter(|(_, probe)| match probe { Probe::Cli { command, .. } => installed.contains(command), Probe::Api(_) => true })
+        .collect();
+    let mut listing = Listing { installed, found: known };
+    listing.found.retain(|name, _| looked.iter().any(|(n, _)| n == name));
+    each(listing.clone());
+    let finds = looked.into_iter().map(|(name, probe)| {
+        let cwd = cwd.clone();
+        move || { let found = catalog::find(&name, &probe, list_models, &cwd); (name, found) }
     });
-    (checked.map(|_| ()), Listing { installed, found })
+    side_by_side(finds, |(name, found)| {
+        listing.found.insert(name, found);
+        each(listing.clone());
+    });
+    checked.map(|_| ())
+}
+
+/// Runs `jobs` at once and hands `done` each result as it comes.
+fn side_by_side<T: Send>(jobs: impl Iterator<Item = impl FnOnce() -> T + Send>, mut done: impl FnMut(T)) {
+    std::thread::scope(|scope| {
+        let (send, results) = std::sync::mpsc::channel();
+        for job in jobs {
+            let send = send.clone();
+            scope.spawn(move || { let _ = send.send(job()); });
+        }
+        drop(send);
+        for result in results { done(result); }
+    });
 }
 
 /// programs.json agent key -> the command that starts it, for install checks.
@@ -818,9 +841,12 @@ impl Chat {
         self.listing_asked
     }
 
+    /// Whether no listing was asked for after `asked`.
+    pub fn current_listing(&self, asked: u64) -> bool { asked == self.listing_asked }
+
     /// Keeps `listing` unless a later one was asked for since.
     pub fn listed(&mut self, asked: u64, listing: Listing) -> bool {
-        if asked != self.listing_asked { return false; }
+        if !self.current_listing(asked) { return false; }
         self.listing = Some(listing);
         true
     }
@@ -2209,6 +2235,20 @@ mod tests {
         let r = chat.resolve(&now, &other).unwrap();
         assert_eq!((r.name.as_str(), r.model.as_str()), ("claude", "sonnet"));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_slow_brain_holds_up_no_other() {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Mutex::new(wait);
+        let jobs = [true, false].map(|slow| { let wait = &wait; move || {
+            // Ends only once the quick one was handed over.
+            if slow { wait.lock().unwrap().recv_timeout(std::time::Duration::from_secs(5)).expect("the quick one first"); }
+            slow
+        } });
+        let mut order = vec![];
+        side_by_side(jobs.into_iter(), |slow| { order.push(slow); let _ = go.send(()); });
+        assert_eq!(order, [false, true]);
     }
 
     #[test]

@@ -546,17 +546,24 @@ impl AppWindow {
     fn chat_refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(profiles) = Profiles::load() else { return };
         let cwd = self.chat.current().folder.clone().unwrap_or_else(mods::home);
-        let request = chat::listing_request(&profiles, &self.person, cwd);
+        let mut request = chat::listing_request(&profiles, &self.person, cwd);
+        if let Some(listing) = &self.chat.listing { request.known = listing.found.clone(); }
         let asked = self.chat.asks_listing();
+        let (send, listings) = async_channel::unbounded();
+        let checked = cx.background_executor().spawn(async move { chat::load_listing(request, |listing| { let _ = send.try_send(listing); }) });
         cx.spawn_in(window, async move |this, cx| {
-            let (checked, listing) = cx.background_executor().spawn(async move { chat::load_listing(request) }).await;
+            // Each brain shows as it answers.
+            while let Ok(listing) = listings.recv().await {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    if this.chat.listed(asked, listing) && let Ok(profiles) = Profiles::load() { this.chat_push_state(&profiles, cx); }
+                });
+            }
+            let checked = checked.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if !this.chat.listed(asked, listing) { return; }
+                if !this.chat.current_listing(asked) { return; }
                 if let Err(e) = checked {
                     this.chat_toast("Could not check which agents are installed", e, Level::Error, Some(open_chat()), window, cx);
                 }
-                let Ok(profiles) = Profiles::load() else { return };
-                this.chat_push_state(&profiles, cx);
                 this.chat_warm(window, cx);
             });
         }).detach();
