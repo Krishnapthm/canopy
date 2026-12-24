@@ -1352,7 +1352,9 @@ impl Chat {
             None => self.add(Entry::Report { line: line.clone() }).unwrap_or_default(),
         };
         let need = format!("{:?}", report.need).to_lowercase();
-        if !report.needs_user() || self.running || self.going.is_some() || self.live.is_none() {
+        // Folding ends the process: a turn started on it now would never end.
+        let folding = self.compacting || self.overflow == Overflow::Folding;
+        if !report.needs_user() || self.running || folding || self.going.is_some() || self.live.is_none() {
             // A report during a turn is a span of it.
             self.trace.report(&self.trace_thread(), &need, &line);
             self.reports.push(report);
@@ -1914,6 +1916,25 @@ mod tests {
         chat2.shutdown();
         std::fs::remove_dir_all(dir).ok();
         std::fs::remove_dir_all(dir2).ok();
+    }
+
+    /// A report that needs the user waits while older turns are folded: the fold ends the
+    /// process, so a turn started on it would never end.
+    #[cfg(unix)]
+    #[test]
+    fn a_report_during_folding_waits_for_the_next_message() {
+        let (mut chat, dir, generation) = live_chat("fold-report");
+        let person = Person { thread_keep_turns: 1, thread_compact_at: 0.7, ..Person::default() };
+        let high = TokenUsage { input: 150_000, window: 200_000, ..Default::default() };
+        for n in 1..=3 { turn_with_reply(&mut chat, generation, &format!("q{n}"), "a", high); }
+        let job = chat.start_compaction(high, &person).unwrap();
+        let (command, events) = chat.report(HelperReport { pane: "t9".into(), name: "h".into(), need: Need::Permission, proof: None, tail: String::new() });
+        assert!(command.is_none() && !chat.running() && !events.is_empty(), "its line shows");
+        chat.finish_compaction(job, Ok("Summary.".into())).unwrap();
+        assert!(!chat.running());
+        assert_eq!(chat.reports.len(), 1, "it goes with the next message");
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
