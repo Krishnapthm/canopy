@@ -446,6 +446,23 @@ impl MetalRenderer {
         // HERDR: path textures follow the frame's path batches (`ensure_path_textures`).
     }
 
+    /// HERDR: frees the drawables not on screen, a window's worth of pixels (16 MB for a full
+    /// Retina window). For a window with nothing to draw: the next frame makes a new one.
+    /// `removeBackBuffers` is what CAMetalLayer calls itself when it goes off screen; it is not
+    /// public, so a system without it just keeps the buffer.
+    pub fn release_back_buffers(&self) {
+        let Some(layer) = &self.layer else { return };
+        // SAFETY: the pointer is this renderer's live CAMetalLayer, and the selector is checked first.
+        unsafe {
+            let layer: &AnyObject = &*layer.as_ptr().cast();
+            let remove = objc2::sel!(removeBackBuffers);
+            let known: bool = objc2::msg_send![layer, respondsToSelector: remove];
+            if known {
+                let _: () = objc2::msg_send![layer, removeBackBuffers];
+            }
+        }
+    }
+
     fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {
         // We are uncertain when this happens, but sometimes size can be 0 here. Most likely before
         // the layout pass on window creation. Zero-sized texture creation causes SIGABRT.

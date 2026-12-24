@@ -1392,6 +1392,16 @@ extern "C" fn will_finish_launching(_this: &mut Object, _: Sel, _: id) {
             let false_value: id = msg_send![class!(NSNumber), numberWithBool:false];
             let _: () = msg_send![user_defaults, setObject: false_value forKey: name];
         }
+        // HERDR: macOS 26 and later run the controller anyway and ask this switch instead. On, the
+        // first text field focused loads password autofill, which starts a 10 MB Safari helper
+        // that stays. Registered, not written: a value the person set still wins.
+        let no: id = msg_send![class!(NSNumber), numberWithBool: false];
+        let off: id = msg_send![
+            class!(NSDictionary),
+            dictionaryWithObject: no
+            forKey: ns_string("_NSEnableTextInputContextBasedAutoFill")
+        ];
+        let _: () = msg_send![user_defaults, registerDefaults: off];
     }
 }
 
