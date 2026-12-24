@@ -40,6 +40,8 @@ canopy wait t5                     # until its turn ends
 canopy read t5                     # read its screen
 ```
 
+With no Canopy window open, `canopy send` still works for one case: a helper can message the parent that started it, so its report is not lost. Every other target is refused.
+
 ## remove
 
 Right-click the wire and click **Remove**, or select it and press `Delete`. Closing a pane removes its wires. Closing a terminal that has wires always asks first.

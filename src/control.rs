@@ -64,6 +64,15 @@ fn running_socket() -> PathBuf {
     if UnixStream::connect(&new).is_err() && UnixStream::connect(&old).is_ok() { old } else { new }
 }
 
+/// Whether no window is listening at all: there is no socket, or nothing answers it. A window that
+/// is there and refuses or hangs up is not this.
+pub fn no_window() -> bool { nobody_listens(&running_socket()) }
+
+fn nobody_listens(path: &std::path::Path) -> bool {
+    use std::io::ErrorKind::{ConnectionRefused, NotFound};
+    UnixStream::connect(path).is_err_and(|e| matches!(e.kind(), NotFound | ConnectionRefused))
+}
+
 /// Serves the socket for this window. A live socket means another window owns this home.
 pub fn listen(tx: async_channel::Sender<Request>) {
     let path = socket();

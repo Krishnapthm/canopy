@@ -98,6 +98,10 @@ pub fn cli(args: &[String]) -> i32 {
 /// `canopy send|wait|read <terminal> ...`: the window checks the caller, then `hc` runs.
 fn checked_hc(verb: &str, terminal: &str, rest: &[String], fail: &dyn Fn(&str, i32) -> i32) -> i32 {
     if verb == "send" && rest.is_empty() { return fail("usage: canopy send <terminal> <text>", 2); }
+    // With no window to ask, a helper may still report to its parent, and only to it.
+    if verb == "send" && crate::control::no_window() && let Ok(caller) = crate::caller::current() {
+        return send_to_parent(&caller.id, terminal, &rest.join(" "), fail);
+    }
     let reply = match crate::control::call(&json!({"do": "agent.check", "args": {"terminal": terminal, "verb": verb}})) {
         Ok(r) => r,
         Err(e) => return fail(&e, 2),
@@ -117,6 +121,35 @@ fn checked_hc(verb: &str, terminal: &str, rest: &[String], fail: &dyn Fn(&str, i
     }
 }
 
+/// `canopy send` with no window: the core says who the caller's parent is.
+fn send_to_parent(caller: &str, terminal: &str, text: &str, fail: &dyn Fn(&str, i32) -> i32) -> i32 {
+    let list = match crate::wire::hc(&["ls", "--json"], Duration::from_secs(10)) {
+        Ok((0, out, _)) => match serde_json::from_str::<Value>(&out) { Ok(list) => list, Err(e) => return fail(&format!("cannot read the core's terminal list: {e}"), 2) },
+        Ok((_, _, err)) => return fail(&crate::wire::hc_message(&err), 2),
+        Err(e) => return fail(&e, 2),
+    };
+    let _ = crate::programs::load();
+    if let Err(e) = parent_only(&list, caller, terminal) { return fail(&e, 1); }
+    match crate::runtime::send_cli(terminal, text) { Ok(()) => 0, Err(e) => fail(&e, 1) }
+}
+
+/// Whether `caller` may message `target` with no window: `target` is the parent the core recorded
+/// for it, and an agent there can take a message (a shell would run it, a prompt would take it as
+/// its answer).
+fn parent_only(list: &Value, caller: &str, target: &str) -> Result<(), String> {
+    let terminals = list.as_array().or(list["terminals"].as_array());
+    let find = |address: &str| terminals.into_iter().flatten().find(|t| t["address"] == address);
+    let Some(parent) = find(caller).and_then(|t| t["parent"].as_str()).filter(|p| !p.is_empty()) else {
+        return Err("no Canopy window is running, and the core records no parent for this terminal: only a helper can send without a window, to its parent".into());
+    };
+    if target != parent { return Err(format!("no Canopy window is running, so only your parent {parent} can be messaged, not {target}")); }
+    match find(parent).and_then(|t| crate::wire::Rec::parse(parent, t)).filter(|r| r.agent).and_then(|r| r.state) {
+        Some(state) if state == "blocked" => Err(format!("{parent} is waiting on a prompt: only the person can answer it")),
+        Some(_) => Ok(()),
+        None => Err(format!("{parent} is not a running agent")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +166,18 @@ mod tests {
         assert_eq!(req(&["config", "set", "orchestrator.confirm", "always"]).unwrap().1["value"], "always");
         assert_eq!(req(&["config", "set", "orchestrator.recent_lines", "30"]).unwrap().1["value"], 30);
         assert!(req(&["group"]).is_err());
+    }
+
+    #[test]
+    fn without_a_window_only_the_recorded_parent_can_be_messaged() {
+        let agent = |address: &str, state: &str, parent: Value| json!({"address":address,"state":"live","status":{"state":state,"app":"claude-code"},"parent":parent});
+        let list = json!({"terminals":[agent("t1", "idle", Value::Null), agent("t2", "working", json!("t1")), agent("t3", "blocked", Value::Null), agent("t4", "working", json!("t3")),
+            json!({"address":"t5","state":"live","argv":["zsh"]}), agent("t6", "working", json!("t5"))]});
+        assert_eq!(parent_only(&list, "t2", "t1"), Ok(()));
+        assert!(parent_only(&list, "t2", "t3").unwrap_err().contains("only your parent t1"));
+        assert!(parent_only(&list, "t1", "t2").unwrap_err().contains("records no parent"));
+        assert!(parent_only(&list, "t4", "t3").unwrap_err().contains("waiting on a prompt"));
+        assert!(parent_only(&list, "t6", "t5").unwrap_err().contains("not a running agent"), "a shell would run the message");
     }
 
     #[test]
