@@ -224,12 +224,19 @@ pub struct JournalLine {
     pub outcome: String,
 }
 
+/// The most transcript one summarizing turn is given; a longer fold takes several.
+const FOLD_BYTES: usize = 60_000;
+/// The most of the latest turns a fresh session is shown beside the summary.
+const RESUME_BYTES: usize = 20_000;
+
 /// A summary of older turns being written: what to fold, and where the fold ends.
 pub struct Compaction {
     thread: Thread,
     fold: Vec<Stamped>,
     upto: usize,
     summary: String,
+    /// `thread.keep_turns` as this fold was started, for its next part.
+    keep: usize,
 }
 
 impl Compaction {
@@ -239,7 +246,7 @@ impl Compaction {
 of terminals and agents. Update the summary with the new turns. Keep decisions, facts about the work, open tasks, \
 helper panes and how they ended, and what the person prefers. Drop chit-chat and tool noise. Stay under 400 words. \
 Reply with only the new summary text.\n\n## Summary so far\n{}\n\n## New turns\n{}",
-            if self.summary.trim().is_empty() { "(none yet)" } else { self.summary.trim() }, transcript_text(&self.fold, 60_000))
+            if self.summary.trim().is_empty() { "(none yet)" } else { self.summary.trim() }, transcript_text(&self.fold, usize::MAX))
     }
 }
 
@@ -248,13 +255,13 @@ Reply with only the new summary text.\n\n## Summary so far\n{}\n\n## New turns\n
 pub fn resume_context(thread: &Thread) -> String {
     let summary = thread.summary();
     if summary.trim().is_empty() { return String::new(); }
-    format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(&thread.since_fold(), 20_000))
+    format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(&thread.since_fold(), RESUME_BYTES))
 }
 
 /// The latest turns of a thread for a fresh session of a brain that cannot resume one.
 fn recent_context(thread: &Thread) -> String {
     let summary = thread.summary();
-    let turns = transcript_text(&thread.since_fold(), 8_000);
+    let turns = transcript_text(&thread.since_fold(), RESUME_BYTES);
     if summary.trim().is_empty() && turns.is_empty() { return String::new(); }
     format!("\n\nEarlier in this conversation:\n{}\n\n{turns}", summary.trim())
 }
@@ -1022,9 +1029,14 @@ impl Chat {
     pub fn start_compaction(&mut self, usage: TokenUsage, person: &Person) -> Option<Compaction> {
         if self.compacting() || self.running || usage.context_share() < person.thread_compact_at { return None; }
         let thread = self.thread().ok()?;
-        let (fold, upto) = thread.to_fold(person.thread_keep_turns as usize)?;
+        self.fold_part(thread, person.thread_keep_turns as usize)
+    }
+
+    /// The next part of `thread`'s fold, marked as being folded.
+    fn fold_part(&mut self, thread: Thread, keep: usize) -> Option<Compaction> {
+        let (fold, upto) = thread.to_fold(keep, RESUME_BYTES, FOLD_BYTES)?;
         self.compacting.push(thread.clone());
-        Some(Compaction { summary: thread.summary(), thread, fold, upto })
+        Some(Compaction { summary: thread.summary(), thread, fold, upto, keep })
     }
 
     /// Whether the shown thread is being folded.
@@ -1035,13 +1047,9 @@ impl Chat {
     pub fn overflow_fold(&mut self, person: &Person) -> Option<Result<Compaction, String>> {
         if self.overflow != Overflow::Folding || self.compacting() || self.running { return None; }
         let thread = self.thread().ok()?;
-        let fold = thread.to_fold(person.thread_keep_turns as usize).or_else(|| thread.to_fold(1));
-        let Some((fold, upto)) = fold else {
-            self.overflow = Overflow::None;
-            return Some(Err("The message alone does not fit the model's context window: shorten it, or pick a model with a larger window.".into()));
-        };
-        self.compacting.push(thread.clone());
-        Some(Ok(Compaction { summary: thread.summary(), thread, fold, upto }))
+        let job = self.fold_part(thread.clone(), person.thread_keep_turns as usize).or_else(|| self.fold_part(thread, 1));
+        if job.is_none() { self.overflow = Overflow::None; }
+        Some(job.ok_or_else(|| "The message alone does not fit the model's context window: shorten it, or pick a model with a larger window.".into()))
     }
 
     /// The fold `job` is over: what overflowed, to send again (`None` when none waits for it,
@@ -1079,7 +1087,8 @@ impl Chat {
     }
 
     /// The brain answered (or failed): save the summary and start the next session from it.
-    pub fn finish_compaction(&mut self, job: Compaction, reply: Result<String, String>) -> Result<(), String> {
+    /// Returns the fold's next part, when it did not fit in one.
+    pub fn finish_compaction(&mut self, job: Compaction, reply: Result<String, String>) -> Result<Option<Compaction>, String> {
         self.compacting.retain(|t| *t != job.thread);
         let summary = reply?;
         if summary.trim().is_empty() { return Err("the brain wrote an empty summary".into()); }
@@ -1089,7 +1098,7 @@ impl Chat {
         // The running process still holds the old, long session: end it. The next message starts anew.
         // The new one has seen no canvas either.
         if self.shows(&job) { (self.live, self.scene) = (None, None); self.generation += 1; }
-        Ok(())
+        Ok(self.fold_part(job.thread, job.keep))
     }
 
     /// Takes the started process. Events of an earlier process carry an older generation.
@@ -2051,6 +2060,35 @@ mod tests {
         assert_eq!(again.started_helpers().len(), 2);
         again.add_helper(helper("t3")).unwrap();
         assert_eq!(again.started_helpers().iter().map(String::as_str).collect::<Vec<_>>(), ["t1", "t2", "t3"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A long fold goes in parts, none cut, and only what was summarized is marked; turns too
+    /// long for a fresh session to be shown are summarized rather than cut.
+    #[cfg(unix)]
+    #[test]
+    fn a_long_fold_goes_in_parts_and_loses_no_turn() {
+        let (mut chat, dir, generation) = live_chat("fold-parts");
+        let person = Person { thread_keep_turns: 4, thread_compact_at: 0.7, ..Person::default() };
+        let high = TokenUsage { input: 150_000, window: 200_000, ..Default::default() };
+        let filler = "x".repeat(9_000);
+        for n in 1..=12 { turn_with_reply(&mut chat, generation, &format!("q{n} {filler}"), "a", high); }
+        let mut job = chat.start_compaction(high, &person);
+        let mut seen = String::new();
+        let mut parts = 0;
+        while let Some(part) = job {
+            let prompt = part.prompt();
+            assert!(prompt.len() < FOLD_BYTES + 2_000);
+            seen.push_str(&prompt);
+            parts += 1;
+            job = chat.finish_compaction(part, Ok("S.".into())).unwrap();
+        }
+        assert!(parts > 1 && !chat.compacting(), "{parts}");
+        // Every turn is either in a summarizing prompt or shown to the next session.
+        let context = resume_context(&chat.thread().unwrap());
+        for n in 1..=12 { assert!(seen.contains(&format!("User: q{n} ")) != context.contains(&format!("User: q{n} ")), "q{n}"); }
+        assert!(context.contains("User: q11 ") && !context.contains("User: q10 "), "four turns do not fit");
+        chat.shutdown();
         std::fs::remove_dir_all(dir).ok();
     }
 

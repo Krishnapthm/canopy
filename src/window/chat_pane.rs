@@ -736,6 +736,11 @@ impl AppWindow {
     /// into the thread's summary, and the next message starts a new session from it.
     fn chat_compact(&mut self, usage: brain::TokenUsage, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         let Some(job) = self.chat.start_compaction(usage, &self.person) else { return };
+        self.chat_fold(job, profiles, window, cx);
+    }
+
+    /// One headless turn summarizes a fold's part.
+    fn chat_fold(&mut self, job: chat::Compaction, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         let spec = match self.chat.job_spec(profiles, &self.person, "") {
             Ok(spec) => spec,
             Err(e) => return self.chat_compacted(job, Err(e), window, cx),
@@ -750,7 +755,12 @@ impl AppWindow {
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
         let (resend, here) = (self.chat.overflow_resend(&job), self.chat.shows(&job));
         match self.chat.finish_compaction(job, reply) {
-            Ok(()) => if let Some(sent) = resend {
+            // The message waits until every part is folded.
+            Ok(Some(next)) => match Profiles::load() {
+                Ok(profiles) => return self.chat_fold(next, &profiles, window, cx),
+                Err(e) => return self.chat_compacted(next, Err(e), window, cx),
+            },
+            Ok(None) => if let Some(sent) = resend {
                 let profiles = match Profiles::load() {
                     Ok(profiles) => profiles,
                     Err(e) => return self.chat_not_resent(e, window, cx),
@@ -806,15 +816,7 @@ impl AppWindow {
             Some(Ok(job)) => job,
             Some(Err(e)) => return self.chat_toast("The message does not fit", e, Level::Error, Some(open_chat()), window, cx),
         };
-        let spec = match self.chat.job_spec(profiles, &self.person, "") {
-            Ok(spec) => spec,
-            Err(e) => return self.chat_compacted(job, Err(e), window, cx),
-        };
-        let prompt = job.prompt();
-        cx.spawn_in(window, async move |this, cx| {
-            let reply = cx.background_executor().spawn(async move { brain::oneshot_any(&spec, &prompt) }).await;
-            let _ = this.update_in(cx, |this, window, cx| this.chat_compacted(job, reply, window, cx));
-        }).detach();
+        self.chat_fold(job, profiles, window, cx);
     }
 
     /// Appends the finished turns to the trace files off the UI thread. A full disk or an
