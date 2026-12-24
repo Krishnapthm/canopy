@@ -1798,6 +1798,32 @@ mod tests {
         chat.on_event(generation, BrainEvent::TurnDone { usage, cost: None }, 0).unwrap()
     }
 
+    #[test]
+    fn a_helper_line_goes_to_the_thread_that_started_it() {
+        let (mut chat, dir) = chat("helper-home");
+        let (old, new) = (space("/work/old"), space("/work/new"));
+        let spaces = || vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned())];
+        chat.set_spaces(spaces(), old.clone());
+        // Started from an extra thread of the old space, which no other list names.
+        chat.new_thread();
+        let extra = chat.thread_id.clone();
+        chat.add_helper(Entry::Helper { pane: "t9".into(), name: "fix".into(), task: "go".into() }).unwrap();
+        chat.set_spaces(spaces(), new.clone());
+        let line = || Entry::Unverified { helper: "fix".into() };
+        assert!(chat.add_for_helper("t9", line()).unwrap().is_empty(), "nothing to draw in the shown thread");
+        let count = |chat: &Chat, p: &Project, id: &ThreadId| chat.store.open(p, id).unwrap().entries().len();
+        assert_eq!((count(&chat, &old, &extra), count(&chat, &new, &ThreadId::main())), (2, 0));
+        // After a restart the card in the space's own thread says where.
+        chat.add_helper(Entry::Helper { pane: "t8".into(), name: "look".into(), task: String::new() }).unwrap();
+        chat.homes.clear();
+        chat.set_spaces(spaces(), old.clone());
+        chat.add_for_helper("t8", line()).unwrap();
+        assert_eq!(count(&chat, &new, &ThreadId::main()), 2);
+        // A helper with no card is reported where the person is.
+        assert_eq!(chat.add_for_helper("t1", line()).unwrap().len(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     fn did(line: &str, undo: Vec<Reverse>) -> orchestrator::Outcome { orchestrator::Outcome { ok: true, line: line.into(), undo, ..Default::default() } }
 
     #[cfg(unix)]
@@ -2265,32 +2291,6 @@ mod tests {
         assert!(chat.take_undo().is_none());
         chat.set_spaces(spaces(), old.clone());
         assert_eq!(chat.take_undo().map(|(_, r)| r), Some(vec![Reverse::Go(None)]));
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn a_helper_line_goes_to_the_thread_that_started_it() {
-        let (mut chat, dir) = chat("helper-home");
-        let (old, new) = (space("/work/old"), space("/work/new"));
-        let spaces = || vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned())];
-        chat.set_spaces(spaces(), old.clone());
-        // Started from an extra thread of the old space, which no other list names.
-        chat.new_thread();
-        let extra = chat.thread_id.clone();
-        chat.add_helper(Entry::Helper { pane: "t9".into(), name: "fix".into(), task: "go".into() }).unwrap();
-        chat.set_spaces(spaces(), new.clone());
-        let line = || Entry::Unverified { helper: "fix".into() };
-        assert!(chat.add_for_helper("t9", line()).unwrap().is_empty(), "nothing to draw in the shown thread");
-        let count = |chat: &Chat, p: &Project, id: &ThreadId| chat.store.open(p, id).unwrap().entries().len();
-        assert_eq!((count(&chat, &old, &extra), count(&chat, &new, &ThreadId::main())), (2, 0));
-        // After a restart the card in the space's own thread says where.
-        chat.add_helper(Entry::Helper { pane: "t8".into(), name: "look".into(), task: String::new() }).unwrap();
-        chat.homes.clear();
-        chat.set_spaces(spaces(), old.clone());
-        chat.add_for_helper("t8", line()).unwrap();
-        assert_eq!(count(&chat, &new, &ThreadId::main()), 2);
-        // A helper with no card is reported where the person is.
-        assert_eq!(chat.add_for_helper("t1", line()).unwrap().len(), 1);
         std::fs::remove_dir_all(dir).ok();
     }
 
