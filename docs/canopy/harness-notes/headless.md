@@ -28,6 +28,10 @@ Fixtures built from this page: `tests/fixtures/headless/`.
 - `--resume <session-id>` resumes a conversation (help). `--session-id <uuid>`
   fixes the id of a new one (help). `--no-session-persistence` would stop resume,
   so Canopy never passes it.
+  A `--resume` of a session the CLI does not have says `No conversation found with
+  session ID: <id>` (the string is in the installed 2.1 binary; whether stream-json
+  puts it in a `result` line or only on stderr was not observed, so Canopy reads
+  both). Canopy then forgets the thread's saved session.
 - `--model <alias|full name>`; aliases named in help: `fable`, `opus`, `sonnet`.
 - `--effort <level>`: `low`, `medium`, `high`, `xhigh`, `max` (help).
 - `--fallback-model`, `--max-budget-usd` exist (help). Canopy does not use them.

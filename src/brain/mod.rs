@@ -141,6 +141,8 @@ pub enum BrainEvent {
     Applied { effort: String },
     /// The vendor session id; save it on the thread so the next start can resume.
     SessionStarted { session: SessionId },
+    /// The saved session cannot be resumed: forget it, so the next start begins a fresh one.
+    SessionLost,
     /// A piece of the reply as it streams. Untrusted text: draw it as text.
     TextDelta(String),
     /// The finished message. Replaces the deltas shown for it.
@@ -449,7 +451,7 @@ fn one_turn_inner(brain: &Brain, events: &Receiver<BrainEvent>, prompt: &str) ->
             BrainEvent::Error { message, .. } => return Err(message),
             BrainEvent::LimitHit { .. } => return Err("the plan's usage limit is used up".into()),
             BrainEvent::TurnDone { .. } => return Ok(reply.join("\n")),
-            BrainEvent::SessionStarted { .. } | BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_)
+            BrainEvent::SessionStarted { .. } | BrainEvent::SessionLost | BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_)
                 | BrainEvent::Plan(_) | BrainEvent::Progress { .. } | BrainEvent::Applied { .. } | BrainEvent::ToolCall { .. } | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } | BrainEvent::ModelCall(_) => {}
         }
     }

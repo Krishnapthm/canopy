@@ -328,6 +328,11 @@ impl Thread {
         self.touch(|m| { m.sessions.insert(program.0.clone(), session.0.clone()); })
     }
 
+    /// Forgets `program`'s saved session: its next start begins fresh.
+    pub fn forget_session(&self, program: &ProgramKey) -> std::io::Result<()> {
+        self.touch(|m| { m.sessions.remove(&program.0); })
+    }
+
     /// Forgets every saved session: the next start of any agent begins fresh (after a compaction).
     pub fn clear_sessions(&self) -> std::io::Result<()> { self.touch(|m| m.sessions.clear()) }
 

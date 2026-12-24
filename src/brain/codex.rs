@@ -56,7 +56,11 @@ pub struct Codex {
     next_id: u64,
     requests: HashMap<u64, Request>,
     thread: Option<String>,
+    /// The server rejected the thread (or the handshake): the next message asks again.
+    thread_refused: bool,
     turn: Option<String>,
+    /// The person pressed Stop before the turn had an id: it is interrupted once it has one.
+    stop_asked: bool,
     /// A turn was started and has not completed.
     active: bool,
     /// Messages that wait for the thread, or for the running turn's id.
@@ -78,7 +82,7 @@ pub struct Codex {
 impl Codex {
     pub fn new(launch: Launch) -> Self {
         Self {
-            launch, next_id: 0, requests: HashMap::new(), thread: None, turn: None, active: false,
+            launch, next_id: 0, requests: HashMap::new(), thread: None, thread_refused: false, turn: None, stop_asked: false, active: false,
             queued: vec![], pending: HashMap::new(), always: Default::default(), usage: TokenUsage::default(), spent_before: None, error_reported: false,
             calls: HashMap::new(), quiet: None, servers: vec![],
         }
@@ -133,6 +137,7 @@ impl Codex {
     fn deliver(&mut self, prompt: Prompt, step: &mut Step) {
         if self.thread.is_none() || (self.active && self.turn.is_none()) {
             self.queued.push(prompt);
+            if std::mem::take(&mut self.thread_refused) { step.writes.push(self.start_thread()); }
         } else if let (true, Some(turn)) = (self.active, self.turn.clone()) {
             let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": files::codex_input(&prompt)});
             step.writes.push(self.request("turn/steer", params, Request::Other));
@@ -145,6 +150,29 @@ impl Codex {
         for prompt in std::mem::take(&mut self.queued) { self.deliver(prompt, step); }
     }
 
+    fn end_turn(&mut self, step: &mut Step) {
+        step.events.push(BrainEvent::TurnDone { usage: std::mem::take(&mut self.usage), cost: None });
+        self.active = false;
+        self.turn = None;
+        self.stop_asked = false;
+        self.spent_before = None;
+        self.error_reported = false;
+        self.quiet = None;
+    }
+
+    fn interrupt(&mut self, thread: String, turn: String) -> String {
+        self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), Request::Other)
+    }
+
+    /// The running turn has its id: a waiting Stop goes out, else the waiting messages do.
+    fn turn_known(&mut self, step: &mut Step) {
+        if !self.stop_asked { return self.flush(step); }
+        if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) {
+            self.stop_asked = false;
+            step.writes.push(self.interrupt(thread, turn));
+        }
+    }
+
     fn response(&mut self, value: &Value, step: &mut Step) {
         let Some(kind) = value["id"].as_u64().and_then(|id| self.requests.remove(&id)) else { return };
         // A CLI too old to say its config still starts; it then loads what the user set up.
@@ -155,8 +183,20 @@ impl Codex {
         }
         if let Some(error) = value.get("error") {
             let message = error["message"].as_str().unwrap_or("The brain rejected a request.").to_owned();
-            if kind == Request::Turn { self.active = false; }
             step.events.push(BrainEvent::Error { fix: classify_failure(&message), message });
+            // What waited on the rejected request can never go out: the turn is over, or the
+            // chat would say "Working" for good.
+            match kind {
+                Request::Turn => { self.queued.clear(); self.end_turn(step); }
+                Request::Initialize | Request::Thread => {
+                    self.thread_refused = true;
+                    // A thread that cannot be resumed is not asked for again.
+                    self.launch.session = None;
+                    if !std::mem::take(&mut self.queued).is_empty() { self.end_turn(step); }
+                }
+                // A rejected steer or interrupt leaves the turn running: the server ends it.
+                Request::Config | Request::Other => {}
+            }
             return;
         }
         let result = &value["result"];
@@ -177,7 +217,7 @@ impl Codex {
             Request::Turn => {
                 if let Some(id) = result["turn"]["id"].as_str() {
                     self.turn.get_or_insert_with(|| id.to_owned());
-                    self.flush(step);
+                    self.turn_known(step);
                 }
             }
             Request::Other => {}
@@ -346,7 +386,7 @@ impl Codex {
             Some("turn/started") => {
                 self.active = true;
                 if let Some(id) = params["turn"]["id"].as_str() { self.turn = Some(id.to_owned()); }
-                self.flush(step);
+                self.turn_known(step);
             }
             Some("item/agentMessage/delta") => {
                 if let Some(text) = params["delta"].as_str() { step.events.push(BrainEvent::TextDelta(text.to_owned())); }
@@ -369,9 +409,7 @@ impl Codex {
                 // The result is recorded now, so stopping here costs no further model call.
                 if self.quiet.as_ref().is_some_and(|id| params["item"]["id"] == id.0.as_str()) {
                     self.quiet = None;
-                    if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) {
-                        step.writes.push(self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), Request::Other));
-                    }
+                    if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) { step.writes.push(self.interrupt(thread, turn)); }
                 }
             }
             Some("thread/tokenUsage/updated") => {
@@ -402,12 +440,7 @@ impl Codex {
             }
             Some("turn/completed") => {
                 if params["turn"]["status"] == "failed" { self.failure(&params["turn"]["error"], step); }
-                step.events.push(BrainEvent::TurnDone { usage: std::mem::take(&mut self.usage), cost: None });
-                self.active = false;
-                self.turn = None;
-                self.spent_before = None;
-                self.error_reported = false;
-                self.quiet = None;
+                self.end_turn(step);
                 self.flush(step);
             }
             _ => {}
@@ -445,11 +478,14 @@ impl Protocol for Codex {
                     step.writes.push(Self::tool_result(&rpc_id, &reply));
                 }
             }
-            BrainCommand::Interrupt => {
-                if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) {
-                    step.writes.push(self.request("turn/interrupt", json!({"threadId": thread, "turnId": turn}), Request::Other));
-                }
-            }
+            BrainCommand::Interrupt => match (self.thread.clone(), self.turn.clone()) {
+                (Some(thread), Some(turn)) => step.writes.push(self.interrupt(thread, turn)),
+                // `turn/start` is out and unanswered.
+                _ if self.active => { self.queued.clear(); self.stop_asked = true; }
+                // No turn was started yet: the waiting message is dropped and the turn ends here.
+                _ if !self.queued.is_empty() => { self.queued.clear(); self.end_turn(&mut step); }
+                _ => {}
+            },
             BrainCommand::Answer { id, answers } => {
                 if let Some(Pending { rpc_id, .. }) = self.pending.remove(&id) {
                     let answers: serde_json::Map<_, _> = answers.into_iter().map(|(q, a)| (q, json!({"answers": a}))).collect();
@@ -678,6 +714,50 @@ mod tests {
         let mut idle = codex_idle();
         assert!(idle.command(BrainCommand::Interrupt).writes.is_empty());
         assert_eq!(sent(&idle.command(BrainCommand::Steer("hi".into())))[0]["method"], "turn/start");
+    }
+
+    #[test]
+    fn a_rejected_request_ends_the_turn() {
+        let ends = |events: &[BrainEvent]| matches!(events, [BrainEvent::Error { .. }, BrainEvent::TurnDone { .. }]);
+        // turn/start: the turn is over and the next message starts another.
+        let mut codex = codex_idle();
+        codex.command(BrainCommand::SendUser("go".into()));
+        let step = codex.line(r#"{"id":3,"error":{"message":"bad model"}}"#);
+        assert!(ends(&step.events), "{:?}", step.events);
+        assert_eq!(sent(&codex.command(BrainCommand::SendUser("again".into())))[0]["method"], "turn/start");
+        // thread/resume: the waiting message's turn ends, and the next one starts a fresh thread.
+        let mut resumed = self::codex(Some("gone"));
+        resumed.command(BrainCommand::SendUser("go".into()));
+        resumed.init();
+        resumed.line(r#"{"id":1,"result":{}}"#);
+        let step = resumed.line(r#"{"id":2,"error":{"message":"no rollout found"}}"#);
+        assert!(ends(&step.events), "{:?}", step.events);
+        let next = resumed.command(BrainCommand::SendUser("again".into()));
+        assert_eq!(sent(&next)[0]["method"], "thread/start");
+        assert_eq!(sent(&resumed.line(r#"{"id":3,"result":{"thread":{"id":"th-2"}}}"#))[0]["params"]["input"][0]["text"], "again");
+        // A rejected steer leaves the running turn alone.
+        let mut codex = primed();
+        codex.command(BrainCommand::Steer("also".into()));
+        let id = codex.next_id;
+        let step = codex.line(&json!({"id": id, "error": {"message": "no"}}).to_string());
+        assert!(matches!(step.events.as_slice(), [BrainEvent::Error { .. }]), "{:?}", step.events);
+    }
+
+    #[test]
+    fn stop_works_before_the_turn_has_an_id() {
+        // Before the thread: the message is dropped and the turn ends.
+        let mut fresh = self::codex(None);
+        fresh.command(BrainCommand::SendUser("go".into()));
+        let step = fresh.command(BrainCommand::Interrupt);
+        assert!(step.writes.is_empty() && matches!(step.events.as_slice(), [BrainEvent::TurnDone { .. }]), "{:?}", step.events);
+        // After turn/start and before its id: interrupted as soon as the id is known.
+        let mut codex = codex_idle();
+        codex.command(BrainCommand::SendUser("go".into()));
+        assert!(codex.command(BrainCommand::Interrupt).writes.is_empty());
+        let step = codex.line(r#"{"id":3,"result":{"turn":{"id":"turn-7"}}}"#);
+        let stop = &sent(&step)[0];
+        assert_eq!((stop["method"].as_str(), stop["params"]["turnId"].as_str()), (Some("turn/interrupt"), Some("turn-7")));
+        assert!(codex.line(r#"{"method":"turn/started","params":{"turn":{"id":"turn-7"}}}"#).writes.is_empty(), "once");
     }
 
     fn codex_idle() -> Codex {
