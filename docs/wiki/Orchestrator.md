@@ -75,10 +75,10 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 
 | Tool | Does |
 |---|---|
-| `look` | Reads a pane's text, searches memory, reads a setting or takes a picture of a pane. It never asks and never changes anything. |
+| `look` | Reads a pane's text, searches memory, reads a setting, takes a picture of a pane, reads what a helper changed, reads one of your [instruction files](Orchestrator-Instructions) or lists the simulators. It never asks and never changes anything. |
 | `act` | Runs a list of actions in order. |
 
-`act` has eleven actions: `open` (a terminal, file, browser or space), `go` (show a space), `close`, `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper with a brief), `message`, `stop` and `remember`. A later action in a list can use the pane or space an earlier one made. The picture of the canvas lists your local spaces with their folders and which one is shown.
+`act` has thirteen actions: `open` (a terminal, file, browser, space, note, simulator or mod pane), `go` (show a space), `close` (a pane or a space), `rename` (a terminal or a space), `pane` (color, pin, dock, pop out and the way back, or shut down a simulator), `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper with a brief and your instruction files), `message`, `stop` and `remember`. A later action in a list can use the pane or space an earlier one made. The picture of the canvas lists your local spaces with their folders and which one is shown.
 
 ### Spaces
 
@@ -96,17 +96,33 @@ When the chat follows your space, it moves to the new space's thread once the tu
 
 When every action worked, the turn ends and the chat shows one muted line, such as "Opened a terminal, started Codex on fix-12". Set `orchestrator.after_action = "reply"` to have the model say something too. It always speaks when something failed.
 
+### Names, panes and spaces
+
+"Call this terminal build" renames its tab, and "rename the web space to site" renames the space. An empty name goes back to the automatic one. Only terminals and spaces have names. On the canvas a tab is its terminal pane, so closing a tab is closing that pane.
+
+"Make the README orange", "pin it", "put the browser in the side panel" and "pop the shell out" change one pane, and each has its way back. Docking works for browser, simulator and dockable mod panes. Popping out works for terminal, browser and simulator panes.
+
+"Close the web space" ends its terminals and closes its panes, and cannot be undone, so it always asks first, also when nothing runs there. **Always allow** does not cover it; only `orchestrator.confirm = "never"` skips the question. A space with a note that has text, or a file with unsaved changes, stays open, and the orchestrator says which.
+
+### Simulators
+
+On a Mac with Xcode the orchestrator opens [simulators](Simulator-Devices#ask-the-orchestrator), shuts them down and wires them to a helper, which then drives the device. It does not tap or type in them itself, or in browsers.
+
+### Instructions of your own
+
+Write how you like things done in Markdown files, and the orchestrator follows them or hands them to its helpers: see [Orchestrator Instructions](Orchestrator-Instructions).
+
 ### Questions
 
 The orchestrator asks you with choices in a card, and you may also type your own answer. Claude Code has its own question tool. Codex and API brains get a third tool, `ask`, for one to four questions with two to six choices each.
 
 ### Undo
 
-The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message and an ended agent cannot be taken back. Undo is yours only (`chat.undo`).
+The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, restores names, colors, pins, docking and pop-outs, boots a simulator it shut down, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message, an ended agent and a closed space cannot be taken back. Undo is yours only (`chat.undo`).
 
 ### When it asks
 
-If a list would end an agent or close a running terminal, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list exactly as the card showed it, Deny runs none of it, and the orchestrator waits as long as you take. If something on the card has since gone or been renamed, nothing runs and the orchestrator is told why. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
+If a list would end an agent, close a running terminal or a space, or shut down a simulator that the orchestrator did not boot or that a helper holds, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list exactly as the card showed it, Deny runs none of it, and the orchestrator waits as long as you take. If something on the card has since gone or been renamed, nothing runs and the orchestrator is told why. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
 
 ### Helper reports
 
@@ -116,7 +132,7 @@ When a helper the orchestrator started finishes, asks a question, needs permissi
 
 The chat is where you talk to the orchestrator: one conversation per project that runs Canopy for you. It has its own surface at the right edge of the window, as tall as the window, so it never crowds the canvas with pane or tab headers. Show or hide it with `Cmd+Shift+O` (`Ctrl+Alt+O` on Linux and Windows) or the **Orchestrator** button in the canvas's top strip. Showing it puts the keyboard in its input; hiding it gives the keyboard back to where it was.
 
-One header row holds the project name and four buttons: **New thread**, **More** (**Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory**), **Expand orchestrator** (fill the window, and press it again to restore) and **Close orchestrator**. Drag the header to move the window. The canvas, the Files panel and the status strip keep to the rest of the window.
+One header row holds the project name and four buttons: **New thread**, **More** (**Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory**, **Edit instructions**), **Expand orchestrator** (fill the window, and press it again to restore) and **Close orchestrator**. Drag the header to move the window. The canvas, the Files panel and the status strip keep to the rest of the window.
 
 - **Width.** Drag the surface's edge, from 320 to 900 px. The width is saved; until you drag it, it is `orchestrator.width`.
 - **Side.** `orchestrator.side = "left"` puts it on the other edge.
@@ -245,6 +261,7 @@ The value is checked like the file at start. An unknown key or a bad value is re
 | `orchestrator.warm` | `chat` | When the agent process runs: `chat`, `app` or `message`. |
 | `orchestrator.helper_mode` | `auto` | Permissions of the helpers it starts: `auto`, `ask` or `bypass`, using each agent's own flag (`helper_mode` in `programs.json`). An agent without one keeps its default. |
 | `orchestrator.inherit` | `none` | What the agent loads besides Canopy's two tools: `none`, `project` or `all`. |
+| `orchestrator.instructions` | `true` | Load your [instruction files](Orchestrator-Instructions). Off: none are read. |
 | `orchestrator.side` | `right` | The window edge the orchestrator stands at: `right` or `left`. |
 | `orchestrator.width` | `420` | Its width in px until you drag its edge (320..900). |
 | `orchestrator.follow_space` | `true` | The chat follows your active space's project thread. Off: it stays on the project you pick. |
@@ -259,7 +276,7 @@ See [Config Reference](Config-Reference) for every setting.
 
 The chat was a mod until it became part of the app. Canopy removes the shipped `mods/chat` folder from your app home. If you had edited it, the folder stays but is not loaded, and a toast says so once.
 
-The chat's tools travel over the pipe Canopy already holds to the agent: Claude Code sees an MCP server that lives in Canopy (`--mcp-config` of type `sdk`), Codex gets `dynamicTools` on `thread/start`, and an API brain gets them in its request. There is no server, port or token. `src/orchestrator/` holds the one table of actions that makes the schema and the checks, and each action's reverse; `canvas_view/orchestrator.rs` runs them on the window.
+The chat's tools travel over the pipe Canopy already holds to the agent: Claude Code sees an MCP server that lives in Canopy (`--mcp-config` of type `sdk`), Codex gets `dynamicTools` on `thread/start`, and an API brain gets them in its request. There is no server, port or token. `src/orchestrator/` holds the one table of actions that makes the schema and the checks, and each action's reverse. An action that has to wait (typing a message, asking Xcode for its simulators, shutting one down) does so off the UI thread before the next one runs; `canvas_view/orchestrator.rs` runs them on the window.
 
 The window receives each request on its control socket. A request with a `caller` is checked by `src/tier.rs`, a pure function of three facts the window gathers: whether the caller is the orchestrator, whether the target is the caller or a transitive child by the core's `parent`, and whether the target is wired to it. Each command declares its required authority in `src/commands.rs`. The runtime calls (run, kill, list, read, send, label, events) go through the `Runtime` trait in `src/runtime.rs`, implemented today by herdr-core.
 

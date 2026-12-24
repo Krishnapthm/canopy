@@ -27,6 +27,7 @@ Paths below are relative to the app home.
 | `shared.json` | State shared between mods. |
 | `data/<name>/` | A mod's saved data. |
 | `memory/` | The orchestrator's memory: profile, project cards, notes, journal. Plain Markdown, safe to edit. See [Memory](Memory). |
+| `orchestrator/` | Your instructions for the orchestrator: `rules.md` and `instructions/`. Created when you pick **Edit instructions**. See [Orchestrator Instructions](Orchestrator-Instructions). |
 | `chat-attachments/` | Pictures you pasted into the orchestrator's input. Canopy does not delete them. See [Attach files](Orchestrator#attach-files). |
 | `traces/` | The orchestrator's local traces, when `trace.enabled = true`. See [Traces and Evals](Traces-and-Evals). |
 | `mlflow/` | The store `scripts/trace-view` makes to show traces in MLflow. Safe to delete. |

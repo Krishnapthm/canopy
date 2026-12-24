@@ -33,6 +33,16 @@ These commands wait until the device is ready, then print its name, iOS version 
 
 `--url` takes any `http://` or `https://` address or an app link such as `myapp://settings`. The simulator cannot read the Mac's files: serve a local folder over loopback first, for example `python3 -m http.server 8000 -b 127.0.0.1`. The reply means the device accepted the address. Simulators report no page-load event, so read the pane to see the page. A newer open or device selection cancels an earlier open that is still waiting. An iOS command already in progress can finish on its original device before Canopy starts the next request.
 
+## Ask the orchestrator
+
+In the [orchestrator chat](Orchestrator), say what you want in your own words:
+
+> Open the iPhone 17 Pro, start a Claude helper to check the login screen on it, and connect the two.
+
+It opens the pane on the canvas, boots the device if it is off (the chat does not wait for the boot, and a toast that jumps to the pane says if it fails), starts the helper and wires them. The wired helper drives that device. Without a name it takes the booted one, and if none is booted it picks from your list or asks you.
+
+It shuts down a device it booted itself without asking, since you asked for that. It asks first for a device that was already running, or one a helper holds. **Undo** after a shutdown boots the device again. Undo after opening one closes the pane and leaves the device running.
+
 ## Lease a device to one agent
 
 Two agents driving one simulator undo each other's taps. An agent can hold a simulator with `canopy pane lease p3`: while it does, other agents are refused `tap`, `swipe`, `type`, `press` and `open` on it (with a message naming the holder), and `read` and `shot` still work. You and the orchestrator are never refused. The helper bar of a held simulator shows a lock button (`Held by <name>: Release`) that takes it back. A helper started with `canopy spawn --device sim` gets its own device already leased. [Verification](Verification) has the rules, the timeout and the low-memory warning shown before a new simulator opens.

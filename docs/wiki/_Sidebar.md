@@ -44,6 +44,7 @@
 - [Brains](Brains)
 - [Plan Review](Plan-Review)
 - [Orchestrator](Orchestrator)
+- [Orchestrator Instructions](Orchestrator-Instructions)
 - [Traces and Evals](Traces-and-Evals)
 - [Verification](Verification)
 - [Agent Setup](Agent-Setup)
