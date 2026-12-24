@@ -211,7 +211,7 @@ pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
 mod tests {
     use super::*;
 
-    fn profile(url: &str, model: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: model.into() } }
+    fn profile(url: &str, model: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: model.into(), context_window: None } }
     fn ids(found: &Found) -> Vec<&str> { found.models.iter().map(|m| m.id.as_str()).collect() }
 
     #[test]

@@ -1,6 +1,6 @@
 use super::*;
 
-fn profile(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m1".into() } }
+fn profile(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m1".into(), context_window: None } }
 
 fn tool() -> ToolDef { ToolDef { name: "pane_read".into(), description: "Read a pane.".into(), schema: json!({"type": "object", "properties": {"pane": {"type": "string"}}, "required": ["pane"]}) } }
 
@@ -309,6 +309,7 @@ fn failures_become_toasts_that_say_the_fix() {
         (Failure::Http { status: 404, detail: "model not found".into() }, &local, Fix::Config, "model `m1`"),
         (Failure::Http { status: 400, detail: "This model's maximum context length is 8192 tokens".into() }, &local, Fix::Compact, "context window"),
         (Failure::Http { status: 400, detail: "prompt is too long: 250000 tokens".into() }, &cloud, Fix::Compact, "context window"),
+        (Failure::Http { status: 400, detail: "the request exceeds the available context size, try increasing it".into() }, &local, Fix::Compact, "context window"),
         (Failure::Http { status: 429, detail: String::new() }, &cloud, Fix::Retry, "rate limiting"),
         (Failure::Http { status: 503, detail: "busy".into() }, &local, Fix::Retry, "HTTP 503"),
         (Failure::Curl { exit: 7, stderr: String::new() }, &local, Fix::Config, "Could not connect to http://localhost:11434/v1"),

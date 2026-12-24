@@ -230,7 +230,7 @@ pub enum Failure {
 /// Words providers use for a prompt longer than the model's window.
 fn overflows(detail: &str) -> bool {
     let d = detail.to_lowercase();
-    ["context length", "context_length", "context window", "maximum context", "prompt is too long", "too many tokens", "token limit"].iter().any(|w| d.contains(w))
+    ["context length", "context_length", "context window", "context size", "context_size", "maximum context", "prompt is too long", "too many tokens", "token limit"].iter().any(|w| d.contains(w))
 }
 
 /// The toast a failure becomes: what happened and what to do (`name` is the profile).

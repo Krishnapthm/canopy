@@ -20,6 +20,9 @@ pub enum ApiWire {
     Anthropic,
 }
 
+/// The context windows a profile may state: below the first the prompt alone does not fit.
+const WINDOWS: std::ops::RangeInclusive<u64> = 1_000..=10_000_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CliProfile {
     pub program: ProgramKey,
@@ -35,6 +38,8 @@ pub struct CliProfile {
 pub struct ApiProfile {
     pub base_url: String,
     pub model: String,
+    /// The model's context window in tokens, when the person wrote it.
+    pub context_window: Option<u64>,
 }
 
 impl ApiProfile {
@@ -87,11 +92,10 @@ impl ApiProfile {
         host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" || host.starts_with("127.")
     }
 
-    /// The model's context window in tokens.
-    // shortcut: one assumed size per wire, because /v1/chat/completions does not report it and local
-    // models differ; upgrade to a lookup when a provider's model list reports it.
+    /// The model's context window in tokens: `context_window`, else one assumed size per wire,
+    /// because /v1/chat/completions does not report it and local models differ.
     pub fn window(&self) -> u64 {
-        match self.wire() { ApiWire::Anthropic => 200_000, ApiWire::Openai => 128_000 }
+        self.context_window.unwrap_or(match self.wire() { ApiWire::Anthropic => 200_000, ApiWire::Openai => 128_000 })
     }
 }
 
@@ -118,6 +122,7 @@ struct Raw {
     model: Option<String>,
     effort: Option<String>,
     base_url: Option<String>,
+    context_window: Option<u64>,
 }
 
 /// Every `[brains.<name>]` table, validated.
@@ -132,7 +137,7 @@ fn profile(name: &str, raw: Raw) -> Result<Profile, String> {
     let at = |problem: &str| format!("config.toml: brains.{name}: {problem}");
     match raw.kind {
         Kind::Cli => {
-            if raw.base_url.is_some() { return Err(at("base_url belongs to kind = \"api\"")); }
+            if raw.base_url.is_some() || raw.context_window.is_some() { return Err(at("base_url and context_window belong to kind = \"api\"")); }
             Ok(Profile::Cli(CliProfile {
                 program: ProgramKey(raw.program.filter(|p| !p.is_empty()).unwrap_or_else(|| name.to_owned())),
                 model: raw.model.unwrap_or_default(),
@@ -146,7 +151,10 @@ fn profile(name: &str, raw: Raw) -> Result<Profile, String> {
             let base_url = raw.base_url.filter(|u| u.starts_with("http://") || u.starts_with("https://"))
                 .ok_or_else(|| at("base_url must be an http:// or https:// URL"))?;
             let model = raw.model.filter(|m| !m.is_empty()).ok_or_else(|| at("model is required"))?;
-            Ok(Profile::Api(ApiProfile { base_url, model }))
+            if raw.context_window.is_some_and(|w| !WINDOWS.contains(&w)) {
+                return Err(at(&format!("context_window is a number of tokens from {} to {}", WINDOWS.start(), WINDOWS.end())));
+            }
+            Ok(Profile::Api(ApiProfile { base_url, model, context_window: raw.context_window }))
         }
     }
 }
@@ -246,7 +254,7 @@ mod tests {
         assert_eq!(all.defined().collect::<Vec<_>>(), ["claude", "fast", "qwen"]);
         assert_eq!(all.get("fast"), Profile::Cli(CliProfile { program: ProgramKey("claude".into()), model: "sonnet".into(), effort: "low".into() }));
         assert_eq!(all.get("claude"), Profile::Cli(CliProfile { program: ProgramKey("claude".into()), model: String::new(), effort: String::new() }));
-        assert_eq!(all.get("qwen"), Profile::Api(ApiProfile { base_url: "http://localhost:11434/v1".into(), model: "qwen3-coder:30b".into() }));
+        assert_eq!(all.get("qwen"), Profile::Api(ApiProfile { base_url: "http://localhost:11434/v1".into(), model: "qwen3-coder:30b".into(), context_window: None }));
     }
 
     #[test]
@@ -254,7 +262,10 @@ mod tests {
         for (text, needle) in [
             ("[brains.x]\nmodle = \"a\"\n", "brains.x: unknown field `modle`"),
             ("[brains.x]\nkind = \"web\"\n", "brains.x"),
-            ("[brains.x]\nbase_url = \"http://h\"\n", "brains.x: base_url belongs"),
+            ("[brains.x]\nbase_url = \"http://h\"\n", "brains.x: base_url and context_window belong"),
+            ("[brains.x]\ncontext_window = 8192\n", "base_url and context_window belong"),
+            ("[brains.x]\nkind = \"api\"\nbase_url = \"http://h\"\nmodel = \"m\"\ncontext_window = 8\n", "brains.x: context_window is a number of tokens"),
+            ("[brains.x]\nkind = \"api\"\nbase_url = \"http://h\"\nmodel = \"m\"\ncontext_window = \"8k\"\n", "brains.x: invalid type"),
             ("[brains.x]\nkind = \"api\"\nkey_env = \"K\"\n", "unknown field `key_env`"),
             ("[brains.x]\nkind = \"api\"\nprogram = \"claude\"\n", "brains.x: program and effort belong"),
             ("[brains.x]\nkind = \"api\"\nmodel = \"m\"\n", "base_url must be"),
@@ -267,7 +278,7 @@ mod tests {
         }
     }
 
-    fn api(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m".into() } }
+    fn api(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m".into(), context_window: None } }
 
     #[test]
     fn the_wire_and_url_follow_from_the_base_url() {
@@ -301,6 +312,8 @@ mod tests {
             assert!(!api(cloud).is_local(), "{cloud}");
         }
         assert_eq!((api("https://api.anthropic.com").window(), api("http://localhost:11434/v1").window()), (200_000, 128_000));
+        let small = profiles("[brains.q]\nkind = \"api\"\nbase_url = \"http://localhost:1234\"\nmodel = \"m\"\ncontext_window = 8192\n").unwrap();
+        assert!(matches!(small.get("q"), Profile::Api(p) if p.window() == 8192));
     }
 
     #[test]
