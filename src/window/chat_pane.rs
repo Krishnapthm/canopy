@@ -912,7 +912,9 @@ impl AppWindow {
         // A broken file was already reported by the settings loader.
         if let Some(slot) = &self.chat_view { slot.view.update(cx, |view, cx| view.set_prefs(&self.person, cx)); }
         let Ok(profiles) = Profiles::load() else { return };
-        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); self.chat_write_trace(window, cx); }
+        self.chat.configure_follow(self.person.orchestrator_follow_space);
+        self.chat_follow_space(window, cx);
+        self.chat_push_state(&profiles, cx);
         let problems = profiles.program_problems(&self.person);
         if !problems.is_empty() {
             self.chat_toast("A brain profile cannot run", problems.join("\n"), Level::Warning, Some(open_config()), window, cx);

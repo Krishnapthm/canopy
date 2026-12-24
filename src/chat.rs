@@ -528,6 +528,9 @@ pub struct Resolved {
 pub struct Chat {
     store: Store,
     follow: bool,
+    /// `orchestrator.follow_space` as last read, and a change of it that waits for a quiet chat.
+    configured: bool,
+    follow_due: Option<bool>,
     pick: Project,
     /// The space the chat follows: the shown one, except while a turn holds its thread.
     active: Project,
@@ -645,7 +648,7 @@ impl Default for Sent {
 
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
-        Self { store, follow, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
+        Self { store, follow, configured: follow, follow_due: None, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
@@ -735,7 +738,10 @@ impl Chat {
         self.going = None;
         // Reports of helpers that run in the thread now shown still go with its next message.
         let reports = std::mem::take(&mut self.reports);
-        let moved = self.moving(|c| { c.spaces = spaces; c.active = active; });
+        let moved = self.moving(|c| {
+            (c.spaces, c.active) = (spaces, active);
+            if let Some(follow) = c.follow_due.take() { c.follow = follow; }
+        });
         if moved {
             let here = self.helpers();
             self.reports = reports.into_iter().filter(|r| here.iter().any(|(pane, _)| *pane == r.pane)).collect();
@@ -743,6 +749,13 @@ impl Chat {
             self.reports = reports;
         }
         moved
+    }
+
+    /// `orchestrator.follow_space` was read. Only a change of it counts, so another setting's
+    /// reload leaves the person's pick alone. It applies at the next [`Chat::set_spaces`] that no
+    /// turn holds back.
+    pub fn configure_follow(&mut self, follow: bool) {
+        if std::mem::replace(&mut self.configured, follow) != follow { self.follow_due = Some(follow); }
     }
 
     pub fn set_follow(&mut self, follow: bool) -> bool {
@@ -755,11 +768,14 @@ impl Chat {
 
     /// The pane picked a project (`Some(slug)` pins it) or "follow the active space" (`None`).
     pub fn pick_project(&mut self, slug: Option<&str>) -> Result<bool, String> {
-        let Some(slug) = slug else { return Ok(self.set_follow(true)) };
+        let Some(slug) = slug else {
+            self.follow_due = None;
+            return Ok(self.set_follow(true));
+        };
         let found = if slug == ProjectSlug::general().as_str() { Some(Project::general()) }
             else { self.spaces.iter().find(|(p, _)| p.slug.as_str() == slug).map(|(p, _)| p.clone()) };
         let project = found.ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))?;
-        Ok(self.moving(|c| { c.follow = false; c.pick = project; }))
+        Ok(self.moving(|c| { (c.follow, c.follow_due, c.pick) = (false, None, project); }))
     }
 
     /// A new, empty thread of the current project.
@@ -1969,6 +1985,30 @@ mod tests {
         assert!(!chat.compacting());
         let _ = generation;
         chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn only_a_change_of_follow_space_moves_a_pinned_chat() {
+        let (mut chat, dir) = chat("configure-follow");
+        let (a, b) = (space("/work/a"), space("/work/b"));
+        let spaces = || vec![(a.clone(), "a".to_owned()), (b.clone(), "b".to_owned())];
+        chat.set_spaces(spaces(), a.clone());
+        chat.pick_project(Some(b.slug.as_str())).unwrap();
+        // Another setting's reload reads the same value.
+        chat.configure_follow(true);
+        assert!(!chat.set_spaces(spaces(), a.clone()));
+        assert_eq!((chat.current(), chat.follow), (&b, false), "still pinned");
+        chat.configure_follow(false);
+        chat.set_spaces(spaces(), a.clone());
+        // Turned on in the config: it waits for a running turn, then follows.
+        chat.running = true;
+        chat.configure_follow(true);
+        assert!(!chat.set_spaces(spaces(), a.clone()));
+        assert_eq!(chat.current(), &b);
+        chat.running = false;
+        assert!(chat.set_spaces(spaces(), a.clone()));
+        assert_eq!(chat.current(), &a);
         std::fs::remove_dir_all(dir).ok();
     }
 
