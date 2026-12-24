@@ -314,16 +314,17 @@ impl Thread {
 
     /// The next part of what a compaction folds into the summary, and the new fold point. `keep`
     /// turns stay word for word, fewer when that is more than the `tail` bytes a fresh session is
-    /// shown (the latest turn always stays). One part is at most `part` bytes of transcript, or
+    /// shown (the latest `floor` turns always stay, and at least one). One part is at most `part` bytes of transcript, or
     /// one entry: call again after folding it. `None` when nothing is left to fold.
-    pub fn to_fold(&self, keep: usize, tail: usize, part: usize) -> Option<(Vec<Stamped>, usize)> {
+    pub fn to_fold(&self, keep: usize, floor: usize, tail: usize, part: usize) -> Option<(Vec<Stamped>, usize)> {
         let entries = self.entries();
         let size = |e: &Stamped| transcript_text(std::slice::from_ref(e), usize::MAX).len() + 1;
         let shown = |at: usize| entries[at..].iter().map(size).sum::<usize>() <= tail;
+        let (floor, keep) = (floor.max(1), keep.max(floor));
         let mut end = turns_start(&entries, keep);
         if !shown(end) {
             let turns = entries.iter().filter(|e| matches!(e.entry, Entry::User { .. })).count();
-            end = (1..=keep.min(turns)).rev().map(|n| turns_start(&entries, n)).find(|at| shown(*at)).unwrap_or_else(|| turns_start(&entries, 1));
+            end = (floor..=keep.min(turns)).rev().map(|n| turns_start(&entries, n)).find(|at| shown(*at)).unwrap_or_else(|| turns_start(&entries, floor));
         }
         let from = self.meta().folded;
         if end <= from { return None; }
@@ -497,16 +498,16 @@ mod tests {
             t.append(Entry::Assistant { text: format!("a{n}"), brain: "claude".into() }).unwrap();
         };
         (1..=2).for_each(turn);
-        assert!(t.to_fold(2, usize::MAX, usize::MAX).is_none(), "only two turns, both kept");
+        assert!(t.to_fold(2, 1, usize::MAX, usize::MAX).is_none(), "only two turns, both kept");
         (3..=5).for_each(turn);
-        let (fold, upto) = t.to_fold(2, usize::MAX, usize::MAX).unwrap();
+        let (fold, upto) = t.to_fold(2, 1, usize::MAX, usize::MAX).unwrap();
         assert_eq!((fold.len(), upto), (9, 9));
         assert!(transcript_text(&fold, 1000).ends_with("Orchestrator (claude): a3"));
         t.set_summary("did 1 to 3", upto).unwrap();
-        assert!(t.to_fold(2, usize::MAX, usize::MAX).is_none());
+        assert!(t.to_fold(2, 1, usize::MAX, usize::MAX).is_none());
         assert_eq!(t.since_fold().len(), 6);
         turn(6);
-        let (fold, upto) = t.to_fold(2, usize::MAX, usize::MAX).unwrap();
+        let (fold, upto) = t.to_fold(2, 1, usize::MAX, usize::MAX).unwrap();
         assert_eq!((fold.len(), upto), (3, 12), "only the turn that left the kept window");
         // The transcript itself is never cut.
         assert_eq!(t.entries().len(), 18);

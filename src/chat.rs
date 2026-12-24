@@ -261,8 +261,10 @@ pub struct Compaction {
     fold: Vec<Stamped>,
     upto: usize,
     summary: String,
-    /// `thread.keep_turns` as this fold was started, for its next part.
+    /// `thread.keep_turns` as this fold was started, and the turns it must not touch, for its
+    /// next part.
     keep: usize,
+    floor: usize,
 }
 
 impl Compaction {
@@ -278,16 +280,16 @@ Reply with only the new summary text.\n\n## Summary so far\n{}\n\n## New turns\n
 
 /// What a fresh session of a thread with a summary needs to carry on: the summary and the turns
 /// after it, as text for the system prompt. Empty when the thread has no summary.
-pub fn resume_context(thread: &Thread) -> String {
+pub fn resume_context(thread: &Thread, entries: &[Stamped]) -> String {
     let summary = thread.summary();
     if summary.trim().is_empty() { return String::new(); }
-    format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(&thread.since_fold(), RESUME_BYTES))
+    format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(entries, RESUME_BYTES))
 }
 
 /// The latest turns of a thread for a fresh session of a brain that cannot resume one.
-fn recent_context(thread: &Thread) -> String {
+fn recent_context(thread: &Thread, entries: &[Stamped]) -> String {
     let summary = thread.summary();
-    let turns = transcript_text(&thread.since_fold(), RESUME_BYTES);
+    let turns = transcript_text(entries, RESUME_BYTES);
     if summary.trim().is_empty() && turns.is_empty() { return String::new(); }
     format!("\n\nEarlier in this conversation:\n{}\n\n{turns}", summary.trim())
 }
@@ -675,14 +677,15 @@ enum Overflow {
 /// is shown anew.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sent {
-    /// The person's words, with the helper reports and the Undo notes that went with them.
-    User { text: String, reports: Vec<HelperReport>, undone: String },
+    /// The person's messages (the first, then what was said during the turn), with the helper
+    /// reports and the Undo notes that went with them.
+    User { texts: Vec<String>, reports: Vec<HelperReport>, undone: String },
     /// A helper's report as the brain got it. Such a turn may only answer.
     Report(String),
 }
 
 impl Default for Sent {
-    fn default() -> Self { Sent::User { text: String::new(), reports: vec![], undone: String::new() } }
+    fn default() -> Self { Sent::User { texts: vec![], reports: vec![], undone: String::new() } }
 }
 
 impl Chat {
@@ -980,7 +983,9 @@ impl Chat {
             None => {
                 let boot = crate::memory::chat_boot(Some(&self.current().slug), DEFAULT_WINDOW as u32).map(|b| format!("\n\n{b}")).unwrap_or_default();
                 // A fresh session starts from the summary and the turns after it.
-                let history = if session.is_some() { String::new() } else if resumes { resume_context(&thread) } else { recent_context(&thread) };
+                let mut entries = thread.since_fold();
+                self.pop_resent(&mut entries);
+                let history = if session.is_some() { String::new() } else if resumes { resume_context(&thread, &entries) } else { recent_context(&thread, &entries) };
                 format!("{prompt}{boot}{history}")
             }
         };
@@ -1013,11 +1018,17 @@ impl Chat {
         Handoff { boot: &boot, summary: &summary, entries: &entries, work, from }.packet(window, turns, bytes)
     }
 
+    /// Takes the messages about to be sent again out of `entries`, so a fresh session is not told
+    /// them twice. What the failed turn did in between stays.
     fn pop_resent(&self, entries: &mut Vec<Stamped>) {
-        if self.overflow == Overflow::Folding
-            && let Sent::User { text: ask, .. } = &self.sent
-            && matches!(entries.last().map(|e| &e.entry), Some(Entry::User { text }) if text == ask)
-        { entries.pop(); }
+        if self.overflow != Overflow::Folding { return; }
+        let Sent::User { texts, .. } = &self.sent else { return };
+        let mut before = entries.len();
+        for ask in texts.iter().rev() {
+            let Some(at) = entries[..before].iter().rposition(|e| matches!(&e.entry, Entry::User { text } if text == ask)) else { break };
+            entries.remove(at);
+            before = at;
+        }
     }
 
     /// An API brain keeps no session of its own: each start gets the role, the memory boot packet,
@@ -1072,14 +1083,14 @@ impl Chat {
     pub fn start_compaction(&mut self, usage: TokenUsage, person: &Person) -> Option<Compaction> {
         if self.compacting() || self.running || usage.context_share() < person.thread_compact_at { return None; }
         let thread = self.thread().ok()?;
-        self.fold_part(thread, person.thread_keep_turns as usize)
+        self.fold_part(thread, person.thread_keep_turns as usize, 1)
     }
 
     /// The next part of `thread`'s fold, marked as being folded.
-    fn fold_part(&mut self, thread: Thread, keep: usize) -> Option<Compaction> {
-        let (fold, upto) = thread.to_fold(keep, RESUME_BYTES, FOLD_BYTES)?;
+    fn fold_part(&mut self, thread: Thread, keep: usize, floor: usize) -> Option<Compaction> {
+        let (fold, upto) = thread.to_fold(keep, floor, RESUME_BYTES, FOLD_BYTES)?;
         self.compacting.push(thread.clone());
-        Some(Compaction { summary: thread.summary(), thread, fold, upto, keep })
+        Some(Compaction { summary: thread.summary(), thread, fold, upto, keep, floor })
     }
 
     /// Whether the shown thread is being folded.
@@ -1090,7 +1101,9 @@ impl Chat {
     pub fn overflow_fold(&mut self, person: &Person) -> Option<Result<Compaction, String>> {
         if self.overflow != Overflow::Folding || self.compacting() || self.running { return None; }
         let thread = self.thread().ok()?;
-        let job = self.fold_part(thread.clone(), person.thread_keep_turns as usize).or_else(|| self.fold_part(thread, 1));
+        // The messages about to go again are never folded: they are sent as they are.
+        let asked = match &self.sent { Sent::User { texts, .. } => texts.len().max(1), Sent::Report(_) => 1 };
+        let job = self.fold_part(thread.clone(), person.thread_keep_turns as usize, asked).or_else(|| self.fold_part(thread, asked, asked));
         if job.is_none() { self.overflow = Overflow::None; }
         Some(job.ok_or_else(|| "The message alone does not fit the model's context window: shorten it, or pick a model with a larger window.".into()))
     }
@@ -1112,11 +1125,11 @@ impl Chat {
     pub fn resend(&mut self, scene: Scene) -> (BrainCommand, Vec<Value>) {
         self.overflow = Overflow::Retried;
         let message = match &mut self.sent {
-            Sent::User { text, reports, undone } => {
+            Sent::User { texts, reports, undone } => {
                 // What arrived while the older turns were folded goes along.
                 reports.append(&mut self.reports);
                 undone.push_str(&std::mem::take(&mut self.undone));
-                let framed = format!("{}\n\n{undone}{text}", scene.snapshot(None, reports));
+                let framed = format!("{}\n\n{undone}{}", scene.snapshot(None, reports), texts.join("\n\n"));
                 self.scene = Some(scene);
                 framed
             }
@@ -1141,7 +1154,7 @@ impl Chat {
         // The running process still holds the old, long session: end it. The next message starts anew.
         // The new one has seen no canvas either.
         if self.shows(&job) { (self.live, self.scene) = (None, None); self.generation += 1; }
-        Ok(self.fold_part(job.thread, job.keep))
+        Ok(self.fold_part(job.thread, job.keep, job.floor))
     }
 
     /// Takes the started process. Events of an earlier process carry an older generation.
@@ -1217,14 +1230,16 @@ impl Chat {
             self.scene = Some(scene);
             match &mut self.sent {
                 // Steering adds to the turn's message.
-                Sent::User { reports: with, undone: notes, .. } if self.running => { with.extend(reports); notes.push_str(&undone); }
+                Sent::User { texts, reports: with, undone: notes } if self.running => { texts.push(text.to_owned()); with.extend(reports); notes.push_str(&undone); }
                 // A first message, or one that takes a report's turn over.
-                sent => *sent = Sent::User { text: text.to_owned(), reports, undone },
+                sent => *sent = Sent::User { texts: vec![text.to_owned()], reports, undone },
             }
             if self.running { BrainCommand::Steer(framed.into()) } else { BrainCommand::SendUser(framed.into()) }
         });
         self.report_turn = false;
         if answered.is_some() {
+            // An answer is one of the turn's messages too: a retry takes it along.
+            if let Sent::User { texts, .. } = &mut self.sent && self.running { texts.push(text.to_owned()); }
             self.trace.answered(text);
             self.trace.waiting(false);
         }
@@ -2028,7 +2043,7 @@ mod tests {
         let thread = chat.thread().unwrap();
         assert_eq!(thread.summary(), "Fixed things 1 and 2.");
         assert!(thread.session(&ProgramKey("claude".into())).is_none() && !chat.is_live(), "the next turn starts a new session");
-        let context = resume_context(&thread);
+        let context = resume_context(&thread, &thread.since_fold());
         assert!(context.contains("Fixed things 1 and 2.") && context.contains("User: q3") && context.contains("a4") && !context.contains("q2"), "{context}");
         assert!(chat.start_compaction(high, &person).is_none(), "nothing left to fold: both turns are kept");
         // A failed summary leaves the thread as it was and lets the next turn try again.
@@ -2168,7 +2183,7 @@ mod tests {
         }
         assert!(parts > 1 && !chat.compacting(), "{parts}");
         // Every turn is either in a summarizing prompt or shown to the next session.
-        let context = resume_context(&chat.thread().unwrap());
+        let context = resume_context(&chat.thread().unwrap(), &chat.thread().unwrap().since_fold());
         for n in 1..=12 { assert!(seen.contains(&format!("User: q{n} ")) != context.contains(&format!("User: q{n} ")), "q{n}"); }
         assert!(context.contains("User: q11 ") && !context.contains("User: q10 "), "four turns do not fit");
         chat.shutdown();
@@ -2314,7 +2329,7 @@ mod tests {
         assert!(too_long.problem.is_none(), "no toast: the fold is next");
         chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
         let job = chat.overflow_fold(&person).unwrap().unwrap();
-        assert!(matches!(chat.overflow_resend(&job), Some(Sent::User { text, .. }) if text == "q4"));
+        assert!(matches!(chat.overflow_resend(&job), Some(Sent::User { texts, .. }) if texts == ["q4"]));
         chat.finish_compaction(job, Ok("Summary.".into())).unwrap();
         // The fold ended the old process; the glue starts a new one and sends the message again.
         let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
@@ -2326,6 +2341,41 @@ mod tests {
         let (message, fix) = again.problem.unwrap();
         assert!(message.contains("still too long") && fix == Fix::None, "{message}");
         assert!(chat.overflow != Overflow::Folding);
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A second message sent during the turn that overflows goes again with the first: the brain
+    /// gets each once and in order, and no summary holds either.
+    #[cfg(unix)]
+    #[test]
+    fn an_overflowed_turn_sends_each_of_its_messages_again_once() {
+        let (mut chat, dir, generation) = live_chat("overflow-steered");
+        chat.listing = Some(Listing { installed: vec!["claude".into()], ..Default::default() });
+        let person = Person { thread_keep_turns: 1, ..Person::default() };
+        let low = TokenUsage { input: 1000, window: 200_000, ..Default::default() };
+        for n in 1..=3 { turn_with_reply(&mut chat, generation, &format!("q{n}"), &format!("a{n}"), low); }
+        chat.send("first ask", "claude", Scene::default());
+        chat.on_event(generation, BrainEvent::Text("Looking.".into()), 0).unwrap();
+        chat.send("second ask", "claude", Scene::default());
+        chat.on_event(generation, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, 0).unwrap();
+        chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
+        let job = chat.overflow_fold(&person).unwrap().unwrap();
+        assert!(!job.prompt().contains("first ask") && !job.prompt().contains("second ask"), "{}", job.prompt());
+        chat.finish_compaction(job, Ok("Summary.".into())).unwrap();
+        // What the fresh session is started with names neither message.
+        let Start::Cli(spec) = chat.spec(&profiles(""), &person, OpenWork::default()).unwrap() else { panic!("a CLI") };
+        assert!(spec.instructions.contains("Looking.") && !spec.instructions.contains("first ask") && !spec.instructions.contains("second ask"), "{}", spec.instructions);
+        let thread = chat.thread().unwrap();
+        let api = profiles("[brains.local]\nkind = \"api\"\nbase_url = \"http://localhost/v1\"\nmodel = \"m\"\n");
+        let api = chat.resolve(&api, &Person { brain_active: "local".into(), ..Person::default() }).unwrap().api.unwrap();
+        let history = format!("{:?}", chat.api_spec("local".into(), api, &thread, None, false).history);
+        assert!(!history.contains("first ask") && !history.contains("second ask"), "{history}");
+        let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
+        chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new());
+        let (command, _) = chat.resend(Scene::default());
+        let BrainCommand::SendUser(again) = command else { panic!("{command:?}") };
+        assert!(again.text.ends_with("\n\nfirst ask\n\nsecond ask") && again.text.matches("first ask").count() == 1 && again.text.matches("second ask").count() == 1, "{}", again.text);
         chat.shutdown();
         std::fs::remove_dir_all(dir).ok();
     }
