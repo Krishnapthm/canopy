@@ -904,31 +904,53 @@ pub fn install_icons() {
     }
 }
 
-/// Reads the person's table on top of the built-in one. Err: what's wrong with their file.
-pub fn load() -> Result<(), String> {
+/// Reads the person's table on top of the built-in one. Err: what's wrong with their file, which
+/// is then not applied. Ok(Some): it is applied, apart from what this says.
+pub fn load() -> Result<Option<String>, String> {
     let mut table: Table = serde_json::from_str(BUILT_IN).expect("defaults/programs.json");
-    let result = match std::fs::read_to_string(path()) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("programs.json: {e}")),
-        Ok(text) => match serde_json::from_str::<Table>(&text) {
-            Err(e) => Err(crate::settings::json_error("programs.json", e)),
-            Ok(mine) => {
-                table.note = mine.note.or(table.note);
-                table.shells.extend(mine.shells);
-                table.interpreters.extend(mine.interpreters);
-                for (key, entry) in mine.programs {
-                    table.programs.entry(key).or_default().over(entry);
-                }
-                Ok(())
+    let ignored = match std::fs::read_to_string(path()) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("programs.json: {e}")),
+        Ok(text) => {
+            let (mine, ignored) = parse(&text)?;
+            table.note = mine.note.or(table.note);
+            table.shells.extend(mine.shells);
+            table.interpreters.extend(mine.interpreters);
+            for (key, entry) in mine.programs {
+                table.programs.entry(key).or_default().over(entry);
             }
-        },
+            ignored
+        }
     };
-    result?;
     // Releases before 0.1.11 wrapped agent commands in generated zsh/fish startup files here.
     // Terminals now carry the integration in their environment; nothing reads this folder.
     let _ = std::fs::remove_dir_all(crate::mods::app_dir().join("shell"));
     TABLE.with(|t| *t.borrow_mut() = table);
-    Ok(())
+    Ok(ignored)
+}
+
+/// The person's file, and what of it was left out. `model` was an unknown key, so ignored, before
+/// it took a list of arguments: a file with another shape there keeps everything else. One
+/// argument written as a string is taken as the list of it.
+fn parse(text: &str) -> Result<(Table, Option<String>), String> {
+    let error = match serde_json::from_str::<Table>(text) {
+        Ok(table) => return Ok((table, None)),
+        Err(e) => crate::settings::json_error("programs.json", e),
+    };
+    let Ok(mut value) = serde_json::from_str::<Value>(text) else { return Err(error) };
+    let mut ignored = vec![];
+    for (key, entry) in value.get_mut("programs").and_then(Value::as_object_mut).into_iter().flatten() {
+        let Some(entry) = entry.as_object_mut() else { continue };
+        let Some(model) = entry.get("model") else { continue };
+        if model.as_array().is_some_and(|args| args.iter().all(Value::is_string)) { continue; }
+        match model.as_str().filter(|arg| arg.contains("{model}") && !arg.contains(char::is_whitespace)).map(str::to_owned) {
+            Some(arg) => { entry.insert("model".into(), json!([arg])); }
+            None => if entry.remove("model").is_some_and(|m| !m.is_null()) { ignored.push(format!("programs.{key}.model")); }
+        }
+    }
+    let Ok(table) = serde_json::from_value::<Table>(value) else { return Err(error) };
+    let ignored = (!ignored.is_empty()).then(|| format!("programs.json: {} ignored. `model` is a list of arguments, such as [\"--model\", \"{{model}}\"]. The rest of the file is applied.", ignored.join(", ")));
+    Ok((table, ignored))
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the
@@ -1097,6 +1119,24 @@ mod tests {
 
     fn t() -> Table {
         serde_json::from_str(BUILT_IN).unwrap()
+    }
+
+    #[test]
+    fn a_wrong_shaped_model_leaves_out_only_itself() {
+        let (table, ignored) = parse(r#"{"shells":["myshell"],"programs":{
+            "claude":{"name":"Mine","model":"opus"},
+            "one":{"run":["one"],"model":"--model={model}"},
+            "two":{"model":{"flag":"-m"}},
+            "three":{"model":null}}}"#).unwrap();
+        assert_eq!(table.shells, ["myshell"]);
+        assert_eq!(table.programs["claude"].name.as_deref(), Some("Mine"));
+        assert!(table.programs["claude"].model.is_empty(), "the shipped one stays");
+        assert_eq!(table.programs["one"].model, ["--model={model}"]);
+        assert_eq!(table.programs["one"].run, ["one"]);
+        let ignored = ignored.unwrap();
+        assert!(ignored.contains("programs.claude.model, programs.two.model ignored") && !ignored.contains("three"), "{ignored}");
+        // Another mistake is still the whole file's, with its place.
+        assert!(parse("{\"programs\":{\"x\":{\"model\":\"opus\",\"run\":1}}}").err().unwrap().starts_with("programs.json:1:"));
     }
     fn key(app: Option<&str>, argv: &[&str]) -> String {
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
