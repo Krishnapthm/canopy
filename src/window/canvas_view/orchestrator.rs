@@ -494,6 +494,12 @@ impl AppWindow {
         let members: Vec<String> = doc.panes.iter().filter(|p| matches!(p.kind, canvas::Kind::Terminal { .. }) && self.label_of(&p.id, GROUP) == Some(name)).map(|p| p.id.clone()).collect();
         if members.is_empty() { return Err(format!("no terminal is in group {name:?}: put one there with group.set")); }
         if members.len() < 2 { return Err(format!("group {name:?} has one terminal: tile view needs two or more")); }
+        // Tile view holds only what is on screen, and with nothing of the group there it would
+        // tile everything else.
+        let (members, away): (Vec<String>, Vec<String>) = members.into_iter().partition(|id| doc.panes.iter().any(|p| &p.id == id && self.joins_tiles(p)));
+        if members.len() < 2 {
+            return Err(format!("group {name:?} is not on the canvas in front ({} elsewhere or hidden): go to its space first", away.join(", ")));
+        }
         // Tile view tiles the selection when two or more are selected, so leave it, select, enter.
         if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
         self.canvas_state.selected = members.clone();

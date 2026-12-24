@@ -1273,6 +1273,14 @@ impl AppWindow {
         })
     }
 
+    /// Whether tile view would hold this pane now. Only terminals, agents and sub-agent cells
+    /// join; every other pane stays where it is, under the tiles.
+    pub(super) fn joins_tiles(&self, c: &canvas::Pane) -> bool {
+        let doc = &self.canvas_state.doc;
+        doc.shown(c) && c.pinned.is_none() && !c.boxed() && !self.canvas_state.popped.contains_key(&c.id)
+            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()))
+    }
+
     /// The window less what the orchestrator takes beside the canvas: tiles keep to this size.
     fn tile_window(&self, window: &Window) -> canophy::Point {
         let [w, h] = window_size(window);
@@ -1355,11 +1363,8 @@ impl AppWindow {
         let camera = self.canvas_state.motion.camera.target().unwrap_or(doc.camera);
         let area = self.canvas_state.tile.as_ref().map_or(camera, |t| t.camera);
         let origin = area.origin();
-        // Only terminals, agents and sub-agent cells join tile view: expanded ones tile; pills (and
-        // space cards on Home) line up. Every other pane stays where it is, under the tiles.
-        let shown = |c: &canvas::Pane| doc.shown(c) && c.pinned.is_none() && !c.boxed() && !state.popped.contains_key(&c.id)
-            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()));
-        let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| shown(&doc.panes[*i])).collect();
+        // Expanded members tile; pills (and space cards on Home) line up.
+        let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| self.joins_tiles(&doc.panes[*i])).collect();
         let (tiled, pilled): (Vec<usize>, Vec<usize>) = cards.into_iter().partition(|i| doc.panes[*i].size().is_some());
         let spaces: Vec<usize> = (0..doc.spaces.len()).filter(|i| doc.room.is_none()
             && !self.model.spaces.iter().any(|s| s.id == doc.spaces[*i].space && root_space(s))).collect();
