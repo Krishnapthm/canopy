@@ -520,11 +520,14 @@ struct Live {
     /// The model it was started with, and the effort it said it runs at.
     model: String,
     effort: Option<String>,
+    /// What [`Chat::resolve`] said when it was started.
+    from: Option<Resolved>,
     /// Ends the event loop with the process.
     task: Option<gpui::Task<()>>,
 }
 
 /// The brain a thread runs now: its profile, with the pane's model and effort picks on top.
+#[derive(PartialEq)]
 pub struct Resolved {
     pub name: String,
     /// The agent a CLI brain runs; for an API brain, the profile's name (it has no agent).
@@ -1118,8 +1121,31 @@ impl Chat {
     /// Takes the started process. Events of an earlier process carry an older generation.
     pub fn attach(&mut self, brain: Brain, name: String, program: ProgramKey, model: String) -> u64 {
         self.generation += 1;
-        self.live = Some(Live { brain, name, program, model, effort: None, task: None });
+        self.live = Some(Live { brain, name, program, model, effort: None, from: None, task: None });
         self.generation
+    }
+
+    /// What the attached process was started as.
+    pub fn started_as(&mut self, resolved: Resolved) {
+        if let Some(l) = &mut self.live { l.from = Some(resolved); }
+    }
+
+    /// Ends an idle process that no longer is what the next turn would start, such as after
+    /// `brain.active` or a profile's model changed. The menu's picks are part of `resolve`, so
+    /// they stand.
+    pub fn drop_stale(&mut self, profiles: &Profiles, person: &Person) {
+        let stale = self.live.as_ref().and_then(|l| l.from.as_ref())
+            .is_some_and(|from| self.resolve(profiles, person).is_ok_and(|now| now != *from));
+        if stale && !self.acting { self.cool(); }
+    }
+
+    /// The brain that takes what is sent now: the running process's.
+    pub fn live_brain(&self) -> Option<&str> { self.live.as_ref().map(|l| l.name.as_str()) }
+
+    /// A model or effort is picked of the brain in use: that brain stays, whatever the config's
+    /// becomes.
+    pub fn keep_brain(&mut self, profiles: &Profiles, person: &Person) {
+        if self.brain.is_none() { self.brain = self.resolve(profiles, person).ok().map(|r| r.name); }
     }
 
     pub fn set_task(&mut self, task: gpui::Task<()>) {
@@ -2155,6 +2181,33 @@ mod tests {
         assert!(chat.pick_project(Some(row.slug.as_str()), Some(row.id.as_str())).unwrap());
         assert_eq!((chat.current(), &chat.thread_id, &chat.state(&none, &person).project.id), (&a, &extra, &extra));
         assert!(chat.pick_project(Some(a.slug.as_str()), Some("../x")).is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_config_change_of_the_brain_or_model_restarts_it_but_a_menu_pick_stands() {
+        let person = Person::default();
+        let was = profiles("[brains.claude]\nprogram = \"claude\"\nmodel = \"opus\"\n");
+        let now = profiles("[brains.claude]\nprogram = \"claude\"\nmodel = \"haiku\"\n");
+        let (mut chat, dir, _) = live_chat("stale");
+        chat.listing = Some(Listing { installed: vec!["claude".into(), "codex".into()], ..Default::default() });
+        chat.started_as(chat.resolve(&was, &person).unwrap());
+        chat.drop_stale(&was, &person);
+        assert!(chat.is_live());
+        // Not under a running turn.
+        chat.running = true;
+        chat.drop_stale(&now, &person);
+        assert!(chat.is_live());
+        chat.running = false;
+        chat.drop_stale(&now, &person);
+        assert!(!chat.is_live(), "the profile's model changed");
+        // A model picked in the menu keeps its brain when the config names another.
+        chat.keep_brain(&was, &person);
+        chat.request(Switch::Model("sonnet".into()));
+        let other = Person { brain_active: "codex".into(), ..Person::default() };
+        let r = chat.resolve(&now, &other).unwrap();
+        assert_eq!((r.name.as_str(), r.model.as_str()), ("claude", "sonnet"));
         std::fs::remove_dir_all(dir).ok();
     }
 

@@ -272,8 +272,14 @@ impl AppWindow {
                 let switch = self.chat.choice(next, text("model"), &profiles, &self.person);
                 self.chat_request(switch, &profiles, window, cx);
             }
-            "chat.model" => self.chat_request(Switch::Model(text("model").unwrap_or_default().to_owned()), &profiles, window, cx),
-            "chat.effort" => self.chat_request(Switch::Effort(text("effort").unwrap_or_default().to_owned()), &profiles, window, cx),
+            "chat.model" => {
+                self.chat.keep_brain(&profiles, &self.person);
+                self.chat_request(Switch::Model(text("model").unwrap_or_default().to_owned()), &profiles, window, cx)
+            }
+            "chat.effort" => {
+                self.chat.keep_brain(&profiles, &self.person);
+                self.chat_request(Switch::Effort(text("effort").unwrap_or_default().to_owned()), &profiles, window, cx)
+            }
             // The toast's "Apply now": stop the turn and make the waiting change.
             "chat.apply_now" => {
                 self.chat.command(BrainCommand::Interrupt);
@@ -602,6 +608,7 @@ impl AppWindow {
         // The running agent has the instructions it started with: edited ones need a new start,
         // which resumes the thread.
         if self.chat.is_live() && !self.chat.running() && notes.section() != self.chat.notes { self.chat.cool(); }
+        self.chat.drop_stale(profiles, &self.person);
         if !self.chat.is_live()
             && let Err(e) = self.chat_start(profiles, window, cx)
         {
@@ -611,7 +618,9 @@ impl AppWindow {
         self.chat.trace.configure(&self.person);
         self.chat.trace.brain(&brain.model, &brain.effort);
         let scene = self.orchestrator_scene();
-        let (mut command, events) = self.chat.send(text, &brain.name, scene);
+        // A turn under way keeps its brain, also when the config now names another.
+        let name = self.chat.live_brain().map_or(brain.name, str::to_owned);
+        let (mut command, events) = self.chat.send(text, &name, scene);
         if let BrainCommand::SendUser(prompt) | BrainCommand::Steer(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
@@ -630,7 +639,8 @@ impl AppWindow {
         let resolved = self.chat.resolve(profiles, &self.person)?;
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
         let model = match spec { brain::Start::Cli(spec) => spec.model, brain::Start::Api(_) => String::new() };
-        let generation = self.chat.attach(process, resolved.name, resolved.program, model);
+        let generation = self.chat.attach(process, resolved.name.clone(), resolved.program.clone(), model);
+        self.chat.started_as(resolved);
         self.chat.notes = orchestrator::Instructions::of(self.person.orchestrator_instructions).section();
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(first) = events.recv().await {
