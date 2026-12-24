@@ -272,7 +272,7 @@ impl Compaction {
 of terminals and agents. Update the summary with the new turns. Keep decisions, facts about the work, open tasks, \
 helper panes and how they ended, and what the person prefers. Drop chit-chat and tool noise. Stay under 400 words. \
 Reply with only the new summary text.\n\n## Summary so far\n{}\n\n## New turns\n{}",
-            if self.summary.trim().is_empty() { "(none yet)" } else { self.summary.trim() }, transcript_text(&self.fold, usize::MAX))
+            if self.summary.trim().is_empty() { "(none yet)" } else { self.summary.trim() }, transcript_text(&self.fold, FOLD_BYTES))
     }
 }
 
