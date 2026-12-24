@@ -1312,7 +1312,9 @@ impl Chat {
         let orchestrator::Outcome { ok, line, detail, undo: reverses, .. } = outcome;
         if line.is_empty() { return vec![]; }
         self.acts += 1;
-        let id = format!("act-{}", self.acts);
+        // The thread keeps the id, and the count starts again with the app: the time keeps a
+        // saved line's Undo from naming a newer one.
+        let id = format!("act-{}-{}", crate::model::now_ms(), self.acts);
         if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), line.clone(), reverses)); }
         self.add(Entry::Act { id, line, failed: !ok, detail }).unwrap_or_default()
     }
@@ -2009,6 +2011,19 @@ mod tests {
         chat.running = false;
         assert!(chat.set_spaces(spaces(), a.clone()));
         assert_eq!(chat.current(), &a);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_act_lines_id_is_new_after_a_restart() {
+        let id = |chat: &mut Chat| chat.acted(did("Opened a note", vec![Reverse::Go(None)]))[0]["args"]["entry"]["id"].clone();
+        let (mut first, dir) = chat("ids");
+        let before = id(&mut first);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let mut again = Chat::new(Store::new(dir.clone()), true);
+        let after = id(&mut again);
+        assert_ne!(before, after);
+        assert_eq!(again.state(&profiles(""), &Person::default()).undo.as_deref(), after.as_str());
         std::fs::remove_dir_all(dir).ok();
     }
 
