@@ -632,7 +632,7 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
     if task["undo"] == true {
         let mut kept = 0;
         match chat.take_undo() {
-            Some(reverses) => {
+            Some((_, reverses)) => {
                 // A space the list made stays, and a line says so.
                 kept = reverses.iter().filter(|r| matches!(r, Reverse::KeepSpace(_))).count();
                 let said = orchestrator::undo(&reverses, &mut world);

@@ -479,8 +479,9 @@ impl AppWindow {
 
     /// Takes the last act back.
     fn chat_undo(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(reverses) = self.chat.take_undo() else { return self.fail("there is nothing to undo") };
+        let Some((line, reverses)) = self.chat.take_undo() else { return self.fail("there is nothing to undo") };
         let skipped = self.orchestrator_undo(&reverses, window, cx);
+        self.chat.undid(&line, &skipped);
         if !skipped.is_empty() {
             self.chat_toast("Not everything was undone", skipped.join("\n"), Level::Warning, Some(open_chat()), window, cx);
         }

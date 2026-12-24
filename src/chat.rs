@@ -581,8 +581,12 @@ pub struct Chat {
     pending_act: Option<PendingAct>,
     /// Numbers the act cards and lines.
     acts: u64,
-    /// The last act that can be undone: the thread of its line, the line's id and the reverses.
-    undo: Option<(ProjectSlug, ThreadId, String, Vec<Reverse>)>,
+    /// The last act that can be undone: the thread of its line, the line's id and text, and the
+    /// reverses.
+    undo: Option<(ProjectSlug, ThreadId, String, String, Vec<Reverse>)>,
+    /// What the user took back since the last message. The next one says so: the brain still has
+    /// the change in its conversation, and would go on as if it held.
+    undone: String,
     /// An `act` list is running (a message of it is being typed), and whether it was stopped.
     acting: bool,
     act_stopped: bool,
@@ -626,7 +630,7 @@ impl Chat {
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
-            pending_act: None, acts: 0, undo: None, acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
+            pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
             warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
@@ -676,6 +680,7 @@ impl Chat {
         if self.current() != &before.0 { self.thread_id = ThreadId::main(); }
         // What waited on the thread left behind: a follow, and a message to send again.
         (self.going, self.overflow) = (None, Overflow::None);
+        self.undone.clear();
         self.reset();
         true
     }
@@ -1063,7 +1068,7 @@ impl Chat {
         let mut answered = None;
         let command = answer.map(|(command, card, asked)| { answered = Some((card, asked)); command }).unwrap_or_else(|| {
             // The brain reads the canvas in front of the message; the thread keeps the user's words.
-            let framed = format!("{}\n\n{text}", scene.snapshot(self.scene.as_ref(), &self.reports));
+            let framed = format!("{}\n\n{}{text}", scene.snapshot(self.scene.as_ref(), &self.reports), std::mem::take(&mut self.undone));
             self.scene = Some(scene);
             self.reports.clear();
             if self.running { BrainCommand::Steer(framed.into()) } else { BrainCommand::SendUser(framed.into()) }
@@ -1236,20 +1241,26 @@ impl Chat {
         if line.is_empty() { return vec![]; }
         self.acts += 1;
         let id = format!("act-{}", self.acts);
-        if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), reverses)); }
+        if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), line.clone(), reverses)); }
         self.add(Entry::Act { id, line, failed: !ok, detail }).unwrap_or_default()
     }
 
-    /// What the last act did, to take it back. Undo works once.
-    pub fn take_undo(&mut self) -> Option<Vec<Reverse>> {
+    /// The last act's line and what takes it back. Undo works once.
+    pub fn take_undo(&mut self) -> Option<(String, Vec<Reverse>)> {
         self.offers_undo()?;
-        self.undo.take().map(|u| u.3)
+        self.undo.take().map(|(_, _, _, line, reverses)| (line, reverses))
+    }
+
+    /// Notes for the next message that the user took the act with this `line` back, all but `kept`.
+    pub fn undid(&mut self, line: &str, kept: &[String]) {
+        let kept = if kept.is_empty() { String::new() } else { format!(" Not undone: {}.", kept.join("; ")) };
+        self.undone += &format!("(The user pressed Undo on this change of yours, so it no longer holds: {line}.{kept})\n\n");
     }
 
     /// The id of the act line that offers Undo, when its thread is the one shown.
     fn offers_undo(&self) -> Option<&str> {
-        let (slug, thread, line, _) = self.undo.as_ref()?;
-        (*slug == self.current().slug && *thread == self.thread_id).then_some(line.as_str())
+        let (slug, thread, id, ..) = self.undo.as_ref()?;
+        (*slug == self.current().slug && *thread == self.thread_id).then_some(id.as_str())
     }
 
     /// A helper's card. It goes to the thread of the space the helper runs in, which is where
@@ -2014,6 +2025,26 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_next_message_says_what_the_user_took_back_once() {
+        let (mut chat, dir, _) = live_chat("undone");
+        let said = |chat: &mut Chat| match chat.send("hi", "claude", Scene::default()).0 {
+            BrainCommand::SendUser(p) | BrainCommand::Steer(p) => p.text,
+            other => panic!("{other:?}"),
+        };
+        chat.acted(did("Added to rules: Call me Sam", vec![Reverse::Go(None)]));
+        let (line, _) = chat.take_undo().unwrap();
+        chat.undid(&line, &["rules.md changed since".into()]);
+        // Changed rules restart the brain before the message goes out.
+        chat.cool();
+        let first = said(&mut chat);
+        assert!(first.contains("pressed Undo") && first.contains("Call me Sam") && first.contains("Not undone: rules.md changed since") && first.ends_with("hi"), "{first}");
+        assert!(!said(&mut chat).contains("Undo"));
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_act_waits_on_its_card_and_only_a_reversible_one_offers_undo() {
         let (mut chat, dir, generation) = live_chat("act");
         chat.send("close it", "claude", Scene::default());
@@ -2030,7 +2061,7 @@ mod tests {
         chat.acted(did("Messaged api", vec![]));
         assert!(chat.take_undo().is_none());
         chat.acted(did("Tiled the canvas", vec![Reverse::Go(None)]));
-        assert_eq!(chat.take_undo().map(|r| r.len()), Some(1));
+        assert_eq!(chat.take_undo().map(|(_, r)| r.len()), Some(1));
         assert!(chat.take_undo().is_none());
         chat.shutdown();
         std::fs::remove_dir_all(dir).ok();
@@ -2200,7 +2231,7 @@ mod tests {
         // Its Undo is offered with its line, not in the other thread.
         assert!(chat.take_undo().is_none());
         chat.set_spaces(spaces(), old.clone());
-        assert_eq!(chat.take_undo(), Some(vec![Reverse::Go(None)]));
+        assert_eq!(chat.take_undo().map(|(_, r)| r), Some(vec![Reverse::Go(None)]));
         std::fs::remove_dir_all(dir).ok();
     }
 

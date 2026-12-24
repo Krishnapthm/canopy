@@ -132,7 +132,7 @@ The orchestrator asks you with choices in a card, and you may also type your own
 
 ### Undo
 
-The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, restores names, colors, pins, docking and pop-outs, boots a simulator it shut down, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and puts rule, instruction and memory files back as they were. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message, an ended agent and a closed space cannot be taken back. Undo is yours only (`chat.undo`).
+The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, restores names, colors, pins, docking and pop-outs, boots a simulator it shut down, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and puts rule, instruction and memory files back as they were. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message, an ended agent and a closed space cannot be taken back. Undo is yours only (`chat.undo`). Your next message tells the orchestrator what you took back, so it stops following a rule you undid.
 
 ### When it asks
 
