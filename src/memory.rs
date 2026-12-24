@@ -168,6 +168,14 @@ impl Note {
     }
 }
 
+/// The lines one file loses when a fact is forgotten.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Removal {
+    pub file: String,
+    pub lines: Vec<String>,
+    kept: String,
+}
+
 /// Character limits that make writes refuse. Built from `[memory]` in config.toml.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits { pub profile_cap: usize, pub project_cap: usize }
@@ -237,26 +245,39 @@ impl Store {
     /// Whether `text` contains a forgotten fact.
     pub fn is_forgotten(&self, text: &str) -> bool {
         let n = norm(text);
-        self.tombstones().iter().any(|t| n.contains(t.as_str()))
+        self.tombstones().iter().any(|t| has_words(&n, t))
     }
 
-    /// Forgets a fact: writes a tombstone, then removes lines containing it from the profile,
-    /// the project cards and the notes. Journals and threads are history and stay. Returns the files changed.
-    pub fn forget_text(&self, text: &str, now: NaiveDateTime) -> Res<Vec<String>> {
-        let text = redact(text.trim());
-        let n = norm(&text);
+    /// What forgetting `text` would remove: the lines of the profile, the project cards and the
+    /// notes that hold it as whole words. A note's frontmatter is not a fact and stays.
+    /// Reads only; `forget_text` removes exactly this.
+    pub fn would_forget(&self, text: &str) -> Res<Vec<Removal>> {
+        let n = norm(&redact(text.trim()));
         if n.len() < 4 { return Err(MemoryError::Invalid("say a little more to forget (4 characters at least)".into())); }
-        self.add_tombstone(&text, now)?;
-        let mut changed = vec![];
+        let mut removals = vec![];
         let mut files: Vec<PathBuf> = vec![self.profile_path()];
         for dir in ["projects", "notes"] { files.extend(list_md(&self.root.join(dir))); }
         for path in files {
             let old = self.read(&path);
-            let kept: Vec<&str> = old.lines().filter(|l| !norm(l).contains(&n)).collect();
-            if kept.len() != old.lines().count() {
-                self.write(&path, &(kept.join("\n") + "\n"))?;
-                changed.push(self.rel(&path));
+            let front = frontmatter_lines(&old);
+            let (mut kept, mut lines) = (vec![], vec![]);
+            for (i, line) in old.lines().enumerate() {
+                if i >= front && has_words(&norm(line), &n) { lines.push(line.to_owned()); } else { kept.push(line); }
             }
+            if !lines.is_empty() { removals.push(Removal { file: self.rel(&path), lines, kept: kept.join("\n") + "\n" }); }
+        }
+        Ok(removals)
+    }
+
+    /// Forgets a fact: writes a tombstone, then removes what `would_forget` lists.
+    /// Journals and threads are history and stay. Returns the files changed.
+    pub fn forget_text(&self, text: &str, now: NaiveDateTime) -> Res<Vec<String>> {
+        let removals = self.would_forget(text)?;
+        self.add_tombstone(&redact(text.trim()), now)?;
+        let mut changed = vec![];
+        for r in removals {
+            self.write(&self.root.join(&r.file), &r.kept)?;
+            changed.push(r.file);
         }
         Ok(changed)
     }
@@ -409,7 +430,9 @@ impl Store {
         for (path, text) in self.files() {
             let Ok(target) = Target::parse(&self.rel(&path)) else { continue };
             let lines = match &target { Target::Card(_) => split_card(&text).0, Target::Note(_) => Note::parse(&text, "").body.lines().map(str::to_owned).collect() };
-            for line in lines.iter().filter(|l| l.contains(old) && !l.starts_with('#')) { found.push((target.clone(), fact(line))); }
+            // Forgetting finds whole words only: "port" must not take a fact about a "report".
+            let holds = |l: &str| if new.trim().is_empty() { has_words(&norm(l), &norm(old)) } else { l.contains(old) };
+            for line in lines.iter().filter(|l| holds(l) && !l.starts_with('#')) { found.push((target.clone(), fact(line))); }
         }
         let Some(first) = found.first().map(|f| f.1.clone()) else { return Err(MemoryError::Invalid(format!("no remembered fact holds {old:?}"))) };
         if let Some((_, other)) = found.iter().find(|(_, f)| *f != first) { return Err(MemoryError::Invalid(format!("{old:?} is in two facts, {first:?} and {other:?}: give more of one"))); }
@@ -532,9 +555,35 @@ fn list_md(dir: &Path) -> Vec<PathBuf> {
 
 fn one_line(s: &str) -> String { s.split_whitespace().collect::<Vec<_>>().join(" ") }
 
-/// Lowercase words, punctuation dropped: how a tombstone matches a later text.
+/// Lowercase words, punctuation dropped: how forgotten words and tombstones match a text.
+/// A character of a script written without spaces is a word of its own.
 fn norm(s: &str) -> String {
-    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(s.len());
+    for c in s.to_lowercase().chars() {
+        match c {
+            // Thai, Lao, Myanmar, Khmer, kana and Chinese characters.
+            '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}' | '\u{3040}'..='\u{30ff}'
+            | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}' => out.extend([' ', c, ' ']),
+            // Accents, viramas and joiners that are not "alphabetic" but do not end a word.
+            '\u{300}'..='\u{36f}' | '\u{93c}' | '\u{94d}' | '\u{9bc}' | '\u{9cd}' | '\u{a4d}' | '\u{acd}' | '\u{b4d}'
+            | '\u{bcd}' | '\u{c4d}' | '\u{ccd}' | '\u{d4d}' | '\u{200c}' | '\u{200d}' => out.push(c),
+            c if c.is_alphanumeric() => out.push(c),
+            _ => out.push(' '),
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Whether the words of `needle` stand in `hay`, whole and in a row. Both are `norm`ed.
+fn has_words(hay: &str, needle: &str) -> bool {
+    !needle.is_empty() && format!(" {hay} ").contains(&format!(" {needle} "))
+}
+
+/// How many lines a note's frontmatter takes, fences included.
+fn frontmatter_lines(text: &str) -> usize {
+    let mut lines = text.lines();
+    if lines.next() != Some("---") { return 0; }
+    lines.position(|l| l == "---").map_or(0, |at| at + 2)
 }
 
 fn split_card(text: &str) -> (Vec<String>, Vec<String>) {

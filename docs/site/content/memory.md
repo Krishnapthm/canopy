@@ -35,9 +35,12 @@ To forget a single fact:
 
 ```sh
 canopy memory forget "lives in Berlin"
+canopy memory forget "lives in Berlin" --yes
 ```
 
-It leaves your profile, cards and notes, and is not saved again. Past journals and chats keep their history.
+The first command only lists the lines that would go. The one with `--yes` removes them from your profile, cards and notes, and the fact is not saved again. Past journals and chats keep their history.
+
+Only whole words match, in order: `port` does not remove a line about a "report". Chinese and Japanese have no spaces between words, so there each character counts as a word. A file works the same way: `canopy memory forget notes/old.md` shows it, and `--yes` deletes it.
 
 ## review
 

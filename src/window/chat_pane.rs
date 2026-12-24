@@ -887,7 +887,8 @@ impl AppWindow {
     pub(in crate::window) fn memory_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         let text = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default();
         let done = match name {
-            "memory.forget" => memory::run_as_person(&["forget", text("file")]),
+            // The person chose Forget on a file the pane names: that is the confirmation.
+            "memory.forget" => memory::run_as_person(&["forget", "--yes", text("file")]),
             "memory.review" => memory::run_as_person(&["review", text("action"), &a["n"].as_u64().unwrap_or(0).to_string()]),
             _ => Ok(String::new()),
         };

@@ -127,6 +127,43 @@ fn a_forgotten_fact_never_comes_back() {
 }
 
 #[test]
+fn forgetting_matches_whole_words_and_lists_them_before_deleting() {
+    let (s, _d) = store("forget-words");
+    s.remember(None, "The dev server uses port 3000").unwrap();
+    s.remember(None, "Writes the weekly report for support").unwrap();
+    s.add_note(&NoteTopic::parse("trip").unwrap(), NoteKind::Reference, "user", "Important: the port of Hamburg", today()).unwrap();
+    let go = |line: &str| run(&s, &Role::Person, parse(&line.split(' ').map(str::to_owned).collect::<Vec<_>>()).unwrap(), &no_editor).unwrap();
+    let before = (s.read(&s.profile_path()), s.read(&s.note_path(&NoteTopic::parse("trip").unwrap())));
+    let listed = go("forget port");
+    assert!(listed.contains("Nothing was deleted") && listed.contains("port 3000") && listed.contains("port of Hamburg"), "{listed}");
+    assert!(!listed.contains("weekly report"), "{listed}");
+    assert_eq!((s.read(&s.profile_path()), s.read(&s.note_path(&NoteTopic::parse("trip").unwrap()))), before);
+    assert!(!s.forgotten_path().exists(), "listing writes no tombstone");
+    go("forget --yes port");
+    let profile = s.read(&s.profile_path());
+    assert!(!profile.contains("3000") && profile.contains("weekly report"), "{profile}");
+    assert!(!s.is_forgotten("a new report"), "a tombstone matches whole words too");
+    assert!(s.is_forgotten("Which port?"));
+    // Frontmatter is not a fact: the note keeps its kind.
+    go("forget reference --yes");
+    assert!(s.read(&s.note_path(&NoteTopic::parse("trip").unwrap())).contains("type: reference"));
+    // Phrases, punctuation and scripts without spaces or with combining marks.
+    s.remember(None, "Likes box-9, Café und नमस्ते 喜欢喝茶").unwrap();
+    for (words, hit) in [("box 9", true), ("BOX-9", true), ("café", true), ("caf", false), ("喜欢", true), ("नमस", false), ("नमस्ते", true), ("9 box", false)] {
+        let found = s.would_forget(words).is_ok_and(|r| !r.is_empty());
+        assert_eq!(found, hit, "{words}");
+    }
+}
+
+#[test]
+fn a_fact_is_not_found_by_a_piece_of_a_word() {
+    let (s, _d) = store("revise-words");
+    s.remember(None, "Writes the weekly report").unwrap();
+    assert!(s.revise("port", "", today()).is_err());
+    assert!(s.read(&s.profile_path()).contains("weekly report"));
+}
+
+#[test]
 fn journal_lines_append_and_the_digest_keeps_the_last_five() {
     let (s, _d) = store("journal");
     let p = slug("canopy");
@@ -264,7 +301,9 @@ fn helpers_write_only_to_their_scratch_and_the_orchestrator_promotes() {
     assert!(go(&me, "list").unwrap().contains("scratch/t3/notes.md"));
     // It can read shared memory and remove its own scratch file.
     assert!(go(&me, "read profile.md").unwrap().contains("Prefers short answers"));
-    assert!(go(&me, "forget scratch/t3/notes.md").is_ok());
+    assert!(go(&me, "forget scratch/t3/notes.md").unwrap().contains("Nothing was deleted"));
+    assert!(s.root().join("scratch/t3/notes.md").exists());
+    assert!(go(&me, "forget scratch/t3/notes.md --yes").is_ok());
     assert!(!s.root().join("scratch/t3/notes.md").exists());
     // The orchestrator promotes a scratch file: it waits in the review list, whatever the mode.
     s.write(&s.root().join("scratch/t3/Build Notes.md"), "Use CANOPY_HOME in tests.\n").unwrap();

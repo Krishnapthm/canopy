@@ -647,7 +647,8 @@ The main ones:
   thread's record. The Memory tab is the dockable mod `mod:memory`: it asks the app for its list with
   `memory.refresh` (answered through its `nextCommand` as `{name: "index", args}`), forgets a file with
   `memory.forget {file}` and answers a review item with `memory.review {action, n}`; all three are the person's
-  only and run the code behind `canopy memory`. When a turn ends the chat appends a journal line, may fold
+  only and run the code behind `canopy memory`. In a terminal, `canopy memory forget <words or file>` only lists
+  what would go (words match whole); add `--yes` to delete. When a turn ends the chat appends a journal line, may fold
   old turns into the thread's summary (`thread.compact_at`, `thread.keep_turns`) and may run the memory tidy.
 - Local files with absolute paths: `file.rename {from, to}`, `file.copy {from, to | into}`,
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,

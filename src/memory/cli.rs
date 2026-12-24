@@ -42,14 +42,15 @@ pub enum Verb {
     Search(String),
     Read(String),
     Edit(String),
-    Forget(String),
+    /// Without `yes` it only lists what would go.
+    Forget { what: String, yes: bool },
     Remember { project: Option<String>, text: String },
     Review(Review),
     Promote(String),
     Boot { project: Option<String> },
 }
 
-const USAGE: &str = "usage: canopy memory list | search <terms> | read <file> | edit <file> | forget <text-or-file> | remember [--project <name>] <text> | review [accept|reject <n>] | promote <scratch file> | boot [--project <name>]";
+const USAGE: &str = "usage: canopy memory list | search <terms> | read <file> | edit <file> | forget <text-or-file> [--yes] | remember [--project <name>] <text> | review [accept|reject <n>] | promote <scratch file> | boot [--project <name>]";
 
 pub fn parse(args: &[String]) -> Result<Verb, String> {
     let rest = |from: usize| args[from..].join(" ");
@@ -65,7 +66,13 @@ pub fn parse(args: &[String]) -> Result<Verb, String> {
         Some("search") => need(1, "search needs terms").map(Verb::Search),
         Some("read") => need(1, "read needs a file").map(Verb::Read),
         Some("edit") => need(1, "edit needs a file").map(Verb::Edit),
-        Some("forget") => need(1, "forget needs text or a file").map(Verb::Forget),
+        Some("forget") => {
+            let mut words = args[1..].to_vec();
+            let flag = |w: Option<&String>| w.is_some_and(|w| w == "--yes");
+            let yes = if flag(words.first()) { words.remove(0); true } else if flag(words.last()) { words.pop(); true } else { false };
+            if words.is_empty() { return Err(format!("forget needs text or a file\n{USAGE}")); }
+            Ok(Verb::Forget { what: words.join(" "), yes })
+        }
         Some("promote") => need(1, "promote needs a scratch file").map(Verb::Promote),
         Some("remember") => {
             let (project, tail) = project(&args[1..])?;
@@ -123,14 +130,15 @@ pub fn run(store: &Store, role: &Role, verb: Verb, edit: &dyn Fn(&std::path::Pat
             edit(&path)?;
             Ok(String::new())
         }
-        Verb::Forget(arg) => {
-            let is_file = store.safe_path(&arg).is_ok_and(|p| p.is_file());
+        Verb::Forget { what, yes } => {
+            let is_file = store.safe_path(&what).is_ok_and(|p| p.is_file());
+            if let Role::Helper(h) = role { if !is_file || !own_scratch(store, h, &what) { return denied("forgetting"); } }
+            if !yes { return would_forget(store, role, &what, is_file); }
             match role {
-                Role::Helper(h) if is_file && own_scratch(store, h, &arg) => { std::fs::remove_file(store.safe_path(&arg).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?; Ok(format!("Removed {arg}\n")) }
-                Role::Helper(_) => denied("forgetting"),
-                Role::Person | Role::Orchestrator if is_file => { store.forget_file(&arg, now).map_err(|e| e.to_string())?; Ok(format!("Forgot {arg}: its lines are tombstoned in forgotten.md\n")) }
+                Role::Helper(_) => { std::fs::remove_file(store.safe_path(&what).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?; Ok(format!("Removed {what}\n")) }
+                Role::Person | Role::Orchestrator if is_file => { store.forget_file(&what, now).map_err(|e| e.to_string())?; Ok(format!("Forgot {what}: its lines are tombstoned in forgotten.md\n")) }
                 Role::Person | Role::Orchestrator => {
-                    let changed = store.forget_text(&arg, now).map_err(|e| e.to_string())?;
+                    let changed = store.forget_text(&what, now).map_err(|e| e.to_string())?;
                     Ok(format!("Forgotten. Removed from {}\n", if changed.is_empty() { "no file (tombstone written)".into() } else { changed.join(", ") }))
                 }
             }
@@ -179,6 +187,20 @@ pub fn run(store: &Store, role: &Role, verb: Verb, edit: &dyn Fn(&std::path::Pat
             }
         },
     }
+}
+
+/// What `forget` lists before anyone says `--yes`. Deletes and writes nothing.
+fn would_forget(store: &Store, role: &Role, what: &str, is_file: bool) -> Result<String, String> {
+    let body = if is_file {
+        let path = store.safe_path(what).map_err(|e| e.to_string())?;
+        let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {what}: {e}"))?;
+        format!("The whole file {what}:\n{}\n", text.trim_end())
+    } else {
+        let removals = store.would_forget(what).map_err(|e| e.to_string())?;
+        if removals.is_empty() { return Ok("No line holds these words. Nothing was changed. With --yes they are added to forgotten.md, so they are not saved later.\n".into()); }
+        removals.iter().map(|r| format!("{}:\n{}", r.file, r.lines.iter().map(|l| format!("  {l}\n")).collect::<String>())).collect()
+    };
+    Ok(format!("Nothing was deleted. This would go:\n{}To delete it, run the same command with --yes.\n", untrusted(role, "forget", &body)))
 }
 
 fn open_editor(path: &std::path::Path) -> Result<(), String> {
