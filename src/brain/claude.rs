@@ -53,6 +53,8 @@ pub struct Claude {
     hidden: HashSet<String>,
     /// The next hook call ends the turn.
     quiet: bool,
+    /// A `look` or `act` of this turn failed, so it does not end quietly: the model has to say so.
+    failed: bool,
 }
 
 impl Claude {
@@ -202,6 +204,7 @@ impl Claude {
 
     fn result(&mut self, value: &Value, step: &mut Step) {
         self.turn_active = false;
+        self.failed = false;
         if let Some(id) = value["session_id"].as_str() { self.note_session(id, step); }
         let limit = self.limit.take();
         if value["is_error"] == true {
@@ -375,7 +378,8 @@ impl Protocol for Claude {
             }
             BrainCommand::ToolReply { id, reply } => {
                 if let Some(rpc_id) = self.calls.remove(&id) {
-                    self.quiet = reply.ok && reply.end;
+                    self.failed |= !reply.ok;
+                    self.quiet = reply.ok && reply.end && !self.failed;
                     step.writes.push(Self::mcp_reply(&id.0, &rpc_id, Self::tool_content(&reply)));
                 }
             }
@@ -716,6 +720,10 @@ mod tests {
         assert_eq!(act(&mut claude, true, true)["continue"], false);
         assert_eq!(act(&mut claude, false, false), json!({}), "a failure lets the model explain");
         assert_eq!(act(&mut claude, true, false), json!({}), "after_action = reply, or then = continue");
+        // A success after a failure in the same turn does not end it; the next turn is its own.
+        assert_eq!(act(&mut claude, true, true), json!({}));
+        claude.line(&json!({"type": "result", "subtype": "success", "is_error": false, "usage": {}}).to_string());
+        assert_eq!(act(&mut claude, true, true)["continue"], false);
     }
 
     #[test]

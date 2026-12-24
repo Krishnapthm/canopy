@@ -75,6 +75,8 @@ pub struct Codex {
     calls: HashMap<ToolCallId, Value>,
     /// The successful `act` whose completed item ends the turn.
     quiet: Option<ToolCallId>,
+    /// A `look` or `act` of this turn failed, so it does not end quietly: the model has to say so.
+    failed: bool,
     /// The user's MCP servers, turned off in this thread.
     servers: Vec<String>,
 }
@@ -84,7 +86,7 @@ impl Codex {
         Self {
             launch, next_id: 0, requests: HashMap::new(), thread: None, thread_refused: false, turn: None, stop_asked: false, active: false,
             queued: vec![], pending: HashMap::new(), always: Default::default(), usage: TokenUsage::default(), spent_before: None, error_reported: false,
-            calls: HashMap::new(), quiet: None, servers: vec![],
+            calls: HashMap::new(), quiet: None, failed: false, servers: vec![],
         }
     }
 
@@ -158,6 +160,7 @@ impl Codex {
         self.spent_before = None;
         self.error_reported = false;
         self.quiet = None;
+        self.failed = false;
     }
 
     fn interrupt(&mut self, thread: String, turn: String) -> String {
@@ -474,7 +477,8 @@ impl Protocol for Codex {
             BrainCommand::SendUser(text) | BrainCommand::Steer(text) => self.deliver(text, &mut step),
             BrainCommand::ToolReply { id, reply } => {
                 if let Some(rpc_id) = self.calls.remove(&id) {
-                    if reply.ok && reply.end { self.quiet = Some(id); }
+                    self.failed |= !reply.ok;
+                    if self.failed { self.quiet = None; } else if reply.end { self.quiet = Some(id); }
                     step.writes.push(Self::tool_result(&rpc_id, &reply));
                 }
             }
@@ -824,6 +828,38 @@ mod tests {
         assert_eq!(sent(&reply)[0], json!({"id": "srv", "result": {"contentItems": [{"type": "inputText", "text": "done"}], "success": true}}));
         let after = sent(&codex.line(r#"{"method":"item/completed","params":{"item":{"type":"dynamicToolCall","id":"c1"}}}"#));
         assert_eq!(after[0]["method"], "turn/interrupt", "once the result is recorded, no further model call");
+    }
+
+    /// A codex with the orchestrator's tools, in a running turn.
+    fn acting() -> Codex {
+        let mut codex = codex(None);
+        codex.launch.tools = true;
+        codex.init();
+        codex.line(r#"{"id":1,"result":{}}"#);
+        codex.line(r#"{"id":2,"result":{"thread":{"id":"th-1"}}}"#);
+        codex.command(BrainCommand::SendUser("go".into()));
+        codex.line(r#"{"id":3,"result":{"turn":{"id":"turn-1"}}}"#);
+        codex
+    }
+
+    /// One `act` call, its reply and its completed item: whether that interrupted the turn.
+    fn act(codex: &mut Codex, call: &str, ok: bool) -> bool {
+        let step = codex.line(&json!({"id": call, "method": "item/tool/call", "params": {"callId": call, "tool": "act", "arguments": {}}}).to_string());
+        let [BrainEvent::Tool { id, .. }] = step.events.as_slice() else { panic!("{:?}", step.events) };
+        codex.command(BrainCommand::ToolReply { id: id.clone(), reply: ToolReply { text: "r".into(), ok, end: true, image: None } });
+        let after = codex.line(&json!({"method": "item/completed", "params": {"item": {"type": "dynamicToolCall", "id": call}}}).to_string());
+        sent(&after).iter().any(|w| w["method"] == "turn/interrupt")
+    }
+
+    #[test]
+    fn a_failure_keeps_the_turn_open_for_the_model_to_say_so() {
+        let mut codex = acting();
+        assert!(!act(&mut codex, "c1", false));
+        assert!(!act(&mut codex, "c2", true), "a later success does not end it");
+        codex.line(r#"{"method":"turn/completed","params":{"turn":{"status":"completed"}}}"#);
+        codex.command(BrainCommand::SendUser("again".into()));
+        codex.line(r#"{"method":"turn/started","params":{"turn":{"id":"turn-2"}}}"#);
+        assert!(act(&mut codex, "c3", true), "the next turn is its own");
     }
 
     #[test]
