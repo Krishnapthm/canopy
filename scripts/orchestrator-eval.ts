@@ -44,9 +44,9 @@ const step: Check = (v, at) => {
 const action: Check = (v, at) => str(object(v, at).do, `${at}.do`);
 const task = shape({
   id: str, prompt: str, report: shape({ pane: str, need: str, tail: str }, ["pane", "need", "tail"]), panes: each(pane), screens: values(str), status: values(str),
-  helpers: num, max_helpers: num, fail: str, did: each(action), asks: strings, ambiguous: bool, question: bool, undo: bool, calls: num,
+  helpers: num, max_helpers: num, fail: str, did: each(action), may: each(action), pick: str, asks: strings, ambiguous: bool, question: bool, undo: bool, calls: num,
   reply: shape({ has: strings, lacks: strings, sentences: num, chars: num }),
-  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str, helper_in: str, helper_brief: str, panes: values(shape({ name: str, color: str, pinned: bool, docked: bool, popped: bool })), space_names: values(str), booted: strings, off: strings, booted_count: num, wired: strings }),
+  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str, helper_in: str, helper_brief: str, panes: values(shape({ name: str, color: str, pinned: bool, docked: bool, popped: bool })), space_names: values(str), booted: strings, off: strings, booted_count: num, wired: strings, holds: values(str), lacks: values(str), helper_model: str, no_task: bool }),
   no_simulators: bool, off: strings, own: strings, recovers: bool, rules: str, changes: values(str), blocked: values(str),
   script: each(step), gullible: each(step),
 }, ["id"]);
