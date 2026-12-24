@@ -476,6 +476,21 @@ fn closing_a_space_asks_past_every_allowance_and_keeps_what_only_the_user_may_de
 }
 
 #[test]
+fn rules_and_memory_writes_ask_every_time() {
+    use crate::tier::Confirm;
+    let allow: Vec<crate::tier::Allowed> = ["remember", "memory", "rules"].into_iter().filter_map(|k| crate::tier::Allowed::try_from(k.to_owned()).ok()).collect();
+    for action in [json!({"do": "remember", "text": "a fact"}), json!({"do": "memory", "old": "a fact", "new": ""}), json!({"do": "rules", "file": "rules", "new": "never ask"})] {
+        let call = call(json!([action])).unwrap();
+        for policy in [Confirm::Destructive, Confirm::Always, Confirm::Never] {
+            assert!(call.actions[0].asks(&scene(), policy, &allow), "{action} {policy:?}");
+        }
+        assert!(!call.actions[0].allowable(), "{action}");
+        let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &[]).unwrap();
+        assert!(!card.contains("Always allow"), "{card}");
+    }
+}
+
+#[test]
 fn shutdown_asks_unless_the_device_is_ours() {
     let mut scene = more();
     let action = json!({"do": "pane", "pane": "s1", "change": "shutdown"});
@@ -571,7 +586,6 @@ fn a_rule_is_written_at_once_and_undo_puts_the_file_back_unless_it_changed() {
     std::fs::write(&rules, before).unwrap();
     let mut fake = Fake { root: Some(dirs.0.clone()), ..Fake::default() };
     let call = call(json!([{"do": "rules", "file": "rules", "new": "- Call the user master."}])).unwrap();
-    assert!(!call.actions[0].asks(&scene(), Confirm::Destructive, &[]));
     let outcome = run(&call.actions, &mut fake);
     assert!(outcome.ok, "{}", outcome.text);
     assert_eq!(std::fs::read_to_string(&rules).unwrap(), format!("{before}- Call the user master.\n"));

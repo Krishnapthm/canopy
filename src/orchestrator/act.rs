@@ -606,10 +606,20 @@ impl Action {
         tier::kind(self.verb(), match self { Action::Set { key, .. } => Some(key), _ => None })
     }
 
-    /// A change to a setting that no allowance covers.
-    pub fn guarded(&self) -> bool { matches!(self, Action::Set { key, .. } if guarded(key)) }
+    /// What no allowance and no `confirm = never` covers: a change to a guarded setting, and
+    /// anything written to the rules, instruction files or memory. Those are the user's to ask
+    /// for, and nothing here can tell whether the model took the words from their message or
+    /// from a pane.
+    pub fn guarded(&self) -> bool {
+        match self {
+            Action::Set { key, .. } => guarded(key),
+            Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => true,
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
+                | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. } => false,
+        }
+    }
 
-    /// Whether "Always allow" can stop the question: never for a guarded setting, a space or a
+    /// Whether "Always allow" can stop the question: never for anything `guarded`, a space or a
     /// slash command.
     pub fn allowable(&self) -> bool { !self.guarded() && !self.slash() && !matches!(self, Action::CloseSpace { .. }) }
 
