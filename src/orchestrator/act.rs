@@ -442,6 +442,7 @@ pub fn parse(args: &Value, scene: &Scene) -> Result<Call, String> {
 /// The checks that need the canvas. Panes an earlier action closes are gone for the later ones.
 pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
     let mut gone: Vec<&str> = vec![];
+    let mut closed: Vec<&str> = vec![];
     let mut helpers = scene.helpers;
     for (i, action) in actions.iter().enumerate() {
         let fail = |e: String| format!("action {}: {e}", i + 1);
@@ -454,7 +455,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 },
                 Ref::Pane(PaneId(id)) => {
                     if gone.contains(&id.as_str()) {
-                        return Err(format!("an earlier action already closes \"{id}\" (stop closes the pane too): leave this one out"));
+                        return Err(format!("an earlier action already closes \"{id}\" (stop closes the pane too, and so does closing its space): leave this one out"));
                     }
                     if scene.row(id).is_none() {
                         return Err(format!("no pane \"{id}\". Panes: {}", scene.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", ")));
@@ -488,9 +489,12 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
             Action::CloseSpace { space } => {
                 let Some(found) = scene.spaces.iter().find(|s| s.id == space.0) else { return Err(fail(format!("no space \"{}\"", space.0))) };
                 if let Some(why) = &found.blocked { return Err(fail(format!("{} stays open: {why}", found.name))); }
+                if closed.contains(&space.0.as_str()) { return Err(fail(format!("an earlier action already closes {}: leave this one out", found.name))); }
+                closed.push(&space.0);
+                gone.extend(scene.rows.iter().filter(|r| r.space.as_deref() == Some(space.0.as_str())).map(|r| r.id.as_str()));
             }
             Action::Rename { what: Named::Space(space), .. } => {
-                if !scene.spaces.iter().any(|s| s.id == space.0) { return Err(fail(format!("no space \"{}\"", space.0))); }
+                if closed.contains(&space.0.as_str()) || !scene.spaces.iter().any(|s| s.id == space.0) { return Err(fail(format!("no space \"{}\"", space.0))); }
             }
             Action::Rename { what: Named::Pane(pane), .. } => match pane {
                 Ref::Made(n) if matches!(actions.get(*n), Some(Action::OpenSpace { .. } | Action::Delegate { .. } | Action::Open { what: Open::Terminal(_), .. })) => {}
@@ -519,7 +523,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
             Action::OpenSpace { folder: dir, .. } => folder(dir)?,
             Action::Go { space } => match space {
                 SpaceRef::Made(n) if !matches!(actions.get(*n), Some(Action::OpenSpace { .. })) => return Err(fail(format!("${} opened no space", n + 1))),
-                SpaceRef::Space(id) if !scene.spaces.iter().any(|s| s.id == id.0) => return Err(fail(format!("no space \"{}\"", id.0))),
+                SpaceRef::Space(id) if closed.contains(&id.0.as_str()) || !scene.spaces.iter().any(|s| s.id == id.0) => return Err(fail(format!("no space \"{}\"", id.0))),
                 SpaceRef::Made(_) | SpaceRef::Space(_) => {}
             },
             Action::Group { panes, .. } => for p in panes { there(p).map_err(&fail)?; },
