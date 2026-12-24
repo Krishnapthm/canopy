@@ -63,7 +63,8 @@ pub fn body(wire: ApiWire, model: &str, system: &str, msgs: &[Msg], tools: &[Too
                 Msg::User(t) => json!({"role": "user", "content": files::anthropic_content(t)}),
                 Msg::Assistant { text, calls } => {
                     let mut content = vec![];
-                    if !text.is_empty() { content.push(json!({"type": "text", "text": text})); }
+                    // Anthropic refuses a text block of spaces alone.
+                    if !text.trim().is_empty() { content.push(json!({"type": "text", "text": text})); }
                     content.extend(calls.iter().map(|c| json!({"type": "tool_use", "id": c.id, "name": c.name, "input": args(c)})));
                     json!({"role": "assistant", "content": content})
                 }
@@ -327,8 +328,13 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         });
         if host.stopped() { return done(emit, usage); }
         let failure = sent.err().or_else(|| stream.error.take().map(|detail| Failure::Http { status: 400, detail }));
-        if let Some(f) = failure {
-            let (message, fix) = explain(&f, &setup.name, &setup.profile);
+        let calls = stream.calls();
+        let failed = failure.map(|f| explain(&f, &setup.name, &setup.profile)).or_else(|| {
+            // An empty reply is never stored: Anthropic refuses every later request that holds one.
+            (calls.is_empty() && stream.text.trim().is_empty())
+                .then(|| (format!("{} sent an empty reply. Send your message again, or pick another model.", setup.profile.model), Fix::Retry))
+        });
+        if let Some((message, fix)) = failed {
             drop_untaken(msgs, taken);
             emit(BrainEvent::Error { message, fix });
             return done(emit, usage);
@@ -339,13 +345,9 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         // The prompt of the latest request is what fills the window.
         usage = TokenUsage { input: stream.input, output, cache_read: stream.cache_read, cache_write: stream.cache_write, window: usage.window, turn_total };
         emit(BrainEvent::ModelCall(TokenUsage { output: stream.output, turn_total: 0, ..usage }));
-        let calls = stream.calls();
         if !stream.reasoning.trim().is_empty() { emit(BrainEvent::Reasoning(std::mem::take(&mut stream.reasoning))); }
         if !stream.text.is_empty() { emit(BrainEvent::Text(stream.text.clone())); }
         if calls.is_empty() {
-            if stream.text.is_empty() {
-                emit(BrainEvent::Error { message: format!("{} sent an empty reply. Send your message again, or pick another model.", setup.profile.model), fix: Fix::Retry });
-            }
             msgs.push(Msg::Assistant { text: stream.text, calls });
             return done(emit, usage);
         }

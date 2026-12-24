@@ -268,6 +268,16 @@ fn older_files_are_not_sent_past_the_limit() {
 }
 
 #[test]
+fn an_empty_reply_is_an_error_and_is_never_stored() {
+    let mut host = Replay::new(vec![answering(""), answering(" \n")]);
+    for _ in 0..2 {
+        let (events, msgs) = run(&mut host, "http://localhost:1234");
+        assert!(events.iter().any(|e| matches!(e, BrainEvent::Error { message, .. } if message.contains("empty reply"))), "{events:?}");
+        assert!(msgs.is_empty(), "{msgs:?}");
+    }
+}
+
+#[test]
 fn an_error_inside_a_200_stream_fails_the_turn_too() {
     let mut host = Replay::new(vec![Ok(vec![r#"{"error":{"message":"maximum context length is 8192 tokens"}}"#.into()])]);
     let (events, _) = run(&mut host, "http://localhost:1234");
