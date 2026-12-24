@@ -1703,6 +1703,13 @@ pub trait PlatformAtlas {
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>>;
     fn remove(&self, key: &AtlasKey);
+    /// HERDR: an image's BGRA pixels read back from its texture, where the platform can.
+    fn read(&self, _key: &AtlasKey) -> Option<Vec<u8>> {
+        None
+    }
+    /// HERDR: called after each frame. Once a few megabytes of glyphs and icons were added, drops
+    /// those not in `live`, the tiles the window's scenes use.
+    fn trim(&self, _live: &mut dyn FnMut() -> LiveTiles) {}
     /// Remove every cached size of SVG assets at or beneath this path.
     fn remove_svg(&self, path: &str);
 
@@ -1711,6 +1718,10 @@ pub trait PlatformAtlas {
         false
     }
 }
+
+/// HERDR: the atlas tiles a window's scenes use.
+#[doc(hidden)]
+pub type LiveTiles = collections::FxHashSet<(AtlasTextureId, u32)>;
 
 #[doc(hidden)]
 pub trait AtlasBackend {
@@ -1727,6 +1738,8 @@ pub trait AtlasBackend {
 #[doc(hidden)]
 pub struct AtlasState<Backend> {
     tiles_by_key: FxHashMap<AtlasKey, AtlasTile>,
+    /// HERDR: bytes of glyphs and icons added since the last `trim`.
+    added: usize,
     pub backend: Backend,
 }
 
@@ -1734,12 +1747,18 @@ impl<Backend> AtlasState<Backend> {
     pub fn new(backend: Backend) -> Self {
         Self {
             tiles_by_key: FxHashMap::default(),
+            added: 0,
             backend,
         }
     }
 
     pub fn contains(&self, key: &AtlasKey) -> bool {
         self.tiles_by_key.contains_key(key)
+    }
+
+    /// HERDR: where `key`'s pixels are, for `PlatformAtlas::read`.
+    pub fn tile(&self, key: &AtlasKey) -> Option<AtlasTile> {
+        self.tiles_by_key.get(key).copied()
     }
 
     pub fn clear(&mut self, reset_backend: impl FnOnce(&mut Backend)) {
@@ -1770,6 +1789,9 @@ impl<Backend: AtlasBackend> AtlasState<Backend> {
                 let tile = self
                     .backend
                     .insert(entry.key().texture_kind(), size, &bytes)?;
+                if !matches!(entry.key(), AtlasKey::Image(_)) {
+                    self.added += bytes.len();
+                }
                 entry.insert(tile);
                 Ok(Some(tile))
             }
@@ -1780,6 +1802,24 @@ impl<Backend: AtlasBackend> AtlasState<Backend> {
         if let Some(tile) = self.tiles_by_key.remove(key) {
             self.backend.remove(tile);
         }
+    }
+
+    /// HERDR: every size a glyph or icon was drawn at is a tile of its own, and a zooming canvas
+    /// goes through many: without this the textures only grow. What comes back is drawn again.
+    pub fn trim(&mut self, live: &mut dyn FnMut() -> LiveTiles) {
+        const LOOSE: usize = 2 << 20;
+        if self.added < LOOSE {
+            return;
+        }
+        self.added = 0;
+        let live = live();
+        self.tiles_by_key.retain(|key, tile| {
+            let keep = matches!(key, AtlasKey::Image(_)) || live.contains(&(tile.texture_id, tile.tile_id.0));
+            if !keep {
+                self.backend.remove(*tile);
+            }
+            keep
+        });
     }
 
     /// Remove SVGs at or beneath this path, releasing all their atlas tiles.

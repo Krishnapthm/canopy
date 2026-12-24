@@ -818,6 +818,9 @@ pub struct App {
     // assets
     pub(crate) loading_assets: FxHashMap<(TypeId, u64), Box<dyn Any>>,
     image_asset_recency: FxHashMap<(TypeId, u64), u64>,
+    // HERDR: when each decoded image nobody shows was last shown (`expire_idle_images`).
+    image_idle_since: FxHashMap<(TypeId, u64), Instant>,
+    image_expiry_waits: bool,
     image_asset_clock: u64,
     asset_source: Arc<dyn AssetSource>,
     pub(crate) svg_renderer: SvgRenderer,
@@ -909,6 +912,8 @@ impl App {
                 svg_renderer: SvgRenderer::new(asset_source.clone()),
                 loading_assets: Default::default(),
                 image_asset_recency: Default::default(),
+                image_idle_since: Default::default(),
+                image_expiry_waits: false,
                 image_asset_clock: 0,
                 asset_source,
                 http_client,
@@ -2930,14 +2935,47 @@ impl App {
         // letting a history of layouts retain unbounded decoded pixels.
         idle.sort_unstable_by_key(|(_, recency, _)| std::cmp::Reverse(*recency));
         let mut bytes = 0usize;
+        let mut kept = Vec::new();
         for (index, (key, _, size)) in idle.into_iter().enumerate() {
             if bytes.saturating_add(size) > 128 * 1024 * 1024 || index >= 128 {
                 self.loading_assets.remove(&key);
             } else {
                 bytes += size;
+                kept.push(key);
             }
         }
         self.image_asset_recency.retain(|key, _| self.loading_assets.contains_key(key));
+        self.expire_idle_images(kept);
+    }
+
+    /// HERDR: `idle` images stay decoded for `IMAGE_KEPT` after they were last shown, so going
+    /// back to a layout is instant, then go. One timer waits while there are any.
+    fn expire_idle_images(&mut self, idle: Vec<(TypeId, u64)>) {
+        const IMAGE_KEPT: Duration = Duration::from_secs(60);
+        let now = self.background_executor.now();
+        self.image_idle_since.retain(|key, _| idle.contains(key));
+        for key in idle {
+            self.image_idle_since.entry(key).or_insert(now);
+        }
+        if self.image_idle_since.is_empty() || std::mem::replace(&mut self.image_expiry_waits, true) {
+            return;
+        }
+        self.spawn(async move |cx| loop {
+            cx.background_executor().timer(IMAGE_KEPT).await;
+            let left = cx.update(|cx| {
+                let now = cx.background_executor.now();
+                let (gone, left): (Vec<_>, Vec<_>) = cx.image_idle_since.drain().partition(|(_, since)| now.saturating_duration_since(*since) >= IMAGE_KEPT);
+                for (key, _) in gone {
+                    cx.loading_assets.remove(&key);
+                    cx.image_asset_recency.remove(&key);
+                }
+                cx.image_idle_since = left.into_iter().collect();
+                cx.image_expiry_waits = !cx.image_idle_since.is_empty();
+                cx.image_expiry_waits
+            });
+            if !left { return; }
+        })
+        .detach();
     }
 
     /// Check whether an asset is present in GPUI's cache (loading or loaded),

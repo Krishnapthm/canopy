@@ -156,6 +156,13 @@ pub fn page_dims(doc: &Document) -> Vec<(f32, f32)> {
 /// scale = sharper but more memory; [`PdfView`] picks `scale` from the display's
 /// pixel ratio, zoom, and quality so pages are crisp without wasting memory.
 pub fn render_page(doc: &Document, idx: usize, scale: f32) -> Result<Arc<RenderImage>, String> {
+    let (w, h, bgra) = render_pixels(doc, idx, scale)?;
+    let buf = RgbaImage::from_raw(w, h, bgra).ok_or_else(|| "bad pixel buffer".to_string())?;
+    Ok(Arc::new(RenderImage::new(vec![Frame::new(buf)])))
+}
+
+/// canopy patch: [`render_page`]'s width, height and BGRA pixels.
+fn render_pixels(doc: &Document, idx: usize, scale: f32) -> Result<(u32, u32, Vec<u8>), String> {
     let pixmaps = hayro::render_pdf(doc, scale, InterpreterSettings::default(), Some(idx..=idx))
         .ok_or_else(|| format!("render page {idx}"))?;
     let pixmap = pixmaps
@@ -180,8 +187,7 @@ pub fn render_page(doc: &Document, idx: usize, scale: f32) -> Result<Arc<RenderI
         out[2] = p[0].saturating_add(add); // R
         out[3] = 255;
     }
-    let buf = RgbaImage::from_raw(w, h, bgra).ok_or_else(|| "bad pixel buffer".to_string())?;
-    Ok(Arc::new(RenderImage::new(vec![Frame::new(buf)])))
+    Ok((w, h, bgra))
 }
 
 /// True if a link/image `src` points at a PDF (by extension, case-insensitive).
@@ -306,34 +312,19 @@ fn visible_window(
     (first.unwrap_or(0), last)
 }
 
-/// canopy patch: a page bitmap kept deflated while it waits in the keep window away
-/// from the viewport. Text pages shrink to a few percent of their pixels.
-#[derive(Clone)]
-struct Packed {
-    width: u32,
-    height: u32,
-    bytes: Arc<[u8]>,
-    /// The generation the bitmap was rendered at.
-    generation: u64,
+/// canopy patch: BGRA pixels deflated. Text pages shrink to a few percent.
+fn deflate(pixels: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write as _;
+    let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(pixels).ok()?;
+    encoder.finish().ok()
 }
 
-impl Packed {
-    fn pack(image: &RenderImage, generation: u64) -> Option<Self> {
-        use std::io::Write as _;
-        let size = image.size(0);
-        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
-        encoder.write_all(image.as_bytes(0)?).ok()?;
-        let bytes = encoder.finish().ok()?.into();
-        Some(Self { width: size.width.0 as u32, height: size.height.0 as u32, bytes, generation })
-    }
-
-    fn unpack(&self) -> Option<Arc<RenderImage>> {
-        use std::io::Read as _;
-        let mut pixels = Vec::with_capacity(self.width as usize * self.height as usize * 4);
-        flate2::read::DeflateDecoder::new(&self.bytes[..]).read_to_end(&mut pixels).ok()?;
-        let buf = RgbaImage::from_raw(self.width, self.height, pixels)?;
-        Some(Arc::new(RenderImage::new(vec![Frame::new(buf)])))
-    }
+fn inflate(bytes: &[u8], len: usize) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let mut pixels = Vec::with_capacity(len);
+    flate2::read::DeflateDecoder::new(bytes).read_to_end(&mut pixels).ok()?;
+    Some(pixels)
 }
 
 /// The index of the topmost page intersecting the viewport top — the "current" page
@@ -409,14 +400,11 @@ struct Slot {
     /// the bitmap is stale and the page is re-rendered (while still shown).
     image_gen: u64,
     /// A background rasterization is in flight (don't spawn another).
-    /// canopy patch: or a pack or unpack of `packed`.
     loading: bool,
-    /// canopy patch: the bitmap deflated, for a page away from the viewport.
-    packed: Option<Packed>,
 }
 
 fn evict_pages(pages: &mut [Slot]) -> Vec<Arc<RenderImage>> {
-    pages.iter_mut().filter_map(|slot| { slot.packed = None; slot.image.take() }).collect()
+    pages.iter_mut().filter_map(|slot| slot.image.take()).collect()
 }
 
 /// Colors for the [`PdfView`] chrome. Map your theme onto this; [`PdfStyle::default`]
@@ -1923,88 +1911,25 @@ impl PdfView {
         // Decide what to (re-)render and what to evict. A visible page renders if it
         // has no bitmap or a stale-generation one; it keeps showing the old bitmap
         // meanwhile. An off-window page drops its bitmap.
-        // canopy patch: the visible pages and one on each side keep their bitmap; the
-        // rest of the window keeps it deflated (`Packed`) and inflates it on approach.
-        let (first, last) = visible_window(&self.dims, page_width, self.display, scroll_y, viewport_h);
-        let near = |i: usize| i + 1 >= first && i <= last + 1;
+        // canopy patch: a page in the window but out of sight holds its bitmap deflated only
+        // (see the `Restore` below), and a shown one has its pixels on the GPU only.
         let mut to_render: Vec<usize> = Vec::new();
         let mut to_evict: Vec<Arc<RenderImage>> = Vec::new();
-        let mut to_pack: Vec<(usize, Arc<RenderImage>)> = Vec::new();
-        let mut to_unpack: Vec<(usize, Packed)> = Vec::new();
         for (i, slot) in self.pages.iter_mut().enumerate() {
-            let in_window = i >= start && i <= end;
-            if !in_window || slot.packed.as_ref().is_some_and(|p| p.generation != generation) {
-                slot.packed = None;
-            }
-            if !in_window {
+            if i < start || i > end {
                 if let Some(arc) = slot.image.take() {
                     slot.image_gen = 0;
                     to_evict.push(arc);
                 }
                 continue;
             }
-            if slot.loading {
-                continue;
-            }
-            let fresh = slot.image.is_some() && slot.image_gen == generation;
-            if near(i) {
-                if !fresh {
-                    slot.loading = true;
-                    match (&slot.image, &slot.packed) {
-                        (None, Some(packed)) => to_unpack.push((i, packed.clone())),
-                        _ => to_render.push(i),
-                    }
-                }
-            } else if fresh {
-                let image = slot.image.take().expect("a fresh page has a bitmap");
-                if slot.packed.is_none() {
-                    slot.loading = true;
-                    to_pack.push((i, image.clone()));
-                }
-                to_evict.push(image);
-            } else if slot.packed.is_some() {
-                to_evict.extend(slot.image.take());
-            } else {
+            if !slot.loading && (slot.image.is_none() || slot.image_gen != generation) {
                 slot.loading = true;
                 to_render.push(i);
             }
         }
         for arc in to_evict {
             cx.drop_image(arc, Some(window));
-        }
-        for (i, image) in to_pack {
-            cx.spawn(async move |this, cx| {
-                let packed = cx.background_executor().spawn(async move { Packed::pack(&image, generation) }).await;
-                let _ = this.update(cx, |this, cx| {
-                    let current = this.generation == generation;
-                    if let Some(slot) = this.pages.get_mut(i) {
-                        slot.loading = false;
-                        slot.packed = packed.filter(|_| current);
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-        for (i, packed) in to_unpack {
-            cx.spawn(async move |this, cx| {
-                let page_gen = packed.generation;
-                let image = cx.background_executor().spawn(async move { packed.unpack() }).await;
-                let _ = this.update(cx, |this, cx| {
-                    let generation = this.generation;
-                    if let Some(slot) = this.pages.get_mut(i) {
-                        slot.loading = false;
-                        if image.is_none() {
-                            slot.packed = None; // render it again instead
-                        } else if slot.image.is_none() && page_gen == generation {
-                            slot.image = image;
-                            slot.image_gen = page_gen;
-                        }
-                    }
-                    cx.notify();
-                });
-            })
-            .detach();
         }
         if to_render.is_empty() {
             return;
@@ -2023,8 +1948,21 @@ impl PdfView {
             cx.spawn(async move |this, cx| {
                 let page = cx
                     .background_executor()
-                    .spawn(async move { render_page(&pdf, i, scale).ok() })
+                    .spawn({
+                        let pdf = pdf.clone();
+                        async move { render_pixels(&pdf, i, scale).ok() }
+                    })
                     .await;
+                // canopy patch: shown at once; the deflated copy, about 2 ms from pixels again, follows.
+                let deflated = Arc::new(std::sync::OnceLock::<Vec<u8>>::new());
+                let page = page.map(|(width, height, pixels)| {
+                    let (len, pixels, deflated) = (pixels.len(), Arc::new(pixels), deflated.clone());
+                    let restore = gpui::Restore::Quick(Box::new(move || match deflated.get() {
+                        Some(bytes) => inflate(bytes, len),
+                        None => render_pixels(&pdf, i, scale).ok().map(|(_, _, pixels)| pixels),
+                    }));
+                    (Arc::new(RenderImage::new_released(gpui::size(width.into(), height.into()), pixels.clone(), restore)), pixels)
+                });
                 let _ = this.update(cx, |this, cx| {
                     // Store only if still wanted: same generation (scale unchanged)
                     // and still inside the viewport window. Otherwise discard — the
@@ -2042,9 +1980,9 @@ impl PdfView {
                         slot.loading = false;
                         if gen_now == generation
                             && in_window
-                            && let Some(img) = page
+                            && let Some((img, _)) = &page
                         {
-                            retired = slot.image.replace(img);
+                            retired = slot.image.replace(img.clone());
                             slot.image_gen = generation;
                         }
                     }
@@ -2055,6 +1993,15 @@ impl PdfView {
                     }
                     cx.notify();
                 });
+                let Some((image, pixels)) = page else { return };
+                cx.background_executor()
+                    .spawn(async move {
+                        if let Some(bytes) = deflate(&pixels) {
+                            let _ = deflated.set(bytes);
+                            image.release_pixels();
+                        }
+                    })
+                    .await;
             })
             .detach();
         }
@@ -3198,16 +3145,12 @@ fn platform_keys(s: &str) -> String {
 mod tests {
     // canopy patch: a page waiting deflated comes back pixel for pixel, smaller.
     #[test]
-    fn packed_page_unpacks_to_the_same_pixels() {
-        let mut pixels = image::RgbaImage::from_pixel(64, 48, image::Rgba([255, 255, 255, 255]));
-        pixels.put_pixel(3, 5, image::Rgba([10, 20, 30, 255]));
-        let image = gpui::RenderImage::new(vec![image::Frame::new(pixels)]);
-        let packed = super::Packed::pack(&image, 7).unwrap();
-        assert!(packed.bytes.len() < 64 * 48 * 4 / 10);
-        assert_eq!(packed.generation, 7);
-        let back = packed.unpack().unwrap();
-        assert_eq!(back.size(0), image.size(0));
-        assert_eq!(back.as_bytes(0), image.as_bytes(0));
+    fn deflated_page_comes_back_the_same() {
+        let mut pixels = vec![255; 64 * 48 * 4];
+        pixels[1300..1303].copy_from_slice(&[10, 20, 30]);
+        let bytes = super::deflate(&pixels).unwrap();
+        assert!(bytes.len() < pixels.len() / 10);
+        assert_eq!(super::inflate(&bytes, pixels.len()).unwrap(), pixels);
     }
 
     #[test]

@@ -56,6 +56,24 @@ pub struct RenderImage {
     data: SmallVec<[Arc<Frame>; 1]>,
     animation: Option<Animation>,
     _animation_source: Option<Arc<RenderImage>>,
+    released: Option<Released>,
+}
+
+/// HERDR: BGRA pixels an image holds only until they are on the GPU.
+struct Released {
+    size: Size<DevicePixels>,
+    pixels: parking_lot::Mutex<Option<Arc<Vec<u8>>>>,
+    restore: Restore,
+}
+
+/// HERDR: how a [`RenderImage::new_released`] makes its pixels again. It runs on the main thread,
+/// for a paint after the texture went: the image had left the screen, or another window shows it.
+pub enum Restore {
+    /// Quick enough for a frame, so nothing else is kept for a return to the screen.
+    Quick(Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>),
+    /// Decoding, say: a still used image leaving the screen takes its pixels back from the
+    /// texture instead, where the platform can read it.
+    Slow(Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>),
 }
 
 struct Animation {
@@ -82,6 +100,50 @@ impl RenderImage {
             data: data.into().into_iter().map(Arc::new).collect(),
             animation: None,
             _animation_source: None,
+            released: None,
+        }
+    }
+
+    /// HERDR: a single frame image that lets go of its pixels once a window has uploaded them,
+    /// so a shown image is not held twice. [`Self::as_bytes`] is `None` for it.
+    pub fn new_released(size: Size<DevicePixels>, pixels: Arc<Vec<u8>>, restore: Restore) -> Self {
+        let mut image = Self::new(SmallVec::new());
+        image.released = Some(Released {
+            size,
+            pixels: parking_lot::Mutex::new(Some(pixels)),
+            restore,
+        });
+        image
+    }
+
+    /// HERDR: lets go of a [`Self::new_released`]'s pixels now, shown or not.
+    pub fn release_pixels(&self) {
+        self.set_pixels(None);
+    }
+
+    /// HERDR: whether its texture has the only copy of pixels that are slow to make again.
+    pub(crate) fn needs_texture(&self) -> bool {
+        self.released.as_ref().is_some_and(|released| matches!(released.restore, Restore::Slow(_)) && released.pixels.lock().is_none())
+    }
+
+    /// HERDR: the pixels to upload, if held.
+    pub(crate) fn pixels(&self) -> Option<Arc<Vec<u8>>> {
+        self.released.as_ref()?.pixels.lock().clone()
+    }
+
+    /// HERDR: the pixels made again.
+    pub(crate) fn restored(&self) -> Option<Vec<u8>> {
+        let released = self.released.as_ref()?;
+        let bytes = released.size.width.0 as usize * released.size.height.0 as usize * 4;
+        let (Restore::Quick(restore) | Restore::Slow(restore)) = &released.restore;
+        restore().filter(|pixels| pixels.len() == bytes)
+    }
+
+    /// HERDR: called with `None` once the pixels are on the GPU, and with the pixels when their
+    /// texture goes while the image is still in use.
+    pub(crate) fn set_pixels(&self, pixels: Option<Vec<u8>>) {
+        if let Some(released) = &self.released {
+            *released.pixels.lock() = pixels.map(Arc::new);
         }
     }
 
@@ -91,7 +153,9 @@ impl RenderImage {
     }
 
     pub(crate) fn cache_bytes(&self) -> usize {
-        self.data.iter().map(|frame| frame.buffer().as_raw().len()).sum::<usize>()
+        // A released image counts whole: out of sight, it may hold its pixels again.
+        self.released.as_ref().map_or(0, |released| released.size.width.0 as usize * released.size.height.0 as usize * 4)
+            + self.data.iter().map(|frame| frame.buffer().as_raw().len()).sum::<usize>()
             + self.animation.as_ref().map_or(0, |animation| animation.bytes.len())
     }
 
@@ -157,6 +221,9 @@ impl RenderImage {
 
     /// Get the size of this image, in pixels.
     pub fn size(&self, frame_index: usize) -> Size<DevicePixels> {
+        if let Some(released) = self.released.as_ref().filter(|_| frame_index == 0) {
+            return released.size;
+        }
         self.frame(frame_index)
             .map(|frame| {
                 let (width, height) = frame.buffer().dimensions();
@@ -180,7 +247,7 @@ impl RenderImage {
 
     /// Get the number of frames for this image.
     pub fn frame_count(&self) -> usize {
-        self.data.len()
+        self.data.len() + usize::from(self.released.is_some())
     }
 }
 

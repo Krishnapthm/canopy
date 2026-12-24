@@ -6346,6 +6346,39 @@ mod tests {
         }
     }
 
+    /// An image that lives on the GPU only: painted, it holds no pixels; painted again after its
+    /// texture went, it makes them again.
+    #[gpui::test]
+    fn released_images_hold_pixels_only_until_painted(cx: &mut TestAppContext) {
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        let context = cx.add_empty_window();
+        let pixels = Arc::new(vec![7u8; 2 * 2 * 4]);
+        let held = Arc::downgrade(&pixels);
+        let restored = Arc::new(AtomicUsize::new(0));
+        let count = restored.clone();
+        let image = Arc::new(gpui::RenderImage::new_released(size(2.into(), 2.into()), pixels, gpui::Restore::Quick(Box::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Some(vec![7; 2 * 2 * 4])
+        }))));
+        assert_eq!((image.frame_count(), image.size(0)), (1, size(2.into(), 2.into())));
+        let mut draw = |shown: bool| {
+            let painted = image.clone();
+            context.draw(point(px(0.), px(0.)), size(px(20.), px(20.)), move |_, _| {
+                gpui::canvas(|_, _, _| (), move |bounds, _, window, _| {
+                    if shown { window.paint_image(bounds, bounds, gpui::Corners::default(), painted.clone(), 0, false).unwrap(); }
+                }).size_full()
+            });
+        };
+        draw(true);
+        assert!(held.upgrade().is_none(), "uploaded pixels are let go");
+        draw(true);
+        assert_eq!(restored.load(Ordering::Relaxed), 0, "still on the GPU");
+        draw(false);
+        draw(false);
+        draw(true);
+        assert_eq!(restored.load(Ordering::Relaxed), 1);
+    }
+
     #[gpui::test]
     fn clipped_images_do_not_upload(cx: &mut TestAppContext) {
         use std::sync::Arc;
@@ -6418,7 +6451,9 @@ mod tests {
             cx.run_until_parked();
             let image = cx.update(|_, cx| cx.cached_asset::<ImgResourceLoader>(&resource)).unwrap().unwrap();
             assert_eq!(image.frame_count(), 1);
-            assert_eq!(&image.as_bytes(0).unwrap()[..4], &[0, 0, 255, 255]);
+            // A still from a file lives on the GPU only (`RenderImage::new_released`).
+            let released = file == &png && cfg!(target_os = "macos");
+            assert_eq!(image.as_bytes(0).map(|bytes| &bytes[..4]), (!released).then_some(&[0, 0, 255, 255][..]));
             assert!(cx.update(|window, _| window.has_image_frame_atlas_entry(&image, 0)));
             if file == &gif {
                 view.update(cx, |view, cx| { view.animate = true; cx.notify(); });
@@ -6444,7 +6479,21 @@ mod tests {
             assert!(cx.update(|window, _| window.has_image_frame_atlas_entry(&warm, 0)));
             drop(warm);
         }
+        // Nobody shows it for a minute: it goes.
+        let resource = Resource::Path(png.clone().into());
+        view.update(cx, |view, cx| { view.source = Some(resource.clone()); cx.notify(); });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| { view.source = None; cx.notify(); });
+        cx.run_until_parked();
+        cx.executor().advance_clock(std::time::Duration::from_secs(59));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| cx.cached_asset::<ImgResourceLoader>(&resource)).is_some());
+        cx.executor().advance_clock(std::time::Duration::from_secs(62));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| cx.cached_asset::<ImgResourceLoader>(&resource)).is_none());
         // Leave both the source and animation unowned in the same close operation.
+        view.update(cx, |view, cx| { view.source = Some(Resource::Path(gif.clone().into())); cx.notify(); });
+        cx.run_until_parked();
         view.update(cx, |view, cx| { view.animate = true; cx.notify(); });
         cx.run_until_parked();
         let images = cx.update(|window, _| window.displayed_images());

@@ -765,6 +765,18 @@ impl Asset for ImageAssetLoader {
                     _ => decode_static_image(&bytes, format)?,
                 };
 
+                // HERDR: a shown still from a file keeps its pixels on the GPU only. Where a texture
+                // can't be read back (`PlatformAtlas::read`), scrolling would decode it again.
+                if let (Resource::Path(path), false, true) = (&source, animated, cfg!(target_os = "macos"))
+                    && let [frame] = &data[..]
+                {
+                    let (path, (width, height)) = (path.clone(), frame.buffer().dimensions());
+                    let pixels = Arc::new(data.into_iter().next().expect("one frame").into_buffer().into_raw());
+                    return Ok(Arc::new(RenderImage::new_released(crate::size(width.into(), height.into()), pixels, crate::Restore::Slow(Box::new(move || {
+                        let frames = decode_static_image(&fs::read(path.as_ref()).ok()?, format).ok()?;
+                        Some(frames.into_iter().next()?.into_buffer().into_raw())
+                    })))));
+                }
                 let image = RenderImage::new(data);
                 let image = if animated {
                     image.with_animation(bytes, format)
