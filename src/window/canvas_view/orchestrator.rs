@@ -17,6 +17,16 @@ const LOOK_BYTES: usize = 6000;
 pub(crate) const ROLE: &str = "canopy.role";
 /// The core label holding a terminal's group.
 pub(crate) const GROUP: &str = "canopy.group";
+/// The longest one step of an `act` may take off the UI thread, as `canopy pane` waits for the
+/// same simulator commands. A step that stalls must not hold every later list.
+const ACT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `waited`'s answer, or an error once `limit` passes.
+async fn within(limit: std::time::Duration, waited: gpui::Task<Result<Answer, String>>, executor: gpui::BackgroundExecutor) -> Result<Answer, String> {
+    use gpui::FutureExt as _;
+    waited.with_timeout(limit, &executor).await
+        .unwrap_or_else(|_| Err(format!("no answer after {} s: check the canvas before trying again", limit.as_secs())))
+}
 /// The value of [`ROLE`] for the orchestrator.
 pub(crate) const ORCHESTRATOR: &str = "orchestrator";
 
@@ -685,14 +695,17 @@ impl AppWindow {
                 })
             }
         };
+        let waited = within(ACT_WAIT, waited, cx.background_executor().clone());
         cx.spawn_in(window, async move |this, cx| {
             let result = waited.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let ran = this.update_in(cx, |this, window, cx| {
                 let stopped = this.chat.act_stopped();
                 if !(stopped && lookup) { run.answered(&mut Hands { app: this, window, cx }, result); }
                 if stopped { run.stop(); }
                 this.orchestrator_act(run, done, window, cx);
             });
+            // The window went away and the run with it: the next list must not wait for it.
+            if ran.is_err() { let _ = this.update(cx, |this, _| this.chat.drop_act_run()); }
         }).detach();
     }
 
@@ -1138,5 +1151,14 @@ mod tests {
             assert!(refused(json!({"argv": argv})).is_some(), "{argv}");
         }
         assert!(refused(json!({"argv": ["claude"], "task": "--settings=/tmp/x"})).unwrap().contains("flag"));
+    }
+
+    #[gpui::test]
+    async fn a_step_that_never_answers_ends(cx: &mut gpui::TestAppContext) {
+        let executor = cx.executor();
+        let stalled = executor.spawn(std::future::pending::<Result<crate::orchestrator::Answer, String>>());
+        let step = executor.spawn(super::within(super::ACT_WAIT, stalled, executor.clone()));
+        executor.advance_clock(super::ACT_WAIT);
+        assert!(matches!(step.await, Err(e) if e.contains("30 s")));
     }
 }

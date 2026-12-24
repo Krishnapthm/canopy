@@ -1203,6 +1203,8 @@ impl Chat {
     /// Returns the thread's generation: a run that ends in another one records nothing.
     pub fn start_act(&mut self) -> u64 { (self.acting, self.act_stopped) = (true, false); self.generation }
     pub fn finish_act(&mut self, generation: u64) -> bool { self.acting = false; self.generation == generation }
+    /// The run ends without finishing: nothing is running any more.
+    pub fn drop_act_run(&mut self) { self.acting = false; }
 
     /// Holds an `act` until the user answers. Returns the card to show.
     pub fn ask_act(&mut self, call: ToolCallId, list: orchestrator::Call, said: String, detail: String) -> Value {
