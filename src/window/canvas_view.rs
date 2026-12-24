@@ -1605,7 +1605,7 @@ impl AppWindow {
         // A closed panel has no active tab, so a stale panel click does not swallow the key.
         if let Some(tab) = self.canvas_state.file.clone().filter(|_| self.canvas_state.close_panel_focus) {
             if let canvas::PanelTab::Pane(id) = &tab {
-                if self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.url().is_some()) {
+                if self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.is_browser()) {
                     return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx);
                 }
             }
@@ -1614,7 +1614,7 @@ impl AppWindow {
         let [id] = self.canvas_state.selected.as_slice() else { return };
         let id = id.clone();
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id && self.canvas_state.doc.shown(p)) else { return };
-        if pane.url().is_some() { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
+        if pane.is_browser() { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
         if pane.text().is_some() { return self.confirm_close_written(vec![id], window, cx); }
         if pane.boxed() { return self.close_boxed_panes(&[id], cx); }
         self.close_canvas_cell(&json!({"terminal":id}), window, cx);

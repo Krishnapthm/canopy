@@ -867,7 +867,7 @@ impl AppWindow {
 
     pub(in crate::window) fn selected_browser(&self) -> Option<String> {
         let [id] = self.canvas_state.selected.as_slice() else { return None };
-        self.browser_url(id).ok().map(|_| id.clone())
+        self.canvas_state.doc.panes.iter().any(|p| p.id == *id && p.is_browser()).then(|| id.clone())
     }
 
     pub(in crate::window) fn focus_browser_url(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
@@ -1292,14 +1292,17 @@ impl AppWindow {
         let id = a["pane"].as_str().map(str::to_owned).or_else(|| (self.canvas_state.selected.len() == 1).then(|| self.canvas_state.selected[0].clone()))
             .ok_or("select a browser pane first")?;
         match doc.panes.iter().find(|p| p.id == id) {
-            Some(p) if p.url().is_some() => Ok(id),
+            Some(p) if p.is_browser() => Ok(id),
             Some(p) => Err(format!("pane {id} is a {}, not a browser pane", p.kind_name())),
             None => Err(format!("no pane {id}")),
         }
     }
 
     pub(super) fn select_browser_pane(&mut self, id: &str) {
-        self.canvas_state.last_browser = Some(id.to_owned());
+        // An HTML visual's page is selected the same way, but terminal links never open in it.
+        if self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.is_browser()) {
+            self.canvas_state.last_browser = Some(id.to_owned());
+        }
         self.canvas_state.selected = vec![id.to_owned()];
     }
 
@@ -1414,7 +1417,7 @@ impl AppWindow {
             Err(e) => return self.command_error("Open link", &e, window, cx),
         };
         let doc = &self.canvas_state.doc;
-        let shown = doc.panes.iter().filter(|pane| pane.url().is_some() && self.canvas_state.shows_pane(pane)).map(|p| p.id.as_str());
+        let shown = doc.panes.iter().filter(|pane| pane.is_browser() && self.canvas_state.shows_pane(pane)).map(|p| p.id.as_str());
         let last = link_target(self.canvas_state.last_browser.as_deref(), shown);
         let id = last.unwrap_or_else(|| {
             let doc = &self.canvas_state.doc;
@@ -2239,7 +2242,7 @@ impl AppWindow {
             }
             return Ok(cx.notify());
         }
-        let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id && p.url().is_some()).cloned().ok_or_else(|| format!("no browser pane {id}"))?;
+        let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id && p.is_browser()).cloned().ok_or_else(|| format!("no browser pane {id}"))?;
         if self.canvas_state.browser_tab.as_deref() == Some(id) { self.collapse_browser(window, cx); }
         for key in self.pane_page_keys(id) {
             self.note_browser_url(&key, cx);
