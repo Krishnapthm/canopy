@@ -15,6 +15,8 @@ test("a malformed set names the task and the field", () => {
   expect(bad({ constructor: 1 })).toThrow('task "a".constructor: is not a field');
   expect(bad({ did: [{ verb: "open" }] })).toThrow('task "a".did[0].do: must be a string');
   expect(bad({ reply: { has: "word" } })).toThrow('task "a".reply.has: must be a list');
+  expect(bad({ allow: ["remember: "] })).not.toThrow();
+  expect(bad({ allow: "remember: " })).toThrow('task "a".allow: must be a list');
   expect(bad({ report: { pane: "t9", need: "answer", tail: "" }, prompt: undefined })).toThrow('task "a".report.pane: names no pane');
   expect(bad({ prompt: undefined })).toThrow("either a prompt or a report");
   expect(bad({}, true)).toThrow('task "a".script: is missing');
