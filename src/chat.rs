@@ -565,7 +565,8 @@ pub struct Chat {
     sent_day: Option<String>,
     tidy_wanted: bool,
     tidy_running: bool,
-    compacting: bool,
+    /// The threads whose older turns are being folded.
+    compacting: Vec<Thread>,
     /// The files of the user's message are being read.
     pub loading: bool,
     overflow: Overflow,
@@ -647,7 +648,7 @@ impl Chat {
         Self { store, follow, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
-            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None, sent: Sent::default(),
+            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
             warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
@@ -989,7 +990,7 @@ impl Chat {
     /// Whether to start a tidy now. Never during a turn or a summary, one at a time; a wanted tidy
     /// waits for the next call. `due` is asked only when everything else allows it.
     pub fn next_tidy(&mut self, due: impl FnOnce() -> bool) -> bool {
-        if !self.tidy_wanted || self.running || self.tidy_running || self.compacting { return false; }
+        if !self.tidy_wanted || self.running || self.tidy_running || !self.compacting.is_empty() { return false; }
         self.tidy_wanted = false;
         self.tidy_running = due();
         self.tidy_running
@@ -1000,34 +1001,38 @@ impl Chat {
     /// When the turn that just ended filled the brain's context past `thread.compact_at`: the
     /// older turns to fold into the summary, keeping the last `thread.keep_turns`.
     pub fn start_compaction(&mut self, usage: TokenUsage, person: &Person) -> Option<Compaction> {
-        if self.compacting || self.running || usage.context_share() < person.thread_compact_at { return None; }
+        if self.compacting() || self.running || usage.context_share() < person.thread_compact_at { return None; }
         let thread = self.thread().ok()?;
         let (fold, upto) = thread.to_fold(person.thread_keep_turns as usize)?;
-        self.compacting = true;
+        self.compacting.push(thread.clone());
         Some(Compaction { summary: thread.summary(), thread, fold, upto })
     }
 
-    pub fn compacting(&self) -> bool { self.compacting }
+    /// Whether the shown thread is being folded.
+    pub fn compacting(&self) -> bool { self.thread().is_ok_and(|t| self.compacting.contains(&t)) }
 
     /// After a turn ended for length: the fold to run, whatever `thread.compact_at` says. `None`
     /// when no overflow waits. Err: there is nothing older to fold, so the message alone is too long.
     pub fn overflow_fold(&mut self, person: &Person) -> Option<Result<Compaction, String>> {
-        if self.overflow != Overflow::Folding || self.compacting || self.running { return None; }
+        if self.overflow != Overflow::Folding || self.compacting() || self.running { return None; }
         let thread = self.thread().ok()?;
         let fold = thread.to_fold(person.thread_keep_turns as usize).or_else(|| thread.to_fold(1));
         let Some((fold, upto)) = fold else {
             self.overflow = Overflow::None;
             return Some(Err("The message alone does not fit the model's context window: shorten it, or pick a model with a larger window.".into()));
         };
-        self.compacting = true;
+        self.compacting.push(thread.clone());
         Some(Ok(Compaction { summary: thread.summary(), thread, fold, upto }))
     }
 
-    /// The folding is over: what overflowed, to send again (`None` when the fold failed or none
-    /// waits).
-    pub fn overflow_resend(&self) -> Option<Sent> {
-        (self.overflow == Overflow::Folding).then(|| self.sent.clone())
+    /// The fold `job` is over: what overflowed, to send again (`None` when none waits for it,
+    /// such as after the chat moved to another thread).
+    pub fn overflow_resend(&self, job: &Compaction) -> Option<Sent> {
+        (self.overflow == Overflow::Folding && self.shows(job)).then(|| self.sent.clone())
     }
+
+    /// Whether `job` folds the thread now shown.
+    pub fn shows(&self, job: &Compaction) -> bool { self.thread().is_ok_and(|t| t == job.thread) }
 
     /// The fold failed: forget the waiting message.
     pub fn overflow_cancel(&mut self) { self.overflow = Overflow::None; }
@@ -1056,7 +1061,7 @@ impl Chat {
 
     /// The brain answered (or failed): save the summary and start the next session from it.
     pub fn finish_compaction(&mut self, job: Compaction, reply: Result<String, String>) -> Result<(), String> {
-        self.compacting = false;
+        self.compacting.retain(|t| *t != job.thread);
         let summary = reply?;
         if summary.trim().is_empty() { return Err("the brain wrote an empty summary".into()); }
         let io = |e: std::io::Error| format!("could not save the summary: {e}");
@@ -1064,7 +1069,7 @@ impl Chat {
         job.thread.clear_sessions().map_err(io)?;
         // The running process still holds the old, long session: end it. The next message starts anew.
         // The new one has seen no canvas either.
-        if self.thread().is_ok_and(|t| t == job.thread) { (self.live, self.scene) = (None, None); self.generation += 1; }
+        if self.shows(&job) { (self.live, self.scene) = (None, None); self.generation += 1; }
         Ok(())
     }
 
@@ -1353,7 +1358,7 @@ impl Chat {
         };
         let need = format!("{:?}", report.need).to_lowercase();
         // Folding ends the process: a turn started on it now would never end.
-        let folding = self.compacting || self.overflow == Overflow::Folding;
+        let folding = self.compacting() || self.overflow == Overflow::Folding;
         if !report.needs_user() || self.running || folding || self.going.is_some() || self.live.is_none() {
             // A report during a turn is a span of it.
             self.trace.report(&self.trace_thread(), &need, &line);
@@ -1937,6 +1942,36 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// Folding one project's thread leaves the others free, and its end resends only its own.
+    #[cfg(unix)]
+    #[test]
+    fn folding_is_per_thread() {
+        let (mut chat, dir, generation) = live_chat("fold-each");
+        let person = Person { thread_keep_turns: 1, thread_compact_at: 0.7, ..Person::default() };
+        let high = TokenUsage { input: 150_000, window: 200_000, ..Default::default() };
+        let (a, b) = (space("/work/a"), space("/work/b"));
+        for p in [&b, &a] {
+            chat.set_spaces(vec![], p.clone());
+            for n in 1..=3 { chat.send(&format!("q{n}"), "claude", Scene::default()); chat.running = false; }
+        }
+        chat.attach(brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap().0, "claude".into(), ProgramKey("claude".into()), String::new());
+        let first = chat.start_compaction(high, &person).unwrap();
+        assert!(chat.compacting());
+        chat.set_spaces(vec![], b.clone());
+        assert!(!chat.compacting() && !chat.next_tidy(|| true), "free to talk, not to tidy");
+        // B overflows while A is still being folded: A's end sends nothing of B's.
+        chat.overflow = Overflow::Folding;
+        let second = chat.overflow_fold(&person).unwrap().unwrap();
+        assert!(chat.overflow_resend(&first).is_none() && chat.overflow_resend(&second).is_some());
+        chat.finish_compaction(first, Ok("A.".into())).unwrap();
+        assert!(chat.compacting(), "B is still being folded");
+        chat.finish_compaction(second, Ok("B.".into())).unwrap();
+        assert!(!chat.compacting());
+        let _ = generation;
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     #[test]
     fn an_api_profile_is_offered_without_any_cli_and_resolves_to_its_endpoint() {
         let person = Person { brain_active: "local".into(), ..Person::default() };
@@ -2000,7 +2035,7 @@ mod tests {
         assert!(too_long.problem.is_none(), "no toast: the fold is next");
         chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
         let job = chat.overflow_fold(&person).unwrap().unwrap();
-        assert!(matches!(chat.overflow_resend(), Some(Sent::User { text, .. }) if text == "q4"));
+        assert!(matches!(chat.overflow_resend(&job), Some(Sent::User { text, .. }) if text == "q4"));
         chat.finish_compaction(job, Ok("Summary.".into())).unwrap();
         // The fold ended the old process; the glue starts a new one and sends the message again.
         let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
@@ -2011,7 +2046,7 @@ mod tests {
         let again = chat.on_event(generation, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, 0).unwrap();
         let (message, fix) = again.problem.unwrap();
         assert!(message.contains("still too long") && fix == Fix::None, "{message}");
-        assert!(chat.overflow_resend().is_none());
+        assert!(chat.overflow != Overflow::Folding);
         chat.shutdown();
         std::fs::remove_dir_all(dir).ok();
     }

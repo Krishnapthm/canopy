@@ -748,7 +748,7 @@ impl AppWindow {
     }
 
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
-        let resend = self.chat.overflow_resend();
+        let (resend, here) = (self.chat.overflow_resend(&job), self.chat.shows(&job));
         match self.chat.finish_compaction(job, reply) {
             Ok(()) => if let Some(sent) = resend {
                 let profiles = match Profiles::load() {
@@ -767,7 +767,8 @@ impl AppWindow {
                 });
             },
             Err(e) => {
-                self.chat.overflow_cancel();
+                // Another thread's wait is not this fold's to end.
+                if here { self.chat.overflow_cancel(); }
                 self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
             }
         }
