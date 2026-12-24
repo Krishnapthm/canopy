@@ -23,7 +23,8 @@ fn same_browser_address(a: &str, b: &str) -> bool {
 }
 
 /// The pane wired to `caller` that a reused open should use, ignoring panes `skip` names (leased ones).
-fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
+/// Several equally good ones are an error, unless `any` of them will do (a helper's device).
+fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, any: bool, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
     let neighbors = crate::wire::neighbors(&doc.wires, &caller.0);
     let candidates: Vec<_> = doc.panes.iter().filter(|pane| neighbors.contains(&pane.id) && !skip(&pane.id)).filter_map(|pane| {
         let priority = match (&target, &pane.kind) {
@@ -39,6 +40,8 @@ fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target
     match matches.as_slice() {
         [] => Ok(None),
         [pane] => Ok(Some(pane)),
+        // The first on the canvas, so the pick does not change from one call to the next.
+        [first, ..] if any => Ok(Some(first)),
         _ => Err(format!("Multiple wired panes ({}): use canopy pane open <pane> <target> or --fresh",
             matches.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(", "))),
     }
@@ -207,7 +210,7 @@ impl AppWindow {
         let agent = self.lease_agent();
         let leased = |id: &str| if device { self.leases.holder(id).is_some() } else { self.leases.refuses(id, agent_who(&agent)) };
         if !person && reuse == Some(true) && let Some(caller) = &wire {
-            if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url), &leased)? {
+            if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url), device, &leased)? {
                 let id = pane.id.clone();
                 let mut reply = json!({"pane":id,"kind":"browser","url":url,"wired":true,"reused":true});
                 if !url.is_empty() && !pane.url().is_some_and(|current| same_browser_address(current, url)) {
@@ -228,7 +231,7 @@ impl AppWindow {
                 }
                 return Ok(reply);
             }
-            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()), &leased)? {
+            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()), device, &leased)? {
                 let id = pane.id.clone();
                 let udid = pane.sim().filter(|udid| !udid.is_empty()).map(str::to_owned);
                 if let Some(target) = target {
@@ -468,16 +471,19 @@ mod tests {
         add("p3", canvas::Kind::Sim { udid: "my-device".into() });
         add("p4", canvas::Kind::Sim { udid: String::new() });
         let caller = AgentAddr("t1".into());
-        let resolve = |target| wired_pane(&doc, &caller, target, &|_| false).map(|p| p.map(|p| p.id.as_str()));
+        let resolve = |target| wired_pane(&doc, &caller, target, false, &|_| false).map(|p| p.map(|p| p.id.as_str()));
         assert_eq!(resolve(ReuseTarget::Browser("http://localhost:3000")).unwrap(), Some("p1"));
         assert!(resolve(ReuseTarget::Browser("https://example.test/")).is_err());
+        // A helper's device takes the first of two equally good panes instead of refusing.
+        let any = wired_pane(&doc, &caller, ReuseTarget::Browser("https://example.test/"), true, &|_| false).unwrap();
+        assert_eq!(any.map(|p| p.id.as_str()), Some("p1"));
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Booted))).unwrap(), Some("p3"));
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Udid("other-device".into())))).unwrap(), Some("p4"));
-        assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None), &|_| false).unwrap().is_none());
+        assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None), false, &|_| false).unwrap().is_none());
         // A shared device skips panes another helper holds: p3 is leased, so the empty p4 is taken.
-        let free = wired_pane(&doc, &caller, ReuseTarget::Sim(Some(&Target::Booted)), &|id| id == "p3").unwrap().map(|p| p.id.as_str());
+        let free = wired_pane(&doc, &caller, ReuseTarget::Sim(Some(&Target::Booted)), false, &|id| id == "p3").unwrap().map(|p| p.id.as_str());
         assert_eq!(free, Some("p4"));
-        assert!(wired_pane(&doc, &caller, ReuseTarget::Sim(None), &|id| id == "p3" || id == "p4").unwrap().is_none());
+        assert!(wired_pane(&doc, &caller, ReuseTarget::Sim(None), false, &|id| id == "p3" || id == "p4").unwrap().is_none());
     }
 
     const REUSE_TEST: &str = "window::canvas_view::pane_commands::tests::leased_pane_reuse_headless_run";
