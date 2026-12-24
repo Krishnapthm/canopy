@@ -81,13 +81,13 @@ impl AppWindow {
         Ok(json!({"pane": pane, "holder": holder}))
     }
 
-    /// A helper's report goes to the chat thread and counts as its evidence.
+    /// A helper's report goes to the thread that started it and counts as its evidence.
     fn verify_report(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let Some((helper, _)) = self.lease_agent() else { return Err("only an agent reports a check: run canopy verify report from the helper".into()) };
         let r = Report::parse(a)?;
         self.chat.note_check(&helper, crate::orchestrator::Check { what: r.check.clone(), passed: r.pass });
         let entry = Entry::Verification { summary: r.check.clone(), ok: r.pass, evidence: r.shots, steps: r.steps };
-        let events = self.chat.add(entry)?;
+        let events = self.chat.add_for_helper(&helper, entry)?;
         self.chat_send(events, cx);
         self.device_helpers.reported(&helper);
         if !r.pass {
@@ -166,7 +166,7 @@ impl AppWindow {
             let word = running(&self.live, &helper).then(|| self.model.status(&helper)).flatten();
             if !self.device_helpers.observe(&helper, word) { continue; }
             let who = self.pill_name(&helper);
-            match self.chat.add(Entry::Unverified { helper: who.clone() }) {
+            match self.chat.add_for_helper(&helper, Entry::Unverified { helper: who.clone() }) {
                 Ok(events) => self.chat_send(events, cx),
                 Err(e) => tracing::warn!("{e}"),
             }

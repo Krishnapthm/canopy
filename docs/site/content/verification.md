@@ -28,7 +28,7 @@ A simulator needs Xcode. In a browser, agents can load pages but not click or ty
 
 ## report
 
-Each report is a card in the project's chat, marked **Completed** when the check passed and as an error when it didn't. Open it for the steps and screenshots. A failure also raises a toast. A helper that finishes without reporting is marked **unverified**.
+Each report is a card in the chat that started the helper, even while another project is showing, marked **Completed** when the check passed and as an error when it didn't. Open it for the steps and screenshots. A failure also raises a toast. A helper that finishes without reporting is marked **unverified**.
 
 ## devices
 
