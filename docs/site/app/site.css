@@ -34,7 +34,30 @@
   --color-fd-accent: #1b1a1714;
   --color-fd-accent-foreground: var(--ink);
   --color-fd-ring: #2265d1;
+  --head: #000;
+  --code: #fff;
+  --key: #1b1a1712;
+  --round: 12px;
 }
+.dark {
+  color-scheme: dark;
+  --ink: #edebe4;
+  --quiet: #edebe4a3;
+  --quieter: #edebe475;
+  --line: #edebe421;
+  --stage: #23221f;
+  --head: #fff;
+  --code: #1e1d1a;
+  --key: #edebe41f;
+  --color-fd-background: #161513;
+  --color-fd-popover: #1e1d1a;
+  --color-fd-card: #161513;
+  --color-fd-primary-foreground: #161513;
+  --color-fd-accent: #edebe41a;
+  --color-fd-ring: #74aefa;
+}
+/* Fumadocs greys these again inside its dark sidebar. */
+.dark #nd-sidebar { --color-fd-muted: var(--stage); --color-fd-secondary: var(--stage); --color-fd-muted-foreground: var(--quiet); }
 .apple { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 
 html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
@@ -49,6 +72,7 @@ body {
 button { text-transform: inherit; }
 :is(code, pre, kbd, strong, input) { text-transform: none; }
 ::selection { background: #c9d8ff; color: #0b2a7a; }
+.dark ::selection { background: #243b58; color: #fff; }
 .mark { fill: currentColor; }
 .quiet { color: var(--quiet); }
 .link {
@@ -62,7 +86,7 @@ button { text-transform: inherit; }
 /* The page */
 .doc { width: 100%; max-width: 44rem; }
 .doc > :is(p, ul, ol, blockquote, h1, h2) { max-width: 40rem; }
-.doc :is(h1, h2) { color: #000; font-size: var(--t-head); font-weight: 450; line-height: 1.25; letter-spacing: -0.022em; }
+.doc :is(h1, h2) { color: var(--head); font-size: var(--t-head); font-weight: 450; line-height: 1.25; letter-spacing: -0.022em; }
 .doc > * + * { margin-top: 1rem; }
 .doc > :is(h1, h2) + * { margin-top: 0.6rem; }
 .doc > * + h2 { margin-top: 3rem; }
@@ -74,14 +98,14 @@ button { text-transform: inherit; }
 .doc li + li { margin-top: 0.4rem; }
 .doc li > :is(ul, ol, figure) { margin-top: 0.4rem; }
 .doc li::marker { color: var(--quieter); }
-.doc blockquote { padding: 0.9rem 1.15rem; border-radius: 12px; background: var(--stage); }
-.doc :not(pre) > code { padding: 0.12em 0.36em; border-radius: 5px; background: #1b1a170f; font: 0.875em var(--mono); overflow-wrap: anywhere; }
+.doc blockquote { padding: 0.9rem 1.15rem; border-radius: var(--round); background: var(--stage); }
+.doc :not(pre) > code { padding: 0.12em 0.36em; border-radius: 5px; background: var(--key); font: 0.875em var(--mono); overflow-wrap: anywhere; }
 .doc :is(h1, h2) code { padding: 0; background: none; font: inherit; }
 .doc kbd { display: inline-flex; gap: 2px; font: inherit; font-size: 0.8125em; vertical-align: 0.08em; white-space: nowrap; }
-.doc kbd span { min-width: 1.65em; padding: 0.12em 0.42em; border-radius: 5px; background: #1b1a1712; text-align: center; line-height: 1.4; }
+.doc kbd span { min-width: 1.65em; padding: 0.12em 0.42em; border-radius: 5px; background: var(--key); text-align: center; line-height: 1.4; }
 
-/* Fumadocs' stock code block, white like the panes in the pictures. */
-.doc figure.shiki { margin-block: 0; border-color: var(--line); border-radius: 12px; background: #fff; box-shadow: none; }
+/* Fumadocs' stock code block, plain like the panes in the pictures. */
+.doc figure.shiki { margin-block: 0; border-color: var(--line); border-radius: var(--round); background: var(--code); box-shadow: none; }
 .doc > * + figure.shiki { margin-top: 1rem; }
 .doc figure.shiki pre { width: auto; padding-right: 2.25rem; font: 13px/1.7 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -91,8 +115,10 @@ button { text-transform: inherit; }
 .table :is(th, td) { padding: 0.55rem 1.5rem 0.55rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .table :is(th, td):last-child { padding-right: 0; }
 
-.shot { margin-block: 1.75rem !important; border-radius: 12px; overflow: hidden; background: #111; }
-.shot :is(img, svg) { display: block; width: 100%; height: auto; }
+/* The picture itself is round: a backing or a clip behind it would show at the corners. */
+.shot { margin-block: 1.75rem !important; }
+.shot img { width: 100%; height: auto; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; }
+html:not(.dark) .shot .on-dark, .dark .shot .on-light { display: none; }
 
 .end { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; max-width: 40rem; font-size: 0.9375rem; }
 .doc > .end { margin-top: 5rem; }

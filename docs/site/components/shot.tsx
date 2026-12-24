@@ -1,14 +1,11 @@
 import { existsSync } from "node:fs";
-import { mocks } from "./mocks";
 
-/**
- * A picture of the app. A screenshot in public/shots/<name>.<ext> wins; without one the page shows
- * the drawn mock of that name. To replace a mock, drop the screenshot in and rebuild.
- */
+const find = (name: string) => ["png", "jpg", "webp"].map((e) => `${name}.${e}`).find((f) => existsSync(`public/shots/${f}`));
+
+/** A picture of the app: public/shots/<name>.<ext>, and <name>-dark.<ext> for the dark theme when there is one. */
 export function Shot({ name, alt }: { name: string; alt: string }) {
-  const ext = ["png", "jpg", "webp"].find((e) => existsSync(`public/shots/${name}.${e}`));
-  if (ext) return <figure className="shot"><img src={`/canopy/docs/shots/${name}.${ext}`} alt={alt} loading="lazy" /></figure>;
-  const Mock = mocks[name];
-  if (!Mock) throw new Error(`no picture called "${name}": add public/shots/${name}.png or a mock in components/mocks.tsx`);
-  return <figure className="shot" role="img" aria-label={alt}><Mock /></figure>;
+  const [light, dark] = [find(name), find(`${name}-dark`)];
+  if (!light) throw new Error(`no picture called "${name}": add public/shots/${name}.png`);
+  const img = (file: string, on?: string) => <img className={on} src={`/canopy/docs/shots/${file}`} alt={alt} loading="lazy" />;
+  return <figure className="shot">{dark ? <>{img(light, "on-light")}{img(dark, "on-dark")}</> : img(light)}</figure>;
 }

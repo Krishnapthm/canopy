@@ -33,6 +33,7 @@ how to use it, then stop.
 - Tables only for reference data. A warning is `> **Careful:** ...`, at most one
   per page. No raw HTML, JSX or `> [!NOTE]`.
 - Pictures: `![what it shows](shots/<name>)` on their own line, at most 2 per page.
+  `<name>-dark` beside it is what the dark theme shows.
 - Something missing or unclear: leave `<!-- gap: what is missing -->`.
 
 `bun scripts/docs.ts check` runs every `canopy` example against the binary, so

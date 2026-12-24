@@ -1,5 +1,6 @@
 //! Draws the docs' pictures with the app's real renderer, from the scenes in docs/site/shots/scenes.json:
 //! `CANOPY_PICTURES=<dir> cargo test docs_pictures -- --ignored` (add `CANOPY_SHOT=<name>` for one).
+//! Each scene is drawn in the light and the dark theme: `<name>.png` and `<name>-dark.png`.
 //! The window has no core and no agent; what the terminals and the chat show comes from the scene.
 
 use super::chat_pictures::{Listed, state};
@@ -90,9 +91,14 @@ enum Step {
 fn docs_pictures() {
     let only = std::env::var("CANOPY_SHOT").ok();
     for scene in scenes().iter().filter(|s| only.as_ref().is_none_or(|o| *o == s.name)) {
-        // One window process per scene; tests here run one at a time (`--test-threads=1` in it).
-        unsafe { std::env::set_var("CANOPY_SHOT", &scene.name) };
-        in_own_process(NAME);
+        for theme in ["light", "dark"] {
+            // One window process per picture; tests here run one at a time (`--test-threads=1` in it).
+            unsafe {
+                std::env::set_var("CANOPY_SHOT", &scene.name);
+                std::env::set_var("CANOPY_SHOT_THEME", theme);
+            }
+            in_own_process(NAME);
+        }
     }
 }
 
@@ -185,7 +191,7 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
     cx.notify();
 }
 
-fn take(scene: &Scene, out: &Path) {
+fn take(scene: &Scene, theme: &str, out: &Path) {
     write_test_home("unused", "", serde_json::from_str(include_str!("../../../defaults/layouts/main.json")).unwrap());
     let home = crate::mods::app_dir();
     // Paths under it read as ~/harbor. This process is the scene's own.
@@ -205,7 +211,7 @@ fn take(scene: &Scene, out: &Path) {
         std::fs::copy(Path::new(SHOTS).join(from), path).unwrap();
     }
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(home.join("config.toml"), &scene.config).unwrap();
+    std::fs::write(home.join("config.toml"), format!("[theme]\nappearance = \"{theme}\"\n{}", scene.config)).unwrap();
     let mut cx = HeadlessAppContext::with_platform(gpui_platform::current_platform(true).text_system(),
         std::sync::Arc::new(gpui_shell::AppAssets::new(home).following_links()), gpui_platform::current_headless_renderer);
     cx.allow_parking();
@@ -267,7 +273,8 @@ fn take(scene: &Scene, out: &Path) {
         Some([x, y, w, h]) => image::imageops::crop_imm(&image, x, y, w, h).to_image(),
         None => image,
     };
-    image.save(out.join(format!("{}.png", scene.name))).unwrap();
+    let suffix = if theme == "dark" { "-dark" } else { "" };
+    image.save(out.join(format!("{}{suffix}.png", scene.name))).unwrap();
 }
 
 #[test]
@@ -275,5 +282,6 @@ fn docs_pictures_headless() {
     if !running_alone(NAME) { return; }
     let out = PathBuf::from(std::env::var("CANOPY_PICTURES").expect("CANOPY_PICTURES names a folder"));
     let only = std::env::var("CANOPY_SHOT").expect("CANOPY_SHOT names a scene");
-    take(scenes().iter().find(|s| s.name == only).expect("the scene is in shots.json"), &out);
+    let theme = std::env::var("CANOPY_SHOT_THEME").expect("CANOPY_SHOT_THEME is light or dark");
+    take(scenes().iter().find(|s| s.name == only).expect("the scene is in scenes.json"), &theme, &out);
 }
