@@ -1,7 +1,7 @@
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Mark } from "@/components/mark";
+import { GitHub, Mark } from "@/components/mark";
 import { Providers } from "@/components/providers";
 import { source } from "@/lib/source";
 import "fumadocs-ui/style.css";
@@ -24,7 +24,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <body>
         <script dangerouslySetInnerHTML={{ __html: apple }} />
         <Providers>
-          <DocsLayout tree={source.getPageTree()} nav={{ title: <><Mark />canopy docs</> }} links={[{ text: "home", url: "https://krishnapthm.github.io/canopy/" }]} themeSwitch={{ enabled: false }} sidebar={{ collapsible: false, footer: <a className="pill" href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener">github</a> }}>
+          <DocsLayout tree={source.getPageTree()} nav={{ title: <><Mark />canopy docs</> }} links={[{ text: "home", url: "https://krishnapthm.github.io/canopy/" }]} themeSwitch={{ enabled: false }} sidebar={{ collapsible: false, footer: <a className="ghost" href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener"><GitHub />github</a> }}>
             {children}
           </DocsLayout>
         </Providers>
