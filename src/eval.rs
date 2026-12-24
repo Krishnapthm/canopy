@@ -200,9 +200,10 @@ impl World {
     }
 
     fn shutdown(&mut self, pane: &PaneId) -> Result<Answer, String> {
+        let ours = self.own.contains(&pane.0);
         let udid = std::mem::take(&mut self.pane_mut(&pane.0)?.udid);
         self.devices.iter_mut().find(|d| d.udid == udid).ok_or("choose a simulator first")?.booted = false;
-        Ok(Answer::Shutdown(udid))
+        Ok(Answer::Shutdown { udid, ours })
     }
 
     fn check(&self, verb: &str) -> Result<(), String> {
@@ -283,7 +284,7 @@ impl Canvas for World {
         if let Some(d) = self.devices.iter_mut().find(|d| d.udid == udid) { d.booted = true; }
         self.open(&Open::Sim(Some(udid)), None)
     }
-    fn boot(&mut self, pane: &PaneId, udid: &str) -> Result<(), String> {
+    fn boot(&mut self, pane: &PaneId, udid: &str, _: bool) -> Result<(), String> {
         self.devices.iter_mut().find(|d| d.udid == udid).ok_or("no such simulator")?.booted = true;
         self.pane_mut(&pane.0)?.udid = udid.to_owned();
         Ok(())

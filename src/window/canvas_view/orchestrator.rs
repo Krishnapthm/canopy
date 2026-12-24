@@ -668,10 +668,12 @@ impl AppWindow {
             Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),
             Wait::Shutdown(pane) => {
                 let udid = self.canvas_state.doc.panes.iter().find(|p| p.id == pane.0).and_then(|p| p.sim()).unwrap_or_default().to_owned();
+                // Read now: shutting it down forgets who booted it.
+                let ours = self.canvas_state.booted_sims.contains(&udid);
                 let reply = self.run_held("canvas.sim_shutdown", json!({"pane": pane.0}), window, cx);
                 cx.background_executor().spawn(async move {
                     let reply = reply();
-                    match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(Answer::Shutdown(udid)) }
+                    match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(Answer::Shutdown { udid, ours }) }
                 })
             }
         };
@@ -897,9 +899,9 @@ impl Canvas for Hands<'_, '_> {
         Ok(pane)
     }
 
-    fn boot(&mut self, pane: &PaneId, udid: &str) -> Result<(), String> {
+    fn boot(&mut self, pane: &PaneId, udid: &str, ours: bool) -> Result<(), String> {
         self.command("canvas.pane_open", json!({"pane": pane.0, "target": udid}))?;
-        self.app.canvas_state.booted_sims.insert(udid.to_owned());
+        if ours { self.app.canvas_state.booted_sims.insert(udid.to_owned()); }
         Ok(())
     }
 

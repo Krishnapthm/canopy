@@ -32,7 +32,7 @@ impl Fake {
 impl Canvas for Fake {
     fn open(&mut self, what: &Open, _: Option<&str>) -> Result<PaneId, String> { self.does(format!("open {what:?}"))?; Ok(self.make()) }
     fn open_sim(&mut self, device: &crate::sim::Device) -> Result<PaneId, String> { self.does(format!("open_sim {}", device.udid))?; Ok(self.make()) }
-    fn boot(&mut self, p: &PaneId, udid: &str) -> Result<(), String> { self.does(format!("boot {} {udid}", p.0)) }
+    fn boot(&mut self, p: &PaneId, udid: &str, ours: bool) -> Result<(), String> { self.does(format!("boot {} {udid} ours={ours}", p.0)) }
     fn change(&mut self, p: &PaneId, change: Change) -> Result<Option<Change>, String> {
         self.does(format!("change {} {change:?}", p.0))?;
         Ok(match change { Change::Pin(on) => Some(Change::Pin(!on)), _ => None })
@@ -499,6 +499,19 @@ fn shutdown_asks_unless_the_device_is_ours() {
     scene.own_sims = vec!["s1".into()];
     assert!(!asks(&scene));
     assert!(checked(json!({"do": "pane", "pane": "t1", "change": "shutdown"}), &scene).unwrap_err().contains("simulator pane"));
+}
+
+#[test]
+fn undoing_a_shutdown_leaves_the_device_to_whoever_booted_it() {
+    for ours in [false, true] {
+        let call = parse(&json!({"actions": [{"do": "pane", "pane": "s1", "change": "shutdown"}]}), &more()).unwrap();
+        let (mut fake, mut run) = (Fake::default(), Run::new(call.actions));
+        assert!(matches!(run.go(&mut fake), Some(Wait::Shutdown(_))));
+        run.answered(&mut fake, Ok(Answer::Shutdown { udid: "A".into(), ours }));
+        fake.panes.push("s1".into());
+        assert!(undo(&run.outcome().undo, &mut fake).is_empty());
+        assert_eq!(fake.calls.last().unwrap(), &format!("boot s1 A ours={ours}"));
+    }
 }
 
 #[test]
