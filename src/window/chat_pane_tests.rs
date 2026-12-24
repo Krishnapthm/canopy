@@ -219,6 +219,26 @@ fn retry_while_files_load_headless(cx: &mut TestAppContext) {
     view.read_with(cx, |this, _| assert!(this.chat.running(), "the message went again"));
 }
 
+const BROKEN: &str = "window::chat_pane::window_tests::broken_config_headless";
+
+#[test]
+fn a_broken_config_still_answers_a_tool_call_and_stops() { in_own_process(BROKEN); }
+
+#[gpui::test]
+fn broken_config_headless(cx: &mut TestAppContext) {
+    if !running_alone(BROKEN) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-broken");
+    view.update_in(cx, |this, window, cx| {
+        say(this, "look around", window, cx);
+        std::fs::write(crate::config::path(), "[brains").unwrap();
+        event(this, BrainEvent::Tool { id: ToolCallId("call".into()), tool: Tool::Look, args: json!({"what": "memory", "target": "x"}) }, window, cx);
+        assert!(matches!(thread(&home.old).last(), Some(Entry::Tool { ok: Some(false), .. })), "answered, and the step says so");
+        this.chat_command("chat.stop", &json!({}), window, cx);
+        done(this, window, cx);
+        assert!(!this.chat.running());
+    });
+}
+
 const SPACES: &str = "window::chat_pane::window_tests::a_turn_that_switches_headless";
 
 #[test]

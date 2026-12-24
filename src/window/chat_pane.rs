@@ -200,6 +200,7 @@ impl AppWindow {
     pub(in crate::window) fn chat_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // Needs no brain, so it works even when the profiles do not load.
         if name == "chat.toggle" { return self.toggle_orchestrator(window, cx); }
+        if name == "chat.stop" { return self.chat_stop(cx); }
         let profiles = match Profiles::load() {
             Ok(p) => p,
             Err(e) => return self.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
@@ -241,16 +242,6 @@ impl AppWindow {
                         (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
                     }
                 });
-            }
-            "chat.stop" => {
-                self.chat.stop_act();
-                let asked = self.chat.stop_ask();
-                self.chat_send(asked, cx);
-                if let Some((pending, card)) = self.chat.drop_act() {
-                    self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
-                    self.chat_send(vec![card], cx);
-                }
-                self.chat.command(BrainCommand::Interrupt);
             }
             "chat.undo" => self.chat_undo(&profiles, window, cx),
             "chat.answer" => {
@@ -320,6 +311,18 @@ impl AppWindow {
             },
             other => self.fail(format!("{other} is not a chat command")),
         }
+    }
+
+    /// Stops the turn: its list, the question or card that waits, and the brain's own work.
+    fn chat_stop(&mut self, cx: &mut Context<Self>) {
+        self.chat.stop_act();
+        let asked = self.chat.stop_ask();
+        self.chat_send(asked, cx);
+        if let Some((pending, card)) = self.chat.drop_act() {
+            self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
+            self.chat_send(vec![card], cx);
+        }
+        self.chat.command(BrainCommand::Interrupt);
     }
 
     /// The API profile `name`, else the one in use, or a toast that says there is none.
@@ -650,7 +653,10 @@ impl AppWindow {
         // config.toml is read only for the events that need it: a reply streams many deltas.
         let Some(event) = event else {
             let ended = self.chat.detach(generation);
-            if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended, cx); self.chat_push_state(&profiles, cx); }
+            if !ended.is_empty() {
+                self.chat_send(ended, cx);
+                if let Ok(profiles) = Profiles::load() { self.chat_push_state(&profiles, cx); }
+            }
             self.chat_apply_queued(window, cx);
             self.chat_follow_space(window, cx);
             return self.chat_housekeeping(window, cx);
@@ -659,10 +665,18 @@ impl AppWindow {
         let Some(mapped) = self.chat.on_event(generation, event, now) else { return };
         self.chat_send(mapped.push, cx);
         if mapped.state && let Ok(profiles) = Profiles::load() { self.chat_push_state(&profiles, cx); }
-        if let Some((call, tool, args)) = mapped.tool
-            && let Ok(profiles) = Profiles::load()
-        {
-            self.chat_tool(call, tool, args, &profiles, window, cx);
+        // Every call gets an answer: a brain waits for it.
+        if let Some((call, tool, args)) = mapped.tool {
+            match Profiles::load() {
+                Ok(profiles) => self.chat_tool(call, tool, args, &profiles, window, cx),
+                Err(e) => {
+                    let reply = ToolReply::error(format!("Nothing was done. config.toml cannot be read: {e}"));
+                    let step = self.chat.looked(&call, &reply);
+                    self.chat_send(step, cx);
+                    self.chat.tool_reply(call, reply);
+                    self.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx);
+                }
+            }
         }
         if let Some(alert) = mapped.alert { self.chat_alert(alert, window, cx); }
         if mapped.done.is_none() && mapped.problem.is_none() { return; }
@@ -673,7 +687,16 @@ impl AppWindow {
         {
             self.chat_toast("Could not write the memory journal", e, Level::Error, None, window, cx);
         }
-        let Ok(profiles) = Profiles::load() else { return };
+        let profiles = match Profiles::load() {
+            Ok(profiles) => profiles,
+            Err(e) => {
+                // Nothing can be folded or sent again: the turn is over, and the person is told why.
+                self.chat.overflow_cancel();
+                self.chat_follow_space(window, cx);
+                let why = mapped.problem.map_or(e.clone(), |(message, _)| format!("{message} {e}"));
+                return self.chat_toast("The chat cannot read its brains", why, Level::Error, Some(open_config()), window, cx);
+            }
+        };
         if mapped.done.is_some() { self.chat_push_state(&profiles, cx); }
         if let Some((message, fix)) = mapped.problem { self.chat_problem(&message, fix, &profiles, window, cx); }
         if let Some(usage) = mapped.done {
