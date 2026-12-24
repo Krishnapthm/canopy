@@ -280,8 +280,7 @@ pub fn hook_idle() {}
 /// model, then the first message with one sentence telling the child to report to `parent`
 /// (the terminal that spawned it) with `canopy send` (nothing is added without a first message).
 fn spawn_argv(run: &[String], device_flags: &[String], template: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
-    // Device flags go first: `--allowedTools` takes many values, and the options session_launch
-    // adds after them (`--settings`) end the list before the prompt.
+    // Device flags go first, before the options session_launch adds.
     let mut argv = [run, device_flags].concat();
     let env = crate::programs::session_launch(&mut argv, exe);
     argv = crate::programs::env_argv(argv, env);
@@ -290,6 +289,9 @@ fn spawn_argv(run: &[String], device_flags: &[String], template: &[String], mode
         if template.is_empty() { argv.extend(["--model".into(), m.into()]); }
         else { argv.extend(template.iter().map(|arg| arg.replace("{model}", m))); }
     }
+    // An option that takes many values (Claude's `--allowedTools`) would read the task as one more,
+    // and nothing else need follow it (integration off, no model): `--` ends the options.
+    if !device_flags.is_empty() && prompt.is_some() { argv.push("--".into()); }
     argv.extend(prompt.map(|p| format!("{p}\n\nWhen you are done or stuck, report to your parent with: canopy send {parent} \"<what you did or need>\"")));
     argv
 }
@@ -672,7 +674,8 @@ mod tests {
         let argv = spawn_argv(&["claude".to_owned()], &device, &[], None, Some("check login"), "t7", "/c");
         let at = argv.iter().position(|arg| arg == "--allowedTools").unwrap();
         assert_eq!(argv[at + 1], "Bash(canopy pane:*)");
-        assert!(argv[at + 2].starts_with("--"), "an option ends the many-valued list before the task: {argv:?}");
+        // Whatever Canopy's integration adds or leaves out, the task is past the end of the options.
+        assert_eq!(argv[argv.len() - 2], "--", "{argv:?}");
         assert!(!spawn_argv(&["claude".to_owned()], &[], &[], None, None, "t7", "/c").contains(&"--allowedTools".to_owned()), "no device, no extra allows");
     }
 
