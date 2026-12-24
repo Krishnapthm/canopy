@@ -511,6 +511,10 @@ pub struct AppWindow {
     notices: HashMap<String, notice::Pane>,
     /// Per terminal: what its last notification went out as, for one that replaces it.
     delivered: HashMap<String, notice::Delivered>,
+    /// Problems sent to the desktop whose words are only in their toast: shown when the window is
+    /// active again.
+    #[cfg(not(target_os = "macos"))]
+    waiting_toasts: Vec<Value>,
     notice_labels: HashMap<String, String>,
     /// Agents the person is looking at, and the turn they were shared as seen at.
     looked: HashMap<String, u64>,
@@ -666,6 +670,8 @@ impl AppWindow {
             written_seen: HashMap::new(),
             notices: HashMap::new(),
             delivered: HashMap::new(),
+            #[cfg(not(target_os = "macos"))]
+            waiting_toasts: Vec::new(),
             notice_labels: HashMap::new(),
             looked: HashMap::new(),
             watched: Watched::default(),
@@ -747,6 +753,10 @@ impl AppWindow {
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.close_menus(window, cx);
+            }
+            #[cfg(not(target_os = "macos"))]
+            if window.is_window_active() {
+                this.show_waiting_toasts(window, cx);
             }
             this.window_state_changed(window, cx);
         }).detach();
@@ -2636,6 +2646,10 @@ impl AppWindow {
             let title = notification["title"].as_str().unwrap_or_default();
             let body = notification.get("system_body").unwrap_or(&notification["body"]).as_str().unwrap_or_default();
             if notice::notify_send(title, body, prior.banner.get().copied(), banner.clone()) {
+                // The banner only says to look: keep the words for then.
+                if notification["offer"] == true && !self.waiting_toasts.contains(&notification) {
+                    self.waiting_toasts.push(notification);
+                }
                 self.delivered.insert(addr.to_owned(), notice::Delivered { banner, ..Default::default() });
                 return;
             }
@@ -2646,6 +2660,13 @@ impl AppWindow {
         let id = mods::new_overlay_id();
         self.delivered.entry(addr.to_owned()).or_default().toast = Some(id.clone());
         self.open_overlay(id, json!({ "kind": "toast", "notification": notification }), window, cx);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn show_waiting_toasts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for notification in std::mem::take(&mut self.waiting_toasts) {
+            self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": notification }), window, cx);
+        }
     }
 
     /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
@@ -7306,6 +7327,85 @@ export default class Probe extends View {
             assert_eq!(props["level"], "warning");
             assert!(props["body"].as_str().unwrap().contains("did you mean `canvas.gap`?"));
         });
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn notifications_replace_wait_and_carry_a_helpers_note() {
+        in_own_process("notification_delivery");
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[gpui::test]
+    fn notification_delivery(cx: &mut TestAppContext) {
+        use crate::notice::{Kind, Notice};
+        use serde_json::json;
+        use std::os::unix::fs::PermissionsExt;
+        if !running_alone("notification_delivery") { return; }
+        // No notify-send yet, and no sound player: only toasts.
+        let bin = crate::mods::app_dir().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        unsafe { std::env::set_var("PATH", &bin) };
+        let (view, cx) = open_window(cx, "neighbor", "", json!({"id":"root", "type":"block", "content":{"mod":"neighbor"}}));
+        let toasts = |this: &super::AppWindow| -> Vec<String> {
+            this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
+                .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props["title"].as_str().unwrap_or_default().to_owned()).collect()
+        };
+        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1 };
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = true;
+            this.window_active = false;
+            this.model.add_space("s1", "", "/tmp", crate::model::Tab::new("a", "", "pa", "t1"));
+            this.model.add_space("s2", "", "/tmp", crate::model::Tab::new("c", "", "pc", "t3"));
+            let label = |n: &Notice| json!({ "canopy.notice": serde_json::to_string(n).unwrap() });
+            this.live.insert("t1".into(), json!({"state": "live", "pid": 1}));
+            this.live.insert("t2".into(), json!({"state": "live", "pid": 2, "parent": "t1", "labels": label(&notice(Kind::Note, Some("Blocked: no key")))}));
+            this.live.insert("t4".into(), json!({"state": "live", "pid": 4, "parent": "t1", "labels": label(&notice(Kind::Finished, None))}));
+            this.tend_terminals(false, window, cx);
+            assert_eq!(toasts(this), ["Blocked: no key"], "a helper's note shows, its hooks stay quiet");
+            for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
+
+            this.notice("t1", notice(Kind::Finished, None), 1, false, window, cx);
+            this.notice("t1", notice(Kind::Note, Some("Login fix done")), 1, false, window, cx);
+            assert_eq!(toasts(this), ["Login fix done"], "one event, one toast");
+            for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
+        });
+
+        // A notify-send that logs what it is given and prints an id.
+        let log = bin.join("sent");
+        std::fs::write(bin.join("notify-send"), format!("#!/bin/sh\necho \"$@\" >> {}\necho 7\n", log.display())).unwrap();
+        std::fs::set_permissions(bin.join("notify-send"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let banner = view.update_in(cx, |this, window, cx| {
+            this.notice("t3", notice(Kind::Finished, None), 1, false, window, cx);
+            this.delivered["t3"].banner.clone()
+        });
+        for _ in 0..500 {
+            if banner.get().is_some() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(banner.get(), Some(&7));
+        let replacement = view.update_in(cx, |this, window, cx| {
+            this.notice("t3", notice(Kind::Note, Some("Tests pass")), 1, false, window, cx);
+            this.delivered["t3"].banner.clone()
+        });
+        for _ in 0..500 {
+            if replacement.get().is_some() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let sent = std::fs::read_to_string(&log).unwrap();
+        assert!(sent.lines().nth(1).unwrap().contains("--replace-id=7"), "{sent}");
+
+        // A problem's banner only says to look: its toast waits for the window.
+        cx.deactivate_window();
+        view.update_in(cx, |this, window, cx| {
+            this.window_active = false;
+            let problem = json!({"title": "The brain failed", "body": "No credits", "level": "error", "system_body": "Open Canopy to see why.", "offer": true});
+            this.deliver(crate::notice::CHAT, problem, false, window, cx);
+            assert!(toasts(this).is_empty());
+        });
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        view.update_in(cx, |this, _, _| assert_eq!(toasts(this), ["The brain failed"]));
     }
 
     #[test]
