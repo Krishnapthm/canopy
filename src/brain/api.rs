@@ -509,6 +509,17 @@ impl Handle {
     }
 }
 
+/// The key a request carries. A server on this machine needs none, so a keychain that cannot be
+/// read (none on this system, or locked) is no failure there.
+fn request_key(local: bool, stored: Result<Option<String>, String>) -> Result<Option<String>, Failure> {
+    match stored {
+        Ok(None) if !local => Err(Failure::NoKey),
+        Ok(key) => Ok(key),
+        Err(e) if local => { tracing::warn!("no API key for a local server: {e}"); Ok(None) }
+        Err(e) => Err(Failure::Local(e)),
+    }
+}
+
 /// Requests through the system `curl`, and tools answered by the window.
 struct Curl {
     name: String,
@@ -520,8 +531,7 @@ struct Curl {
 
 impl Host for Curl {
     fn request(&mut self, body: &Value, data: &mut dyn FnMut(&str)) -> Result<(), Failure> {
-        let key = crate::secret::get(&self.name).map_err(Failure::Local)?;
-        if key.is_none() && !self.profile.is_local() { return Err(Failure::NoKey); }
+        let key = request_key(self.profile.is_local(), crate::secret::get(&self.name))?;
         let file = BodyFile::write(body).map_err(Failure::Local)?;
         let mut child = crate::spawn::command("curl").args(curl_args(&file.0))
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())

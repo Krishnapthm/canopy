@@ -339,6 +339,16 @@ fn the_key_is_in_curls_config_and_never_in_its_arguments() {
 }
 
 #[test]
+fn a_local_server_needs_no_keychain() {
+    let broken = || Err("no Secret Service".to_owned());
+    assert_eq!(request_key(true, broken()), Ok(None));
+    assert_eq!(request_key(true, Ok(Some("k".into()))), Ok(Some("k".into())), "a saved key is still sent");
+    assert_eq!(request_key(true, Ok(None)), Ok(None));
+    assert_eq!(request_key(false, broken()), Err(Failure::Local("no Secret Service".into())));
+    assert_eq!(request_key(false, Ok(None)), Err(Failure::NoKey));
+}
+
+#[test]
 fn a_key_cannot_break_out_of_its_config_line() {
     let c = config(&profile("https://api.openai.com"), Some("a\"b\nurl = \"http://evil\""));
     assert_eq!(c.lines().filter(|l| l.starts_with("url")).count(), 1);
