@@ -1,0 +1,34 @@
+---
+title: images and PDFs
+description: Point an agent at one corner of a mock or one line of a spec.
+---
+
+Drop a screenshot, a design mock or a spec onto the canvas, then show your agent the exact part you mean.
+
+Click **Open file** on the toolbar, press `Cmd+O` in [canvas mode](canvas), or drag the file in. PNG, JPEG, GIF, WebP, BMP, TIFF and PDF all work.
+
+## images
+
+Drag a box over the part you mean and type your note. To comment on the whole picture, click **Comment on image** in the helper bar. Then [send it to an agent](quotes-and-comments).
+
+<!-- gap: confirm in the app whether dragging an image opens the comment card directly (code) or shows a quote icon first (wiki) -->
+
+The agent gets the file path and the region, along with your words.
+
+## PDFs
+
+Double-click the PDF to enter it, then scroll. Click outside to leave.
+
+![A PDF pane with a highlighted passage, wired to an agent](shots/pdf)
+
+Press `/` to find text, and `[` or `]` to change pages.
+
+## quotes
+
+Drag across some text and pick from the small bar:
+
+- **Highlight** (`m`) marks it and lets you add a note.
+- **Quote to agent** (`q`) sends it straight to a wired agent, with the page number.
+- **Copy** (`Cmd+C`) copies it.
+
+Highlight as you read, then click **Send all** to send your notes together. Highlights stay in Canopy, so your PDF is never changed. Password-protected PDFs don't open.

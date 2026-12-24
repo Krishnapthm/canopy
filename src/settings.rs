@@ -398,7 +398,7 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
 }
 
 // One table drives defaults, config.toml's sections, its commented template, the CLI
-// reference and docs/wiki/Config-Reference.md. Each entry names its config.toml section
+// reference and docs/site/content/config-reference.md. Each entry names its config.toml section
 // ("" for the top level) and, when the name there isn't the key minus the section prefix,
 // that name (`as "confirm_close"`).
 macro_rules! person_settings {

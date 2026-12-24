@@ -1,6 +1,6 @@
 //! iOS Simulator access for sim panes through Xcode's public `xcrun simctl`:
 //! device lists, boot, shutdown and screenshots. Blocking calls; run them off the UI
-//! thread. See docs/wiki/Simulator-Devices.md and docs/canopy/harness-notes/xcode-simctl.md.
+//! thread. See docs/site/content/simulator.md and docs/canopy/harness-notes/xcode-simctl.md.
 use std::process::{Command, Stdio};
 
 /// One simulator from `simctl list -j devices available`.

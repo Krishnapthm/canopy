@@ -1,7 +1,7 @@
 //! The control API an orchestrator stands on: the pane list, groups, the orchestrator role,
 //! `config.get`/`config.set`, `agent.stop` and the tier check every agent request passes. The
 //! rules themselves (who may do what) are pure and live in `crate::tier`; this file gathers the
-//! facts from the window and carries out the commands. See docs/wiki/Orchestrator.md.
+//! facts from the window and carries out the commands. See docs/site/content/orchestrator.md.
 use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};

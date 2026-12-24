@@ -2,7 +2,7 @@
 //! in memory only (a restart frees every device) and pure: the window gathers who is asking and
 //! calls in here. A pane nobody leased is driven freely; a leased one refuses other agents. The
 //! person and the orchestrator are never refused and may release any lease.
-//! See docs/wiki/Verification.md.
+//! See docs/site/content/verification.md.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

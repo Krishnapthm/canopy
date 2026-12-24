@@ -1,4 +1,4 @@
-//! The canvas.pane_* commands: open, read, shoot and point canvas panes. See docs/wiki/Agent-Pane-Commands.md.
+//! The canvas.pane_* commands: open, read, shoot and point canvas panes. See docs/site/content/teach-agents.md.
 use super::*;
 
 #[derive(serde::Deserialize)]

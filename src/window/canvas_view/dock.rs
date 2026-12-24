@@ -1,4 +1,4 @@
-//! Browser, simulator and dockable mod panes docked in the Files panel. docs/wiki/Files-Panel.md explains them.
+//! Browser, simulator and dockable mod panes docked in the Files panel. docs/site/content/files.md explains them.
 //!
 //! A pane is docked exactly when a `PanelTab::Pane` names it (`Document::docked`). A docked pane
 //! keeps its rect for the trip back to the canvas but is skipped by drawing, layout and wires. The

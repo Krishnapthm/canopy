@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 520" font-family="Inter, system-ui, sans-serif">
+  <rect width="620" height="520" fill="#fff"/>
+  <text x="40" y="58" font-size="22" font-weight="600" fill="#1b1a17">Billing</text>
+  <rect x="40" y="84" width="540" height="76" rx="12" fill="#fdeeea"/>
+  <circle cx="70" cy="122" r="10" fill="#d1432b"/><text x="70" y="127" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">!</text>
+  <text x="94" y="117" font-size="14" font-weight="600" fill="#7c2213">Your last payment didn't go through</text>
+  <text x="94" y="138" font-size="13" fill="#9c4a3b">We'll try again on Friday. Your plan stays on until then.</text>
+  <rect x="468" y="106" width="92" height="32" rx="16" fill="#d1432b"/><text x="514" y="127" font-size="13" font-weight="600" fill="#fff" text-anchor="middle">Pay now</text>
+  <text x="40" y="206" font-size="15" font-weight="600" fill="#1b1a17">Plan</text>
+  <rect x="40" y="222" width="540" height="84" rx="12" fill="none" stroke="#e4e2dc"/>
+  <text x="62" y="257" font-size="15" font-weight="600" fill="#1b1a17">Team</text><text x="62" y="281" font-size="13" fill="#77756f">5 seats, renews on 1 January</text>
+  <text x="558" y="270" font-size="18" font-weight="600" fill="#1b1a17" text-anchor="end">$40 a month</text>
+  <text x="40" y="350" font-size="15" font-weight="600" fill="#1b1a17">Card</text>
+  <rect x="40" y="366" width="540" height="110" rx="12" fill="none" stroke="#e4e2dc"/>
+  <rect x="62" y="388" width="52" height="34" rx="6" fill="#1b3f9c"/><text x="88" y="410" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">VISA</text>
+  <text x="132" y="404" font-size="14" fill="#1b1a17">Ends in 4242</text><text x="132" y="422" font-size="12" fill="#d1432b">Expired</text>
+  <text x="558" y="411" font-size="14" font-weight="600" fill="#2265d1" text-anchor="end">Update card</text>
+  <text x="62" y="456" font-size="13" fill="#77756f">Receipts go to billing@harbor.example</text>
+</svg>

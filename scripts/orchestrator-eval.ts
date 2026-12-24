@@ -9,7 +9,7 @@
 //   folder (default: a temp folder). scripts/trace-view --evals <file.jsonl> shows results in MLflow.
 //
 // A real run costs tokens on your own plan, one run per task, brain and repeat. It needs a
-// terminal to type the confirmation in and never runs in CI. See docs/wiki/Traces-and-Evals.md.
+// terminal to type the confirmation in and never runs in CI. See docs/canopy/traces-and-evals.md.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
