@@ -105,11 +105,13 @@ struct Replay {
     reply: ToolReply,
     stop_after_requests: Option<usize>,
     steer: Vec<crate::brain::Prompt>,
+    /// What the person sends while a tool runs or waits for them.
+    sent_during_tool: Option<crate::brain::Prompt>,
 }
 
 impl Replay {
     fn new(responses: Vec<Result<Vec<String>, Failure>>) -> Self {
-        Self { responses: responses.into(), requests: vec![], tools: vec![], reply: ToolReply::ok("screen text"), stop_after_requests: None, steer: vec![] }
+        Self { responses: responses.into(), requests: vec![], tools: vec![], reply: ToolReply::ok("screen text"), stop_after_requests: None, steer: vec![], sent_during_tool: None }
     }
 }
 
@@ -121,6 +123,7 @@ impl Host for Replay {
     }
     fn tool(&mut self, _: ToolCallId, tool: Tool, args: Value) -> ToolReply {
         self.tools.push((tool, args));
+        self.steer.extend(self.sent_during_tool.take());
         self.reply.clone()
     }
     fn steer(&mut self) -> Vec<crate::brain::Prompt> { std::mem::take(&mut self.steer) }
@@ -227,6 +230,18 @@ fn stop_drops_the_waiting_messages_and_only_a_later_one_starts_a_turn() {
     assert!(handle.steer().is_empty(), "the stopped turn does not take it");
     assert_eq!(handle.begin(), Some(vec!["sent after the stop".into()]));
     assert!(!handle.stopped.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_message_sent_while_an_act_waits_is_answered_before_the_turn_ends() {
+    let mut host = Replay::new(vec![calling("act"), answering("Also done.")]);
+    host.reply = ToolReply { end: true, ..ToolReply::ok("1. open: done") };
+    host.sent_during_tool = Some("and t2".into());
+    let (events, msgs) = run(&mut host, "http://localhost:1234");
+    assert_eq!(host.requests.len(), 2);
+    assert_eq!(msgs[msgs.len() - 2], Msg::User("and t2".into()));
+    let ends = events.iter().filter(|e| matches!(e, BrainEvent::TurnDone { .. })).count();
+    assert!(ends == 1 && matches!(events.last(), Some(BrainEvent::TurnDone { .. })), "{events:?}");
 }
 
 #[test]

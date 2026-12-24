@@ -308,6 +308,15 @@ fn drop_untaken(msgs: &mut Vec<Msg>, taken: usize) {
     msgs.extend(untaken.into_iter().filter(|m| !matches!(m, Msg::User(_))));
 }
 
+/// Takes what the person sent meanwhile into the turn. Whether there was any: a turn does not end
+/// over a waiting message, as the chat takes it to be over after `TurnDone`.
+fn take_waiting(host: &mut dyn Host, msgs: &mut Vec<Msg>) -> bool {
+    let waiting = host.steer();
+    let any = !waiting.is_empty();
+    msgs.extend(waiting.into_iter().map(Msg::User));
+    any
+}
+
 /// Runs one turn on `msgs` (which ends with the person's message): emits the events and always
 /// ends with `TurnDone`, after an `Error` when it failed.
 pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &mut dyn FnMut(BrainEvent)) {
@@ -318,9 +327,19 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
     let done = |emit: &mut dyn FnMut(BrainEvent), usage: TokenUsage| emit(BrainEvent::TurnDone { usage, cost: None });
     // How many of `msgs` the model has taken: the new messages at the end are not among them.
     let mut taken = msgs.iter().rposition(|m| !matches!(m, Msg::User(_))).map_or(0, |i| i + 1);
-    for round in 0..MAX_ROUNDS {
+    // Rounds since the person's latest message: a new one gets the full count.
+    let mut round = 0;
+    loop {
         if host.stopped() { return done(emit, usage); }
-        if round > 0 { msgs.extend(host.steer().into_iter().map(Msg::User)); }
+        if round == MAX_ROUNDS {
+            let note = format!("I stopped after {MAX_ROUNDS} tool rounds in one turn. Tell me to continue, or give a narrower task.");
+            emit(BrainEvent::Text(note.clone()));
+            msgs.push(Msg::Assistant { text: note, calls: vec![] });
+            if take_waiting(host, msgs) { round = 0; continue; }
+            return done(emit, usage);
+        }
+        if round > 0 && take_waiting(host, msgs) { round = 0; }
+        round += 1;
         bound_files(msgs);
         let mut stream = Stream::new(wire);
         let sent = host.request(&body(wire, &setup.profile.model, &setup.system, msgs, &setup.tools), &mut |d| {
@@ -337,6 +356,8 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         if let Some((message, fix)) = failed {
             drop_untaken(msgs, taken);
             emit(BrainEvent::Error { message, fix });
+            // Folding ends this process: the next start reads the waiting messages from the thread.
+            if fix == Fix::Compact { host.steer(); } else if take_waiting(host, msgs) { round = 0; continue; }
             return done(emit, usage);
         }
         taken = msgs.len();
@@ -349,6 +370,7 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         if !stream.text.is_empty() { emit(BrainEvent::Text(stream.text.clone())); }
         if calls.is_empty() {
             msgs.push(Msg::Assistant { text: stream.text, calls });
+            if take_waiting(host, msgs) { round = 0; continue; }
             return done(emit, usage);
         }
         msgs.push(Msg::Assistant { text: stream.text, calls: calls.clone() });
@@ -371,12 +393,11 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
             results.push((c.id.clone(), clip(&reply.text), reply.ok));
         }
         msgs.push(Msg::Results(results));
-        if quiet && !failed { return done(emit, usage); }
+        if quiet && !failed {
+            if take_waiting(host, msgs) { round = 0; continue; }
+            return done(emit, usage);
+        }
     }
-    let note = format!("I stopped after {MAX_ROUNDS} tool rounds in one turn. Tell me to continue, or give a narrower task.");
-    emit(BrainEvent::Text(note.clone()));
-    msgs.push(Msg::Assistant { text: note, calls: vec![] });
-    done(emit, usage);
 }
 
 // ---- curl ---------------------------------------------------------------------------
