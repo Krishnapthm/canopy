@@ -1585,7 +1585,7 @@ impl Vt {
         !self.search_active && self.packed.get() != Some(self.activity())
     }
 
-    /// Packs scrollback out of view (Ghostty's LZ4 pages, about a tenth of the memory), for a
+    /// Packs scrollback out of view (Ghostty's LZ4 pages, a small fraction of the memory), for a
     /// millisecond or so at a time: true while some is left. Reading packed history (a scroll, a
     /// selection, a search) restores what it touches, so nothing else needs to know.
     pub fn pack_some(&mut self) -> bool {

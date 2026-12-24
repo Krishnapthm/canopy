@@ -73,6 +73,12 @@ Sometimes you want one terminal in its own window, for example on a second monit
 
 Enter a terminal, then press `Cmd+=`, `Cmd+-` or `Cmd+0` (`Ctrl+=`, `Ctrl+-` or `Ctrl+0` on Linux and Windows) to make that terminal's text larger, smaller or default. The program refits its columns and rows. Text size resets when Canopy restarts.
 
+## History
+
+A terminal keeps its last 10,000 lines, or fewer when long or heavily colored lines reach 10 MB first. Scroll up in an entered terminal, or search it, to read them.
+
+Leave as many terminals open as you like: two seconds after a terminal goes quiet, Canopy packs the history you are not looking at into a small fraction of its memory. Nothing is dropped. Scrolling, selecting and searching unpack what they touch.
+
 ## After a restart
 
 Because [herdr-core](herdr-core) runs your terminals, they are still there when you reopen Canopy. Reattached plain shells such as `zsh`, `bash`, `fish` and `pwsh` show a clean screen and redraw their prompt instead of replaying old output. Agents and other programs are left exactly as they were.
