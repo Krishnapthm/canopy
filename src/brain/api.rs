@@ -295,8 +295,8 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
     let mut turn_total = 0;
     let done = |emit: &mut dyn FnMut(BrainEvent), usage: TokenUsage| emit(BrainEvent::TurnDone { usage, cost: None });
     for round in 0..MAX_ROUNDS {
-        if round > 0 { msgs.extend(host.steer().into_iter().map(Msg::User)); }
         if host.stopped() { return done(emit, usage); }
+        if round > 0 { msgs.extend(host.steer().into_iter().map(Msg::User)); }
         let mut stream = Stream::new(wire);
         let sent = host.request(&body(wire, &setup.profile.model, &setup.system, msgs, &setup.tools), &mut |d| {
             for event in stream.data(d) { emit(event); }
@@ -419,18 +419,44 @@ impl Drop for BodyFile {
     fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
 }
 
-/// The running curl, so a stop can end it.
+/// What a stop reaches: the running curl and the messages still waiting. The stop flag changes
+/// only under the lock of `pending`, so a stop and a starting turn cannot pass each other.
 #[derive(Default)]
 struct Handle {
     stopped: AtomicBool,
     child: Mutex<Option<Child>>,
+    pending: Mutex<VecDeque<Prompt>>,
 }
 
 impl Handle {
-    /// Ends the request in flight and makes the loop stop at its next check.
+    fn pending(&self) -> std::sync::MutexGuard<'_, VecDeque<Prompt>> { self.pending.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    /// Ends the request in flight, drops what waits and makes the loop stop at its next check.
     fn stop(&self) {
+        let mut pending = self.pending();
         self.stopped.store(true, Ordering::SeqCst);
+        pending.clear();
+        self.kill();
+    }
+
+    fn kill(&self) {
         if let Some(child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { let _ = child.kill(); }
+    }
+
+    /// The messages that start the next turn, if any wait. An earlier stop does not reach it.
+    fn begin(&self) -> Option<Vec<Prompt>> {
+        let mut pending = self.pending();
+        if pending.is_empty() { return None; }
+        self.stopped.store(false, Ordering::SeqCst);
+        Some(pending.drain(..).collect())
+    }
+
+    /// The messages that join the running turn: none once it is stopped, as a message sent after
+    /// the stop starts a turn of its own.
+    fn steer(&self) -> Vec<Prompt> {
+        let mut pending = self.pending();
+        if self.stopped.load(Ordering::SeqCst) { return vec![]; }
+        pending.drain(..).collect()
     }
 }
 
@@ -439,7 +465,6 @@ struct Curl {
     name: String,
     profile: ApiProfile,
     handle: Arc<Handle>,
-    pending: Arc<Mutex<VecDeque<Prompt>>>,
     events: async_channel::Sender<BrainEvent>,
     replies: std::sync::mpsc::Receiver<(ToolCallId, ToolReply)>,
 }
@@ -459,7 +484,7 @@ impl Host for Curl {
         };
         *self.handle.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
         // A stop that came before the child was stored must still end it.
-        if self.handle.stopped.load(Ordering::SeqCst) { self.handle.stop(); }
+        if self.handle.stopped.load(Ordering::SeqCst) { self.handle.kill(); }
         let wrote = stdin.write_all(config(&self.profile, key.as_deref()).as_bytes());
         drop(stdin);
         wrote.map_err(|e| Failure::Local(format!("cannot talk to curl: {e}")))?;
@@ -495,7 +520,7 @@ impl Host for Curl {
         ToolReply::error("stopped by the user")
     }
 
-    fn steer(&mut self) -> Vec<Prompt> { self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect() }
+    fn steer(&mut self) -> Vec<Prompt> { self.handle.steer() }
 
     fn stopped(&self) -> bool { self.handle.stopped.load(Ordering::SeqCst) }
 }
@@ -522,21 +547,18 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
     let (input, inbox) = async_channel::unbounded::<Input>();
     let (events, outbox) = async_channel::unbounded::<BrainEvent>();
     let handle = Arc::new(Handle::default());
-    let pending = Arc::new(Mutex::new(VecDeque::<Prompt>::new()));
     let (wake, work) = std::sync::mpsc::channel::<()>();
     let stopping = Arc::new(AtomicBool::new(false));
     let (answer, replies) = std::sync::mpsc::channel::<(ToolCallId, ToolReply)>();
 
     let worker = {
-        let (handle, pending, events) = (handle.clone(), pending.clone(), events);
+        let (handle, events) = (handle.clone(), events);
         std::thread::spawn(move || {
             let setup = Setup { name: spec.name.clone(), profile: spec.profile.clone(), system: spec.system.clone(), tools: if spec.tools { orchestrator::definitions_with_ask() } else { vec![] } };
             let mut msgs = spec.history;
-            let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), pending: pending.clone(), events: events.clone(), replies };
+            let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), events: events.clone(), replies };
             while work.recv().is_ok() {
-                let queued: Vec<Prompt> = pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
-                if queued.is_empty() { continue; }
-                handle.stopped.store(false, Ordering::SeqCst);
+                let Some(queued) = handle.begin() else { continue };
                 msgs.extend(queued.into_iter().map(Msg::User));
                 run_turn(&setup, &mut msgs, &mut host, &mut |e| { let _ = events.send_blocking(e); });
             }
@@ -547,16 +569,17 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
         Arc::new(move || handle.stop())
     };
     let stop_flag = stopping.clone();
+    let dispatch = handle.clone();
     std::thread::spawn(move || {
         while let Ok(item) = inbox.recv_blocking() {
             match item {
                 Input::Command(BrainCommand::SendUser(t) | BrainCommand::Steer(t)) => {
-                    pending.lock().unwrap_or_else(|e| e.into_inner()).push_back(t);
+                    dispatch.pending().push_back(t);
                     let _ = wake.send(());
                 }
                 Input::Command(BrainCommand::ToolReply { id, reply }) => { let _ = answer.send((id, reply)); }
                 Input::Command(BrainCommand::Interrupt) => {
-                    handle.stop();
+                    dispatch.stop();
                     // Frees a turn that waits for a tool.
                     let _ = answer.send((ToolCallId(String::new()), ToolReply::default()));
                 }

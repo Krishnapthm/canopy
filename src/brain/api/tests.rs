@@ -218,6 +218,18 @@ fn a_message_sent_during_a_turn_joins_the_next_request() {
 }
 
 #[test]
+fn stop_drops_the_waiting_messages_and_only_a_later_one_starts_a_turn() {
+    let handle = Handle::default();
+    handle.pending().push_back("sent mid-turn".into());
+    handle.stop();
+    assert!(handle.begin().is_none(), "no queued turn runs after a stop");
+    handle.pending().push_back("sent after the stop".into());
+    assert!(handle.steer().is_empty(), "the stopped turn does not take it");
+    assert_eq!(handle.begin(), Some(vec!["sent after the stop".into()]));
+    assert!(!handle.stopped.load(Ordering::SeqCst));
+}
+
+#[test]
 fn a_failed_request_is_one_error_then_the_end_of_the_turn() {
     let mut host = Replay::new(vec![Err(Failure::Http { status: 401, detail: "invalid x-api-key".into() })]);
     let (events, _) = run(&mut host, "https://api.anthropic.com");
