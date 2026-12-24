@@ -77,6 +77,9 @@ pub struct Codex {
     quiet: Option<ToolCallId>,
     /// A `look` or `act` of this turn failed, so it does not end quietly: the model has to say so.
     failed: bool,
+    /// The person's message was steered into this turn. The model may not have read it, so the
+    /// turn is not interrupted: the message would be lost with it.
+    steered: bool,
     /// The user's MCP servers, turned off in this thread.
     servers: Vec<String>,
 }
@@ -86,7 +89,7 @@ impl Codex {
         Self {
             launch, next_id: 0, requests: HashMap::new(), thread: None, thread_refused: false, turn: None, stop_asked: false, active: false,
             queued: vec![], pending: HashMap::new(), always: Default::default(), usage: TokenUsage::default(), spent_before: None, error_reported: false,
-            calls: HashMap::new(), quiet: None, failed: false, servers: vec![],
+            calls: HashMap::new(), quiet: None, failed: false, steered: false, servers: vec![],
         }
     }
 
@@ -141,6 +144,7 @@ impl Codex {
             self.queued.push(prompt);
             if std::mem::take(&mut self.thread_refused) { step.writes.push(self.start_thread()); }
         } else if let (true, Some(turn)) = (self.active, self.turn.clone()) {
+            self.steered = true;
             let params = json!({"threadId": self.thread, "expectedTurnId": turn, "input": files::codex_input(&prompt)});
             step.writes.push(self.request("turn/steer", params, Request::Other));
         } else {
@@ -161,6 +165,7 @@ impl Codex {
         self.error_reported = false;
         self.quiet = None;
         self.failed = false;
+        self.steered = false;
     }
 
     fn interrupt(&mut self, thread: String, turn: String) -> String {
@@ -412,7 +417,7 @@ impl Codex {
                 // The result is recorded now, so stopping here costs no further model call.
                 if self.quiet.as_ref().is_some_and(|id| params["item"]["id"] == id.0.as_str()) {
                     self.quiet = None;
-                    if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) { step.writes.push(self.interrupt(thread, turn)); }
+                    if !self.steered && let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) { step.writes.push(self.interrupt(thread, turn)); }
                 }
             }
             Some("thread/tokenUsage/updated") => {
@@ -860,6 +865,20 @@ mod tests {
         codex.command(BrainCommand::SendUser("again".into()));
         codex.line(r#"{"method":"turn/started","params":{"turn":{"id":"turn-2"}}}"#);
         assert!(act(&mut codex, "c3", true), "the next turn is its own");
+    }
+
+    #[test]
+    fn a_message_sent_while_an_approval_waits_is_not_cut_off() {
+        let mut codex = acting();
+        let step = codex.line(r#"{"id":"c1","method":"item/tool/call","params":{"callId":"c1","tool":"act","arguments":{}}}"#);
+        let [BrainEvent::Tool { id, .. }] = step.events.as_slice() else { panic!("{:?}", step.events) };
+        assert_eq!(sent(&codex.command(BrainCommand::Steer("and close the notes".into())))[0]["method"], "turn/steer");
+        codex.command(BrainCommand::ToolReply { id: id.clone(), reply: ToolReply { end: true, ..ToolReply::ok("done") } });
+        assert!(codex.line(r#"{"method":"item/completed","params":{"item":{"type":"dynamicToolCall","id":"c1"}}}"#).writes.is_empty());
+        codex.line(r#"{"method":"turn/completed","params":{"turn":{"status":"completed"}}}"#);
+        codex.command(BrainCommand::SendUser("again".into()));
+        codex.line(r#"{"method":"turn/started","params":{"turn":{"id":"turn-2"}}}"#);
+        assert!(act(&mut codex, "c2", true), "the next turn ends quietly again");
     }
 
     #[test]
