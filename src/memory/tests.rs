@@ -269,6 +269,20 @@ fn search_ranks_caps_and_skips_scratch_and_superseded() {
     assert!(s.search("zzzz").is_empty());
 }
 
+#[test]
+fn search_reads_the_end_of_a_long_transcript() {
+    let (s, _d) = store("search-tail");
+    let dir = s.threads_dir(&slug("canopy"));
+    let old = "{\"text\":\"ancient pangolin\"}\n";
+    let filler = format!("{{\"text\":\"{}\"}}\n", "é".repeat(500));
+    s.write(&dir.join("a.jsonl"), &format!("{old}{}{{\"text\":\"fresh quokka\"}}\n", filler.repeat(400))).unwrap();
+    // One line longer than the limit: its end is still searched.
+    s.write(&dir.join("b.jsonl"), &format!("{}narwhal\n", "é".repeat(200_000))).unwrap();
+    assert_eq!(s.search("quokka").len(), 1);
+    assert_eq!(s.search("narwhal").len(), 1);
+    assert!(s.search("pangolin").is_empty(), "only the recent end is read");
+}
+
 fn helper(id: &str) -> Role { Role::Helper(HelperId::parse(id).unwrap()) }
 fn no_editor(_: &std::path::Path) -> Result<(), String> { panic!("no editor in tests") }
 

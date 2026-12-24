@@ -10,7 +10,7 @@ pub struct Hit { pub file: String, pub snippet: String }
 
 const TOP: usize = 5;
 const SNIPPET: usize = 160;
-/// Past this much of one file, search stops reading it.
+/// As much of one file as search reads.
 const FILE_LIMIT: usize = 256 * 1024;
 
 impl Store {
@@ -39,11 +39,22 @@ impl Store {
     }
 }
 
+/// The start of a file, or the end of a transcript (from a whole line on): new messages are
+/// appended there.
 fn read_capped(path: &Path) -> String {
-    use std::io::Read;
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
+    let transcript = path.extension().is_some_and(|e| e == "jsonl");
+    let skip = if transcript { f.metadata().map_or(0, |m| m.len()).saturating_sub(FILE_LIMIT as u64) } else { 0 };
+    // One byte earlier, to see whether the cut falls on a line boundary.
+    if skip > 0 && f.seek(SeekFrom::Start(skip - 1)).is_err() { return String::new(); }
     let mut buf = vec![];
-    if let Ok(f) = std::fs::File::open(path) { let _ = f.take(FILE_LIMIT as u64).read_to_end(&mut buf); }
-    String::from_utf8_lossy(&buf).into_owned()
+    let _ = f.take(FILE_LIMIT as u64 + u64::from(skip > 0)).read_to_end(&mut buf);
+    let from = if skip == 0 { 0 } else {
+        // A line longer than the limit: keep its end, from a whole character.
+        buf.iter().position(|b| *b == b'\n').filter(|at| at + 1 < buf.len()).map_or_else(|| buf.iter().skip(1).position(|b| b & 0xc0 != 0x80).map_or(buf.len(), |i| i + 1), |at| at + 1)
+    };
+    String::from_utf8_lossy(&buf[from..]).into_owned()
 }
 
 fn snippet(line: &str) -> String {
