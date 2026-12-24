@@ -270,6 +270,8 @@ fn look_step(args: &Value) -> Option<(&'static str, String)> {
         orchestrator::Look::Setting(key) => ("Read setting", key),
         orchestrator::Look::Screenshot(pane) => ("Took a screenshot of", pane),
         orchestrator::Look::Changes(pane) => ("Read the changes of", pane),
+        orchestrator::Look::Instructions(name) => ("Read instructions", name),
+        orchestrator::Look::Sims => ("Listed simulators", String::new()),
     })
 }
 
@@ -594,6 +596,10 @@ pub struct Chat {
     pub warmed: bool,
     /// The turn and need of each helper's last report, so one turn reports once.
     reported: BTreeMap<String, (u64, Need)>,
+    /// The user's instructions as the running process was started with them, and the problems
+    /// already told.
+    pub notes: String,
+    pub told_problems: Vec<String>,
 }
 
 /// The helper cards of `thread`, as (terminal, name).
@@ -621,7 +627,7 @@ impl Chat {
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
-            warmed: false, reported: BTreeMap::new() }
+            warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -855,13 +861,14 @@ impl Chat {
         work.approvals.extend(self.dropped_approvals.iter().cloned());
         let from = thread.meta().last_brain.filter(|b| *b != r.name).map(|b| brain_label(&b, profiles));
         if let Some(profile) = r.api {
-            return Ok(Start::Api(self.api_spec(r.name, profile, &thread, from.map(|f| (f, work)))));
+            return Ok(Start::Api(self.api_spec(r.name, profile, &thread, from.map(|f| (f, work)), person.orchestrator_instructions)));
         }
         let headless = programs::headless(&r.program);
         // Codex takes its two tools at `thread/start` only, so it always starts anew.
         let resumes = headless.as_ref().is_none_or(|h| h.format == EventFormat::ClaudeStreamJson);
         let session = thread.session(&r.program).filter(|_| resumes);
-        let prompt = orchestrator::PROMPT;
+        let notes = orchestrator::Instructions::of(person.orchestrator_instructions).section();
+        let prompt = format!("{}{notes}", orchestrator::PROMPT);
         let instructions = match from {
             // A new brain starts from the packet: the memory, the summary and the turns are in it.
             Some(from) => format!("{prompt}\n\n{}", self.packet(&thread, &from, &work, DEFAULT_WINDOW as usize, true)),
@@ -909,8 +916,8 @@ impl Chat {
     /// An API brain keeps no session of its own: each start gets the role, the memory boot packet,
     /// the thread's summary and the turns since it, so a restart or a compaction loses nothing. After
     /// a brain change the boot packet and summary come in the handoff packet, with the open work.
-    fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, handoff: Option<(String, OpenWork)>) -> api::ApiSpec {
-        let mut system = orchestrator::PROMPT.to_owned();
+    fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, handoff: Option<(String, OpenWork)>, instructions: bool) -> api::ApiSpec {
+        let mut system = format!("{}{}", orchestrator::PROMPT, orchestrator::Instructions::of(instructions).section());
         if let Some((from, work)) = handoff {
             system.push_str(&format!("\n\n{}", self.packet(thread, &from, &work, profile.window() as usize, false)));
         } else {

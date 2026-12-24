@@ -225,6 +225,7 @@ impl AppWindow {
                         ("icons/bot.svg", "Switch brain", "chat.brain"),
                         ("icons/square-terminal.svg", "Open in terminal", "chat.terminal"),
                         ("icons/layers.svg", "Open memory", "chat.memory"),
+                        ("icons/file-text.svg", "Edit instructions", "chat.instructions"),
                     ].map(|(icon, label, command)| Item::new(label, command, json!({})).icon(icon, true));
                     this.open_list_menu(items.into(), None, window, cx);
                 })))

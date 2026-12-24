@@ -343,7 +343,9 @@ impl AppWindow {
             Err(error) => {
                 set_screen(view, Screen::Failed(error.clone()), cx);
                 // Only the person needs the toast: an agent that asked reads the error in its reply.
-                if pending.waiting.is_empty() { self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":error.clone()}}), window, cx); }
+                if !pending.waiting.iter().any(|w| matches!(w, Waiter::Opened { .. })) {
+                    self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":error.clone(),"level":"error","action":{"name":"pane.focus","args":{"pane":pane}}}}), window, cx);
+                }
                 Err(error)
             }
         };
@@ -513,6 +515,7 @@ impl AppWindow {
                 this.canvas_state.shutting_down_sims.remove(&udid);
                 let current = this.canvas_state.doc.panes.iter().any(|p| p.id == id && p.sim() == Some(&udid));
                 if result.is_ok() {
+                    this.canvas_state.booted_sims.remove(&udid);
                     let affected: Vec<_> = this.canvas_state.doc.panes.iter().filter(|p| p.sim() == Some(&udid)).map(|p| p.id.clone()).collect();
                     this.forget_annotations(&affected, cx);
                     if current && close {
@@ -919,7 +922,7 @@ impl AppWindow {
     }
 
     /// The known device of a sim pane, while it still is the pane's simulator.
-    fn sim_device(&self, card: &canvas::Pane) -> Option<&Device> {
+    pub(super) fn sim_device(&self, card: &canvas::Pane) -> Option<&Device> {
         self.canvas_state.sims.get(&card.id)?.device.as_ref().filter(|d| card.sim() == Some(d.udid.as_str()))
     }
 

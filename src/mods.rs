@@ -469,6 +469,13 @@ pub fn pane_shape(kind: &str) -> Option<PaneShape> {
     PANE_SHAPES.read().unwrap().get(kind).map(|shape| shape.unwrap_or_default())
 }
 
+/// The mods that draw a pane, by name.
+pub fn pane_kinds() -> Vec<String> {
+    let mut kinds: Vec<String> = PANE_SHAPES.read().unwrap().keys().filter_map(|k| k.strip_prefix("mod:")).map(str::to_owned).collect();
+    kinds.sort();
+    kinds
+}
+
 /// Every mod folder that has a main.js. Refreshes the canvas pane shapes.
 pub fn scan() -> Vec<Found> {
     let mut found = scan_dir(&mods_dir(), "");

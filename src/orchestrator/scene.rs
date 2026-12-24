@@ -40,6 +40,8 @@ pub struct SpaceRow {
     pub name: String,
     pub folder: String,
     pub shown: bool,
+    /// Why it cannot be closed: text only the user may delete.
+    pub blocked: Option<String>,
 }
 
 impl SpaceRow {
@@ -64,6 +66,14 @@ pub struct Scene {
     /// Helpers the orchestrator started that still run.
     pub helpers: usize,
     pub max_helpers: usize,
+    /// Whether this computer has iOS simulators.
+    pub simulators: bool,
+    /// Simulator panes whose device the orchestrator booted and no helper holds.
+    pub own_sims: Vec<String>,
+    /// The installed pane mods, without `mod:`.
+    pub mods: Vec<String>,
+    /// The names of the user's instruction files.
+    pub instructions: Vec<String>,
 }
 
 /// Untrusted text as one short line that cannot close the markers around it.

@@ -157,6 +157,9 @@ pub(super) struct State {
     /// The folder button opened the panel for the file tree, with no tab needed.
     pub files: bool,
     pub popped: HashMap<String, WindowHandle<PopOut>>,
+    /// Devices (udid) the orchestrator booted: it may shut these down unasked.
+    // shortcut: one the user shut down and booted again elsewhere still counts until the app restarts.
+    pub booted_sims: std::collections::HashSet<String>,
     save: canvas::SaveSchedule,
     pub space_down: bool,
     pub hand: bool,
@@ -431,6 +434,7 @@ impl State {
             recent: Vec::new(),
             files: false,
             popped: HashMap::new(),
+            booted_sims: Default::default(),
             save: canvas::SaveSchedule::default(),
             space_down: false,
             hand: false,
