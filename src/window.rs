@@ -3576,7 +3576,7 @@ impl AppWindow {
             "canvas.pane_quote" => {
                 if !self.quote_pdf_selection(window, cx) { self.quote_image(window, cx); }
             }
-            "canvas.pdf_copy_selection" | "canvas.pdf_find" | "canvas.pdf_highlight" | "canvas.pdf_prev" | "canvas.pdf_next" | "canvas.pdf_zoom_out" | "canvas.pdf_zoom_reset" | "canvas.pdf_zoom_in" | "canvas.pdf_clear" => self.pdf_command(name, window, cx),
+            "canvas.pdf_copy_selection" | "canvas.pdf_find" | "canvas.pdf_highlight" | "canvas.pdf_prev" | "canvas.pdf_next" | "canvas.pdf_zoom_out" | "canvas.pdf_zoom_reset" | "canvas.pdf_zoom_in" | "canvas.pdf_clear" => self.pdf_command(name, a["pane"].as_str(), window, cx),
             "app.menu" => {
                 let Some(target) = crate::app_menu::popup(&self.canvas_state.doc.view, a["group"].as_str()) else {
                     return self.fail("Unknown main menu group");

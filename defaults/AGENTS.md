@@ -628,6 +628,9 @@ The main ones:
   checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
   peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
   from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
+  Only the orchestrator or the person may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
+  `canvas.browser_clear`, `canvas.browser_cookies` and `canvas.pdf_clear`. `canvas.browser_tab_close` and
+  `canvas.sim_shutdown` need the pane wired to you; name it with `pane`.
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).

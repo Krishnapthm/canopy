@@ -296,12 +296,29 @@ mod tests {
         let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
         let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
             "canvas.pane_lease", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check",
-            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.instructions", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review"];
+            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.instructions", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review",
+            "space.close", "layout.reset", "file.trash", "panel.close_tab", "canvas.browser_tab_close", "canvas.browser_clear", "canvas.browser_cookies", "canvas.sim_shutdown", "canvas.pdf_clear"];
         want.sort_unstable();
         let mut got = gated.clone();
         got.sort_unstable();
         assert_eq!(got, want, "a command's authority changed: update docs/site/content/actions-and-approvals.md and this table");
         // Anything that closes or ends something is never open to every agent.
         for c in crate::commands::COMMANDS.iter().filter(|c| c.effect == Effect::Destroys) { assert_ne!(c.authority, Authority::Anyone, "{}", c.name); }
+    }
+
+    /// A command left on the defaults is open to every agent, so one that sounds destructive, or
+    /// asks before it runs, must say what it is.
+    #[test]
+    fn destructive_commands_are_marked() {
+        const WORDS: [&str; 10] = ["close", "kill", "quit", "reset", "trash", "clear", "forget", "remove", "shutdown", "stop"];
+        // Sound destructive and lose nothing: what they close or clear can be shown, run or drawn again.
+        const HARMLESS: [&str; 9] = ["app.zoom_reset", "canvas.zoom_reset", "canvas.pdf_zoom_reset", "canvas.clear_finished", "chat.stop", "orchestrator.clear", "overlay.close", "panel.close", "wire.remove"];
+        for c in crate::commands::COMMANDS {
+            let verb = c.name.rsplit('.').next().unwrap();
+            let sounds = verb.split('_').any(|word| WORDS.contains(&word) || word == "delete") || c.args.iter().any(|a| a.name == "confirmed");
+            if sounds && !HARMLESS.contains(&c.name) {
+                assert_eq!(c.effect, Effect::Destroys, "{}: give it an Authority and Effect::Destroys in commands.rs, or list it as harmless here", c.name);
+            }
+        }
     }
 }

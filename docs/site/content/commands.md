@@ -1896,6 +1896,8 @@ No arguments.
 
 ## `canvas.pdf_clear`
 
-Clear all highlights in the last selected PDF pane.
+Clear all highlights in the named or last selected PDF pane.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `pane` | no |

@@ -101,7 +101,8 @@ Useful canvas commands: `canvas.fit` (fit the space in view, or back),
 
 `file.rename {from, to}`, `file.copy {from, to | into}`, `file.move {from, to | into}`,
 `file.mkdir {path}`, `file.new {path}`, `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app)
-take absolute paths; `into` picks a free name inside a folder.
+take absolute paths; `into` picks a free name inside a folder. Only the orchestrator may run
+`file.trash` through Canopy.
 `file.mode {path, mode: "source" | "preview", pane?}` switches Markdown, JSONL,
 HTML and SVG between source and preview. On macOS, `preview.external {path}`
 opens an image or PDF in Apple Preview.

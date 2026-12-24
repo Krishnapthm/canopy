@@ -47,6 +47,11 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 | An agent, over wired panes | Message, read, group, close |
 | Any agent | List panes |
 
+Some commands destroy something that does not come back, so agents cannot run them just because they can reach Canopy:
+
+- Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through Canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
+- Also an agent wired to the pane: close one of its browser tabs, or shut down its simulator.
+
 An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
 
 > **Careful:** these rules guard against agent mistakes. They are not a security boundary against other programs on your Mac.

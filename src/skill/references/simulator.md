@@ -79,7 +79,7 @@ Drive a device only through `canopy pane`, never `xcrun simctl` (it skips the le
 - `canopy pane close p4` removes the pane and leaves the device running.
 - `canopy do canvas.sim_shutdown '{"pane":"p4"}'` turns the device off (only when
   asked) and shows the picker; add `"close":true` to remove the pane too. The
-  reply waits for Xcode and says `shutdown` or why it failed.
+  reply waits for Xcode and says `shutdown` or why it failed. It needs `pane`, wired to you.
 If the person shuts the device down in Xcode, the pane shows it as shut down with
 a Boot button; `canopy pane read` then reports `state: shutdown`.
 
