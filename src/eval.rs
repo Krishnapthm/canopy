@@ -169,7 +169,8 @@ impl World {
         let spaces = self.spaces.iter().map(|(id, name, folder)| SpaceRow { id: id.clone(), name: name.clone(), folder: folder.display().to_string(), shown: *id == self.shown, blocked: self.blocked[id].as_str().map(str::to_owned) }).collect();
         Scene { rows, spaces, agents: vec!["claude".into(), "codex".into()], helpers: self.helpers, max_helpers: self.max_helpers,
             simulators: self.simulators, mods: self.mods.clone(), instructions: self.notes().names(),
-            own_sims: self.panes.iter().map(|p| p.id.clone()).filter(held).collect() }
+            own_sims: self.panes.iter().map(|p| p.id.clone()).filter(held).collect(),
+            reopens: self.panes.iter().filter(|p| !matches!(p.kind.as_str(), "terminal" | "agent")).map(|p| p.id.clone()).collect() }
     }
 
     fn notes(&self) -> Instructions { Instructions::load(&self.instructions) }

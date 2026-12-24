@@ -98,6 +98,7 @@ fn scene() -> Scene {
         agents: vec!["claude".into(), "codex".into()],
         helpers: 1,
         max_helpers: 2,
+        reopens: vec!["f1".into()],
         ..Default::default()
     }
 }
@@ -167,6 +168,10 @@ fn only_what_destroys_asks_under_the_default_policy() {
     assert!(asks(json!({"do": "set", "key": "orchestrator_confirm", "value": "never"})), "nor by the field's name");
     assert!(call(json!([{"do": "set", "key": "core", "value": "/tmp/x"}])).unwrap_err().contains("only the user"));
     assert!(!asks(json!({"do": "close", "pane": "f1"})));
+    // A pane Undo cannot bring back whole asks: a second tab or highlights would be gone.
+    let close = json!({"do": "close", "pane": "f1"});
+    let partial = Scene { reopens: vec![], ..scene() };
+    assert_eq!(call(json!([close])).unwrap().actions[0].effect(&partial), crate::tier::Effect::Destroys);
     assert!(!asks(json!({"do": "set", "key": "canvas.color", "value": "#0000ff"})));
 }
 

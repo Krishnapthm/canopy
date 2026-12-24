@@ -27,7 +27,7 @@ Click **Undo** on the latest line to take it back. Your next message tells it wh
 
 ## approvals
 
-Before it ends an agent, closes a terminal or a space, shuts down a simulator someone else is using, or changes a guarded setting, you get a card. Nothing in that step runs until you answer.
+Before it ends an agent, closes a terminal or a space, closes a pane that Undo cannot bring back whole (a browser with several tabs, an image, a PDF, a visual or most mod panes), shuts down a simulator someone else is using, or changes a guarded setting, you get a card. Nothing in that step runs until you answer.
 
 ![An approval card with Deny, Always allow and Allow buttons](shots/orchestrator-approval)
 

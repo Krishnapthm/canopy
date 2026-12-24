@@ -567,10 +567,10 @@ impl Action {
                 Ref::Pane(PaneId(id)) if scene.own_sims.contains(id) => Effect::Changes,
                 Ref::Pane(_) | Ref::Made(_) => Effect::Destroys,
             },
-            // A terminal's programs end with it; any other pane can be opened again.
-            Action::Close { pane } => match scene.of(pane).map(|r| &r.kind) {
-                Some(PaneKind::Note | PaneKind::Other(_)) => Effect::Changes,
-                Some(PaneKind::Terminal | PaneKind::Agent(_)) | None => Effect::Destroys,
+            // A terminal's programs end with it, and much of what other panes hold is gone too.
+            Action::Close { pane } => match pane {
+                Ref::Pane(PaneId(id)) if scene.reopens.contains(id) => Effect::Changes,
+                Ref::Pane(_) | Ref::Made(_) => Effect::Destroys,
             },
             Action::Set { .. } if self.guarded() => Effect::Destroys,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }

@@ -123,6 +123,19 @@ fn pane_title(pane: &canvas::Pane) -> String {
     }
 }
 
+/// How Undo opens a closed pane again, and whether that brings back all it held. `None`: it
+/// cannot open it.
+fn reopening(pane: &canvas::Pane) -> Option<(Open, bool)> {
+    match &pane.kind {
+        canvas::Kind::File { path, role } => Some((Open::File(path.clone()), *role == canvas::FileRole::Doc)),
+        // One address comes back: not the other tabs, a fixed size or the local file it shows.
+        canvas::Kind::Browser { tabs, viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), tabs.len() == 1 && viewport.is_none() && source.is_none())),
+        canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| (Open::Sim(Some(udid.clone())), true)),
+        canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some((Open::Note, true)),
+        canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
+    }
+}
+
 impl AppWindow {
     pub(super) fn label_of(&self, addr: &str, key: &str) -> Option<&str> {
         self.live.get(addr)?["labels"][key].as_str().filter(|v| !v.is_empty())
@@ -602,8 +615,9 @@ impl AppWindow {
         // A device is ours to shut down when we booted it and no helper holds a pane of it.
         let held = |udid: &str| doc.panes.iter().any(|p| p.sim() == Some(udid) && self.leases.holder(&p.id).is_some());
         let own_sims = doc.panes.iter().filter(|p| p.sim().is_some_and(|udid| self.canvas_state.booted_sims.contains(udid) && !held(udid))).map(|p| p.id.clone()).collect();
+        let reopens = doc.panes.iter().filter(|p| reopening(p).is_some_and(|(_, whole)| whole)).map(|p| p.id.clone()).collect();
         Scene { rows, spaces, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize,
-            simulators: crate::sim::available(), own_sims, mods: crate::mods::pane_kinds(),
+            simulators: crate::sim::available(), own_sims, reopens, mods: crate::mods::pane_kinds(),
             instructions: Instructions::of(self.person.orchestrator_instructions).names() }
     }
 
@@ -867,14 +881,12 @@ impl Canvas for Hands<'_, '_> {
 
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
         let found = self.pane(pane)?;
-        let again = match &found.kind {
-            canvas::Kind::Terminal { .. } => { self.command("terminal.kill", json!({"terminal": pane.0}))?; return Ok(None) }
-            canvas::Kind::File { path, .. } => Some(Open::File(path.clone())),
-            canvas::Kind::Browser { .. } => Some(Open::Browser(found.url().unwrap_or_default().to_owned())),
-            canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| Open::Sim(Some(udid.clone()))),
-            canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some(Open::Note),
-            _ => None,
-        };
+        if matches!(found.kind, canvas::Kind::Terminal { .. }) {
+            self.command("terminal.kill", json!({"terminal": pane.0}))?;
+            return Ok(None);
+        }
+        // A partial one (the front tab) is still worth offering once the user allowed the close.
+        let again = reopening(found).map(|(open, _)| open);
         self.command("canvas.close", json!({"pane": pane.0}))?;
         Ok(again)
     }
