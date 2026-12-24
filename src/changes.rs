@@ -86,7 +86,8 @@ impl Since {
         // A submodule's work tree has filters of its own config: it is not looked into.
         let ignore = "--ignore-submodules=dirty";
         let (tracked, cut_a, ok) = git(dir, &off, &["diff", &self.base, "--name-status", "-z", "--no-renames", ignore, "--"])?;
-        if !ok { return Err(format!("git cannot compare {} with {}", dir.display(), self.base)); }
+        // Git stopped at the size limit did not fail: the list is shortened.
+        if !ok && !cut_a { return Err(format!("git cannot compare {} with {}", dir.display(), self.base)); }
         let (untracked, cut_b, _) = git(dir, &off, &["ls-files", "--others", "--exclude-standard", "-z"])?;
         // A path is one line, whatever bytes it holds.
         let line = |status: &str, path: &str| format!("{status} {}\n", path.replace(char::is_control, "?"));
@@ -176,6 +177,26 @@ mod tests {
         assert!(report.contains("A first") && report.contains("+by the helper"), "{report}");
         // From the commit's own second on, it was there.
         assert!(since(&dir, 1_700_001_000_000).unwrap().report().unwrap().starts_with("No changes"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_very_large_change_is_shortened_not_refused() {
+        let dir = std::env::temp_dir().join(format!("canopy-large-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let run = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args)
+            .output().unwrap().status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        // The list of names alone is far over the limit, and more than a pipe holds.
+        for n in 0..1500 { std::fs::write(dir.join(format!("{n:0>200}")), "x\n").unwrap(); }
+        run(&["add", "."]);
+        run(&["commit", "-qm", "many"]);
+        let report = Since { folder: dir.clone(), base: EMPTY.to_owned() }.report().unwrap();
+        assert!(report.contains("[more files not listed]") && report.ends_with("[diff cut]\n"), "{}", report.len());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
