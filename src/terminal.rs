@@ -595,6 +595,12 @@ impl TerminalView {
         (grid.vt.cols, grid.vt.rows)
     }
 
+    /// Whether it is laid out as a canvas cell, not to fill a tab's pane.
+    #[cfg(test)]
+    pub(crate) fn on_canvas_test(&self) -> bool {
+        self.body.is_some() || self.rest.is_some() || self.wheel_needs_focus
+    }
+
     pub fn focus_handle(&self) -> &FocusHandle {
         &self.focus
     }
@@ -609,6 +615,13 @@ impl TerminalView {
             (self.scale, self.body, self.rest, self.corner) = (scale, Some(body), rest, corner);
             cx.notify();
         }
+    }
+
+    /// Fills whatever it is drawn in, as in a tab; the canvas sets its own layout before it draws it.
+    pub fn leave_canvas(&mut self, cx: &mut Context<Self>) {
+        (self.scale, self.body, self.rest, self.corner) = (1.0, None, None, 0.0);
+        (self.tile_zoom, self.wheel_needs_focus) = (None, false);
+        cx.notify();
     }
 
     /// The text zoom this terminal draws at: the tile view's while tiled, else its own.

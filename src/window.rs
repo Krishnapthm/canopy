@@ -1717,12 +1717,13 @@ impl AppWindow {
         // Every tab's terminals stay attached (only visible ones are drawn): tab
         // switches are instant and kitty images survive, which a repaint can't bring back.
         // One on the canvas already is, through its cell: a second view would hold its screen
-        // and history twice and take its output twice. An agent block still needs its own.
-        let agent = self.shows_agent().then(|| self.shown_agent()).flatten();
+        // and history twice and take its output twice. An agent block draws a view of its own, and
+        // which agent it shows can change without a `sync`, so beside one every pane keeps its view.
+        let shared = !self.shows_agent();
         for c in self.model.tabs() {
             for n in c.root.terminals() {
                 if let Some(a) = n.terminal()
-                    && !terms.iter().any(|(id, _)| *id == n.id || (agent.as_deref() != Some(a) && *id == canvas_view::cell_slot(a)))
+                    && !terms.iter().any(|(id, _)| *id == n.id || (shared && *id == canvas_view::cell_slot(a)))
                 {
                     terms.push((n.id.clone(), a.to_owned()));
                 }
@@ -1736,7 +1737,15 @@ impl AppWindow {
             let rec = self.live.get(&address);
             let dim = |k: &str, d: u64| rec.and_then(|r| r.get(k)).and_then(Value::as_u64).unwrap_or(d) as u16;
             let size_hint = (dim("cols", 120), dim("rows", 40));
-            let view = cx.new(|cx| TerminalView::attach(self.core.clone(), address.clone(), size_hint, cx));
+            // Between the canvas and a tab the view moves, with its images, search and text zoom.
+            let moved = self.terms.iter().find(|(slot, t)| t.address == address && !want_terms.contains(*slot)).map(|(slot, _)| slot.clone());
+            let view = match moved.and_then(|slot| self.terms.remove(&slot)) {
+                Some(t) => {
+                    t.view.update(cx, |v, cx| v.leave_canvas(cx));
+                    t.view
+                }
+                None => cx.new(|cx| TerminalView::attach(self.core.clone(), address.clone(), size_hint, cx)),
+            };
             let sub = self.setup_term(&view, &id, &address, window, cx);
             let focus = view.read(cx).focus_handle().clone();
             self.terms.insert(id, Term { view, address, focus, _sub: sub });
@@ -1973,8 +1982,14 @@ impl AppWindow {
         }
     }
 
+    /// Where a pane takes the keyboard. One drawn as a canvas cell takes it only once entered:
+    /// until then the canvas has it, and its keys must not reach the terminal's program.
     fn pane_focus(&self, pane: &str, cx: &App) -> Option<FocusHandle> {
-        self.pane_term(pane).map(|t| t.view.read(cx).focus_target(cx))
+        let term = self.pane_term(pane)?;
+        let is = |other: Option<&Term>| other.is_some_and(|t| t.view == term.view);
+        let cell = is(self.terms.get(&canvas_view::cell_slot(&term.address)));
+        if cell && (self.canvas_state.mode || !is(self.focused_cell())) { return None; }
+        Some(term.view.read(cx).focus_target(cx))
     }
 
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
