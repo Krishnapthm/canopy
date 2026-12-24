@@ -89,7 +89,7 @@ fn run(actions: &[Action], fake: &mut Fake) -> Outcome {
 }
 
 fn scene() -> Scene {
-    let row = |id: &str, kind, status: &str| Row { id: id.into(), kind, name: id.into(), status: Some(status.into()) };
+    let row = |id: &str, kind, status: &str| Row { id: id.into(), kind, name: id.into(), status: Some(status.into()), space: None, group: None };
     Scene {
         rows: vec![
             row("t1", PaneKind::Terminal, "idle"),
@@ -456,7 +456,7 @@ fn a_simulator_is_picked_by_name_udid_or_booted() {
 fn more() -> Scene {
     let mut scene = spaced();
     scene.simulators = true;
-    scene.rows.push(Row { id: "s1".into(), kind: PaneKind::Other("sim".into()), name: "simulator".into(), status: None });
+    scene.rows.push(Row { id: "s1".into(), kind: PaneKind::Other("sim".into()), name: "simulator".into(), status: None, space: None, group: None });
     scene.mods = vec!["changes".into()];
     scene.instructions = vec!["review".into()];
     scene

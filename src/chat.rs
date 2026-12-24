@@ -2011,7 +2011,7 @@ mod tests {
     #[test]
     fn a_message_carries_the_canvas_and_the_thread_keeps_the_users_words() {
         let (mut chat, dir, generation) = live_chat("scene");
-        let row = |id: &str| crate::orchestrator::Row { id: id.into(), kind: crate::orchestrator::PaneKind::Terminal, name: "shell".into(), status: None };
+        let row = |id: &str| crate::orchestrator::Row { id: id.into(), kind: crate::orchestrator::PaneKind::Terminal, name: "shell".into(), status: None, space: None, group: None };
         let (command, _) = chat.send("hi", "claude", Scene { rows: vec![row("t1")], ..Default::default() });
         let BrainCommand::SendUser(sent) = command else { panic!("{command:?}") };
         assert!(sent.starts_with("<canvas") && sent.contains("t1 terminal \"shell\"") && sent.ends_with("\n\nhi"), "{sent}");

@@ -164,6 +164,8 @@ impl World {
             },
             name: p.name.clone(),
             status: (!p.status.is_empty()).then(|| p.status.clone()),
+            space: None,
+            group: None,
         }).collect();
         let held = |id: &String| self.own.contains(id);
         let spaces = self.spaces.iter().map(|(id, name, folder)| SpaceRow { id: id.clone(), name: name.clone(), folder: folder.display().to_string(), shown: *id == self.shown, blocked: self.blocked[id].as_str().map(str::to_owned) }).collect();

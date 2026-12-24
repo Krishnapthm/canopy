@@ -592,7 +592,7 @@ impl AppWindow {
     /// The canvas as the orchestrator sees it now.
     pub(in crate::window) fn orchestrator_scene(&self) -> Scene {
         let doc = &self.canvas_state.doc;
-        let rows = doc.panes.iter().map(|pane| {
+        let rows = doc.panes.iter().zip(self.canvas_members()).map(|(pane, space)| {
             let terminal = matches!(pane.kind, canvas::Kind::Terminal { .. });
             let kind = if terminal {
                 match self.live.get(&pane.id).filter(|r| is_agent(r)) {
@@ -608,6 +608,8 @@ impl AppWindow {
                 id: pane.id.clone(), kind,
                 name: if terminal { self.pill_name(&pane.id) } else { self.sim_name(pane).unwrap_or_else(|| pane_title(pane)) },
                 status: if terminal { self.model.status(&pane.id).map(str::to_owned) } else { None },
+                space,
+                group: if terminal { self.label_of(&pane.id, GROUP).map(str::to_owned) } else { doc.groups.get(&pane.id).cloned() }.filter(|g| !g.is_empty()),
             }
         }).collect();
         let installed = self.chat.listing.as_ref().map(|l| l.installed.as_slice()).unwrap_or_default();
