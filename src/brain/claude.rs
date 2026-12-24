@@ -12,10 +12,10 @@ use crate::orchestrator::{self, SERVER, Tool};
 use crate::programs::SessionId;
 
 /// The id of the hook that ends a turn after a successful `act`.
+const AFTER_ACT: &str = "canopy-after-act";
+
 /// What Claude Code says when `--resume` names a session it does not have (found in the 2.1 binary).
 const NO_SESSION: &str = "No conversation found with session ID";
-
-const AFTER_ACT: &str = "canopy-after-act";
 
 /// The id of the `get_settings` request.
 const SETTINGS: &str = "canopy-settings";
