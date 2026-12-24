@@ -26,6 +26,8 @@ If the brain cannot take a file, the message is not sent. A toast names the file
 - A picture up to 40 MB, scaled down to 2000 pixels.
 - A text file up to 100 KB.
 
+An API brain gets the whole conversation with every message. So 24 MB is also the most it holds in files: the oldest are dropped first. A message that fails is dropped with its files, and you can send it again.
+
 ## after a restart
 
 The thread remembers where each file is, not what was in it. After you restart Canopy or [switch model](models#switch), attach a file again if the model still needs it.

@@ -286,6 +286,27 @@ fn clip(text: &str) -> String {
     format!("{}\n...(cut at {RESULT_LIMIT} bytes: ask for less, or for a narrower part)", &text[..at])
 }
 
+/// Keeps the files a request carries within what one message may: an API gets the whole
+/// conversation each time, so older files are dropped from it, newest kept first.
+fn bound_files(msgs: &mut [Msg]) {
+    let mut total = 0;
+    for m in msgs.iter_mut().rev() {
+        let Msg::User(prompt) = m else { continue };
+        let size: usize = prompt.files.iter().map(files::Part::size).sum();
+        if size == 0 { continue; }
+        if total + size <= files::TOTAL_BYTES { total += size; continue; }
+        prompt.files.clear();
+        prompt.text.push_str("\n\n(The files of this message are no longer sent: together with the later ones they are too large.)");
+    }
+}
+
+/// What a failed turn leaves behind: the person's messages the model never took leave the history,
+/// files and all, so they are not sent with every later one. Tool results stay with their calls.
+fn drop_untaken(msgs: &mut Vec<Msg>, taken: usize) {
+    let untaken = msgs.split_off(taken);
+    msgs.extend(untaken.into_iter().filter(|m| !matches!(m, Msg::User(_))));
+}
+
 /// Runs one turn on `msgs` (which ends with the person's message): emits the events and always
 /// ends with `TurnDone`, after an `Error` when it failed.
 pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &mut dyn FnMut(BrainEvent)) {
@@ -294,9 +315,12 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
     let mut output = 0;
     let mut turn_total = 0;
     let done = |emit: &mut dyn FnMut(BrainEvent), usage: TokenUsage| emit(BrainEvent::TurnDone { usage, cost: None });
+    // How many of `msgs` the model has taken: the new messages at the end are not among them.
+    let mut taken = msgs.iter().rposition(|m| !matches!(m, Msg::User(_))).map_or(0, |i| i + 1);
     for round in 0..MAX_ROUNDS {
         if host.stopped() { return done(emit, usage); }
         if round > 0 { msgs.extend(host.steer().into_iter().map(Msg::User)); }
+        bound_files(msgs);
         let mut stream = Stream::new(wire);
         let sent = host.request(&body(wire, &setup.profile.model, &setup.system, msgs, &setup.tools), &mut |d| {
             for event in stream.data(d) { emit(event); }
@@ -305,9 +329,11 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
         let failure = sent.err().or_else(|| stream.error.take().map(|detail| Failure::Http { status: 400, detail }));
         if let Some(f) = failure {
             let (message, fix) = explain(&f, &setup.name, &setup.profile);
+            drop_untaken(msgs, taken);
             emit(BrainEvent::Error { message, fix });
             return done(emit, usage);
         }
+        taken = msgs.len();
         output += stream.output;
         turn_total += stream.input + stream.cache_read + stream.cache_write + stream.output;
         // The prompt of the latest request is what fills the window.

@@ -238,6 +238,35 @@ fn a_failed_request_is_one_error_then_the_end_of_the_turn() {
     assert!(message.contains("refused the API key") && message.contains("invalid x-api-key"), "{message}");
 }
 
+fn attached(text: &str, bytes: usize) -> crate::brain::Prompt {
+    crate::brain::Prompt { text: text.into(), files: vec![files::Part::Pdf { name: "a.pdf".into(), data: vec![0; bytes] }] }
+}
+
+#[test]
+fn a_refused_message_leaves_the_history_with_its_files() {
+    let refused = || Err(Failure::Http { status: 400, detail: "bad PDF".into() });
+    let mut host = Replay::new(vec![refused(), calling("look"), refused()]);
+    let before = vec![Msg::User("hi".into()), Msg::Assistant { text: "Hello.".into(), calls: vec![] }];
+    let mut msgs = before.clone();
+    msgs.push(Msg::User(attached("read this", 10)));
+    run_turn(&setup("http://localhost:1234"), &mut msgs, &mut host, &mut |_| {});
+    assert_eq!(msgs, before);
+    // Once a tool ran, the message and the result stay, and only what came after them goes.
+    msgs.push(Msg::User("look".into()));
+    host.steer = vec![attached("and this", 10)];
+    run_turn(&setup("http://localhost:1234"), &mut msgs, &mut host, &mut |_| {});
+    assert!(matches!(msgs.last(), Some(Msg::Results(_))) && msgs.len() == before.len() + 3, "{msgs:?}");
+}
+
+#[test]
+fn older_files_are_not_sent_past_the_limit() {
+    let mb = 1_000_000;
+    let mut msgs = vec![Msg::User(attached("first", 10 * mb)), Msg::User(attached("second", 10 * mb)), Msg::User(attached("third", 10 * mb))];
+    bound_files(&mut msgs);
+    let sent: Vec<(bool, bool)> = msgs.iter().map(|m| match m { Msg::User(p) => (!p.files.is_empty(), p.text.contains("no longer sent")), _ => unreachable!() }).collect();
+    assert_eq!(sent, [(false, true), (true, false), (true, false)]);
+}
+
 #[test]
 fn an_error_inside_a_200_stream_fails_the_turn_too() {
     let mut host = Replay::new(vec![Ok(vec![r#"{"error":{"message":"maximum context length is 8192 tokens"}}"#.into()])]);
