@@ -228,6 +228,9 @@ pub struct JournalLine {
 const FOLD_BYTES: usize = 60_000;
 /// The most of the latest turns a fresh session is shown beside the summary.
 const RESUME_BYTES: usize = 20_000;
+/// The most instructions a CLI brain is started with when it takes them in an argument: Linux
+/// limits one argument to 128 KiB.
+const ARGUMENT_BYTES: usize = 120 * 1024;
 
 /// A summary of older turns being written: what to fold, and where the fold ends.
 pub struct Compaction {
@@ -932,9 +935,11 @@ impl Chat {
         let session = thread.session(&r.program).filter(|_| resumes);
         let notes = orchestrator::Instructions::of(person.orchestrator_instructions).section();
         let prompt = format!("{}{notes}", orchestrator::PROMPT);
+        // An agent with an `instructions` argument takes them on its command line.
+        let limit = if headless.as_ref().is_some_and(|h| !h.instructions.is_empty()) { ARGUMENT_BYTES } else { usize::MAX };
         let instructions = match from {
             // A new brain starts from the packet: the memory, the summary and the turns are in it.
-            Some(from) => format!("{prompt}\n\n{}", self.packet(&thread, &from, &work, DEFAULT_WINDOW as usize, true)),
+            Some(from) => format!("{prompt}\n\n{}", self.packet(&thread, &from, &work, DEFAULT_WINDOW as usize, true, limit.saturating_sub(prompt.len() + 2))),
             None => {
                 let boot = crate::memory::chat_boot(Some(&self.current().slug), DEFAULT_WINDOW as u32).map(|b| format!("\n\n{b}")).unwrap_or_default();
                 // A fresh session starts from the summary and the turns after it.
@@ -943,6 +948,7 @@ impl Chat {
             }
         };
         let model = self.launch_model(&r);
+        let instructions = crate::handoff::fit(instructions, limit);
         Ok(Start::Cli(BrainSpec { session, program: r.program, model, effort: r.effort, cwd, instructions, mode: Mode::Chat(person.orchestrator_inherit), env: brain_env() }))
     }
 
@@ -961,13 +967,13 @@ impl Chat {
 
     /// The handoff packet of `thread` for a brain of `window` tokens that takes over from `from`.
     /// `turns` false leaves the latest turns out (an API brain is sent them as history).
-    fn packet(&self, thread: &Thread, from: &str, work: &OpenWork, window: usize, turns: bool) -> String {
+    fn packet(&self, thread: &Thread, from: &str, work: &OpenWork, window: usize, turns: bool, bytes: usize) -> String {
         let boot = crate::memory::chat_boot(Some(&self.current().slug), window as u32).unwrap_or_default();
         let summary = thread.summary();
         let mut entries = thread.since_fold();
         // A message being sent again after a fold is not in the history twice.
         self.pop_resent(&mut entries);
-        Handoff { boot: &boot, summary: &summary, entries: &entries, work, from }.packet(window, turns)
+        Handoff { boot: &boot, summary: &summary, entries: &entries, work, from }.packet(window, turns, bytes)
     }
 
     fn pop_resent(&self, entries: &mut Vec<Stamped>) {
@@ -983,7 +989,7 @@ impl Chat {
     fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, handoff: Option<(String, OpenWork)>, instructions: bool) -> api::ApiSpec {
         let mut system = format!("{}{}", orchestrator::PROMPT, orchestrator::Instructions::of(instructions).section());
         if let Some((from, work)) = handoff {
-            system.push_str(&format!("\n\n{}", self.packet(thread, &from, &work, profile.window() as usize, false)));
+            system.push_str(&format!("\n\n{}", self.packet(thread, &from, &work, profile.window() as usize, false, usize::MAX)));
         } else {
             if let Some(boot) = crate::memory::chat_boot(Some(&self.current().slug), profile.window() as u32) { system.push_str(&format!("\n\n{boot}")); }
             let summary = thread.summary();
@@ -2089,6 +2095,20 @@ mod tests {
         for n in 1..=12 { assert!(seen.contains(&format!("User: q{n} ")) != context.contains(&format!("User: q{n} ")), "q{n}"); }
         assert!(context.contains("User: q11 ") && !context.contains("User: q10 "), "four turns do not fit");
         chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_handoff_to_an_agent_that_takes_it_in_an_argument_fits_it() {
+        let person = Person::default();
+        let (mut chat, dir) = chat("argument");
+        chat.listing = Some(Listing { installed: vec!["claude".into()], ..Default::default() });
+        chat.brain = Some("claude".into());
+        let thread = chat.thread().unwrap();
+        for n in 0..3 { thread.append(Entry::User { text: format!("q{n} {}", "é".repeat(45_000)) }).unwrap(); }
+        thread.set_last_brain("codex").unwrap();
+        let Start::Cli(spec) = chat.spec(&profiles(""), &person, OpenWork::default()).unwrap() else { panic!("a CLI") };
+        assert!(spec.instructions.len() <= ARGUMENT_BYTES && spec.instructions.contains("q2 "), "{}", spec.instructions.len());
         std::fs::remove_dir_all(dir).ok();
     }
 
