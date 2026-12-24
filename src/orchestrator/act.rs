@@ -584,10 +584,11 @@ impl Action {
         }
     }
 
-    /// Text an agent would read as a slash command: its first message or one typed to it.
+    /// Text an agent would read as a command and not a message: `/` its own commands, `!` a shell
+    /// line. Its first message or one typed to it.
     pub fn slash(&self) -> bool {
         let text = match self { Action::Message { text, .. } => Some(text), Action::Delegate { brief, .. } => brief.as_ref(), _ => None };
-        text.is_some_and(|t| t.trim_start_matches(|c: char| c.is_whitespace() || c.is_control()).starts_with('/'))
+        text.is_some_and(|t| t.trim_start_matches(|c: char| c.is_whitespace() || c.is_control()).starts_with(['/', '!']))
     }
 
     /// What "Always allow" would name for it.

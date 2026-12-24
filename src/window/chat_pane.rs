@@ -442,7 +442,7 @@ impl AppWindow {
             self.chat_toast("Canopy will ask about this setting again", "Guarded settings are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
         }
         if actions.iter().any(|a| a.slash()) {
-            self.chat_toast("Canopy will ask again before a slash command", "A slash command can change the agent's own settings.".into(), Level::Info, Some(open_config()), window, cx);
+            self.chat_toast("Canopy will ask again before a command to an agent", "Text that starts with / or ! can change the agent's settings or run a shell command.".into(), Level::Info, Some(open_config()), window, cx);
         }
         if actions.iter().any(|a| !a.guarded() && !a.slash() && !a.allowable()) {
             self.chat_toast("Canopy will ask again before closing a space", "A closed space does not come back.".into(), Level::Info, Some(open_config()), window, cx);

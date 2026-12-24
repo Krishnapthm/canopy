@@ -524,13 +524,13 @@ fn a_simulator_opens_after_the_lookup_and_a_helper_in_the_same_list_is_wired_to_
 #[test]
 fn a_slash_command_asks_whatever_was_allowed() {
     let allow: Vec<crate::tier::Allowed> = ["message", "delegate", "agent.slash"].into_iter().filter_map(|k| crate::tier::Allowed::try_from(k.to_owned()).ok()).collect();
-    for action in [json!({"do": "message", "pane": "t2", "text": "\n  /model sonnet"}), json!({"do": "delegate", "agent": "claude", "name": "a", "brief": "/init"})] {
+    for action in [json!({"do": "message", "pane": "t2", "text": "\n  /model sonnet"}), json!({"do": "delegate", "agent": "claude", "name": "a", "brief": "/init"}), json!({"do": "message", "pane": "t2", "text": " !rm -r build"})] {
         let call = call(json!([action])).unwrap();
         let a = &call.actions[0];
         assert!(a.asks(&scene(), Confirm::Destructive, &allow) && !a.allowable(), "{action}");
         assert!(!a.asks(&scene(), Confirm::Never, &allow));
         let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &allow).unwrap();
-        assert!(card.contains('/') && !card.contains("Always allow"), "{card}");
+        assert!(card.contains(['/', '!']) && !card.contains("Always allow"), "{card}");
     }
     let plain = call(json!([{"do": "message", "pane": "t2", "text": "look in src/a.rs"}])).unwrap();
     assert!(!plain.actions[0].asks(&scene(), Confirm::Destructive, &[]));

@@ -104,7 +104,7 @@ A task is optional. "Start a Codex session" opens one that waits for you: nothin
 
 ### Slash commands
 
-Text that starts with `/`, whether a message to an agent or a helper's first message, is a command to that agent and can change its own settings. It always asks first, showing the exact text. **Always allow** does not cover it; only `orchestrator.confirm = "never"` skips the question. Pick a helper's model by naming it, not with `/model`, which also changes the default for your new sessions.
+Text that starts with `/`, whether a message to an agent or a helper's first message, is a command to that agent and can change its own settings. In some agents, text that starts with `!` runs as a shell command without asking. Both always ask you first, showing the exact text. **Always allow** does not cover it; only `orchestrator.confirm = "never"` skips the question. Pick a helper's model by naming it, not with `/model`, which also changes the default for your new sessions.
 
 ### Rules, instructions and memory
 
