@@ -2468,7 +2468,8 @@ impl AppWindow {
                 && self.notice_labels.get(addr).map(String::as_str) != Some(label)
             {
                 self.notice_labels.insert(addr.clone(), label.to_owned());
-                if let Some(notice) = notice::Notice::parse(label).filter(|_| rec["parent"].as_str().is_none_or(str::is_empty)) {
+                // A sub-agent's hooks stay quiet; a note it chose to write is for the person.
+                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
                     let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
                     notices.push((addr.clone(), notice, turn, visible.contains(addr) && self.window_active));
                 }
@@ -2633,7 +2634,8 @@ impl AppWindow {
     /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
     /// notification unless the person is looking at that agent (docs/site/content/notifications.md).
     fn notice(&mut self, addr: &str, notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.model.pane_of(addr).is_none() { return; }
+        // A sub-agent may have no pane of its own: it lives where its top agent does.
+        let Some(home) = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr))) else { return };
         let event = notice::Event::Notice(notice.clone());
         let now = notice::now_ms();
         let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, &settings::get().notify);
@@ -2654,10 +2656,8 @@ impl AppWindow {
             .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
             .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
             .unwrap_or_else(|| "An agent".into());
-        let place = self.model.pane_of(addr).and_then(|pane| {
-            let (p, c) = (self.model.space_of(&pane)?, self.model.tab_of(&pane)?);
-            Some(format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)))
-        });
+        let place = self.model.space_of(&home).zip(self.model.tab_of(&home))
+            .map(|(p, c)| format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)));
         let (title, level, body) = notice::copy(&notice, &name, place.as_deref());
         let notification = json!({
             "title": title, "body": body, "level": level,
