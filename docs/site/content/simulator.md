@@ -23,6 +23,10 @@ The bar below the phone takes screenshots, records video and shuts the device do
 
 ![A simulator pane with marks drawn on the screen, ready to send](shots/annotate-ios)
 
+## orchestrator
+
+Ask the [orchestrator](orchestrator) to open a simulator and wire a helper to it. The helper drives the device. It asks before shutting down one that was already running or that a helper holds.
+
 ## agents
 
 ```sh

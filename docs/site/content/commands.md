@@ -430,6 +430,12 @@ Take back what the orchestrator's last action did to the canvas, newest first. A
 
 No arguments.
 
+## `chat.instructions`
+
+Open your orchestrator rules.md as a file pane, creating it and an example instruction file first if they are missing. Only the person can run it.
+
+No arguments.
+
 ## `chat.memory`
 
 Open the Memory tab of the Files panel. Only the person can run it.

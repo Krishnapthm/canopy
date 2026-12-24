@@ -631,13 +631,14 @@ The main ones:
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
-- The orchestrator chat (see `docs/site/content/orchestrator.md`) changes the canvas through its own `act` tool (open a pane or
-  space, show a space, close, arrange, group, wire, set, delegate, message, stop, remember; a helper starts in the shown space) and runs on `chat.*` commands that only the person
+- The orchestrator chat (see `docs/site/content/orchestrator.md`) changes the canvas through its own `act` tool (open a pane (also a note, mod pane or iOS simulator) or
+  space, show a space, close a pane or space (a space always asks), rename a terminal or space, color, pin, dock, pop out, shut down a simulator, arrange, group, wire, set, delegate with the person's instruction files, on a named model (`model` in a programs.json entry, `{model}` replaced) and with or without a brief, message, stop, remember, change or forget a memory, and add, change or remove the person's rules and instruction files (saved at once, with Undo); a helper starts in the shown space; text starting with `/` always asks; no clicking or typing in panes, no other file changes, no shell) and runs on `chat.*` commands that only the person
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
   `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
-  `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.memory`
+  `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
+  orchestrator `rules.md`, creating it and an example first), `chat.memory`
   (selects the Memory tab of the Files panel), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of
   the api brain `name`, default the current one, in the system keychain; without `key` it opens a masked prompt)
@@ -862,6 +863,7 @@ sounds = { enabled = true }
 - `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal.
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
 - `orchestrator.max_helpers` (default 4, 1..32): most helpers the chat's orchestrator keeps running at once; `delegate` is refused past it.
+- `orchestrator.instructions` (default `true`): load the person's own orchestrator instructions from the app home: `orchestrator/rules.md` (in full, first 2 KB) and `orchestrator/instructions/<name>.md` (a `description:` line between `---` lines; listed by name, read when needed, at most 20 files of 4 KB). Never read from a repository. Guarded.
 - `orchestrator.after_action`: `quiet` (default: after a successful change the turn ends and the chat shows one line) or `reply` (the model says something too, one more model call).
 - `orchestrator.warm`: `chat` (default: the agent process starts when the chat opens and stops five minutes after it closes), `app` (as long as Canopy runs) or `message` (with the first message). No tokens are used before the user writes.
 - `orchestrator.helper_mode`: permissions of helpers the chat's orchestrator starts: `auto` (default), `ask` or `bypass`, through the agent's `helper_mode` arguments in programs.json.

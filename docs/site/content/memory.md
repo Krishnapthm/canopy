@@ -18,7 +18,7 @@ The profile and a short index load when a session starts. The rest is looked up 
 
 ## save
 
-Say "remember that we deploy on Fridays", or run:
+Tell the orchestrator "remember that we deploy on Fridays", "we deploy on Mondays now" or "forget that I prefer Codex". The chat line shows what changed, with **Undo**. How it should behave goes in its [instructions](instructions) instead. Or run:
 
 ```sh
 canopy memory remember "Prefers short answers"

@@ -16,6 +16,7 @@ Canopy keeps its files in one folder, the app home: `~/.config/canopy`. Set `CAN
 | `canvas.json` | Saved canvas data. |
 | `comments/` | Saved [comments](quotes-and-comments). |
 | `memory/` | The orchestrator's [memory](memory), in plain Markdown. |
+| `orchestrator/` | Your [instructions](instructions) for the orchestrator. |
 | `chat-attachments/` | Pictures you pasted into the chat. Canopy never deletes them. |
 | `traces/` | The orchestrator's [traces](traces-and-evals), when you turn them on. |
 

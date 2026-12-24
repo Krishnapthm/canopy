@@ -3,7 +3,7 @@ title: orchestrator
 description: One conversation per project that runs the canvas for you.
 ---
 
-The orchestrator is a chat beside your canvas. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and edits no files, so coding goes to helpers you can watch.
+The orchestrator is a chat beside your canvas. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
 
 ![The orchestrator chat beside a canvas of agent panes](shots/orchestrator)
 
@@ -26,6 +26,10 @@ Open a space at ~/code/plugin and start a Claude helper there.
 ```
 
 ```text
+Start a Sonnet session and wire the simulator to it.
+```
+
+```text
 Open localhost:3000 and remember that we use pnpm here.
 ```
 
@@ -43,7 +47,7 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 - **+** adds [attachments](attachments) to a message.
 - `Up` in the input brings back your earlier messages.
 - Click the quiet line above a reply to read its reasoning and steps.
-- **More** holds **Stop the turn**, **Switch brain**, **Open in terminal** and **Open memory**.
+- **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory** and **Edit instructions**.
 
 A message sent while it works joins the current turn.
 

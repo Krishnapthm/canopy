@@ -159,6 +159,9 @@ pub(super) struct State {
     /// The folder button opened the panel for the file tree, with no tab needed.
     pub files: bool,
     pub popped: HashMap<String, WindowHandle<PopOut>>,
+    /// Devices (udid) the orchestrator booted: it may shut these down unasked.
+    // shortcut: one the user shut down and booted again elsewhere still counts until the app restarts.
+    pub booted_sims: std::collections::HashSet<String>,
     save: canvas::SaveSchedule,
     pub space_down: bool,
     pub hand: bool,
@@ -433,6 +436,7 @@ impl State {
             recent: Vec::new(),
             files: false,
             popped: HashMap::new(),
+            booted_sims: Default::default(),
             save: canvas::SaveSchedule::default(),
             space_down: false,
             hand: false,
@@ -7483,7 +7487,7 @@ mod input_tests {
             let generation = this.chat.start_act();
             this.chat.new_thread();
             let outcome = crate::orchestrator::Outcome { text: "1. open: done (pane p1)\nNot run: 2. close".into(), ok: false,
-                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Forget("x".into())], steps: vec![] };
+                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Go(None)], steps: vec![], detail: String::new() };
             let profiles = crate::brain::profile::Profiles::load().unwrap();
             assert!(!this.chat_act_done(generation, outcome, &profiles, window, cx), "no brain is waiting for it");
             assert!(this.chat.take_undo().is_some(), "Undo is kept");

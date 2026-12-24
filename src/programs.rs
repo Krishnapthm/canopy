@@ -181,6 +181,9 @@ struct Entry {
     /// report on its device without permission prompts (sessions you start keep asking).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     device_flags: Vec<String>,
+    /// How the interactive command line takes a model; `{model}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    model: Vec<String>,
     /// Added to a helper the orchestrator starts, per `orchestrator.helper_mode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     helper_mode: Option<HelperModes>,
@@ -414,14 +417,27 @@ impl Headless {
     }
 }
 
-/// The command that starts a helper of `key` in `mode`: its `run` and the mode's arguments. None
-/// when the agent cannot be started from programs.json.
-pub fn helper_argv(key: &ProgramKey, mode: HelperMode) -> Option<Vec<String>> {
+/// The arguments that start `key`'s interactive command line on `model`. Err: why it cannot,
+/// for an agent with no `model` in programs.json or a name that is not one.
+pub fn model_args(key: &ProgramKey, model: &str) -> Result<Vec<String>, String> {
+    // It goes into argv: nothing but what model names are written with, and never a flag.
+    if model.is_empty() || model.starts_with('-') || !model.chars().all(|c| c.is_ascii_alphanumeric() || ".-_/[]:".contains(c)) {
+        return Err(format!("\"{model}\" is not a model name"));
+    }
+    let template = TABLE.with(|t| t.borrow().programs.get(&key.0).map(|e| e.model.clone())).unwrap_or_default();
+    if template.is_empty() { return Err(format!("{} takes no model: leave model out (programs.json has no model for it)", key.0)); }
+    Ok(template.iter().map(|arg| arg.replace("{model}", model)).collect())
+}
+
+/// The command that starts a helper of `key` in `mode`, on `model` when one is given: its `run`,
+/// the mode's arguments and the model's.
+pub fn helper_argv(key: &ProgramKey, mode: HelperMode, model: Option<&str>) -> Result<Vec<String>, String> {
+    let model = model.map(|m| model_args(key, m)).transpose()?.unwrap_or_default();
     TABLE.with(|t| {
         let table = t.borrow();
-        let entry = table.programs.get(&key.0).filter(|e| !e.run.is_empty())?;
+        let entry = table.programs.get(&key.0).filter(|e| !e.run.is_empty()).ok_or_else(|| format!("{} cannot be started", key.0))?;
         let flags = entry.helper_mode.as_ref().map(|m| match mode { HelperMode::Auto => &m.auto, HelperMode::Ask => &m.ask, HelperMode::Bypass => &m.bypass });
-        Some(entry.run.iter().chain(flags.into_iter().flatten()).cloned().collect())
+        Ok(entry.run.iter().chain(flags.into_iter().flatten()).cloned().chain(model).collect())
     })
 }
 
@@ -455,6 +471,7 @@ impl Entry {
         if !mine.continue_session.is_empty() { self.continue_session = mine.continue_session; }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
         if !mine.device_flags.is_empty() { self.device_flags = mine.device_flags; }
+        if !mine.model.is_empty() { self.model = mine.model; }
         self.helper_mode = mine.helper_mode.or(self.helper_mode.take());
         if let Some(hooks) = mine.hooks.or_else(|| mine.session_plugin.as_ref().and_then(|p| p.get("hooks").cloned())) {
             self.hook_format = mine.hook_format.or(mine.session_plugin.is_some().then_some(HookFormat::ClaudePlugin)).or(self.hook_format);
@@ -494,6 +511,7 @@ pub fn startable() -> Vec<Value> {
                 let mut v = shown(k, e, None, false, true);
                 v["run"] = json!(e.run);
                 v["device_flags"] = json!(e.device_flags);
+                v["model"] = json!(e.model);
                 v
             })
             .collect()
@@ -1138,9 +1156,12 @@ mod tests {
         let chat = codex.command(&Launch { mode: Mode::Chat(Inherit::None), ..Launch::default() }).unwrap();
         assert_eq!(chat[..2], ["codex", "app-server"]);
         assert!(chat.contains(&"features.shell_tool=false".to_owned()) && chat.contains(&"project_doc_max_bytes=0".to_owned()));
-        assert_eq!(helper_argv(&ProgramKey("claude".into()), HelperMode::Auto).unwrap(), ["claude", "--permission-mode", "auto"]);
-        assert_eq!(helper_argv(&ProgramKey("codex".into()), HelperMode::Bypass).unwrap().last().unwrap(), "--dangerously-bypass-approvals-and-sandbox");
-        assert_eq!(helper_argv(&ProgramKey("pi".into()), HelperMode::Auto).unwrap(), ["pi"], "no flag of its own: left alone");
+        assert_eq!(helper_argv(&ProgramKey("claude".into()), HelperMode::Auto, None).unwrap(), ["claude", "--permission-mode", "auto"]);
+        assert_eq!(helper_argv(&ProgramKey("claude".into()), HelperMode::Auto, Some("opus[1m]")).unwrap()[3..], ["--model", "opus[1m]"]);
+        for bad in ["--dangerously-skip-permissions", "a b", "", "x;y"] { assert!(model_args(&ProgramKey("codex".into()), bad).is_err(), "{bad}"); }
+        assert!(helper_argv(&ProgramKey("pi".into()), HelperMode::Auto, Some("x")).unwrap_err().contains("takes no model"));
+        assert_eq!(helper_argv(&ProgramKey("codex".into()), HelperMode::Bypass, None).unwrap().last().unwrap(), "--dangerously-bypass-approvals-and-sandbox");
+        assert_eq!(helper_argv(&ProgramKey("pi".into()), HelperMode::Auto, None).unwrap(), ["pi"], "no flag of its own: left alone");
         assert!(table.programs["pi"].headless.is_none());
     }
 

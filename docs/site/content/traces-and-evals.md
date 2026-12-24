@@ -35,7 +35,7 @@ scripts/trace-view
 
 ## evals
 
-This runs 36 tasks with a stand-in for the model. It is free, and it checks Canopy rather than any model.
+This runs 70 tasks with a stand-in for the model. It is free, and it checks Canopy rather than any model.
 
 ```sh
 bun scripts/orchestrator-eval.ts

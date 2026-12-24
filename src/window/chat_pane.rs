@@ -212,6 +212,13 @@ impl AppWindow {
                 if self.chat.listing.is_some() { self.chat_push_state(&profiles, cx); }
                 self.chat_refresh(window, cx);
             }
+            "chat.instructions" => match orchestrator::edit_instructions() {
+                Ok(path) => {
+                    let reply = self.run_as("canvas.pane_new", json!({"kind": "file", "path": path}), true, window, cx);
+                    if let Some(e) = reply["error"].as_str() { self.chat_toast("Could not open your instructions", e.to_owned(), Level::Error, None, window, cx); }
+                }
+                Err(e) => self.chat_toast("Could not create your instructions", e.to_string(), Level::Error, None, window, cx),
+            },
             "chat.memory" => if self.has_canvas() {
                 self.uncover_orchestrator(window, cx);
                 self.show_dock("mod:memory", window, cx)
@@ -427,12 +434,18 @@ impl AppWindow {
     /// guarded setting among them will be asked again.
     fn chat_always_allow(&mut self, actions: &[orchestrator::Action], scene: &orchestrator::Scene, window: &mut Window, cx: &mut Context<Self>) {
         let (policy, allow) = (self.person.orchestrator_confirm, &self.person.orchestrator_allow);
-        let kinds: Vec<String> = actions.iter().filter(|a| !a.guarded() && a.asks(scene, policy, allow)).map(|a| a.kind()).collect();
+        let kinds: Vec<String> = actions.iter().filter(|a| a.allowable() && a.asks(scene, policy, allow)).map(|a| a.kind()).collect();
         if let Err(e) = self.orchestrator_allow(&kinds.iter().map(String::as_str).collect::<Vec<_>>()) {
             self.chat_toast("Could not save orchestrator.allow", e, Level::Error, Some(open_config()), window, cx);
         }
         if actions.iter().any(|a| a.guarded()) {
             self.chat_toast("Canopy will ask about this setting again", "Guarded settings are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
+        }
+        if actions.iter().any(|a| a.slash()) {
+            self.chat_toast("Canopy will ask again before a command to an agent", "Text that starts with / or ! can change the agent's settings or run a shell command.".into(), Level::Info, Some(open_config()), window, cx);
+        }
+        if actions.iter().any(|a| !a.guarded() && !a.slash() && !a.allowable()) {
+            self.chat_toast("Canopy will ask again before closing a space", "A closed space does not come back.".into(), Level::Info, Some(open_config()), window, cx);
         }
     }
 
@@ -452,21 +465,23 @@ impl AppWindow {
     pub(in crate::window) fn chat_act_done(&mut self, generation: u64, outcome: orchestrator::Outcome, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let same = self.chat.finish_act(generation);
         self.chat_write_trace(window, cx);
-        let events = self.chat.acted(&outcome.line, outcome.undo);
+        let report = outcome.text.clone();
+        let events = self.chat.acted(outcome);
         self.chat_send(events, cx);
         // A list that outlived its turn: the chat can follow its switch now.
         self.chat_follow_space(window, cx);
         self.chat_push_state(profiles, cx);
         if !same {
-            self.chat_toast("The last actions finished after the chat changed", outcome.text, Level::Warning, Some(open_chat()), window, cx);
+            self.chat_toast("The last actions finished after the chat changed", report, Level::Warning, Some(open_chat()), window, cx);
         }
         same
     }
 
     /// Takes the last act back.
     fn chat_undo(&mut self, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(reverses) = self.chat.take_undo() else { return self.fail("there is nothing to undo") };
+        let Some((line, reverses)) = self.chat.take_undo() else { return self.fail("there is nothing to undo") };
         let skipped = self.orchestrator_undo(&reverses, window, cx);
+        self.chat.undid(&line, &skipped);
         if !skipped.is_empty() {
             self.chat_toast("Not everything was undone", skipped.join("\n"), Level::Warning, Some(open_chat()), window, cx);
         }
@@ -572,6 +587,14 @@ impl AppWindow {
             return self.chat_toast("The thread is being summarized", "Its older turns are being folded into a summary. Send your message again in a moment.".into(), Level::Info, Some(open_chat()), window, cx);
         }
         self.chat.note_send_day(&memory::day(memory::now()));
+        let notes = orchestrator::Instructions::of(self.person.orchestrator_instructions);
+        if !notes.problems.is_empty() && notes.problems != self.chat.told_problems {
+            self.chat_toast("Some of your instructions are not used", notes.problems.join("\n"), Level::Warning, Some(("chat.instructions".into(), json!({}))), window, cx);
+        }
+        self.chat.told_problems = notes.problems.clone();
+        // The running agent has the instructions it started with: edited ones need a new start,
+        // which resumes the thread.
+        if self.chat.is_live() && !self.chat.running() && notes.section() != self.chat.notes { self.chat.cool(); }
         if !self.chat.is_live()
             && let Err(e) = self.chat_start(profiles, window, cx)
         {
@@ -601,6 +624,7 @@ impl AppWindow {
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
         let model = match spec { brain::Start::Cli(spec) => spec.model, brain::Start::Api(_) => String::new() };
         let generation = self.chat.attach(process, resolved.name, resolved.program, model);
+        self.chat.notes = orchestrator::Instructions::of(self.person.orchestrator_instructions).section();
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(first) = events.recv().await {
                 // A streaming reply is drawn once a frame: its pieces are gathered for one.

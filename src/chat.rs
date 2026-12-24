@@ -163,7 +163,7 @@ pub fn entry_json(entry: &Entry, n: usize) -> Value {
         Entry::Verification { summary, ok, evidence, steps } => json!({ "kind": "verify", "check": summary, "ok": ok, "shots": evidence, "steps": steps }),
         Entry::Unverified { helper } => json!({ "kind": "notice", "text": format!("unverified: {helper} finished without evidence") }),
         Entry::Switched { from, to } => json!({ "kind": "notice", "text": format!("Handed over from {from} to {to}") }),
-        Entry::Act { id, line } => json!({ "kind": "act", "id": id, "line": line }),
+        Entry::Act { id, line, failed, detail } => json!({ "kind": "act", "id": id, "line": line, "failed": failed, "detail": detail }),
         Entry::Report { line } => json!({ "kind": "report", "line": line }),
         Entry::Reasoning { text, seconds } => json!({ "kind": "reasoning", "text": text, "seconds": seconds }),
     }
@@ -270,6 +270,8 @@ fn look_step(args: &Value) -> Option<(&'static str, String)> {
         orchestrator::Look::Setting(key) => ("Read setting", key),
         orchestrator::Look::Screenshot(pane) => ("Took a screenshot of", pane),
         orchestrator::Look::Changes(pane) => ("Read the changes of", pane),
+        orchestrator::Look::Instructions(name) => ("Read instructions", name),
+        orchestrator::Look::Sims => ("Listed simulators", String::new()),
     })
 }
 
@@ -579,8 +581,12 @@ pub struct Chat {
     pending_act: Option<PendingAct>,
     /// Numbers the act cards and lines.
     acts: u64,
-    /// The last act that can be undone: the thread of its line, the line's id and the reverses.
-    undo: Option<(ProjectSlug, ThreadId, String, Vec<Reverse>)>,
+    /// The last act that can be undone: the thread of its line, the line's id and text, and the
+    /// reverses.
+    undo: Option<(ProjectSlug, ThreadId, String, String, Vec<Reverse>)>,
+    /// What the user took back since the last message. The next one says so: the brain still has
+    /// the change in its conversation, and would go on as if it held.
+    undone: String,
     /// An `act` list is running (a message of it is being typed), and whether it was stopped.
     acting: bool,
     act_stopped: bool,
@@ -594,6 +600,10 @@ pub struct Chat {
     pub warmed: bool,
     /// The turn and need of each helper's last report, so one turn reports once.
     reported: BTreeMap<String, (u64, Need)>,
+    /// The user's instructions as the running process was started with them, and the problems
+    /// already told.
+    pub notes: String,
+    pub told_problems: Vec<String>,
 }
 
 /// The helper cards of `thread`, as (terminal, name).
@@ -620,8 +630,8 @@ impl Chat {
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None,
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
-            pending_act: None, acts: 0, undo: None, acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
-            warmed: false, reported: BTreeMap::new() }
+            pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
+            warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -670,6 +680,7 @@ impl Chat {
         if self.current() != &before.0 { self.thread_id = ThreadId::main(); }
         // What waited on the thread left behind: a follow, and a message to send again.
         (self.going, self.overflow) = (None, Overflow::None);
+        self.undone.clear();
         self.reset();
         true
     }
@@ -855,13 +866,14 @@ impl Chat {
         work.approvals.extend(self.dropped_approvals.iter().cloned());
         let from = thread.meta().last_brain.filter(|b| *b != r.name).map(|b| brain_label(&b, profiles));
         if let Some(profile) = r.api {
-            return Ok(Start::Api(self.api_spec(r.name, profile, &thread, from.map(|f| (f, work)))));
+            return Ok(Start::Api(self.api_spec(r.name, profile, &thread, from.map(|f| (f, work)), person.orchestrator_instructions)));
         }
         let headless = programs::headless(&r.program);
         // Codex takes its two tools at `thread/start` only, so it always starts anew.
         let resumes = headless.as_ref().is_none_or(|h| h.format == EventFormat::ClaudeStreamJson);
         let session = thread.session(&r.program).filter(|_| resumes);
-        let prompt = orchestrator::PROMPT;
+        let notes = orchestrator::Instructions::of(person.orchestrator_instructions).section();
+        let prompt = format!("{}{notes}", orchestrator::PROMPT);
         let instructions = match from {
             // A new brain starts from the packet: the memory, the summary and the turns are in it.
             Some(from) => format!("{prompt}\n\n{}", self.packet(&thread, &from, &work, DEFAULT_WINDOW as usize, true)),
@@ -909,8 +921,8 @@ impl Chat {
     /// An API brain keeps no session of its own: each start gets the role, the memory boot packet,
     /// the thread's summary and the turns since it, so a restart or a compaction loses nothing. After
     /// a brain change the boot packet and summary come in the handoff packet, with the open work.
-    fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, handoff: Option<(String, OpenWork)>) -> api::ApiSpec {
-        let mut system = orchestrator::PROMPT.to_owned();
+    fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, handoff: Option<(String, OpenWork)>, instructions: bool) -> api::ApiSpec {
+        let mut system = format!("{}{}", orchestrator::PROMPT, orchestrator::Instructions::of(instructions).section());
         if let Some((from, work)) = handoff {
             system.push_str(&format!("\n\n{}", self.packet(thread, &from, &work, profile.window() as usize, false)));
         } else {
@@ -1056,7 +1068,7 @@ impl Chat {
         let mut answered = None;
         let command = answer.map(|(command, card, asked)| { answered = Some((card, asked)); command }).unwrap_or_else(|| {
             // The brain reads the canvas in front of the message; the thread keeps the user's words.
-            let framed = format!("{}\n\n{text}", scene.snapshot(self.scene.as_ref(), &self.reports));
+            let framed = format!("{}\n\n{}{text}", scene.snapshot(self.scene.as_ref(), &self.reports), std::mem::take(&mut self.undone));
             self.scene = Some(scene);
             self.reports.clear();
             if self.running { BrainCommand::Steer(framed.into()) } else { BrainCommand::SendUser(framed.into()) }
@@ -1224,24 +1236,31 @@ impl Chat {
     }
 
     /// Records what an `act` did: its muted line, and Undo when it can be taken back.
-    pub fn acted(&mut self, line: &str, reverses: Vec<Reverse>) -> Vec<Value> {
+    pub fn acted(&mut self, outcome: orchestrator::Outcome) -> Vec<Value> {
+        let orchestrator::Outcome { ok, line, detail, undo: reverses, .. } = outcome;
         if line.is_empty() { return vec![]; }
         self.acts += 1;
         let id = format!("act-{}", self.acts);
-        if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), reverses)); }
-        self.add(Entry::Act { id, line: line.to_owned() }).unwrap_or_default()
+        if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), line.clone(), reverses)); }
+        self.add(Entry::Act { id, line, failed: !ok, detail }).unwrap_or_default()
     }
 
-    /// What the last act did, to take it back. Undo works once.
-    pub fn take_undo(&mut self) -> Option<Vec<Reverse>> {
+    /// The last act's line and what takes it back. Undo works once.
+    pub fn take_undo(&mut self) -> Option<(String, Vec<Reverse>)> {
         self.offers_undo()?;
-        self.undo.take().map(|u| u.3)
+        self.undo.take().map(|(_, _, _, line, reverses)| (line, reverses))
+    }
+
+    /// Notes for the next message that the user took the act with this `line` back, all but `kept`.
+    pub fn undid(&mut self, line: &str, kept: &[String]) {
+        let kept = if kept.is_empty() { String::new() } else { format!(" Not undone: {}.", kept.join("; ")) };
+        self.undone += &format!("(The user pressed Undo on this change of yours, so it no longer holds: {line}.{kept})\n\n");
     }
 
     /// The id of the act line that offers Undo, when its thread is the one shown.
     fn offers_undo(&self) -> Option<&str> {
-        let (slug, thread, line, _) = self.undo.as_ref()?;
-        (*slug == self.current().slug && *thread == self.thread_id).then_some(line.as_str())
+        let (slug, thread, id, ..) = self.undo.as_ref()?;
+        (*slug == self.current().slug && *thread == self.thread_id).then_some(id.as_str())
     }
 
     /// A helper's card. It goes to the thread of the space the helper runs in, which is where
@@ -1257,9 +1276,16 @@ impl Chat {
 
     pub fn check_of(&mut self, pane: &str) -> Option<Check> { self.checks.remove(pane) }
 
+    /// Whether the helper in `pane` was started with no first message.
+    fn untasked(&self, pane: &str) -> bool {
+        self.thread().ok().into_iter().chain(self.there()).flat_map(|t| t.entries())
+            .any(|e| matches!(e.entry, Entry::Helper { pane: p, task, .. } if p == pane && task.is_empty()))
+    }
+
     /// Whether `need` at `turn` of the helper in `pane` is news. A CLI's "waiting for you" after
-    /// a finished turn is not.
+    /// a finished turn is not, nor from a helper that has been given nothing to do.
     pub fn news(&mut self, pane: &str, turn: u64, need: Need) -> bool {
+        if turn == 0 && matches!(need, Need::Nothing | Need::Answer) && self.untasked(pane) { return false; }
         let old = self.reported.insert(pane.to_owned(), (turn, need));
         !old.is_some_and(|(t, n)| t == turn && (n == need || (n == Need::Nothing && need == Need::Answer)))
     }
@@ -1739,6 +1765,8 @@ mod tests {
         chat.on_event(generation, BrainEvent::TurnDone { usage, cost: None }, 0).unwrap()
     }
 
+    fn did(line: &str, undo: Vec<Reverse>) -> orchestrator::Outcome { orchestrator::Outcome { ok: true, line: line.into(), undo, ..Default::default() } }
+
     #[cfg(unix)]
     fn live_chat(name: &str) -> (Chat, PathBuf, u64) {
         let (mut chat, dir) = chat(name);
@@ -1997,6 +2025,26 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_next_message_says_what_the_user_took_back_once() {
+        let (mut chat, dir, _) = live_chat("undone");
+        let said = |chat: &mut Chat| match chat.send("hi", "claude", Scene::default()).0 {
+            BrainCommand::SendUser(p) | BrainCommand::Steer(p) => p.text,
+            other => panic!("{other:?}"),
+        };
+        chat.acted(did("Added to rules: Call me Sam", vec![Reverse::Go(None)]));
+        let (line, _) = chat.take_undo().unwrap();
+        chat.undid(&line, &["rules.md changed since".into()]);
+        // Changed rules restart the brain before the message goes out.
+        chat.cool();
+        let first = said(&mut chat);
+        assert!(first.contains("pressed Undo") && first.contains("Call me Sam") && first.contains("Not undone: rules.md changed since") && first.ends_with("hi"), "{first}");
+        assert!(!said(&mut chat).contains("Undo"));
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_act_waits_on_its_card_and_only_a_reversible_one_offers_undo() {
         let (mut chat, dir, generation) = live_chat("act");
         chat.send("close it", "claude", Scene::default());
@@ -2010,10 +2058,10 @@ mod tests {
         let (pending, shown) = chat.answer_act(&id, Decision::Denied).unwrap();
         assert_eq!((pending.call, shown["args"]["entry"]["state"].as_str()), (ToolCallId("r1".into()), Some("denied")));
         assert!(chat.answer_act(&id, Decision::Allowed).is_none(), "an answer counts once");
-        chat.acted("Messaged api", vec![]);
+        chat.acted(did("Messaged api", vec![]));
         assert!(chat.take_undo().is_none());
-        chat.acted("Tiled the canvas", vec![Reverse::Forget("x".into())]);
-        assert_eq!(chat.take_undo().map(|r| r.len()), Some(1));
+        chat.acted(did("Tiled the canvas", vec![Reverse::Go(None)]));
+        assert_eq!(chat.take_undo().map(|(_, r)| r.len()), Some(1));
         assert!(chat.take_undo().is_none());
         chat.shutdown();
         std::fs::remove_dir_all(dir).ok();
@@ -2166,22 +2214,24 @@ mod tests {
         assert!(!chat.set_spaces(spaces(), new.clone()), "a later sync of the same space holds too");
         assert_eq!((chat.current(), chat.going()), (&old, Some(&new)));
         chat.add_helper(Entry::Helper { pane: "t9".into(), name: "fix".into(), task: "go".into() }).unwrap();
+        chat.add_helper(Entry::Helper { pane: "t8".into(), name: "idle".into(), task: String::new() }).unwrap();
+        assert!(!chat.news("t8", 0, Need::Answer) && chat.news("t8", 0, Need::Permission) && chat.news("t9", 0, Need::Answer));
         chat.start_act();
         // The turn ends while a message of the list is still being typed.
         chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
         assert!(!chat.set_spaces(spaces(), new.clone()), "the list's line is not written yet");
         assert!(chat.finish_act(generation));
-        chat.acted("Opened a space at /work/new, opened a terminal", vec![Reverse::Go(None)]);
+        chat.acted(did("Opened a space at /work/new, opened a terminal", vec![Reverse::Go(None)]));
         assert!(chat.set_spaces(spaces(), new.clone()), "the turn is over: the chat follows");
         assert_eq!((chat.current(), chat.going()), (&new, None));
         // The new thread has only the helper that runs there; the line stayed where the turn was.
         let entries = |p: &Project| chat.store.open(p, &ThreadId::main()).unwrap().entries().into_iter().map(|e| e.entry).collect::<Vec<_>>();
-        assert!(matches!(entries(&new).as_slice(), [Entry::Helper { .. }]), "{:?}", entries(&new));
+        assert!(matches!(entries(&new).as_slice(), [Entry::Helper { .. }, Entry::Helper { .. }]), "{:?}", entries(&new));
         assert!(matches!(entries(&old).as_slice(), [Entry::User { .. }, Entry::Act { .. }]), "{:?}", entries(&old));
         // Its Undo is offered with its line, not in the other thread.
         assert!(chat.take_undo().is_none());
         chat.set_spaces(spaces(), old.clone());
-        assert_eq!(chat.take_undo(), Some(vec![Reverse::Go(None)]));
+        assert_eq!(chat.take_undo().map(|(_, r)| r), Some(vec![Reverse::Go(None)]));
         std::fs::remove_dir_all(dir).ok();
     }
 

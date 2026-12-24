@@ -291,7 +291,7 @@ fn overflow_and_brain_switch_headless(cx: &mut TestAppContext) {
         // Any event of the core's syncs the window meanwhile.
         this.sync(window, cx);
         assert_eq!(this.chat.current(), &Project::folder(&home.old), "the list's line is not written yet");
-        let outcome = crate::orchestrator::Outcome { text: String::new(), ok: true, line: "Messaged api".into(), undo: vec![], steps: vec![] };
+        let outcome = crate::orchestrator::Outcome { text: String::new(), ok: true, line: "Messaged api".into(), detail: String::new(), undo: vec![], steps: vec![] };
         let profiles = crate::brain::profile::Profiles::load().unwrap();
         this.chat_act_done(generation, outcome, &profiles, window, cx);
         assert_eq!(this.chat.current(), &Project::folder(&home.new));
@@ -445,4 +445,43 @@ fn attached_files_headless(cx: &mut TestAppContext) {
     assert_eq!(send(cx, &notes), (String::new(), 0));
     let stored = thread(&home.old);
     assert!(matches!(&stored[0], Entry::User { text } if text.contains("notes.txt") && !text.contains("SECRET")), "{stored:?}");
+}
+
+const CONTROLS: &str = "window::chat_pane::window_tests::names_colors_pins_and_spaces_headless";
+
+#[test]
+fn names_colors_pins_and_spaces_change_in_the_window() { in_own_process(CONTROLS); }
+
+/// The window's side of rename, pane changes and closing a space: the evals stand in for it.
+#[gpui::test]
+fn names_colors_pins_and_spaces_headless(cx: &mut TestAppContext) {
+    if !running_alone(CONTROLS) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-controls");
+    view.update_in(cx, |this, window, cx| {
+        listed(this, window, cx);
+        this.person.orchestrator_confirm = crate::tier::Confirm::Never;
+        say(this, "change things", window, cx);
+        let space = home.old_space.clone();
+        let terminal = this.orchestrator_scene().rows.iter().find(|r| r.kind == crate::orchestrator::PaneKind::Terminal).unwrap().id.clone();
+        act(this, json!([
+            {"do": "rename", "target": space, "name": "site"},
+            {"do": "rename", "target": terminal, "name": "build"},
+            {"do": "open", "kind": "note"},
+            {"do": "pane", "pane": "$3", "change": "color", "color": "orange"},
+            {"do": "pane", "pane": "$3", "change": "pin"}
+        ]), window, cx);
+        assert_eq!(this.model.space(&space).unwrap().name, "site");
+        assert_eq!(this.pill_name(&terminal), "build");
+        let note = this.canvas_state.doc.panes.iter().find(|p| p.kind_name() == "mod:note").unwrap();
+        assert_eq!((note.color, note.pinned.is_some()), (Some(crate::canvas::Hue::Orange), true));
+        let note = note.id.clone();
+        // A note with text keeps its space open; an empty one does not.
+        this.run_as("canvas.pane_set", json!({"pane": note, "props": {"text": "mine"}}), true, window, cx);
+        act(this, json!([{"do": "close", "space": space}]), window, cx);
+        assert!(this.model.space(&space).is_some(), "the note's text keeps the space");
+        this.run_as("canvas.pane_set", json!({"pane": note, "props": {"text": ""}}), true, window, cx);
+        act(this, json!([{"do": "close", "space": space}]), window, cx);
+        assert!(this.model.space(&space).is_none());
+        done(this, window, cx);
+    });
 }

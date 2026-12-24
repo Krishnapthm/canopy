@@ -153,3 +153,11 @@ entry's `device_flags`: `--allowedTools "Bash(canopy pane:*)" "Bash(canopy verif
 right after `claude` so the options Canopy adds after it (`--settings`) end the list before the
 prompt. Sessions the user starts keep asking for pane and verify commands. Checked against
 `claude --help` only; no session was started, so the flags taking effect live are unverified here.
+
+## Model of an interactive session, 2026-12-24 (claude 2.1.357)
+
+`claude --help` documents `--model <model>`: the model for the current session, as an alias
+(`sonnet`, `opus`, `fable`) or a full name. It is the `model` entry in `programs.json`, which
+`delegate` and `canopy spawn` add to a helper's command line. The `/model` command typed into a
+session also rewrites the user's default for new sessions, so Canopy never picks a model that way.
+Checked against `--help` only; no session was started.
