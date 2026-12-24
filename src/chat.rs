@@ -569,6 +569,8 @@ pub struct Chat {
     /// A message's files are being read.
     pub loading: bool,
     overflow: Overflow,
+    /// What the running turn was asked, to build it again after a fold.
+    sent: Sent,
     /// The change asked for during a turn; a later one replaces it.
     queued: Option<Switch>,
     /// Approvals the previous brain left open when the brain changed, for the handoff packet.
@@ -620,10 +622,24 @@ fn helpers_of(thread: &Thread) -> impl Iterator<Item = (String, String)> {
 enum Overflow {
     #[default]
     None,
-    /// The turn failed for length; once it ends the older turns are folded, then `ask` is sent again.
-    Folding(String),
+    /// The turn failed for length; once it ends the older turns are folded, then it is sent again.
+    Folding,
     /// The message was sent again after a fold; another overflow is reported as an error.
     Retried,
+}
+
+/// What a turn was asked: all that its message holds besides the canvas, which a fresh session
+/// is shown anew.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sent {
+    /// The person's words, with the helper reports and the Undo notes that went with them.
+    User { text: String, reports: Vec<HelperReport>, undone: String },
+    /// A helper's report as the brain got it. Such a turn may only answer.
+    Report(String),
+}
+
+impl Default for Sent {
+    fn default() -> Self { Sent::User { text: String::new(), reports: vec![], undone: String::new() } }
 }
 
 impl Chat {
@@ -631,7 +647,7 @@ impl Chat {
         Self { store, follow, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
-            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None,
+            sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None, sent: Sent::default(),
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
             warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
@@ -706,7 +722,7 @@ impl Chat {
     pub fn set_spaces(&mut self, mut spaces: Vec<(Project, String)>, active: Project) -> bool {
         self.shown = active.clone();
         // A stopped turn's list may still be typing a message: its line belongs here too.
-        if self.running || self.acting || matches!(self.overflow, Overflow::Folding(_)) {
+        if self.running || self.acting || self.overflow == Overflow::Folding {
             // A space closed under its turn keeps its name in the header until the chat leaves.
             if let Some(here) = self.spaces.iter().find(|(p, _)| p.slug == self.current().slug)
                 && !spaces.iter().any(|(p, _)| p.slug == here.0.slug)
@@ -811,7 +827,7 @@ impl Chat {
 
     /// The queued change, once its turn has ended. Not while an overflowed message waits to go again.
     pub fn take_queued(&mut self) -> Option<Switch> {
-        if self.running || matches!(self.overflow, Overflow::Folding(_)) { return None; }
+        if self.running || self.overflow == Overflow::Folding { return None; }
         let switch = self.queued.take()?;
         self.apply(switch.clone());
         Some(switch)
@@ -928,7 +944,8 @@ impl Chat {
     }
 
     fn pop_resent(&self, entries: &mut Vec<Stamped>) {
-        if let Overflow::Folding(ask) = &self.overflow
+        if self.overflow == Overflow::Folding
+            && let Sent::User { text: ask, .. } = &self.sent
             && matches!(entries.last().map(|e| &e.entry), Some(Entry::User { text }) if text == ask)
         { entries.pop(); }
     }
@@ -995,7 +1012,7 @@ impl Chat {
     /// After a turn ended for length: the fold to run, whatever `thread.compact_at` says. `None`
     /// when no overflow waits. Err: there is nothing older to fold, so the message alone is too long.
     pub fn overflow_fold(&mut self, person: &Person) -> Option<Result<Compaction, String>> {
-        if !matches!(self.overflow, Overflow::Folding(_)) || self.compacting || self.running { return None; }
+        if self.overflow != Overflow::Folding || self.compacting || self.running { return None; }
         let thread = self.thread().ok()?;
         let fold = thread.to_fold(person.thread_keep_turns as usize).or_else(|| thread.to_fold(1));
         let Some((fold, upto)) = fold else {
@@ -1006,23 +1023,35 @@ impl Chat {
         Some(Ok(Compaction { summary: thread.summary(), thread, fold, upto }))
     }
 
-    /// The folding is over: the message that overflowed, to send again (`None` when the fold failed
-    /// or none waits).
-    pub fn overflow_resend(&self) -> Option<String> {
-        match &self.overflow { Overflow::Folding(ask) => Some(ask.clone()), Overflow::None | Overflow::Retried => None }
+    /// The folding is over: what overflowed, to send again (`None` when the fold failed or none
+    /// waits).
+    pub fn overflow_resend(&self) -> Option<Sent> {
+        (self.overflow == Overflow::Folding).then(|| self.sent.clone())
     }
 
     /// The fold failed: forget the waiting message.
     pub fn overflow_cancel(&mut self) { self.overflow = Overflow::None; }
 
-    /// Sends `ask` again after a fold. It is already in the thread, so only the turn starts.
-    pub fn resend(&mut self, ask: &str) -> (BrainCommand, Vec<Value>) {
+    /// Sends the turn's message again after a fold, to the fresh session: with the whole canvas
+    /// and with what was to go along. It is already in the thread, so only the turn starts.
+    pub fn resend(&mut self, scene: Scene) -> (BrainCommand, Vec<Value>) {
         self.overflow = Overflow::Retried;
+        let message = match &mut self.sent {
+            Sent::User { text, reports, undone } => {
+                // What arrived while the older turns were folded goes along.
+                reports.append(&mut self.reports);
+                undone.push_str(&std::mem::take(&mut self.undone));
+                let framed = format!("{}\n\n{undone}{text}", scene.snapshot(None, reports));
+                self.scene = Some(scene);
+                framed
+            }
+            Sent::Report(message) => { self.report_turn = true; message.clone() }
+        };
         if let Ok(t) = self.thread() { self.store.set_status(&t, Status::Working); }
         self.running = true;
         self.failed = false;
-        self.trace.begin(&self.trace_thread(), "turn", ask);
-        (BrainCommand::SendUser(ask.into()), vec![push("turn", json!({ "running": true }))])
+        self.trace.begin(&self.trace_thread(), "turn", &self.ask);
+        (BrainCommand::SendUser(message.into()), vec![push("turn", json!({ "running": true }))])
     }
 
     /// The brain answered (or failed): save the summary and start the next session from it.
@@ -1034,7 +1063,8 @@ impl Chat {
         job.thread.set_summary(summary.trim(), job.upto).map_err(io)?;
         job.thread.clear_sessions().map_err(io)?;
         // The running process still holds the old, long session: end it. The next message starts anew.
-        if self.thread().is_ok_and(|t| t == job.thread) { self.live = None; self.generation += 1; }
+        // The new one has seen no canvas either.
+        if self.thread().is_ok_and(|t| t == job.thread) { (self.live, self.scene) = (None, None); self.generation += 1; }
         Ok(())
     }
 
@@ -1083,9 +1113,15 @@ impl Chat {
         let mut answered = None;
         let command = answer.map(|(command, card, asked)| { answered = Some((card, asked)); command }).unwrap_or_else(|| {
             // The brain reads the canvas in front of the message; the thread keeps the user's words.
-            let framed = format!("{}\n\n{}{text}", scene.snapshot(self.scene.as_ref(), &self.reports), std::mem::take(&mut self.undone));
+            let (reports, undone) = (std::mem::take(&mut self.reports), std::mem::take(&mut self.undone));
+            let framed = format!("{}\n\n{undone}{text}", scene.snapshot(self.scene.as_ref(), &reports));
             self.scene = Some(scene);
-            self.reports.clear();
+            match &mut self.sent {
+                // Steering adds to the turn's message.
+                Sent::User { reports: with, undone: notes, .. } if self.running => { with.extend(reports); notes.push_str(&undone); }
+                // A first message, or one that takes a report's turn over.
+                sent => *sent = Sent::User { text: text.to_owned(), reports, undone },
+            }
             if self.running { BrainCommand::Steer(framed.into()) } else { BrainCommand::SendUser(framed.into()) }
         });
         self.report_turn = false;
@@ -1325,6 +1361,7 @@ impl Chat {
         self.running = true;
         self.failed = false;
         self.report_turn = true;
+        self.sent = Sent::Report(report.message());
         self.trace.begin(&self.trace_thread(), "report", &report.message());
         self.trace.report(&self.trace_thread(), &need, &line);
         self.ask = line;
@@ -1365,7 +1402,7 @@ impl Chat {
                 m.problem = Some(("The thread is still too long for the model's context window after folding it. Start a new thread, or pick a model with a larger window.".into(), Fix::None));
             } else {
                 // No toast: once the turn ends the older turns are folded and the message goes again.
-                self.overflow = Overflow::Folding(self.ask.clone());
+                self.overflow = Overflow::Folding;
                 m.problem = None;
             }
         }
@@ -1391,7 +1428,7 @@ impl Chat {
             self.outcome = format!("failed: {}", brain::one_line(message, 120));
             self.trace.problem(message);
         }
-        if m.done.is_some() && !self.failed && !self.report_turn && !matches!(self.overflow, Overflow::Folding(_)) {
+        if m.done.is_some() && !self.failed && !self.report_turn && self.overflow != Overflow::Folding {
             // A turn that only changed the canvas says nothing.
             m.alert = Some(Alert::Finished(if self.outcome.is_empty() { "Done.".into() } else { self.outcome.clone() }));
         }
@@ -1404,7 +1441,7 @@ impl Chat {
             self.trace.finish(Some(&u));
             let outcome = if self.outcome.is_empty() { "no reply".to_owned() } else { self.outcome.clone() };
             // A turn that ended for length is written once, when its second try ends.
-            if !matches!(self.overflow, Overflow::Folding(_)) {
+            if self.overflow != Overflow::Folding {
                 m.journal = Some(JournalLine { project: self.current().slug.clone(), brain: live.name.clone(), ask: self.ask.clone(), outcome });
             }
         }
@@ -1896,6 +1933,37 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// What goes again after a fold is the whole message: the canvas a fresh session never saw,
+    /// the report and Undo note that went along, and a report turn's limit to answering.
+    #[cfg(unix)]
+    #[test]
+    fn a_retry_after_folding_is_the_whole_message_and_keeps_its_limits() {
+        let (mut chat, dir, generation) = live_chat("retry-whole");
+        let low = TokenUsage::default();
+        let said = |command: BrainCommand| match command { BrainCommand::SendUser(prompt) => prompt.text, other => panic!("{other:?}") };
+        let overflow = |chat: &mut Chat| {
+            chat.on_event(generation, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, 0).unwrap();
+            chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
+        };
+        let report = |name: &str| HelperReport { pane: "t9".into(), name: name.into(), need: Need::Answer, proof: None, tail: String::new() };
+        let scene = Scene::default();
+        chat.reports.push(report("early"));
+        chat.undid("opened a note", &[]);
+        let (first, _) = chat.send("q1", "claude", scene.clone());
+        let first = said(first);
+        overflow(&mut chat);
+        assert_eq!(said(chat.resend(scene.clone()).0), first);
+        assert!(!chat.report_turn());
+        chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
+        let (command, _) = chat.report(report("late"));
+        let asked = said(command.unwrap());
+        overflow(&mut chat);
+        assert_eq!(said(chat.resend(scene).0), asked);
+        assert!(chat.report_turn(), "the retry may only answer too");
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     /// A turn the model refused for length folds the older turns and goes again once; a second
     /// refusal is an error, and the message is not in the history twice.
     #[cfg(unix)]
@@ -1911,13 +1979,14 @@ mod tests {
         assert!(too_long.problem.is_none(), "no toast: the fold is next");
         chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
         let job = chat.overflow_fold(&person).unwrap().unwrap();
-        assert_eq!(chat.overflow_resend().as_deref(), Some("q4"));
+        assert!(matches!(chat.overflow_resend(), Some(Sent::User { text, .. }) if text == "q4"));
         chat.finish_compaction(job, Ok("Summary.".into())).unwrap();
         // The fold ended the old process; the glue starts a new one and sends the message again.
         let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
         let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new());
-        let (command, _) = chat.resend("q4");
-        assert_eq!(command, BrainCommand::SendUser("q4".into()));
+        let (command, _) = chat.resend(Scene::default());
+        let BrainCommand::SendUser(again) = command else { panic!("{command:?}") };
+        assert!(again.text.starts_with("<canvas") && again.text.ends_with("\n\nq4"), "{}", again.text);
         let again = chat.on_event(generation, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, 0).unwrap();
         let (message, fix) = again.problem.unwrap();
         assert!(message.contains("still too long") && fix == Fix::None, "{message}");

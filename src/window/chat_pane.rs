@@ -723,18 +723,20 @@ impl AppWindow {
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
         let resend = self.chat.overflow_resend();
         match self.chat.finish_compaction(job, reply) {
-            Ok(()) => if let (Some(ask), Ok(profiles)) = (resend, Profiles::load()) {
-                if files::split(&ask).1.is_empty() { return self.chat_resend(&ask, vec![], &profiles, window, cx); }
-                // The thread keeps paths only, so the files are read again.
-                let text = ask.clone();
-                return self.chat_load(&text, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
-                    (Ok(files), Ok(profiles)) => this.chat_resend(&ask, files, &profiles, window, cx),
-                    (loaded, profiles) => {
-                        this.chat.overflow_cancel();
-                        this.chat_follow_space(window, cx);
-                        let why = loaded.err().or(profiles.err()).unwrap_or_default();
-                        this.chat_toast("Not sent again", why, Level::Warning, Some(open_chat()), window, cx);
-                    }
+            Ok(()) => if let Some(sent) = resend {
+                let profiles = match Profiles::load() {
+                    Ok(profiles) => profiles,
+                    Err(e) => return self.chat_not_resent(e, window, cx),
+                };
+                // The thread keeps paths only, so the files are read again. A report's text
+                // names none: what a helper printed is never read as a file list.
+                let text = match sent {
+                    chat::Sent::User { text, .. } if !files::split(&text).1.is_empty() => text,
+                    chat::Sent::User { .. } | chat::Sent::Report(_) => return self.chat_resend(vec![], &profiles, window, cx),
+                };
+                return self.chat_load(&text, &profiles, window, cx, |this, loaded, window, cx| match (loaded, Profiles::load()) {
+                    (Ok(files), Ok(profiles)) => this.chat_resend(files, &profiles, window, cx),
+                    (loaded, profiles) => this.chat_not_resent(loaded.err().or(profiles.err()).unwrap_or_default(), window, cx),
                 });
             },
             Err(e) => {
@@ -747,14 +749,22 @@ impl AppWindow {
         self.chat_housekeeping(window, cx);
     }
 
+    /// The message that overflowed cannot go again: the person is told, and the chat is free.
+    fn chat_not_resent(&mut self, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat.overflow_cancel();
+        self.chat_follow_space(window, cx);
+        self.chat_toast("Not sent again", why, Level::Warning, Some(open_chat()), window, cx);
+    }
+
     /// The thread was too long for the model: its older turns are folded, so the same message goes again, once.
-    fn chat_resend(&mut self, ask: &str, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+    fn chat_resend(&mut self, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = self.chat_start(profiles, window, cx) {
             self.chat.overflow_cancel();
             self.chat_follow_space(window, cx);
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
-        let (mut command, events) = self.chat.resend(ask);
+        let scene = self.orchestrator_scene();
+        let (mut command, events) = self.chat.resend(scene);
         if let BrainCommand::SendUser(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
