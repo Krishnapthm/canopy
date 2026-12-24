@@ -864,7 +864,7 @@ impl AppWindow {
             && let Ok(profiles) = Profiles::load()
         {
             self.chat_push_thread(&profiles, cx);
-            // Leaving a thread cuts its turn off.
+            // The thread left behind may still have a trace to write.
             self.chat_write_trace(window, cx);
         }
     }

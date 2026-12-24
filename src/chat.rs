@@ -529,9 +529,12 @@ pub struct Chat {
     store: Store,
     follow: bool,
     pick: Project,
+    /// The space the chat follows: the shown one, except while a turn holds its thread.
     active: Project,
-    /// The space the orchestrator's own list showed during the running turn: the chat follows
-    /// there once the turn ends.
+    /// The space the window shows now.
+    shown: Project,
+    /// The space the orchestrator's own list showed during the running turn. New things of the
+    /// turn start in its folder, and its helper cards go to its thread.
     going: Option<Project>,
     /// The canvas is switching spaces because an action of ours says so.
     ours: bool,
@@ -625,7 +628,7 @@ enum Overflow {
 
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
-        Self { store, follow, pick: Project::general(), active: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
+        Self { store, follow, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: false, loading: false, overflow: Overflow::None,
@@ -690,20 +693,26 @@ impl Chat {
     /// Whether a thread ended since the last call (reset by it), so memory can note it.
     pub fn take_ended(&mut self) -> bool { std::mem::take(&mut self.ended) }
 
-    /// Set around an action that switches spaces, so the running turn is not cut off by it.
+    /// Set around an action that switches spaces: what it shows is where the running turn went.
     pub fn switching_spaces(&mut self, on: bool) { self.ours = on; }
 
     /// The space the running turn's actions went to, if they left the thread's.
     pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
 
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
-    /// A switch the running turn made itself waits for that turn, its list and the retry of an
-    /// overflowed message to end; one the user makes does not, and cuts the turn off.
-    pub fn set_spaces(&mut self, spaces: Vec<(Project, String)>, active: Project) -> bool {
+    /// While a turn, its list or the retry of an overflowed message runs, the chat keeps that
+    /// thread, whoever switched: it follows the space shown when all of it has ended. Only a
+    /// switch of the turn's own says where the turn went ([`Chat::going`]).
+    pub fn set_spaces(&mut self, mut spaces: Vec<(Project, String)>, active: Project) -> bool {
+        self.shown = active.clone();
         // A stopped turn's list may still be typing a message: its line belongs here too.
-        let busy = self.running || self.acting || matches!(self.overflow, Overflow::Folding(_));
-        if busy && (self.ours || self.going.as_ref() == Some(&active)) {
-            (self.spaces, self.going) = (spaces, Some(active));
+        if self.running || self.acting || matches!(self.overflow, Overflow::Folding(_)) {
+            // A space closed under its turn keeps its name in the header until the chat leaves.
+            if let Some(here) = self.spaces.iter().find(|(p, _)| p.slug == self.current().slug)
+                && !spaces.iter().any(|(p, _)| p.slug == here.0.slug)
+            { spaces.push(here.clone()); }
+            self.spaces = spaces;
+            if self.ours { self.going = Some(active); }
             return false;
         }
         self.going = None;
@@ -719,7 +728,13 @@ impl Chat {
         moved
     }
 
-    pub fn set_follow(&mut self, follow: bool) -> bool { self.moving(|c| c.follow = follow) }
+    pub fn set_follow(&mut self, follow: bool) -> bool {
+        self.moving(|c| {
+            // Following again goes to the space shown now, not one a running turn was held on.
+            if follow && !c.follow { c.active = c.shown.clone(); }
+            c.follow = follow;
+        })
+    }
 
     /// The pane picked a project (`Some(slug)` pins it) or "follow the active space" (`None`).
     pub fn pick_project(&mut self, slug: Option<&str>) -> Result<bool, String> {
@@ -1111,7 +1126,7 @@ impl Chat {
     /// The name of the current thread's trace files.
     pub fn trace_thread(&self) -> String { format!("{}.{}", self.current().slug.as_str(), self.thread_id.as_str()) }
 
-    /// The thread of the space the turn went to, until the chat follows it there.
+    /// The thread of the space the turn went to, while the chat shows another.
     fn there(&self) -> Option<Thread> {
         let there = self.going.as_ref().filter(|p| self.follow && p.slug != self.current().slug)?;
         self.store.open(there, &ThreadId::main()).ok()
@@ -2236,16 +2251,57 @@ mod tests {
     }
 
     #[test]
-    fn a_space_the_user_picks_during_a_turn_still_cuts_it_off() {
+    fn a_space_the_user_picks_during_a_turn_waits_for_its_end() {
         let (mut chat, dir, _) = live_chat("going-user");
         let (old, new, other) = (space("/work/old"), space("/work/new"), space("/work/other"));
+        let spaces = || vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned()), (other.clone(), "other".to_owned())];
+        chat.set_spaces(spaces(), old.clone());
+        let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
+        let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new());
+        chat.send("go", "claude", Scene::default());
+        // Several switches by the user: the turn stays, and none of them is where it went.
+        for p in [&new, &old, &other] {
+            assert!(!chat.set_spaces(spaces(), p.clone()));
+            assert_eq!((chat.current(), chat.going(), chat.running()), (&old, None, true));
+        }
+        // The turn's own switch says where it went, and a later one of the user's leaves that.
+        chat.switching_spaces(true);
+        chat.set_spaces(spaces(), new.clone());
+        chat.switching_spaces(false);
+        assert!(!chat.set_spaces(spaces(), other.clone()));
+        assert_eq!((chat.current(), chat.going()), (&old, Some(&new)));
+        // A space closed under the turn keeps its name.
+        assert!(!chat.set_spaces(vec![(other.clone(), "other".to_owned())], other.clone()));
+        assert!(chat.spaces.iter().any(|(p, name)| *p == old && name == "old"));
+        // The last switch wins.
+        chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
+        assert!(chat.set_spaces(spaces(), other.clone()));
+        assert_eq!((chat.current(), chat.going()), (&other, None));
+        // Switching back during a turn means no move at all.
+        chat.send("again", "claude", Scene::default());
+        chat.set_spaces(spaces(), new.clone());
+        chat.set_spaces(spaces(), other.clone());
+        // The move reset the process, so the turn is ended by hand.
+        chat.running = false;
+        assert!(!chat.set_spaces(spaces(), other.clone()));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn following_again_during_a_turn_goes_to_the_shown_space() {
+        let (mut chat, dir, _) = live_chat("follow-held");
+        let (old, new) = (space("/work/old"), space("/work/new"));
         chat.set_spaces(vec![], old.clone());
         chat.send("go", "claude", Scene::default());
-        chat.switching_spaces(true);
         chat.set_spaces(vec![], new.clone());
-        chat.switching_spaces(false);
-        assert!(chat.set_spaces(vec![], other.clone()));
-        assert_eq!((chat.current(), chat.going(), chat.running()), (&other, None, false));
+        assert!(!chat.set_follow(true), "already following: the turn keeps its thread");
+        assert_eq!((chat.current(), chat.running()), (&old, true));
+        // Pinned, then a turn during which the user moves, then following again.
+        chat.set_follow(false);
+        chat.send("go", "claude", Scene::default());
+        chat.set_spaces(vec![], old.clone());
+        assert!(chat.set_follow(true));
+        assert_eq!(chat.current(), &old);
         std::fs::remove_dir_all(dir).ok();
     }
 
