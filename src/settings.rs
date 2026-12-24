@@ -559,7 +559,7 @@ person_settings! {
     notify_written: bool = true, "notify" => "Show the short notes agents send with canopy notify.";
     notify_max_words: u8 = 15, "notify" => "Most words a canopy notify note may have (1..50); a longer one is refused.";
     notify_min_interval: u32 = 30, "notify" => "Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats.";
-    notify_question: bool = true, "notify" => "Notify when an agent has a question for you.";
+    notify_question: bool = true, "notify" => "Notify when an agent has a question for you, or sits idle waiting for you.";
     notify_permission: bool = true, "notify" => "Notify when an agent asks for your permission.";
     notify_finished: bool = true, "notify" => "Notify when an agent finishes a turn while you are elsewhere.";
     notify_usage: bool = true, "notify" => "Notify when an agent hits its usage limit.";

@@ -12,15 +12,17 @@ Verified (the strings are present in the shipped binary):
   `idle_prompt`, `auth_success` and `elicitation_dialog`.
 - The `Stop` payload has `last_assistant_message` and `stop_hook_active`.
 
-Canopy maps `permission_prompt` to a permission notice, `idle_prompt` and `elicitation_dialog`
-to a question, and ignores `auth_success`. A `Stop` with `stop_hook_active` true is ignored.
+Canopy maps `permission_prompt` to a permission notice, `elicitation_dialog` to a question and
+`idle_prompt` to a "waiting for you" notice, and ignores `auth_success`. A `Stop` with `stop_hook_active` true is ignored.
 
 Not verified (no session run, no documentation in the binary):
 
 - The field of the `StopFailure` payload that names the error. Canopy looks for `rate_limit` or
   `usage_limit` in `error`, `error_type` or `error_code` and treats any other `StopFailure` as a
   failure. The binary lists `rate_limit` and `billing_error` as error names.
-- Whether `idle_prompt` always means a question for the person (it is the "waiting for input" prompt).
+- What `idle_prompt` means. It reads as the "waiting for input" prompt, which also fires after a
+  finished turn, so Canopy words it as waiting and never as a question. No session was run to
+  check when it fires.
 
 ## Codex CLI 0.179.0
 
