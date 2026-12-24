@@ -101,7 +101,17 @@ impl Report {
 pub struct Helpers { seen: HashMap<String, State>, ever: std::collections::HashSet<String> }
 
 #[derive(Default)]
-struct State { worked: bool, reported: bool }
+struct State { turn: Turn, reported: bool }
+
+#[derive(Default, PartialEq, Eq)]
+enum Turn {
+    /// Nothing done yet.
+    #[default]
+    Starting,
+    Working,
+    /// The last turn was judged, and no new work has followed.
+    Judged,
+}
 
 impl Helpers {
     /// Starts watching a helper; false when it was already added once.
@@ -123,18 +133,21 @@ impl Helpers {
 
     /// One look at a helper. `word` is its status ("working", "blocked", "idle", "done") or None
     /// once its terminal ended. True once, when it finished without a report. A helper that has
-    /// not worked yet is just starting, so idle then is not finished.
+    /// not worked yet is just starting, so idle then is not finished. A finished turn is judged
+    /// once: ending the terminal afterwards, with no new work, adds nothing.
     pub fn observe(&mut self, terminal: &str, word: Option<&str>) -> bool {
         let Some(s) = self.seen.get_mut(terminal) else { return false };
         match word {
-            Some("working" | "blocked") => { s.worked = true; return false; }
-            Some(_) if !s.worked => return false,
-            _ => {}
+            Some("working" | "blocked") => { s.turn = Turn::Working; false }
+            Some(_) if s.turn != Turn::Working => false,
+            // A later turn of the same terminal starts over.
+            Some(_) => !std::mem::replace(s, State { turn: Turn::Judged, reported: false }).reported,
+            None => {
+                let flagged = s.turn != Turn::Judged && !s.reported;
+                self.seen.remove(terminal);
+                flagged
+            }
         }
-        let flagged = !s.reported;
-        // A finished turn is judged once; a later turn of the same terminal starts over.
-        if word.is_some() { *s = State::default(); } else { self.seen.remove(terminal); }
-        flagged
     }
 
     pub fn terminals(&self) -> Vec<String> { self.seen.keys().cloned().collect() }
@@ -263,6 +276,11 @@ mod tests {
         h.observe("t6", Some("working"));
         h.reported("t6");
         assert!(!h.observe("t6", Some("done")));
+        assert!(!h.observe("t6", None), "closing a helper that reported does not flag it");
+        h.add("t8");
+        h.observe("t8", Some("working"));
+        assert!(h.observe("t8", Some("done")));
+        assert!(!h.observe("t8", None), "one flag for one turn");
         h.add("t7");
         assert!(h.observe("t7", None));
         assert!(!h.observe("t9", None), "not a device helper");
