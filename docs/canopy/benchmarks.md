@@ -79,17 +79,17 @@ Run each build twice and use the second run, or run a short warm-up first (`--se
 
 ### Results
 
-2026-12-24, MacBook Air (M2, 16 GB), macOS 27.2.1, built-in display, window 2560x1640 pixels, core `hc` 0.1.23, release builds. Total of app, helpers and core in MB: the mean of three runs, with the lowest and highest. `--seconds 10`, builds alternating.
+2026-12-24, MacBook Air (M2, 16 GB), macOS 27.2.1, built-in display, window 2560x1640 pixels, core `hc` 0.1.23, release builds. Total of app, helpers and core in MB, with the lowest and highest: the mean of four runs before and three after, `--seconds 10`. Runs that drew no frames, because the window was covered, were discarded.
 
 | Stage | Before (`eb73b3eb`) | After (`perf/memory-footprint`) | App alone, dirty |
 |---|---|---|---|
-| Launch | 95 (94 to 96) | 56 (53 to 59) | 71 to 46 |
-| Scene, an agent streaming | 147 (144 to 152) | 90 (86 to 95) | 123 to 82 |
-| Scene with a browser pane | 210 (208 to 214) | 153 (152 to 154) | 138 to 103 |
-| Still window | 125 (124 to 126) | 64 (61 to 71) | 100 to 58 |
-| After zooming | 141 (138 to 145) | 77 (73 to 85) | 116 to 73 |
-| Eight full histories | 360 (357 to 362) | 146 (143 to 148) | 276 to 78 |
-| Everything closed again | 237 (230 to 245) | 90 (85 to 98) | 187 to 67 |
+| Launch | 95 (94 to 96) | 54 (53 to 56) | 72 to 46 |
+| Scene, an agent streaming | 150 (144 to 162) | 85 (80 to 88) | 127 to 82 |
+| Scene with a browser pane | 217 (208 to 238) | 151 (149 to 153) | 147 to 102 |
+| Still window | 125 (124 to 126) | 64 (60 to 71) | 100 to 58 |
+| After zooming | 140 (136 to 145) | 75 (70 to 78) | 114 to 70 |
+| Eight full histories | 366 (357 to 382) | 149 (143 to 159) | 276 to 76 |
+| Everything closed again | 222 (176 to 245) | 105 (100 to 114) | 175 to 66 |
 
 What each pane adds to the app (dirty MB without the window's own buffers, one run, a few seconds after opening):
 
@@ -99,6 +99,8 @@ What each pane adds to the app (dirty MB without the window's own buffers, one r
 | Five notes | 4.2 | 3.2 |
 | A Python file | 9.0 | 1.2 |
 | A 30 page PDF | 68 | 21 |
+
+One run each, so read them to within a few MB; the new build with the bundle's malloc setting. Before, a PDF pane read anywhere from 42 to 169 MB, because the allocator held on to what rendering had freed.
 
 A frame of the scene takes 12.8 million instructions before and after. The bundle's malloc setting makes it 13.2 million, 3% more (12 seconds each). Compare instructions, not milliseconds: the same frame took 1.3 or 6.6 ms depending on the core macOS ran it on.
 
@@ -115,12 +117,12 @@ scripts/bench.py --bin <new-build> --set memory-long --seconds 10
 
 | Cause | Fix |
 |---|---|
-| Every canvas terminal was attached twice, through its cell and its tab's pane, with two copies of its screen and history. | One view for both. |
+| Every canvas terminal was attached twice, through its cell and its tab's pane, with two copies of its screen and history. | One view for both. It moves along when the layout changes between canvas and tabs. A layout with an agent block beside the canvas still keeps two. |
 | History stayed unpacked: 9.4 MB per copy when full. | Ghostty's own LZ4 pages, two seconds after output settles, a millisecond at a time. |
 | Terminals off screen kept their drawing state, 1 to 2 MB each. | Let go, and read again when shown. |
 | A still window kept its second buffer, 16 MB. | Dropped after a second without a frame. |
 | Password autofill started `SafariPlatformSupport.Helper`, 10 to 12 MB, for the first text field focused. | Turned off by the switch macOS 26 and later read. |
-| A shown picture or PDF page was held in memory and on the GPU. | On the GPU only. PDF pages out of sight wait deflated. |
+| A shown picture or PDF page was held in memory and on the GPU. | On the GPU only. PDF pages out of sight wait deflated. One of up to 900 KB deflated (a page of text: 4 ms) unpacks while drawing. Larger ones, such as scans at up to 50 ms, unpack in the background one page ahead. |
 | Decoded images nobody shows stayed, up to 128 MB. | Gone after a minute. |
 | Syntax highlighting kept its compiled regular expressions, 11 MB or more. | Gone 5 seconds after opening a file, a minute after typing. |
 | Each zoom level left its glyphs in the atlas, in CoreGraphics' cache and in two of GPUI's. | All trimmed together after a megabyte of new glyphs. |
