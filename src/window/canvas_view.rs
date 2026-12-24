@@ -2953,6 +2953,8 @@ impl AppWindow {
         let reuse = doc.panes.iter().find(|p| doc.docked(&p.id) == docked && (!docked || p.space == space)
             && (p.path() == Some(path.as_str()) || visual_dir.as_deref().is_some_and(|dir| visual_pane::shows(p, dir)) ||
                 matches!(&p.kind, canvas::Kind::Browser { source: Some(source), .. } if *source == path))).map(|p| p.id.clone());
+        // A visual's live page keeps its key across versions: a pane switched to another one reloads it.
+        let mut reload = None;
         let (id, kind_name, parsed) = if let Some(pane) = reuse.and_then(|id| doc.panes.iter_mut().find(|p| p.id == id)) {
             // A reopened file pane moves to where it was opened.
             let (id, rect) = (pane.id.clone(), canophy::WorldRect { x: point[0], y: point[1], ..pane.rect });
@@ -2961,7 +2963,10 @@ impl AppWindow {
                 *current = role;
             }
             // Reopening a visual shows the version asked for in the pane it already has.
-            if visual_dir.is_some() && pane.path() != Some(path.as_str()) { pane.kind = kind.clone(); }
+            if visual_dir.is_some() && pane.path() != Some(path.as_str()) {
+                pane.kind = kind.clone();
+                reload = pane.url().map(str::to_owned);
+            }
             // A pane that changes space leaves its wires behind: wires join one space only.
             if pane.space != space {
                 pane.space = space;
@@ -2994,6 +2999,9 @@ impl AppWindow {
             }
         }
         self.load_previews(parsed.map(|pdf| (id.as_str(), pdf)), window, cx);
+        if let Some(url) = reload && let Err(error) = self.load_browser(&id, &url, false, window, cx) {
+            self.command_error("Visual not redrawn", &error, window, cx);
+        }
         self.solve_layout(Some(&id), None, cx);
         self.canvas_changed(cx);
         cx.notify();
