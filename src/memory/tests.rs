@@ -404,6 +404,21 @@ fn proposals_parse_from_a_noisy_reply_and_follow_the_review_mode() {
 }
 
 #[test]
+fn a_proposal_with_an_empty_old_changes_nothing() {
+    let (s, _d) = store("empty-old");
+    fixture(&s);
+    s.add_note(&NoteTopic::parse("tea").unwrap(), NoteKind::Fact, "user", "Likes tea", today()).unwrap();
+    let before = s.files();
+    let json = r#"[{"op":"UPDATE","file":"profile.md","old":"","text":"Likes coffee"},{"op":"SUPERSEDE","file":"profile.md","old":" "},
+        {"op":"UPDATE","file":"notes/tea.md","old":"","text":"Likes coffee"}]"#;
+    let out = apply_proposals(&s, json, ReviewMode::Auto, "tidy", today()).unwrap();
+    assert_eq!((out.applied.len(), out.dropped.len()), (0, 3), "{out:?}");
+    assert_eq!(s.files(), before);
+    s.write(&s.review_path(), "# Review\n\n### UPDATE profile.md\nsource: tidy\ndate: 2026-12-20\n> Likes coffee\n").unwrap();
+    assert!(s.review_items().is_empty() && s.review_accept(1, today()).is_err());
+}
+
+#[test]
 fn an_over_cap_proposal_is_dropped_not_half_applied() {
     let (s, _d) = store("overcap");
     fixture(&s);
