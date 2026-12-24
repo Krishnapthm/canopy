@@ -72,6 +72,11 @@ impl ThreadId {
 
     pub fn as_str(&self) -> &str { &self.0 }
 
+    /// An id named in a command: safe as a file name.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        if valid_slug(s) { Ok(Self(s.to_owned())) } else { Err(format!("{s:?} is not a thread")) }
+    }
+
     /// A new id for an extra thread of a project.
     pub fn fresh() -> Self { Self(format!("t{}", crate::model::now_ms())) }
 }
@@ -289,6 +294,16 @@ impl Thread {
         // One write of the whole line: a crash leaves at most one torn line, which reads skip.
         std::fs::OpenOptions::new().create(true).append(true).open(self.path("jsonl"))?.write_all(line.as_bytes())?;
         self.touch(|_| {})
+    }
+
+    /// What the thread was first asked, to tell a project's threads apart. Reads no further.
+    pub fn title(&self) -> Option<String> {
+        use std::io::BufRead as _;
+        let lines = std::io::BufReader::new(std::fs::File::open(self.path("jsonl")).ok()?).lines();
+        lines.map_while(Result::ok).find_map(|l| match serde_json::from_str::<Stamped>(&l).ok()?.entry {
+            Entry::User { text } => Some(crate::brain::one_line(&text, 40)),
+            _ => None,
+        })
     }
 
     /// Every entry, oldest first. A line that does not parse (a torn write) is skipped.

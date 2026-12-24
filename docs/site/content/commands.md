@@ -373,11 +373,12 @@ Pick the brain's effort; empty is the CLI's default. Only the person can run it.
 
 ## `chat.project`
 
-Show the chat thread of the project slug, or with follow: true follow the active space again. Only the person can run it.
+Show the chat thread of the project slug (thread: one of its other saved threads), or with follow: true follow the active space again. Only the person can run it.
 
 | Argument | Required |
 |---|---|
 | `slug` | no |
+| `thread` | no |
 | `follow` | no |
 
 ## `chat.new_thread`

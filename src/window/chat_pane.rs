@@ -290,7 +290,7 @@ impl AppWindow {
             "chat.project" => {
                 let follow = a.get("follow").and_then(Value::as_bool) == Some(true);
                 if !follow && text("slug").is_none() { return self.fail("chat.project needs slug or follow: true"); }
-                match self.chat.pick_project(if follow { None } else { text("slug") }) {
+                match self.chat.pick_project(if follow { None } else { text("slug") }, text("thread")) {
                     Ok(true) => { self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); }
                     Ok(false) => self.chat_push_state(&profiles, cx),
                     Err(e) => self.fail(e),

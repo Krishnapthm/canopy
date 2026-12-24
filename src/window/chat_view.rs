@@ -333,7 +333,8 @@ pub(in crate::window) struct Pick {
 pub(in crate::window) fn project_picks(s: &ChatState) -> Vec<Pick> {
     let pick = |label: &str, on, args| Pick { label: label.to_owned(), on, command: "chat.project", args };
     std::iter::once(pick("Follow the active space", s.follow, json!({"follow": true})))
-        .chain(s.threads.iter().map(|t| pick(&t.name, !s.follow && t.slug == s.project.slug, json!({"slug": t.slug.as_str()})))).collect()
+        .chain(s.threads.iter().map(|t| pick(&t.name, !s.follow && t.slug == s.project.slug && t.id == s.project.id,
+            json!({"slug": t.slug.as_str(), "thread": t.id.as_str()})))).collect()
 }
 
 /// Rows of the model menu that a digit picks.
@@ -1161,7 +1162,7 @@ mod tests {
         ChatState {
             brain, brains: vec![], model: model.into(), model_groups: groups, effort: String::new(), applied_effort: None,
             efforts: efforts.iter().map(|e| (*e).into()).collect(), effort_notes: [("max".to_owned(), Note { text: "Much".into(), tone: Tone::Warning })].into(),
-            project: ThreadRow { slug: ProjectSlug::general(), name: "General".into(), status: Status::Idle }, threads: vec![],
+            project: ThreadRow { slug: ProjectSlug::general(), id: crate::thread::ThreadId::main(), name: "General".into(), status: Status::Idle }, threads: vec![],
             follow: true, running: false, steer: true, usage: None, undo: None, folder: None,
         }
     }

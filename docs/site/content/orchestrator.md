@@ -53,7 +53,7 @@ A message sent while it works joins the current turn.
 
 ## threads
 
-Each project folder has its own thread, and the chat follows the space you are in. Pick a project in the header to pin it, or **Follow the active space** to let go. **New thread** starts fresh.
+Each project folder has its own thread, and the chat follows the space you are in. Pick a project in the header to pin it, or **Follow the active space** to let go. **New thread** starts fresh. The project list also has every other saved thread, named by its first message, so you can go back to one.
 
 You can switch spaces while it works. The turn goes on in the same chat, with its cards and Stop button, and files and helpers it starts still use its own project folder. When the turn ends, the chat moves to the space you are in then.
 

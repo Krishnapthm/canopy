@@ -88,7 +88,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("chat.brain", &[opt("name"), opt("model")], "Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. model picks one of its models in the same switch. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.model", &[opt("model")], "Pick the brain's model; empty is the CLI's default. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.effort", &[opt("effort")], "Pick the brain's effort; empty is the CLI's default. Only the person can run it.").with(Authority::User, Effect::Changes),
-    cmd("chat.project", &[opt("slug"), opt("follow")], "Show the chat thread of the project slug, or with follow: true follow the active space again. Only the person can run it.").with(Authority::User, Effect::Changes),
+    cmd("chat.project", &[opt("slug"), opt("thread"), opt("follow")], "Show the chat thread of the project slug (thread: one of its other saved threads), or with follow: true follow the active space again. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.new_thread", &[], "Start a new, empty chat thread in the current project. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.terminal", &[], "Open a terminal that resumes the chat thread's brain session. Only the person can run it.").with(Authority::User, Effect::Changes),
     cmd("chat.apply_now", &[], "Stop the chat's running turn and make the brain, model or effort change that waits for it to end. Only the person can run it.").with(Authority::User, Effect::Changes),

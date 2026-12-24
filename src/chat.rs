@@ -713,7 +713,8 @@ impl Chat {
             self.store.set_status(&t, Status::Idle);
             if !t.entries().is_empty() { self.thread_ended(); }
         }
-        if self.current() != &before.0 { self.thread_id = ThreadId::main(); }
+        // A change of project alone lands on its own thread.
+        if self.current() != &before.0 && self.thread_id == before.1 { self.thread_id = ThreadId::main(); }
         // What waited on the thread left behind: a follow, and a message to send again.
         (self.going, self.overflow) = (None, Overflow::None);
         self.undone.clear();
@@ -779,16 +780,23 @@ impl Chat {
         })
     }
 
-    /// The pane picked a project (`Some(slug)` pins it) or "follow the active space" (`None`).
-    pub fn pick_project(&mut self, slug: Option<&str>) -> Result<bool, String> {
+    /// The pane picked a project (`Some(slug)` pins it, on its `thread` or its own) or "follow
+    /// the active space" (`None`).
+    pub fn pick_project(&mut self, slug: Option<&str>, thread: Option<&str>) -> Result<bool, String> {
         let Some(slug) = slug else {
             self.follow_due = None;
             return Ok(self.set_follow(true));
         };
         let found = if slug == ProjectSlug::general().as_str() { Some(Project::general()) }
             else { self.spaces.iter().find(|(p, _)| p.slug.as_str() == slug).map(|(p, _)| p.clone()) };
-        let project = found.ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))?;
-        Ok(self.moving(|c| { (c.follow, c.follow_due, c.pick) = (false, None, project); }))
+        let id = thread.map_or_else(|| Ok(ThreadId::main()), ThreadId::parse)?;
+        // A saved thread's project need not have a space any more.
+        let saved = || {
+            let thread = self.store.threads().into_iter().find(|t| t.project.as_str() == slug && t.id == id)?;
+            Some(Project { folder: thread.meta().folder, slug: thread.project })
+        };
+        let project = found.or_else(saved).ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))?;
+        Ok(self.moving(|c| { (c.follow, c.follow_due, c.pick, c.thread_id) = (false, None, project, id); }))
     }
 
     /// A new, empty thread of the current project.
@@ -1541,6 +1549,7 @@ fn brain_info(name: &str, profiles: &Profiles) -> BrainInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThreadRow {
     pub slug: ProjectSlug,
+    pub id: ThreadId,
     pub name: String,
     pub status: Status,
 }
@@ -1584,10 +1593,26 @@ impl Chat {
         for (p, name) in &self.spaces {
             if !threads.iter().any(|(t, _)| t.slug == p.slug) { threads.push((p.clone(), name.clone())); }
         }
-        let status_of = |p: &Project| self.store.open(p, &ThreadId::main()).map(|t| self.store.status(&t)).unwrap_or_default();
-        let row = |(p, name): &(Project, String)| ThreadRow { slug: p.slug.clone(), name: name.clone(), status: status_of(p) };
-        let here = threads.iter().find(|(p, _)| p.slug == self.current().slug).map(row)
-            .unwrap_or_else(|| ThreadRow { slug: self.current().slug.clone(), name: "General".into(), status: Status::Idle });
+        let row = |project: &Project, id: ThreadId, name: String| {
+            let status = self.store.open(project, &id).map(|t| self.store.status(&t)).unwrap_or_default();
+            ThreadRow { slug: project.slug.clone(), id, name, status }
+        };
+        let name_of = |slug: &ProjectSlug| threads.iter().find(|(p, _)| p.slug == *slug).map(|(_, name)| name.clone());
+        let here = row(self.current(), self.thread_id.clone(), name_of(&self.current().slug).unwrap_or_else(|| "General".into()));
+        // Each project's own thread, then every other saved one, the latest used first: New
+        // thread's, and those of spaces that are closed.
+        let mut saved: Vec<(u64, Thread)> = self.store.threads().into_iter()
+            .filter(|t| t.id != ThreadId::main() || name_of(&t.project).is_none())
+            .map(|t| (t.meta().updated, t)).collect();
+        saved.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut rows: Vec<ThreadRow> = threads.iter().map(|(p, name)| row(p, ThreadId::main(), name.clone())).collect();
+        rows.extend(saved.into_iter().filter_map(|(_, t)| {
+            let project = Project { slug: t.project.clone(), folder: t.meta().folder };
+            let name = name_of(&t.project).or_else(|| Some(project.folder.as_ref()?.file_name()?.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| t.project.to_string());
+            let name = if t.id == ThreadId::main() { name } else { format!("{name}: {}", t.title()?) };
+            Some(row(&project, t.id, name))
+        }));
         ChatState {
             brain: resolved.as_ref().map(|r| brain_info(&r.name, profiles)),
             brains: self.offered(profiles, person).iter().map(|n| brain_info(n, profiles)).collect(),
@@ -1598,7 +1623,7 @@ impl Chat {
             efforts,
             effort_notes,
             project: here,
-            threads: threads.iter().map(row).collect(),
+            threads: rows,
             follow: self.follow,
             running: self.running,
             steer: true,
@@ -1803,12 +1828,12 @@ mod tests {
         assert!(chat.set_spaces(spaces.clone(), b.clone()));
         assert_eq!(chat.current(), &b);
         // Pinned: the pick holds while the active space moves.
-        assert!(chat.pick_project(Some(a.slug.as_str())).unwrap());
+        assert!(chat.pick_project(Some(a.slug.as_str(, None))).unwrap());
         assert!(!chat.set_spaces(spaces.clone(), b.clone()));
         assert_eq!(chat.current(), &a);
-        assert!(chat.pick_project(Some("nope-00000000")).is_err());
+        assert!(chat.pick_project(Some("nope-00000000", None)).is_err());
         // Following again returns to the active space; a new thread of the same project is its own thread.
-        assert!(chat.pick_project(None).unwrap());
+        assert!(chat.pick_project(None, None).unwrap());
         assert_eq!(chat.current(), &b);
         let main = chat.thread_id.clone();
         chat.new_thread();
@@ -2021,7 +2046,7 @@ mod tests {
         let (a, b) = (space("/work/a"), space("/work/b"));
         let spaces = || vec![(a.clone(), "a".to_owned()), (b.clone(), "b".to_owned())];
         chat.set_spaces(spaces(), a.clone());
-        chat.pick_project(Some(b.slug.as_str())).unwrap();
+        chat.pick_project(Some(b.slug.as_str(, None))).unwrap();
         // Another setting's reload reads the same value.
         chat.configure_follow(true);
         assert!(!chat.set_spaces(spaces(), a.clone()));
@@ -2109,6 +2134,27 @@ mod tests {
         thread.set_last_brain("codex").unwrap();
         let Start::Cli(spec) = chat.spec(&profiles(""), &person, OpenWork::default()).unwrap() else { panic!("a CLI") };
         assert!(spec.instructions.len() <= ARGUMENT_BYTES && spec.instructions.contains("q2 "), "{}", spec.instructions.len());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn every_saved_thread_is_listed_and_can_be_opened_again() {
+        let (person, none) = (Person::default(), profiles(""));
+        let (mut chat, dir) = chat("saved");
+        let a = space("/work/a");
+        let spaces = || vec![(a.clone(), "a".to_owned())];
+        chat.set_spaces(spaces(), a.clone());
+        chat.new_thread();
+        chat.thread().unwrap().append(Entry::User { text: "fix the login".into() }).unwrap();
+        let extra = chat.thread_id.clone();
+        chat.new_thread();
+        // Its space is closed, and the chat is elsewhere.
+        chat.set_spaces(vec![], Project::general());
+        let row = chat.state(&none, &person).threads.into_iter().find(|t| t.id == extra).unwrap();
+        assert_eq!((row.slug.clone(), row.name.as_str()), (a.slug.clone(), "a: fix the login"));
+        assert!(chat.pick_project(Some(row.slug.as_str()), Some(row.id.as_str())).unwrap());
+        assert_eq!((chat.current(), &chat.thread_id, &chat.state(&none, &person).project.id), (&a, &extra, &extra));
+        assert!(chat.pick_project(Some(a.slug.as_str()), Some("../x")).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 
