@@ -453,7 +453,10 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                     _ => Err(format!("${} made no pane", n + 1)),
                 },
                 Ref::Pane(PaneId(id)) => {
-                    if scene.row(id).is_none() || gone.contains(&id.as_str()) {
+                    if gone.contains(&id.as_str()) {
+                        return Err(format!("an earlier action already closes \"{id}\" (stop closes the pane too): leave this one out"));
+                    }
+                    if scene.row(id).is_none() {
                         return Err(format!("no pane \"{id}\". Panes: {}", scene.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", ")));
                     }
                     Ok(())

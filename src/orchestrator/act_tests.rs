@@ -143,7 +143,8 @@ fn a_reference_names_an_earlier_action_that_made_a_pane() {
     assert!(call(json!([{"do": "arrange", "layout": "tile"}, wire("$1")])).unwrap_err().contains("made no pane"));
     assert!(call(json!([open, {"do": "message", "pane": "$1", "text": "hi"}])).unwrap_err().contains("already running"));
     // A pane an earlier action closes is gone.
-    assert!(call(json!([{"do": "close", "pane": "t1"}, wire("t1")])).unwrap_err().contains("no pane"));
+    assert!(call(json!([{"do": "close", "pane": "t1"}, wire("t1")])).unwrap_err().contains("already closes"));
+    assert!(call(json!([{"do": "stop", "pane": "t2"}, {"do": "close", "pane": "t2"}])).unwrap_err().contains("stop closes the pane too"));
 }
 
 #[test]
