@@ -1,7 +1,7 @@
 //! The user's own instructions for the orchestrator: plain Markdown in the app home,
 //! `orchestrator/rules.md` (always loaded) and `orchestrator/instructions/<name>.md` (only a
 //! name and one line each are loaded; the rest is read when asked for). Nothing is read from a
-//! repository or through a link. See docs/wiki/Orchestrator-Instructions.md.
+//! repository or through a link. See docs/site/content/instructions.md.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
