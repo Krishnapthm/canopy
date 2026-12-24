@@ -720,13 +720,13 @@ impl Chat {
     pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
 
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
-    /// While a turn, its list or the retry of an overflowed message runs, the chat keeps that
-    /// thread, whoever switched: it follows the space shown when all of it has ended. Only a
+    /// While a message's files are read, a turn, its list or the retry of an overflowed message
+    /// runs, the chat keeps that thread, whoever switched: it follows the space shown when all of it has ended. Only a
     /// switch of the turn's own says where the turn went ([`Chat::going`]).
     pub fn set_spaces(&mut self, mut spaces: Vec<(Project, String)>, active: Project) -> bool {
         self.shown = active.clone();
         // A stopped turn's list may still be typing a message: its line belongs here too.
-        if self.running || self.acting || self.overflow == Overflow::Folding {
+        if self.loading || self.running || self.acting || self.overflow == Overflow::Folding {
             // A space closed under its turn keeps its name in the header until the chat leaves.
             if let Some(here) = self.spaces.iter().find(|(p, _)| p.slug == self.current().slug)
                 && !spaces.iter().any(|(p, _)| p.slug == here.0.slug)

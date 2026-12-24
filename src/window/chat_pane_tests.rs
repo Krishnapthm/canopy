@@ -239,6 +239,46 @@ fn broken_config_headless(cx: &mut TestAppContext) {
     });
 }
 
+const LOADING: &str = "window::chat_pane::window_tests::switch_while_files_load_headless";
+
+#[test]
+fn a_space_switch_while_files_load_sends_to_the_thread_written_in() { in_own_process(LOADING); }
+
+#[gpui::test]
+fn switch_while_files_load_headless(cx: &mut TestAppContext) {
+    if !running_alone(LOADING) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-switch-load");
+    let (notes, deck) = (home.old.join("notes.txt"), home.old.join("deck.pptx"));
+    std::fs::write(&notes, "text").unwrap();
+    std::fs::write(&deck, b"PK\x03\x04\0\0").unwrap();
+    let send = |this: &mut AppWindow, file: &std::path::Path, window: &mut Window, cx: &mut Context<AppWindow>| {
+        say(this, &crate::brain::files::with_files("read it", [file]), window, cx);
+    };
+    let new_space = view.update_in(cx, |this, window, cx| {
+        send(this, &notes, window, cx);
+        let new_space = this.run_as("space.new", json!({"folder": home.new}), true, window, cx)["space"].as_str().unwrap().to_owned();
+        this.run_as("space.select", json!({"id": new_space}), true, window, cx);
+        this.chat_follow_space(window, cx);
+        assert_eq!(this.chat.current(), &Project::folder(&home.old), "held while the file is read");
+        new_space
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        assert!(matches!(thread(&home.old).as_slice(), [Entry::User { .. }]) && this.chat.running());
+        done(this, window, cx);
+        assert_eq!(this.chat.current(), &Project::folder(&home.new));
+        // A file that cannot be read starts no turn: the chat moves on all the same.
+        this.run_as("space.select", json!({"id": home.old_space}), true, window, cx);
+        this.chat_follow_space(window, cx);
+        send(this, &deck, window, cx);
+        this.run_as("space.select", json!({"id": new_space}), true, window, cx);
+        this.chat_follow_space(window, cx);
+        assert_eq!(this.chat.current(), &Project::folder(&home.old));
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |this, _| assert_eq!(this.chat.current(), &Project::folder(&home.new)));
+}
+
 const SPACES: &str = "window::chat_pane::window_tests::a_turn_that_switches_headless";
 
 #[test]
