@@ -241,6 +241,9 @@ impl AppWindow {
                         (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
                         (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
                     }
+                    // The chat held this thread while the files were read: with no turn now, it
+                    // moves to the space shown.
+                    this.chat_follow_space(window, cx);
                 });
             }
             "chat.undo" => self.chat_undo(&profiles, window, cx),

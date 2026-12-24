@@ -760,13 +760,13 @@ impl Chat {
     pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
 
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
-    /// While a turn, its list or the retry of an overflowed message runs, the chat keeps that
-    /// thread, whoever switched: it follows the space shown when all of it has ended. Only a
+    /// While a message's files are read, a turn, its list or the retry of an overflowed message
+    /// runs, the chat keeps that thread, whoever switched: it follows the space shown when all of it has ended. Only a
     /// switch of the turn's own says where the turn went ([`Chat::going`]).
     pub fn set_spaces(&mut self, mut spaces: Vec<(Project, String)>, active: Project) -> bool {
         self.shown = active.clone();
         // A stopped turn's list may still be typing a message: its line belongs here too.
-        if self.running || self.acting || self.overflow == Overflow::Folding {
+        if self.loading || self.running || self.acting || self.overflow == Overflow::Folding {
             // A space closed under its turn keeps its name in the header until the chat leaves.
             if let Some(here) = self.spaces.iter().find(|(p, _)| p.slug == self.current().slug)
                 && !spaces.iter().any(|(p, _)| p.slug == here.0.slug)
@@ -1880,10 +1880,10 @@ mod tests {
         assert!(chat.set_spaces(spaces.clone(), b.clone()));
         assert_eq!(chat.current(), &b);
         // Pinned: the pick holds while the active space moves.
-        assert!(chat.pick_project(Some(a.slug.as_str(, None))).unwrap());
+        assert!(chat.pick_project(Some(a.slug.as_str()), None).unwrap());
         assert!(!chat.set_spaces(spaces.clone(), b.clone()));
         assert_eq!(chat.current(), &a);
-        assert!(chat.pick_project(Some("nope-00000000", None)).is_err());
+        assert!(chat.pick_project(Some("nope-00000000"), None).is_err());
         // Following again returns to the active space; a new thread of the same project is its own thread.
         assert!(chat.pick_project(None, None).unwrap());
         assert_eq!(chat.current(), &b);
@@ -2098,7 +2098,7 @@ mod tests {
         let (a, b) = (space("/work/a"), space("/work/b"));
         let spaces = || vec![(a.clone(), "a".to_owned()), (b.clone(), "b".to_owned())];
         chat.set_spaces(spaces(), a.clone());
-        chat.pick_project(Some(b.slug.as_str(, None))).unwrap();
+        chat.pick_project(Some(b.slug.as_str()), None).unwrap();
         // Another setting's reload reads the same value.
         chat.configure_follow(true);
         assert!(!chat.set_spaces(spaces(), a.clone()));
@@ -2616,6 +2616,7 @@ mod tests {
 
     fn space(path: &str) -> Project { Project::folder(std::path::Path::new(path)) }
 
+    #[cfg(unix)]
     #[test]
     fn a_switch_the_turn_made_waits_for_its_end_and_loses_nothing() {
         let (mut chat, dir) = chat("going");
@@ -2654,6 +2655,7 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_space_the_user_picks_during_a_turn_waits_for_its_end() {
         let (mut chat, dir, _) = live_chat("going-user");
@@ -2691,6 +2693,7 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn following_again_during_a_turn_goes_to_the_shown_space() {
         let (mut chat, dir, _) = live_chat("follow-held");
@@ -2713,6 +2716,7 @@ mod tests {
 
     fn colours() -> Value { json!({"questions": [{"text": "Which color?", "choices": [{"label": "Blue", "description": "calm"}, {"label": "Red"}]}]}) }
 
+    #[cfg(unix)]
     #[test]
     fn the_ask_tool_is_a_question_card_answered_as_the_tool_result() {
         let answer = |command: &BrainCommand| match command {
