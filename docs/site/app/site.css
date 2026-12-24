@@ -1,5 +1,5 @@
-/* Fumadocs' stock layout in the landing page's type and colours (site/claude.css). One weight and one heading
-   size, where only the colour tells a heading from a subheading. */
+/* Fumadocs' stock layout in the landing page's type and colours (site/claude.css). One weight and one kind
+   of heading: full black, with its text right below. */
 @font-face {
   font-family: Inter;
   src: url("./fonts/inter-latin.woff2") format("woff2");
@@ -61,34 +61,29 @@ button { text-transform: inherit; }
 
 /* The page */
 .doc { width: 100%; max-width: 44rem; }
-.doc > :is(p, ul, ol, blockquote, h1, h2, h3) { max-width: 40rem; }
-.doc :is(h1, h2, h3) { font-size: var(--t-head); font-weight: 450; line-height: 1.25; letter-spacing: -0.022em; }
-.doc h3 { color: var(--quiet); }
+.doc > :is(p, ul, ol, blockquote, h1, h2) { max-width: 40rem; }
+.doc :is(h1, h2) { color: #000; font-size: var(--t-head); font-weight: 450; line-height: 1.25; letter-spacing: -0.022em; }
 .doc > * + * { margin-top: 1rem; }
-.doc > h1 + p { margin-top: 0.4rem; }
-.doc > h1 + p + * { margin-top: 2rem; }
+.doc > :is(h1, h2) + * { margin-top: 0.6rem; }
 .doc > * + h2 { margin-top: 3rem; }
-.doc > * + h3 { margin-top: 2rem; }
-.doc > h2 + h3 { margin-top: 0.75rem; }
 .doc :is(p, li) { text-wrap: pretty; }
 .doc strong { font-weight: 600; }
 .doc :is(ul, ol) { padding-left: 1.25rem; }
 .doc ul { list-style: disc; }
 .doc ol { list-style: decimal; }
 .doc li + li { margin-top: 0.4rem; }
-.doc li > :is(ul, ol, .code) { margin-top: 0.4rem; }
+.doc li > :is(ul, ol, figure) { margin-top: 0.4rem; }
 .doc li::marker { color: var(--quieter); }
 .doc blockquote { padding: 0.9rem 1.15rem; border-radius: 12px; background: var(--stage); }
 .doc :not(pre) > code { padding: 0.12em 0.36em; border-radius: 5px; background: #1b1a170f; font: 0.875em var(--mono); overflow-wrap: anywhere; }
+.doc :is(h1, h2) code { padding: 0; background: none; font: inherit; }
 .doc kbd { display: inline-flex; gap: 2px; font: inherit; font-size: 0.8125em; vertical-align: 0.08em; white-space: nowrap; }
 .doc kbd span { min-width: 1.65em; padding: 0.12em 0.42em; border-radius: 5px; background: #1b1a1712; text-align: center; line-height: 1.4; }
 
-.code { position: relative; }
-.code pre { padding: 0.95rem 1.15rem; border-radius: 12px; background: var(--stage); font: 12px/1.75 var(--mono); letter-spacing: 0; }
-.code code { display: block; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-.copy { position: absolute; top: 0.6rem; right: 0.6rem; padding: 0.2rem 0.55rem; border-radius: 99px; background: var(--stage); color: var(--quiet); font-size: 0.8125rem; opacity: 0; cursor: pointer; transition: opacity 150ms ease, color 150ms ease; }
-.copy:focus-visible { opacity: 1; }
-@media (hover: none) { .copy { opacity: 1; } }
+/* Fumadocs' stock code block, white like the panes in the pictures. */
+.doc figure.shiki { margin-block: 0; border-color: var(--line); border-radius: 12px; background: #fff; box-shadow: none; }
+.doc > * + figure.shiki { margin-top: 1rem; }
+.doc figure.shiki pre { width: auto; padding-right: 2.25rem; font: 13px/1.7 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .table { overflow-x: auto; scrollbar-width: none; }
 .table table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.45; }
@@ -102,18 +97,16 @@ button { text-transform: inherit; }
 .end { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; max-width: 40rem; font-size: 0.9375rem; }
 .doc > .end { margin-top: 5rem; }
 
-/* The page's headings. The line never bends; only the words step in. */
+/* The page's headings, along one straight line. */
 .tree { display: none; }
 .tree ul { box-shadow: inset 1px 0 var(--line); }
 .tree a { display: block; padding: 0.24rem 0 0.24rem 1rem; color: var(--quiet); font-size: 0.875rem; line-height: 1.4; text-wrap: balance; transition: color 150ms ease; }
-.tree a[data-depth="3"] { padding-left: 1.85rem; color: var(--quieter); }
 @media (min-width: 1200px) {
   #nd-docs-layout:has(.tree) { --fd-toc-width: 15rem; }
   .tree { display: block; grid-area: toc; position: sticky; top: 0; height: 100dvh; overflow-y: auto; padding: 3.25rem 1.5rem 3rem 0; scrollbar-width: none; }
 }
 @media (hover: hover) {
-  .tree a:hover, .copy:hover { color: var(--ink); }
+  .tree a:hover { color: var(--ink); }
   .link:hover { text-decoration-color: currentColor; }
-  .code:hover .copy { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }

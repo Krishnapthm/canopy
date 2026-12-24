@@ -20,7 +20,6 @@ export default async function Page({ params }: Props) {
       <DocsPage breadcrumb={{ enabled: false }} footer={{ enabled: false }} tableOfContent={{ enabled: false }} tableOfContentPopover={{ enabled: false }}>
         <article className="doc">
           <h1>{page.data.title}</h1>
-          <p className="quiet">{page.data.description}</p>
           <Body components={components} />
           <footer className="end">
             {next && <Link href={next.url}><span className="quiet">next</span> {next.name}</Link>}
@@ -30,7 +29,7 @@ export default async function Page({ params }: Props) {
       </DocsPage>
       {page.data.toc.length > 1 && (
         <nav className="tree" aria-label="On this page">
-          <ul>{page.data.toc.map((h) => <li key={h.url}><a href={h.url} data-depth={h.depth}>{text(h.title)}</a></li>)}</ul>
+          <ul>{page.data.toc.map((h) => <li key={h.url}><a href={h.url}>{text(h.title)}</a></li>)}</ul>
         </nav>
       )}
     </>

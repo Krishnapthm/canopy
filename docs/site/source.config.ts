@@ -4,6 +4,6 @@ export default defineConfig({
   mdxOptions: {
     // Pictures are names (`shots/wire`), not files: components/shot.tsx resolves them.
     remarkImageOptions: false,
-    rehypeCodeOptions: { themes: { light: "min-light", dark: "min-light" }, defaultColor: "light" },
+    rehypeCodeOptions: { themes: { light: "github-light", dark: "github-light" } },
   },
 });

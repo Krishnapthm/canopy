@@ -56,7 +56,7 @@ export function lintStyle(file: string, source: string, pages: Pages): string[] 
     if (fence) continue;
     const text = visible[i].replace(/`[^`]*`/g, "X");
     if (i > end && /^#\s/.test(text)) at(i, "h1 in the body: the title comes from the frontmatter");
-    if (/^#{4,}\s/.test(text)) at(i, "heading too deep: use ## or ###");
+    if (/^#{3,}\s/.test(text)) at(i, "heading too deep: use ##");
     if (text.includes("[[")) at(i, "wiki [[link]]: use [text](slug)");
     if (/^\s*>\s*\[!/.test(text)) at(i, "GitHub alert: use > **Careful:** ...");
     if (/<\/?[a-zA-Z][^>]*>/.test(text)) at(i, "raw HTML: use Markdown");

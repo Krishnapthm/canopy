@@ -1,6 +1,6 @@
+import { CodeBlock, Pre } from "fumadocs-ui/components/codeblock";
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
-import { Copy } from "./copy";
 import { Shot } from "./shot";
 
 // A backticked shortcut (`Cmd+Shift+O`) is drawn as key caps, with the symbols a Mac prints on them.
@@ -33,6 +33,6 @@ export const components = {
   code: Code,
   p: Paragraph,
   img: Image,
-  pre: ({ children }: ComponentProps<"pre">) => <div className="code"><pre>{children}</pre><Copy /></div>,
+  pre: ({ children, ref: _, ...props }: ComponentProps<"pre">) => <CodeBlock {...(props as ComponentProps<typeof CodeBlock>)}><Pre>{children}</Pre></CodeBlock>,
   table: (props: ComponentProps<"table">) => <div className="table"><table {...props} /></div>,
 };

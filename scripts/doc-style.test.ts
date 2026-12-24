@@ -7,7 +7,7 @@ const pages: Pages = new Map([["panes", page("## tile view\n\n## [pane.header]")
 const lint = (source: string) => lintStyle(file, source, pages);
 
 test("a clean page passes", () => {
-  expect(lint(page("## run it\n\n### again\n\n1. Click **Connect**.\n2. Run `just build; canopy ls`.\n\n```sh\n# a comment, not a title; <x> simply\n```\n\nSee [panes](panes), [tile view](panes#tile-view), [above](#run-it) and [out](https://example.com).\n\n![The toolbar](shots/toolbar)\n\n<!-- gap: simply <missing>\nacross lines -->\n\n| a | b; c |\n|---|---|"))).toEqual([]);
+  expect(lint(page("## run it\n\n## again\n\n1. Click **Connect**.\n2. Run `just build; canopy ls`.\n\n```sh\n# a comment, not a title; <x> simply\n```\n\nSee [panes](panes), [tile view](panes#tile-view), [above](#run-it) and [out](https://example.com).\n\n![The toolbar](shots/toolbar)\n\n<!-- gap: simply <missing>\nacross lines -->\n\n| a | b; c |\n|---|---|"))).toEqual([]);
 });
 
 test("long sentences and paragraphs are fine", () => {
@@ -16,7 +16,7 @@ test("long sentences and paragraphs are fine", () => {
 });
 
 test("flags filler and markup problems with lines", () => {
-  const errors = lint(page("Note that this.\n\nIt is a \u2014 dash, simply [[Panes]] <b>x</b> ![](shots/a)\n\n> [!NOTE]\n\n# Title\n\n#### deep"));
+  const errors = lint(page("Note that this.\n\nIt is a \u2014 dash, simply [[Panes]] <b>x</b> ![](shots/a)\n\n> [!NOTE]\n\n# Title\n\n### deep"));
   for (const s of ["em dash", 'filler word "simply"', 'filler word "Note that"', "wiki [[link]]", "raw HTML", "image without alt text", "GitHub alert", "h1 in the body", "heading too deep"])
     expect(errors.some(e => e.includes(s))).toBe(true);
   expect(errors[0]).toMatch(/^docs\/site\/content\/p\.md:6: /);

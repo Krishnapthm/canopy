@@ -22,10 +22,11 @@ how to use it, then stop.
 ## Format
 
 - Start with frontmatter: `title` and a one-sentence `description` (under 100
-  characters, shown under the title, not repeated in the body).
+  characters, for search results and link previews; the page does not show it, so the
+  first line under the title must say what the page is about).
 - Titles and headings are lowercase and one or two words. The site shows body text in
   lowercase too, except code, keys and **bold** button names, so write those exactly. No `#` in the body,
-  nothing deeper than `###`. 2 to 5 `##` per page.
+  only `##`: one kind of heading, with its text right below. Usually 2 to 5 per page.
 - UI labels in **bold** as the app draws them. Commands, keys, paths and
   settings in `code`. macOS keys only.
 - Links: `[text](slug)` or `[text](slug#heading)`, or a full URL.
