@@ -3293,12 +3293,13 @@ impl AppWindow {
                     self.reload_html_previews(path);
                     if crate::visual::Visual::parse(Path::new(path)).is_some() { self.sync_visual_stills(Some(path), window, cx); }
                 }
-                if self.person.visuals_version_on == settings::VisualVersionOn::Save
-                    && crate::visual::Visual::parse(Path::new(path)).is_some_and(|v| v.at == crate::visual::Version::Working)
-                {
-                    self.snapshot_visuals(vec![Path::new(path).to_owned()], window, cx);
-                }
             }
+        }
+        // SVG and images arrive as pictures, HTML as text: each new drawing is one version.
+        if self.person.visuals_version_on == settings::VisualVersionOn::Save
+            && crate::visual::Visual::parse(Path::new(path)).is_some_and(|v| v.at == crate::visual::Version::Working)
+        {
+            self.snapshot_visuals(vec![Path::new(path).to_owned()], window, cx);
         }
         mods::send_command("files", &json!({"name":"preview_changed","args":{"path":path}}).to_string());
     }
