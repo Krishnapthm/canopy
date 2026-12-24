@@ -2,7 +2,7 @@
 //! Files are the truth: every read goes to disk, so an edit in any editor applies on the
 //! next read. This file holds the store (layout, caps, redaction, tombstones, cards, notes,
 //! journal); `boot` builds the L0 packet, `search` the L1 lookup, `tidy` the event-driven
-//! cleanup, `cli` the `canopy memory` verbs. docs/wiki/Memory.md explains it for people.
+//! cleanup, `cli` the `canopy memory` verbs. docs/site/content/memory.md explains it for people.
 //!
 //! Token estimate: characters / 4, rounded up. No tokenizer, one rule everywhere.
 

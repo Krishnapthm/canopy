@@ -9,6 +9,8 @@ use std::path::Path;
 
 #[cfg(test)]
 mod chat_pictures;
+#[cfg(test)]
+mod docs_pictures;
 mod wire_view;
 mod keyboard;
 mod tile;
@@ -5712,6 +5714,8 @@ impl AppWindow {
             let mut pill = if expanded {
                 div().w_full().h(px(layout.header)).flex_none().flex().items_center().overflow_hidden()
                     .px(wpx(10.)).gap(wpx(8.)).text_size(wpx(12.)).bg(c("background"))
+                    // Children are clipped to a square, so the header rounds its own corners like the frame.
+                    .map(|d| { let r = wpx(layout.inner_radius(self.canvas_corner_radius())); if bottom { d.rounded_b(r) } else { d.rounded_t(r) } })
             } else {
                 frame.paint(Self::pane_header().absolute().left(px(x)).top(px(y)).rounded(wpx(self.canvas_corner_radius())))
                     .bg(c("surface")).occlude().w(px(sw)).h(px(sh))
@@ -6899,7 +6903,7 @@ fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: 
 }
 
 /// What a terminal is called on its pill, panel tab and quote row: a name the
-/// person gave it, else a quick command's name (docs/wiki/Quick-Commands.md),
+/// person gave it, else a quick command's name (docs/site/content/quick-commands.md),
 /// else an agent's program name ("Claude Code"), else "terminal" for a shell,
 /// else the command's basename ("uv"), never its flags. An agent's own title is
 /// left out so the name is stable, including before the agent reports.

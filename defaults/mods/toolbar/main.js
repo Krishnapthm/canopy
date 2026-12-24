@@ -1,4 +1,4 @@
-// The canvas's floating bottom toolbar: tools and new panes. Mouse first; docs/wiki/Toolbar-and-Helper-Bar.md.
+// The canvas's floating bottom toolbar: tools and new panes. Mouse first; docs/site/content/panes.md.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { run, theme, ui, paneKinds, openMenu, spaces, window, keys, placement } from "canopy";

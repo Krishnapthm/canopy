@@ -2,7 +2,7 @@
 //! ([`DeviceSpec`]), a helper reports a check with evidence (`canopy verify report`, [`Report`]),
 //! a helper that finishes without reporting is flagged ([`Helpers`]), and a new simulator is
 //! preceded by a free-memory look ([`free_memory`]). The window glue is in
-//! src/window/canvas_view/verify.rs. See docs/wiki/Verification.md.
+//! src/window/canvas_view/verify.rs. See docs/site/content/verification.md.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;

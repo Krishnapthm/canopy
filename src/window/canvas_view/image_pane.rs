@@ -1,4 +1,4 @@
-//! Image pane rendering and region comments. See docs/wiki/Images-and-PDFs.md.
+//! Image pane rendering and region comments. See docs/site/content/images-and-pdfs.md.
 use super::*;
 use gpui::{ObjectFit, StyledImage, img};
 use std::path::Path;
@@ -195,6 +195,8 @@ impl AppWindow {
         } else {
             self.canvas_state.doc.camera.zoom()
         };
+        // Children are clipped to a square, so on the canvas the image rounds its own corners like the frame.
+        let corner = wpx(if self.canvas_state.doc.docked(&id) { 0. } else { (self.canvas_corner_radius() - canophy::layout::BORDER).max(0.) });
         let selection = self
             .canvas_state
             .region
@@ -225,9 +227,11 @@ impl AppWindow {
             .justify_center()
             .overflow_hidden()
             .bg(c("surface"))
+            .rounded_b(corner)
             .when_some(dimensions, |body, (w, h)| {
                 body.child(
                     img(image)
+                        .rounded_b(corner)
                         .size_full()
                         .max_w(wpx(w as f32))
                         .max_h(wpx(h as f32))

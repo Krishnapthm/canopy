@@ -300,7 +300,7 @@ mod tests {
         want.sort_unstable();
         let mut got = gated.clone();
         got.sort_unstable();
-        assert_eq!(got, want, "a command's authority changed: update docs/wiki/Orchestrator.md and this table");
+        assert_eq!(got, want, "a command's authority changed: update docs/site/content/actions-and-approvals.md and this table");
         // Anything that closes or ends something is never open to every agent.
         for c in crate::commands::COMMANDS.iter().filter(|c| c.effect == Effect::Destroys) { assert_ne!(c.authority, Authority::Anyone, "{}", c.name); }
     }

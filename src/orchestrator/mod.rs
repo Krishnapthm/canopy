@@ -2,7 +2,7 @@
 //! a list of typed actions. One table ([`ACTIONS`]) is the source of the JSON schema and of the
 //! parsing and checks; each [`Action`] then knows its effect, its chat line and, through
 //! [`Canvas`], what it does and how to take it back. The window implements [`Canvas`]
-//! (src/window/canvas_view/orchestrator.rs); everything here is pure. See docs/wiki/Orchestrator.md.
+//! (src/window/canvas_view/orchestrator.rs); everything here is pure. See docs/site/content/orchestrator.md.
 
 mod act;
 mod instructions;

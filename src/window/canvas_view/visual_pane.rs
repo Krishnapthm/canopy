@@ -3,7 +3,7 @@
 //! still on the canvas and goes live when entered (double-click): in its pane where the platform
 //! embeds a web view (macOS), else in the system browser, with the still made by an installed
 //! browser. A new file never replaces the last good render until it draws. Comments belong to the
-//! visual, not one version. docs/wiki/Visuals.md explains it.
+//! visual, not one version. docs/site/content/visuals.md explains it.
 use super::*;
 use crate::menu::Item;
 use crate::visual::{Format, Version, Visual};

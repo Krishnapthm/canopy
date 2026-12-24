@@ -605,7 +605,7 @@ The main ones:
   `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`.
   On the canvas, `space.select`, `space.next` and `space.prev` enter the space (like opening its card on Home), not just mark it active.
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
-- Device leases and reports (see `docs/wiki/Verification.md`): `canvas.pane_lease {pane}` and
+- Device leases and reports (see `docs/site/content/verification.md`): `canvas.pane_lease {pane}` and
   `canvas.pane_release {pane}` (a simulator or browser pane has at most one agent holder, kept in memory; while it
   is held, every other agent is refused `canvas.sim_input`, `canvas.sim_home`, `canvas.sim_shutdown`, `canvas.pane_open`
   and the browser tab, back, forward, reload, home and viewport commands, with an error naming the holder; `read` and
@@ -614,7 +614,7 @@ The main ones:
   `verify.report {check, pass, shots?, steps?}` (a helper's check, with the absolute paths of saved screenshots as
   evidence, appended to the chat thread). `canvas.pane_new` takes `device: true` for `canopy spawn --device`. CLI:
   `canopy pane lease|release <pane>`, `canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps "<repro>"]`.
-- Orchestrator control (see `docs/wiki/Orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
+- Orchestrator control (see `docs/site/content/orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
   id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
   `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
   group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view
@@ -631,7 +631,7 @@ The main ones:
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
-- The orchestrator chat (see `docs/wiki/Orchestrator.md`) changes the canvas through its own `act` tool (open a pane (also a note, mod pane or iOS simulator) or
+- The orchestrator chat (see `docs/site/content/orchestrator.md`) changes the canvas through its own `act` tool (open a pane (also a note, mod pane or iOS simulator) or
   space, show a space, close a pane or space (a space always asks), rename a terminal or space, color, pin, dock, pop out, shut down a simulator, arrange, group, wire, set, delegate with the person's instruction files, on a named model (`model` in a programs.json entry, `{model}` replaced) and with or without a brief, message, stop, remember, change or forget a memory, and add, change or remove the person's rules and instruction files (saved at once, with Undo); a helper starts in the shown space; text starting with `/` always asks; no clicking or typing in panes, no other file changes, no shell) and runs on `chat.*` commands that only the person
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
@@ -875,8 +875,8 @@ sounds = { enabled = true }
 - `updates.check` (default `true`): when Canopy opens it asks github.com once whether a newer release
   exists and toasts it, with Update now (installs through install.sh, only for a copy it installed)
   or View release. Nothing repeats and nothing is installed unasked. `false` stops the request;
-  Help > Check for Updates and `canopy update` still work. The wiki's Updating page has the rest.
-- Memory (the wiki's Memory page has the rest): `memory.enabled` (default `true`) turns the folder
+  Help > Check for Updates and `canopy update` still work. https://krishnapthm.github.io/canopy/docs/updating/ has the rest.
+- Memory (https://krishnapthm.github.io/canopy/docs/memory/ has the rest): `memory.enabled` (default `true`) turns the folder
   `memory/` in the app home on or off. `memory.boot_budget` (default `1500`, 100..20000) is the token
   budget (characters / 4) of what the orchestrator reads at session start; the least important part is
   cut first. `memory.boot` is `index` (default: the profile and one line per project card and note, the rest looked up when needed)
@@ -888,7 +888,7 @@ sounds = { enabled = true }
   first". `thread.compact_at` (default `0.7`, 0.1..0.95) and `thread.keep_turns` (default `20`,
   1..1000) tell the orchestrator chat when to fold older turns into the running summary and how many
   recent turns to keep word for word.
-- Verification (the wiki's Verification page has the rest): `verify.devices` (default `per-helper`) is how
+- Verification (https://krishnapthm.github.io/canopy/docs/verification/ has the rest): `verify.devices` (default `per-helper`) is how
   `canopy spawn --device` finds a helper's simulator or browser: `per-helper` opens a fresh pane for each,
   `shared` reuses a wired pane nobody holds, else opens one. `verify.lease_timeout` (default `300`,
   30..86400) is the seconds a helper may hold a device without driving it before the lease ends.
@@ -1030,7 +1030,7 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
   `"dock": true` opens the pane as a tab in the Files panel and gives its helper bar
   Move to canvas and Open in panel (`canvas.pane_dock`); its copy runs while it is the
-  panel's active tab. The note mod sets `"header": false`; `changes` sets `"dock": true` and `"scroll": true` (the wheel scrolls the pane once entered). See https://github.com/Krishnapthm/canopy/wiki/Layouts-and-Mods.
+  panel's active tab. The note mod sets `"header": false`; `changes` sets `"dock": true` and `"scroll": true` (the wheel scrolls the pane once entered). See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
@@ -1689,7 +1689,7 @@ expanding; `canvas.space` goes into another space and `canvas.home` back to Home
 creates a terminal here and `canvas.agents` lists installed agents here.
 `canvas.fit` toggles between fitting the selection (else everything in the current place) in the visible canvas
 (excluding the file panel) and the previous camera. The focus icon beside the
-folder icon does the same. See https://github.com/Krishnapthm/canopy/wiki/Keys-and-Mouse for keys and preserved collisions.
+folder icon does the same. See https://krishnapthm.github.io/canopy/docs/keys/ for keys and preserved collisions.
 
 `canopy pane new file <png|jpg|gif|webp|pdf>` opens an image or PDF pane; `canopy pane read` on a PDF returns its page text.
 
