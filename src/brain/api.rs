@@ -655,17 +655,23 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
     (Brain::new(input, kill, stopping), outbox)
 }
 
-/// The history of a thread as the model should see it: the person's messages and its own
-/// replies. Tool chips and notices are not replayed; the summary carries what mattered.
+/// The history of a thread as the model should see it: the person's messages, its own replies and
+/// what its actions did, as plain text in its own turn (a tool call would need its arguments and
+/// result, which the thread does not keep). Tool chips and notices are not replayed.
 pub fn history(entries: &[crate::thread::Stamped]) -> Vec<Msg> {
     use crate::thread::Entry;
     let mut out: Vec<Msg> = vec![];
     for e in entries.iter().skip_while(|e| !matches!(e.entry, Entry::User { .. })) {
-        match &e.entry {
-            Entry::User { text } => out.push(Msg::User(text.as_str().into())),
-            Entry::Assistant { text, .. } => out.push(Msg::Assistant { text: text.clone(), calls: vec![] }),
-            _ => {}
-        }
+        let said = match &e.entry {
+            Entry::User { text } => { out.push(Msg::User(text.as_str().into())); continue; }
+            Entry::Assistant { text, .. } if !text.trim().is_empty() => text.clone(),
+            Entry::Act { line, failed: false, .. } => format!("(Canopy's record of what you did: {line})"),
+            Entry::Act { line, failed: true, .. } => format!("(Canopy's record of what you tried, not all of which worked: {line})"),
+            _ => continue,
+        };
+        // One assistant message per turn of the model: roles alternate.
+        if let Some(Msg::Assistant { text, .. }) = out.last_mut() { text.push('\n'); text.push_str(&said); }
+        else { out.push(Msg::Assistant { text: said, calls: vec![] }); }
     }
     out
 }

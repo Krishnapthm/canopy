@@ -381,3 +381,23 @@ fn history_replays_only_what_was_said_starting_with_the_person() {
     ];
     assert_eq!(history(&entries), [Msg::User("hi".into()), Msg::Assistant { text: "hello".into(), calls: vec![] }]);
 }
+
+#[test]
+fn history_tells_the_model_what_its_actions_did() {
+    use crate::thread::{Entry, Stamped};
+    let at = |entry| Stamped { ts: 0, entry };
+    let act = |line: &str, failed| at(Entry::Act { id: "act-1".into(), line: line.into(), failed, detail: String::new() });
+    let entries = vec![
+        at(Entry::User { text: "start a helper".into() }),
+        act("start claude as scout", false),
+        at(Entry::User { text: "and close t9".into() }),
+        at(Entry::Assistant { text: "Closing it.".into(), brain: "b".into() }),
+        act("close t9: failed", true),
+    ];
+    assert_eq!(history(&entries), [
+        Msg::User("start a helper".into()),
+        Msg::Assistant { text: "(Canopy's record of what you did: start claude as scout)".into(), calls: vec![] },
+        Msg::User("and close t9".into()),
+        Msg::Assistant { text: "Closing it.\n(Canopy's record of what you tried, not all of which worked: close t9: failed)".into(), calls: vec![] },
+    ]);
+}
