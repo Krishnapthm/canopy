@@ -35,7 +35,7 @@ Any folder can be a space, so a worktree made outside Canopy works too:
    git worktree add ../myapp-fix-login -b fix-login
    ```
 
-2. Click **+** in the top strip to open **New space**, choose the new folder, and click **Open space**.
+2. Click **+** in the top strip, click **Add folder**, and pick the new folder.
 
 The result is the same: a space whose agents and terminals run in that checkout.
 

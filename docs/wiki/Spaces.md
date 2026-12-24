@@ -8,12 +8,16 @@ Home shows all your spaces at once, so you can see where work is happening and j
 
 ## Create a space
 
-1. Click **+** in the top strip, or press `Cmd+N` (`Ctrl+Shift+N` on Linux and Windows). The **New space** dialog opens.
-2. If you have used folders before, Canopy lists them. Click one to open a space there right away, or click **Open space** for the full form.
-3. In the form, type a **Name**, then pick a folder with **Folder** > **Add** > **Choose**.
-4. Click **Open space**.
+A space starts from a folder, so creating one is one choice.
 
-Leave out the name and the space takes the folder's name. Leave out the folder and the space opens in your home folder. Several spaces can share a folder, which is handy when you want two separate canvases for the same project.
+1. Click **+** in the top strip, or press `Cmd+N` (`Ctrl+Shift+N` on Linux and Windows).
+2. Click **Add folder** and pick a folder in your system's folder picker. To reopen a folder you used before, click it in the list instead, or type to search the list.
+
+The space opens right away, named after its folder. [Rename it](#rename-recolor-or-delete-a-space) whenever you like. The first time, with no folders to list, the folder picker opens by itself.
+
+With the keyboard, `Up` and `Down` move through the list and **Add folder**, `Enter` picks the highlighted row (the first match, unless you moved) and `Esc` closes the dialog. Cancelling the folder picker takes you back to the dialog.
+
+A folder that already has a space shows its name. Picking it makes a second space on the same folder, which is handy when you want two separate canvases for one project.
 
 See [Machines](Machines) for the status of remote access.
 
@@ -44,7 +48,7 @@ The bar across the top of the window, from left to right:
 
 - **Home** opens Home. It cannot be closed.
 - **Space tabs**, one per space, with a folder icon and the name. A dot marks a space with an agent working or waiting for you. The active tab, and any tab you hover, shows a **Close space** button. Hover a tab, or a space's name above its box on the canvas, to see the space's folder.
-- **+** opens **New space**.
+- **+** opens the dialog that [creates a space](#create-a-space).
 - **Tile view** turns [tile view](Canvas#tile-view) on and off. It is lit while tile view is on.
 - **Changes**, **Browser** and **Simulator**, when available, and **Files** open in the [Files panel](Files-Panel). They always sit in the top-right corner, even while the panel is open, so they never move. The panel's own tabs are to their left.
 
