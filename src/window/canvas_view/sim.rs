@@ -473,7 +473,7 @@ impl AppWindow {
     }
 
     /// The selected sim pane, for its helper bar commands.
-    fn selected_sim(&self) -> Option<String> {
+    pub(super) fn selected_sim(&self) -> Option<String> {
         let doc = &self.canvas_state.doc;
         self.canvas_state.selected.iter().rev().find(|id| doc.panes.iter().any(|p| &p.id == *id && p.sim().is_some())).cloned()
     }

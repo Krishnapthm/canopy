@@ -630,7 +630,8 @@ The main ones:
   from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
   Only the orchestrator or the person may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
   `canvas.browser_clear`, `canvas.browser_cookies` and `canvas.pdf_clear`. `canvas.browser_tab_close` and
-  `canvas.sim_shutdown` need the pane wired to you; name it with `pane`.
+  `canvas.sim_shutdown` need the pane wired to you; name it with `pane`. A command that asks the person names
+  its target in the question, so `canvas.close` with no target is refused then.
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).

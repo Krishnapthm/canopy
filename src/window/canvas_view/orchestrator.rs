@@ -159,12 +159,7 @@ impl AppWindow {
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
         // Holds with the orchestrator off too: starting a program is never a tier's to grant.
-        if let Some(error) = start_refusal(args, installed_agents) {
-            let who = self.pill_name(caller);
-            self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
-                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
-            return Some(json!({"error": error}));
-        }
+        if let Some(error) = start_refusal(args, installed_agents) { return Some(self.refuse(caller, name, error, window, cx)); }
         let command = crate::commands::find(name)?;
         // Off, agents run commands unchecked, except those only the person runs: orchestrator.run
         // would otherwise run any command with the person's rights.
@@ -174,10 +169,7 @@ impl AppWindow {
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
         let target = targets.first().map(String::as_str);
         if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
-            let who = self.pill_name(caller);
-            self.toast(Toast { title: format!("{who} was refused {}", command.name), body: Some(error.clone()), level: Level::Warning,
-                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
-            return Some(json!({"error": error}));
+            return Some(self.refuse(caller, command.name, error, window, cx));
         }
         let key = args["key"].as_str().filter(|_| command.name == "config.set");
         if tier == tier::Tier::Orchestrator && key.is_some_and(orchestrator::never_set) {
@@ -186,7 +178,10 @@ impl AppWindow {
         let guarded = key.is_some_and(orchestrator::guarded);
         let kind = tier::kind(command.name, key);
         if !tier::asks(self.person.orchestrator_confirm, tier, command.effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
-        let args = self.pinned(command.name, args.clone());
+        let args = match self.pinned(command.name, args.clone()) {
+            Ok(args) => args,
+            Err(error) => return Some(self.refuse(caller, command.name, error, window, cx)),
+        };
         let asker = Asker::of(caller, &self.live[caller]);
         let request = (command.name.to_owned(), args);
         // Killed and tried again: the same question waits on, and one yes runs it once.
@@ -216,20 +211,46 @@ impl AppWindow {
         Some(self.hold_ask(id, window, cx))
     }
 
+    /// Tells an agent why its command was not run, and the person with it.
+    fn refuse(&mut self, caller: &str, name: &str, error: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let who = self.pill_name(caller);
+        self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
+            action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
+        json!({"error": error})
+    }
+
     /// Names the target a command would otherwise take when it runs, after the user looked
-    /// elsewhere: what is approved is what was shown.
-    fn pinned(&self, command: &str, mut args: Value) -> Value {
+    /// elsewhere: what is approved is what was shown. Err: it has none to name now.
+    fn pinned(&self, command: &str, mut args: Value) -> Result<Value, String> {
+        // What closes with no argument depends on the focus, the selection and the wires.
+        if command == "canvas.close" && ["terminal", "terminals", "pane", "panes"].iter().all(|k| args[*k].is_null()) {
+            return Err("canvas.close: name what to close (terminal, terminals, pane or panes), so the user can see it before allowing it".into());
+        }
+        let selected = || self.canvas_state.selected.last().cloned();
         let (key, current) = match command {
             "tab.close" | "tab.rename" | "tab.move" => ("id", self.model.active_tab().map(|t| t.id.clone())),
             "space.close" | "space.rename" | "space.move" => ("id", self.model.active.clone()),
-            "pane.close" => ("pane", self.canvas_state.selected.last().cloned()),
-            _ => return args,
+            "pane.close" if self.has_canvas() => ("pane", selected()),
+            // With a layout block focused the command refuses: the pane behind it is not the one.
+            "pane.close" => ("pane", self.model.focused_pane().filter(|_| terminal_block(&self.chrome, self.focused_pane.as_deref()).is_none())),
+            "layout.reset" => ("name", Some(self.layout_name.clone())),
+            "canvas.browser_tab_close" => ("pane", self.selected_browser()),
+            "canvas.sim_shutdown" => ("pane", self.selected_sim()),
+            "canvas.pdf_clear" => ("pane", selected()),
+            _ => return Ok(args),
         };
-        if args[key].is_null() && let Some(current) = current {
+        if args[key].is_null() {
+            let Some(current) = current else { return Err(format!("{command}: name the {key} to act on")) };
             if !args.is_object() { args = json!({}); }
             args[key] = json!(current);
         }
-        args
+        // The pane's tab in front may change too.
+        if command == "canvas.browser_tab_close" && args["tab"].is_null()
+            && let Some(canvas::Kind::Browser { tabs, active, .. }) = self.canvas_state.doc.panes.iter().find(|p| args["pane"] == p.id.as_str()).map(|p| &p.kind)
+            && let Some(tab) = tabs.get(*active) {
+            args["tab"] = json!(tab.id);
+        }
+        Ok(args)
     }
 
     /// Keeps the asking command waiting for `orchestrator.ask_wait`, then lets it go with a note;

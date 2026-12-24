@@ -7480,6 +7480,30 @@ export default class Probe extends View {
     }
 
     #[test]
+    fn an_approved_classic_pane_close_keeps_its_target() {
+        in_own_process("classic_pane_close_is_pinned");
+    }
+
+    #[gpui::test]
+    fn classic_pane_close_is_pinned(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("classic_pane_close_is_pinned") {
+            return;
+        }
+        let (view, cx) = open_window(cx, "unused", "", json!({
+            "id": "root", "type": "block", "content": { "tab": "active" }
+        }));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("sp1", "", "/tmp", crate::model::Tab::new("tb1", "", "p1", "t1"));
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            this.sync(window, cx);
+            this.gate("t1", "pane.close", &json!(null), window, cx).unwrap();
+            let card = &this.copies[&this.overlays.last().unwrap().slot].inst.props;
+            assert_eq!(card["command"]["args"]["args"], json!({"pane": "p1"}), "{card}");
+        }));
+    }
+
+    #[test]
     fn a_second_rename_press_closes_the_prompt() {
         in_own_process("rename_prompt_opens_once");
     }
