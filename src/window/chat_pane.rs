@@ -578,10 +578,17 @@ impl AppWindow {
             Ok(accepts) => accepts,
             Err(e) => return then(self, Err(e), window, cx),
         };
-        let (thread, paths) = (self.chat.trace_thread(), files::split(text).1);
+        let (thread, text) = (self.chat.trace_thread(), text.to_owned());
+        let paths = files::split(&text).1;
         cx.spawn_in(window, async move |this, cx| {
             let loaded = cx.background_executor().spawn(async move { files::load(&paths, accepts) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // The brain may be another by now: read again, so a file it cannot take is said.
+                if let Ok(profiles) = Profiles::load()
+                    && this.chat.accepts(&profiles, &this.person).is_ok_and(|now| now != accepts)
+                {
+                    return this.chat_load(&text, &profiles, window, cx, then);
+                }
                 let loaded = if this.chat.trace_thread() == thread { loaded } else { Err("The chat moved to another thread while the files were read.".into()) };
                 then(this, loaded, window, cx);
             });
