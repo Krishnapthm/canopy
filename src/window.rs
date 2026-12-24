@@ -6440,7 +6440,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("canopy-scan-{}.pdf", std::process::id()));
         std::fs::write(&path, scanned_pdf(7)).unwrap();
         let source = path.clone();
-        let (view, cx) = cx.add_window_view(|_, cx| gpui_pdf::PdfView::new(source, Rc::new(gpui_pdf::PdfStyle::default), Rc::new(|| 1.0), cx));
+        let (view, cx) = cx.add_window_view(|_, cx| gpui_pdf::PdfView::new(source, Rc::new(gpui_pdf::PdfStyle::default), Rc::new(|| 2.0), cx));
         cx.simulate_resize(size(px(900.), px(700.)));
         cx.run_until_parked();
         std::fs::remove_file(&path).unwrap();

@@ -217,9 +217,10 @@ const MIN_THUMB_H: f32 = 32.0;
 /// Extra pages to keep rasterized above and below the visible range, so scrolling
 /// finds them already rendered (and small wiggles don't thrash render/evict).
 const MARGIN: usize = 3;
-/// canopy patch: a page deflated to at most one part in this many comes back while drawing
-/// (on an M2, for a page of 14 MB: 4 ms for dense text, 6 ms at the limit).
-const QUICK_RATIO: usize = 16;
+/// canopy patch: a page deflated to at most this many bytes comes back while drawing. Inflating
+/// takes about 5 ms per deflated megabyte (M2): 4 ms for a sharp page of dense text (14 MB, 0.8 MB
+/// deflated), up to 50 ms for a scan.
+const QUICK_BYTES: usize = 900 << 10;
 
 /// Geometry for painting + dragging the custom scrollbar, derived each frame from
 /// the content height, the viewport height, and the current scroll offset. `None`
@@ -367,11 +368,11 @@ impl Packed {
     }
 
     /// Whether the pixels can come back while drawing a frame; None until deflated. A page of text
-    /// or line art can; a scan or a photo barely deflates and takes tens of milliseconds.
+    /// or line art can; a sharp scan or photo barely deflates and takes tens of milliseconds.
     fn quick(&self) -> Option<bool> {
         match &*self.kept() {
             Kept::Raw(_) => None,
-            Kept::Deflated(bytes) => Some(bytes.len() * QUICK_RATIO <= self.len),
+            Kept::Deflated(bytes) => Some(bytes.len() <= QUICK_BYTES),
         }
     }
 
@@ -3268,11 +3269,12 @@ mod tests {
 
     /// Text comes back while drawing; noise, as a scan nearly is to deflate, in the background.
     #[test]
-    fn only_well_deflated_pages_are_quick() {
+    fn only_small_deflated_pages_are_quick() {
         let mut noise = 1u32;
-        let scan: Vec<u8> = (0..64 * 48 * 4).map(|_| { noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5; noise as u8 }).collect();
-        for (pixels, quick) in [(vec![255; 64 * 48 * 4], true), (scan, false)] {
-            let packed = super::Packed { size: gpui::size(64.into(), 48.into()), len: pixels.len(), kept: super::Mutex::new(super::Kept::Raw(super::Arc::new(pixels.clone()))) };
+        let (width, height) = (640, 480);
+        let scan: Vec<u8> = (0..width * height * 4).map(|_| { noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5; noise as u8 }).collect();
+        for (pixels, quick) in [(vec![255; width * height * 4], true), (scan, false)] {
+            let packed = super::Packed { size: gpui::size((width as u32).into(), (height as u32).into()), len: pixels.len(), kept: super::Mutex::new(super::Kept::Raw(super::Arc::new(pixels.clone()))) };
             assert_eq!(packed.quick(), None);
             assert_eq!(*packed.pixels().unwrap(), pixels, "before the deflated copy is ready");
             packed.deflate();
