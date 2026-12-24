@@ -347,7 +347,7 @@ def launch(bin, log):
     for fd in (1, 2):
         lib.posix_spawn_file_actions_adddup2(ctypes.byref(actions), log.fileno(), fd)
     strings = lambda items: (ctypes.c_char_p * (len(items) + 1))(*[i.encode() for i in items], None)
-    argv, envp = strings([bin]), strings([f"{k}={v}" for k, v in env().items()])
+    argv, envp = strings([bin]), strings([f"{k}={v}" for k, v in (env() | APP_ENV).items()])
     rc = lib.posix_spawn(ctypes.byref(pid), bin.encode(), ctypes.byref(actions), ctypes.byref(attr), argv, envp)
     lib.posix_spawn_file_actions_destroy(ctypes.byref(actions))
     lib.posix_spawnattr_destroy(ctypes.byref(attr))
@@ -395,6 +395,8 @@ def frame_lines():
         return 0
 
 
+# macOS: what the bundle's LSEnvironment gives the app and a bare binary lacks (scripts/package).
+APP_ENV = {"MallocSpaceEfficient": "1"}
 ONLY = None  # --only: measure this scenario alone (the others are still set up)
 
 
@@ -483,11 +485,14 @@ def main():
                     "panes: ten shells on the canvas, one of them a plain spinner; "
                     "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane; "
                     "memory-long: a day of use in short: a still window, zooming, full histories, then everything closed")
+    ap.add_argument("--bare", action="store_true", help="macOS: start the app without its bundle's environment")
     ap.add_argument("--only", help="measure only this scenario, e.g. spinners+stream")
     a = ap.parse_args()
     if a.seconds <= 0:
         ap.error("--seconds must be positive")
     global ONLY, ROOT, SESSION
+    if a.bare:
+        APP_ENV.clear()
     ONLY = a.only
     bin = os.path.abspath(a.bin)
 
