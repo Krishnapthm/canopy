@@ -56,6 +56,11 @@ impl Leases {
         self.held.get(pane).map(|(h, _)| h.as_str())
     }
 
+    /// Whether another agent's lease on `pane` keeps `who` off it.
+    pub fn refuses(&self, pane: &str, who: Who) -> bool {
+        matches!(who, Who::Agent(a) if self.holder(pane).is_some_and(|holder| holder != a))
+    }
+
     /// A driving action on `pane`. Other agents are refused with the holder and the fix; the
     /// holder's own action restarts its timeout.
     pub fn check(&mut self, pane: &str, who: Who, now: Instant) -> Result<(), String> {
@@ -119,7 +124,7 @@ mod tests {
     fn an_unleased_pane_is_driven_by_anyone() {
         let mut l = Leases::default();
         let now = Instant::now();
-        for who in [Who::User, Who::Orchestrator, Who::Agent("t1")] { assert!(l.check("p1", who, now).is_ok()); }
+        for who in [Who::User, Who::Orchestrator, Who::Agent("t1")] { assert!(l.check("p1", who, now).is_ok() && !l.refuses("p1", who)); }
     }
 
     #[test]
@@ -131,6 +136,8 @@ mod tests {
         assert!(e.contains("leased by t1") && e.contains("canopy pane release p1"), "{e}");
         assert!(l.check("p1", Who::Agent("t1"), now).is_ok());
         assert!(l.check("p1", Who::User, now).is_ok() && l.check("p1", Who::Orchestrator, now).is_ok());
+        assert!(l.refuses("p1", Who::Agent("t2")) && !l.refuses("p1", Who::Agent("t1")));
+        assert!(!l.refuses("p1", Who::User) && !l.refuses("p1", Who::Orchestrator));
         assert!(l.acquire("p1", "t2", now).unwrap_err().contains("already leased by t1"));
         assert!(l.acquire("p1", "t1", now).is_ok());
     }

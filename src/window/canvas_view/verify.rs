@@ -11,7 +11,7 @@ use std::time::Instant;
 
 /// The agent behind the control request now running, and whether it is the orchestrator. None is
 /// the person: no caller, or a shell in Canopy that is not an agent.
-fn agent_who(agent: &Option<(String, bool)>) -> Who<'_> {
+pub(super) fn agent_who(agent: &Option<(String, bool)>) -> Who<'_> {
     match agent {
         None => Who::User,
         Some((_, true)) => Who::Orchestrator,
@@ -20,7 +20,7 @@ fn agent_who(agent: &Option<(String, bool)>) -> Who<'_> {
 }
 
 impl AppWindow {
-    fn lease_agent(&self) -> Option<(String, bool)> {
+    pub(super) fn lease_agent(&self) -> Option<(String, bool)> {
         let caller = self.control_caller.as_deref()?;
         self.live.get(caller).filter(|r| is_agent(r))?;
         Some((caller.to_owned(), self.orchestrator().as_deref() == Some(caller)))

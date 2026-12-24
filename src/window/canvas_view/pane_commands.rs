@@ -1,5 +1,6 @@
 //! The canvas.pane_* commands: open, read, shoot and point canvas panes. See docs/site/content/teach-agents.md.
 use super::*;
+use super::verify::agent_who;
 
 #[derive(serde::Deserialize)]
 struct PlanArgs { path: String, opener: Option<crate::comments::AgentAddr>, wire: Option<crate::comments::AgentAddr> }
@@ -201,9 +202,10 @@ impl AppWindow {
             if let Some(crate::sim::Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) { return Err("The simulator is shutting down".into()); }
             (target, sim_url)
         } else { (None, None) };
-        // A helper's device is never one another helper holds.
+        // An agent never reuses a pane another agent holds, and a helper's device is never a held one.
         let device = a["device"] == true;
-        let leased = |id: &str| device && self.leases.holder(id).is_some();
+        let agent = self.lease_agent();
+        let leased = |id: &str| if device { self.leases.holder(id).is_some() } else { self.leases.refuses(id, agent_who(&agent)) };
         if !person && reuse == Some(true) && let Some(caller) = &wire {
             if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url), &leased)? {
                 let id = pane.id.clone();
@@ -476,6 +478,35 @@ mod tests {
         let free = wired_pane(&doc, &caller, ReuseTarget::Sim(Some(&Target::Booted)), &|id| id == "p3").unwrap().map(|p| p.id.as_str());
         assert_eq!(free, Some("p4"));
         assert!(wired_pane(&doc, &caller, ReuseTarget::Sim(None), &|id| id == "p3" || id == "p4").unwrap().is_none());
+    }
+
+    const REUSE_TEST: &str = "window::canvas_view::pane_commands::tests::leased_pane_reuse_headless_run";
+
+    #[test]
+    fn an_agent_never_reuses_a_pane_another_agent_holds() { in_own_process(REUSE_TEST); }
+
+    #[gpui::test]
+    fn leased_pane_reuse_headless_run(cx: &mut TestAppContext) {
+        if !running_alone(REUSE_TEST) { return; }
+        let (view, cx) = open_window(cx, "leased-pane-reuse", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({"program":{"agent":true}})); }
+            this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
+            let open = json!({"kind":"browser","url":"localhost:3000","wire":"t1","place":"canvas","reuse":true});
+            let first = this.pane_new(&open, false, window, cx).unwrap()["pane"].as_str().unwrap().to_owned();
+            this.leases.acquire(&first, "t2", std::time::Instant::now()).unwrap();
+            let mut reuse = |this: &mut crate::window::AppWindow, caller: Option<&str>| {
+                this.control_caller = caller.map(str::to_owned);
+                this.pane_new(&open, false, window, cx).unwrap()["pane"].as_str().unwrap().to_owned()
+            };
+            // The person and the holder still reuse it; another agent gets a pane of its own.
+            assert_eq!(reuse(this, None), first);
+            assert_eq!(reuse(this, Some("t2")), first);
+            let second = reuse(this, Some("t1"));
+            assert_ne!(second, first);
+            assert_eq!(reuse(this, Some("t1")), second);
+            this.control_caller = None;
+        });
     }
 
     const TEST: &str = "window::canvas_view::pane_commands::tests::pane_commands_headless";

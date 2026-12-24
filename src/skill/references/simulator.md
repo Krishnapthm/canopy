@@ -45,7 +45,8 @@ supersedes yours, Canopy reports cancellation.
   `file:` URL is refused: the device cannot read the Mac's disk. Serve the folder
   on loopback (`hc run --bg --cwd "$PWD" -- python3 -m http.server 8000 -b 127.0.0.1`) and open its address.
   `127.0.0.1` on the simulator is the Mac.
-- `canopy pane new sim` reuses a wired simulator pane when possible.
+- `canopy pane new sim` reuses a wired simulator pane when possible, never one
+  another agent holds.
   `booted` uses the device assigned to the wired pane first. A specific UDID
   reuses a pane showing that device or an empty wired picker. Use `--fresh`
   when you need a separate wired pane.
