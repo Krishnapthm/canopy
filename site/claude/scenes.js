@@ -233,7 +233,7 @@ const Scenes = (() => {
       <rect y="55.5" width="760" height="1" fill="#ececf0"/>`;
 
   // The bag page on the web, 760 wide, with the two annotations canopy draws over it.
-  function harborWeb() {
+  function harborWeb(annotate = true) {
     let s = `${harborHeader()}
       ${tx(28, 100, "Your bag", { size: 27, weight: 680, cls: "tight" })}
       ${tx(28, 123, "2 items · ships Monday from Portland", { size: 14, fill: GREY })}`;
@@ -264,7 +264,7 @@ const Scenes = (() => {
       <rect x="${sx + 20}" y="384" width="${sw - 40}" height="44" rx="11" fill="#17171a"/>
       ${tx(sx + sw / 2, 411, "Checkout", { size: 15, weight: 600, fill: "#fff", anchor: "middle" })}`;
     // 1: an element ring on the promo field. 2: a pen stroke around the shipping bar.
-    s += `<rect x="${sx + 15}" y="279" width="${sw - 30}" height="46" rx="12" fill="${PIN}" fill-opacity=".06" stroke="${PIN}" stroke-width="2"/>
+    if (annotate) s += `<rect x="${sx + 15}" y="279" width="${sw - 30}" height="46" rx="12" fill="${PIN}" fill-opacity=".06" stroke="${PIN}" stroke-width="2"/>
       <path d="M24 402c-6-26 70-30 210-27 140 2 238 2 236 30 1 34-90 58-236 57C90 461 34 452 26 420c-1-10 6-18 22-21" fill="none" stroke="${PIN}" stroke-width="2.6" stroke-linecap="round"/>
       ${pin(sx + 15, 279, 1)}${pin(24, 386, 2)}`;
     return s;
@@ -569,5 +569,5 @@ const Scenes = (() => {
   }
 
   // The parts, for the feature shots in shots.js.
-  return { esc, uid, CH, ROW, HEAD, BG, PIN, ACCENT, row, term, pane, wirePath, wire, tx, md, mdView, outline, activeAt, harborCheckout, phone };
+  return { esc, uid, CH, ROW, HEAD, BG, PIN, ACCENT, row, term, pane, wirePath, wire, tx, md, mdView, outline, activeAt, harborCheckout, harborWeb, browser, phone };
 })();

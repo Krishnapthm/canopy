@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use super::{PaneKind, Scene};
+use super::{FileWrite, PaneKind, Scene, changed_lines, plan_instructions};
+use crate::canvas::Hue;
 use crate::programs::ProgramKey;
+use crate::sim::Device;
 use crate::tier::{self, Allowed, Confirm, Effect, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
@@ -27,8 +29,14 @@ pub fn never_set(key: &str) -> bool {
 /// Whether `name` is one of `act`'s actions.
 pub fn is_action(name: &str) -> bool { ACTIONS.iter().any(|s| s.name == name) }
 
+/// The longest of one changed line the chat line shows.
+const SHOWN_CHARS: usize = 60;
+
 /// The longest name an action may give a pane or group.
 const NAME_CHARS: usize = 64;
+
+/// The most instruction files one helper is given.
+const MOST_USED: usize = 3;
 
 /// The kind of one argument, as the schema and the parser read it.
 #[derive(Clone, Copy)]
@@ -36,8 +44,12 @@ enum Field {
     Pane,
     Panes,
     Text,
+    /// Text that may be empty.
+    Name,
+    List,
     Kind,
     Layout,
+    Change,
     Any,
 }
 
@@ -50,41 +62,50 @@ struct Spec {
 }
 
 const ACTIONS: &[Spec] = &[
-    Spec { name: "open", about: "Open a terminal, file, browser or space. path: for file. url: for browser. folder: for terminal (where it starts) or space, as ~/, absolute or relative; it must exist. A space is shown at once with one terminal in it; an open space of that folder is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false)] },
+    Spec { name: "open", about: "Open a pane or a space. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false), ("device", Field::Text, false), ("mod", Field::Text, false)] },
     Spec { name: "go", about: "Show a space, by its id, name, or \"$n\".", fields: &[("space", Field::Text, true)] },
-    Spec { name: "close", about: "Close a pane.", fields: &[("pane", Field::Pane, true)] },
+    Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
     Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Field::Layout, true)] },
     Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Field::Panes, true), ("name", Field::Text, true)] },
-    Spec { name: "wire", about: "Connect two panes.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
-    Spec { name: "set", about: "Change a setting, by its section.name, for example canvas.color (#rrggbb), theme.appearance (system, light, dark) or terminal.font_size. look setting <word> lists others.", fields: &[("key", Field::Text, true), ("value", Field::Any, true)] },
-    Spec { name: "delegate", about: "Start a new helper agent (claude, codex or another installed one) on a piece of work. It starts in the shown space: for another project, go there (or open it) earlier in the same list; never tell a helper to cd. brief says what to do and what done looks like.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, true)] },
-    Spec { name: "message", about: "Send a message to a running agent.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true)] },
+    Spec { name: "wire", about: "Connect two panes. A sim wired to an agent is the one it drives.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
+    Spec { name: "set", about: "Change a setting by section.name, e.g. canvas.color (#rrggbb), theme.appearance (system, light, dark), terminal.font_size. look setting <word> lists others.", fields: &[("key", Field::Text, true), ("value", Field::Any, true)] },
+    Spec { name: "delegate", about: "Start a helper agent in the shown space: for another project go there earlier in the list, never tell a helper to cd. brief: the work and what done looks like; omit if the user gave no task, never invent one. model: only if the user names one. use: instruction files for it.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, false), ("model", Field::Text, false), ("use", Field::List, false)] },
+    Spec { name: "message", about: "Send a message to a running agent. Models are delegate's model, never a slash command.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true)] },
     Spec { name: "stop", about: "End an agent.", fields: &[("pane", Field::Pane, true)] },
     Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Field::Text, true)] },
+    Spec { name: "memory", about: "Change a remembered fact; an empty new forgets it. old: words of that fact.", fields: &[("old", Field::Text, true), ("new", Field::Name, true)] },
+    Spec { name: "rules", about: "Change how you behave (\"always\", \"from now on\", \"call me X\"; facts go to remember). file: rules or an instruction's name. old: exact text to replace, else new is added. Empty new removes (no old: deletes the file). description: new files only.", fields: &[("file", Field::Text, true), ("old", Field::Text, false), ("new", Field::Name, true), ("description", Field::Text, false)] },
+    Spec { name: "rename", about: "Name a terminal pane (its tab) or a space; an empty name is automatic.", fields: &[("target", Field::Text, true), ("name", Field::Name, true)] },
+    Spec { name: "pane", about: "Change how a pane shows. color (with change color): a name, #rrggbb or none. shutdown: a sim's device off.", fields: &[("pane", Field::Pane, true), ("change", Field::Change, true), ("color", Field::Text, false)] },
 ];
 
-const KINDS: [&str; 4] = ["terminal", "file", "browser", "space"];
+/// `open`'s kinds; `sim`, the last, only on a Mac with Xcode.
+const KINDS: [&str; 7] = ["terminal", "file", "browser", "space", "note", "mod", "sim"];
+const CHANGES: [&str; 8] = ["color", "pin", "unpin", "dock", "undock", "pop_out", "bring_back", "shutdown"];
 const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
 
-/// The JSON Schema of `act`, from [`ACTIONS`].
-pub(super) fn schema() -> Value {
+/// The JSON Schema of `act`, from [`ACTIONS`]. `sims`: whether this computer has simulators.
+/// The actions repeat no `type` or `additionalProperties`: [`parse`] refuses extras itself.
+pub(super) fn schema(sims: bool) -> Value {
     let items: Vec<Value> = ACTIONS.iter().map(|spec| {
         let mut props = Map::new();
         props.insert("do".into(), json!({"const": spec.name}));
         for (name, field, _) in spec.fields {
+            if *name == "device" && !sims { continue; }
             props.insert((*name).into(), match field {
-                Field::Pane | Field::Text => json!({"type": "string"}),
-                Field::Panes => json!({"type": "array", "items": {"type": "string"}}),
-                Field::Kind => json!({"enum": KINDS}),
+                Field::Pane | Field::Text | Field::Name => json!({"type": "string"}),
+                Field::Panes | Field::List => json!({"type": "array", "items": {"type": "string"}}),
+                Field::Kind => json!({"enum": &KINDS[..KINDS.len() - usize::from(!sims)]}),
                 Field::Layout => json!({"enum": LAYOUTS}),
+                Field::Change => json!({"enum": &CHANGES[..CHANGES.len() - usize::from(!sims)]}),
                 Field::Any => json!({}),
             });
         }
         let required: Vec<&str> = std::iter::once("do").chain(spec.fields.iter().filter(|f| f.2).map(|f| f.0)).collect();
-        json!({"type": "object", "description": spec.about, "additionalProperties": false, "required": required, "properties": props})
+        json!({"description": spec.about, "required": required, "properties": props})
     }).collect();
     json!({"type": "object", "additionalProperties": false, "required": ["actions"], "properties": {
-        "actions": {"type": "array", "minItems": 1, "items": {"anyOf": items}},
+        "actions": {"type": "array", "minItems": 1, "items": {"type": "object", "anyOf": items}},
         "then": {"enum": ["end", "continue"]}}})
 }
 
@@ -105,6 +126,47 @@ pub enum Open {
     Terminal(Option<PathBuf>),
     File(String),
     Browser(String),
+    Note,
+    /// An installed pane mod, without `mod:`.
+    Mod(String),
+    /// A simulator by name or udid; `None`: the one [`pick_sim`] picks.
+    Sim(Option<String>),
+}
+
+/// What `rename` names. A `$n` may turn out to be a space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Named {
+    Pane(Ref),
+    Space(SpaceId),
+}
+
+/// One change to how a pane shows, and the reverse of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// `None`: the space's colour.
+    Color(Option<Hue>),
+    Pin(bool),
+    Dock(bool),
+    Pop(bool),
+    /// Turns off a simulator pane's device.
+    Shutdown,
+}
+
+/// The device `asked` names in `devices` (booted first), by udid or name. None asked: the booted
+/// one, else the one used last, else the first.
+pub fn pick_sim<'a>(devices: &'a [Device], asked: Option<&str>) -> Result<&'a Device, String> {
+    let found = match asked.map(str::trim) {
+        // `max_by_key` takes the last of equals: reversed, so none used means the first.
+        None | Some("booted") => devices.iter().find(|d| d.booted).or_else(|| devices.iter().rev().max_by_key(|d| &d.last_used)),
+        Some(word) => devices.iter().find(|d| d.udid == word).or_else(|| devices.iter().find(|d| d.name.eq_ignore_ascii_case(word))),
+    };
+    found.ok_or_else(|| {
+        let names = devices.iter().take(12).map(|d| format!("{} ({})", d.name, d.runtime)).collect::<Vec<_>>().join(", ");
+        match asked {
+            Some(word) if !devices.is_empty() => format!("no simulator \"{word}\". Simulators: {names}"),
+            Some(_) | None => "there are no simulators: add one in Xcode".into(),
+        }
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,14 +194,29 @@ pub enum Action {
     OpenSpace { folder: PathBuf, name: Option<String> },
     Go { space: SpaceRef },
     Close { pane: Ref },
+    CloseSpace { space: SpaceId },
+    Rename { what: Named, name: String },
+    Pane { pane: Ref, change: Change },
     Arrange { layout: Layout },
     Group { panes: Vec<Ref>, name: String },
     Wire { from: Ref, to: Ref },
     Set { key: String, value: Value },
-    Delegate { agent: ProgramKey, name: String, brief: String },
+    /// No `brief`: the agent starts with no first message, unless `uses` gives it one.
+    Delegate { agent: ProgramKey, name: String, brief: Option<String>, model: Option<String>, uses: Vec<String> },
     Message { pane: Ref, text: String },
     Stop { pane: Ref },
     Remember { text: String },
+    /// An empty `new` forgets.
+    Memory { old: String, new: String },
+    /// See [`plan_instructions`].
+    Rules { file: String, old: Option<String>, new: String, description: Option<String> },
+}
+
+/// A change to what is remembered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MemoryEdit {
+    Remember(String),
+    Revise { old: String, new: String },
 }
 
 /// The whole call: its actions, and whether the model asked to go on after them.
@@ -238,12 +315,15 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
         let good = match field {
             Field::Pane | Field::Text => value.as_str().is_some_and(|s| !s.trim().is_empty()),
             Field::Panes => value.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_string)),
+            Field::Name => value.is_string(),
+            Field::List => value.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+            Field::Change => value.as_str().is_some_and(|s| CHANGES.contains(&s)),
             Field::Kind => value.as_str().is_some_and(|s| KINDS.contains(&s)),
             Field::Layout => value.as_str().is_some_and(|s| LAYOUTS.contains(&s)),
             Field::Any => value.is_string() || value.is_number() || value.is_boolean() || value.is_array(),
         };
         if !good {
-            let hint = match field { Field::Kind => KINDS.join(", "), Field::Layout => LAYOUTS.join(", "), Field::Panes => "a list of pane ids".into(), Field::Pane | Field::Text => "text".into(), Field::Any => "a value".into() };
+            let hint = match field { Field::Kind => KINDS.join(", "), Field::Layout => LAYOUTS.join(", "), Field::Panes => "a list of pane ids".into(), Field::Pane | Field::Text | Field::Name => "text".into(), Field::List => "a list of names".into(), Field::Change => CHANGES.join(", "), Field::Any => "a value".into() };
             return Err(format!("{verb}: {key} must be {hint}"));
         }
     }
@@ -256,17 +336,61 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             only("path", &["file"])?;
             only("url", &["browser"])?;
             only("folder", &["terminal", "space"])?;
+            only("device", &["sim"])?;
+            only("mod", &["mod"])?;
             let title = a.text("name").map(|n| name(&n)).transpose()?;
             let dir = a.text("folder").map(|f| folder(&f, here, &crate::mods::home())).transpose()?;
             let what = match kind.as_str() {
                 "space" => return Ok(Action::OpenSpace { folder: dir.ok_or("open space needs folder")?, name: title }),
                 "file" => Open::File(a.text("path").ok_or("open file needs path")?),
                 "browser" => Open::Browser(a.text("url").unwrap_or_default()),
+                "note" => Open::Note,
+                "mod" => Open::Mod(a.text("mod").map(|m| m.trim_start_matches("mod:").to_owned()).ok_or("open mod needs mod")?),
+                "sim" => Open::Sim(a.text("device")),
                 _ => Open::Terminal(dir),
             };
             Action::Open { what, name: title }
         }
-        "close" => Action::Close { pane: a.pane("pane")? },
+        "close" => match (a.text("pane"), a.text("space")) {
+            (Some(_), None) => Action::Close { pane: a.pane("pane")? },
+            (None, Some(space)) => match space_ref(at, &space, scene)? {
+                SpaceRef::Space(space) => Action::CloseSpace { space },
+                SpaceRef::Made(_) => return Err("close takes a space that is open now".into()),
+            },
+            _ => return Err("close takes pane or space, one of them".into()),
+        },
+        "rename" => {
+            let target = a.text("target").unwrap_or_default();
+            let what = if target.starts_with('$') || scene.row(&target).is_some() {
+                Named::Pane(a.pane_ref(&target)?)
+            } else {
+                match space_ref(at, &target, scene).map_err(|e| format!("no pane or space \"{target}\". {e}"))? {
+                    SpaceRef::Space(id) => Named::Space(id),
+                    SpaceRef::Made(n) => Named::Pane(Ref::Made(n)),
+                }
+            };
+            let new = a.text("name").unwrap_or_default();
+            Action::Rename { what, name: if new.trim().is_empty() { String::new() } else { name(&new)? } }
+        }
+        "pane" => {
+            let change = a.text("change").unwrap_or_default();
+            let color = a.text("color");
+            if color.is_some() != (change == "color") { return Err("color goes with change color, and only with it".into()); }
+            let change = match change.as_str() {
+                "color" => Change::Color(match color.as_deref().map(str::trim) {
+                    Some("none") => None,
+                    color => Some(color.and_then(Hue::parse).ok_or_else(|| format!("color is none, #rrggbb or one of {}", Hue::ALL.map(Hue::name).join(", ")))?),
+                }),
+                "pin" => Change::Pin(true),
+                "unpin" => Change::Pin(false),
+                "dock" => Change::Dock(true),
+                "undock" => Change::Dock(false),
+                "pop_out" => Change::Pop(true),
+                "bring_back" => Change::Pop(false),
+                _ => Change::Shutdown,
+            };
+            Action::Pane { pane: a.pane("pane")?, change }
+        }
         "arrange" => Action::Arrange { layout: match a.text("layout").as_deref() { Some("tidy") => Layout::Tidy, Some("row") => Layout::Row, Some("column") => Layout::Column, _ => Layout::Tile } },
         "group" => Action::Group {
             panes: a.map["panes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| a.pane_ref(p)).collect::<Result<_, _>>()?,
@@ -278,10 +402,16 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             // One spelling from here on: the guarded and refused settings go by it.
             Action::Set { key: crate::settings::dotted(&key).unwrap_or(key), value: a.map["value"].clone() }
         }
-        "delegate" => Action::Delegate { agent: ProgramKey(a.text("agent").unwrap_or_default()), name: name(&a.text("name").unwrap_or_default())?, brief: body(&a.text("brief").unwrap_or_default(), "brief")? },
+        "delegate" => Action::Delegate {
+            agent: ProgramKey(a.text("agent").unwrap_or_default()), name: name(&a.text("name").unwrap_or_default())?, brief: a.text("brief").map(|b| body(&b, "brief")).transpose()?,
+            model: a.text("model").map(|m| m.trim().to_owned()),
+            uses: a.map.get("use").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+        },
         "message" => Action::Message { pane: a.pane("pane")?, text: body(&a.text("text").unwrap_or_default(), "text")? },
         "stop" => Action::Stop { pane: a.pane("pane")? },
         "remember" => Action::Remember { text: body(&a.text("text").unwrap_or_default(), "text")? },
+        "memory" => Action::Memory { old: body(&a.text("old").unwrap_or_default(), "old")?, new: a.text("new").unwrap_or_default().trim().to_owned() },
+        "rules" => Action::Rules { file: a.text("file").unwrap_or_default(), old: a.text("old"), new: a.text("new").unwrap_or_default(), description: a.text("description") },
         other => return Err(format!("unknown action \"{other}\"")),
     })
 }
@@ -323,7 +453,10 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                     _ => Err(format!("${} made no pane", n + 1)),
                 },
                 Ref::Pane(PaneId(id)) => {
-                    if scene.row(id).is_none() || gone.contains(&id.as_str()) {
+                    if gone.contains(&id.as_str()) {
+                        return Err(format!("an earlier action already closes \"{id}\" (stop closes the pane too): leave this one out"));
+                    }
+                    if scene.row(id).is_none() {
                         return Err(format!("no pane \"{id}\". Panes: {}", scene.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", ")));
                     }
                     Ok(())
@@ -348,8 +481,35 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                     return Err(fail("url is an http(s) address".into()));
                 }
                 Open::Terminal(Some(dir)) => folder(dir)?,
-                _ => {}
+                Open::Sim(_) if !scene.simulators => return Err(fail("simulators need a Mac with Xcode".into())),
+                Open::Mod(name) if !scene.mods.contains(name) => return Err(fail(format!("no pane mod \"{name}\". Installed: {}", scene.mods.join(", ")))),
+                Open::Terminal(None) | Open::File(_) | Open::Browser(_) | Open::Note | Open::Mod(_) | Open::Sim(_) => {}
             },
+            Action::CloseSpace { space } => {
+                let Some(found) = scene.spaces.iter().find(|s| s.id == space.0) else { return Err(fail(format!("no space \"{}\"", space.0))) };
+                if let Some(why) = &found.blocked { return Err(fail(format!("{} stays open: {why}", found.name))); }
+            }
+            Action::Rename { what: Named::Space(space), .. } => {
+                if !scene.spaces.iter().any(|s| s.id == space.0) { return Err(fail(format!("no space \"{}\"", space.0))); }
+            }
+            Action::Rename { what: Named::Pane(pane), .. } => match pane {
+                Ref::Made(n) if matches!(actions.get(*n), Some(Action::OpenSpace { .. } | Action::Delegate { .. } | Action::Open { what: Open::Terminal(_), .. })) => {}
+                Ref::Made(n) => return Err(fail(format!("${} made no terminal or space", n + 1))),
+                Ref::Pane(_) => {
+                    there(pane).map_err(&fail)?;
+                    if !scene.of(pane).is_some_and(|r| matches!(r.kind, PaneKind::Terminal | PaneKind::Agent(_))) { return Err(fail("only terminal panes and spaces have names".into())); }
+                }
+            },
+            Action::Pane { pane, change } => {
+                there(pane).map_err(&fail)?;
+                if *change == Change::Shutdown {
+                    let sim = match pane {
+                        Ref::Made(n) => matches!(actions.get(*n), Some(Action::Open { what: Open::Sim(_), .. })),
+                        Ref::Pane(_) => scene.of(pane).is_some_and(|r| matches!(&r.kind, PaneKind::Other(kind) if kind == "sim")),
+                    };
+                    if !sim { return Err(fail("shutdown needs a simulator pane".into())); }
+                }
+            }
             Action::Close { pane } => {
                 there(pane).map_err(fail)?;
                 if scene.of(pane).is_some_and(|r| r.kind == PaneKind::Note) { return Err(fail("that pane holds text the user wrote: only they can close it".into())); }
@@ -372,13 +532,18 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 if never_set(key) { return Err(fail(format!("only the user can change {key}"))); }
                 crate::settings::check_setting(key, value).map_err(fail)?;
             }
-            Action::Delegate { agent, .. } => {
+            Action::Delegate { agent, uses, model, .. } => {
+                if uses.len() > MOST_USED { return Err(fail(format!("use takes {MOST_USED} instruction files at most"))); }
+                if let Some(name) = uses.iter().find(|n| !scene.instructions.contains(n)) {
+                    return Err(fail(format!("no instruction file \"{name}\". There are: {}", scene.instructions.join(", "))));
+                }
                 if !scene.agents.iter().any(|a| *a == agent.0) {
                     return Err(fail(format!("agent \"{}\" is not installed. Installed: {}", agent.0, scene.agents.join(", "))));
                 }
+                if let Some(model) = model { crate::programs::model_args(agent, model).map_err(fail)?; }
                 helpers += 1;
                 if helpers > scene.max_helpers {
-                    return Err(fail(format!("{} helpers are the most that run at once (orchestrator.max_helpers): end one first", scene.max_helpers)));
+                    return Err(fail(format!("{} helpers are the most that run at once (orchestrator.max_helpers). Tell the user: ending one or raising the limit is their call", scene.max_helpers)));
                 }
             }
             Action::Message { pane, .. } => agent(pane, "message")?,
@@ -386,7 +551,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 agent(pane, "stop")?;
                 if let Ref::Pane(PaneId(id)) = pane { gone.push(id); }
             }
-            Action::Remember { .. } => {}
+            Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => {}
         }
     }
     Ok(())
@@ -396,37 +561,63 @@ impl Action {
     /// What it does to the world, for the confirm policy.
     pub fn effect(&self, scene: &Scene) -> Effect {
         match self {
-            Action::Stop { .. } => Effect::Destroys,
+            Action::Stop { .. } | Action::CloseSpace { .. } => Effect::Destroys,
+            // A device somebody else booted, or that a helper holds: they may be using it.
+            Action::Pane { pane, change: Change::Shutdown } => match pane {
+                Ref::Pane(PaneId(id)) if scene.own_sims.contains(id) => Effect::Changes,
+                Ref::Pane(_) | Ref::Made(_) => Effect::Destroys,
+            },
             // A terminal's programs end with it; any other pane can be opened again.
             Action::Close { pane } => match scene.of(pane).map(|r| &r.kind) {
                 Some(PaneKind::Note | PaneKind::Other(_)) => Effect::Changes,
                 Some(PaneKind::Terminal | PaneKind::Agent(_)) | None => Effect::Destroys,
             },
             Action::Set { .. } if self.guarded() => Effect::Destroys,
-            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
-                | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } => Effect::Changes,
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
+                | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => Effect::Changes,
         }
     }
 
     /// The action's name, as the model and `orchestrator.allow` spell it.
     pub fn verb(&self) -> &'static str {
         match self {
-            Action::Open { .. } | Action::OpenSpace { .. } => "open", Action::Go { .. } => "go", Action::Close { .. } => "close", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
+            Action::Open { .. } | Action::OpenSpace { .. } => "open", Action::Go { .. } => "go", Action::Close { .. } | Action::CloseSpace { .. } => "close", Action::Rename { .. } => "rename", Action::Pane { .. } => "pane", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
             Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
-            Action::Stop { .. } => "stop", Action::Remember { .. } => "remember",
+            Action::Stop { .. } => "stop", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules",
         }
+    }
+
+    /// Text an agent would read as a command and not a message: `/` its own commands, `!` a shell
+    /// line. Its first message or one typed to it.
+    pub fn slash(&self) -> bool {
+        let text = match self { Action::Message { text, .. } => Some(text), Action::Delegate { brief, .. } => brief.as_ref(), _ => None };
+        text.is_some_and(|t| t.trim_start_matches(|c: char| c.is_whitespace() || c.is_control()).starts_with(['/', '!']))
     }
 
     /// What "Always allow" would name for it.
     pub fn kind(&self) -> String {
+        if self.slash() { return "agent.slash".into(); }
+        // Names of their own, so an allowance for "close" or "pane" covers neither.
+        match self {
+            Action::CloseSpace { .. } => return "space.close".into(),
+            Action::Pane { change: Change::Shutdown, .. } => return "canvas.sim_shutdown".into(),
+            _ => {}
+        }
         tier::kind(self.verb(), match self { Action::Set { key, .. } => Some(key), _ => None })
     }
 
     /// A change to a setting that no allowance covers.
     pub fn guarded(&self) -> bool { matches!(self, Action::Set { key, .. } if guarded(key)) }
 
+    /// Whether "Always allow" can stop the question: never for a guarded setting, a space or a
+    /// slash command.
+    pub fn allowable(&self) -> bool { !self.guarded() && !self.slash() && !matches!(self, Action::CloseSpace { .. }) }
+
     /// Whether the user is asked before this runs.
     pub fn asks(&self, scene: &Scene, policy: Confirm, allow: &[Allowed]) -> bool {
+        // A closed space does not come back, and a slash command can change the agent's own
+        // settings: no allowance covers either, only confirm = never.
+        if self.slash() || matches!(self, Action::CloseSpace { .. }) { return policy != Confirm::Never; }
         tier::asks(policy, Tier::Orchestrator, self.effect(scene), &self.kind(), self.guarded(), allow)
     }
 
@@ -436,7 +627,24 @@ impl Action {
             Ref::Pane(PaneId(id)) => scene.row(id).map_or_else(|| id.clone(), |row| format!("{} ({id})", row.name)),
             Ref::Made(n) => format!("${}", n + 1),
         };
+        let space = |id: &SpaceId| scene.spaces.iter().find(|s| s.id == id.0).map_or_else(|| id.0.clone(), |s| s.name.clone());
         match self {
+            Action::Open { what: Open::Note, .. } => "open a note".into(),
+            Action::Open { what: Open::Mod(name), .. } => format!("open a {name} pane"),
+            Action::Open { what: Open::Sim(device), .. } => format!("open the simulator {}", device.as_deref().unwrap_or("that is booted")),
+            Action::CloseSpace { space: id } => format!("close space {} and everything in it", space(id)),
+            Action::Rename { what, name } => {
+                let what = match what { Named::Pane(r) => pane(r), Named::Space(id) => format!("space {}", space(id)) };
+                if name.is_empty() { format!("reset the name of {what}") } else { format!("rename {what} to {name}") }
+            }
+            Action::Pane { pane: p, change } => match change {
+                Change::Color(color) => format!("color {} {}", pane(p), color.map_or_else(|| "like its space".into(), Hue::name)),
+                Change::Pin(on) => format!("{} {}", if *on { "pin" } else { "unpin" }, pane(p)),
+                Change::Dock(on) => format!("{} {}", if *on { "dock" } else { "undock" }, pane(p)),
+                Change::Pop(true) => format!("pop out {}", pane(p)),
+                Change::Pop(false) => format!("bring {} back", pane(p)),
+                Change::Shutdown => format!("shut down the simulator in {}", pane(p)),
+            },
             Action::Open { what: Open::Terminal(None), .. } => "open a terminal".into(),
             Action::Open { what: Open::Terminal(Some(folder)), .. } => format!("open a terminal in {}", folder.display()),
             Action::OpenSpace { folder, .. } => format!("open a space at {}", folder.display()),
@@ -449,10 +657,23 @@ impl Action {
             Action::Group { panes, name } => format!("group {} as {name}", panes.iter().map(pane).collect::<Vec<_>>().join(", ")),
             Action::Wire { from, to } => format!("wire {} to {}", pane(from), pane(to)),
             Action::Set { key, value } => format!("set {key} to {value}"),
-            Action::Delegate { agent, name, brief } => format!("start {} as {name}: {brief}", agent.0),
+            Action::Delegate { agent, name, brief, model, uses } => {
+                let model = model.as_ref().map_or_else(String::new, |m| format!(" on {m}"));
+                let with = if uses.is_empty() { String::new() } else { format!(" (with {})", uses.join(", ")) };
+                let task = brief.as_ref().map_or_else(|| if uses.is_empty() { ", with no task".into() } else { String::new() }, |b| format!(": {b}"));
+                format!("start {}{model} as {name}{with}{task}", agent.0)
+            }
             Action::Message { pane: p, text } => format!("message {}: {text}", pane(p)),
             Action::Stop { pane: p } => format!("end {}", pane(p)),
             Action::Remember { text } => format!("remember: {text}"),
+            Action::Memory { old, new } if new.is_empty() => format!("forget: {old}"),
+            Action::Memory { old, new } => format!("change the memory \"{old}\" to: {new}"),
+            Action::Rules { file, old, new, .. } => match old {
+                Some(old) if new.trim().is_empty() => format!("remove from {file}: {old}"),
+                Some(old) => format!("change in {file}: {old} -> {new}"),
+                None if new.trim().is_empty() => format!("delete {file}"),
+                None => format!("add to {file}: {new}"),
+            },
         }
     }
 }
@@ -473,16 +694,40 @@ pub enum Reverse {
     Group(PaneId, String),
     Unwire(PaneId, PaneId),
     Set(String, Value),
-    Forget(String),
+    /// The change that puts a memory, rule or instruction file back.
+    File(FileWrite),
     /// Show the space that was shown before; `None`: Home.
     Go(Option<SpaceId>),
     /// A space the list made stays: nothing the core reports says whether it was used.
     KeepSpace(SpaceId),
+    Change(PaneId, Change),
+    RenamePane(PaneId, String),
+    RenameSpace(SpaceId, String),
+    /// Boot the device (udid) again in the pane that showed it.
+    Boot(PaneId, String),
 }
 
 /// What running needs of the window. Every method does one thing now, or says why not.
 pub trait Canvas {
     fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String>;
+    /// A pane showing `device`; a shut down one boots behind it, and a failure reaches the user.
+    fn open_sim(&mut self, device: &Device) -> Result<PaneId, String>;
+    fn boot(&mut self, pane: &PaneId, udid: &str) -> Result<(), String>;
+    /// Applies one change (never [`Change::Shutdown`], see [`Wait`]). Returns the change that
+    /// takes it back; `None` when the pane was like that already.
+    fn change(&mut self, pane: &PaneId, change: Change) -> Result<Option<Change>, String>;
+    /// Names a terminal's tab ("": automatic). Returns the name from before.
+    fn rename_pane(&mut self, pane: &PaneId, name: &str) -> Result<String, String>;
+    fn rename_space(&mut self, space: &SpaceId, name: &str) -> Result<String, String>;
+    fn close_space(&mut self, space: &SpaceId) -> Result<(), String>;
+    /// The folder of the user's rules and instruction files. Err: they are off.
+    fn instruction_root(&self) -> Result<PathBuf, String>;
+    /// [`FileWrite::apply`], unless an open editor holds unsaved text of that file.
+    fn write(&mut self, write: &FileWrite) -> Result<(), String>;
+    /// Makes the change and returns what it wrote.
+    fn memory(&mut self, edit: &MemoryEdit) -> Result<Vec<FileWrite>, String>;
+    /// The text of one of the user's instruction files.
+    fn instruction(&self, name: &str) -> Result<String, String>;
     /// Returns how to open it again, when it can be.
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String>;
     /// Returns the layout from before.
@@ -495,14 +740,12 @@ pub trait Canvas {
     fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String>;
     /// Returns the value from before.
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String>;
-    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str) -> Result<PaneId, String>;
+    /// `brief` empty: no first message.
+    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String>;
     /// Whether `text` may be typed into the agent now. It does not type: the caller of
     /// [`Run::go`] does, off the UI thread.
     fn message(&mut self, pane: &PaneId, text: &str) -> Result<(), String>;
     fn stop(&mut self, pane: &PaneId) -> Result<(), String>;
-    /// The saved line, or `None` when it was known already.
-    fn remember(&mut self, text: &str) -> Result<Option<String>, String>;
-    fn forget(&mut self, line: &str) -> Result<(), String>;
     /// The space shown; `None`: Home.
     fn shown(&self) -> Option<SpaceId>;
     /// The open space of this folder, if there is one.
@@ -528,13 +771,16 @@ pub struct Step {
 }
 
 /// What a run came to.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
     /// For the model: what ran, what failed and what did not run.
     pub text: String,
     pub ok: bool,
     /// The muted chat line, "Opened terminal, started Codex on fix-12".
     pub line: String,
+    /// The exact text added to and removed from rules, instructions and memory; the line may
+    /// only show the start of it.
+    pub detail: String,
     /// Newest last.
     pub undo: Vec<Reverse>,
     /// The actions that ran, the failed one last.
@@ -550,16 +796,56 @@ enum Made {
 }
 
 /// One action: what it made, its reverse and its words.
+#[derive(Default)]
 struct Done {
     made: Option<Made>,
     reverse: Vec<Reverse>,
     words: String,
+    detail: String,
 }
 
-/// What one action came to: done, or a message the caller still has to type.
+/// What a change to files says in the line and in full, and its reverses. `what`: "rules" or
+/// "memory", or the instruction file.
+fn wrote(what: &str, writes: &[FileWrite]) -> Done {
+    let (removed, added) = changed_lines(writes);
+    let short = |lines: &[String]| {
+        let text = lines.iter().map(|l| l.trim().trim_start_matches("- ")).collect::<Vec<_>>().join(" / ");
+        match text.char_indices().nth(SHOWN_CHARS) { Some((at, _)) => format!("{}…", &text[..at]), None => text }
+    };
+    let words = match (removed.is_empty(), added.is_empty()) {
+        (true, true) => format!("{what} already says that"),
+        (true, false) => format!("added to {what}: {}", short(&added)),
+        (false, true) => format!("removed from {what}: {}", short(&removed)),
+        (false, false) => format!("changed {what}: {} -> {}", short(&removed), short(&added)),
+    };
+    let detail = removed.iter().map(|l| format!("- {l}")).chain(added.iter().map(|l| format!("+ {l}"))).collect::<Vec<_>>().join("\n");
+    Done { words, detail, reverse: writes.iter().map(|w| Reverse::File(w.back())).collect(), made: None }
+}
+
+/// What the caller of [`Run::go`] does off the UI thread before the list goes on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wait {
+    /// Type the text into the agent's pane.
+    Type(PaneId, String),
+    /// List the simulators.
+    Devices,
+    /// Shut down the device in the simulator pane.
+    Shutdown(PaneId),
+}
+
+/// What a [`Wait`] came back with.
+#[derive(Debug)]
+pub enum Answer {
+    Typed,
+    Devices(Vec<Device>),
+    /// The udid that was shut down.
+    Shutdown(String),
+}
+
+/// What one action came to: done, or something the caller has to wait for first.
 enum Applied {
     Done(Done),
-    Type(PaneId, String),
+    Wait(Wait),
 }
 
 fn resolve(r: &Ref, made: &[Option<Made>]) -> Result<PaneId, String> {
@@ -574,12 +860,16 @@ fn resolve(r: &Ref, made: &[Option<Made>]) -> Result<PaneId, String> {
 
 fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Result<Applied, String> {
     let resolve = |r: &Ref| resolve(r, made);
-    let done = |words: String, reverse: Option<Reverse>| Ok(Applied::Done(Done { made: None, reverse: reverse.into_iter().collect(), words }));
+    let done = |words: String, reverse: Option<Reverse>| Ok(Applied::Done(Done { reverse: reverse.into_iter().collect(), words, ..Done::default() }));
     match action {
+        Action::Open { what: Open::Sim(_), .. } => Ok(Applied::Wait(Wait::Devices)),
         Action::Open { what, name } => {
             let pane = canvas.open(what, name.as_deref())?;
-            let words = match what { Open::Terminal(_) => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into() };
-            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words }))
+            let words = match what {
+                Open::Terminal(_) => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into(),
+                Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(),
+            };
+            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words, ..Done::default() }))
         }
         Action::OpenSpace { folder, name } => {
             let from = canvas.shown();
@@ -594,7 +884,7 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             if from.as_ref() != Some(&space) { reverse.push(Reverse::Go(from)); }
             let words = if new { format!("opened a space at {}", folder.display()) } else { format!("went to {}", canvas.space_label(&space)) };
             let terminal = canvas.terminal_of(&space);
-            Ok(Applied::Done(Done { made: Some(Made::Space(space, terminal)), reverse, words }))
+            Ok(Applied::Done(Done { made: Some(Made::Space(space, terminal)), reverse, words, ..Done::default() }))
         }
         Action::Go { space } => {
             let space = match space {
@@ -631,7 +921,7 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
                     }
                 }
             }
-            Ok(Applied::Done(Done { made: None, reverse, words: format!("grouped {} panes as {name}", ids.len()) }))
+            Ok(Applied::Done(Done { reverse, words: format!("grouped {} panes as {name}", ids.len()), ..Done::default() }))
         }
         Action::Wire { from, to } => {
             let (a, b) = (resolve(from)?, resolve(to)?);
@@ -643,15 +933,20 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             let old = canvas.set(key, value)?;
             done(format!("set {key} to {}", value.as_str().map_or_else(|| value.to_string(), str::to_owned)), Some(Reverse::Set(key.clone(), old)))
         }
-        Action::Delegate { agent, name, brief } => {
-            let pane = canvas.delegate(agent, name, brief)?;
+        Action::Delegate { agent, name, brief, model, uses } => {
+            // Canopy adds the files itself: the model never copies them, and no pane text can.
+            let mut full = brief.clone().into_iter().collect::<Vec<_>>();
+            for used in uses { full.push(format!("Instructions from the user ({used}):\n{}", canvas.instruction(used)?)); }
+            let pane = canvas.delegate(agent, name, &full.join("\n\n"), model.as_deref())?;
             let label = crate::programs::saved_program(agent)["name"].as_str().unwrap_or(&agent.0).to_owned();
-            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words: format!("started {label} on {name}") }))
+            let model = model.as_ref().map_or_else(String::new, |m| format!(" ({m})"));
+            let with = if uses.is_empty() { String::new() } else { format!(" with {}", uses.join(", ")) };
+            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words: format!("started {label}{model} on {name}{with}"), ..Done::default() }))
         }
         Action::Message { pane, text } => {
             let id = resolve(pane)?;
             canvas.message(&id, text)?;
-            Ok(Applied::Type(id, text.clone()))
+            Ok(Applied::Wait(Wait::Type(id, text.clone())))
         }
         Action::Stop { pane } => {
             let id = resolve(pane)?;
@@ -659,9 +954,46 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             canvas.stop(&id)?;
             done(format!("ended {label}"), None)
         }
-        Action::Remember { text } => {
-            let saved = canvas.remember(text)?;
-            done("remembered that".into(), saved.map(Reverse::Forget))
+        Action::CloseSpace { space } => {
+            let label = canvas.space_label(space);
+            canvas.close_space(space)?;
+            done(format!("closed space {label}"), None)
+        }
+        Action::Rename { what, name } => {
+            let (space, pane) = match what {
+                Named::Space(id) => (Some(id.clone()), None),
+                Named::Pane(Ref::Made(n)) if matches!(made.get(*n), Some(Some(Made::Space(..)))) => match &made[*n] { Some(Made::Space(id, _)) => (Some(id.clone()), None), _ => (None, None) },
+                Named::Pane(r) => (None, Some(resolve(r)?)),
+            };
+            let words = if name.is_empty() { "reset a name".to_owned() } else { format!("renamed to {name}") };
+            let reverse = match (space, pane) {
+                (Some(space), _) => Reverse::RenameSpace(space.clone(), canvas.rename_space(&space, name)?),
+                (None, Some(pane)) => Reverse::RenamePane(pane.clone(), canvas.rename_pane(&pane, name)?),
+                (None, None) => return Err("nothing to rename".into()),
+            };
+            done(words, Some(reverse))
+        }
+        Action::Pane { pane, change } => {
+            let id = resolve(pane)?;
+            if *change == Change::Shutdown { return Ok(Applied::Wait(Wait::Shutdown(id))); }
+            let label = canvas.label(&id);
+            let back = canvas.change(&id, *change)?;
+            let words = match change {
+                Change::Color(_) => format!("colored {label}"),
+                Change::Pin(on) => format!("{} {label}", if *on { "pinned" } else { "unpinned" }),
+                Change::Dock(on) => format!("{} {label}", if *on { "docked" } else { "undocked" }),
+                Change::Pop(true) => format!("popped out {label}"),
+                Change::Pop(false) => format!("brought {label} back"),
+                Change::Shutdown => String::new(),
+            };
+            done(words, back.map(|back| Reverse::Change(id, back)))
+        }
+        Action::Remember { text } => Ok(Applied::Done(wrote("memory", &canvas.memory(&MemoryEdit::Remember(text.clone()))?))),
+        Action::Memory { old, new } => Ok(Applied::Done(wrote("memory", &canvas.memory(&MemoryEdit::Revise { old: old.clone(), new: new.clone() })?))),
+        Action::Rules { file, old, new, description } => {
+            let write = plan_instructions(&canvas.instruction_root()?, file, old.as_deref(), new, description.as_deref())?;
+            canvas.write(&write)?;
+            Ok(Applied::Done(wrote(&write.name().replace("rules.md", "rules"), &[write])))
         }
     }
 }
@@ -681,6 +1013,7 @@ pub struct Run {
     made: Vec<Option<Made>>,
     undo: Vec<Reverse>,
     words: Vec<String>,
+    detail: Vec<String>,
     report: Vec<String>,
     failed: bool,
     steps: Vec<Step>,
@@ -690,27 +1023,43 @@ pub struct Run {
 
 impl Run {
     pub fn new(actions: Vec<Action>) -> Self {
-        Self { actions, made: vec![], undo: vec![], words: vec![], report: vec![], failed: false, steps: vec![], began: std::time::Instant::now() }
+        Self { actions, made: vec![], undo: vec![], words: vec![], detail: vec![], report: vec![], failed: false, steps: vec![], began: std::time::Instant::now() }
     }
 
-    /// The next message to type, or `None` when the list is over.
-    pub fn go(&mut self, canvas: &mut dyn Canvas) -> Option<(PaneId, String)> {
+    /// What to wait for next, or `None` when the list is over.
+    pub fn go(&mut self, canvas: &mut dyn Canvas) -> Option<Wait> {
         while !self.failed && self.made.len() < self.actions.len() {
             self.began = std::time::Instant::now();
             match apply(&self.actions[self.made.len()], &self.made, canvas) {
                 Ok(Applied::Done(done)) => self.done(done),
-                Ok(Applied::Type(pane, text)) => return Some((pane, text)),
+                Ok(Applied::Wait(wait)) => return Some(wait),
                 Err(e) => self.fail(&e),
             }
         }
         None
     }
 
-    /// Whether the message [`Run::go`] returned arrived.
-    pub fn sent(&mut self, canvas: &dyn Canvas, result: Result<(), String>) {
-        let Some(Action::Message { pane, .. }) = self.actions.get(self.made.len()) else { return };
-        match result.and_then(|()| resolve(pane, &self.made)) {
-            Ok(id) => self.done(Done { made: None, reverse: vec![], words: format!("messaged {}", canvas.label(&id)) }),
+    /// What the wait [`Run::go`] returned came to: finishes the action that asked for it.
+    pub fn answered(&mut self, canvas: &mut dyn Canvas, result: Result<Answer, String>) {
+        let Some(action) = self.actions.get(self.made.len()) else { return };
+        let done = result.and_then(|answer| match (action, answer) {
+            (Action::Message { pane, .. }, Answer::Typed) => {
+                let id = resolve(pane, &self.made)?;
+                Ok(Done { words: format!("messaged {}", canvas.label(&id)), ..Done::default() })
+            }
+            (Action::Open { what: Open::Sim(asked), .. }, Answer::Devices(devices)) => {
+                let device = pick_sim(&devices, asked.as_deref())?;
+                let pane = canvas.open_sim(device)?;
+                Ok(Done { words: format!("opened {}", device.name), reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), ..Done::default() })
+            }
+            (Action::Pane { pane, .. }, Answer::Shutdown(udid)) => {
+                let id = resolve(pane, &self.made)?;
+                Ok(Done { words: format!("shut down {}", canvas.label(&id)), reverse: vec![Reverse::Boot(id, udid)], ..Done::default() })
+            }
+            _ => Err("that answer is not for this action".into()),
+        });
+        match done {
+            Ok(done) => self.done(done),
             Err(e) => self.fail(&e),
         }
     }
@@ -736,6 +1085,7 @@ impl Run {
         self.made.push(done.made);
         self.undo.extend(done.reverse);
         self.words.push(done.words);
+        if !done.detail.is_empty() { self.detail.push(done.detail); }
     }
 
     fn fail(&mut self, error: &str) {
@@ -744,13 +1094,14 @@ impl Run {
         let verb = self.actions[i].verb();
         self.report.push(format!("{}. {verb}: failed: {error}", i + 1));
         let rest: Vec<String> = self.actions.iter().enumerate().skip(i + 1).map(|(n, a)| format!("{}. {}", n + 1, a.verb())).collect();
-        if !rest.is_empty() { self.report.push(format!("Not run: {}", rest.join(", "))); }
+        // Without this a model tries the step again and carries on with the list.
+        if !rest.is_empty() { self.report.push(format!("Not run: {}. Tell the user what failed and let them choose: do not retry it or run the rest unasked.", rest.join(", "))); }
         self.words.push(format!("{verb} failed"));
         self.failed = true;
     }
 
     pub fn outcome(self) -> Outcome {
-        Outcome { text: self.report.join("\n"), ok: !self.failed, line: sentence(&self.words), undo: self.undo, steps: self.steps }
+        Outcome { text: self.report.join("\n"), ok: !self.failed, line: sentence(&self.words), detail: self.detail.join("\n"), undo: self.undo, steps: self.steps }
     }
 }
 
@@ -761,7 +1112,7 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
     for reverse in reverses.iter().rev() {
         let gone = |pane: &PaneId| Err(format!("{} is gone", pane.0));
         let result = match reverse {
-            Reverse::Close(p) if !canvas.exists(p) => gone(p),
+            Reverse::Close(p) | Reverse::Change(p, _) | Reverse::RenamePane(p, _) | Reverse::Boot(p, _) if !canvas.exists(p) => gone(p),
             Reverse::Group(p, _) if !canvas.exists(p) => gone(p),
             Reverse::Unwire(a, _) if !canvas.exists(a) => gone(a),
             Reverse::Unwire(_, b) if !canvas.exists(b) => gone(b),
@@ -771,8 +1122,12 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
             Reverse::Group(p, old) => canvas.group(p, old).map(drop),
             Reverse::Unwire(a, b) => canvas.unwire(a, b),
             Reverse::Set(key, old) => canvas.set(key, old).map(drop),
-            Reverse::Forget(line) => canvas.forget(line),
+            Reverse::File(write) => canvas.write(write),
             Reverse::Go(space) => canvas.go(space.as_ref()),
+            Reverse::Change(p, change) => canvas.change(p, *change).map(drop),
+            Reverse::RenamePane(p, old) => canvas.rename_pane(p, old).map(drop),
+            Reverse::RenameSpace(space, old) => canvas.rename_space(space, old).map(drop),
+            Reverse::Boot(p, udid) => canvas.boot(p, udid),
             Reverse::KeepSpace(space) => Err(format!("space {} was kept: close it yourself if you do not need it", canvas.space_label(space))),
         };
         if let Err(e) = result { skipped.push(e); }

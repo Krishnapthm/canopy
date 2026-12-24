@@ -1,5 +1,5 @@
 //! Quick command terminals: started headless by defaults/mods/quick-commands,
-//! marked with the `canopy.command` label (see docs/wiki/Quick-Commands.md).
+//! marked with the `canopy.command` label (see docs/site/content/quick-commands.md).
 //! Global commands come from quick-commands.json in the app home and are the only
 //! ones the menu bar lists; a space's own come from `<folder>/.canopy/commands.json`.
 

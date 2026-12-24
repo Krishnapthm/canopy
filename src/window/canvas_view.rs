@@ -9,6 +9,8 @@ use std::path::Path;
 
 #[cfg(test)]
 mod chat_pictures;
+#[cfg(test)]
+mod docs_pictures;
 mod wire_view;
 mod keyboard;
 mod tile;
@@ -157,6 +159,9 @@ pub(super) struct State {
     /// The folder button opened the panel for the file tree, with no tab needed.
     pub files: bool,
     pub popped: HashMap<String, WindowHandle<PopOut>>,
+    /// Devices (udid) the orchestrator booted: it may shut these down unasked.
+    // shortcut: one the user shut down and booted again elsewhere still counts until the app restarts.
+    pub booted_sims: std::collections::HashSet<String>,
     save: canvas::SaveSchedule,
     pub space_down: bool,
     pub hand: bool,
@@ -431,6 +436,7 @@ impl State {
             recent: Vec::new(),
             files: false,
             popped: HashMap::new(),
+            booted_sims: Default::default(),
             save: canvas::SaveSchedule::default(),
             space_down: false,
             hand: false,
@@ -5708,6 +5714,8 @@ impl AppWindow {
             let mut pill = if expanded {
                 div().w_full().h(px(layout.header)).flex_none().flex().items_center().overflow_hidden()
                     .px(wpx(10.)).gap(wpx(8.)).text_size(wpx(12.)).bg(c("background"))
+                    // Children are clipped to a square, so the header rounds its own corners like the frame.
+                    .map(|d| { let r = wpx(layout.inner_radius(self.canvas_corner_radius())); if bottom { d.rounded_b(r) } else { d.rounded_t(r) } })
             } else {
                 frame.paint(Self::pane_header().absolute().left(px(x)).top(px(y)).rounded(wpx(self.canvas_corner_radius())))
                     .bg(c("surface")).occlude().w(px(sw)).h(px(sh))
@@ -6896,7 +6904,7 @@ fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: 
 }
 
 /// What a terminal is called on its pill, panel tab and quote row: a name the
-/// person gave it, else a quick command's name (docs/wiki/Quick-Commands.md),
+/// person gave it, else a quick command's name (docs/site/content/quick-commands.md),
 /// else an agent's program name ("Claude Code"), else "terminal" for a shell,
 /// else the command's basename ("uv"), never its flags. An agent's own title is
 /// left out so the name is stable, including before the agent reports.
@@ -7522,7 +7530,7 @@ mod input_tests {
             let generation = this.chat.start_act();
             this.chat.new_thread();
             let outcome = crate::orchestrator::Outcome { text: "1. open: done (pane p1)\nNot run: 2. close".into(), ok: false,
-                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Forget("x".into())], steps: vec![] };
+                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Go(None)], steps: vec![], detail: String::new() };
             let profiles = crate::brain::profile::Profiles::load().unwrap();
             assert!(!this.chat_act_done(generation, outcome, &profiles, window, cx), "no brain is waiting for it");
             assert!(this.chat.take_undo().is_some(), "Undo is kept");

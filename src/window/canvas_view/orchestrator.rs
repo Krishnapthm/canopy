@@ -1,12 +1,12 @@
 //! The control API an orchestrator stands on: the pane list, groups, the orchestrator role,
 //! `config.get`/`config.set`, `agent.stop` and the tier check every agent request passes. The
 //! rules themselves (who may do what) are pure and live in `crate::tier`; this file gathers the
-//! facts from the window and carries out the commands. See docs/wiki/Orchestrator.md.
+//! facts from the window and carries out the commands. See docs/site/content/orchestrator.md.
 use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};
 use crate::control::{Asker, Tell};
-use crate::orchestrator::{self, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
+use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, FileWrite, Geometry, Layout, Look, MemoryEdit, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
 use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
 
@@ -564,7 +564,7 @@ impl AppWindow {
             };
             Row {
                 id: pane.id.clone(), kind,
-                name: if terminal { self.pill_name(&pane.id) } else { pane_title(pane) },
+                name: if terminal { self.pill_name(&pane.id) } else { self.sim_name(pane).unwrap_or_else(|| pane_title(pane)) },
                 status: if terminal { self.model.status(&pane.id).map(str::to_owned) } else { None },
             }
         }).collect();
@@ -574,8 +574,45 @@ impl AppWindow {
         let shown = self.shown_space();
         let spaces = self.model.spaces.iter().filter(|s| s.machine.is_none() && !root_space(s)).map(|s| SpaceRow {
             id: s.id.clone(), name: self.model.space_name(s, &home()), folder: s.folder.clone(), shown: shown.as_deref() == Some(s.id.as_str()),
+            blocked: self.space_blocker(&s.id),
         }).collect();
-        Scene { rows, spaces, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize }
+        // A device is ours to shut down when we booted it and no helper holds a pane of it.
+        let held = |udid: &str| doc.panes.iter().any(|p| p.sim() == Some(udid) && self.leases.holder(&p.id).is_some());
+        let own_sims = doc.panes.iter().filter(|p| p.sim().is_some_and(|udid| self.canvas_state.booted_sims.contains(udid) && !held(udid))).map(|p| p.id.clone()).collect();
+        Scene { rows, spaces, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize,
+            simulators: crate::sim::available(), own_sims, mods: crate::mods::pane_kinds(),
+            instructions: Instructions::of(self.person.orchestrator_instructions).names() }
+    }
+
+    /// A simulator pane by its device, once that is known.
+    fn sim_name(&self, pane: &canvas::Pane) -> Option<String> {
+        let device = self.sim_device(pane)?;
+        Some(format!("simulator {} ({})", device.name, if device.booted { "booted" } else { "off" }))
+    }
+
+    /// What closing the space would lose: a note's text, or a file's unsaved draft.
+    fn space_blocker(&self, space: &str) -> Option<String> {
+        let state = &self.canvas_state;
+        let name = |path: &str| std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if let Some(path) = self.unsaved_only_in(space) { return Some(format!("{} has unsaved changes", name(&path))); }
+        state.doc.panes.iter().filter(|p| p.space.as_deref() == Some(space)).find_map(|p| {
+            if p.text().is_some() { return Some(format!("the note {} has text only the user may delete", p.id)); }
+            let draft = state.card_drafts.contains(&p.id)
+                || state.doc.panel.tabs.iter().any(|tab| tab.pane_id() == Some(&p.id) && tab.file().is_some_and(|path| state.dirty.contains_key(path)));
+            draft.then(|| format!("{} has unsaved changes", pane_title(p)))
+        })
+    }
+
+    /// Whether an editor holds unsaved text of a file `is` picks.
+    fn drafted(&self, is: impl Fn(&std::path::Path) -> bool) -> bool {
+        let state = &self.canvas_state;
+        let is = |path: &str| {
+            let path = std::path::Path::new(path);
+            // The app home may be behind a link, so the pane's path is compared both ways.
+            is(path) || path.canonicalize().is_ok_and(|p| is(&p))
+        };
+        state.dirty.keys().any(|path| is(path))
+            || state.doc.panes.iter().any(|p| state.card_drafts.contains(&p.id) && p.file().is_some_and(is))
     }
 
     /// The space in front of the user; `None`: Home.
@@ -586,13 +623,27 @@ impl AppWindow {
     /// Runs a checked list of actions and calls `done` with what came of it: at once, or after
     /// the last message was typed. Typing takes up to 10 seconds, so it runs off the UI thread.
     pub(in crate::window) fn orchestrator_act(&mut self, mut run: Run, done: impl FnOnce(&mut Self, Outcome, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((pane, text)) = run.go(&mut Hands { app: self, window, cx }) else { return done(self, run.outcome(), window, cx) };
-        let sent = cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text) });
+        let Some(wait) = run.go(&mut Hands { app: self, window, cx }) else { return done(self, run.outcome(), window, cx) };
+        // A lookup has changed nothing yet, so a stopped turn drops it; the rest already happened.
+        let lookup = wait == Wait::Devices;
+        let waited = match wait {
+            Wait::Type(pane, text) => cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text).map(|()| Answer::Typed) }),
+            Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),
+            Wait::Shutdown(pane) => {
+                let udid = self.canvas_state.doc.panes.iter().find(|p| p.id == pane.0).and_then(|p| p.sim()).unwrap_or_default().to_owned();
+                let reply = self.run_held("canvas.sim_shutdown", json!({"pane": pane.0}), window, cx);
+                cx.background_executor().spawn(async move {
+                    let reply = reply();
+                    match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(Answer::Shutdown(udid)) }
+                })
+            }
+        };
         cx.spawn_in(window, async move |this, cx| {
-            let result = sent.await;
+            let result = waited.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                run.sent(&Hands { app: this, window, cx }, result);
-                if this.chat.act_stopped() { run.stop(); }
+                let stopped = this.chat.act_stopped();
+                if !(stopped && lookup) { run.answered(&mut Hands { app: this, window, cx }, result); }
+                if stopped { run.stop(); }
                 this.orchestrator_act(run, done, window, cx);
             });
         }).detach();
@@ -618,6 +669,11 @@ impl AppWindow {
             Ok(Look::Changes(pane)) => return self.look_changes(call, pane, window, cx),
             Ok(Look::Pane(pane)) => return self.look_pane(call, pane, window, cx),
             Ok(Look::Screenshot(pane)) => return self.look_held(call, "canvas.pane_shot", &pane, window, cx),
+            Ok(Look::Instructions(name)) => match Instructions::of(self.person.orchestrator_instructions).body(&name) {
+                Ok(text) => ToolReply::ok(text.to_owned()),
+                Err(e) => ToolReply::error(e),
+            },
+            Ok(Look::Sims) => return self.look_sims(call, window, cx),
         };
         self.look_reply(call, reply, cx);
     }
@@ -653,15 +709,33 @@ impl AppWindow {
         }).detach();
     }
 
-    /// Runs a pane command that may answer from a background thread, then replies with its result.
-    fn look_held(&mut self, call: ToolCallId, command: &str, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn look_sims(&mut self, call: ToolCallId, window: &mut Window, cx: &mut Context<Self>) {
+        let read = cx.background_executor().spawn(async move {
+            if !crate::sim::available() { return Err("simulators need a Mac with Xcode".to_owned()); }
+            crate::sim::devices().map(|devices| devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid)).collect::<Vec<_>>().join("\n"))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = read.await.map_or_else(ToolReply::error, |text| ToolReply::ok(cut(&text)));
+            let _ = this.update(cx, |this, cx| this.look_reply(call, reply, cx));
+        }).detach();
+    }
+
+    /// Runs a command that may answer from a background thread; the returned call blocks until it
+    /// has, so make it off the UI thread.
+    fn run_held(&mut self, command: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) -> impl FnOnce() -> Value + Send + 'static {
         let (tx, rx) = std::sync::mpsc::channel();
         self.held_reply = Some(tx);
-        let now = self.run_as(command, json!({"pane": pane}), false, window, cx);
+        let now = self.run_as(command, args, false, window, cx);
         // Still held: the command answered here. Taken: the answer comes through `rx`.
         let now = self.held_reply.take().map(|_| now);
+        move || match now { Some(reply) => reply, None => rx.recv().unwrap_or_else(|_| json!({"error": "the pane did not answer"})) }
+    }
+
+    /// Runs a pane command that may answer from a background thread, then replies with its result.
+    fn look_held(&mut self, call: ToolCallId, command: &str, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = self.run_held(command, json!({"pane": pane}), window, cx);
         let work = cx.background_executor().spawn(async move {
-            let reply = match now { Some(reply) => reply, None => rx.recv().unwrap_or_else(|_| json!({"error": "the pane did not answer"})) };
+            let reply = answer();
             if let Some(e) = reply["error"].as_str() { return ToolReply::error(e); }
             if let Some(path) = reply["path"].as_str() {
                 return match std::fs::read(path) {
@@ -760,6 +834,9 @@ impl Canvas for Hands<'_, '_> {
                 json!({"kind": "file", "path": full, "place": "canvas"})
             }
             Open::Browser(url) => json!({"kind": "browser", "url": url, "place": "canvas"}),
+            Open::Note => json!({"kind": "mod:note", "place": "canvas"}),
+            Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
+            Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
         };
         let reply = self.command("canvas.pane_new", args)?;
         reply["pane"].as_str().map(|p| PaneId(p.to_owned())).ok_or_else(|| "the pane did not open".into())
@@ -771,10 +848,88 @@ impl Canvas for Hands<'_, '_> {
             canvas::Kind::Terminal { .. } => { self.command("terminal.kill", json!({"terminal": pane.0}))?; return Ok(None) }
             canvas::Kind::File { path, .. } => Some(Open::File(path.clone())),
             canvas::Kind::Browser { .. } => Some(Open::Browser(found.url().unwrap_or_default().to_owned())),
+            canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| Open::Sim(Some(udid.clone()))),
+            canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some(Open::Note),
             _ => None,
         };
         self.command("canvas.close", json!({"pane": pane.0}))?;
         Ok(again)
+    }
+
+    fn open_sim(&mut self, device: &crate::sim::Device) -> Result<PaneId, String> {
+        let pane = self.open(&Open::Sim(Some(device.udid.clone())), None)?;
+        if !device.booted { self.app.canvas_state.booted_sims.insert(device.udid.clone()); }
+        Ok(pane)
+    }
+
+    fn boot(&mut self, pane: &PaneId, udid: &str) -> Result<(), String> {
+        self.command("canvas.pane_open", json!({"pane": pane.0, "target": udid}))?;
+        self.app.canvas_state.booted_sims.insert(udid.to_owned());
+        Ok(())
+    }
+
+    fn change(&mut self, pane: &PaneId, change: Change) -> Result<Option<Change>, String> {
+        let found = self.pane(pane)?;
+        let (terminal, browser, sim, color, pinned) = (matches!(found.kind, canvas::Kind::Terminal { .. }), found.url().is_some(), found.sim().is_some(), found.color, found.pinned.is_some());
+        match change {
+            Change::Color(to) => {
+                if color == to { return Ok(None); }
+                self.command("canvas.pane_color", json!({"pane": pane.0, "color": to.map(canvas::Hue::name)}))?;
+                Ok(Some(Change::Color(color)))
+            }
+            Change::Pin(on) => {
+                if pinned == on { return Ok(None); }
+                self.app.pin_pane(&pane.0, Some(on), false, self.cx)?;
+                Ok(Some(Change::Pin(!on)))
+            }
+            Change::Dock(on) => {
+                if self.app.canvas_state.doc.docked(&pane.0) == on { return Ok(None); }
+                self.app.pane_dock(&pane.0, Some(on), self.window, self.cx)?;
+                Ok(Some(Change::Dock(!on)))
+            }
+            Change::Pop(on) => {
+                // Each kind has its own window, and two of the commands toggle.
+                let popped = if terminal { self.app.canvas_state.popped.contains_key(&pane.0) }
+                    else if browser { self.app.browser_popped(&pane.0) }
+                    else if sim { self.app.sim_popped(&pane.0) }
+                    else { return Err("only terminal, browser and simulator panes pop out".into()) };
+                if popped == on { return Ok(None); }
+                if terminal {
+                    if on && !self.app.live.contains_key(&pane.0) { return Err(format!("{} is not running", pane.0)); }
+                    self.app.pop_canvas(pane.0.clone(), !on, self.window, self.cx);
+                } else {
+                    self.command(if browser { "canvas.browser_pop" } else { "canvas.sim_pop" }, json!({"pane": pane.0}))?;
+                }
+                Ok(Some(Change::Pop(!on)))
+            }
+            Change::Shutdown => Err("shutting down is not done here".into()),
+        }
+    }
+
+    fn rename_pane(&mut self, pane: &PaneId, name: &str) -> Result<String, String> {
+        let model = &self.app.model;
+        let (id, old) = model.pane_of(&pane.0).and_then(|p| model.tab_of(&p)).map(|t| (t.id.clone(), t.name.clone()))
+            .ok_or_else(|| format!("{} has no tab to name", pane.0))?;
+        self.command("tab.rename", json!({"id": id, "name": name}))?;
+        Ok(old)
+    }
+
+    fn rename_space(&mut self, space: &SpaceId, name: &str) -> Result<String, String> {
+        let old = self.app.model.space(&space.0).map(|s| s.name.clone()).ok_or_else(|| format!("no space {}", space.0))?;
+        self.command("space.rename", json!({"id": space.0, "name": name}))?;
+        Ok(old)
+    }
+
+    fn close_space(&mut self, space: &SpaceId) -> Result<(), String> {
+        // Again: an approval card may have waited while the user typed.
+        if let Some(why) = self.app.space_blocker(&space.0) { return Err(format!("it stays open: {why}")); }
+        self.switching(|hands| hands.command("space.close", json!({"id": space.0, "confirmed": true})))?;
+        if self.app.model.space(&space.0).is_some() { return Err("the space did not close".into()); }
+        Ok(())
+    }
+
+    fn instruction(&self, name: &str) -> Result<String, String> {
+        Instructions::of(self.app.person.orchestrator_instructions).body(name).map(str::to_owned)
     }
 
     fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> {
@@ -827,10 +982,11 @@ impl Canvas for Hands<'_, '_> {
         Ok(old)
     }
 
-    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str) -> Result<PaneId, String> {
-        let argv = crate::programs::helper_argv(agent, self.app.person.orchestrator_helper_mode)
-            .ok_or_else(|| format!("{} cannot be started", agent.0))?;
-        let pane = self.new_terminal(json!({"name": name, "argv": argv, "task": brief}))?;
+    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String> {
+        let argv = crate::programs::helper_argv(agent, self.app.person.orchestrator_helper_mode, model)?;
+        let mut args = json!({"name": name, "argv": argv});
+        if !brief.is_empty() { args["task"] = json!(brief); }
+        let pane = self.new_terminal(args)?;
         let entry = crate::thread::Entry::Helper { pane: pane.0.clone(), name: name.to_owned(), task: brief.to_owned() };
         match self.app.chat.add_helper(entry) {
             Ok(events) => self.app.chat_send(events, self.cx),
@@ -849,14 +1005,21 @@ impl Canvas for Hands<'_, '_> {
 
     fn stop(&mut self, pane: &PaneId) -> Result<(), String> { self.app.agent_stop(&json!({"terminal": pane.0}), self.cx).map(drop) }
 
-    fn remember(&mut self, text: &str) -> Result<Option<String>, String> {
-        let said = crate::memory::run_as_orchestrator(&["remember", text])?;
-        Ok(said.starts_with("Saved").then(|| crate::memory::redact(&text.split_whitespace().collect::<Vec<_>>().join(" "))))
+    fn instruction_root(&self) -> Result<std::path::PathBuf, String> {
+        if !self.app.person.orchestrator_instructions { return Err("rules and instructions are off (orchestrator.instructions = false)".into()); }
+        Ok(orchestrator::instructions_dir())
     }
 
-    fn forget(&mut self, line: &str) -> Result<(), String> {
+    fn write(&mut self, write: &FileWrite) -> Result<(), String> {
+        let real = write.path.canonicalize().ok();
+        if self.app.drafted(|path| path == write.path || real.as_deref() == Some(path)) { return Err(format!("{} has unsaved changes in an open pane: save or discard them first", write.name())); }
+        write.apply()
+    }
+
+    fn memory(&mut self, edit: &MemoryEdit) -> Result<Vec<FileWrite>, String> {
         let store = crate::memory::Store::open().ok_or("memory is off")?;
-        store.supersede_line(&crate::memory::Card::Profile, line, crate::memory::now()).map(drop).map_err(|e| e.to_string())
+        if self.app.drafted(|path| path.starts_with(store.root())) { return Err("a memory file has unsaved changes in an open pane: save or discard them first".into()); }
+        orchestrator::change_memory(&store, edit)
     }
 
     fn shown(&self) -> Option<SpaceId> { self.app.shown_space().map(SpaceId) }

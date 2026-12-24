@@ -4,7 +4,7 @@
 //! images render natively in a visual pane; HTML (three.js, live demos) shows a still and goes live
 //! when entered. `v<n>.<ext>` are versions Canopy keeps when an agent's turn ends (or on every save,
 //! `[visuals] version_on = "save"`). `drawn-by.json` names the agent session that drew it, so
-//! comments can reach it after that session ends. docs/wiki/Visuals.md explains it.
+//! comments can reach it after that session ends. docs/site/content/visuals.md explains it.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

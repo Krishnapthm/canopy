@@ -65,8 +65,9 @@ pub(in crate::window) enum Entry {
     Approval { id: String, tool: String, detail: String, state: ApprovalState },
     Helper { terminal: String, name: String },
     Verify { check: String, ok: bool, shots: Vec<String>, steps: Option<String> },
-    /// What the orchestrator did to the canvas. The latest offers Undo.
-    Act { id: String, line: String },
+    /// What the orchestrator did to the canvas. The latest offers Undo. `detail`: the text it
+    /// changed in files, shown when the line is opened.
+    Act { id: String, line: String, #[serde(default)] failed: bool, #[serde(default)] detail: String },
     /// A helper's report, in one line.
     Report { line: String },
     /// The brain's choices. `answers` is `None` while it waits, one list per question once
@@ -1039,16 +1040,17 @@ impl ChatPane {
             Entry::Approval { id, tool, detail, state } => Self::part(ix, self.approval(ix, &id, &tool, &detail, state, cx)),
             Entry::Verify { check, ok, shots, steps } => Self::part(ix, self.verify(ix, &check, ok, &shots, steps.as_deref(), cx)),
             Entry::Notice { text } => ai::Checkpoint::new(("chat-notice", ix)).label(text).into_any_element(),
-            Entry::Act { id, line } => Self::part(ix, self.act_line(ix, &id, line, cx)),
+            Entry::Act { id, line, failed, detail } => Self::part(ix, self.act_line(ix, &id, line, failed, detail, cx)),
             Entry::Error { message, fix, action } => Self::part(ix, self.error(ix, &message, fix.as_deref(), action.as_ref(), cx)),
         }
     }
 
     /// The one muted line an action leaves, with Undo on the latest.
-    fn act_line(&self, ix: usize, id: &str, line: String, cx: &mut Context<Self>) -> AnyElement {
+    fn act_line(&self, ix: usize, id: &str, line: String, failed: bool, detail: String, cx: &mut Context<Self>) -> AnyElement {
         let undo = self.state.as_ref().is_some_and(|s| s.undo.as_deref() == Some(id));
         let this = cx.weak_entity();
-        ai::Activity::new(("chat-act", ix), "check-lucide", line)
+        ai::Activity::new(("chat-act", ix), if failed { "circle-x" } else { "check-lucide" }, line)
+            .failed(failed).detail(detail)
             .when(undo, |a| a.action("Undo", move |window, cx| { this.update(cx, |this, cx| this.act("chat.undo", json!({}), window, cx)).ok(); }))
             .into_any_element()
     }
@@ -1256,7 +1258,7 @@ mod tests {
             Stored::Switched { from: "claude".into(), to: "codex".into() },
             Stored::Report { line: "login-test finished".into() },
             Stored::Reasoning { text: "look first".into(), seconds: 2 },
-            Stored::Act { id: "act-1".into(), line: "Opened terminal".into() },
+            Stored::Act { id: "act-1".into(), line: "Opened terminal".into(), failed: false, detail: String::new() },
         ];
         let read: Vec<Entry> = stored.iter().enumerate().map(|(i, e)| Entry::deserialize(&entry_json(e, i)).unwrap()).collect();
         assert_eq!(read[0], Entry::User { text: "hi".into() });

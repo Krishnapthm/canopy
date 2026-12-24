@@ -5,7 +5,7 @@
 //! from a Canopy terminal is wired to it unless `--no-wire` is passed. Browser and
 //! sim panes opened here land on the canvas unless `--place` says otherwise, and their replies
 //! wait for the page or simulator, so the printed line says how it turned out.
-//! docs/wiki/Panes.md explains them.
+//! docs/site/content/panes.md explains them.
 
 use serde::Deserialize;
 use serde_json::{Value, json};

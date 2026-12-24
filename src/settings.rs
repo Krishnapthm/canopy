@@ -398,7 +398,7 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
 }
 
 // One table drives defaults, config.toml's sections, its commented template, the CLI
-// reference and docs/wiki/Config-Reference.md. Each entry names its config.toml section
+// reference and docs/site/content/config-reference.md. Each entry names its config.toml section
 // ("" for the top level) and, when the name there isn't the key minus the section prefix,
 // that name (`as "confirm_close"`).
 macro_rules! person_settings {
@@ -533,6 +533,7 @@ person_settings! {
     orchestrator_after_action: AfterAction = AfterAction::Quiet, "orchestrator" as "after_action" => "What happens after the orchestrator changes the canvas: quiet (the turn ends and the chat shows one line) or reply (the model says something too, which costs one more model call). It always replies when something failed.";
     orchestrator_warm: Warm = Warm::Chat, "orchestrator" as "warm" => "When the orchestrator's agent process runs: chat (from the time the chat opens until a few minutes after it closes), app (as long as Canopy runs) or message (started by your first message). No tokens are used before you write.";
     orchestrator_helper_mode: HelperMode = HelperMode::Auto, "orchestrator" as "helper_mode" => "How helpers the orchestrator starts handle permissions: auto (the agent's own automatic mode), ask (it asks in its terminal) or bypass (it never asks). Agents without such a flag in programs.json keep their own default.";
+    orchestrator_instructions: bool = true, "orchestrator" as "instructions" => "Give the orchestrator your own instructions from the orchestrator folder in Canopy's home: rules.md, and the files in instructions/. Off: it reads neither.";
     orchestrator_inherit: Inherit = Inherit::None, "orchestrator" as "inherit" => "What the orchestrator's agent loads besides Canopy's own tools: none, project (the project's instructions and settings) or all (your personal MCP servers, plugins and skills too). More of it makes every step slower and use more tokens.";
     chat_trace: Fold = Fold::Collapsed, "chat" => "The steps of a turn in the orchestrator chat: collapsed (one line you can open), expanded or hidden. Failures and approvals always show.";
     chat_reasoning: Fold = Fold::Collapsed, "chat" => "The model's reasoning in the orchestrator chat: collapsed, expanded or hidden.";

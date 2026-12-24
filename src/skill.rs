@@ -1,6 +1,6 @@
 //! Canopy's skill, its references, and the session plugin used by supported agents.
 //! The plugin lives in the app home. Other supported agents load the skill from
-//! their global skills folder. See docs/wiki/Agent-Setup.md.
+//! their global skills folder. See docs/site/content/teach-agents.md.
 
 use std::path::{Path, PathBuf};
 

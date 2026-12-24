@@ -5,7 +5,7 @@
 //! Click elsewhere to rest the page and draw its last snapshot.
 //!
 //! Responsive pages reflow with the pane. Fixed CSS viewport presets scale to fit the
-//! pane body and sit centered inside it. See docs/wiki/Browser-Pane.md.
+//! pane body and sit centered inside it. See docs/site/content/browser.md.
 //!
 //! The browser header puts tabs and pane controls above navigation, the address field and
 //! Annotate. A docked browser puts its upper row in the Files tab strip. A popped

@@ -2,7 +2,7 @@
 //! report took, and how long it waited for the user. The chat controller feeds a [`Tracer`]; a finished turn becomes a [`Batch`] the
 //! window writes off the UI thread, as JSON lines in `<app home>/traces`, one file per thread per
 //! day, readable by the owner only. Nothing is sent anywhere. `scripts/trace-view` reads the
-//! files. See docs/wiki/Traces-and-Evals.md.
+//! files. See docs/canopy/traces-and-evals.md.
 
 use std::io::{Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};

@@ -2,7 +2,7 @@
 //! Files are the truth: every read goes to disk, so an edit in any editor applies on the
 //! next read. This file holds the store (layout, caps, redaction, tombstones, cards, notes,
 //! journal); `boot` builds the L0 packet, `search` the L1 lookup, `tidy` the event-driven
-//! cleanup, `cli` the `canopy memory` verbs. docs/wiki/Memory.md explains it for people.
+//! cleanup, `cli` the `canopy memory` verbs. docs/site/content/memory.md explains it for people.
 //!
 //! Token estimate: characters / 4, rounded up. No tokenizer, one rule everywhere.
 
@@ -392,6 +392,41 @@ impl Store {
             history.push(format!("- superseded {}: {}", day(now), line.trim().trim_start_matches("- ")));
             Ok(true)
         })
+    }
+
+    /// Every file a remembered fact is written to, tombstones included, with its text.
+    pub fn files(&self) -> Vec<(PathBuf, String)> {
+        let mut paths = vec![self.profile_path(), self.forgotten_path()];
+        for dir in ["projects", "notes"] { paths.extend(list_md(&self.root.join(dir))); }
+        paths.into_iter().filter_map(|p| std::fs::read_to_string(&p).ok().map(|text| (p, text))).collect()
+    }
+
+    /// Changes the one remembered fact that holds `old`, on every card and note that has it; an
+    /// empty `new` forgets it. Refused when `old` is in two different facts.
+    pub fn revise(&self, old: &str, new: &str, now: NaiveDateTime) -> Res<()> {
+        let fact = |line: &str| line.trim().trim_start_matches("- ").to_owned();
+        let mut found: Vec<(Target, String)> = vec![];
+        for (path, text) in self.files() {
+            let Ok(target) = Target::parse(&self.rel(&path)) else { continue };
+            let lines = match &target { Target::Card(_) => split_card(&text).0, Target::Note(_) => Note::parse(&text, "").body.lines().map(str::to_owned).collect() };
+            for line in lines.iter().filter(|l| l.contains(old) && !l.starts_with('#')) { found.push((target.clone(), fact(line))); }
+        }
+        let Some(first) = found.first().map(|f| f.1.clone()) else { return Err(MemoryError::Invalid(format!("no remembered fact holds {old:?}"))) };
+        if let Some((_, other)) = found.iter().find(|(_, f)| *f != first) { return Err(MemoryError::Invalid(format!("{old:?} is in two facts, {first:?} and {other:?}: give more of one"))); }
+        if new.trim().is_empty() {
+            self.forget_text(&first, now)?;
+            return Ok(());
+        }
+        // Once per file: each call changes its first such line.
+        found.dedup_by(|a, b| a.0 == b.0);
+        for (target, _) in &found {
+            match target {
+                // The whole fact, so a heading holding the same words is left alone.
+                Target::Card(card) => { self.update_line(card, &first, new)?; }
+                Target::Note(topic) => self.update_note_line(topic, &first, new, now)?,
+            }
+        }
+        Ok(())
     }
 
     // ---- notes ---------------------------------------------------------------------

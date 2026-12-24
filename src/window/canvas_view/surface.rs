@@ -1,7 +1,7 @@
 //! The orchestrator's own surface: full height at the window's edge (`orchestrator.side`), beside
 //! the canvas and the Files panel, under one header. It is not a pane or a panel tab. Whether it
 //! shows and its dragged width live in canvas.json (`canvas::OrchestratorDock`); the chat inside
-//! is window/chat_view.rs. docs/wiki/Orchestrator.md explains it.
+//! is window/chat_view.rs. docs/site/content/orchestrator.md explains it.
 //!
 //! It wraps the whole layout tree, so anything a layout draws (canvas, status strip) keeps to the
 //! rest of the window.
@@ -225,6 +225,7 @@ impl AppWindow {
                         ("icons/bot.svg", "Switch brain", "chat.brain"),
                         ("icons/square-terminal.svg", "Open in terminal", "chat.terminal"),
                         ("icons/layers.svg", "Open memory", "chat.memory"),
+                        ("icons/file-text.svg", "Edit instructions", "chat.instructions"),
                     ].map(|(icon, label, command)| Item::new(label, command, json!({})).icon(icon, true));
                     this.open_list_menu(items.into(), None, window, cx);
                 })))

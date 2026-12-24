@@ -1,0 +1,52 @@
+---
+title: actions and approvals
+description: What the orchestrator can do, and when it stops to ask.
+---
+
+The chat's orchestrator has two tools: one looks, one acts. Several actions travel together, so "open a terminal, start a helper and tile" is one step.
+
+## actions
+
+| It can | Including |
+|---|---|
+| Look | Read or picture a pane, see what a helper changed, search memory, check a setting |
+| Open and close | Terminals, files, notes, browsers, simulators, mod panes, spaces |
+| Move | Open a space for a folder, or show one |
+| Change a pane | Rename, color, pin, dock, pop out |
+| Arrange | Tile, tidy, row, column, group, wire |
+| Run helpers | Start on a model you name, message, stop |
+| Adjust | Settings, [memory](memory), and your [rules and instructions](instructions) |
+
+Every action is checked before the first one runs, so a typo changes nothing. If one fails midway, the rest do not run. It keeps at most 4 helpers going (`orchestrator.max_helpers`). It never clicks or types inside a browser or simulator.
+
+## undo
+
+![A muted line describing what the orchestrator did, with an Undo link](shots/orchestrator-undo)
+
+Click **Undo** on the latest line to take it back. Your next message tells it what you undid. A sent message, an ended agent and a closed space stay that way. So does a space it opened, since you may have work in it.
+
+## approvals
+
+Before it ends an agent, closes a terminal or a space, shuts down a simulator someone else is using, or changes a guarded setting, you get a card. Nothing in that step runs until you answer.
+
+![An approval card with Deny, Always allow and Allow buttons](shots/orchestrator-approval)
+
+**Always allow** stops asking for that kind of action only, and saves it in `orchestrator.allow`. Closing a space and changing a guarded setting always ask. So does text starting with `/` or `!`, which an agent runs as a command. Set `orchestrator.confirm = "always"` to approve every change.
+
+## reports
+
+When a helper finishes, asks something, needs permission or fails, the chat shows one line. A reply from the orchestrator may follow, but it changes nothing until you write or answer its question.
+
+## permissions
+
+| Who | May |
+|---|---|
+| You | Everything |
+| The orchestrator | Every command on every pane, and settings |
+| An agent, over agents it started | Message, read, stop, close |
+| An agent, over wired panes | Message, read, group, close |
+| Any agent | List panes |
+
+An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
+
+> **Careful:** these rules guard against agent mistakes. They are not a security boundary against other programs on your Mac.

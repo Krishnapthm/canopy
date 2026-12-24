@@ -2,7 +2,7 @@
 //! The first group are sugar over app commands on the control socket; `send`, `wait` and `read`
 //! first ask the window whether the caller may (`agent.check`), then run the core's `hc` command.
 //! The check guards agents from mistakes. It is not a security boundary: raw `hc` skips it.
-//! docs/wiki/Orchestrator.md explains them.
+//! docs/site/content/orchestrator.md explains them.
 
 use serde_json::{Value, json};
 use std::time::Duration;

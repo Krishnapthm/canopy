@@ -1,4 +1,4 @@
-//! PDF pane rendering, highlights and page text. See docs/wiki/Images-and-PDFs.md.
+//! PDF pane rendering, highlights and page text. See docs/site/content/images-and-pdfs.md.
 use super::*;
 use crate::comments::{Anchor, Target};
 use gpui_pdf::{FitMode, Highlight, NormRect, PdfEvent, PdfStyle, PdfView};

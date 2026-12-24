@@ -8,7 +8,7 @@
 //   scripts/trace-view [--dir <folder>] [--port 5151] [file.jsonl ...]
 //
 // MLflow runs in the foreground on 127.0.0.1 with its telemetry off and its SQLite store in
-// <app home>/mlflow; Ctrl+C ends it. See docs/wiki/Traces-and-Evals.md.
+// <app home>/mlflow; Ctrl+C ends it. See docs/canopy/traces-and-evals.md.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";

@@ -136,3 +136,9 @@ full approval bypass and `--ignore-rules`, but no flag that pre-allows one comma
 `canopy pane`. Per-command rules live in the user's execpolicy `.rules` files, which Canopy never
 writes. Canopy therefore pre-allows nothing for Codex helpers; a Codex helper may ask the person
 before a `canopy pane` or `canopy verify` command. Checked against `--help` only.
+
+## Model of an interactive session, 2026-12-24 (codex-cli 0.177.3)
+
+`codex --help` documents `-m, --model <MODEL>`. `programs.json` gives codex the `model` entry
+`--model {model}`, which `delegate` and `canopy spawn` add to a helper's command line. Checked
+against `--help` only; no session was started.
