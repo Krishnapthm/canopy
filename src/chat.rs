@@ -566,7 +566,7 @@ pub struct Chat {
     tidy_wanted: bool,
     tidy_running: bool,
     compacting: bool,
-    /// A message's files are being read.
+    /// The files of the user's message are being read.
     pub loading: bool,
     overflow: Overflow,
     /// What the running turn was asked, to build it again after a fold.

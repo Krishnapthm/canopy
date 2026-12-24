@@ -192,6 +192,33 @@ fn a_helper_after_go_headless(cx: &mut TestAppContext) {
     }
 }
 
+const RETRY_FILES: &str = "window::chat_pane::window_tests::retry_while_files_load_headless";
+
+#[test]
+fn a_retry_goes_although_other_files_are_loading() { in_own_process(RETRY_FILES); }
+
+#[gpui::test]
+fn retry_while_files_load_headless(cx: &mut TestAppContext) {
+    if !running_alone(RETRY_FILES) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-retry-load");
+    let notes = home.old.join("notes.txt");
+    std::fs::write(&notes, "text").unwrap();
+    view.update_in(cx, |this, window, cx| {
+        say(this, "first", window, cx);
+        done(this, window, cx);
+        say(this, &crate::brain::files::with_files("read it", [notes.as_path()]), window, cx);
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        event(this, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, window, cx);
+        // Another message's files are still being read when the fold ends.
+        this.chat.loading = true;
+        done(this, window, cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |this, _| assert!(this.chat.running(), "the message went again"));
+}
+
 const SPACES: &str = "window::chat_pane::window_tests::a_turn_that_switches_headless";
 
 #[test]

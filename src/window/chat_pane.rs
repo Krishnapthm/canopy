@@ -228,11 +228,18 @@ impl AppWindow {
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
                 if files::split(body).1.is_empty() { return self.chat_message(body, vec![], &profiles, window, cx); }
+                // One message's files at a time: a second Enter would send it twice. A retry
+                // after a fold is not held back by this.
+                if self.chat.loading { return; }
+                self.chat.loading = true;
                 let text = body.to_owned();
-                self.chat_load(body, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
-                    (Ok(files), Ok(profiles)) => this.chat_message(&text, files, &profiles, window, cx),
-                    (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
-                    (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
+                self.chat_load(body, &profiles, window, cx, move |this, loaded, window, cx| {
+                    this.chat.loading = false;
+                    match (loaded, Profiles::load()) {
+                        (Ok(files), Ok(profiles)) => this.chat_message(&text, files, &profiles, window, cx),
+                        (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
+                        (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
+                    }
                 });
             }
             "chat.stop" => {
@@ -546,22 +553,19 @@ impl AppWindow {
         }).detach();
     }
 
-    /// Reads the files `text` lists, off the UI thread, for the brain in use, then runs `then`.
-    /// One load at a time; one that ends on another thread sends nothing.
+    /// Reads the files `text` lists, off the UI thread, for the brain in use, then runs `then`,
+    /// always: a load that ends on another thread gets an error.
     fn chat_load(&mut self, text: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Result<Vec<files::Part>, String>, &mut Window, &mut Context<Self>) + 'static)
     {
-        if self.chat.loading { return; }
         let accepts = match self.chat_installed().and_then(|()| self.chat.accepts(profiles, &self.person)) {
             Ok(accepts) => accepts,
             Err(e) => return then(self, Err(e), window, cx),
         };
-        self.chat.loading = true;
         let (thread, paths) = (self.chat.trace_thread(), files::split(text).1);
         cx.spawn_in(window, async move |this, cx| {
             let loaded = cx.background_executor().spawn(async move { files::load(&paths, accepts) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.chat.loading = false;
                 let loaded = if this.chat.trace_thread() == thread { loaded } else { Err("The chat moved to another thread while the files were read.".into()) };
                 then(this, loaded, window, cx);
             });
