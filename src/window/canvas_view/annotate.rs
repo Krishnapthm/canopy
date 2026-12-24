@@ -1148,9 +1148,23 @@ impl AppWindow {
             let mut selected = self.canvas_state.comment_sets.get(target).ok_or("No comments to send")?.clone();
             if let Some(id) = &only { selected.comments.retain(|comment| &comment.id == id); }
             if selected.comments.is_empty() { return Err("Add a comment before sending".into()); }
+            if self.canvas_state.comment_sending.contains_key(target) {
+                return Err("These comments are already being sent".into());
+            }
             let ids: Vec<_> = selected.comments.iter().map(|c| c.id.clone()).collect();
-            self.resume_visual_agent(dir, &agent, crate::comments::format(&selected), pane.as_deref(), window, cx)?;
-            self.remove_sent_comments(target, &ids, window, cx);
+            let session = Rc::new(());
+            let (sent, mine) = (target.clone(), session.clone());
+            // The comments stay until the agent has restarted with them: a failed resume loses nothing.
+            self.resume_visual_agent(dir, &agent, crate::comments::format(&selected), pane.as_deref(), move |this, resumed, window, cx| {
+                if this.canvas_state.comment_sending.get(&sent).is_some_and(|now| Rc::ptr_eq(now, &mine)) {
+                    this.canvas_state.comment_sending.remove(&sent);
+                }
+                if !resumed { return; }
+                // The visual may have been closed meanwhile, which unloads its comments.
+                if let Err(error) = this.load_comment_set(sent.clone(), window, cx) { this.fail(error); }
+                this.remove_sent_comments(&sent, &ids, window, cx);
+            }, window, cx)?;
+            self.canvas_state.comment_sending.insert(target.clone(), session);
             return Ok(());
         }
         let to = self.comment_recipient(target, recipient)?;

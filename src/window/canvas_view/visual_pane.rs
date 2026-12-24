@@ -346,7 +346,7 @@ impl AppWindow {
     /// Starts the agent session that drew the visual in `dir` again, in a new terminal beside the
     /// project, with `text` (the comments) as its first prompt: the harness's own resume
     /// command from programs.json, so no paste races a starting agent.
-    pub(super) fn resume_visual_agent(&mut self, dir: &Path, agent: &canvas::SavedAgent, text: String, pane: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn resume_visual_agent(&mut self, dir: &Path, agent: &canvas::SavedAgent, text: String, pane: Option<&str>, done: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let name = crate::programs::saved_program(&agent.program)["name"].as_str().unwrap_or(&agent.program.0).to_owned();
         let mut argv = crate::programs::resume_argv(&agent.program, agent.session.as_ref())
             .filter(|_| agent.session.is_some())
@@ -372,11 +372,15 @@ impl AppWindow {
                     Ok((_, _, error)) | Err(error) => Err(error),
                 }
             }).await;
+            let resumed = result.is_ok();
             let toast = match result {
                 Ok(()) => Toast { title: format!("Resumed {name} with your comments"), body: None, level: Level::Info, action: jump },
                 Err(error) => Toast { title: format!("Could not resume {name}"), body: Some(error), level: Level::Error, action: jump },
             };
-            let _ = this.update_in(cx, |this, window, cx| this.toast(toast, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.toast(toast, window, cx);
+                done(this, resumed, window, cx);
+            });
         }).detach();
         Ok(())
     }

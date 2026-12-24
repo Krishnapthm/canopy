@@ -7912,6 +7912,54 @@ mod input_tests {
     const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
     const PLAN_COMMENT: &str = "window::canvas_view::input_tests::plan_comment_pointer_flow";
     const PLAN_EDIT: &str = "window::canvas_view::input_tests::plan_edit_source_flow";
+    #[cfg(unix)]
+    const VISUAL_RESUME: &str = "window::canvas_view::input_tests::visual_comments_stay_until_resumed";
+
+    #[cfg(unix)]
+    #[test]
+    fn visual_comments_outlive_a_failed_resume() { in_own_process(VISUAL_RESUME); }
+
+    #[cfg(unix)]
+    #[gpui::test]
+    fn visual_comments_stay_until_resumed(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        if !running_alone(VISUAL_RESUME) { return; }
+        let (view, cx) = panes(cx);
+        let project = std::env::temp_dir().join(format!("canopy-visual-resume-{}", std::process::id()));
+        let dir = project.join(".canopy/visuals/card");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.svg"), "<svg/>").unwrap();
+        crate::visual::set_drawn_by(&dir, &serde_json::from_value(json!({"program":"claude","session":"s1"})).unwrap()).unwrap();
+        // A stand-in core: it logs each `run`, which works only once `ok` exists. This test has its own process.
+        let hc = project.join("hc");
+        std::fs::write(&hc, "#!/bin/sh\n[ \"$1\" = run ] || exit 1\necho run >> \"$(dirname \"$0\")/calls\"\ntest -f \"$(dirname \"$0\")/ok\"\n").unwrap();
+        std::fs::set_permissions(&hc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::core_bin::use_core(hc);
+        let target = crate::comments::Target::Visual(dir.clone());
+        let store = crate::comments::Store::app_home();
+        store.save(&crate::comments::CommentSet {
+            target: target.clone(),
+            revision: Default::default(),
+            comments: vec![crate::comments::Comment::new(crate::comments::Anchor::Region { rect: [0., 0., 1., 1.] }, "Make it blue".into())],
+        }).unwrap();
+        let left = || store.load(target.clone(), None).unwrap().set.comments.len();
+        let calls = || std::fs::read_to_string(project.join("calls")).unwrap_or_default().lines().count();
+        let send = |this: &mut AppWindow, window: &mut Window, cx: &mut Context<AppWindow>| {
+            this.pane_comment_command("canvas.pane_comment_send", &json!({"target":target}), true, window, cx)
+        };
+        view.update_in(cx, |this, window, cx| {
+            send(this, window, cx).unwrap();
+            assert_eq!(send(this, window, cx).unwrap_err(), "These comments are already being sent");
+        });
+        cx.run_until_parked();
+        assert_eq!((calls(), left()), (1, 1), "a failed resume keeps the comments");
+        std::fs::write(project.join("ok"), "").unwrap();
+        view.update_in(cx, |this, window, cx| { send(this, window, cx).unwrap(); });
+        cx.run_until_parked();
+        assert_eq!((calls(), left()), (2, 0), "a resumed agent has the comments");
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
     const MISSING_HOOKS: &str = "window::canvas_view::input_tests::missing_hooks_warn_after_the_first_turn";
 
     #[test]
