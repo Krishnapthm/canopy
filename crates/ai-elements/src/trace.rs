@@ -102,13 +102,18 @@ impl RenderOnce for Trace {
 type OnAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// One muted line: an icon, what happened on one line (in full on hover), and at most one action.
+/// With a [`Activity::detail`], pressing the line opens it below.
 #[derive(IntoElement)]
-pub struct Activity { id: ElementId, icon: &'static str, text: SharedString, action: Option<(SharedString, OnAction)> }
+pub struct Activity { id: ElementId, icon: &'static str, text: SharedString, action: Option<(SharedString, OnAction)>, failed: bool, detail: SharedString }
 
 impl Activity {
     pub fn new(id: impl Into<ElementId>, icon: &'static str, text: impl Into<SharedString>) -> Self {
-        Self { id: id.into(), icon, text: text.into(), action: None }
+        Self { id: id.into(), icon, text: text.into(), action: None, failed: false, detail: SharedString::default() }
     }
+    /// Colors the icon like a failed tool call's.
+    pub fn failed(mut self, failed: bool) -> Self { self.failed = failed; self }
+    /// The whole text behind the line, one element per line of it. Empty: none.
+    pub fn detail(mut self, detail: impl Into<SharedString>) -> Self { self.detail = detail.into(); self }
     pub fn action(mut self, label: impl Into<SharedString>, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.action = Some((label.into(), Rc::new(f)));
         self
@@ -116,17 +121,33 @@ impl Activity {
 }
 
 impl RenderOnce for Activity {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let has_detail = !self.detail.is_empty();
+        let open = window.use_keyed_state((self.id.clone(), "open"), cx, |_, _| false);
+        let shown = has_detail && *open.read(cx);
         let t = Tokens::of(cx);
         let full = self.text.clone();
+        let color = t.muted_foreground;
+        let mark = self.failed.then(|| crate::tool::ToolState::OutputError.color()).flatten().unwrap_or(color);
+        let text = div().id((self.id.clone(), "text")).min_w_0().truncate()
+            .tooltip({ let full = full.clone(); move |_, cx| cx.new(|_| crate::tooltip::Tooltip(full.clone())).into() }).child(self.text);
+        let text = if has_detail {
+            gpui_base::Button::new((self.id.clone(), "toggle")).accessibility_label(SharedString::from(format!("{full}, {}", if shown { "hide the text" } else { "show the text" })))
+                .min_w_0().justify_start().cursor_pointer()
+                .on_click(move |_, _, cx| open.update(cx, |open, cx| { *open = !*open; cx.notify(); }))
+                .child(text).into_any_element()
+        } else { text.into_any_element() };
         let action = self.action.map(|(label, f)| Button::new((self.id.clone(), "action")).variant(Variant::Ghost).size(ButtonSize::Sm)
             .label(label.clone()).on_click(move |_, window, cx| f(window, cx)).child(label));
-        div().id(self.id.clone()).role(Role::Status).aria_label(full.clone()).w_full().min_w_0().flex().items_center().gap(u(8.))
-            .text_size(u(13.)).line_height(u(20.)).text_color(t.muted_foreground)
-            .child(div().flex_none().child(Icon::new(self.icon).size(14.).color(t.muted_foreground)))
-            .child(div().id((self.id, "text")).min_w_0().truncate()
-                .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(full.clone())).into()).child(self.text))
-            .children(action)
+        let line = div().id(self.id.clone()).role(Role::Status).aria_label(full).w_full().min_w_0().flex().items_center().gap(u(8.))
+            .text_size(u(13.)).line_height(u(20.)).text_color(color)
+            .child(div().flex_none().child(Icon::new(self.icon).size(14.).color(mark)))
+            .child(text)
+            .children(action);
+        div().w_full().min_w_0().flex().flex_col().child(line)
+            .when(shown, |d| d.child(div().id((self.id, "detail")).min_w_0().pl(u(22.)).pt(u(4.)).max_h(u(200.)).overflow_y_scroll()
+                .text_size(u(13.)).line_height(u(20.)).text_color(t.foreground)
+                .children(self.detail.lines().map(|line| div().child(line.to_owned())).collect::<Vec<_>>())))
     }
 }
 

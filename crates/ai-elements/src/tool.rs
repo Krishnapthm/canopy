@@ -47,7 +47,7 @@ impl ToolState {
     }
 
     /// Tailwind's 600 shades; `None` is the badge's text color.
-    fn color(self) -> Option<Hsla> {
+    pub(crate) fn color(self) -> Option<Hsla> {
         match self {
             Self::InputStreaming | Self::InputAvailable => None,
             Self::ApprovalRequested => Some(rgb(0xd08700).into()),
