@@ -3096,6 +3096,12 @@ impl AppWindow {
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } => None,
         }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
             .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
+        // Nothing follows these files now, so what was decoded from them may go stale: forget it.
+        let unwatched: Vec<String> = state.file_watches.keys().filter(|path| !paths.contains(*path)).cloned().collect();
+        for path in &unwatched {
+            state.image_sizes.remove(path);
+            super::invalidate_image(&gpui::Resource::Path(Path::new(path).into()), window, cx);
+        }
         state.file_watches.retain(|path, _| paths.contains(path));
         state.file_watch_failed.retain(|path| paths.contains(path));
         state.file_images.retain(|path, image| {
