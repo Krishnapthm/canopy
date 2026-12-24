@@ -158,18 +158,44 @@ pub fn cli(args: &[String]) -> i32 {
     }
 }
 
-/// A Linux desktop notification through `notify-send`. False when it is not installed (or
-/// fails to start): the caller falls back to a toast. Text goes as arguments, never a shell line.
+/// What a pane's last notification went out as, so a [`Decision::Replace`] can take its place.
+#[derive(Clone, Debug, Default)]
+pub struct Delivered {
+    /// The in-app toast's overlay id.
+    pub toast: Option<String>,
+    /// The id `notify-send` printed, once it has.
+    #[cfg(not(target_os = "macos"))]
+    pub banner: Banner,
+}
+
+/// Where `notify-send`'s thread leaves the id of the notification it sent.
 #[cfg(not(target_os = "macos"))]
-pub fn notify_send(title: &str, body: &str) -> bool {
-    let child = std::process::Command::new("notify-send")
-        .args(["--app-name=Canopy", "--", title, body])
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .spawn();
-    match child {
-        Ok(mut child) => { std::thread::spawn(move || { let _ = child.wait(); }); true }
-        Err(_) => false,
-    }
+pub type Banner = std::sync::Arc<std::sync::OnceLock<u32>>;
+
+/// A Linux desktop notification through `notify-send`, in place of `replaces` when given. False
+/// when it is not installed (or fails to start): the caller falls back to a toast. Text goes as
+/// arguments, never a shell line.
+#[cfg(not(target_os = "macos"))]
+pub fn notify_send(title: &str, body: &str, replaces: Option<u32>, sent: Banner) -> bool {
+    use std::process::{Command, Stdio};
+    let command = |flags: &[String]| {
+        let mut command = Command::new("notify-send");
+        command.arg("--app-name=Canopy").args(flags).args(["--", title, body])
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+    };
+    let mut flags = vec!["--print-id".to_owned()];
+    flags.extend(replaces.map(|id| format!("--replace-id={id}")));
+    let Ok(child) = command(&flags).stdout(Stdio::piped()).spawn() else { return false };
+    let mut plain = command(&[]);
+    std::thread::spawn(move || match child.wait_with_output() {
+        Ok(out) if out.status.success() => {
+            if let Some(id) = String::from_utf8_lossy(&out.stdout).trim().parse().ok() { let _ = sent.set(id); }
+        }
+        // An older notify-send does not know these flags and sent nothing: send it without them.
+        Ok(_) | Err(_) => { let _ = plain.status(); }
+    });
+    true
 }
 
 /// What the window remembers about one terminal's notifications.
@@ -294,6 +320,7 @@ impl Pane {
 pub fn copy(notice: &Notice, name: &str, place: Option<&str>) -> (String, &'static str, Option<String>) {
     let (title, level) = match notice.kind {
         Kind::Question => (format!("{name} has a question"), "error"),
+        Kind::Waiting => (format!("{name} is waiting for you"), "error"),
         Kind::Permission => (format!("{name} wants your approval"), "error"),
         Kind::Finished => (format!("{name} finished"), "info"),
         Kind::Usage => (format!("{name} hit its usage limit"), "error"),
@@ -320,7 +347,6 @@ mod tests {
         events.iter().enumerate().map(|(i, e)| {
             let now = 100_000 + i as u64 * gap;
             let d = decide(&pane, e, 1, now, cfg);
-        Kind::Waiting => (format!("{name} is waiting for you"), "error"),
             pane.record(e, d, 1, now);
             d
         }).collect()
@@ -444,6 +470,7 @@ mod tests {
     fn words_come_from_the_kind_and_the_program() {
         let q = Notice { kind: Kind::Question, turn: None, text: None, at: 1 };
         assert_eq!(copy(&q, "Claude Code", Some("api / main")), ("Claude Code has a question".into(), "error", Some("in api / main".into())));
+        assert_eq!(copy(&Notice { kind: Kind::Waiting, ..q.clone() }, "Claude Code", None).0, "Claude Code is waiting for you");
         let p = Notice { kind: Kind::Permission, ..q.clone() };
         assert_eq!(copy(&p, "Codex", None).0, "Codex wants your approval");
         assert_eq!(copy(&Notice { kind: Kind::Finished, ..q.clone() }, "Codex", None), ("Codex finished".into(), "info", None));
@@ -453,4 +480,3 @@ mod tests {
         assert_eq!(copy(&note, "Codex", Some("api / main")), ("Login fix done".into(), "info", Some("Codex in api / main".into())));
     }
 }
-        assert_eq!(copy(&Notice { kind: Kind::Waiting, ..q.clone() }, "Claude Code", None).0, "Claude Code is waiting for you");

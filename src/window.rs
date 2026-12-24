@@ -509,6 +509,8 @@ pub struct AppWindow {
     written_seen: HashMap<String, u64>,
     /// Per terminal: what was last notified this turn (docs/site/content/notifications.md), and the last `canopy.notice` label read.
     notices: HashMap<String, notice::Pane>,
+    /// Per terminal: what its last notification went out as, for one that replaces it.
+    delivered: HashMap<String, notice::Delivered>,
     notice_labels: HashMap<String, String>,
     /// Agents the person is looking at, and the turn they were shared as seen at.
     looked: HashMap<String, u64>,
@@ -663,6 +665,7 @@ impl AppWindow {
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
             notices: HashMap::new(),
+            delivered: HashMap::new(),
             notice_labels: HashMap::new(),
             looked: HashMap::new(),
             watched: Watched::default(),
@@ -2506,6 +2509,7 @@ impl AppWindow {
             }
         }
         self.notices.retain(|a, _| self.live.contains_key(a));
+        self.delivered.retain(|a, _| a == notice::CHAT || self.live.contains_key(a));
         self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
         // Changes already made before Canopy started aren't news.
@@ -2577,6 +2581,8 @@ impl AppWindow {
         let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, notice::now_ms(), &settings::get().notify);
         if decision == notice::Decision::Drop { return; }
         self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, notice::now_ms());
+        // A new event: nothing it could replace is on screen.
+        if decision == notice::Decision::Show { self.delivered.remove(addr); }
         if settings::get().sounds.enabled {
             crate::sound::play(if alert == model::Alert::Blocked { "blocked" } else { "done" });
         }
@@ -2608,13 +2614,16 @@ impl AppWindow {
             "title": title, "body": detail.or(place), "level": level,
             "action": { "name": "agent.focus", "args": { "terminal": addr } },
         });
-        self.deliver(addr, notification, window, cx);
+        self.deliver(addr, notification, false, window, cx);
     }
 
     /// Where a notification goes: a macOS banner or a Linux `notify-send` while Canopy is in
     /// the background (`desktop_notifications`), else a toast whose action jumps to the pane.
-    /// A `system_body` replaces the body outside Canopy.
-    fn deliver(&mut self, addr: &str, notification: Value, window: &mut Window, cx: &mut Context<Self>) {
+    /// A `system_body` replaces the body outside Canopy. `replace`: it takes the place of the
+    /// pane's last one.
+    fn deliver(&mut self, addr: &str, notification: Value, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let prior = self.delivered.remove(addr).filter(|_| replace).unwrap_or_default();
+        // macOS replaces a banner by its identifier, one per pane.
         #[cfg(target_os = "macos")]
         if settings::get().desktop_notifications
             && crate::notify_mac::post(addr, &notification, cx)
@@ -2622,13 +2631,21 @@ impl AppWindow {
             return;
         }
         #[cfg(not(target_os = "macos"))]
-        if settings::get().desktop_notifications && !self.window_active
-            && notice::notify_send(notification["title"].as_str().unwrap_or_default(), notification.get("system_body").unwrap_or(&notification["body"]).as_str().unwrap_or_default())
-        {
-            return;
+        if settings::get().desktop_notifications && !self.window_active {
+            let banner = notice::Banner::default();
+            let title = notification["title"].as_str().unwrap_or_default();
+            let body = notification.get("system_body").unwrap_or(&notification["body"]).as_str().unwrap_or_default();
+            if notice::notify_send(title, body, prior.banner.get().copied(), banner.clone()) {
+                self.delivered.insert(addr.to_owned(), notice::Delivered { banner, ..Default::default() });
+                return;
+            }
         }
-        let _ = addr;
-        self.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": notification }), window, cx);
+        if let Some(old) = prior.toast {
+            self.remove_overlay(&old, window, cx);
+        }
+        let id = mods::new_overlay_id();
+        self.delivered.entry(addr.to_owned()).or_default().toast = Some(id.clone());
+        self.open_overlay(id, json!({ "kind": "toast", "notification": notification }), window, cx);
     }
 
     /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
@@ -2651,6 +2668,7 @@ impl AppWindow {
             self.save();
             self.publish(cx);
         }
+        if decision == notice::Decision::Show { self.delivered.remove(addr); }
         if looking { return; }
         let name = self.live.get(addr)
             .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
@@ -2663,7 +2681,7 @@ impl AppWindow {
             "title": title, "body": body, "level": level,
             "action": { "name": "agent.focus", "args": { "terminal": addr } },
         });
-        self.deliver(addr, notification, window, cx);
+        self.deliver(addr, notification, decision == notice::Decision::Replace, window, cx);
     }
 
     #[cfg(target_os = "macos")]
@@ -3879,6 +3897,7 @@ impl AppWindow {
             "pane.focus" => {
                 // A boxed canvas pane (file, browser, mod...): go to its place, select it, bring it into view.
                 if let Some(id) = Self::owned(a, "pane") && let Some(space) = self.canvas_state.doc.panes.iter().find(|p| p.id == id && p.boxed()).map(|p| p.space.clone()) {
+                    if person { self.uncover_orchestrator(window, cx); }
                     self.go_room(space, window, cx);
                     self.canvas_state.selected = vec![id.clone()];
                     if self.canvas_state.doc.docked(&id) {
@@ -3918,7 +3937,6 @@ impl AppWindow {
                     // A helper that ended has no pane left: say which one.
                     let ended = Self::arg(a, "pane").and_then(|id| self.chat.helpers().into_iter().find(|(t, _)| t == id));
                     return self.fail(ended.map_or_else(|| "no such pane".into(), |(_, name)| format!("{name} has ended")));
-                    if person { self.uncover_orchestrator(window, cx); }
                 };
                 self.focused_block = None;
                 self.model.focus_pane(&p);
@@ -4069,6 +4087,8 @@ impl AppWindow {
                 if !self.live.contains_key(&t) {
                     return self.fail(format!("no running terminal {t:?}"));
                 }
+                // A toast's jump: not left under the orchestrator.
+                if person { self.uncover_orchestrator(window, cx); }
                 self.focus_agent(&t);
                 if self.has_canvas() {
                     self.enter_canvas_agent(t, window, cx);
@@ -4108,8 +4128,6 @@ impl AppWindow {
             "mod.clone" => {
                 let name = Self::arg(a, "name").unwrap_or_default();
                 let to = Self::owned(a, "as").unwrap_or_else(|| format!("{name}-copy"));
-                // A toast's jump: not left under the orchestrator.
-                if person { self.uncover_orchestrator(window, cx); }
                 if let Err(e) = mods::clone_mod(name, &to) {
                     return self.fail(format!("cannot clone mod: {e}"));
                 }

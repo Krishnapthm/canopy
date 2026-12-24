@@ -193,7 +193,7 @@ impl AppWindow {
         let mut notification = toast_json(&toast)["notification"].clone();
         notification["system_body"] = json!(system);
         notification["offer"] = json!(offer);
-        self.deliver(crate::notice::CHAT, notification, window, cx);
+        self.deliver(crate::notice::CHAT, notification, false, window, cx);
     }
 
     /// Runs one `chat.*` command, sent by the pane.
