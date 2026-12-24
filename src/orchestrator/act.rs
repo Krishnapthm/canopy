@@ -691,8 +691,10 @@ impl Action {
 /// The layout before an `arrange`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Geometry {
+    /// The free layout: what shows outside tile view.
     pub rest: crate::canvas::Rest,
-    pub tiled: bool,
+    /// The panes tile view held (empty: all of them); `None`: it was off.
+    pub tiled: Option<Vec<String>>,
 }
 
 /// How to take one action back.
@@ -744,8 +746,8 @@ pub trait Canvas {
     fn instruction(&self, name: &str) -> Result<String, String>;
     /// Returns how to open it again, when it can be.
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String>;
-    /// Returns the layout from before.
-    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String>;
+    /// Returns the layout from before; `None` when nothing was to change.
+    fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String>;
     fn restore(&mut self, geometry: &Geometry) -> Result<(), String>;
     /// Returns the group the pane was in ("" for none).
     fn group(&mut self, pane: &PaneId, name: &str) -> Result<String, String>;
@@ -921,7 +923,7 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
         }
         Action::Arrange { layout } => {
             let before = canvas.arrange(*layout)?;
-            done(if *layout == Layout::Tile { "tiled the canvas" } else { "arranged the canvas" }.into(), Some(Reverse::Restore(before)))
+            done(if *layout == Layout::Tile { "tiled the canvas" } else { "arranged the canvas" }.into(), before.map(Reverse::Restore))
         }
         Action::Group { panes, name } => {
             let ids = panes.iter().map(resolve).collect::<Result<Vec<_>, _>>()?;

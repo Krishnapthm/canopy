@@ -265,13 +265,13 @@ impl Canvas for World {
         self.panes.retain(|p| p.id != pane.0);
         Ok(again)
     }
-    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> {
+    fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String> {
         self.check("arrange")?;
-        let before = Geometry { rest: Default::default(), tiled: self.tiled };
+        let before = Geometry { rest: Default::default(), tiled: self.tiled.then(Vec::new) };
         self.tiled = layout == Layout::Tile;
-        Ok(before)
+        Ok(Some(before))
     }
-    fn restore(&mut self, geometry: &Geometry) -> Result<(), String> { self.tiled = geometry.tiled; Ok(()) }
+    fn restore(&mut self, geometry: &Geometry) -> Result<(), String> { self.tiled = geometry.tiled.is_some(); Ok(()) }
     fn group(&mut self, _: &PaneId, _: &str) -> Result<String, String> { self.check("group")?; Ok(String::new()) }
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> {
         self.check("wire")?;

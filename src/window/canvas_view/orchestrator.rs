@@ -972,27 +972,36 @@ impl Canvas for Hands<'_, '_> {
         Instructions::of(self.app.person.orchestrator_instructions).body(name).map(str::to_owned)
     }
 
-    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> {
+    fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String> {
         if !self.app.has_canvas() { return Err("arrange needs the canvas layout".into()); }
-        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled: self.app.canvas_state.locked() };
+        let tiled = self.app.canvas_state.tiled();
         let tile = layout == Layout::Tile;
-        if tile != before.tiled { self.app.tile_canvas(true, self.window, self.cx); }
+        if tile && tiled.as_ref().is_some_and(Vec::is_empty) { return Ok(None); }
+        // Out of tile view first: the layout to come back to is the free one, not the tiles.
+        if tiled.is_some() {
+            self.app.tile_canvas(true, self.window, self.cx);
+            if self.app.canvas_state.locked() { return Err("tile view is busy: try again".into()); }
+        }
+        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled };
+        // The whole space, not what the user has selected.
+        self.app.canvas_state.selected.clear();
         if tile {
+            self.app.tile_canvas(true, self.window, self.cx);
             if !self.app.canvas_state.locked() { return Err("tile view needs a terminal on the canvas".into()); }
         } else {
-            // The whole space, not what the user has selected.
-            self.app.canvas_state.selected.clear();
             let layout = match layout { Layout::Tidy => "tidy", Layout::Row => "row", Layout::Column => "column", Layout::Tile => "tidy" };
             self.app.arrange_canvas(&json!({"layout": layout}), self.window, self.cx);
         }
-        Ok(before)
+        Ok(Some(before))
     }
 
     fn restore(&mut self, geometry: &Geometry) -> Result<(), String> {
-        if geometry.tiled != self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
-        if !geometry.tiled {
-            self.app.canvas_state.undo = Some(geometry.rest.clone());
-            self.app.undo_canvas(self.window, self.cx);
+        if self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
+        self.app.canvas_state.undo = Some(geometry.rest.clone());
+        self.app.undo_canvas(self.window, self.cx);
+        if let Some(members) = &geometry.tiled {
+            self.app.canvas_state.selected = members.clone();
+            self.app.tile_canvas(true, self.window, self.cx);
         }
         Ok(())
     }

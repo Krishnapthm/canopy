@@ -23,7 +23,7 @@ Every action is checked before the first one runs, so a typo changes nothing. If
 
 ![A muted line describing what the orchestrator did, with an Undo link](shots/orchestrator-undo)
 
-Click **Undo** on the latest line to take it back. Your next message tells it what you undid. A sent message, an ended agent and a closed space stay that way. So does a space it opened, since you may have work in it.
+Click **Undo** on the latest line to take it back. Your next message tells it what you undid. A sent message, an ended agent and a closed space stay that way. So does a space it opened, since you may have work in it, and the pane of a file that was already open when it "opened" it. After tidying or tiling, Undo puts your own layout back, and tile view too if it was on.
 
 ## approvals
 

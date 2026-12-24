@@ -50,7 +50,7 @@ impl Canvas for Fake {
         self.panes.retain(|i| *i != p.0);
         Ok((p.0 == "f1").then(|| Open::File("/a.md".into())))
     }
-    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> { self.does(format!("arrange {layout:?}"))?; Ok(Geometry { rest: Default::default(), tiled: false }) }
+    fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String> { self.does(format!("arrange {layout:?}"))?; Ok(Some(Geometry { rest: Default::default(), tiled: None })) }
     fn restore(&mut self, _: &Geometry) -> Result<(), String> { self.does("restore".into()) }
     fn group(&mut self, p: &PaneId, name: &str) -> Result<String, String> { self.does(format!("group {} {name}", p.0))?; Ok("old".into()) }
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> { self.does(format!("wire {} {}", a.0, b.0))?; Ok(true) }

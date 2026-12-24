@@ -503,6 +503,11 @@ impl State {
     /// what the person does by hand; hover cursors and presses ask it too).
     pub(super) fn locked(&self) -> bool { self.tile.is_some() }
 
+    /// What tile view holds (empty: everything); `None`: it is off.
+    pub(super) fn tiled(&self) -> Option<Vec<String>> {
+        self.tile.as_ref().map(|t| if t.all { vec![] } else { t.order.clone() })
+    }
+
     /// Turns tile view off, putting back the camera and geometry from before it. A cell expanded or
     /// collapsed while tiled keeps that and only goes back to its spot; their keys are
     /// returned so the caller can make room for their new size. Call before leaving a place.
