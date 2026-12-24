@@ -7,7 +7,7 @@ A space is one project: a folder, a name, a color and its own canvas. New termin
 
 ## create
 
-Click **+** in the top strip, or press `Cmd+N`. Pick a recent folder, or click **Open space** to choose a name and folder. Without a folder, it opens in your home folder.
+Click **+** in the top strip, or press `Cmd+N`. Pick a folder from the list, or click **Add folder** to choose another. The space opens right away, named after its folder. A folder can have more than one space.
 
 ## switch
 

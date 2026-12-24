@@ -131,6 +131,8 @@ impl Drop for Staged {
 
 #[derive(Default)]
 struct Calls {
+    /// Let the mod's timers and async work finish before the tree is read.
+    settle: bool,
     unexpected: Vec<String>,
     effects: Vec<(String, Vec<Value>)>,
     shared: BTreeMap<String, Value>,
@@ -217,7 +219,12 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     }
     module = module.async_function("exec", |_| Ok(async { Ok(to_host(&json!({"code": 0, "stdout": "", "stderr": ""}))) }));
     module = module.async_function("knownAgents", |_| Ok(async { Ok(HostValue::Array(vec![])) }));
-    module = module.async_function("pickFolder", |_| Ok(async { Ok(HostValue::Null) }));
+    let picks = calls.clone();
+    module = module.async_function("pickFolder", move |_| {
+        picks.borrow_mut().effects.push(("pickFolder".into(), vec![]));
+        let picked = picks.borrow().shared.get("picked").map(to_host);
+        Ok(async move { Ok(picked.unwrap_or(HostValue::Null)) })
+    });
     module = module.async_function("nextCommand", |_| Ok(std::future::pending::<gpui_shell::HostResult>()));
     module = module.cancellable_async_function("watchFolder", HostValue::Array(vec![]), |_| Ok(std::future::pending::<gpui_shell::HostResult>()));
     for name in ["exec", "hc", "readTextFile", "writeTextFile"] {
@@ -443,7 +450,19 @@ fn describe_with_values(
     values: BTreeMap<String, Value>,
     setup: Option<&str>,
 ) -> anyhow::Result<String> {
-    let calls = Rc::new(RefCell::new(Calls::default()));
+    drive(cx, staged, entry, values, setup, Calls::default()).map(|(tree, _)| tree)
+}
+
+/// Loads a mod, runs `setup`, lets its timers fire, and returns its tree and what it asked the app to do.
+fn drive(
+    cx: &mut TestAppContext,
+    staged: &Staged,
+    entry: &str,
+    values: BTreeMap<String, Value>,
+    setup: Option<&str>,
+    calls: Calls,
+) -> anyhow::Result<(String, Vec<(String, Vec<Value>)>)> {
+    let calls = Rc::new(RefCell::new(calls));
     static NEXT_STORE: AtomicU64 = AtomicU64::new(0);
     let policy = Policy::new()
         .with_storage_path(staged.0.join(format!("store-{}.json", NEXT_STORE.fetch_add(1, Ordering::Relaxed))))
@@ -452,19 +471,27 @@ fn describe_with_values(
     let runtime = ShellRuntime::new_isolated()?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);
-    let result = window.update(cx, |_, window, cx| {
+    let mut session = window.update(cx, |_, window, cx| {
         let mut session = DescriptionSession::load(runtime, root, policy, window, cx)?;
         let first = session.describe(window, cx)?;
         let second = session.describe(window, cx)?;
         assert!(!first.is_empty() && !second.is_empty(), "empty description: {entry}");
-        Ok(second)
-    })?;
+        anyhow::Ok(session)
+    })??;
+    if calls.borrow().settle {
+        cx.run_until_parked();
+        cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    let result = window.update(cx, |_, window, cx| session.describe(window, cx))?;
+    drop(session);
     window.update(cx, |_, window, _| window.remove_window())?;
     // localStorage writes land on the executor: let them finish while the
     // staged folder is still there, or they recreate it after its drop.
     cx.run_until_parked();
     assert!(calls.borrow().unexpected.is_empty(), "{entry}: {:?}", calls.borrow().unexpected);
-    result
+    let effects = calls.borrow().effects.clone();
+    result.map(|tree| (tree, effects))
 }
 
 fn props() -> Value {
@@ -908,6 +935,45 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         describe(cx, &staged, entry, true, p, None).unwrap();
     }
     eprintln!("20 local-state/overlay cases, each twice: {:?}", start.elapsed());
+}
+
+#[gpui::test]
+fn new_space_dialog_picks_a_folder_in_one_press(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let mut dialog = |folders: Value, picked: Option<&str>, setup: &str| {
+        let values = fixture(false, json!({"overlay":"o1","args":{"kind":"space","point":[10,20]},"folders":folders}));
+        let mut calls = Calls { settle: true, ..Calls::default() };
+        if let Some(folder) = picked { calls.shared.insert("picked".into(), json!(folder)); }
+        let (tree, effects) = drive(cx, &staged, "mods/space-new", values, Some(setup), calls).unwrap();
+        let asked: Vec<String> = effects.iter().map(|(name, args)| match name.as_str() {
+            "run" => format!("run {}", args[1]["folder"].as_str().unwrap()),
+            name => name.to_owned(),
+        }).collect();
+        (tree, asked)
+    };
+    let known = json!(["/work/api", "/work/site"]);
+    // "Add folder" goes to the picker; a pick makes one space and closes.
+    let (_, asked) = dialog(known.clone(), Some("/work/new"), "this.add();");
+    assert_eq!(asked, ["pickFolder", "run /work/new", "closeOverlay"]);
+    // Cancelled: the dialog stays, ready again.
+    let (tree, asked) = dialog(known.clone(), None, "this.add();");
+    assert_eq!(asked, ["pickFolder"]);
+    assert!(tree.contains("Add folder") && tree.contains("/work/api"), "{tree}");
+    // Pressed twice before the picker is up: one picker.
+    let (_, asked) = dialog(known.clone(), Some("/work/new"), "this.add(); this.add(); this.choose(99);");
+    assert_eq!(asked, ["pickFolder", "run /work/new", "closeOverlay"]);
+    // No earlier folders: straight to the picker.
+    let (_, asked) = dialog(json!([]), None, "");
+    assert_eq!(asked, ["pickFolder"]);
+    // Search filters, and Enter takes the first match.
+    let (tree, asked) = dialog(known.clone(), None, "this.find.set_value('SITE'); cx.notify();");
+    assert!(tree.contains("/work/site") && !tree.contains("/work/api") && asked.is_empty(), "{tree}");
+    let (_, asked) = dialog(known.clone(), None, "this.find.set_value('site'); this.choose(this.at);");
+    assert_eq!(asked, ["run /work/site", "closeOverlay"]);
+    // Arrows reach every row, "Add folder" included.
+    let (_, asked) = dialog(known, None, "this.key({ key: 'up', stop_propagation() {} }, { stop_propagation() {}, notify() {} }); this.choose(this.at);");
+    assert_eq!(asked, ["pickFolder"]);
 }
 
 #[gpui::test]

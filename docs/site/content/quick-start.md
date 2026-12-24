@@ -17,9 +17,10 @@ You see **Welcome to Canopy**.
 
 ## open
 
-1. Click **Open a space**.
-2. Next to **Folder**, click **Add**, then **Choose**, and pick your project.
-3. Click **Open space**.
+1. Click **Open a space**. The folder picker opens.
+2. Pick your project's folder.
+
+If Canopy already knows some folders, it lists them first. Click one, or click **Add folder** for the picker.
 
 You get an empty canvas, with your space in the top strip and the toolbar at the bottom.
 

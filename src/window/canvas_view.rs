@@ -676,6 +676,9 @@ fn return_popped_pane(owner: WindowHandle<AppWindow>, addr: &str, cx: &mut App) 
 const USAGE_POPUP: &str = "agent-usage";
 const QUICK_POPUP: &str = "quick-commands";
 
+/// The New space dialog's overlay id.
+pub(super) const SPACE_DIALOG: &str = "space-new";
+
 impl AppWindow {
     /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
     pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -3857,13 +3860,16 @@ impl AppWindow {
         };
         if args["kind"] == "space" {
             if args.get("folder").is_none() {
+                // Asked again while it is open: never a second dialog or picker.
+                if self.overlays.iter().any(|o| o.id == SPACE_DIALOG) { return; }
                 let mut folders: Vec<String> = self.model.spaces.iter().rev()
                     .filter(|s| s.machine.is_none() && !s.folder.is_empty()).map(|s| s.folder.clone()).collect();
                 folders.extend(self.canvas_state.doc.recent_folders.clone());
+                folders.extend(self.model.recent.iter().filter(|r| !r.folder.is_empty()).map(|r| r.folder.clone()));
                 let mut unique = std::collections::HashSet::new();
                 folders.retain(|f| unique.insert(f.clone()));
                 let mut args = args.clone(); args["point"] = json!(point);
-                self.open_overlay(mods::new_overlay_id(), json!({"mod":"space-new", "kind":"dialog", "width":440, "props":{"args":args,"folders":folders}}), window, cx);
+                self.open_overlay(SPACE_DIALOG.into(), json!({"mod":"space-new", "kind":"dialog", "width":440, "props":{"args":args,"folders":folders}}), window, cx);
                 return;
             }
             let folder = args["folder"].as_str().unwrap_or_default().trim().to_owned();
@@ -9157,6 +9163,54 @@ mod pane_action_tests {
             assert_eq!(this.targets(window), ["t2"]);
             this.canvas_state.selected.clear();
             assert!(this.targets(window).is_empty());
+        });
+    }
+
+    const NEW_SPACE: &str = "window::canvas_view::pane_action_tests::new_space_headless";
+
+    /// Runs the New space dialog check in an isolated test window.
+    #[test]
+    fn new_space_opens_one_dialog_one_picker_and_one_space() { in_own_process(NEW_SPACE); }
+
+    /// The dialog, by keyboard: asked twice it opens once, its picker holds it open, a pick makes one space.
+    #[gpui::test]
+    fn new_space_headless(cx: &mut TestAppContext) {
+        if !running_alone(NEW_SPACE) { return; }
+        let (view, cx) = open_window(cx, "new-space", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            let document = this.documents.entry("".into()).or_default();
+            document.read_attempted = true;
+            document.available = true;
+            this.canvas_state.doc.recent_folders = vec!["/tmp/old".into()];
+            // As the + button and Cmd+N ask.
+            this.run("space.new", json!({}), window, cx);
+            this.run("space.new", json!({}), window, cx);
+            assert_eq!(this.overlays.iter().filter(|o| o.id == super::SPACE_DIALOG).count(), 1);
+        });
+        let settle = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.executor().advance_clock(std::time::Duration::from_millis(100));
+            cx.run_until_parked();
+        };
+        settle(cx);
+        assert!(!cx.did_prompt_for_paths(), "earlier folders: the dialog waits");
+        // Up from the first match is "Add folder".
+        cx.simulate_keystrokes("up enter");
+        settle(cx);
+        assert!(cx.did_prompt_for_paths());
+        view.update_in(cx, |this, window, cx| {
+            this.close_overlay(super::SPACE_DIALOG, window, cx);
+            assert!(this.overlays.iter().any(|o| o.id == super::SPACE_DIALOG), "stays while the picker is open");
+        });
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.directories && !options.files && !options.multiple);
+            Some(vec!["/tmp/picked".into()])
+        });
+        settle(cx);
+        view.update(cx, |this, _| {
+            let made: Vec<_> = this.model.spaces.iter().map(|s| (s.name.as_str(), s.folder.as_str())).collect();
+            assert_eq!(made, [("picked", "/tmp/picked")]);
+            assert!(!this.overlays.iter().any(|o| o.id == super::SPACE_DIALOG));
         });
     }
 
