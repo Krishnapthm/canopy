@@ -33,6 +33,16 @@ const KEPT_AFTER_OPENING: Duration = Duration::from_secs(5);
 /// Compiling again takes 25 to 50 ms, which someone typing should not meet at every pause.
 const KEPT_AFTER_EDITING: Duration = Duration::from_secs(60);
 
+/// Opening a file arrives as edits too: an empty one when the highlighter is made, and one that
+/// sets the whole text.
+fn kept_after(edit: Option<InputEdit>, text_len: usize) -> Duration {
+    let typed = edit.is_some_and(|edit| {
+        let changes = edit.old_end_byte > edit.start_byte || edit.new_end_byte > edit.start_byte;
+        changes && !(edit.start_byte == 0 && edit.new_end_byte == text_len)
+    });
+    if typed { KEPT_AFTER_EDITING } else { KEPT_AFTER_OPENING }
+}
+
 fn syntax_set() -> Arc<SyntaxSet> {
     SYNTAX_SET.lock().unwrap().set.get_or_insert_with(|| Arc::new(SyntaxSet::load_defaults_newlines())).clone()
 }
@@ -121,7 +131,7 @@ impl InputHighlighter for SyntectHighlighter {
         _window: &mut Window,
         cx: &mut Context<EditorState>,
     ) {
-        let_go_when_unused(if edit.is_some() { KEPT_AFTER_EDITING } else { KEPT_AFTER_OPENING }, cx);
+        let_go_when_unused(kept_after(edit, text.len()), cx);
         let set = syntax_set();
         // `syntect` has no incremental mode, so the whole document is reparsed.
         // Read the rope once and reuse that string for folding too.
@@ -320,6 +330,27 @@ mod tests {
         );
         let ranges: Vec<_> = runs.into_iter().map(|(range, _)| range).collect();
         assert_eq!(ranges, vec![0..2, 2..4, 4..6, 6..8, 8..10]);
+    }
+
+    #[test]
+    fn only_typing_keeps_the_syntax_definitions_long() {
+        let edit = |start, old_end, new_end| {
+            let at = gpui_base::input::Point { row: 0, column: 0 };
+            Some(InputEdit {
+                start_byte: start,
+                old_end_byte: old_end,
+                new_end_byte: new_end,
+                start_position: at,
+                old_end_position: at,
+                new_end_position: at,
+            })
+        };
+        for opening in [None, edit(0, 0, 0), edit(0, 0, 100), edit(0, 80, 100)] {
+            assert_eq!(kept_after(opening, 100), KEPT_AFTER_OPENING);
+        }
+        for typing in [edit(5, 5, 6), edit(5, 6, 5), edit(0, 0, 1), edit(99, 99, 100)] {
+            assert_eq!(kept_after(typing, 100), KEPT_AFTER_EDITING);
+        }
     }
 
     #[test]
