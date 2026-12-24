@@ -921,6 +921,14 @@ impl AppWindow {
         }
     }
 
+    /// Whether the simulator shows in its own window, which only macOS has.
+    pub(super) fn sim_popped(&self, id: &str) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.canvas_state.sims.get(id).is_some_and(|v| v.popped.is_some());
+        #[cfg(not(target_os = "macos"))]
+        { let _ = id; false }
+    }
+
     /// The known device of a sim pane, while it still is the pane's simulator.
     pub(super) fn sim_device(&self, card: &canvas::Pane) -> Option<&Device> {
         self.canvas_state.sims.get(&card.id)?.device.as_ref().filter(|d| card.sim() == Some(d.udid.as_str()))

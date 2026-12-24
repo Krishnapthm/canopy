@@ -879,7 +879,7 @@ impl Canvas for Hands<'_, '_> {
                 // Each kind has its own window, and two of the commands toggle.
                 let popped = if terminal { self.app.canvas_state.popped.contains_key(&pane.0) }
                     else if browser { self.app.browser_popped(&pane.0) }
-                    else if sim { self.app.canvas_state.sims.get(&pane.0).is_some_and(|v| v.popped.is_some()) }
+                    else if sim { self.app.sim_popped(&pane.0) }
                     else { return Err("only terminal, browser and simulator panes pop out".into()) };
                 if popped == on { return Ok(None); }
                 if terminal {
