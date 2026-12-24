@@ -238,9 +238,9 @@ impl World {
 }
 
 impl Canvas for World {
-    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
+    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<(PaneId, bool), String> {
         self.check("open")?;
-        Ok(match what {
+        Ok((match what {
             Open::Terminal(_) => self.add("terminal", "", name.unwrap_or("shell")),
             Open::File(path) => {
                 if !self.files.iter().any(|f| path.ends_with(f.as_str())) { return Err(format!("no file {path}")); }
@@ -256,7 +256,7 @@ impl Canvas for World {
                 self.pane_mut(&id.0)?.udid = udid;
                 id
             }
-        })
+        }, false))
     }
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
         self.check("close")?;
@@ -282,7 +282,7 @@ impl Canvas for World {
         self.check("open")?;
         let udid = device.udid.clone();
         if let Some(d) = self.devices.iter_mut().find(|d| d.udid == udid) { d.booted = true; }
-        self.open(&Open::Sim(Some(udid)), None)
+        Ok(self.open(&Open::Sim(Some(udid)), None)?.0)
     }
     fn boot(&mut self, pane: &PaneId, udid: &str, _: bool) -> Result<(), String> {
         self.devices.iter_mut().find(|d| d.udid == udid).ok_or("no such simulator")?.booted = true;

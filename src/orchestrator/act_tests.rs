@@ -30,7 +30,11 @@ impl Fake {
 }
 
 impl Canvas for Fake {
-    fn open(&mut self, what: &Open, _: Option<&str>) -> Result<PaneId, String> { self.does(format!("open {what:?}"))?; Ok(self.make()) }
+    fn open(&mut self, what: &Open, _: Option<&str>) -> Result<(PaneId, bool), String> {
+        self.does(format!("open {what:?}"))?;
+        // `/a.md` is open already, in f1.
+        Ok(if *what == Open::File("/a.md".into()) { (PaneId("f1".into()), true) } else { (self.make(), false) })
+    }
     fn open_sim(&mut self, device: &crate::sim::Device) -> Result<PaneId, String> { self.does(format!("open_sim {}", device.udid))?; Ok(self.make()) }
     fn boot(&mut self, p: &PaneId, udid: &str, ours: bool) -> Result<(), String> { self.does(format!("boot {} {udid} ours={ours}", p.0)) }
     fn change(&mut self, p: &PaneId, change: Change) -> Result<Option<Change>, String> {

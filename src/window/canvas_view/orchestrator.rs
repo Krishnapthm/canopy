@@ -863,9 +863,9 @@ impl Hands<'_, '_> {
 }
 
 impl Canvas for Hands<'_, '_> {
-    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
+    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<(PaneId, bool), String> {
         let args = match what {
-            Open::Terminal(folder) => return self.new_terminal(json!({"name": name.unwrap_or_default(), "folder": folder})),
+            Open::Terminal(folder) => return Ok((self.new_terminal(json!({"name": name.unwrap_or_default(), "folder": folder}))?, false)),
             Open::File(path) => {
                 let path = std::path::Path::new(path);
                 let full = match self.folder() { Some(folder) if path.is_relative() => folder.join(path), _ => path.to_owned() };
@@ -877,8 +877,11 @@ impl Canvas for Hands<'_, '_> {
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
         };
+        let before: Vec<String> = self.app.canvas_state.doc.panes.iter().map(|p| p.id.clone()).collect();
         let reply = self.command("canvas.pane_new", args)?;
-        reply["pane"].as_str().map(|p| PaneId(p.to_owned())).ok_or_else(|| "the pane did not open".into())
+        let pane = reply["pane"].as_str().ok_or("the pane did not open")?.to_owned();
+        let was_open = before.contains(&pane);
+        Ok((PaneId(pane), was_open))
     }
 
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
@@ -894,7 +897,7 @@ impl Canvas for Hands<'_, '_> {
     }
 
     fn open_sim(&mut self, device: &crate::sim::Device) -> Result<PaneId, String> {
-        let pane = self.open(&Open::Sim(Some(device.udid.clone())), None)?;
+        let (pane, _) = self.open(&Open::Sim(Some(device.udid.clone())), None)?;
         if !device.booted { self.app.canvas_state.booted_sims.insert(device.udid.clone()); }
         Ok(pane)
     }

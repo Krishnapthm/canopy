@@ -720,7 +720,9 @@ pub enum Reverse {
 
 /// What running needs of the window. Every method does one thing now, or says why not.
 pub trait Canvas {
-    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String>;
+    /// Returns the pane, and whether it was there already (a file that is open is shown in its
+    /// pane): that one is not the list's to close.
+    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<(PaneId, bool), String>;
     /// A pane showing `device`; a shut down one boots behind it, and a failure reaches the user.
     fn open_sim(&mut self, device: &Device) -> Result<PaneId, String>;
     /// Boots the device in the pane. `ours` as in [`Reverse::Boot`].
@@ -876,12 +878,13 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
     match action {
         Action::Open { what: Open::Sim(_), .. } => Ok(Applied::Wait(Wait::Devices)),
         Action::Open { what, name } => {
-            let pane = canvas.open(what, name.as_deref())?;
+            let (pane, was_open) = canvas.open(what, name.as_deref())?;
             let words = match what {
                 Open::Terminal(_) => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into(),
                 Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(),
             };
-            Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words, ..Done::default() }))
+            let reverse = (!was_open).then(|| Reverse::Close(pane.clone())).into_iter().collect();
+            Ok(Applied::Done(Done { reverse, made: Some(Made::Pane(pane)), words, ..Done::default() }))
         }
         Action::OpenSpace { folder, name } => {
             let from = canvas.shown();
