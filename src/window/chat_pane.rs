@@ -760,10 +760,12 @@ impl AppWindow {
                 };
                 // The thread keeps paths only, so the files are read again. A report's text
                 // names none: what a helper printed is never read as a file list.
-                let text = match sent {
-                    chat::Sent::User { text, .. } if !files::split(&text).1.is_empty() => text,
-                    chat::Sent::User { .. } | chat::Sent::Report(_) => return self.chat_resend(vec![], &profiles, window, cx),
+                let paths: Vec<std::path::PathBuf> = match sent {
+                    chat::Sent::User { texts, .. } => texts.iter().flat_map(|t| files::split(t).1).collect(),
+                    chat::Sent::Report(_) => vec![],
                 };
+                if paths.is_empty() { return self.chat_resend(vec![], &profiles, window, cx); }
+                let text = files::with_files("", paths.iter().map(std::path::PathBuf::as_path));
                 return self.chat_load(&text, &profiles, window, cx, |this, loaded, window, cx| match (loaded, Profiles::load()) {
                     (Ok(files), Ok(profiles)) => this.chat_resend(files, &profiles, window, cx),
                     (loaded, profiles) => this.chat_not_resent(loaded.err().or(profiles.err()).unwrap_or_default(), window, cx),
