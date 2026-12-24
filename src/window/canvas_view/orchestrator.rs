@@ -165,8 +165,10 @@ impl AppWindow {
                 action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
             return Some(json!({"error": error}));
         }
-        if !self.person.orchestrator_enabled { return None; }
         let command = crate::commands::find(name)?;
+        // Off, agents run commands unchecked, except those only the person runs: orchestrator.run
+        // would otherwise run any command with the person's rights.
+        if !self.person.orchestrator_enabled && command.authority != tier::Authority::User { return None; }
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));

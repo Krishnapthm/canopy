@@ -7439,6 +7439,30 @@ mod input_tests {
         });
     }
 
+    const OFF: &str = "window::canvas_view::input_tests::orchestrator_off";
+
+    #[test]
+    fn the_persons_commands_stay_theirs_with_the_orchestrator_off() { in_own_process(OFF); }
+
+    #[gpui::test]
+    fn orchestrator_off(cx: &mut TestAppContext) {
+        if !running_alone(OFF) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.person.orchestrator_enabled = false;
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{}}));
+            let run = json!({"command":"app.quit", "args":{"argv":["sh"]}});
+            for (name, args) in [("orchestrator.run", run), ("orchestrator.set", json!({"terminal":"t1"})), ("orchestrator.clear", json!(null)), ("canvas.close_focused", json!(null))] {
+                let reply = this.control(json!({"do": name, "caller": "t1", "args": args}), window, cx);
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the person")), "{name}: {reply}");
+            }
+            // Everything else stays unchecked, and the person's own requests run as before.
+            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t9"}), window, cx).is_none());
+            // A caller that is no agent is the person at a shell.
+            assert!(this.gate("t9", "orchestrator.clear", &json!(null), window, cx).is_none());
+        });
+    }
+
     const SHORTHAND: &str = "window::canvas_view::input_tests::shorthand_is_checked";
 
     #[test]

@@ -857,7 +857,7 @@ sounds = { enabled = true }
   `quick_commands.running_dot` (default `both`) puts a small dot on the top bar's zap button and
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
-- `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents keep unchecked commands and no one can be made orchestrator.
+- `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents run commands unchecked, except the person-only ones, and no one can be made orchestrator.
 - `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first), `"always"` (every change it makes asks) or `"never"`. Changing a guarded setting (under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace`) always asks.
 - `orchestrator.allow` (default `[]`): kinds of thing that no longer ask, added one at a time by "Always allow": command names (`"agent.stop"`), chat actions (`"stop"`) or one setting's changes (`"config.set:canvas.gap"`, a card's `"set:canvas.gap"`). Remove an entry to be asked again.
 - `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal.
