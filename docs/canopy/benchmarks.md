@@ -100,7 +100,16 @@ What each pane adds to the app (dirty MB without the window's own buffers, one r
 | A Python file | 9.0 | 1.2 |
 | A 30 page PDF | 68 | 21 |
 
-Drawing costs the same. Over 12 seconds of the scene, a frame takes 12.8 to 12.9 million instructions before, 12.5 to 12.7 after, and 13.2 with the bundle's malloc setting (one 12 second run). Compare instructions, not milliseconds: the same frame took 1.3 or 6.6 ms depending on the core macOS ran it on.
+A frame of the scene takes 12.8 million instructions before and after. The bundle's malloc setting makes it 13.2 million, 3% more (12 seconds each). Compare instructions, not milliseconds: the same frame took 1.3 or 6.6 ms depending on the core macOS ran it on.
+
+To compare two builds yourself, use this branch's script for both. The build from before needs `--bare`:
+
+```sh
+scripts/bench.py --bin <old-build> --bare --set memory --seconds 10
+scripts/bench.py --bin <new-build> --set memory --seconds 10
+scripts/bench.py --bin <old-build> --bare --set memory-long --seconds 10
+scripts/bench.py --bin <new-build> --set memory-long --seconds 10
+```
 
 ### What changed
 
