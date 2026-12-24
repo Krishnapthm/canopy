@@ -61,20 +61,22 @@ pub fn since(folder: &Path, started_ms: u64) -> Result<Since, String> {
     let folder = PathBuf::from(top.trim_end_matches(['\r', '\n']));
     let at = format!("HEAD@{{{} +0000}}", started_ms / 1000);
     let (base, _, ok) = git(&folder, &[], &["rev-parse", "--verify", "-q", &at])?;
-    // For a time before the reflog's first entry git answers with that entry's commit, which the
-    // start did not have yet.
-    let base = if ok && !before_reflog(&folder, started_ms / 1000)? { base.trim().to_owned() } else { EMPTY.to_owned() };
+    // For a time before the reflog's first entry git answers with that entry's commit. That is
+    // right for a clone or a new worktree, but not for the repository's first commit.
+    let base = if ok && !first_commit_after(&folder, started_ms / 1000)? { base.trim().to_owned() } else { EMPTY.to_owned() };
     Ok(Since { folder, base })
 }
 
-/// Whether `at` (unix seconds) is earlier than everything HEAD's reflog holds.
-fn before_reflog(folder: &Path, at: u64) -> Result<bool, String> {
+/// Whether HEAD's reflog opens with the repository's first commit, made later than `at` (unix
+/// seconds).
+fn first_commit_after(folder: &Path, at: u64) -> Result<bool, String> {
     let (count, ..) = git(folder, &[], &["rev-list", "-g", "--count", "HEAD"])?;
     let Some(oldest) = count.trim().parse::<u64>().ok().and_then(|n| n.checked_sub(1)) else { return Ok(false) };
     // With `--date=unix` the entry's name is `HEAD@{<seconds>}`, unless it was asked for by number,
     // so the oldest is reached by skipping the rest.
-    let (name, ..) = git(folder, &[], &["log", "-g", "-1", "--no-show-signature", "--date=unix", "--format=%gd", &format!("--skip={oldest}"), "HEAD"])?;
-    Ok(name.trim().strip_suffix('}').and_then(|n| n.rsplit_once('{')).and_then(|(_, date)| date.parse::<u64>().ok()).is_some_and(|date| date > at))
+    let (entry, ..) = git(folder, &[], &["log", "-g", "-1", "--no-show-signature", "--date=unix", "--format=%gd %gs", &format!("--skip={oldest}"), "HEAD"])?;
+    let Some((date, subject)) = entry.strip_prefix("HEAD@{").and_then(|e| e.split_once("} ")) else { return Ok(false) };
+    Ok(subject.starts_with("commit (initial)") && date.parse::<u64>().is_ok_and(|date| date > at))
 }
 
 impl Since {
@@ -177,6 +179,13 @@ mod tests {
         assert!(report.contains("A first") && report.contains("+by the helper"), "{report}");
         // From the commit's own second on, it was there.
         assert!(since(&dir, 1_700_001_000_000).unwrap().report().unwrap().starts_with("No changes"));
+        // A worktree or a clone made after the start has a younger reflog, not younger files.
+        run(&["worktree", "add", "-q", "--detach", "worktree"]);
+        run(&["clone", "-q", ".", "clone"]);
+        for copy in ["worktree", "clone"] {
+            let report = since(&dir.join(copy), 1_700_000_500_000).unwrap().report().unwrap();
+            assert!(report.starts_with("No changes"), "{copy}: {report}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
