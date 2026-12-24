@@ -2377,6 +2377,7 @@ mod tests {
 
     fn space(path: &str) -> Project { Project::folder(std::path::Path::new(path)) }
 
+    #[cfg(unix)]
     #[test]
     fn a_switch_the_turn_made_waits_for_its_end_and_loses_nothing() {
         let (mut chat, dir) = chat("going");
@@ -2415,6 +2416,7 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_space_the_user_picks_during_a_turn_waits_for_its_end() {
         let (mut chat, dir, _) = live_chat("going-user");
@@ -2452,6 +2454,7 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn following_again_during_a_turn_goes_to_the_shown_space() {
         let (mut chat, dir, _) = live_chat("follow-held");
@@ -2474,6 +2477,7 @@ mod tests {
 
     fn colours() -> Value { json!({"questions": [{"text": "Which color?", "choices": [{"label": "Blue", "description": "calm"}, {"label": "Red"}]}]}) }
 
+    #[cfg(unix)]
     #[test]
     fn the_ask_tool_is_a_question_card_answered_as_the_tool_result() {
         let answer = |command: &BrainCommand| match command {
