@@ -25,6 +25,12 @@ For a second monitor, right-click and choose **Pop out**. **Bring back** returns
 
 `Cmd+=` and `Cmd+-` change the text size of the terminal you are in, until Canopy restarts.
 
+## history
+
+A terminal keeps its last 10,000 lines, or fewer when long or heavily colored lines reach 10 MB first. Enter it and scroll up, or search it, to read them.
+
+Leave as many open as you like. Two seconds after one goes quiet, Canopy compresses the history you aren't looking at. Nothing is dropped.
+
 ## restart
 
 Your terminals are still there. Plain shells come back with a fresh prompt and no old output, and other programs are as you left them.

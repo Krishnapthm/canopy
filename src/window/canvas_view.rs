@@ -6719,8 +6719,9 @@ fn window_size(window: &Window) -> canophy::Point {
 
 /// The window slot of an expanded cell's terminal view.
 pub(super) fn cell_slot(addr: &str) -> String {
-    format!("canvas:{addr}")
+    format!("{CELL_SLOT}{addr}")
 }
+pub(super) const CELL_SLOT: &str = "canvas:";
 
 /// Hover labels use the window-owned tooltip, including the current key binding when present.
 /// The margin around a strip tooltip's pill.
@@ -7343,6 +7344,48 @@ mod input_tests {
             assert_eq!(reply["error"], "Haiku 2 has ended");
             assert_eq!(this.run_as("pane.focus", json!({"pane":"nope"}), true, window, cx)["error"], "no such pane");
         });
+    }
+
+    const KEYS: &str = "window::canvas_view::input_tests::keys_stay_with_the_canvas";
+
+    #[test]
+    fn a_terminal_takes_the_keyboard_only_once_entered() { in_own_process(KEYS); }
+
+    /// A cell's view is its tab pane's too, and focusing that pane must not type canvas keys into it.
+    #[gpui::test]
+    fn keys_stay_with_the_canvas(cx: &mut TestAppContext) {
+        if !running_alone(KEYS) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.model.add_space("other", "Other", "/tmp", crate::model::Tab::new("tab2", "", "pane2", "t2"));
+            this.model.active = Some("root".into());
+            this.live.insert("t2".into(), json!({"state":"live", "pid":2}));
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[400,250]},"space":"root","rect":[0,0,400,250],"z":1},
+                {"id":"t2","kind":"terminal","props":{"size":[400,250]},"space":"other","rect":[0,0,400,250],"z":0}
+            ])).unwrap();
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        let canvas_has_keys = |cx: &mut VisualTestContext| { cx.run_until_parked(); view.update_in(cx, |this, window, _| this.focus.is_focused(window)) };
+        // A first visit also fits the view, so only a later one hands the keyboard on last.
+        for space in ["other", "root", "other"] {
+            view.update_in(cx, |this, window, cx| this.go_room(Some(space.into()), window, cx));
+            assert!(canvas_has_keys(cx), "{space} opened in canvas mode");
+        }
+        view.update_in(cx, |this, window, cx| this.refocus_pane(window, cx));
+        assert!(canvas_has_keys(cx), "a click on a mod block");
+        view.update_in(cx, |this, window, cx| this.refocus(window, cx));
+        assert!(canvas_has_keys(cx), "a click on a floating block");
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.selected = vec!["t2".into()];
+            this.canvas_keyboard("canvas.enter", &json!({}), true, window, cx);
+        });
+        cx.run_until_parked();
+        let entered = |cx: &mut VisualTestContext| { cx.run_until_parked(); view.update_in(cx, |this, window, _| this.terms[&super::cell_slot("t2")].focus.is_focused(window)) };
+        assert!(entered(cx));
+        view.update_in(cx, |this, window, cx| this.refocus(window, cx));
+        assert!(entered(cx), "an entered terminal keeps it");
     }
 
     const ASKS: &str = "window::canvas_view::input_tests::an_asking_agent";
@@ -9001,6 +9044,92 @@ mod tile_tests {
     }
 
     #[test]
+    fn single_attach_check() { in_own_process("window::canvas_view::tile_tests::a_canvas_terminal_is_attached_once"); }
+
+    /// Its tab's pane and its canvas cell share one view, and either way of ending closes the pane.
+    #[gpui::test]
+    fn a_canvas_terminal_is_attached_once(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::a_canvas_terminal_is_attached_once") { return; }
+        let (view, cx) = open_window(cx, "once", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0}
+            ])).unwrap();
+            // t2 is in a tab only: it stays attached there.
+            this.model.spaces.push(crate::model::Space { id: "s".into(), name: "s".into(), folder: "/tmp".into(), machine: None, tabs: vec![], active: None, rest: Default::default() });
+            for t in ["t1", "t2"] {
+                this.live.insert(t.into(), json!({}));
+                this.model.spaces[0].tabs.push(crate::model::Tab::new(&format!("tab-{t}"), t, &format!("pane-{t}"), t));
+            }
+            this.sync(window, cx);
+            let mut slots: Vec<_> = this.terms.values().map(|t| t.address.clone()).collect();
+            slots.sort_unstable();
+            assert_eq!(slots, ["t1", "t2"]);
+            let pane = this.model.pane_of("t1").unwrap();
+            let cell = &this.terms[&super::cell_slot("t1")];
+            assert_eq!(this.tab_term(&pane).unwrap().view, cell.view);
+            cell.view.clone().update(cx, |v, _| v.ended = Some("exited".into()));
+            this.terminal_ended(&super::cell_slot("t1"), window, cx);
+            assert_eq!(this.model.pane_of("t1"), None, "its program ended, so its pane goes");
+        });
+    }
+
+    const LAYOUTS: &str = "window::canvas_view::tile_tests::a_terminal_view_follows_the_layout";
+
+    #[test]
+    fn terminal_views_across_layouts() { in_own_process(LAYOUTS); }
+
+    /// From the canvas to tabs and back a terminal keeps its view, and so its images. Beside an
+    /// agent block each agent has a view of its own, so another one shows at once.
+    #[gpui::test]
+    fn a_terminal_view_follows_the_layout(cx: &mut TestAppContext) {
+        if !running_alone(LAYOUTS) { return; }
+        let canvas = json!({"id":"root","type":"canvas"});
+        let tabs = json!({"id":"tabs","type":"block","content":{"tab":"active"}});
+        let both = json!({"id":"root","type":"row","children":[{"id":"c","type":"canvas"},{"id":"agent","type":"block","content":{"agent":"focused"}}]});
+        let (view, cx) = open_window(cx, "layouts", "", canvas.clone());
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"space":"s","rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"space":"s","rect":[700,0,600,400],"z":0}
+            ])).unwrap();
+            this.model.add_space("s", "s", "/tmp", crate::model::Tab::new("tab1", "", "pane1", "t1"));
+            this.model.add_tab("s", crate::model::Tab::new("tab2", "", "pane2", "t2"));
+            for t in ["t1", "t2"] {
+                this.live.insert(t.into(), json!({}));
+                this.model.agents.insert(t.into(), crate::model::Agent { word: Some("idle".into()), seen: true, ..Default::default() });
+            }
+            this.canvas_state.doc.room = Some("s".into());
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        let cell = view.read_with(cx, |this, _| this.terms[&super::cell_slot("t2")].view.clone());
+        cell.update(cx, |v, cx| v.zoom_text(Some(2.), cx));
+        assert!(cell.read_with(cx, |v, _| v.on_canvas_test()));
+        for (layout, slot) in [(&tabs, "pane2".to_owned()), (&canvas, super::cell_slot("t2"))] {
+            view.update_in(cx, |this, window, cx| {
+                this.chrome = serde_json::from_value(layout.clone()).unwrap();
+                this.sync(window, cx);
+                assert_eq!(this.terms[&slot].view, cell, "{slot}");
+                assert_eq!(this.terms.len(), 2);
+            });
+            cx.run_until_parked();
+            assert_eq!(cell.read_with(cx, |v, _| (v.on_canvas_test(), v.text_zoom())), (layout == &canvas, 2.));
+        }
+        view.update_in(cx, |this, window, cx| {
+            this.chrome = serde_json::from_value(both).unwrap();
+            this.sync(window, cx);
+            for t in ["1", "2"] {
+                // What a press in a cell does: no `sync`.
+                this.model.focus_pane(&format!("pane{t}"));
+                let shown = this.shown_agent().unwrap();
+                assert_eq!(shown, format!("t{t}"));
+                assert!(this.agent_view("agent", &shown).is_some(), "{shown} is not blank");
+            }
+        });
+    }
+
+    #[test]
     fn hidden_terminal_render_check() { in_own_process("window::canvas_view::tile_tests::hidden_terminal_output_does_not_render"); }
 
     #[gpui::test]
@@ -9024,6 +9153,15 @@ mod tile_tests {
         hidden.update(cx, |terminal, cx| terminal.ingest_test(b"hidden output", cx));
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |this, _| this.renders), before);
+        // A pane that was on screen gives its drawing back once it has been away a while.
+        let holds = |cx: &mut gpui::VisualTestContext| hidden.read_with(cx, |terminal, _| terminal.holds_drawing_test());
+        hidden.update(cx, |terminal, _| { terminal.first_row_test(); });
+        assert!(holds(cx));
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        cx.executor().advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+        assert!(!holds(cx));
         view.update(cx, |this, cx| {
             this.canvas_state.doc.room = Some("other".into());
             this.canvas_state.settle_for_test();

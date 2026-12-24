@@ -142,6 +142,12 @@ fn attach_console() {
 }
 
 fn main() {
+    // The bundle's LSEnvironment asks macOS for its space efficient malloc: freed memory goes back
+    // to the system instead of waiting in caches, 8 to 10 MB for the app. It has done its work by
+    // now, and the programs in terminals must not inherit it.
+    // SAFETY: no other thread is running yet.
+    #[cfg(target_os = "macos")]
+    unsafe { std::env::remove_var("MallocSpaceEfficient") };
     let args: Vec<String> = std::env::args().collect();
     #[cfg(target_os = "macos")]
     if args.get(1).is_some_and(|s| s == "--background") {

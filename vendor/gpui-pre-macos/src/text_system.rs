@@ -99,6 +99,31 @@ impl PlatformTextSystem for MacTextSystem {
         self.0.write().add_fonts(fonts)
     }
 
+    // HERDR: CoreGraphics keeps every glyph it draws, up to 16 MB, by font and size. The two
+    // functions are exported but not public, so without them the cache just stays.
+    fn forget_glyphs(&self) {
+        use std::ffi::{c_char, c_void};
+        type LocalCache = unsafe extern "C" fn() -> *mut c_void;
+        type Reset = unsafe extern "C" fn(*mut c_void);
+        unsafe extern "C" {
+            fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        }
+        const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+        // SAFETY: the symbols, when present, have these signatures; the cache lives as long as
+        // the process, and glyphs are drawn on this thread.
+        unsafe {
+            let local = dlsym(RTLD_DEFAULT, c"CGFontCacheGetLocalCache".as_ptr());
+            let reset = dlsym(RTLD_DEFAULT, c"CGFontCacheReset".as_ptr());
+            if local.is_null() || reset.is_null() {
+                return;
+            }
+            let cache = std::mem::transmute::<_, LocalCache>(local)();
+            if !cache.is_null() {
+                std::mem::transmute::<_, Reset>(reset)(cache);
+            }
+        }
+    }
+
     fn all_font_names(&self) -> Vec<String> {
         let mut names = Vec::new();
         let collection = core_text::font_collection::create_for_all_families();

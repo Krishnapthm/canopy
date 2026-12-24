@@ -1182,7 +1182,7 @@ pub struct Window {
     is_minimizable: bool,
     sprite_atlas: Arc<dyn PlatformAtlas>,
     foreground_glyph_tiles: FxHashMap<RenderGlyphParams, (AtlasTile, Bounds<DevicePixels>)>,
-    image_tiles: FxHashMap<RenderImageParams, (AtlasTile, Option<Arc<RenderImage>>)>,
+    image_tiles: FxHashMap<RenderImageParams, (AtlasTile, std::sync::Weak<RenderImage>, Option<Arc<RenderImage>>)>,
     image_assets: FxHashMap<(TypeId, u64), crate::ImageLoad>,
     accessed_image_assets: FxHashSet<(TypeId, u64)>,
     text_system: Arc<WindowTextSystem>,
@@ -3436,17 +3436,38 @@ impl Window {
         let mut live_image_tiles = current_image_tiles.clone();
         live_image_tiles.extend(self.rendered_frame.scene.polychrome_sprites.iter()
             .map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0)));
-        self.image_tiles.retain(|params, (tile, image)| {
+        self.image_tiles.retain(|params, (tile, alive, image)| {
             let key = (tile.texture_id, tile.tile_id.0);
             // An uploaded tile needs no CPU pixels while only the previous scene uses it.
             if !current_image_tiles.contains(&key) { *image = None; }
             if live_image_tiles.contains(&key) { true }
-            else { self.sprite_atlas.remove(&params.clone().into()); false }
+            else {
+                let atlas_key = params.clone().into();
+                // HERDR: still in use somewhere (scrolled out of view), its pixels only here: keep them.
+                if let Some(image) = alive.upgrade().filter(|image| image.needs_texture()) {
+                    image.set_pixels(self.sprite_atlas.read(&atlas_key));
+                }
+                self.sprite_atlas.remove(&atlas_key);
+                false
+            }
         });
+        // HERDR: glyphs and icons at sizes no longer drawn. Both scenes, as above.
+        let trimmed = self.sprite_atlas.trim(&mut || {
+            let mut live = crate::LiveTiles::default();
+            for scene in [&self.next_frame.scene, &self.rendered_frame.scene] {
+                live.extend(scene.monochrome_sprites.iter().map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0)));
+                live.extend(scene.subpixel_sprites.iter().map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0)));
+                live.extend(scene.polychrome_sprites.iter().map(|sprite| (sprite.tile.texture_id, sprite.tile.tile_id.0)));
+            }
+            live
+        });
+        if trimmed {
+            self.text_system().forget_sizes();
+        }
         let rendered_entities = cx.entities.accessed_entities.borrow();
         self.image_assets.retain(|key, load| {
             self.accessed_image_assets.contains(key) || load.loading_for(&rendered_entities) || load.get().is_some_and(|result| {
-                result.is_ok_and(|image| self.image_tiles.iter().any(|(params, (tile, _))| {
+                result.is_ok_and(|image| self.image_tiles.iter().any(|(params, (tile, _, _))| {
                     params.image_id == image.id && current_image_tiles.contains(&(tile.texture_id, tile.tile_id.0))
                 }))
             })
@@ -5191,19 +5212,23 @@ impl Window {
             frame_index,
         };
 
+        // HERDR: an image that gives its pixels up once uploaded (`RenderImage::new_released`).
+        let held = data.pixels();
         let tile = self
             .sprite_atlas
             .get_or_insert_with(params.clone().into(), &mut || {
-                Ok(Some((
-                    data.size(frame_index),
-                    Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
-                    ),
-                )))
+                let bytes = match (&held, data.as_bytes(frame_index)) {
+                    (Some(held), _) => Cow::Borrowed(held.as_slice()),
+                    (None, Some(bytes)) => Cow::Borrowed(bytes),
+                    (None, None) => Cow::Owned(data.restored().context("the image's pixels are gone")?),
+                };
+                Ok(Some((data.size(frame_index), bytes)))
             })?
             .expect("Callback above only returns Some");
-        self.image_tiles.insert(params, (tile, Some(data)));
+        if held.is_some() && data.lives_on_texture() {
+            data.set_pixels(None);
+        }
+        self.image_tiles.insert(params, (tile, Arc::downgrade(&data), Some(data)));
 
         let sub_tile = if visible_bounds == image_bounds {
             tile
@@ -5301,7 +5326,7 @@ impl Window {
     /// Images referenced by the window's current image tiles.
     #[cfg(any(test, feature = "test-support"))]
     pub fn displayed_images(&self) -> Vec<Arc<RenderImage>> {
-        self.image_tiles.values().filter_map(|(_, image)| image.clone()).collect()
+        self.image_tiles.values().filter_map(|(_, _, image)| image.clone()).collect()
     }
 
     /// Returns whether a particular frame is present in the sprite atlas.

@@ -93,7 +93,7 @@ else
     <key>NSAppleEventsUsageDescription</key><string>Terminal programs running in Canopy can use AppleScript to control other apps.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>LSEnvironment</key><dict/></dict></plist>
+    <key>LSEnvironment</key><dict><key>MallocSpaceEfficient</key><string>1</string></dict></dict></plist>
 PLIST
   scripts/mac-sign "$app"
   tar -czf "$out" -C "$work" Canopy.app

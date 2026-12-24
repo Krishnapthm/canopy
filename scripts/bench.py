@@ -93,6 +93,15 @@ while True:
 """
 
 
+# Prints three times the scrollback a terminal keeps, then sits idle.
+HISTORY = r"""
+import time
+for i in range(30000):
+    print(f"\033[3{i % 7 + 1}m{i:6}\033[0m the agent read the diff, ran the tests and wrote a careful patch for file {i * 7919 % 1000}.rs")
+time.sleep(1e6)
+"""
+
+
 def write_pdf(path, pages):
     """A plain text PDF of `pages` pages, so the memory scene needs no fixture file."""
     objs = ["<< /Type /Catalog /Pages 2 0 R >>",
@@ -259,6 +268,27 @@ def rusage(pid):
             "footprint": f(7), "peak_footprint": f(28)}
 
 
+def dirty_mb(pid):
+    """macOS: the pages a process really keeps in memory or swap (vmmap). The
+    footprint can read lower: pages an allocator marked reusable and then used
+    again stay out of it."""
+    if sys.platform != "darwin":
+        return None
+    out = subprocess.run(["vmmap", "-summary", str(pid)], capture_output=True, text=True).stdout
+    total = next((line.split() for line in out.splitlines() if line.startswith("TOTAL ")), None)
+    mb = lambda s: float(s.rstrip("KMG")) * {"K": 1 / 1024, "M": 1, "G": 1024}.get(s[-1], 1 / 2**20)
+    return round(mb(total[3]) + mb(total[4])) if total else None
+
+
+def display():
+    """macOS: the main display in pixels. A window's buffers follow it, so only
+    runs on the same display compare."""
+    if sys.platform != "darwin":
+        return None
+    js = "ObjC.import('AppKit'); const s = $.NSScreen.mainScreen, f = s.frame.size, k = s.backingScaleFactor; `${f.width * k}x${f.height * k} at ${k}x`"
+    return subprocess.run(["osascript", "-l", "JavaScript", "-e", js], capture_output=True, text=True).stdout.strip()
+
+
 def rss_mb(pid):
     if sys.platform == "win32":
         rss = windows_process(pid)[1]
@@ -317,7 +347,7 @@ def launch(bin, log):
     for fd in (1, 2):
         lib.posix_spawn_file_actions_adddup2(ctypes.byref(actions), log.fileno(), fd)
     strings = lambda items: (ctypes.c_char_p * (len(items) + 1))(*[i.encode() for i in items], None)
-    argv, envp = strings([bin]), strings([f"{k}={v}" for k, v in env().items()])
+    argv, envp = strings([bin]), strings([f"{k}={v}" for k, v in (env() | APP_ENV).items()])
     rc = lib.posix_spawn(ctypes.byref(pid), bin.encode(), ctypes.byref(actions), ctypes.byref(attr), argv, envp)
     lib.posix_spawn_file_actions_destroy(ctypes.byref(actions))
     lib.posix_spawnattr_destroy(ctypes.byref(attr))
@@ -365,6 +395,8 @@ def frame_lines():
         return 0
 
 
+# macOS: what the bundle's LSEnvironment gives the app and a bare binary lacks (scripts/package).
+APP_ENV = {"MallocSpaceEfficient": "1"}
 ONLY = None  # --only: measure this scenario alone (the others are still set up)
 
 
@@ -406,6 +438,7 @@ def measure(name, app, seconds, sample):
         mb = lambda b: round(b / 2**20)
         row["app_footprint_mb"] = mb(ru_after[0]["footprint"])
         row["app_peak_mb"] = mb(ru_after[0]["peak_footprint"])
+        row["app_dirty_mb"] = dirty_mb(app)
         row["core_footprint_mb"] = mb(sum(r["footprint"] for r in ru_after[1:]))
         helper_pids = [p for p in app_helpers(app) if p not in every]  # the core is counted below
         helpers = [r for r in map(rusage, helper_pids) if r]
@@ -428,7 +461,7 @@ def measure(name, app, seconds, sample):
     if "minstr" in row:
         print(f"{name:16} {row['minstr']:7.1f} Minstr/s {row['mw']:6.1f} mW {row['wakeups']:6.1f} wakeups/s  (app+core+holder)  "
               f"app: user {row['app_user_ms']} ms/s, kernel {row['app_system_ms']} ms/s", flush=True)
-        print(f"{name:16} memory: total {row['total_footprint_mb']} MB (window mean {row['total_mean_mb']}, max {row['total_max_mb']}) = app {row['app_footprint_mb']} MB (peak {row['app_peak_mb']}) "
+        print(f"{name:16} memory: total {row['total_footprint_mb']} MB (window mean {row['total_mean_mb']}, max {row['total_max_mb']}) = app {row['app_footprint_mb']} MB (peak {row['app_peak_mb']}, dirty {row['app_dirty_mb']}) "
               f"+ {row['helpers']} helpers {row['helpers_footprint_mb']} MB + core+{len(holders)} holders {row['core_footprint_mb']} MB", flush=True)
     print(f"{name:16} window {row['window_end']} render-to-paint elapsed {row['render_to_paint_ms']} ms/draw", flush=True)
     print(f"{name:16} app {row['app_cpu']:5.1f}%  core {row['core_cpu']:5.1f}%  holder {row['holder_cpu']:5.1f}%  "
@@ -446,16 +479,20 @@ def main():
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--zoom", type=float, default=1.0)
-    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "memory"], default="all",
+    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "memory", "memory-long"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
                     "titles: eight agents whose titles spin after a prefix; "
                     "panes: ten shells on the canvas, one of them a plain spinner; "
-                    "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane")
+                    "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane; "
+                    "memory-long: a day of use in short: a still window, zooming, full histories, then everything closed")
+    ap.add_argument("--bare", action="store_true", help="macOS: start the app without its bundle's environment")
     ap.add_argument("--only", help="measure only this scenario, e.g. spinners+stream")
     a = ap.parse_args()
     if a.seconds <= 0:
         ap.error("--seconds must be positive")
     global ONLY, ROOT, SESSION
+    if a.bare:
+        APP_ENV.clear()
     ONLY = a.only
     bin = os.path.abspath(a.bin)
 
@@ -463,7 +500,7 @@ def main():
     SESSION = "hb" + os.path.basename(ROOT)[-6:]
     print(f"bench: {ROOT}", flush=True)
     with open(f"{ROOT}/run.json", "w") as f:
-        json.dump(dict(vars(a), bin=bin, python=sys.executable, platform=sys.platform, session=SESSION), f, indent=1)
+        json.dump(dict(vars(a), bin=bin, python=sys.executable, platform=sys.platform, session=SESSION, display=display()), f, indent=1)
     os.makedirs(f"{ROOT}/home")
     with open(f"{ROOT}/home/shared.json", "w") as f:
         json.dump({"frame.welcomed": True, "layout": "main"}, f)
@@ -547,6 +584,31 @@ def main():
                 f.write("<!doctype html><title>bench</title><h1>bench</h1><p>A local page.</p>")
             do(bin, "canvas.pane_new", {"kind": "browser", "url": f"{ROOT}/page.html"})
             rows.append(measure("memory-browser", app.pid, a.seconds, a.sample))
+            return
+        if a.set == "memory-long":
+            do(bin, "space.new", {"name": "bench", "folder": ROOT})
+            write_pdf(f"{ROOT}/doc.pdf", 30)
+            panes = [do(bin, "canvas.pane_new", args)["pane"] for args in (
+                {"kind": "mod:note"}, {"kind": "file", "path": f"{HERE}/bench_compare.py"}, {"kind": "file", "path": f"{ROOT}/doc.pdf"})]
+            for _ in range(3):
+                do(bin, "tab.new", {})
+            do(bin, "canvas.fit_all")
+            time.sleep(8)
+            rows.append(measure("memory-still", app.pid, a.seconds, a.sample))
+            for _ in range(6):
+                for step in ["zoom_in"] * 6 + ["zoom_out"] * 9 + ["fit_all"]:
+                    do(bin, f"canvas.{step}")
+                    time.sleep(0.15)
+            rows.append(measure("memory-zoomed", app.pid, a.seconds, a.sample))
+            opened = [do(bin, "tab.new", {"name": f"history{i}", "argv": [sys.executable, "-u", "-c", HISTORY]})["terminal"] for i in range(8)]
+            time.sleep(12)  # print it all, then settle
+            rows.append(measure("memory-history", app.pid, a.seconds, a.sample))
+            for terminal in opened:
+                subprocess.run(["hc", "kill", terminal], env=env(), capture_output=True)
+            for pane in panes:
+                do(bin, "canvas.close", {"pane": pane, "confirmed": True})
+            time.sleep(3)
+            rows.append(measure("memory-closed", app.pid, a.seconds, a.sample))
             return
         if a.set == "titles":
             do(bin, "space.new", {"name": "bench", "folder": ROOT, "argv": reports("prefixed")})

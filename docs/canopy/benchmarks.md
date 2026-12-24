@@ -59,53 +59,89 @@ It measures three stages, each over 20 seconds:
 - `memory-scene`: four idle shells, an agent streaming output (the bench's `agent.py`), a note, `scripts/bench_compare.py` in a file pane and a generated 30 page PDF.
 - `memory-browser`: the scene plus a browser pane on a local page.
 
-Each stage reports physical footprint (the number Activity Monitor shows) for the app, its helpers, and the core with its holders. The headline is the mean of their total, sampled once a second, because memory moves with every frame. A single reading taken while a frame is in flight can be 15 MB off.
+Each stage reports physical footprint (the number Activity Monitor shows) for the app, its helpers, and the core with its holders. It also reports the app's **dirty** memory from `vmmap`: the pages it really keeps in memory or swap. That is the stricter number. The footprint can read up to 16 MB lower, because pages the allocator marked reusable and then used again stay out of it. The headline is the mean of their total, sampled once a second, because memory moves with every frame. A single reading taken while a frame is in flight can be 15 MB off.
+
+`--set memory-long` is a day of use in short, for what builds up:
+
+- `memory-still`: four shells, the note, the file and the PDF, with nothing moving.
+- `memory-zoomed`: after zooming in and out six times.
+- `memory-history`: eight more terminals that each printed 30,000 lines, so their histories are full.
+- `memory-closed`: after closing the terminals and the panes.
 
 How it counts:
 
 - **Helpers** are the processes macOS holds the app responsible for: its children and the WebKit services a browser pane starts. The bench starts the app the way the Dock does, responsible for itself (`posix_spawn` with responsibility disclaimed), then activates it so its window draws. Started from a terminal instead, those services would count against the terminal.
 - **Programs in terminals** are not counted. They belong to the core's holders, and they are your work, not Canopy.
+- **The app's environment** is the one its bundle gives it (`LSEnvironment` in `scripts/package`), which a bare binary lacks. Pass `--bare` for a build from before it.
 - **The home** starts with `browser-store-clean`, as after a clean quit. A first ever start still clears the browser store once, which loads WebKit.
 
 Run each build twice and use the second run, or run a short warm-up first (`--seconds 2`). The first run of a new binary compiles Metal shaders and starts `MTLCompilerService`, a helper that later runs skip. Discard any run whose scene draws fewer than 5 frames a second: a covered window or a locked Mac draws nothing, and an undrawn window holds less memory. Run one benchmark window at a time, since another app's window in front stops yours from drawing.
 
 ### Results
 
-2026-12-11, MacBook Air (Apple silicon), macOS 27.2.1, built-in display 2560x1664 at 2x, window 2560x1640 pixels, core `hc` 0.1.23, release builds, window drawing about 20 frames a second. Mean total footprint over each stage, two runs per build, alternating.
+2026-12-24, MacBook Air (M2, 16 GB), macOS 27.2.1, built-in display, window 2560x1640 pixels, core `hc` 0.1.23, release builds. Total of app, helpers and core in MB, with the lowest and highest: the mean of four runs before and three after, `--seconds 10`. Runs that drew no frames, because the window was covered, were discarded.
 
-| Stage | Before (`79631ae`) | After (`claude-perf/quarter-memory`) |
-|---|---|---|
-| Launch | 123, 126 MB | 99, 99 MB |
-| Scene | 209, 210 MB | 164, 173 MB |
-| Scene with a browser pane | 279, 279 MB | 238, 247 MB |
-
-Render to paint stayed at about 4.0 ms a draw in both builds.
-
-Where the app's scene memory went (`footprint`, one run each):
-
-| Category | Before | After | What changed |
+| Stage | Before (`eb73b3eb`) | After (`perf/memory-footprint`) | App alone, dirty |
 |---|---|---|---|
-| IOSurface | 49 MB | 33 MB | The window keeps two drawables instead of three. Each is 2560x1640x4 bytes, 16 MB. |
-| Owned physical footprint, graphics | 19 MB | 1.5 MB | The texture paths are drawn into fits the largest group of paths in a frame (corner notches, wires), not the whole window, and is purgeable between frames. |
-| Malloc Large | 28 to 31 MB | 24 MB | The unused hang monitor journal no longer touches its 4 MB ring. PDF pages two or more away from the visible ones wait deflated. |
-| IOAccelerator, graphics | 13 to 15 MB | 11 MB | Pooled instance buffers are purgeable between frames. |
+| Launch | 95 (94 to 96) | 54 (53 to 56) | 72 to 46 |
+| Scene, an agent streaming | 150 (144 to 162) | 85 (80 to 88) | 127 to 82 |
+| Scene with a browser pane | 217 (208 to 238) | 151 (149 to 153) | 147 to 102 |
+| Still window | 125 (124 to 126) | 64 (60 to 71) | 100 to 58 |
+| After zooming | 140 (136 to 145) | 75 (70 to 78) | 114 to 70 |
+| Eight full histories | 366 (357 to 382) | 149 (143 to 159) | 276 to 76 |
+| Everything closed again | 222 (176 to 245) | 105 (100 to 114) | 175 to 66 |
 
-A start whose browser store is known to be empty no longer loads WebKit for the startup removal.
+What each pane adds to the app (dirty MB without the window's own buffers, one run, a few seconds after opening):
 
-### What is left, and the floor
+| Pane | Before | After |
+|---|---|---|
+| Five idle shells | 7.6 | 0.7 |
+| Five notes | 4.2 | 3.2 |
+| A Python file | 9.0 | 1.2 |
+| A 30 page PDF | 68 | 21 |
 
-What the after build still holds in the scene (139 MB app):
+One run each, so read them to within a few MB; the new build with the bundle's malloc setting. Before, a PDF pane read anywhere from 42 to 169 MB, because the allocator held on to what rendering had freed.
 
-- 33 MB of drawables. Two window sized buffers are the minimum `CAMetalLayer` allows.
-- 51 MB of small allocations. About half is live data: syntect's compiled regular expressions for highlighting the Python file (about 15 MB, mostly the NFAs every match needs), GPUI's text and layout caches, terminal render rows (about 1 MB a terminal in ghostty's render state) and AppKit. The rest is allocator slack, free space inside partly used pages. `malloc_zone_pressure_relief` returns none of it, and mimalloc for Rust's allocations measured no better (79 MB of heap against 78 MB), so neither shipped.
-- 24 MB of large allocations, mostly the PDF's visible page bitmaps at Retina resolution.
-- 11 MB of GPU atlas: glyphs and the PDF pages shown.
-- About 15 MB of system memory: dyld data, stacks, Core Animation and driver command storage.
+A frame of the scene takes 12.8 million instructions before and after. The bundle's malloc setting makes it 13.2 million, 3% more (12 seconds each). Compare instructions, not milliseconds: the same frame took 1.3 or 6.6 ms depending on the core macOS ran it on.
 
-Outside the app, 25 MB:
+To compare two builds yourself, use this branch's script for both. The build from before needs `--bare`:
 
-- The core and its holder, 11 to 13 MB. `hc` is a separate binary, not built from this repository.
-- `com.apple.SafariPlatformSupport.Helper`, 10 to 13 MB. macOS starts it on the app's behalf at launch. Its cause was not found. Loading WebKit, an Edit menu, a Services menu and the startup store removal were each ruled out, and a bare Metal window started the same way has no helpers.
-- An `hc` client, 2 MB.
+```sh
+scripts/bench.py --bin <old-build> --bare --set memory --seconds 10
+scripts/bench.py --bin <new-build> --set memory --seconds 10
+scripts/bench.py --bin <old-build> --bare --set memory-long --seconds 10
+scripts/bench.py --bin <new-build> --set memory-long --seconds 10
+```
 
-The floor: a bare AppKit app that shows one double buffered Metal window of the same size and draws a cleared frame (no text, no panes) holds 49 MB, in three of three runs. Add the core and the floor for a GPU drawn window of this size is about 60 MB, before Canopy draws anything. A quarter of the before scene is 52 MB, so it is below that floor. The 33 MB of drawables follow from the window size alone: a smaller window lowers every number in the table.
+### What changed
+
+| Cause | Fix |
+|---|---|
+| Every canvas terminal was attached twice, through its cell and its tab's pane, with two copies of its screen and history. | One view for both. It moves along when the layout changes between canvas and tabs. A layout with an agent block beside the canvas still keeps two. |
+| History stayed unpacked: 9.4 MB per copy when full. | Ghostty's own LZ4 pages, two seconds after output settles, a millisecond at a time. |
+| Terminals off screen kept their drawing state, 1 to 2 MB each. | Let go, and read again when shown. |
+| A still window kept its second buffer, 16 MB. | Dropped after a second without a frame. |
+| Password autofill started `SafariPlatformSupport.Helper`, 10 to 12 MB, for the first text field focused. | Turned off by the switch macOS 26 and later read. |
+| A shown picture or PDF page was held in memory and on the GPU. | On the GPU only. PDF pages out of sight wait deflated. One of up to 900 KB deflated (a page of text: 4 ms) unpacks while drawing. Larger ones, such as scans at up to 50 ms, unpack in the background one page ahead. |
+| Decoded images nobody shows stayed, up to 128 MB. | Gone after a minute. |
+| Syntax highlighting kept its compiled regular expressions, 11 MB or more. | Gone 5 seconds after opening a file, a minute after typing. |
+| Each zoom level left its glyphs in the atlas, in CoreGraphics' cache and in two of GPUI's. | All trimmed together after a megabyte of new glyphs. |
+| The system allocator kept freed memory. | The bundle asks for the space efficient mode. |
+
+### What is left, and why
+
+**The floor.** A bare AppKit app with one empty Metal window of 2940x1716 pixels holds 39 MB: 20 MB for the buffer on screen, 10 MB of AppKit's own heap, 9 MB of system libraries and driver memory. Canopy at launch is at 46 MB with a slightly smaller buffer (16 MB).
+
+- **One window buffer, 16 MB; two while drawing.** `CAMetalLayer` accepts two or three, and the one on screen has to exist. It follows the window's size alone.
+- **About 17 MB of heap at launch.** Some 80,000 small allocations with no owner above 0.4 MB, apart from GPUI's frame arenas: AppKit and CoreFoundation 6 MB, the mod runtime 2 MB, GPUI's scene, layout and text caches.
+- **System libraries, 11 MB.** dyld data, stacks, Core Animation. The bare app has 7 MB of it.
+- **A shown picture is its pixels.** A 2560x1640 image is 16.7 MB on the GPU, once. Less means a lower resolution than the pane may show at the next zoom.
+- **WebKit, 37 MB for the first browser pane.** Its content, GPU and network processes are Apple's. Pages at rest stay loaded on purpose, so a video can keep playing.
+- **The core, 11 MB, and about 7 MB per full history.** `hc` is a separate program. With eight full histories its server holds 38 MB of the same Ghostty pages, unpacked, and its holder 22 MB. It could pack them with the same call.
+
+Tried and not kept:
+
+- `malloc_zone_pressure_relief` returns 0 bytes here.
+- Precompiled shaders would avoid `MTLCompilerService` (27 MB, only on the first start of a new build), but need Xcode's Metal toolchain at build time.
+
+The first frame after a still second makes the second buffer again: 1.1 ms on the CPU instead of 0.15, and 4 ms until the GPU is done instead of 1.

@@ -1,5 +1,10 @@
 // HERDR: built-in pure-Rust syntax highlighting for script editors, adapted from Base's showcase.
-use std::{collections::HashMap, ops::Range, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use gpui::{Context, HighlightStyle, SharedString, Window};
 use gpui_base::input::{
@@ -10,9 +15,62 @@ use syntect::{
     util::LinesWithEndings,
 };
 
-/// Loading the default syntax definitions deserializes a few megabytes, so share
-/// one set across every highlighter instance.
-static SYNTAX_SET: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
+/// HERDR: the syntax definitions, shared by every highlighter while files are being colored. Their
+/// regexes compile as a language needs them and hold about 11 MB for one file, but a colored file
+/// only needs its ranges, so `let_go_when_unused` drops the set.
+static SYNTAX_SET: Mutex<Loaded> = Mutex::new(Loaded { set: None, until: None, waiting: false });
+
+struct Loaded {
+    set: Option<Arc<SyntaxSet>>,
+    /// How long it is kept.
+    until: Option<Instant>,
+    /// A `let_go_when_unused` is waiting.
+    waiting: bool,
+}
+
+/// Opening a file next to another one finds the regexes compiled.
+const KEPT_AFTER_OPENING: Duration = Duration::from_secs(5);
+/// Compiling again takes 25 to 50 ms, which someone typing should not meet at every pause.
+const KEPT_AFTER_EDITING: Duration = Duration::from_secs(60);
+
+/// Opening a file arrives as edits too: an empty one when the highlighter is made, and one that
+/// sets the whole text.
+fn kept_after(edit: Option<InputEdit>, text_len: usize) -> Duration {
+    let typed = edit.is_some_and(|edit| {
+        let changes = edit.old_end_byte > edit.start_byte || edit.new_end_byte > edit.start_byte;
+        changes && !(edit.start_byte == 0 && edit.new_end_byte == text_len)
+    });
+    if typed { KEPT_AFTER_EDITING } else { KEPT_AFTER_OPENING }
+}
+
+fn syntax_set() -> Arc<SyntaxSet> {
+    SYNTAX_SET.lock().unwrap().set.get_or_insert_with(|| Arc::new(SyntaxSet::load_defaults_newlines())).clone()
+}
+
+fn let_go_when_unused(kept: Duration, cx: &mut gpui::App) {
+    {
+        let mut loaded = SYNTAX_SET.lock().unwrap();
+        loaded.until = loaded.until.max(Some(Instant::now() + kept));
+        if std::mem::replace(&mut loaded.waiting, true) {
+            return;
+        }
+    }
+    cx.spawn(async move |cx| {
+        let mut wait = kept;
+        loop {
+            cx.background_executor().timer(wait).await;
+            let mut loaded = SYNTAX_SET.lock().unwrap();
+            let left = loaded.until.map_or(Duration::ZERO, |until| until.saturating_duration_since(Instant::now()));
+            if left.is_zero() {
+                loaded.waiting = false;
+                loaded.set = None;
+                return;
+            }
+            wait = left;
+        }
+    })
+    .detach();
+}
 
 /// A small, WASM-compatible example adapter for Base's parser-independent
 /// highlighting API. Syntect identifies scopes; the application-owned resolver
@@ -29,7 +87,7 @@ pub(crate) struct SyntectHighlighter {
 
 impl SyntectHighlighter {
     pub(crate) fn new(language: &str) -> Option<Self> {
-        find_syntax(language)?;
+        find_syntax(&syntax_set(), language)?;
 
         Some(Self {
             language: language.to_owned().into(),
@@ -56,10 +114,8 @@ impl SyntectHighlighter {
     }
 }
 
-fn find_syntax(language: &str) -> Option<&'static SyntaxReference> {
-    SYNTAX_SET
-        .find_syntax_by_token(language)
-        .or_else(|| SYNTAX_SET.find_syntax_by_extension(language))
+fn find_syntax<'a>(set: &'a SyntaxSet, language: &str) -> Option<&'a SyntaxReference> {
+    set.find_syntax_by_token(language).or_else(|| set.find_syntax_by_extension(language))
 }
 
 impl InputHighlighter for SyntectHighlighter {
@@ -69,24 +125,26 @@ impl InputHighlighter for SyntectHighlighter {
 
     fn update(
         &mut self,
-        _edit: Option<InputEdit>,
+        edit: Option<InputEdit>,
         text: &Rope,
         folding: bool,
         _window: &mut Window,
-        _cx: &mut Context<EditorState>,
+        cx: &mut Context<EditorState>,
     ) {
+        let_go_when_unused(kept_after(edit, text.len()), cx);
+        let set = syntax_set();
         // `syntect` has no incremental mode, so the whole document is reparsed.
         // Read the rope once and reuse that string for folding too.
         let text = text.to_string();
-        let syntax = find_syntax(self.language.as_ref())
-            .unwrap_or_else(|| SYNTAX_SET.find_syntax_plain_text());
+        let syntax = find_syntax(&set, self.language.as_ref())
+            .unwrap_or_else(|| set.find_syntax_plain_text());
         let mut parser = ParseState::new(syntax);
         let mut scopes = ScopeStack::new();
         let mut offset = 0;
         self.highlights.clear();
 
         for line in LinesWithEndings::from(&text) {
-            if let Ok(operations) = parser.parse_line(line, &SYNTAX_SET) {
+            if let Ok(operations) = parser.parse_line(line, &set) {
                 let mut cursor = 0;
                 for (index, operation) in operations {
                     self.push_highlight(offset + cursor..offset + index, &scopes);
@@ -275,13 +333,35 @@ mod tests {
     }
 
     #[test]
+    fn only_typing_keeps_the_syntax_definitions_long() {
+        let edit = |start, old_end, new_end| {
+            let at = gpui_base::input::Point { row: 0, column: 0 };
+            Some(InputEdit {
+                start_byte: start,
+                old_end_byte: old_end,
+                new_end_byte: new_end,
+                start_position: at,
+                old_end_position: at,
+                new_end_position: at,
+            })
+        };
+        for opening in [None, edit(0, 0, 0), edit(0, 0, 100), edit(0, 80, 100)] {
+            assert_eq!(kept_after(opening, 100), KEPT_AFTER_OPENING);
+        }
+        for typing in [edit(5, 5, 6), edit(5, 6, 5), edit(0, 0, 1), edit(99, 99, 100)] {
+            assert_eq!(kept_after(typing, 100), KEPT_AFTER_EDITING);
+        }
+    }
+
+    #[test]
     fn semantic_overrides_and_nested_names_resolve() {
         let color = gpui::rgb(0xc678dd).into();
         let styles = SyntaxStyles(HashMap::from([("string".into(), color)]));
         assert_eq!(styles.style("string.escape").unwrap().color, Some(color));
         assert!(styles.style("keyword").is_some());
-        assert!(find_syntax("rust").is_some());
-        assert!(find_syntax("rs").is_some());
-        assert!(find_syntax("unknown-language").is_none());
+        let set = syntax_set();
+        assert!(find_syntax(&set, "rust").is_some());
+        assert!(find_syntax(&set, "rs").is_some());
+        assert!(find_syntax(&set, "unknown-language").is_none());
     }
 }

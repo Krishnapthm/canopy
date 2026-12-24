@@ -50,6 +50,20 @@ impl PlatformAtlas for MetalAtlas {
         self.0.lock().remove(key);
     }
 
+    // HERDR: an image leaving the screen takes its pixels back (gpui's `RenderImage::new_released`).
+    fn read(&self, key: &AtlasKey) -> Option<Vec<u8>> {
+        let state = self.0.lock();
+        if !state.backend.supports_shared_storage {
+            return None;
+        }
+        let tile = state.tile(key)?;
+        Some(state.backend.texture(tile.texture_id)?.download(tile.bounds))
+    }
+
+    fn trim(&self, live: &mut dyn FnMut() -> gpui::LiveTiles) -> bool {
+        self.0.lock().trim(live)
+    }
+
     fn remove_svg(&self, path: &str) {
         self.0.lock().remove_svg(path);
     }
@@ -139,7 +153,9 @@ impl MetalAtlasTextures {
             width: DevicePixels(16384),
             height: DevicePixels(16384),
         };
-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
+        // HERDR: a tile too big for a shared texture gets one of its own size, not padded to 1024.
+        let shared = min_size.width <= DEFAULT_ATLAS_SIZE.width && min_size.height <= DEFAULT_ATLAS_SIZE.height;
+        let size = if shared { DEFAULT_ATLAS_SIZE } else { min_size.min(&MAX_ATLAS_SIZE) };
         let texture_descriptor = metal::TextureDescriptor::new();
         texture_descriptor.set_width(size.width.into());
         texture_descriptor.set_height(size.height.into());
@@ -243,6 +259,19 @@ impl MetalAtlasTexture {
             bytes.as_ptr() as *const _,
             bounds.size.width.to_bytes(self.bytes_per_pixel()) as u64,
         );
+    }
+
+    fn download(&self, bounds: Bounds<DevicePixels>) -> Vec<u8> {
+        let region = metal::MTLRegion::new_2d(
+            bounds.origin.x.into(),
+            bounds.origin.y.into(),
+            bounds.size.width.into(),
+            bounds.size.height.into(),
+        );
+        let row = bounds.size.width.to_bytes(self.bytes_per_pixel()) as usize;
+        let mut bytes = vec![0; row * bounds.size.height.0 as usize];
+        self.metal_texture.get_bytes(bytes.as_mut_ptr().cast(), row as u64, region, 0);
+        bytes
     }
 
     fn bytes_per_pixel(&self) -> u8 {
@@ -396,6 +425,48 @@ mod tests {
         atlas.remove(&big_key_a);
         let tile_b = insert_tile(&atlas, big_key_b, big);
         assert_eq!(tile_b.texture_id, keeper_tile.texture_id);
+    }
+
+    #[test]
+    fn read_returns_the_uploaded_pixels() {
+        let Some(atlas) = create_atlas() else {
+            return;
+        };
+        let size = Size { width: DevicePixels(3), height: DevicePixels(2) };
+        let pixels: Vec<u8> = (0..24).collect();
+        // Another tile first, so this one does not start at the origin.
+        insert_tile(&atlas, make_image_key(1, 0), Size { width: DevicePixels(64), height: DevicePixels(64) });
+        let key = make_image_key(2, 0);
+        atlas.get_or_insert_with(key.clone(), &mut || Ok(Some((size, Cow::Borrowed(&pixels[..]))))).unwrap();
+        assert_eq!(atlas.read(&key), Some(pixels.clone()));
+        atlas.remove(&key);
+        assert_eq!(atlas.read(&key), None);
+    }
+
+    #[test]
+    fn trim_drops_icons_no_scene_uses() {
+        let Some(atlas) = create_atlas() else {
+            return;
+        };
+        let size = Size { width: DevicePixels(512), height: DevicePixels(512) };
+        // One icon at ten sizes' worth of tiles, a quarter megabyte each.
+        let tiles: Vec<_> = (0..10)
+            .map(|i| {
+                let key = AtlasKey::Svg(gpui::RenderSvgParams { path: format!("{i}").into(), size });
+                let tile = atlas
+                    .get_or_insert_with(key.clone(), &mut || Ok(Some((size, Cow::Owned(vec![0; 512 * 512])))))
+                    .unwrap()
+                    .unwrap();
+                (key, tile)
+            })
+            .collect();
+        let live = |tile: &AtlasTile| [(tile.texture_id, tile.tile_id.0)].into_iter().collect::<gpui::LiveTiles>();
+        assert!(atlas.trim(&mut || live(&tiles[9].1)));
+        let kept = |key: &AtlasKey| atlas.0.lock().contains(key);
+        assert!(kept(&tiles[9].0));
+        assert!(tiles[..9].iter().all(|(key, _)| !kept(key)));
+        // Little was added since, so the next frames leave the atlas alone.
+        assert!(!atlas.trim(&mut || unreachable!()));
     }
 
     #[test]

@@ -12,21 +12,22 @@ Release builds on a MacBook Air (Apple silicon), macOS 27.2.1, window 2560x1640.
 | What | Result |
 | --- | --- |
 | Render to paint, busy scene | About 4 ms per draw, before GPU presentation |
-| Memory at launch | 99 MB |
-| Memory, busy scene | 164 to 173 MB |
-| Memory with a browser pane added | 238 to 247 MB |
+| Memory at launch | 53 to 56 MB |
+| Memory, busy scene | 80 to 88 MB |
+| Memory with a browser pane added | 149 to 153 MB |
+| Memory, eight more terminals with full history | 143 to 159 MB |
 | Idle CPU, orchestrator in (debug build) | 0.1% |
-| Each extra terminal (debug build) | About 1.3 MB |
 
-<!-- gap: idle CPU and per-terminal memory are measured on debug builds only; no release-build figures -->
+<!-- gap: idle CPU is measured on a debug build only; no release-build figure -->
 
-Memory counts the app, its helpers and herdr-core together. It is about a fifth lower than the previous build. Adding the orchestrator left idle CPU unchanged.
+Memory counts the app, its helpers and herdr-core together. It is 30 to 59% lower than the build before it. Adding the orchestrator left idle CPU unchanged.
 
 ## why
 
 - The app is native Rust, drawn on the GPU.
 - Nothing polls while you are idle.
 - Only panes that changed repaint.
+- What you aren't looking at gives its memory back: terminal history is compressed, and pictures stay on the GPU only.
 - Terminals run in a separate core, so the window only has to draw them.
 
 ## not measured

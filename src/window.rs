@@ -1627,6 +1627,12 @@ impl AppWindow {
         self.model.pane_of(addr).and_then(|p| self.terms.get(&p)).or_else(|| self.terms.get(block).filter(|t| t.address == addr))
     }
 
+    /// The terminal view of a tab's pane: its own, or the canvas cell's when that is the one
+    /// attached (`sync` never attaches a terminal twice).
+    fn tab_term(&self, pane: &str) -> Option<&Term> {
+        self.terms.get(pane).or_else(|| self.terms.get(&canvas_view::cell_slot(&self.model.address_of(pane)?)))
+    }
+
     /// What's on screen now, for done-vs-seen.
     fn visible_addresses(&self) -> Vec<String> {
         let (terms, _) = self.visible();
@@ -1710,10 +1716,14 @@ impl AppWindow {
         }
         // Every tab's terminals stay attached (only visible ones are drawn): tab
         // switches are instant and kitty images survive, which a repaint can't bring back.
+        // One on the canvas already is, through its cell: a second view would hold its screen
+        // and history twice and take its output twice. An agent block draws a view of its own, and
+        // which agent it shows can change without a `sync`, so beside one every pane keeps its view.
+        let shared = !self.shows_agent();
         for c in self.model.tabs() {
             for n in c.root.terminals() {
                 if let Some(a) = n.terminal()
-                    && !terms.iter().any(|(id, _)| *id == n.id)
+                    && !terms.iter().any(|(id, _)| *id == n.id || (shared && *id == canvas_view::cell_slot(a)))
                 {
                     terms.push((n.id.clone(), a.to_owned()));
                 }
@@ -1727,7 +1737,15 @@ impl AppWindow {
             let rec = self.live.get(&address);
             let dim = |k: &str, d: u64| rec.and_then(|r| r.get(k)).and_then(Value::as_u64).unwrap_or(d) as u16;
             let size_hint = (dim("cols", 120), dim("rows", 40));
-            let view = cx.new(|cx| TerminalView::attach(self.core.clone(), address.clone(), size_hint, cx));
+            // Between the canvas and a tab the view moves, with its images, search and text zoom.
+            let moved = self.terms.iter().find(|(slot, t)| t.address == address && !want_terms.contains(*slot)).map(|(slot, _)| slot.clone());
+            let view = match moved.and_then(|slot| self.terms.remove(&slot)) {
+                Some(t) => {
+                    t.view.update(cx, |v, cx| v.leave_canvas(cx));
+                    t.view
+                }
+                None => cx.new(|cx| TerminalView::attach(self.core.clone(), address.clone(), size_hint, cx)),
+            };
             let sub = self.setup_term(&view, &id, &address, window, cx);
             let focus = view.read(cx).focus_handle().clone();
             self.terms.insert(id, Term { view, address, focus, _sub: sub });
@@ -1901,7 +1919,7 @@ impl AppWindow {
 
     /// The terminal view a pane shows: the swapped-in one, else its own.
     fn pane_term(&self, pane: &str) -> Option<&Term> {
-        self.swapped.get(pane).and_then(|_| self.terms.get(&format!("{pane}{SWAP}"))).or_else(|| self.terms.get(pane))
+        self.swapped.get(pane).and_then(|_| self.terms.get(&format!("{pane}{SWAP}"))).or_else(|| self.tab_term(pane))
     }
 
     /// Key path for `terminal.copy`. Copies and clears when there is a selection.
@@ -1964,8 +1982,14 @@ impl AppWindow {
         }
     }
 
+    /// Where a pane takes the keyboard. One drawn as a canvas cell takes it only once entered:
+    /// until then the canvas has it, and its keys must not reach the terminal's program.
     fn pane_focus(&self, pane: &str, cx: &App) -> Option<FocusHandle> {
-        self.pane_term(pane).map(|t| t.view.read(cx).focus_target(cx))
+        let term = self.pane_term(pane)?;
+        let is = |other: Option<&Term>| other.is_some_and(|t| t.view == term.view);
+        let cell = is(self.terms.get(&canvas_view::cell_slot(&term.address)));
+        if cell && (self.canvas_state.mode || !is(self.focused_cell())) { return None; }
+        Some(term.view.read(cx).focus_target(cx))
     }
 
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
@@ -2056,7 +2080,7 @@ impl AppWindow {
                     }
                     let Some(addr) = p.terminal() else { continue };
                     let a = m.agents.get(addr);
-                    let title = self.terms.get(&p.id).map(|t| t.view.read(cx).title.clone()).or_else(|| {
+                    let title = self.tab_term(&p.id).map(|t| t.view.read(cx).title.clone()).or_else(|| {
                         self.live.get(addr).and_then(|r| r.get("title")).and_then(Value::as_str).map(str::to_owned)
                     });
                     panes.push(json!({
@@ -2830,6 +2854,9 @@ impl AppWindow {
             self.focused_pane = None;
             return self.sync(window, cx);
         }
+        // A canvas cell's view is its tab pane's too: that pane is what closes.
+        let pane = block.strip_prefix(canvas_view::CELL_SLOT).and_then(|address| self.model.pane_of(address));
+        let block = pane.as_deref().unwrap_or(block);
         if let Some(address) = self.model.address_of(block) {
             self.notify_launch_failure(&address, window, cx);
         }
@@ -2838,19 +2865,17 @@ impl AppWindow {
             return self.close_overlay(&id, window, cx);
         }
         // How its stream ended, for `reconcile` (`hc run --rm` leaves no record).
-        if let Some(t) = self.terms.get(block)
-            && let Some(why) = t.view.read(cx).ended.clone()
-        {
+        if let Some((address, why)) = self.tab_term(block).and_then(|t| Some((t.address.clone(), t.view.read(cx).ended.clone()?))) {
             // The program ended on its own (or was killed): its pane goes now. A
             // stream that just broke (the core died) says neither.
             let closed = matches!(why.as_str(), "exited" | "killed" | "finished");
             // Its pane goes before the live listing drops it; until then nothing may adopt it again.
-            if closed { self.closing_terminals.insert(t.address.clone(), true); }
-            if closed && self.chrome.find(block).and_then(Node::terminal) == Some(t.address.as_str()) {
+            if closed { self.closing_terminals.insert(address.clone(), true); }
+            if closed && self.chrome.find(block).and_then(Node::terminal) == Some(address.as_str()) {
                 self.chrome.remove_slot(block);
                 return self.sync(window, cx);
             }
-            if closed && self.model.address_of(block).as_deref() == Some(t.address.as_str()) {
+            if closed && self.model.address_of(block).as_deref() == Some(address.as_str()) {
                 self.model.remove_pane(block, self.has_canvas());
                 return self.sync(window, cx);
             }
@@ -5913,6 +5938,10 @@ impl Render for AppWindow {
         let tree = self.with_orchestrator(tree, window, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), cx);
+        // Everything on screen is marked by now; the rest gives its drawing back.
+        for t in self.terms.values() {
+            if !t.view.read(cx).on_screen_this_frame() { t.view.update(cx, |v, cx| v.rest_soon(cx)); }
+        }
         let tracker = self.float_tracker(cx);
         let win_tracker = self.window_tracker(cx);
         let pane_drag = self.pane_drag_layer(cx);
@@ -6332,6 +6361,97 @@ mod tests {
         }
     }
 
+    /// An image that lives on the GPU only: painted, it holds no pixels; painted again after its
+    /// texture went, it makes them again.
+    #[gpui::test]
+    fn released_images_hold_pixels_only_until_painted(cx: &mut TestAppContext) {
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        let context = cx.add_empty_window();
+        let pixels = Arc::new(vec![7u8; 2 * 2 * 4]);
+        let held = Arc::downgrade(&pixels);
+        let restored = Arc::new(AtomicUsize::new(0));
+        let count = restored.clone();
+        let image = Arc::new(gpui::RenderImage::new_released(size(2.into(), 2.into()), pixels, Box::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            Some(vec![7; 2 * 2 * 4])
+        })));
+        assert_eq!((image.frame_count(), image.size(0)), (1, size(2.into(), 2.into())));
+        let mut draw = |shown: bool| {
+            let painted = image.clone();
+            context.draw(point(px(0.), px(0.)), size(px(20.), px(20.)), move |_, _| {
+                gpui::canvas(|_, _, _| (), move |bounds, _, window, _| {
+                    if shown { window.paint_image(bounds, bounds, gpui::Corners::default(), painted.clone(), 0, false).unwrap(); }
+                }).size_full()
+            });
+        };
+        draw(true);
+        // Where a texture can't be read back, only quick ones go.
+        assert_eq!(held.upgrade().is_none(), cfg!(target_os = "macos"), "uploaded pixels are let go");
+        image.restores_quickly();
+        assert!(held.upgrade().is_none());
+        draw(true);
+        assert_eq!(restored.load(Ordering::Relaxed), 0, "still on the GPU");
+        draw(false);
+        draw(false);
+        draw(true);
+        assert_eq!(restored.load(Ordering::Relaxed), 1);
+    }
+
+    /// `pages` pages that are all one picture of noise, as a scan nearly is to deflate.
+    fn scanned_pdf(pages: usize) -> Vec<u8> {
+        let mut noise = 1u32;
+        let pixels: Vec<u8> = (0..300 * 400)
+            .map(|_| {
+                noise ^= noise << 13;
+                noise ^= noise >> 17;
+                noise ^= noise << 5;
+                noise as u8
+            })
+            .collect();
+        let kids: String = (0..pages).map(|i| format!("{} 0 R ", i + 5)).collect();
+        let draw = "300 0 0 400 0 0 cm /I Do";
+        let mut objects: Vec<Vec<u8>> = vec![
+            b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+            format!("<</Type/Pages/Count {pages}/Kids[{kids}]>>").into(),
+            [
+                format!("<</Type/XObject/Subtype/Image/Width 300/Height 400/ColorSpace/DeviceGray/BitsPerComponent 8/Length {}>>stream\n", pixels.len()).as_bytes(),
+                &pixels,
+                b"\nendstream",
+            ]
+            .concat(),
+            format!("<</Length {}>>stream\n{draw}\nendstream", draw.len()).into(),
+        ];
+        objects.extend((0..pages).map(|_| b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Contents 4 0 R/Resources<</XObject<</I 3 0 R>>>>>>".to_vec()));
+        let count = objects.len() + 1;
+        let (mut pdf, mut xref) = (b"%PDF-1.4\n".to_vec(), format!("xref\n0 {count}\n0000000000 65535 f \n"));
+        for (i, object) in objects.iter().enumerate() {
+            xref += &format!("{:010} 00000 n \n", pdf.len());
+            pdf.extend([format!("{} 0 obj\n", i + 1).as_bytes(), object, b"\nendobj\n"].concat());
+        }
+        let at = pdf.len();
+        pdf.extend(format!("{xref}trailer<</Size {count}/Root 1 0 R>>\nstartxref\n{at}\n%%EOF").bytes());
+        pdf
+    }
+
+    /// A scanned page out of sight waits deflated, and is back before it scrolls into view.
+    #[gpui::test]
+    fn scanned_pdf_pages_come_back_before_they_show(cx: &mut TestAppContext) {
+        use std::rc::Rc;
+        let path = std::env::temp_dir().join(format!("canopy-scan-{}.pdf", std::process::id()));
+        std::fs::write(&path, scanned_pdf(7)).unwrap();
+        let source = path.clone();
+        let (view, cx) = cx.add_window_view(|_, cx| gpui_pdf::PdfView::new(source, Rc::new(gpui_pdf::PdfStyle::default), Rc::new(|| 2.0), cx));
+        cx.simulate_resize(size(px(900.), px(700.)));
+        cx.run_until_parked();
+        std::fs::remove_file(&path).unwrap();
+        let (here, waits, gone) = ((true, true), (false, true), (false, false));
+        assert_eq!(view.read_with(cx, |view, _| view.held_pages()), [here, here, waits, waits, gone, gone, gone]);
+        // The second page fills the window: the third, next to it, is ready again.
+        view.update(cx, |view, cx| view.go_to_page(1, cx));
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |view, _| view.held_pages()), [here, here, here, waits, waits, gone, gone]);
+    }
+
     #[gpui::test]
     fn clipped_images_do_not_upload(cx: &mut TestAppContext) {
         use std::sync::Arc;
@@ -6404,7 +6524,9 @@ mod tests {
             cx.run_until_parked();
             let image = cx.update(|_, cx| cx.cached_asset::<ImgResourceLoader>(&resource)).unwrap().unwrap();
             assert_eq!(image.frame_count(), 1);
-            assert_eq!(&image.as_bytes(0).unwrap()[..4], &[0, 0, 255, 255]);
+            // A still from a file lives on the GPU only (`RenderImage::new_released`).
+            let released = file == &png && cfg!(target_os = "macos");
+            assert_eq!(image.as_bytes(0).map(|bytes| &bytes[..4]), (!released).then_some(&[0, 0, 255, 255][..]));
             assert!(cx.update(|window, _| window.has_image_frame_atlas_entry(&image, 0)));
             if file == &gif {
                 view.update(cx, |view, cx| { view.animate = true; cx.notify(); });
@@ -6430,7 +6552,21 @@ mod tests {
             assert!(cx.update(|window, _| window.has_image_frame_atlas_entry(&warm, 0)));
             drop(warm);
         }
+        // Nobody shows it for a minute: it goes.
+        let resource = Resource::Path(png.clone().into());
+        view.update(cx, |view, cx| { view.source = Some(resource.clone()); cx.notify(); });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| { view.source = None; cx.notify(); });
+        cx.run_until_parked();
+        cx.executor().advance_clock(std::time::Duration::from_secs(59));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| cx.cached_asset::<ImgResourceLoader>(&resource)).is_some());
+        cx.executor().advance_clock(std::time::Duration::from_secs(62));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| cx.cached_asset::<ImgResourceLoader>(&resource)).is_none());
         // Leave both the source and animation unowned in the same close operation.
+        view.update(cx, |view, cx| { view.source = Some(Resource::Path(gif.clone().into())); cx.notify(); });
+        cx.run_until_parked();
         view.update(cx, |view, cx| { view.animate = true; cx.notify(); });
         cx.run_until_parked();
         let images = cx.update(|window, _| window.displayed_images());
