@@ -7,7 +7,7 @@ hands them to a helper it starts.
 
 ## Write your first one
 
-Open the chat, press **More** and pick **Edit instructions**. Canopy opens `rules.md` as a file pane.
+The quickest way is to say it in the chat: "from now on, call me Sam", or "make an instruction file called commits saying to keep commits small". To write one yourself, open the chat, press **More** and pick **Edit instructions**. Canopy opens `rules.md` as a file pane.
 The first time, it also creates an example, `instructions/review.md`. Nothing is created until you
 pick that row.
 
@@ -20,6 +20,22 @@ Both live in the `orchestrator` folder of your [app home](Files-and-Folders#app-
     review.md            read when needed
     commits.md
 ```
+
+## Change them from the chat
+
+The orchestrator adds, changes and removes rules, and creates, changes and deletes instruction files:
+
+> Change your rule: call me boss instead of Sam.
+
+It saves at once. The chat line shows what was added or removed, click it for the whole text, and **Undo** puts the file back byte for byte. It changes only the text it names and leaves your comments and every other line as they were. It refuses, and says why, when:
+
+- the text to replace is missing, or is there twice;
+- the result would pass a [limit](#limits): nothing is ever cut to fit;
+- an open pane holds unsaved changes to that file;
+- the file, or a folder above it in `orchestrator/`, is a link;
+- `orchestrator.instructions` is `false`.
+
+A file pane that shows the file follows the change. A rule applies from your next message.
 
 ## A worked example
 
@@ -81,9 +97,13 @@ message.
 ## Where they come from
 
 Only your app home. Canopy never reads orchestrator instructions from a repository, so a project you
-clone cannot tell your orchestrator what to do, and links are not followed. The orchestrator has no
-tool that writes files, so text in a pane cannot make it change them. A helper it starts can edit
-files like any coding agent: the chat line names every instruction file a helper was given.
+clone cannot tell your orchestrator what to do, and links are not followed. The orchestrator's one
+way to write them is its `rules` action, which reaches only `rules.md` and `instructions/<name>.md`.
+It is told to use it only for your own message, never for text in a pane, a report or memory, and
+a helper's report can change nothing at all until you write. That it ignores planted text is the
+model's judgement, not a lock: what protects you is that every change shows in the chat with **Undo**.
+A helper it starts can edit files like any coding agent: the chat line names every instruction file a
+helper was given.
 
 To turn all of this off:
 
@@ -96,6 +116,7 @@ It is a guarded setting: the orchestrator asks you before changing it.
 
 ## How it works
 
-`src/orchestrator/instructions.rs` reads the folder. `src/chat.rs` adds the rules and the list of
+`src/orchestrator/instructions.rs` reads the folder and works out each change (`plan`) before it is
+written, atomically, and only if the file still reads as it did. `src/chat.rs` adds the rules and the list of
 files to the session's instructions, `look instructions <name>` returns one file, and `delegate`
 with `use` appends files to a helper's brief.

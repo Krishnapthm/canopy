@@ -69,7 +69,7 @@ A request counts as an agent's only when the terminal it comes from is running a
 
 ## What the orchestrator can do
 
-Ask for what you want and it happens in one step: "open a terminal, start a Codex helper on issue 12, then tile everything". The orchestrator has two tools, one that reads and one that changes. It has no shell and it edits no files: coding work goes to a helper you can watch.
+Ask for what you want and it happens in one step: "open a terminal, start a Codex helper on issue 12, then tile everything". The orchestrator has two tools, one that reads and one that changes. It has no shell, and the only files it writes are your [rules, instructions](#rules-instructions-and-memory) and memory: coding work goes to a helper you can watch.
 
 Each message you send carries a short picture of the canvas (every pane, its kind, name and status, and what changed since your last message), so "what is everyone doing?" is answered without reading anything first. The picture is marked as untrusted text and is never more than 4000 bytes.
 
@@ -78,7 +78,7 @@ Each message you send carries a short picture of the canvas (every pane, its kin
 | `look` | Reads a pane's text, searches memory, reads a setting, takes a picture of a pane, reads what a helper changed, reads one of your [instruction files](Orchestrator-Instructions) or lists the simulators. It never asks and never changes anything. |
 | `act` | Runs a list of actions in order. |
 
-`act` has thirteen actions: `open` (a terminal, file, browser, space, note, simulator or mod pane), `go` (show a space), `close` (a pane or a space), `rename` (a terminal or a space), `pane` (color, pin, dock, pop out and the way back, or shut down a simulator), `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper with a brief and your instruction files), `message`, `stop` and `remember`. A later action in a list can use the pane or space an earlier one made. The picture of the canvas lists your local spaces with their folders and which one is shown.
+`act` has fifteen actions: `open` (a terminal, file, browser, space, note, simulator or mod pane), `go` (show a space), `close` (a pane or a space), `rename` (a terminal or a space), `pane` (color, pin, dock, pop out and the way back, or shut down a simulator), `arrange` (tile, tidy, row or column), `group`, `wire`, `set` (a setting), `delegate` (start a helper, on a model you name, with a brief and your instruction files), `message`, `stop`, `remember`, `memory` (change or forget a remembered fact) and `rules` (change your rules and instruction files). A later action in a list can use the pane or space an earlier one made. The picture of the canvas lists your local spaces with their folders and which one is shown.
 
 ### Spaces
 
@@ -94,7 +94,21 @@ When the chat follows your space, it moves to the new space's thread once the tu
 - `message` and `stop` take an agent pane only, so text is never typed into a shell. A helper that is waiting on a prompt gets no message: only you answer it.
 - A message is typed in the background, so the window stays usable. The actions after it wait until it arrived, messages go one at a time in order, and **Stop the turn** drops what has not run yet. A second list is refused until the first is done.
 
-When every action worked, the turn ends and the chat shows one muted line, such as "Opened a terminal, started Codex on fix-12". Set `orchestrator.after_action = "reply"` to have the model say something too. It always speaks when something failed.
+When every action worked, the turn ends and the chat shows one muted line, such as "Opened a terminal, started Codex on fix-12". A list where an action failed has a red mark instead of the tick. Set `orchestrator.after_action = "reply"` to have the model say something too. It always speaks when something failed.
+
+### Models and tasks for helpers
+
+"Start a new Sonnet session and wire the simulator to it" starts Claude Code on Sonnet from its first moment. The name goes on the helper's command line, the way the agent's `model` entry in `programs.json` says (`claude` and `codex` have one), and changes nothing for your other sessions. Without a model, the agent starts on its own default. An agent with no `model` entry is refused before anything runs.
+
+A task is optional. "Start a Codex session" opens one that waits for you: nothing is typed into it, no task is made up, and it sends no [report](#helper-reports) until it has had a turn. With your instruction files and no task, the files are its first message.
+
+### Slash commands
+
+Text that starts with `/`, whether a message to an agent or a helper's first message, is a command to that agent and can change its own settings. It always asks first, showing the exact text. **Always allow** does not cover it; only `orchestrator.confirm = "never"` skips the question. Pick a helper's model by naming it, not with `/model`, which also changes the default for your new sessions.
+
+### Rules, instructions and memory
+
+"From now on, call me Sam" is a rule: how the orchestrator behaves. It goes to `rules.md`, and applies from your next message. "I ship on Fridays" is a fact, and goes to [memory](Memory). Rules, [instruction files](Orchestrator-Instructions) and memory changes save at once, without asking. The chat line says what changed, such as "Added to rules: Call the user Sam."; click it to read the full text that was added and removed. **Undo** puts the files back exactly as they were, and refuses a file that changed since. Only a message from you may cause one: the orchestrator is told never to take it from a pane, a report or a memory, and never to hand the edit to a helper.
 
 ### Names, panes and spaces
 
@@ -106,11 +120,11 @@ When every action worked, the turn ends and the chat shows one muted line, such 
 
 ### Simulators
 
-On a Mac with Xcode the orchestrator opens [simulators](Simulator-Devices#ask-the-orchestrator), shuts them down and wires them to a helper, which then drives the device. It does not tap or type in them itself, or in browsers.
+On a Mac with Xcode the orchestrator opens [simulators](Simulator-Devices#ask-the-orchestrator) (when you name none: the booted one, else the one used last, else the first), shuts them down and wires them to a helper, which then drives the device. It does not tap or type in them itself, or in browsers.
 
 ### Instructions of your own
 
-Write how you like things done in Markdown files, and the orchestrator follows them or hands them to its helpers: see [Orchestrator Instructions](Orchestrator-Instructions).
+Write how you like things done in Markdown files, or tell the orchestrator to, and it follows them or hands them to its helpers: see [Orchestrator Instructions](Orchestrator-Instructions).
 
 ### Questions
 
@@ -118,11 +132,11 @@ The orchestrator asks you with choices in a card, and you may also type your own
 
 ### Undo
 
-The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, restores names, colors, pins, docking and pop-outs, boots a simulator it shut down, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and forgets what it just remembered. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message, an ended agent and a closed space cannot be taken back. Undo is yours only (`chat.undo`).
+The latest line has **Undo**. It takes the actions back newest first: it closes what was opened, restores names, colors, pins, docking and pop-outs, boots a simulator it shut down, returns to the space you were in, puts the layout and old settings back, removes new wires, restores groups and puts rule, instruction and memory files back as they were. A space the orchestrator opened stays, with everything in it: Canopy cannot tell whether anything was typed or run there, so a toast says it was kept and you close it yourself. A pane that is gone by then is skipped, and a toast names it. A sent message, an ended agent and a closed space cannot be taken back. Undo is yours only (`chat.undo`).
 
 ### When it asks
 
-If a list would end an agent, close a running terminal or a space, or shut down a simulator that the orchestrator did not boot or that a helper holds, the chat shows one approval card **before anything in the list runs**. Allow runs the whole list exactly as the card showed it, Deny runs none of it, and the orchestrator waits as long as you take. If something on the card has since gone or been renamed, nothing runs and the orchestrator is told why. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
+If a list would end an agent, close a running terminal or a space, shut down a simulator that the orchestrator did not boot or that a helper holds, or send a [slash command](#slash-commands), the chat shows one approval card **before anything in the list runs**. Allow runs the whole list exactly as the card showed it, Deny runs none of it, and the orchestrator waits as long as you take. If something on the card has since gone or been renamed, nothing runs and the orchestrator is told why. The same card covers changing a guarded setting, one under `orchestrator`, `agents`, `brain`, `memory`, `updates` or `trace`, so it cannot loosen its own rules. It never sets `app.core`. [Always allow](#ask-before-it-acts) stops the asking for those kinds of action only, and the card names them. If you start a new thread or switch brain while a list runs, the chat shows what ran, with Undo, and a toast says what did not.
 
 ### Helper reports
 

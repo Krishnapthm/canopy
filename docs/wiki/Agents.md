@@ -80,7 +80,7 @@ Add an entry inside `programs` in `programs.json` in your [app home](Files-and-F
 "my-agent": { "name": "My Agent", "run": ["my-agent"] }
 ```
 
-`run` is the command that starts it. To support paused panes, add `resume` and `continue` as argument arrays. Use `{session}` in the resume arguments where the CLI takes a session ID. Add `match` with other process names if the program shows up under a different name once running.
+`run` is the command that starts it. To support paused panes, add `resume` and `continue` as argument arrays. Use `{session}` in the resume arguments where the CLI takes a session ID. Add `match` with other process names if the program shows up under a different name once running. To let the orchestrator and `canopy spawn` start it on a named model, add `model` as the arguments its command line takes, such as `["--model", "{model}"]`; without it the orchestrator refuses a model for this agent, and `canopy spawn` passes `--model`.
 
 ## Troubleshooting
 

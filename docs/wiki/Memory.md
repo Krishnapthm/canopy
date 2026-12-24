@@ -77,6 +77,10 @@ If something is refused (a cap, say), a toast says why and the item stays. With 
 
 After that, a save or a tidy proposal that contains the text is dropped, so a forgotten fact does not come back.
 
+## Change it from the chat
+
+Tell the orchestrator "remember that I ship on Fridays", "I ship on Thursdays now" or "forget that I prefer Codex for reviews". It saves at once, the chat line shows the lines that changed, and **Undo** puts every file back, the tombstone included, unless one changed since. It changes a fact only when your words pick out exactly one, on every card and note that holds it. How it should behave ("always", "call me Sam") goes to its [rules](Orchestrator-Instructions) instead.
+
 ## Helpers and promotion
 
 A helper is any agent terminal that is not the orchestrator. Its `canopy memory remember` writes to `scratch/<its terminal id>/notes.md`, and it can read shared memory and search it, but it cannot change shared files. The orchestrator moves a note across with `canopy memory promote scratch/t3/notes.md`, which adds a proposal to the review list.
