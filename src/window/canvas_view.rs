@@ -7960,6 +7960,40 @@ mod input_tests {
         std::fs::remove_dir_all(project).unwrap();
     }
 
+    const VISUAL_RESTORE: &str = "window::canvas_view::input_tests::restored_visual_keeps_its_author_flow";
+
+    #[test]
+    fn restored_visual_keeps_its_author() { in_own_process(VISUAL_RESTORE); }
+
+    #[gpui::test]
+    fn restored_visual_keeps_its_author_flow(cx: &mut TestAppContext) {
+        if !running_alone(VISUAL_RESTORE) { return; }
+        let (view, cx) = panes(cx);
+        let project = std::env::temp_dir().join(format!("canopy-visual-restore-{}", std::process::id()));
+        let dir = project.join(".canopy/visuals/card");
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = |session: &str| -> canvas::SavedAgent { serde_json::from_value(json!({"program":"claude","session":session})).unwrap() };
+        // `t1` runs session `session` and reports a tool use in the project.
+        let seen = |session: &str, cx: &mut VisualTestContext| view.update_in(cx, |this, window, cx| {
+            for pane in &mut this.canvas_state.doc.panes {
+                if let canvas::Kind::Terminal { agent: saved, .. } = &mut pane.kind { *saved = Some(agent(session)); }
+            }
+            this.visual_command("canvas.visual_seen", &json!({"cwd":project,"terminal":"t1"}), window, cx);
+        });
+        std::fs::write(dir.join("index.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>").unwrap();
+        crate::visual::snapshot(&dir, 0).unwrap();
+        seen("drew", cx);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        crate::visual::restore(&dir, 1, 0).unwrap();
+        seen("other", cx);
+        assert_eq!(crate::visual::drawn_by(&dir), Some(agent("drew")), "a restored version is no new drawing");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("index.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'/>").unwrap();
+        seen("redrew", cx);
+        assert_eq!(crate::visual::drawn_by(&dir), Some(agent("redrew")), "the next drawing is");
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
     const MISSING_HOOKS: &str = "window::canvas_view::input_tests::missing_hooks_warn_after_the_first_turn";
 
     #[test]

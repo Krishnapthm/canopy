@@ -303,6 +303,7 @@ impl AppWindow {
     /// wired to the agent's terminal (or keeps the one it has, switched to a new format), records
     /// which session drew it, and a toast when it lands out of sight. Called by the agent hook
     /// after each tool use and, for harnesses without hooks, when an agent's turn ends.
+    /// A restored version is no new drawing: a pane showing it follows, and nothing else changes.
     pub(in crate::window) fn visuals_changed(&mut self, folders: Vec<(std::path::PathBuf, Option<String>)>, window: &mut Window, cx: &mut Context<Self>) {
         let since = self.canvas_state.visuals_since;
         for (cwd, terminal) in folders {
@@ -311,10 +312,12 @@ impl AppWindow {
                 let modified = working.metadata().and_then(|m| m.modified()).unwrap_or(since);
                 if self.canvas_state.visual_seen.get(&dir).is_some_and(|seen| *seen >= modified) { continue; }
                 self.canvas_state.visual_seen.insert(dir.clone(), modified);
+                let restored = crate::visual::is_restore(&dir, modified);
+                let terminal = terminal.as_deref().filter(|_| !restored);
                 if self.person.visuals_gitignore && let Some(root) = dir.parent() && !root.join(".gitignore").exists() {
                     let _ = crate::persist::write_atomic(&root.join(".gitignore"), b"*\n");
                 }
-                let agent = terminal.as_deref().and_then(|t| self.canvas_state.doc.panes.iter().find(|p| p.id == t))
+                let agent = terminal.and_then(|t| self.canvas_state.doc.panes.iter().find(|p| p.id == t))
                     .and_then(|p| match &p.kind { canvas::Kind::Terminal { agent, .. } => agent.clone(), _ => None });
                 if let Some(agent) = &agent && let Err(e) = crate::visual::set_drawn_by(&dir, agent) {
                     self.toast(Toast { title: "Could not record which agent drew a visual".into(), body: Some(e.to_string()), level: Level::Warning, action: None }, window, cx);
@@ -322,7 +325,7 @@ impl AppWindow {
                 let shown = self.canvas_state.doc.panes.iter().find(|p| shows(p, &dir)).map(|p| (p.id.clone(), p.path().map(str::to_owned)));
                 // The agent drawing it is wired to it, so `canopy wire` lists its drawing boards
                 // (a resumed session included, the first time it redraws).
-                if let (Some(t), Some((id, _))) = (&terminal, &shown) && self.canvas_state.doc.connect(t, id) { self.canvas_changed(cx); }
+                if let (Some(t), Some((id, _))) = (terminal, &shown) && self.canvas_state.doc.connect(t, id) { self.canvas_changed(cx); }
                 let working_path = working.to_string_lossy().into_owned();
                 match shown {
                     // The agent switched format (index.svg to index.html): follow it when showing latest.
@@ -333,6 +336,7 @@ impl AppWindow {
                         }
                     }
                     Some(_) => {}
+                    None if restored => {}
                     None => match self.pane_new(&json!({"kind": "file", "path": working_path, "wire": terminal}), false, window, cx) {
                         Ok(reply) => if let Some(id) = reply["pane"].as_str() { self.toast_out_of_view(id, window, cx); },
                         Err(e) => self.toast(Toast { title: "Visual not opened".into(), body: Some(e), level: Level::Error,

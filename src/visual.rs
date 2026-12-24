@@ -197,6 +197,14 @@ pub fn visual_dirs(root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Written by [`restore`] after the working file, so that file is not taken for a new drawing.
+const RESTORED: &str = "restored";
+
+/// Whether the working file written at `modified` came from [`restore`]: no agent drew it.
+pub fn is_restore(dir: &Path, modified: SystemTime) -> bool {
+    dir.join(RESTORED).metadata().and_then(|m| m.modified()).is_ok_and(|at| at >= modified)
+}
+
 /// Makes version `n` the working file again. The working file is saved first and the restored
 /// one becomes the newest version, so history only grows. Returns that version's number.
 pub fn restore(dir: &Path, n: u32, keep: u32) -> std::io::Result<Option<u32>> {
@@ -212,6 +220,7 @@ pub fn restore(dir: &Path, n: u32, keep: u32) -> std::io::Result<Option<u32>> {
         }
     }
     crate::persist::write_atomic(&dir.join(format!("index.{}", extension(&from.path))), &bytes)?;
+    crate::persist::write_atomic(&dir.join(RESTORED), b"")?;
     snapshot(dir, keep)
 }
 
