@@ -1485,7 +1485,8 @@ impl AppWindow {
             self.load_comment_set(target, window, cx)?;
         }
         match pane.kind {
-            canvas::Kind::Browser { .. } => {
+            // An HTML visual's live page annotates like a browser's.
+            canvas::Kind::Browser { .. } | canvas::Kind::Visual { page: Some(_), .. } => {
                 use wry::WebViewExtMacOS as _;
                 let was_live = self.raw_browser(id).is_some_and(|raw| !raw.raw().webview().isHidden());
                 let opened = self.raw_browser(id).is_none();

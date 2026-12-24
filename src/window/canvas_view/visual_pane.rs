@@ -1,8 +1,8 @@
 //! The visual pane: a native pane for what agents draw (src/visual.rs). SVG and images draw like
 //! an image pane, with region comments that name the SVG elements marked. An HTML visual shows a
 //! still on the canvas and goes live when entered (double-click): in its pane where the platform
-//! embeds a web view (macOS), else in the system browser, with the still made by an installed
-//! browser. A new file never replaces the last good render until it draws. Comments belong to the
+//! embeds a web view (macOS), annotated like a browser page, else in the system browser, with the
+//! still made by an installed browser and commented like an image. A new file never replaces the last good render until it draws. Comments belong to the
 //! visual, not one version. docs/site/content/visuals.md explains it.
 use super::*;
 use crate::menu::Item;
@@ -145,9 +145,12 @@ impl AppWindow {
         div().size_full().relative().child(body).children(note).into_any_element()
     }
 
-    /// An HTML visual: live in its pane while entered, else its last still. Double-click goes live.
+    /// An HTML visual: live in its pane while entered or annotated, else its last still.
+    /// Double-click goes live. Without a page of its own, the still takes comments like an image.
     fn page_body(&self, card: &canvas::Pane, path: &str, layout: canophy::Layout, cx: &mut Context<Self>) -> AnyElement {
-        if card.active_tab().is_some() && self.canvas_state.entered() == Some(card.id.as_str()) {
+        let annotating = self.canvas_state.annotation_starts.contains_key(&card.id)
+            || self.canvas_state.annotations.get(&card.id).is_some_and(|a| a.annotating());
+        if card.active_tab().is_some() && (annotating || self.canvas_state.entered() == Some(card.id.as_str())) {
             return self.browser_body(card, layout, cx);
         }
         let still = match card.active_tab() {
@@ -155,8 +158,15 @@ impl AppWindow {
             None => self.canvas_state.visual_stills.get(path).cloned(),
         };
         let id = card.id.clone();
+        if card.active_tab().is_none() && still.is_some() && let Some(target) = target(path) {
+            return div().size_full().child(self.image_body(card, path, target, cx))
+                .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    if e.button == MouseButton::Left && e.click_count == 2 { this.go_live(&id, window, cx); }
+                }))
+                .into_any_element();
+        }
         // The page's own background shows until its still lands: no white flash in dark mode.
-        div().id(SharedString::from(format!("visual-{id}"))).size_full().bg(c("surface")).flex().items_center().justify_center()
+        let body = div().id(SharedString::from(format!("visual-{id}"))).size_full().bg(c("surface")).flex().items_center().justify_center()
             .child(match still {
                 Some(shot) => img(ImageSource::Render(shot)).size_full().object_fit(gpui::ObjectFit::Contain).into_any_element(),
                 None => div().text_color(c("muted-foreground")).child("Drawing…").into_any_element(),
@@ -164,7 +174,19 @@ impl AppWindow {
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if e.click_count == 2 { this.go_live(&id, window, cx); }
             }))
-            .into_any_element()
+            .into_any_element();
+        // Comments kept from an annotation stay on the still.
+        self.annotate_body(card, body, layout.body_size(), cx)
+    }
+
+    /// Shows the picture an installed browser drew of the HTML visual at `path`. Its size is what
+    /// region comments are measured in.
+    #[cfg(any(not(target_os = "macos"), test))]
+    pub(in crate::window) fn still_landed(&mut self, path: String, still: std::sync::Arc<gpui::RenderImage>) {
+        let size = still.size(0);
+        self.canvas_state.image_sizes.insert(path.clone(), (size.width.into(), size.height.into()));
+        self.canvas_state.visual_redraw.remove(&path);
+        self.canvas_state.visual_stills.insert(path, still);
     }
 
     /// Double-click on an HTML visual: live in its pane, or in the system browser.
@@ -214,10 +236,7 @@ impl AppWindow {
                     if written(&path) != drawn { return; }
                     let _ = this.update(cx, |this, cx| {
                         match still {
-                            Ok(rgba) => {
-                                this.canvas_state.visual_redraw.remove(&path);
-                                this.canvas_state.visual_stills.insert(path, browser::render_image(rgba));
-                            }
+                            Ok(rgba) => this.still_landed(path, browser::render_image(rgba)),
                             Err(why) => { this.canvas_state.visual_redraw.insert(path, Redraw::Kept(why)); }
                         }
                         cx.notify();

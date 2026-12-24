@@ -3318,8 +3318,10 @@ impl AppWindow {
         mods::send_command("files", &json!({"name":"preview_changed","args":{"path":path}}).to_string());
     }
 
+    /// The picture drawn for `path`: an HTML visual's still, else the last decode of the file.
     fn file_image(&self, path: &str) -> gpui::ImageSource {
-        self.canvas_state.file_images.get(path).cloned().map_or_else(|| Path::new(path).into(), Into::into)
+        let state = &self.canvas_state;
+        state.visual_stills.get(path).or_else(|| state.file_images.get(path)).cloned().map_or_else(|| Path::new(path).into(), Into::into)
     }
 
     pub(super) fn close_pop_outs(&mut self, cx: &mut Context<Self>) {
@@ -8006,6 +8008,86 @@ mod input_tests {
         std::fs::write(dir.join("index.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'/>").unwrap();
         seen("redrew", cx);
         assert_eq!(crate::visual::drawn_by(&dir), Some(agent("redrew")), "the next drawing is");
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    const VISUAL_PANES: &str = "window::canvas_view::input_tests::visual_pane_flow";
+
+    #[test]
+    fn visual_panes_behave_as_drawings() { in_own_process(VISUAL_PANES); }
+
+    #[gpui::test]
+    fn visual_pane_flow(cx: &mut TestAppContext) {
+        if !running_alone(VISUAL_PANES) { return; }
+        let (view, cx) = panes(cx);
+        let project = std::env::temp_dir().join(format!("canopy-visual-panes-{}", std::process::id()));
+        let dir = project.join(".canopy/visuals/card");
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = |side: u32| format!("<svg xmlns='http://www.w3.org/2000/svg' width='{side}' height='{side}'/>");
+        std::fs::write(dir.join("index.svg"), svg(10)).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let index = dir.join("index.svg");
+        let resource = gpui::Resource::Path(index.as_path().into());
+        crate::visual::snapshot(&dir, 0).unwrap();
+
+        // A version saved while the agent keeps drawing: SVG arrives as a picture, not as text.
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = false;
+            this.open_preview(json!({"path":index,"point":[0, 0]}), true, window, cx);
+        });
+        cx.run_until_parked();
+        std::fs::write(&index, svg(20)).unwrap();
+        view.update_in(cx, |this, window, cx| {
+            this.person.visuals_version_on = crate::settings::VisualVersionOn::Save;
+            let image = super::image_pane::decode_preview(&index, super::FileKind::Svg, cx.svg_renderer()).unwrap();
+            this.apply_file_reload(index.to_str().unwrap(), super::FileReload::Image(image), window, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(crate::visual::snapshots(&dir).unwrap().len(), 2);
+
+        // Showing another version drops what was decoded from the working file, which may change meanwhile.
+        let id = view.read_with(cx, |this, _| this.canvas_state.doc.panes.iter().find(|p| matches!(p.kind, canvas::Kind::Visual { .. })).unwrap().id.clone());
+        view.update_in(cx, |this, window, cx| {
+            cx.fetch_asset::<gpui::ImgResourceLoader>(&resource);
+            this.visual_command("canvas.visual_show", &json!({"pane":id,"version":"v1"}), window, cx);
+            assert!(!cx.has_asset::<gpui::ImgResourceLoader>(&resource));
+        });
+
+        // An HTML visual without a page of its own takes comments on its still.
+        let html = dir.join("index.html");
+        std::fs::write(&html, "<p>hi</p>").unwrap();
+        view.update_in(cx, |this, window, cx| {
+            let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+            pane.kind = canvas::Kind::Visual { path: html.to_str().unwrap().into(), page: None };
+            this.still_landed(html.to_str().unwrap().into(), super::browser::render_image(image::RgbaImage::new(40, 30)));
+            this.canvas_state.selected = vec![id.clone()];
+            this.quote_image(window, cx);
+            let (_, anchor) = &this.canvas_state.comment_drafts[&crate::comments::Target::Visual(dir.clone())];
+            assert_eq!(*anchor, crate::comments::Anchor::Region { rect: [0., 0., 40., 30.] });
+        });
+
+        // With a page of its own it has an address, and is still not a browser pane.
+        // macOS would make a native web view here, which a test window cannot hold.
+        #[cfg(not(target_os = "macos"))]
+        view.update_in(cx, |this, window, cx| {
+            let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+            let page = canvas::Tab { id: "t1".into(), url: "file:///index.html".into(), title: String::new() };
+            pane.kind = canvas::Kind::Visual { path: html.to_str().unwrap().into(), page: Some(page) };
+            this.canvas_state.comment_drafts.clear();
+            let browser = this.add_browser_pane("http://localhost:3000".into(), [600., 0.], None, None, cx);
+            this.select_browser_pane(&browser);
+            this.select_browser_pane(&id);
+            assert!(this.selected_browser().is_none());
+            // A terminal link goes to the browser used last, not to the visual clicked since.
+            let tabs = |this: &AppWindow| this.canvas_state.doc.panes.iter().find(|p| p.id == browser).unwrap().tabs().len();
+            let panes = this.canvas_state.doc.panes.len();
+            this.open_link("t1", "http://localhost:4000".into(), window, cx);
+            assert_eq!((tabs(this), this.canvas_state.doc.panes.len()), (2, panes));
+            // Close-pane closes the visual.
+            this.canvas_state.selected = vec![id.clone()];
+            this.close_focused(window, cx);
+            assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == id));
+        });
         std::fs::remove_dir_all(project).unwrap();
     }
 

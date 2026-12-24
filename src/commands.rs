@@ -121,7 +121,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.browser_reload", &[opt("pane")], "Reload a browser pane's page (pane, else the selected pane)."),
     cmd("canvas.browser_home", &[opt("pane")], "Load the URL a browser pane was last opened with (pane, else the selected pane)."),
     cmd("canvas.browser_pick", &[opt("pane")], "Start annotating a browser page with the Select tool: click an element to pin a comment on it (pane, else the selected pane)."),
-    cmd("canvas.browser_annotate", &[opt("pane")], "Start or stop annotating a browser page: select elements, draw, and send comments to an agent. Acts on pane, else the selected browser pane."),
+    cmd("canvas.browser_annotate", &[opt("pane")], "Start or stop annotating a browser page or an HTML visual's live page: select elements, draw, and send comments to an agent. Acts on pane, else the selected one."),
     cmd("canvas.browser_shot", &[opt("pane")], "Save a browser pane's page to <temp>/canopy/<pane>.png and toast the path (pane, else the selected pane)."),
     cmd("canvas.browser_external", &[opt("pane"), opt("tab")], "Open a browser pane's page, or the tab named by tab, in the system browser (pane, else the selected pane)."),
     cmd("canvas.browser_copy", &[opt("pane")], "Copy a browser pane's page URL to the clipboard and toast it (pane, else the selected pane)."),
