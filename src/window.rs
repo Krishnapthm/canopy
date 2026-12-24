@@ -3918,6 +3918,7 @@ impl AppWindow {
                     // A helper that ended has no pane left: say which one.
                     let ended = Self::arg(a, "pane").and_then(|id| self.chat.helpers().into_iter().find(|(t, _)| t == id));
                     return self.fail(ended.map_or_else(|| "no such pane".into(), |(_, name)| format!("{name} has ended")));
+                    if person { self.uncover_orchestrator(window, cx); }
                 };
                 self.focused_block = None;
                 self.model.focus_pane(&p);
@@ -4107,6 +4108,8 @@ impl AppWindow {
             "mod.clone" => {
                 let name = Self::arg(a, "name").unwrap_or_default();
                 let to = Self::owned(a, "as").unwrap_or_else(|| format!("{name}-copy"));
+                // A toast's jump: not left under the orchestrator.
+                if person { self.uncover_orchestrator(window, cx); }
                 if let Err(e) = mods::clone_mod(name, &to) {
                     return self.fail(format!("cannot clone mod: {e}"));
                 }

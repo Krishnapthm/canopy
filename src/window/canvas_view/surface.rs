@@ -510,3 +510,14 @@ mod tests {
         assert!(view.read_with(cx, |this, _| !this.canvas_state.doc.orchestrator.open));
     }
 }
+        // A narrow window: what the user asks to see is not left behind the surface.
+        let open = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.orchestrator.open);
+        view.update_in(cx, |this, window, cx| this.show_full_size("f1", window, cx));
+        assert!(!open(cx), "an opened pane");
+        toggle(cx);
+        view.update_in(cx, |this, window, cx| { this.run_as("pane.focus", json!({"pane": "f1"}), false, window, cx); });
+        assert!(open(cx), "an agent's ask leaves it");
+        view.update_in(cx, |this, window, cx| { this.run_as("pane.focus", json!({"pane": "f1"}), true, window, cx); });
+        assert!(!open(cx), "a jump to a pane");
+        toggle(cx);
+

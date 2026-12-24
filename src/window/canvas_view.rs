@@ -3710,8 +3710,8 @@ impl AppWindow {
     /// callers check who asked. A pinned or docked pane, or one in another place, is already
     /// where the person sees it.
     pub(super) fn show_full_size(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // What was asked for must be seen, not left under an expanded orchestrator.
-        self.surface.expanded = false;
+        // What was asked for must be seen, not left under the orchestrator.
+        self.uncover_orchestrator(window, cx);
         self.glide_to(id, 1., window, cx);
     }
 
