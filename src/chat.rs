@@ -691,12 +691,13 @@ impl Default for Sent {
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
         Self { store, follow, configured: follow, follow_due: None, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
+            started: Default::default(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
-            warmed: false, started: Default::default(), reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
+            warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -1303,8 +1304,14 @@ impl Chat {
     /// A line the window adds to the thread: a helper's report, or the note that a helper
     /// finished without one. Returns the pane events that show it.
     pub fn add(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
+        self.note_started(&entry);
         self.thread().and_then(|t| t.append(entry.clone())).map_err(|e| format!("could not save to the chat thread: {e}"))?;
         Ok(vec![entry_push(entry_json(&entry, 0))])
+    }
+
+    /// Keeps [`Chat::started_helpers`] current once it has been read.
+    fn note_started(&mut self, entry: &Entry) {
+        if let (Some(started), Entry::Helper { pane, .. }) = (self.started.get_mut(), entry) { started.insert(pane.clone()); }
     }
 
     // ---- the orchestrator's tools --------------------------------------------------------
@@ -1439,8 +1446,8 @@ impl Chat {
     /// A helper's card. It goes to the thread of the space the helper runs in, which is where
     /// its reports are read: after a `go`, not the thread the turn runs in.
     pub fn add_helper(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
-        if let (Some(started), Entry::Helper { pane, .. }) = (self.started.get_mut(), &entry) { started.insert(pane.clone()); }
         let Some(there) = self.there() else { return self.add(entry) };
+        self.note_started(&entry);
         there.append(entry).map_err(|e| format!("could not save to the chat thread: {e}"))?;
         Ok(vec![])
     }
