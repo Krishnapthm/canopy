@@ -5225,7 +5225,7 @@ impl Window {
                 Ok(Some((data.size(frame_index), bytes)))
             })?
             .expect("Callback above only returns Some");
-        if held.is_some() {
+        if held.is_some() && data.lives_on_texture() {
             data.set_pixels(None);
         }
         self.image_tiles.insert(params, (tile, Arc::downgrade(&data), Some(data)));

@@ -32,7 +32,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gpui::{
     AnyView, App, AppContext, Context, EventEmitter, FocusHandle, Hsla, InteractiveElement,
@@ -217,6 +217,9 @@ const MIN_THUMB_H: f32 = 32.0;
 /// Extra pages to keep rasterized above and below the visible range, so scrolling
 /// finds them already rendered (and small wiggles don't thrash render/evict).
 const MARGIN: usize = 3;
+/// canopy patch: a page deflated to at most one part in this many comes back while drawing
+/// (on an M2, for a page of 14 MB: 4 ms for dense text, 6 ms at the limit).
+const QUICK_RATIO: usize = 16;
 
 /// Geometry for painting + dragging the custom scrollbar, derived each frame from
 /// the content height, the viewport height, and the current scroll offset. `None`
@@ -327,6 +330,62 @@ fn inflate(bytes: &[u8], len: usize) -> Option<Vec<u8>> {
     Some(pixels)
 }
 
+/// canopy patch: what a rendered page's pixels come back from once its texture went.
+struct Packed {
+    size: gpui::Size<gpui::DevicePixels>,
+    len: usize,
+    kept: Mutex<Kept>,
+}
+
+enum Kept {
+    /// Until the deflated copy is ready.
+    Raw(Arc<Vec<u8>>),
+    Deflated(Arc<Vec<u8>>),
+}
+
+impl Packed {
+    fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn deflate(&self) {
+        let pixels = match &*self.kept() {
+            Kept::Raw(pixels) => pixels.clone(),
+            Kept::Deflated(_) => return,
+        };
+        if let Some(bytes) = deflate(&pixels) {
+            *self.kept() = Kept::Deflated(Arc::new(bytes));
+        }
+    }
+
+    fn pixels(&self) -> Option<Arc<Vec<u8>>> {
+        let bytes = match &*self.kept() {
+            Kept::Raw(pixels) => return Some(pixels.clone()),
+            Kept::Deflated(bytes) => bytes.clone(),
+        };
+        inflate(&bytes, self.len).map(Arc::new)
+    }
+
+    /// Whether the pixels can come back while drawing a frame; None until deflated. A page of text
+    /// or line art can; a scan or a photo barely deflates and takes tens of milliseconds.
+    fn quick(&self) -> Option<bool> {
+        match &*self.kept() {
+            Kept::Raw(_) => None,
+            Kept::Deflated(bytes) => Some(bytes.len() * QUICK_RATIO <= self.len),
+        }
+    }
+
+    fn image(self: &Arc<Self>, pixels: Arc<Vec<u8>>) -> Arc<RenderImage> {
+        let packed = self.clone();
+        let restore = Box::new(move || packed.pixels().map(Arc::unwrap_or_clone));
+        let image = RenderImage::new_released(self.size, pixels, restore);
+        if self.quick() == Some(true) {
+            image.restores_quickly();
+        }
+        Arc::new(image)
+    }
+}
+
 /// The index of the topmost page intersecting the viewport top — the "current" page
 /// for a page counter. Pure; mirrors the slot layout.
 // canopy patch: `display` scales the gap and padding.
@@ -400,11 +459,14 @@ struct Slot {
     /// the bitmap is stale and the page is re-rendered (while still shown).
     image_gen: u64,
     /// A background rasterization is in flight (don't spawn another).
+    /// canopy patch: or an unpacking of `packed`.
     loading: bool,
+    /// canopy patch: `image`'s pixels at `image_gen`, also while a slow page has no `image`.
+    packed: Option<Arc<Packed>>,
 }
 
 fn evict_pages(pages: &mut [Slot]) -> Vec<Arc<RenderImage>> {
-    pages.iter_mut().filter_map(|slot| slot.image.take()).collect()
+    pages.iter_mut().filter_map(|slot| { slot.packed = None; slot.image.take() }).collect()
 }
 
 /// Colors for the [`PdfView`] chrome. Map your theme onto this; [`PdfStyle::default`]
@@ -1591,6 +1653,13 @@ impl PdfView {
         .detach();
     }
 
+    /// canopy patch: per page, whether it is ready to draw and whether it can come back without
+    /// rendering it again. For tests.
+    #[doc(hidden)]
+    pub fn held_pages(&self) -> Vec<(bool, bool)> {
+        self.pages.iter().map(|slot| (slot.image.is_some(), slot.packed.is_some())).collect()
+    }
+
     /// Drop page bitmaps while the host pane is hidden, keeping viewer state.
     pub fn set_hidden(&mut self, hidden: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.hidden == hidden { return; }
@@ -1911,25 +1980,64 @@ impl PdfView {
         // Decide what to (re-)render and what to evict. A visible page renders if it
         // has no bitmap or a stale-generation one; it keeps showing the old bitmap
         // meanwhile. An off-window page drops its bitmap.
-        // canopy patch: a page in the window but out of sight holds its bitmap deflated only
-        // (see the `Restore` below), and a shown one has its pixels on the GPU only.
+        // canopy patch: a shown page has its pixels on the GPU only, and one out of sight comes
+        // back from a deflated copy (`Packed`): while drawing if that is quick, else in the
+        // background once it is next to the visible pages.
+        let (first, last) = visible_window(&self.dims, page_width, self.display, scroll_y, viewport_h);
         let mut to_render: Vec<usize> = Vec::new();
         let mut to_evict: Vec<Arc<RenderImage>> = Vec::new();
+        let mut to_unpack: Vec<(usize, Arc<Packed>)> = Vec::new();
         for (i, slot) in self.pages.iter_mut().enumerate() {
             if i < start || i > end {
+                slot.packed = None;
                 if let Some(arc) = slot.image.take() {
                     slot.image_gen = 0;
                     to_evict.push(arc);
                 }
                 continue;
             }
-            if !slot.loading && (slot.image.is_none() || slot.image_gen != generation) {
-                slot.loading = true;
-                to_render.push(i);
+            if slot.loading {
+                continue;
+            }
+            let near = i + 1 >= first && i <= last + 1;
+            match (&slot.image, &slot.packed) {
+                _ if slot.image_gen != generation => {
+                    slot.loading = true;
+                    to_render.push(i);
+                }
+                (Some(_), Some(packed)) if !near && packed.quick() == Some(false) => to_evict.extend(slot.image.take()),
+                (Some(_), _) => {}
+                (None, Some(packed)) => {
+                    if near {
+                        slot.loading = true;
+                        to_unpack.push((i, packed.clone()));
+                    }
+                }
+                (None, None) => {
+                    slot.loading = true;
+                    to_render.push(i);
+                }
             }
         }
         for arc in to_evict {
             cx.drop_image(arc, Some(window));
+        }
+        for (i, packed) in to_unpack {
+            cx.spawn(async move |this, cx| {
+                let image = cx.background_executor().spawn(async move { Some(packed.image(packed.pixels()?)) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(slot) = this.pages.get_mut(i) {
+                        slot.loading = false;
+                        if image.is_none() {
+                            slot.packed = None; // render it again instead
+                        } else if slot.image.is_none() && slot.packed.is_some() && this.generation == generation {
+                            slot.image = image;
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
         }
         if to_render.is_empty() {
             return;
@@ -1948,20 +2056,17 @@ impl PdfView {
             cx.spawn(async move |this, cx| {
                 let page = cx
                     .background_executor()
-                    .spawn({
-                        let pdf = pdf.clone();
-                        async move { render_pixels(&pdf, i, scale).ok() }
-                    })
+                    .spawn(async move { render_pixels(&pdf, i, scale).ok() })
                     .await;
-                // canopy patch: shown at once; the deflated copy, about 2 ms from pixels again, follows.
-                let deflated = Arc::new(std::sync::OnceLock::<Vec<u8>>::new());
+                // canopy patch: shown at once; the deflated copy follows.
                 let page = page.map(|(width, height, pixels)| {
-                    let (len, pixels, deflated) = (pixels.len(), Arc::new(pixels), deflated.clone());
-                    let restore = gpui::Restore::Quick(Box::new(move || match deflated.get() {
-                        Some(bytes) => inflate(bytes, len),
-                        None => render_pixels(&pdf, i, scale).ok().map(|(_, _, pixels)| pixels),
-                    }));
-                    (Arc::new(RenderImage::new_released(gpui::size(width.into(), height.into()), pixels.clone(), restore)), pixels)
+                    let pixels = Arc::new(pixels);
+                    let packed = Arc::new(Packed {
+                        size: gpui::size(width.into(), height.into()),
+                        len: pixels.len(),
+                        kept: Mutex::new(Kept::Raw(pixels.clone())),
+                    });
+                    (packed.image(pixels), packed)
                 });
                 let _ = this.update(cx, |this, cx| {
                     // Store only if still wanted: same generation (scale unchanged)
@@ -1980,9 +2085,10 @@ impl PdfView {
                         slot.loading = false;
                         if gen_now == generation
                             && in_window
-                            && let Some((img, _)) = &page
+                            && let Some((img, packed)) = &page
                         {
                             retired = slot.image.replace(img.clone());
+                            slot.packed = Some(packed.clone());
                             slot.image_gen = generation;
                         }
                     }
@@ -1993,15 +2099,22 @@ impl PdfView {
                     }
                     cx.notify();
                 });
-                let Some((image, pixels)) = page else { return };
-                cx.background_executor()
+                let Some((image, packed)) = page else { return };
+                let slow = cx
+                    .background_executor()
                     .spawn(async move {
-                        if let Some(bytes) = deflate(&pixels) {
-                            let _ = deflated.set(bytes);
-                            image.release_pixels();
+                        packed.deflate();
+                        let quick = packed.quick();
+                        if quick == Some(true) {
+                            image.restores_quickly();
                         }
+                        quick == Some(false)
                     })
                     .await;
+                // Out of sight it can let go of its pixels now.
+                if slow {
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
             })
             .detach();
         }
@@ -3151,6 +3264,21 @@ mod tests {
         let bytes = super::deflate(&pixels).unwrap();
         assert!(bytes.len() < pixels.len() / 10);
         assert_eq!(super::inflate(&bytes, pixels.len()).unwrap(), pixels);
+    }
+
+    /// Text comes back while drawing; noise, as a scan nearly is to deflate, in the background.
+    #[test]
+    fn only_well_deflated_pages_are_quick() {
+        let mut noise = 1u32;
+        let scan: Vec<u8> = (0..64 * 48 * 4).map(|_| { noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5; noise as u8 }).collect();
+        for (pixels, quick) in [(vec![255; 64 * 48 * 4], true), (scan, false)] {
+            let packed = super::Packed { size: gpui::size(64.into(), 48.into()), len: pixels.len(), kept: super::Mutex::new(super::Kept::Raw(super::Arc::new(pixels.clone()))) };
+            assert_eq!(packed.quick(), None);
+            assert_eq!(*packed.pixels().unwrap(), pixels, "before the deflated copy is ready");
+            packed.deflate();
+            assert_eq!(packed.quick(), Some(quick));
+            assert_eq!(*packed.pixels().unwrap(), pixels);
+        }
     }
 
     #[test]

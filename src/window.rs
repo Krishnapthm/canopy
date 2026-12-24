@@ -6371,10 +6371,10 @@ mod tests {
         let held = Arc::downgrade(&pixels);
         let restored = Arc::new(AtomicUsize::new(0));
         let count = restored.clone();
-        let image = Arc::new(gpui::RenderImage::new_released(size(2.into(), 2.into()), pixels, gpui::Restore::Quick(Box::new(move || {
+        let image = Arc::new(gpui::RenderImage::new_released(size(2.into(), 2.into()), pixels, Box::new(move || {
             count.fetch_add(1, Ordering::Relaxed);
             Some(vec![7; 2 * 2 * 4])
-        }))));
+        })));
         assert_eq!((image.frame_count(), image.size(0)), (1, size(2.into(), 2.into())));
         let mut draw = |shown: bool| {
             let painted = image.clone();
@@ -6385,13 +6385,71 @@ mod tests {
             });
         };
         draw(true);
-        assert!(held.upgrade().is_none(), "uploaded pixels are let go");
+        // Where a texture can't be read back, only quick ones go.
+        assert_eq!(held.upgrade().is_none(), cfg!(target_os = "macos"), "uploaded pixels are let go");
+        image.restores_quickly();
+        assert!(held.upgrade().is_none());
         draw(true);
         assert_eq!(restored.load(Ordering::Relaxed), 0, "still on the GPU");
         draw(false);
         draw(false);
         draw(true);
         assert_eq!(restored.load(Ordering::Relaxed), 1);
+    }
+
+    /// `pages` pages that are all one picture of noise, as a scan nearly is to deflate.
+    fn scanned_pdf(pages: usize) -> Vec<u8> {
+        let mut noise = 1u32;
+        let pixels: Vec<u8> = (0..300 * 400)
+            .map(|_| {
+                noise ^= noise << 13;
+                noise ^= noise >> 17;
+                noise ^= noise << 5;
+                noise as u8
+            })
+            .collect();
+        let kids: String = (0..pages).map(|i| format!("{} 0 R ", i + 5)).collect();
+        let draw = "300 0 0 400 0 0 cm /I Do";
+        let mut objects: Vec<Vec<u8>> = vec![
+            b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+            format!("<</Type/Pages/Count {pages}/Kids[{kids}]>>").into(),
+            [
+                format!("<</Type/XObject/Subtype/Image/Width 300/Height 400/ColorSpace/DeviceGray/BitsPerComponent 8/Length {}>>stream\n", pixels.len()).as_bytes(),
+                &pixels,
+                b"\nendstream",
+            ]
+            .concat(),
+            format!("<</Length {}>>stream\n{draw}\nendstream", draw.len()).into(),
+        ];
+        objects.extend((0..pages).map(|_| b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]/Contents 4 0 R/Resources<</XObject<</I 3 0 R>>>>>>".to_vec()));
+        let count = objects.len() + 1;
+        let (mut pdf, mut xref) = (b"%PDF-1.4\n".to_vec(), format!("xref\n0 {count}\n0000000000 65535 f \n"));
+        for (i, object) in objects.iter().enumerate() {
+            xref += &format!("{:010} 00000 n \n", pdf.len());
+            pdf.extend([format!("{} 0 obj\n", i + 1).as_bytes(), object, b"\nendobj\n"].concat());
+        }
+        let at = pdf.len();
+        pdf.extend(format!("{xref}trailer<</Size {count}/Root 1 0 R>>\nstartxref\n{at}\n%%EOF").bytes());
+        pdf
+    }
+
+    /// A scanned page out of sight waits deflated, and is back before it scrolls into view.
+    #[gpui::test]
+    fn scanned_pdf_pages_come_back_before_they_show(cx: &mut TestAppContext) {
+        use std::rc::Rc;
+        let path = std::env::temp_dir().join(format!("canopy-scan-{}.pdf", std::process::id()));
+        std::fs::write(&path, scanned_pdf(7)).unwrap();
+        let source = path.clone();
+        let (view, cx) = cx.add_window_view(|_, cx| gpui_pdf::PdfView::new(source, Rc::new(gpui_pdf::PdfStyle::default), Rc::new(|| 1.0), cx));
+        cx.simulate_resize(size(px(900.), px(700.)));
+        cx.run_until_parked();
+        std::fs::remove_file(&path).unwrap();
+        let (here, waits, gone) = ((true, true), (false, true), (false, false));
+        assert_eq!(view.read_with(cx, |view, _| view.held_pages()), [here, here, waits, waits, gone, gone, gone]);
+        // The second page fills the window: the third, next to it, is ready again.
+        view.update(cx, |view, cx| view.go_to_page(1, cx));
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |view, _| view.held_pages()), [here, here, here, waits, waits, gone, gone]);
     }
 
     #[gpui::test]

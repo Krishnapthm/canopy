@@ -8,7 +8,7 @@ use std::{
     hash::Hash,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
     },
 };
 
@@ -64,17 +64,13 @@ struct Released {
     size: Size<DevicePixels>,
     pixels: parking_lot::Mutex<Option<Arc<Vec<u8>>>>,
     restore: Restore,
+    /// `restore` is quick enough for a frame (`RenderImage::restores_quickly`).
+    quick: AtomicBool,
 }
 
-/// HERDR: how a [`RenderImage::new_released`] makes its pixels again. It runs on the main thread,
+/// HERDR: makes the pixels of a [`RenderImage::new_released`] again. It runs on the main thread,
 /// for a paint after the texture went: the image had left the screen, or another window shows it.
-pub enum Restore {
-    /// Quick enough for a frame, so nothing else is kept for a return to the screen.
-    Quick(Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>),
-    /// Decoding, say: a still used image leaving the screen takes its pixels back from the
-    /// texture instead, where the platform can read it.
-    Slow(Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>),
-}
+pub type Restore = Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>;
 
 struct Animation {
     bytes: Vec<u8>,
@@ -105,25 +101,36 @@ impl RenderImage {
     }
 
     /// HERDR: a single frame image that lets go of its pixels once a window has uploaded them,
-    /// so a shown image is not held twice. [`Self::as_bytes`] is `None` for it.
+    /// so a shown image is not held twice. [`Self::as_bytes`] is `None` for it. Leaving the screen
+    /// while still used, it takes them back from the texture; where that can't be read it keeps them.
     pub fn new_released(size: Size<DevicePixels>, pixels: Arc<Vec<u8>>, restore: Restore) -> Self {
         let mut image = Self::new(SmallVec::new());
         image.released = Some(Released {
             size,
             pixels: parking_lot::Mutex::new(Some(pixels)),
             restore,
+            quick: AtomicBool::new(false),
         });
         image
     }
 
-    /// HERDR: lets go of a [`Self::new_released`]'s pixels now, shown or not.
-    pub fn release_pixels(&self) {
+    /// HERDR: a [`Self::new_released`]'s pixels can be made again within a frame: it lets go of
+    /// them now, shown or not, and never takes them back from its texture.
+    pub fn restores_quickly(&self) {
+        if let Some(released) = &self.released {
+            released.quick.store(true, SeqCst);
+        }
         self.set_pixels(None);
+    }
+
+    /// HERDR: whether it needs no CPU pixels while it has a texture.
+    pub(crate) fn lives_on_texture(&self) -> bool {
+        cfg!(target_os = "macos") || self.released.as_ref().is_some_and(|released| released.quick.load(SeqCst))
     }
 
     /// HERDR: whether its texture has the only copy of pixels that are slow to make again.
     pub(crate) fn needs_texture(&self) -> bool {
-        self.released.as_ref().is_some_and(|released| matches!(released.restore, Restore::Slow(_)) && released.pixels.lock().is_none())
+        self.released.as_ref().is_some_and(|released| !released.quick.load(SeqCst) && released.pixels.lock().is_none())
     }
 
     /// HERDR: the pixels to upload, if held.
@@ -135,8 +142,7 @@ impl RenderImage {
     pub(crate) fn restored(&self) -> Option<Vec<u8>> {
         let released = self.released.as_ref()?;
         let bytes = released.size.width.0 as usize * released.size.height.0 as usize * 4;
-        let (Restore::Quick(restore) | Restore::Slow(restore)) = &released.restore;
-        restore().filter(|pixels| pixels.len() == bytes)
+        (released.restore)().filter(|pixels| pixels.len() == bytes)
     }
 
     /// HERDR: called with `None` once the pixels are on the GPU, and with the pixels when their
