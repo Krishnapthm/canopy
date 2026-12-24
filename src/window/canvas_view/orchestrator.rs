@@ -870,7 +870,7 @@ impl Canvas for Hands<'_, '_> {
 
     fn change(&mut self, pane: &PaneId, change: Change) -> Result<Option<Change>, String> {
         let found = self.pane(pane)?;
-        let (terminal, browser, sim, color, pinned) = (matches!(found.kind, canvas::Kind::Terminal { .. }), found.url().is_some(), found.sim().is_some(), found.color, found.pinned.is_some());
+        let (terminal, browser, sim, color, pinned) = (matches!(found.kind, canvas::Kind::Terminal { .. }), found.is_browser(), found.sim().is_some(), found.color, found.pinned.is_some());
         match change {
             Change::Color(to) => {
                 if color == to { return Ok(None); }

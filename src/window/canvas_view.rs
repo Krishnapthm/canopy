@@ -8078,6 +8078,9 @@ mod input_tests {
             this.select_browser_pane(&browser);
             this.select_browser_pane(&id);
             assert!(this.selected_browser().is_none());
+            // Nothing can navigate the visual away from its drawing.
+            this.pane_command("canvas.pane_open", &json!({"pane":id,"target":"http://localhost:5000"}), false, window, cx);
+            assert_eq!(this.reply.take().unwrap()["error"], format!("pane {id} (visual) has no verb open"));
             // A terminal link goes to the browser used last, not to the visual clicked since.
             let tabs = |this: &AppWindow| this.canvas_state.doc.panes.iter().find(|p| p.id == browser).unwrap().tabs().len();
             let panes = this.canvas_state.doc.panes.len();

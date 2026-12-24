@@ -69,7 +69,8 @@ impl AppWindow {
                     (Some(_), _) => Err("canvas.pane_dock: docked must be a boolean".into()),
                 }
             }
-            "canvas.pane_read" | "canvas.pane_shot" if self.is_browser(a) => {
+            // An HTML visual's page is read and shot like a browser's.
+            "canvas.pane_read" | "canvas.pane_shot" if self.names_pane(a, |p| p.url().is_some()) => {
                 let shot = (name == "canvas.pane_shot").then(|| self.shot_path(a));
                 match shot.transpose().and_then(|shot| self.browser_reply(a["pane"].as_str().unwrap(), shot, window, cx)) {
                     // The page answers the held reply once it has loaded.
@@ -100,7 +101,7 @@ impl AppWindow {
                 Ok(None) => return,
                 Err(e) => Err(e),
             },
-            _ if self.is_browser(a) => self.browser_open(a["pane"].as_str().unwrap(), a["target"].as_str().unwrap_or_default(), &a["tab"], window, cx),
+            _ if self.names_pane(a, canvas::Pane::is_browser) => self.browser_open(a["pane"].as_str().unwrap(), a["target"].as_str().unwrap_or_default(), &a["tab"], window, cx),
             _ => self.pane_open(a, window, cx),
         };
         // An agent hears how a simulator or page it opened turned out, not just that it started.
@@ -132,9 +133,9 @@ impl AppWindow {
         }
     }
 
-    /// Whether `a["pane"]` names a browser pane.
-    fn is_browser(&self, a: &Value) -> bool {
-        a["pane"].as_str().is_some_and(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.url().is_some()))
+    /// Whether `a["pane"]` names a pane that is `such`.
+    fn names_pane(&self, a: &Value, such: impl Fn(&canvas::Pane) -> bool) -> bool {
+        a["pane"].as_str().is_some_and(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == id && such(p)))
     }
 
     pub(super) fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
