@@ -118,8 +118,9 @@ pub enum Entry {
     Unverified { helper: String },
     /// The brain changed; a handoff packet started the new one.
     Switched { from: String, to: String },
-    /// What one `act` did to the canvas, in one line. `id` is what Undo names.
-    Act { id: String, line: String },
+    /// What one `act` did to the canvas, in one line. `id` is what Undo names. `failed`: one of
+    /// its actions did. `detail`: the exact text it added to and removed from files.
+    Act { id: String, line: String, #[serde(default, skip_serializing_if = "std::ops::Not::not")] failed: bool, #[serde(default, skip_serializing_if = "String::is_empty")] detail: String },
     /// A helper's report, shown as one line.
     Report { line: String },
     /// A finished piece of the brain's reasoning and how long it took. Shown in the turn's
@@ -141,7 +142,8 @@ impl Entry {
             Entry::Verification { summary, steps, .. } => { cap(summary); if let Some(s) = steps { cap(s); } }
             Entry::Approval { detail, .. } => cap(detail),
             Entry::Helper { task, .. } => cap(task),
-            Entry::Act { line, .. } | Entry::Report { line } => cap(line),
+            Entry::Act { line, detail, .. } => { cap(line); cap(detail); }
+            Entry::Report { line } => cap(line),
             Entry::Switched { .. } | Entry::Unverified { .. } => {}
         }
         self

@@ -163,7 +163,7 @@ pub fn entry_json(entry: &Entry, n: usize) -> Value {
         Entry::Verification { summary, ok, evidence, steps } => json!({ "kind": "verify", "check": summary, "ok": ok, "shots": evidence, "steps": steps }),
         Entry::Unverified { helper } => json!({ "kind": "notice", "text": format!("unverified: {helper} finished without evidence") }),
         Entry::Switched { from, to } => json!({ "kind": "notice", "text": format!("Handed over from {from} to {to}") }),
-        Entry::Act { id, line } => json!({ "kind": "act", "id": id, "line": line }),
+        Entry::Act { id, line, failed, detail } => json!({ "kind": "act", "id": id, "line": line, "failed": failed, "detail": detail }),
         Entry::Report { line } => json!({ "kind": "report", "line": line }),
         Entry::Reasoning { text, seconds } => json!({ "kind": "reasoning", "text": text, "seconds": seconds }),
     }
@@ -1231,12 +1231,13 @@ impl Chat {
     }
 
     /// Records what an `act` did: its muted line, and Undo when it can be taken back.
-    pub fn acted(&mut self, line: &str, reverses: Vec<Reverse>) -> Vec<Value> {
+    pub fn acted(&mut self, outcome: orchestrator::Outcome) -> Vec<Value> {
+        let orchestrator::Outcome { ok, line, detail, undo: reverses, .. } = outcome;
         if line.is_empty() { return vec![]; }
         self.acts += 1;
         let id = format!("act-{}", self.acts);
         if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), reverses)); }
-        self.add(Entry::Act { id, line: line.to_owned() }).unwrap_or_default()
+        self.add(Entry::Act { id, line, failed: !ok, detail }).unwrap_or_default()
     }
 
     /// What the last act did, to take it back. Undo works once.
@@ -1264,9 +1265,16 @@ impl Chat {
 
     pub fn check_of(&mut self, pane: &str) -> Option<Check> { self.checks.remove(pane) }
 
+    /// Whether the helper in `pane` was started with no first message.
+    fn untasked(&self, pane: &str) -> bool {
+        self.thread().ok().into_iter().chain(self.there()).flat_map(|t| t.entries())
+            .any(|e| matches!(e.entry, Entry::Helper { pane: p, task, .. } if p == pane && task.is_empty()))
+    }
+
     /// Whether `need` at `turn` of the helper in `pane` is news. A CLI's "waiting for you" after
-    /// a finished turn is not.
+    /// a finished turn is not, nor from a helper that has been given nothing to do.
     pub fn news(&mut self, pane: &str, turn: u64, need: Need) -> bool {
+        if turn == 0 && matches!(need, Need::Nothing | Need::Answer) && self.untasked(pane) { return false; }
         let old = self.reported.insert(pane.to_owned(), (turn, need));
         !old.is_some_and(|(t, n)| t == turn && (n == need || (n == Need::Nothing && need == Need::Answer)))
     }
@@ -1746,6 +1754,8 @@ mod tests {
         chat.on_event(generation, BrainEvent::TurnDone { usage, cost: None }, 0).unwrap()
     }
 
+    fn did(line: &str, undo: Vec<Reverse>) -> orchestrator::Outcome { orchestrator::Outcome { ok: true, line: line.into(), undo, ..Default::default() } }
+
     #[cfg(unix)]
     fn live_chat(name: &str) -> (Chat, PathBuf, u64) {
         let (mut chat, dir) = chat(name);
@@ -2017,9 +2027,9 @@ mod tests {
         let (pending, shown) = chat.answer_act(&id, Decision::Denied).unwrap();
         assert_eq!((pending.call, shown["args"]["entry"]["state"].as_str()), (ToolCallId("r1".into()), Some("denied")));
         assert!(chat.answer_act(&id, Decision::Allowed).is_none(), "an answer counts once");
-        chat.acted("Messaged api", vec![]);
+        chat.acted(did("Messaged api", vec![]));
         assert!(chat.take_undo().is_none());
-        chat.acted("Tiled the canvas", vec![Reverse::Forget("x".into())]);
+        chat.acted(did("Tiled the canvas", vec![Reverse::Go(None)]));
         assert_eq!(chat.take_undo().map(|r| r.len()), Some(1));
         assert!(chat.take_undo().is_none());
         chat.shutdown();
@@ -2173,17 +2183,19 @@ mod tests {
         assert!(!chat.set_spaces(spaces(), new.clone()), "a later sync of the same space holds too");
         assert_eq!((chat.current(), chat.going()), (&old, Some(&new)));
         chat.add_helper(Entry::Helper { pane: "t9".into(), name: "fix".into(), task: "go".into() }).unwrap();
+        chat.add_helper(Entry::Helper { pane: "t8".into(), name: "idle".into(), task: String::new() }).unwrap();
+        assert!(!chat.news("t8", 0, Need::Answer) && chat.news("t8", 0, Need::Permission) && chat.news("t9", 0, Need::Answer));
         chat.start_act();
         // The turn ends while a message of the list is still being typed.
         chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
         assert!(!chat.set_spaces(spaces(), new.clone()), "the list's line is not written yet");
         assert!(chat.finish_act(generation));
-        chat.acted("Opened a space at /work/new, opened a terminal", vec![Reverse::Go(None)]);
+        chat.acted(did("Opened a space at /work/new, opened a terminal", vec![Reverse::Go(None)]));
         assert!(chat.set_spaces(spaces(), new.clone()), "the turn is over: the chat follows");
         assert_eq!((chat.current(), chat.going()), (&new, None));
         // The new thread has only the helper that runs there; the line stayed where the turn was.
         let entries = |p: &Project| chat.store.open(p, &ThreadId::main()).unwrap().entries().into_iter().map(|e| e.entry).collect::<Vec<_>>();
-        assert!(matches!(entries(&new).as_slice(), [Entry::Helper { .. }]), "{:?}", entries(&new));
+        assert!(matches!(entries(&new).as_slice(), [Entry::Helper { .. }, Entry::Helper { .. }]), "{:?}", entries(&new));
         assert!(matches!(entries(&old).as_slice(), [Entry::User { .. }, Entry::Act { .. }]), "{:?}", entries(&old));
         // Its Undo is offered with its line, not in the other thread.
         assert!(chat.take_undo().is_none());

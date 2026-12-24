@@ -441,7 +441,10 @@ impl AppWindow {
         if actions.iter().any(|a| a.guarded()) {
             self.chat_toast("Canopy will ask about this setting again", "Guarded settings are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
         }
-        if actions.iter().any(|a| !a.guarded() && !a.allowable()) {
+        if actions.iter().any(|a| a.slash()) {
+            self.chat_toast("Canopy will ask again before a slash command", "A slash command can change the agent's own settings.".into(), Level::Info, Some(open_config()), window, cx);
+        }
+        if actions.iter().any(|a| !a.guarded() && !a.slash() && !a.allowable()) {
             self.chat_toast("Canopy will ask again before closing a space", "A closed space does not come back.".into(), Level::Info, Some(open_config()), window, cx);
         }
     }
@@ -462,13 +465,14 @@ impl AppWindow {
     pub(in crate::window) fn chat_act_done(&mut self, generation: u64, outcome: orchestrator::Outcome, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let same = self.chat.finish_act(generation);
         self.chat_write_trace(window, cx);
-        let events = self.chat.acted(&outcome.line, outcome.undo);
+        let report = outcome.text.clone();
+        let events = self.chat.acted(outcome);
         self.chat_send(events, cx);
         // A list that outlived its turn: the chat can follow its switch now.
         self.chat_follow_space(window, cx);
         self.chat_push_state(profiles, cx);
         if !same {
-            self.chat_toast("The last actions finished after the chat changed", outcome.text, Level::Warning, Some(open_chat()), window, cx);
+            self.chat_toast("The last actions finished after the chat changed", report, Level::Warning, Some(open_chat()), window, cx);
         }
         same
     }

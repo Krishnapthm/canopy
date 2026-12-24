@@ -7483,7 +7483,7 @@ mod input_tests {
             let generation = this.chat.start_act();
             this.chat.new_thread();
             let outcome = crate::orchestrator::Outcome { text: "1. open: done (pane p1)\nNot run: 2. close".into(), ok: false,
-                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Forget("x".into())], steps: vec![] };
+                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Go(None)], steps: vec![], detail: String::new() };
             let profiles = crate::brain::profile::Profiles::load().unwrap();
             assert!(!this.chat_act_done(generation, outcome, &profiles, window, cx), "no brain is waiting for it");
             assert!(this.chat.take_undo().is_some(), "Undo is kept");

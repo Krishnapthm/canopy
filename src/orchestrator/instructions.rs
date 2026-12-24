@@ -16,7 +16,9 @@ const DESCRIPTION_CHARS: usize = 80;
 const NAME_CHARS: usize = 40;
 
 /// The folder, in the app home.
-fn dir() -> PathBuf { crate::mods::app_dir().join("orchestrator") }
+pub fn dir() -> PathBuf { crate::mods::app_dir().join("orchestrator") }
+
+fn valid_name(name: &str) -> bool { !name.is_empty() && name.len() <= NAME_CHARS && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') }
 
 struct Instruction {
     name: String,
@@ -88,7 +90,7 @@ impl Instructions {
         for path in paths {
             let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let name = file.trim_end_matches(".md").to_owned();
-            let valid = !name.is_empty() && name.len() <= NAME_CHARS && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            let valid = valid_name(&name);
             let why = match text(&path, FILE_BYTES) {
                 _ if !valid => "its name may only hold a-z, 0-9 and -".to_owned(),
                 _ if out.files.len() == FILES => format!("only {FILES} files are listed"),
@@ -125,6 +127,159 @@ impl Instructions {
         }
         out
     }
+}
+
+// ---- changes to these files and to memory ----------------------------------------------
+
+/// One file as a change leaves it, and as it was; `None`: not there. Undo is [`FileWrite::back`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileWrite {
+    pub path: PathBuf,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    /// One of the orchestrator's own files: never written through a link.
+    pub own: bool,
+}
+
+/// Whether `path` is there and is not a plain file or folder of its own.
+fn linked(path: &Path) -> bool { std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) }
+
+fn read(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+impl FileWrite {
+    pub fn back(&self) -> Self { Self { path: self.path.clone(), before: self.after.clone(), after: self.before.clone(), own: self.own } }
+
+    /// The file's name, as a message says it.
+    pub fn name(&self) -> String { self.path.file_name().unwrap_or_default().to_string_lossy().into_owned() }
+
+    /// Writes `after`, atomically, when the file still reads `before`.
+    pub fn apply(&self) -> Result<(), String> {
+        let (path, name) = (&self.path, self.name());
+        if self.own && (linked(path) || path.parent().is_some_and(linked)) { return Err(format!("{name} is behind a link: it is not changed")); }
+        if read(path)? != self.before { return Err(format!("{name} changed since: it is left as it is")); }
+        let failed = |e: std::io::Error| format!("cannot write {name}: {e}");
+        match &self.after {
+            Some(text) => {
+                if let Some(folder) = path.parent() { std::fs::create_dir_all(folder).map_err(failed)?; }
+                crate::persist::write_atomic(path, text).map_err(failed)
+            }
+            None => std::fs::remove_file(path).map_err(failed),
+        }
+    }
+}
+
+/// The byte ranges of `text` inside `<!-- -->`; one never closed runs to the end.
+fn comments(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut out = vec![];
+    let mut at = 0;
+    while let Some(start) = text[at..].find("<!--").map(|i| at + i) {
+        at = text[start..].find("-->").map_or(text.len(), |i| start + i + 3);
+        out.push(start..at);
+    }
+    out
+}
+
+/// The change the `rules` action asks of the folder `root`: `file` is "rules" or an instruction
+/// file's name. `old`, found once outside comments, becomes `new` (empty: removed). Without `old`,
+/// `new` is added at the end, creating the file (an instruction file needs `description`); an
+/// empty `new` then deletes an instruction file. Every other byte stays. Nothing is written here.
+pub fn plan(root: &Path, file: &str, old: Option<&str>, new: &str, description: Option<&str>) -> Result<FileWrite, String> {
+    let odd = |t: &str| t.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t' | '\r')) || t.contains("<!--") || t.contains("-->");
+    if odd(new) || old.is_some_and(odd) { return Err("rules and instructions are plain text, without comment marks or control characters".into()); }
+    let name = file.trim().trim_start_matches("instructions/").trim_end_matches(".md");
+    let rules = name == "rules";
+    if !rules && !valid_name(name) { return Err(format!("\"{file}\" is not rules or an instruction file's name (a-z, 0-9 and -, up to {NAME_CHARS})")); }
+    let folder = if rules { root.to_owned() } else { root.join("instructions") };
+    let path = folder.join(format!("{name}.md"));
+    if [root, &folder, &path].into_iter().any(linked) { return Err(format!("{name}.md is behind a link: it is not changed")); }
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) { return Err(format!("{name}.md is not a file")); }
+    let before = read(&path)?;
+    let missing = || format!("there is no {name}.md");
+    if description.is_some() && (rules || before.is_some()) { return Err("description is only for a new instruction file".into()); }
+    let new = new.trim_matches(['\n', '\r']);
+    let after = match (old, &before) {
+        (Some(_), None) => return Err(missing()),
+        (Some(old), Some(text)) => {
+            let hidden = comments(text);
+            let found: Vec<usize> = text.match_indices(old).map(|(at, _)| at).filter(|&at| !hidden.iter().any(|c| at < c.end && at + old.len() > c.start)).collect();
+            let [at] = found[..] else {
+                return Err(if found.is_empty() { format!("that old text is not in {name}.md: copy it exactly") } else { format!("that old text is in {name}.md {} times: give more of it", found.len()) });
+            };
+            let mut end = at + old.len();
+            // Removing whole lines takes their line end with them.
+            if new.is_empty() && (at == 0 || text[..at].ends_with('\n')) && !old.ends_with('\n') {
+                end += ["\r\n", "\n"].into_iter().find(|n| text[end..].starts_with(n)).map_or(0, str::len);
+            }
+            Some(format!("{}{new}{}", &text[..at], &text[end..]))
+        }
+        (None, _) if new.trim().is_empty() => {
+            if rules { return Err("to remove a rule, give old: the text to take out".into()); }
+            if before.is_none() { return Err(missing()); }
+            None
+        }
+        (None, Some(text)) => {
+            let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+            Some(format!("{text}{gap}{new}\n"))
+        }
+        (None, None) if rules => Some(format!("{new}\n")),
+        (None, None) => {
+            let description = description.map(str::trim).filter(|d| !d.is_empty()).ok_or("a new instruction file needs a description")?;
+            if description.chars().count() > DESCRIPTION_CHARS || description.chars().any(char::is_control) { return Err(format!("a description is one line of up to {DESCRIPTION_CHARS} characters")); }
+            if Instructions::load(root).files.len() >= FILES { return Err(format!("{FILES} instruction files are the most: delete one first")); }
+            Some(format!("---\ndescription: {description}\n---\n{new}\n"))
+        }
+    };
+    // Over a limit is refused, never cut.
+    if let Some(text) = &after {
+        if rules {
+            let loaded = uncommented(text);
+            if loaded.len() > RULES_BYTES || text.len() > RULES_BYTES * 4 { return Err(format!("that makes rules.md longer than the {RULES_BYTES} bytes that are loaded: shorten a rule first")); }
+            if !loaded.contains(new.trim()) { return Err("that would land inside a comment of rules.md, where it is not loaded".into()); }
+        } else {
+            if text.len() > FILE_BYTES { return Err(format!("that makes {name}.md longer than {FILE_BYTES} bytes")); }
+            if parts(text).is_none() { return Err(format!("that leaves {name}.md without its description: line")); }
+        }
+    }
+    Ok(FileWrite { path, before, after, own: true })
+}
+
+/// Makes a memory change in `store` and returns what it wrote. A change that fails leaves every
+/// file as it was.
+pub fn change_memory(store: &crate::memory::Store, edit: &super::MemoryEdit) -> Result<Vec<FileWrite>, String> {
+    let before = store.files();
+    let result = match edit {
+        super::MemoryEdit::Remember(text) => store.remember(None, text).map(drop),
+        super::MemoryEdit::Revise { old, new } => store.revise(old, new, crate::memory::now()),
+    };
+    let after = store.files();
+    let text = |files: &[(PathBuf, String)], path: &Path| files.iter().find(|f| f.0 == path).map(|f| f.1.clone());
+    let writes: Vec<FileWrite> = after.iter().map(|f| &f.0).chain(before.iter().map(|f| &f.0).filter(|p| text(&after, p).is_none()))
+        .map(|p| FileWrite { path: p.clone(), before: text(&before, p), after: text(&after, p), own: false })
+        .filter(|w| w.before != w.after).collect();
+    if let Err(e) = result {
+        for write in &writes { if let Err(e) = write.back().apply() { tracing::warn!("memory: {e}"); } }
+        return Err(e.to_string());
+    }
+    Ok(writes)
+}
+
+/// The lines a change took out and put in, apart from memory's tombstones and front matter.
+pub fn changed_lines(writes: &[FileWrite]) -> (Vec<String>, Vec<String>) {
+    let (mut removed, mut added) = (vec![], vec![]);
+    for write in writes.iter().filter(|w| w.name() != "forgotten.md") {
+        let lines = |text: &Option<String>| text.as_deref().unwrap_or_default().lines().map(str::to_owned).filter(|l| !l.trim().is_empty() && l != "---").collect::<Vec<_>>();
+        let (mut before, mut after) = (lines(&write.before), lines(&write.after));
+        before.retain(|line| match after.iter().position(|a| a == line) { Some(at) => { after.remove(at); false } None => true });
+        removed.append(&mut before);
+        added.append(&mut after);
+    }
+    (removed, added)
 }
 
 const RULES: &str = "<!--
@@ -186,6 +341,54 @@ mod tests {
         assert_eq!(loaded.problems.len(), if cfg!(unix) { 5 } else { 4 }, "{:?}", loaded.problems);
         assert!(loaded.body("review").unwrap().starts_with("Review for bugs"));
         assert!(loaded.body("../secret").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_change_keeps_every_other_byte_and_refuses_what_it_cannot_do_exactly() {
+        let root = std::env::temp_dir().join(format!("canopy-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let rules = "<!--\n- Tile.\n-->\n- Tile.\n- Be brief.\n";
+        std::fs::write(root.join("rules.md"), rules).unwrap();
+        let change = |old: Option<&str>, new: &str| plan(&root, "rules", old, new, None).map(|w| w.after.unwrap());
+        assert_eq!(change(Some("- Tile."), "").unwrap(), "<!--\n- Tile.\n-->\n- Be brief.\n", "the one in the comment stays");
+        assert_eq!(change(Some("brief"), "short").unwrap(), rules.replace("brief", "short"));
+        for (old, new, why) in [(Some("nope"), "x", "not in"), (Some("- "), "x", "2 times"), (None, "<!-- x", "plain text"), (None, "", "give old")] {
+            assert!(change(old, new).unwrap_err().contains(why), "{old:?} {new}");
+        }
+        assert!(change(None, &"a".repeat(RULES_BYTES)).unwrap_err().contains("longer"));
+        for file in ["../rules", "a/b", "/etc/passwd", "Bad"] { assert!(plan(&root, file, None, "x", Some("d")).is_err(), "{file}"); }
+        assert!(plan(&root, "new", None, "x", None).unwrap_err().contains("description"));
+        plan(&root, "new", None, "Body.", Some("What it is")).unwrap().apply().unwrap();
+        assert_eq!(Instructions::load(&root).body("new").unwrap(), "Body.");
+        plan(&root, "new", None, "", None).unwrap().apply().unwrap();
+        assert!(!root.join("instructions/new.md").exists());
+        #[cfg(unix)]
+        {
+            std::fs::write(root.join("secret"), "x").unwrap();
+            std::os::unix::fs::symlink(root.join("secret"), root.join("instructions/link.md")).unwrap();
+            assert!(plan(&root, "link", None, "y", None).unwrap_err().contains("link"));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_memory_is_changed_or_forgotten_and_every_file_can_be_put_back() {
+        let root = std::env::temp_dir().join(format!("canopy-revise-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = crate::memory::Store::new(&root, crate::memory::Limits::from_person(&crate::settings::Person::default()));
+        for fact in ["Tests run before every push.", "Reviews go to Codex."] { store.remember(None, fact).unwrap(); }
+        let before = store.files();
+        let revise = |old: &str, new: &str| change_memory(&store, &super::super::MemoryEdit::Revise { old: old.into(), new: new.into() });
+        assert!(revise("e", "x").unwrap_err().contains("two facts"));
+        for (old, new) in [("Codex", "Reviews go to Claude."), ("before every push", "")] {
+            let writes = revise(old, new).unwrap();
+            assert!(!store.card_text(&crate::memory::Card::Profile).contains(old));
+            assert_eq!(changed_lines(&writes).0.len(), 1);
+            for write in &writes { write.back().apply().unwrap(); }
+            assert_eq!(store.files(), before, "tombstones included");
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 }

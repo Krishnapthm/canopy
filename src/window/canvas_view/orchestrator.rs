@@ -6,7 +6,7 @@ use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};
 use crate::control::{Asker, Tell};
-use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, Geometry, Layout, Look, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
+use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, FileWrite, Geometry, Layout, Look, MemoryEdit, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
 use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
 
@@ -603,6 +603,18 @@ impl AppWindow {
         })
     }
 
+    /// Whether an editor holds unsaved text of a file `is` picks.
+    fn drafted(&self, is: impl Fn(&std::path::Path) -> bool) -> bool {
+        let state = &self.canvas_state;
+        let is = |path: &str| {
+            let path = std::path::Path::new(path);
+            // The app home may be behind a link, so the pane's path is compared both ways.
+            is(path) || path.canonicalize().is_ok_and(|p| is(&p))
+        };
+        state.dirty.keys().any(|path| is(path))
+            || state.doc.panes.iter().any(|p| state.card_drafts.contains(&p.id) && p.file().is_some_and(is))
+    }
+
     /// The space in front of the user; `None`: Home.
     fn shown_space(&self) -> Option<String> {
         if self.has_canvas() { self.canvas_state.doc.room.clone() } else { self.model.active_space().map(|s| s.id.clone()) }
@@ -970,10 +982,11 @@ impl Canvas for Hands<'_, '_> {
         Ok(old)
     }
 
-    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str) -> Result<PaneId, String> {
-        let argv = crate::programs::helper_argv(agent, self.app.person.orchestrator_helper_mode)
-            .ok_or_else(|| format!("{} cannot be started", agent.0))?;
-        let pane = self.new_terminal(json!({"name": name, "argv": argv, "task": brief}))?;
+    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String> {
+        let argv = crate::programs::helper_argv(agent, self.app.person.orchestrator_helper_mode, model)?;
+        let mut args = json!({"name": name, "argv": argv});
+        if !brief.is_empty() { args["task"] = json!(brief); }
+        let pane = self.new_terminal(args)?;
         let entry = crate::thread::Entry::Helper { pane: pane.0.clone(), name: name.to_owned(), task: brief.to_owned() };
         match self.app.chat.add_helper(entry) {
             Ok(events) => self.app.chat_send(events, self.cx),
@@ -992,14 +1005,21 @@ impl Canvas for Hands<'_, '_> {
 
     fn stop(&mut self, pane: &PaneId) -> Result<(), String> { self.app.agent_stop(&json!({"terminal": pane.0}), self.cx).map(drop) }
 
-    fn remember(&mut self, text: &str) -> Result<Option<String>, String> {
-        let said = crate::memory::run_as_orchestrator(&["remember", text])?;
-        Ok(said.starts_with("Saved").then(|| crate::memory::redact(&text.split_whitespace().collect::<Vec<_>>().join(" "))))
+    fn instruction_root(&self) -> Result<std::path::PathBuf, String> {
+        if !self.app.person.orchestrator_instructions { return Err("rules and instructions are off (orchestrator.instructions = false)".into()); }
+        Ok(orchestrator::instructions_dir())
     }
 
-    fn forget(&mut self, line: &str) -> Result<(), String> {
+    fn write(&mut self, write: &FileWrite) -> Result<(), String> {
+        let real = write.path.canonicalize().ok();
+        if self.app.drafted(|path| path == write.path || real.as_deref() == Some(path)) { return Err(format!("{} has unsaved changes in an open pane: save or discard them first", write.name())); }
+        write.apply()
+    }
+
+    fn memory(&mut self, edit: &MemoryEdit) -> Result<Vec<FileWrite>, String> {
         let store = crate::memory::Store::open().ok_or("memory is off")?;
-        store.supersede_line(&crate::memory::Card::Profile, line, crate::memory::now()).map(drop).map_err(|e| e.to_string())
+        if self.app.drafted(|path| path.starts_with(store.root())) { return Err("a memory file has unsaved changes in an open pane: save or discard them first".into()); }
+        orchestrator::change_memory(&store, edit)
     }
 
     fn shown(&self) -> Option<SpaceId> { self.app.shown_space().map(SpaceId) }

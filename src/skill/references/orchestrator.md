@@ -45,4 +45,4 @@ The person talks to the orchestrator brain in the chat, a surface at the window'
 has two tools of its own, `look` and `act` (which opens, names, colors, pins and closes panes and spaces, opens and
 shuts down simulators and wires them to helpers), plus `ask` for a brain with no question tool, and no shell;
 `canopy` commands are for agents in terminals. The person's standing instructions for it are Markdown files in
-`orchestrator/` in the app home (`rules.md`, `instructions/<name>.md`): edit them only when the person asks you to.
+`orchestrator/` in the app home (`rules.md`, `instructions/<name>.md`): edit them only when the person asks you to. The chat's orchestrator edits them itself, so it has no need to hand that to a helper.

@@ -11,6 +11,8 @@ struct Fake {
     /// Folders of the open spaces, as (id, folder); and the shown one.
     spaces: Vec<(String, PathBuf)>,
     shown: Option<SpaceId>,
+    /// The instructions folder; none: they are off.
+    root: Option<PathBuf>,
 }
 
 impl Fake {
@@ -50,11 +52,12 @@ impl Canvas for Fake {
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> { self.does(format!("wire {} {}", a.0, b.0))?; Ok(true) }
     fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String> { self.does(format!("unwire {} {}", a.0, b.0)) }
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> { self.does(format!("set {key} {value}"))?; Ok(json!("before")) }
-    fn delegate(&mut self, agent: &ProgramKey, name: &str, _: &str) -> Result<PaneId, String> { self.does(format!("delegate {} {name}", agent.0))?; Ok(self.make()) }
+    fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String> { self.does(format!("delegate {} {name} {model:?} {brief}", agent.0))?; Ok(self.make()) }
     fn message(&mut self, p: &PaneId, text: &str) -> Result<(), String> { self.does(format!("message {} {text}", p.0)) }
     fn stop(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("stop {}", p.0)) }
-    fn remember(&mut self, text: &str) -> Result<Option<String>, String> { self.does(format!("remember {text}"))?; Ok(Some(text.into())) }
-    fn forget(&mut self, line: &str) -> Result<(), String> { self.does(format!("forget {line}")) }
+    fn instruction_root(&self) -> Result<PathBuf, String> { self.root.clone().ok_or_else(|| "rules and instructions are off".into()) }
+    fn write(&mut self, write: &crate::orchestrator::FileWrite) -> Result<(), String> { write.apply() }
+    fn memory(&mut self, edit: &MemoryEdit) -> Result<Vec<crate::orchestrator::FileWrite>, String> { self.does(format!("memory {edit:?}"))?; Ok(vec![]) }
     fn shown(&self) -> Option<SpaceId> { self.shown.clone() }
     fn space_at(&self, folder: &Path) -> Option<SpaceId> { self.spaces.iter().find(|s| s.1 == folder).map(|s| SpaceId(s.0.clone())) }
     fn new_space(&mut self, folder: &Path, _: Option<&str>) -> Result<SpaceId, String> {
@@ -182,7 +185,7 @@ fn a_failure_midway_says_what_ran_failed_and_did_not_run() {
     let mut fake = Fake { fail: Some("message"), ..Default::default() };
     let done = run(&call.actions, &mut fake);
     assert!(!done.ok);
-    assert_eq!(done.text, "1. open: done (pane n1)\n2. message: failed: boom\nNot run: 3. arrange");
+    assert_eq!(done.text, "1. open: done (pane n1)\n2. message: failed: boom\nNot run: 3. arrange. Tell the user what failed and let them choose: do not retry it or run the rest unasked.");
     assert_eq!(done.line, "Opened a terminal, message failed");
     assert_eq!(fake.calls.len(), 1, "nothing retries and nothing after it runs");
     assert_eq!(done.undo, [Reverse::Close(PaneId("n1".into()))], "what ran can still be undone");
@@ -206,7 +209,7 @@ fn each_reverse_runs_newest_first_and_a_gone_pane_is_skipped() {
     assert!(done.ok, "{}", done.text);
     fake.calls.clear();
     assert!(undo(&done.undo, &mut fake).is_empty());
-    assert_eq!(fake.calls, ["forget likes blue", "close n2", "set canvas.color \"before\"", "unwire t1 t2", "group t2 old", "group t1 old", "restore",
+    assert_eq!(fake.calls, ["close n2", "set canvas.color \"before\"", "unwire t1 t2", "group t2 old", "group t1 old", "restore",
         "open File(\"/a.md\")", "close n1"]);
     fake.panes.clear();
     let skipped = undo(&[Reverse::Close(PaneId("n1".into()))], &mut fake);
@@ -220,10 +223,10 @@ fn a_message_and_an_ended_agent_have_no_undo() {
 }
 
 #[test]
-fn the_schema_lists_the_thirteen_actions() {
+fn the_schema_lists_every_action() {
     let schema = schema(true);
     let names: Vec<&str> = schema["properties"]["actions"]["items"]["anyOf"].as_array().unwrap().iter().map(|a| a["properties"]["do"]["const"].as_str().unwrap()).collect();
-    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "stop", "remember", "rename", "pane"]);
+    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "stop", "remember", "memory", "rules", "rename", "pane"]);
     for name in names {
         // Every action in the table parses into its own variant when its required fields are there.
         let spec = ACTIONS.iter().find(|s| s.name == name).unwrap();
@@ -252,7 +255,7 @@ fn nothing_after_a_message_runs_until_it_arrived() {
     assert_eq!(run.go(&mut fake), None);
     let done = run.outcome();
     assert!(!done.ok);
-    assert_eq!(done.text, "1. message: done\n2. message: failed: not delivered\nNot run: 3. arrange");
+    assert_eq!(done.text, "1. message: done\n2. message: failed: not delivered\nNot run: 3. arrange. Tell the user what failed and let them choose: do not retry it or run the rest unasked.");
     assert_eq!(done.line, "Messaged t2, message failed");
 }
 
@@ -436,7 +439,7 @@ fn a_simulator_is_picked_by_name_udid_or_booted() {
     for (asked, udid) in [(None, "A"), (Some("booted"), "A"), (Some("iphone 17 pro"), "B"), (Some("B"), "B")] {
         assert_eq!(pick_sim(&devices, asked).unwrap().udid, udid, "{asked:?}");
     }
-    assert!(pick_sim(&devices[1..], None).unwrap_err().contains("iPhone 17 Pro"), "the names, to choose from");
+    assert_eq!(pick_sim(&devices[1..], None).unwrap().udid, "B", "none booted: one is booted");
     assert!(pick_sim(&devices, Some("Pixel")).unwrap_err().contains("no simulator \"Pixel\""));
 }
 
@@ -512,8 +515,68 @@ fn a_simulator_opens_after_the_lookup_and_a_helper_in_the_same_list_is_wired_to_
     assert_eq!(run.go(&mut fake), Some(Wait::Devices));
     run.answered(&mut fake, Ok(Answer::Devices(sims())));
     assert_eq!(run.go(&mut fake), None);
-    assert_eq!(fake.calls, ["open_sim A", "delegate claude a", "wire n2 n1"]);
+    assert_eq!(fake.calls, ["open_sim A", "delegate claude a None test it\n\nInstructions from the user (review):\ntext of review", "wire n2 n1"]);
     let done = run.outcome();
     assert!(done.ok, "{}", done.text);
     assert_eq!(done.line, "Opened iPhone 17, started Claude Code on a with review, wired n2 to n1");
+}
+
+#[test]
+fn a_slash_command_asks_whatever_was_allowed() {
+    let allow: Vec<crate::tier::Allowed> = ["message", "delegate", "agent.slash"].into_iter().filter_map(|k| crate::tier::Allowed::try_from(k.to_owned()).ok()).collect();
+    for action in [json!({"do": "message", "pane": "t2", "text": "\n  /model sonnet"}), json!({"do": "delegate", "agent": "claude", "name": "a", "brief": "/init"})] {
+        let call = call(json!([action])).unwrap();
+        let a = &call.actions[0];
+        assert!(a.asks(&scene(), Confirm::Destructive, &allow) && !a.allowable(), "{action}");
+        assert!(!a.asks(&scene(), Confirm::Never, &allow));
+        let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &allow).unwrap();
+        assert!(card.contains('/') && !card.contains("Always allow"), "{card}");
+    }
+    let plain = call(json!([{"do": "message", "pane": "t2", "text": "look in src/a.rs"}])).unwrap();
+    assert!(!plain.actions[0].asks(&scene(), Confirm::Destructive, &[]));
+}
+
+#[test]
+fn a_helper_takes_a_model_and_may_start_with_no_task() {
+    let call = call(json!([{"do": "delegate", "agent": "claude", "name": "a", "model": "sonnet"}])).unwrap();
+    let mut fake = Fake::default();
+    let outcome = run(&call.actions, &mut fake);
+    assert_eq!(fake.calls, ["delegate claude a Some(\"sonnet\") "]);
+    assert!(outcome.line.contains("(sonnet) on a"), "{}", outcome.line);
+    let bad = parse(&json!({"actions": [{"do": "delegate", "agent": "claude", "name": "a", "model": "--x"}]}), &scene()).unwrap_err();
+    assert!(bad.contains("not a model name"), "{bad}");
+}
+
+#[test]
+fn a_simulator_is_picked_when_none_is_named() {
+    let device = |udid: &str, booted, used: &str| Device { udid: udid.into(), name: udid.into(), runtime: String::new(), booted, last_used: used.into(), device_type: String::new() };
+    let pick = |devices: &[Device]| pick_sim(devices, None).map(|d| d.udid.clone());
+    assert_eq!(pick(&[device("a", false, "2026-01-02"), device("b", true, "")]).unwrap(), "b");
+    assert_eq!(pick(&[device("a", false, "2026-01-01"), device("b", false, "2026-01-02")]).unwrap(), "b");
+    assert_eq!(pick(&[device("a", false, ""), device("b", false, "")]).unwrap(), "a");
+    assert!(pick(&[]).unwrap_err().contains("no simulators"));
+}
+
+#[test]
+fn a_rule_is_written_at_once_and_undo_puts_the_file_back_unless_it_changed() {
+    let dirs = Dirs::new("rules");
+    let rules = dirs.0.join("rules.md");
+    let before = "<!-- keep me -->\n- Tile.\n";
+    std::fs::write(&rules, before).unwrap();
+    let mut fake = Fake { root: Some(dirs.0.clone()), ..Fake::default() };
+    let call = call(json!([{"do": "rules", "file": "rules", "new": "- Call the user master."}])).unwrap();
+    assert!(!call.actions[0].asks(&scene(), Confirm::Destructive, &[]));
+    let outcome = run(&call.actions, &mut fake);
+    assert!(outcome.ok, "{}", outcome.text);
+    assert_eq!(std::fs::read_to_string(&rules).unwrap(), format!("{before}- Call the user master.\n"));
+    assert_eq!((outcome.line.as_str(), outcome.detail.as_str()), ("Added to rules: Call the user master.", "+ - Call the user master."));
+    assert!(undo(&outcome.undo, &mut fake).is_empty());
+    assert_eq!(std::fs::read_to_string(&rules).unwrap(), before);
+    let again = run(&call.actions, &mut fake);
+    std::fs::write(&rules, "edited by hand\n").unwrap();
+    assert!(undo(&again.undo, &mut fake)[0].contains("changed since"));
+    assert_eq!(std::fs::read_to_string(&rules).unwrap(), "edited by hand\n");
+    fake.root = None;
+    let off = run(&call.actions, &mut fake);
+    assert!(!off.ok && off.text.contains("off"), "{}", off.text);
 }

@@ -291,7 +291,7 @@ fn overflow_and_brain_switch_headless(cx: &mut TestAppContext) {
         // Any event of the core's syncs the window meanwhile.
         this.sync(window, cx);
         assert_eq!(this.chat.current(), &Project::folder(&home.old), "the list's line is not written yet");
-        let outcome = crate::orchestrator::Outcome { text: String::new(), ok: true, line: "Messaged api".into(), undo: vec![], steps: vec![] };
+        let outcome = crate::orchestrator::Outcome { text: String::new(), ok: true, line: "Messaged api".into(), detail: String::new(), undo: vec![], steps: vec![] };
         let profiles = crate::brain::profile::Profiles::load().unwrap();
         this.chat_act_done(generation, outcome, &profiles, window, cx);
         assert_eq!(this.chat.current(), &Project::folder(&home.new));
