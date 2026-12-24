@@ -5704,6 +5704,8 @@ impl AppWindow {
             let mut pill = if expanded {
                 div().w_full().h(px(layout.header)).flex_none().flex().items_center().overflow_hidden()
                     .px(wpx(10.)).gap(wpx(8.)).text_size(wpx(12.)).bg(c("background"))
+                    // Children are clipped to a square, so the header rounds its own corners like the frame.
+                    .map(|d| { let r = wpx(layout.inner_radius(self.canvas_corner_radius())); if bottom { d.rounded_b(r) } else { d.rounded_t(r) } })
             } else {
                 frame.paint(Self::pane_header().absolute().left(px(x)).top(px(y)).rounded(wpx(self.canvas_corner_radius())))
                     .bg(c("surface")).occlude().w(px(sw)).h(px(sh))
