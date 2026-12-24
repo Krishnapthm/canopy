@@ -4604,6 +4604,8 @@ impl AppWindow {
     }
 
     fn close_overlay(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The folder picker's answer goes to the New space dialog: it stays until then.
+        if id == canvas_view::SPACE_DIALOG && mods::picking_folder() { return; }
         if let Some(k) = self.overlays.iter().find(|o| o.id == id).and_then(|o| o.key.clone()) {
             movable::forget(&self.layout_name, &k);
         }

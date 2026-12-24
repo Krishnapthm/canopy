@@ -1262,7 +1262,7 @@ All of it is in `canopy.d.ts`. In short:
   shell agents start in; a remote Unix machine's login/interactive shell when supported);
   rejects if the check fails (failed checks are not cached); start one with `argv: agent.run`.
   `pickFolder({ prompt })`: the system's folder picker (here only; prompt is its heading, default "Select folder", the button stays "Open"),
-  resolves with the folder or null.
+  resolves with the folder or null (null too while another folder picker is open).
 - Files: `readTextFile(path, { on })` (here, or on that machine),
   `writeTextFile(path, text, expected)` (here only), and
   `watchFolder(dir)` (here only; poll a remote space's folder): resolves with the changed paths the next time anything
@@ -1348,7 +1348,8 @@ Empty-canvas left-drag, middle-mouse and side-button drag also pan; an empty cli
 Focused terminals still receive Space. Right-click keeps the canvas menus.
 Space cards drag on Home (what is inside stays put). Space card menus offer Rename, Color and confirmed Delete space.
 Empty-canvas menus create terminals in the space folder or home, installed agents,
-and root spaces through the Choose space dialog (previously used space folders, or Open space: name, optional folder, recent folders). `canvas.create` takes an optional world
+and root spaces through the New space dialog (folders of earlier spaces, searchable, and Add folder for the system picker;
+the space is named after its folder). `canvas.create` takes an optional world
 `point` (default: the middle of the view), optional `space` (default: the space being shown, else the root), `argv`, or `kind: "space"`
 (a new space opens straight away); `canvas.space_style` takes `id` and a palette `color`.
 `view.agents`, `view.all`, `view.terminals` select the saved canvas view, bound to
@@ -1398,9 +1399,9 @@ available for programmatic quotes. It pastes into the agent's prompt without
 pressing Enter. File paths are absolute and line numbers are 1-based and inclusive.
 
 Space cards rename inline from their menu's Rename (double-click goes inside). Person-invoked local
-`space.new` without a folder opens Open space; explicit command arguments remain supported.
+`space.new` without a folder opens the New space dialog; explicit command arguments remain supported.
 `canvas.create {kind: "space", name, folder, point?}` creates directly when `folder`
-is present (an empty string means no folder); omitting it opens the Choose space dialog.
+is present (an empty string means no folder); omitting it opens the New space dialog.
 
 ## Helpers the person can see
 

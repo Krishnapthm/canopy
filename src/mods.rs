@@ -697,6 +697,27 @@ fn shared_writer(path: PathBuf) -> (std::sync::mpsc::Sender<String>, std::thread
     (tx, worker)
 }
 
+static PICKING_FOLDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a mod's `pickFolder` panel is open.
+pub fn picking_folder() -> bool {
+    PICKING_FOLDER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Held while a folder panel is open; dropped with the call, however it ends.
+struct Picking;
+impl Picking {
+    fn new() -> Self {
+        PICKING_FOLDER.store(true, std::sync::atomic::Ordering::Relaxed);
+        Picking
+    }
+}
+impl Drop for Picking {
+    fn drop(&mut self) {
+        PICKING_FOLDER.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 pub fn request_sender() -> Option<async_channel::Sender<Request>> {
     REQUESTS.get().cloned()
 }
@@ -1231,11 +1252,16 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         })
         .async_function("pickFolder", |a| {
             let prompt = a.get(0).map(from_host).and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Select folder".into());
-            let picked = gpui_shell::with_current_app(|cx| cx.prompt_for_paths(gpui::PathPromptOptions {
+            // One picker at a time: the panel doesn't block the window, so it can be asked for twice.
+            let picking = (!picking_folder()).then(Picking::new);
+            let picked = picking.map(|picking| gpui_shell::with_current_app(|cx| (picking, cx.prompt_for_paths(gpui::PathPromptOptions {
                 files: false, directories: true, multiple: false, prompt: Some(prompt.into()),
-            })).ok_or_else(|| HostError::new("no window to pick from"))?;
+            }))).ok_or_else(|| HostError::new("no window to pick from"))).transpose()?;
             Ok(async move {
-                let path = picked.await.ok().and_then(Result::ok).flatten().and_then(|p| p.into_iter().next());
+                let path = match picked {
+                    Some((_picking, picked)) => picked.await.ok().and_then(Result::ok).flatten().and_then(|p| p.into_iter().next()),
+                    None => None,
+                };
                 Ok(path.map(|p| HostValue::Str(p.to_string_lossy().into_owned())).unwrap_or(HostValue::Null))
             })
         })

@@ -48,7 +48,8 @@ export function withKeys(text: string, sections: Record<string, Record<string, s
 export function knownAgents(options?: { on?: string | null }): Promise<(Program & { run: string[]; installed: boolean })[]>;
 
 /** Opens the system's folder picker (this machine). Resolves with the chosen folder, or null
- *  when the person cancels. `prompt`: the confirm button's text (default "Open"). */
+ *  when the person cancels or a folder picker is already open. `prompt`: its heading
+ *  (default "Select folder"). */
 export function pickFolder(options?: { prompt?: string }): Promise<string | null>;
 
 /** Plays "done" or "blocked" (the attention sounds, or the files settings.json names), or an MP3
