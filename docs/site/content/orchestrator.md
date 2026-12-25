@@ -45,13 +45,15 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 
 ## panel
 
-- Drag its edge to resize it.
-- **Expand orchestrator** fills the window.
-- **+** adds [attachments](attachments) to a message.
+- Drag its edge to resize it. The **x** in its header hides it.
+- **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory**, **Edit instructions** and **Expand orchestrator**, which fills the window.
+- **+** in the input adds [attachments](attachments) to a message.
+- Beside it, the input says how many panes of the space you are in are on the canvas and in tabs. The orchestrator can read every pane in every space.
 - The microphone button [dictates](voice) a message: your speech becomes text in the input.
 - `Up` in the input brings back your earlier messages.
+- Under the input, pick the model and effort at the left. The right shows how full the context is, with tokens and cost on hover.
+- Point at a message to copy it.
 - Click the quiet line above a reply to read its reasoning and steps.
-- **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory** and **Edit instructions**.
 
 A message sent while it works joins the current turn.
 
