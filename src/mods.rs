@@ -1379,7 +1379,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             Ok(HostValue::Null)
         })
         .function("paneKinds", |_| {
-            let mut kinds: Vec<_> = crate::canvas::PANE_KINDS.iter().filter(|(kind, _)| *kind != "sim" || crate::sim::available()).map(|(kind, verbs)| json!({"kind":kind,"verbs":verbs})).collect();
+            let mut kinds: Vec<_> = crate::canvas::PANE_KINDS.iter().filter(|(kind, _)| match *kind { "sim" => crate::sim::available(), "browser" => crate::window::browser_available(), _ => true }).map(|(kind, verbs)| json!({"kind":kind,"verbs":verbs})).collect();
             if let Some(chat) = kinds.iter_mut().find(|k| k["kind"] == "chat") { *chat = json!({"kind":"chat","verbs":chat["verbs"],"label":"Orchestrator","icon":"icons/chat.svg","dock":true}); }
             kinds.extend(scan().into_iter().filter_map(|f| f.hint.pane.map(|p| json!({"kind":format!("mod:{}", f.id),"verbs":crate::canvas::MOD_VERBS,"label":p.label,"icon":p.icon,"dock":p.shape.is_some_and(|s| s.dock)}))));
             Ok(to_host(&Value::Array(kinds)))

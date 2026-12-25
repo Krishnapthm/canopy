@@ -2,7 +2,7 @@
 use super::layout::BORDER;
 use super::step::Viewport;
 use super::traits::{Fit, TEXT_COLUMN, Traits};
-use super::units::WorldSize;
+use super::units::{Point, Rect, WorldSize};
 
 /// Natural content and its fixed extra chrome, both in world px at 100%.
 pub struct Natural {
@@ -12,6 +12,29 @@ pub struct Natural {
 
 /// Margin per side between a new pane and the uncovered canvas edge, in px at 100%.
 pub const OPEN_MARGIN: f32 = 32.;
+
+/// The widest a fitted pane gets, px at 100%; a simulator is a phone and stops at `FIT_PHONE`.
+pub const FIT_WIDTH: f32 = 860.;
+pub const FIT_PHONE: f32 = 420.;
+/// A fitted pane's side padding: this share of the room between the sides, up to the user's most.
+const FIT_SHARE: f32 = 0.06;
+/// Above a fitted pane: at least this far from the canvas's top, and this far under what
+/// covers the top. Below: the room the toolbar stands in.
+const FIT_TOP: f32 = 24.;
+const FIT_UNDER: f32 = 20.;
+const FIT_BOTTOM: f32 = 78.;
+
+/// Where a fitted pane goes (law 13), as canvas-local screen px at 100%. `canvas` is the canvas's
+/// size and `free` what its sides cover of it (left, top, right, bottom). The pane is centered in
+/// the room between the sides, so its left and right padding are always equal, and at most
+/// `most_side` (`canvas.fit_padding`).
+pub fn smart_fit(t: &Traits, canvas: Point, free: [f32; 4], most_side: f32) -> Rect {
+    let [left, top, right, _] = free;
+    let room = (canvas[0] - left - right).max(0.);
+    let width = (room - 2. * (room * FIT_SHARE).min(most_side)).min(t.fit_width).max(t.min.w);
+    let y = (top + FIT_UNDER).max(FIT_TOP);
+    [left + (room - width) / 2., y, width, (canvas[1] - FIT_BOTTOM - y).max(t.min.h)]
+}
 
 /// Size a new pane at 100% (law 6). Shrink natural content uniformly, then add its
 /// chrome, the header and the frame. The kind's minimum takes priority if space runs out.

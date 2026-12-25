@@ -384,7 +384,7 @@ impl AppWindow {
             };
             if terminal && lines > 0 { reads.push(pane.id.clone()); }
             rows.push(json!({
-                "pane": pane.id, "kind": pane.kind_name(), "name": name, "project": project, "group": group,
+                "pane": pane.id, "number": self.pane_number(&pane.id), "kind": pane.kind_name(), "name": name, "project": project, "group": group,
                 "status": if terminal { self.model.status(&pane.id) } else { None },
                 "role": if terminal { self.label_of(&pane.id, ROLE) } else { None },
                 "parent": parent, "peers": crate::wire::neighbors(&edges, &pane.id),

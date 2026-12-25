@@ -31,6 +31,7 @@ mod message;
 mod model_picker;
 mod model_selector;
 mod pane;
+mod pane_list;
 mod panel;
 mod prompt_input;
 mod reasoning;
@@ -68,6 +69,7 @@ pub use message::{Message, MessageAction, MessageContent, MessageResponse, Role,
 pub use model_picker::{ModelPicker, ModelPickerEvent};
 pub use model_selector::{GroupNote, Model, ModelGroup, ModelSelector, ModelSelectorEvent, ModelTrigger};
 pub use pane::{FadeIn, PORT, PORT_OUT, PaneFrame, PaneHeader, pane_action, wire_port};
+pub use pane_list::{ChipNames, PaneCard, PaneChip, PaneList, PaneSwitcher};
 pub use panel::{Panel, Resizer, Side, panel_transition};
 pub use prompt_input::{Mic, MicState, PromptEvent, PromptInput, PromptStatus, mic_button};
 pub use reasoning::Reasoning;

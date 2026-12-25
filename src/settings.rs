@@ -477,6 +477,8 @@ person_settings! {
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
     changes_view: DiffView = DiffView::Unified, "changes" => "How the Changes tab draws a diff: unified (one column) or split (old left, new right). The tab's own Unified and Split write it.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
+    canvas_dots: bool = true, "canvas" => "Show the dot grid on the canvas.";
+    canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
     canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
@@ -1373,6 +1375,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
     for (valid, problem) in [
         ((ZOOM_MIN..=ZOOM_MAX).contains(&person.zoom), "app.zoom must be in 0.5..3"),
         (crate::mods::valid_name(&person.layout), "app.layout must be docked, islands or the name of a layout in layouts/"),
+        ((0.0..=256.0).contains(&person.canvas_fit_padding), "canvas.fit_padding must be in 0..256"),
         ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
         ((20.0..=48.0).contains(&person.pane_header_height), "pane.header.height must be in 20..48"),
         (person.canvas_corner_radius.is_none_or(|radius| (0.0..=32.0).contains(&radius)), "canvas.corner_radius must be in 0..32"),

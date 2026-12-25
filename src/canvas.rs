@@ -915,6 +915,10 @@ pub struct Document {
     /// A terminal's group is its core label `canopy.group` instead, so every client sees it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub groups: std::collections::BTreeMap<String, String>,
+    /// Each pane's number, by pane id: the smallest free in its space when the pane appeared, kept
+    /// until it closes (in a tab and across restarts too). A closed pane's number is free again.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub numbers: std::collections::BTreeMap<String, usize>,
     #[serde(default, skip_serializing_if = "OrchestratorDock::is_default")]
     pub orchestrator: OrchestratorDock,
 }
@@ -937,6 +941,7 @@ impl Default for Document {
             room: None,
             cameras: Default::default(),
             groups: Default::default(),
+            numbers: Default::default(),
             orchestrator: OrchestratorDock::default(),
         }
     }

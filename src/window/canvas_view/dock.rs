@@ -491,7 +491,7 @@ fn fold_controls(room: f32, actions: usize) -> bool {
     room < TITLE_ROOM + BUTTON_ROOM * actions as f32
 }
 
-fn file_name(path: &str) -> String {
+pub(super) fn file_name(path: &str) -> String {
     Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 

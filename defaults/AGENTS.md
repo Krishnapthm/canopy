@@ -181,8 +181,13 @@ two, `docked` (default: panels edge to edge beside the canvas) and `islands`
 (the same panels as rounded cards over a canvas as large as the window). In both, the spaces
 strip and the file column (Files, Changes and Comments) are on the left, the orchestrator on the right, and one
 row of tabs in the middle: the canvas first, then open files and docked panes.
-A bar at the bottom holds what the canvas shows (canvas, agents, terminals), a
-chip per agent (`workspace-status`) and the zoom; the `toolbar` floats on the canvas. The
+Along the bottom are the pane list (every pane of the space by number; press one to bring it
+up) and the zoom; the `toolbar` floats on the canvas, between previous and next arrows once there
+are two panes. With two or more panes selected the toolbar offers Grid and Connect instead, and
+with a pane fitted it says which of how many. A pane's number stays its own until it closes.
+`canvas.fit` on one selected pane fits it between the sides (again to put it back); `ctrl-tab` and
+`ctrl-shift-tab` (`canvas.switch:next`, `canvas.switch:prev`, the user's keys only) switch panes.
+The
 tab row's + menu opens a `mod:changes` tab (hidden when shared
 `"workspace.panels"`, set by the welcome, leaves out `"changes"`). The app draws that pane and the file
 column's Changes list itself, so an edited `mods/changes` is not shown. The tab lists every changed file
@@ -624,7 +629,7 @@ The main ones:
   `verify.report {check, pass, shots?, steps?}` (a helper's check, with the absolute paths of saved screenshots as
   evidence, appended to the chat thread). `canvas.pane_new` takes `device: "<helper name>"` for `canopy spawn --device`, which holds the pane until that helper starts. CLI:
   `canopy pane lease|release <pane>`, `canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps "<repro>"]`.
-- Orchestrator control (see `docs/site/content/orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
+- Orchestrator control (see `docs/site/content/orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with its number as its header shows it,
   id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
   `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
   group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view
@@ -800,6 +805,8 @@ successful reload.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
 - `canvas.new_browser`: "tab" (default) opens a new browser or simulator as a tab, "canvas" puts it on the canvas. A command that names a `place` wins.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
+- `canvas.dots`: the dot grid on the canvas (default true).
+- `canvas.fit_padding`: the most side padding of a fitted pane, px (default 64, 0..256).
 - `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
 - `tile.focus_grows`: off by default. Give the selected pane more room when entering the grid.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
@@ -1710,7 +1717,7 @@ Views are in the macOS View menu or the Linux Main Menu (F10).
 The Main Menu also opens Settings, Keyboard Shortcuts and Welcome.
 Use `app.menu` to open it or pass a `group` to open a page;
 the active view is checked. `view.agents`, `view.all`, `view.terminals` and
-their keys still work. The canvas toolbar has file and focus-fit buttons.
+their keys still work.
 
 Canvas keyboard: the canvas has the keyboard unless a cell is entered; then the `canvas-mode`
 key section gets first refusal and unbound keys without Ctrl, Alt or Cmd are swallowed. No idle

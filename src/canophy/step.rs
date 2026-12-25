@@ -69,6 +69,20 @@ pub enum Intent {
 }
 
 impl Intent {
+    /// Law 13: whether this ends the fit of pane `fitted`, so its own place and size come back
+    /// first. A move or resize of the fitted pane itself is dropped instead (`State::step`).
+    pub fn ends_fit(&self, fitted: &str) -> bool {
+        match self {
+            Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Go(_) | Intent::Restore(_) | Intent::PutBack { .. } => true,
+            Intent::Move { .. } | Intent::Resize { .. } => true,
+            Intent::Place(rects) => rects.iter().any(|(id, _)| id == fitted),
+            Intent::TerminalView { id, .. } | Intent::TerminalSize { id, .. } | Intent::Adopt { id, .. }
+            | Intent::Undock { id, .. } | Intent::Pin { id, .. } => id == fitted,
+            Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_) | Intent::SyncSubs(_)
+            | Intent::ViewportChanged { .. } => false,
+        }
+    }
+
     /// Law 12: whether the person is moving the view or a pane by hand. Tile view locks these;
     /// everything else (the tiling itself, eases, opened panes, undo) still goes through.
     pub fn by_hand(&self) -> bool {

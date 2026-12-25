@@ -7,7 +7,7 @@ use gpui::{AnyElement, App, BoxShadow, Context, Div, ElementId, Hsla, IntoElemen
     linear_color_stop, linear_gradient, point, prelude::*, px, svg, hsla};
 
 use crate::surface::{Elevation, PaneState, Surface, pane_glow};
-use crate::{Icon, NumberBadge, Tokens, u};
+use crate::{Icon, Tokens, u};
 
 /// How a pane looks right now. `color` is the pane's own (or whatever stands in for it, such as
 /// the accent while input is synced); `target` marks the pane a wire would be dropped on.
@@ -60,7 +60,8 @@ impl PaneFrame {
 /// actions lie over the end of the path, never over the name, so nothing moves when they show.
 #[derive(Default)]
 pub struct PaneHeader {
-    pub number: Option<usize>,
+    /// A [`NumberBadge`](crate::NumberBadge), with whatever a click on it does.
+    pub number: Option<AnyElement>,
     pub icon: Option<AnyElement>,
     pub title: Option<AnyElement>,
     pub detail: SharedString,
@@ -86,7 +87,7 @@ impl PaneHeader {
             .children(actions);
         div().flex().flex_none().items_center().pl(u(8.)).pr(u(12.)).gap(u(8.)).overflow_hidden()
             .text_size(u(13.)).line_height(u(18.)).text_color(t.foreground)
-            .children(self.number.map(|n| NumberBadge::new(n)))
+            .children(self.number)
             .children(self.icon)
             .children(self.title)
             .child(detail)

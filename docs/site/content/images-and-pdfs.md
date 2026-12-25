@@ -5,7 +5,7 @@ description: Point an agent at one corner of a mock or one line of a spec.
 
 Drop a screenshot, a design mock or a spec onto the canvas, then show your agent the exact part you mean.
 
-Click **Open file** on the toolbar, press `Cmd+O` in [canvas mode](canvas), or drag the file in. PNG, JPEG, GIF, WebP, BMP, TIFF and PDF all work.
+Choose **Open file** in the tab row's **+** menu, press `Cmd+O` in [canvas mode](canvas), or drag the file in. PNG, JPEG, GIF, WebP, BMP, TIFF and PDF all work.
 
 ## images
 
