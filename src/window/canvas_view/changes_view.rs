@@ -792,3 +792,100 @@ impl AppWindow {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Row, file_icon};
+    use super::super::super::tests::{in_own_process, open_window, running_alone};
+    use gpui::{Entity, TestAppContext, VisualTestContext, point, px};
+    use serde_json::json;
+
+    const HEAD: &str = "window::canvas_view::changes_view::tests::long_diff_headless";
+
+    #[test]
+    fn a_five_thousand_line_diff_builds_only_the_rows_on_screen() { in_own_process(HEAD); }
+
+    #[gpui::test]
+    fn long_diff_headless(cx: &mut TestAppContext) {
+        if !running_alone(HEAD) { return; }
+        let repo = std::env::temp_dir().join(format!("canopy-long-diff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args)
+            .output().unwrap().status.success(), "{args:?}");
+        let lines = |word: &str| (0..5000).map(|i| format!("let {word}_{i} = {i};\n")).collect::<String>();
+        git(&["init", "-q"]);
+        std::fs::write(repo.join("long.rs"), lines("old")).unwrap();
+        std::fs::write(repo.join("short.rs"), "a\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "one"]);
+        std::fs::write(repo.join("long.rs"), lines("new")).unwrap();
+        std::fs::write(repo.join("short.rs"), "b\n").unwrap();
+
+        let (app, cx) = open_window(cx, "long-diff", "", json!({"id":"root","type":"canvas"}));
+        app.update_in(cx, |this, window, cx| {
+            let document = this.documents.entry("".into()).or_default();
+            (document.read_attempted, document.available) = (true, true);
+            this.model.add_space("sp1", "api", repo.to_str().unwrap(), crate::model::Tab::new("tab1", "", "pane1", "t1"));
+            this.go_room(Some("sp1".into()), window, cx);
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |this, window, cx| this.run("canvas.pane_new", json!({"kind":"mod:changes"}), window, cx));
+        let draw = |cx: &mut VisualTestContext| {
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update(|window, _| window.refresh());
+            }
+            cx.run_until_parked();
+        };
+        draw(cx);
+        let view: Entity<super::ChangesView> = app.update(cx, |this, _| this.copies.values().find_map(|c| c.changes.clone()).expect("the changes pane"));
+        let (rows, built, snapshot) = view.update(cx, |view, _| (view.rows.len(), view.built, view.shown.clone().unwrap()));
+        assert_eq!((snapshot.total, snapshot.add, snapshot.del), (2, 5001, 5001));
+        assert!(rows > 10_000, "{rows} rows");
+        // The window's height and the list's overdraw, never the diff.
+        assert!(built > 0 && built < 200, "{built} rows built for one frame");
+
+        // Scrolled into the long file, its header stays and the frame still builds a screenful.
+        view.update(cx, |view, cx| { view.list.scroll_to(gpui::ListOffset { item_ix: 4000, offset_in_item: px(0.) }); cx.notify(); });
+        draw(cx);
+        view.update(cx, |view, cx| {
+            assert!(view.built < 200, "{}", view.built);
+            assert!(view.sticky(cx).is_some());
+        });
+
+        // Folding drops a file's rows, and a press on the column's row brings the file to the top.
+        view.update_in(cx, |view, window, cx| view.toggle("long.rs".into(), window, cx));
+        draw(cx);
+        assert!(view.update(cx, |view, _| view.rows.len()) < 10);
+        app.update_in(cx, |this, window, cx| {
+            let absolute = format!("{}/short.rs", snapshot.root);
+            this.open_change("short.rs".into(), absolute, window, cx);
+        });
+        draw(cx);
+        view.update(cx, |view, _| {
+            let top = view.list.logical_scroll_top().item_ix;
+            let header = view.rows.iter().position(|r| matches!(r, Row::Header(p) if &**p == "short.rs")).unwrap();
+            // A list this short cannot scroll, so the file is at or below the top.
+            assert!(top <= header);
+        });
+        let tabs = app.update(cx, |this, _| this.canvas_state.doc.panes.iter().filter(|p| p.kind_name() == "mod:changes").count());
+        assert_eq!(tabs, 1, "the open tab is used again");
+
+        // A comment on a line is kept under its side and shows as a row.
+        app.update_in(cx, |this, window, cx| {
+            let path = std::path::Path::new(&snapshot.root).join("short.rs");
+            this.comment_on_line(path, crate::comments::LineSide::Old, 1, "a".into(), point(px(10.), px(10.)), window, cx);
+        });
+        draw(cx);
+        assert!(view.update(cx, |view, _| view.rows.iter().any(|r| matches!(r, Row::Comment(p, _) if &**p == "short.rs"))));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn icons_follow_the_files_mod() {
+        assert_eq!(["a/b.rs", "Cargo.lock", "package-lock.json", "README", "x.constructor"].map(file_icon),
+            ["rs", "lock", "lock", "file", "file"].map(|i| format!("mods/files/{i}.svg")));
+    }
+}
