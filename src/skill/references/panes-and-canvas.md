@@ -36,7 +36,7 @@ palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 ## Wires
 
 A wire introduces two panes in the same space so their agents can find each
-other. Canopy carries no messages; agents use `canopy send`, and a message arrives as
+other. With no window open, `canopy send` reaches only your parent. Canopy carries no messages; agents use `canopy send`, and a message arrives as
 `<hc from="tN name">...</hc>`. Spawned helpers and sub-agents are wired to their
 parent already. The person draws a wire by dragging a pane's side "+" onto another.
 

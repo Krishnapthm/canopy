@@ -650,6 +650,8 @@ pub struct Chat {
     pub warmed: bool,
     /// The turn and need of each helper's last report, so one turn reports once.
     reported: BTreeMap<String, (u64, Need)>,
+    /// The thread each helper was started from, by pane.
+    homes: BTreeMap<String, (Project, ThreadId)>,
     /// The user's instructions as the running process was started with them, and the problems
     /// already told.
     pub notes: String,
@@ -697,7 +699,7 @@ impl Chat {
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
-            warmed: false, reported: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
+            warmed: false, reported: BTreeMap::new(), homes: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -1448,10 +1450,41 @@ impl Chat {
     /// A helper's card. It goes to the thread of the space the helper runs in, which is where
     /// its reports are read: after a `go`, not the thread the turn runs in.
     pub fn add_helper(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
+        if let Entry::Helper { pane, .. } = &entry {
+            let home = match self.there() {
+                Some(_) => (self.going.clone().unwrap_or_else(|| self.current().clone()), ThreadId::main()),
+                None => (self.current().clone(), self.thread_id.clone()),
+            };
+            self.homes.insert(pane.clone(), home);
+        }
         let Some(there) = self.there() else { return self.add(entry) };
         self.note_started(&entry);
         there.append(entry).map_err(|e| format!("could not save to the chat thread: {e}"))?;
         Ok(vec![])
+    }
+
+    /// A line about the helper in `pane`, added to the thread that started it, whichever thread is
+    /// shown. A helper the chat did not start has no such thread: its line goes to the shown one.
+    pub fn add_for_helper(&mut self, pane: &str, entry: Entry) -> Result<Vec<Value>, String> {
+        let shown = (&self.current().slug, &self.thread_id);
+        let home = self.home(pane).filter(|(project, id)| (&project.slug, id) != shown);
+        let Some((project, id)) = home else { return self.add(entry) };
+        self.store.open(&project, &id).and_then(|t| t.append(entry)).map_err(|e| format!("could not save to the chat thread: {e}"))?;
+        Ok(vec![])
+    }
+
+    /// The thread the helper in `pane` was started from. After a restart only the cards say:
+    /// the newest one for this pane among the spaces' own threads.
+    fn home(&self, pane: &str) -> Option<(Project, ThreadId)> {
+        if let Some(home) = self.homes.get(pane) { return Some(home.clone()); }
+        let projects = self.spaces.iter().map(|(p, _)| p.clone()).chain([Project::general()]);
+        projects.map(|p| (p, ThreadId::main())).chain([(self.current().clone(), self.thread_id.clone())])
+            .filter_map(|(project, id)| {
+                let entries = self.store.open(&project, &id).ok()?.entries();
+                let card = entries.iter().rev().find(|e| matches!(&e.entry, Entry::Helper { pane: p, .. } if p == pane))?;
+                Some((card.ts, (project, id)))
+            })
+            .max_by_key(|(ts, _)| *ts).map(|(_, home)| home)
     }
 
     /// The check a helper reported: the proof its next report carries.
@@ -1966,6 +1999,32 @@ mod tests {
         chat.send(ask, "claude", Scene::default());
         chat.on_event(generation, BrainEvent::Text(reply.into()), 0).unwrap();
         chat.on_event(generation, BrainEvent::TurnDone { usage, cost: None }, 0).unwrap()
+    }
+
+    #[test]
+    fn a_helper_line_goes_to_the_thread_that_started_it() {
+        let (mut chat, dir) = chat("helper-home");
+        let (old, new) = (space("/work/old"), space("/work/new"));
+        let spaces = || vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned())];
+        chat.set_spaces(spaces(), old.clone());
+        // Started from an extra thread of the old space, which no other list names.
+        chat.new_thread();
+        let extra = chat.thread_id.clone();
+        chat.add_helper(Entry::Helper { pane: "t9".into(), name: "fix".into(), task: "go".into() }).unwrap();
+        chat.set_spaces(spaces(), new.clone());
+        let line = || Entry::Unverified { helper: "fix".into() };
+        assert!(chat.add_for_helper("t9", line()).unwrap().is_empty(), "nothing to draw in the shown thread");
+        let count = |chat: &Chat, p: &Project, id: &ThreadId| chat.store.open(p, id).unwrap().entries().len();
+        assert_eq!((count(&chat, &old, &extra), count(&chat, &new, &ThreadId::main())), (2, 0));
+        // After a restart the card in the space's own thread says where.
+        chat.add_helper(Entry::Helper { pane: "t8".into(), name: "look".into(), task: String::new() }).unwrap();
+        chat.homes.clear();
+        chat.set_spaces(spaces(), old.clone());
+        chat.add_for_helper("t8", line()).unwrap();
+        assert_eq!(count(&chat, &new, &ThreadId::main()), 2);
+        // A helper with no card is reported where the person is.
+        assert_eq!(chat.add_for_helper("t1", line()).unwrap().len(), 1);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     fn did(line: &str, undo: Vec<Reverse>) -> orchestrator::Outcome { orchestrator::Outcome { ok: true, line: line.into(), undo, ..Default::default() } }

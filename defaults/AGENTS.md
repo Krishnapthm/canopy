@@ -612,7 +612,7 @@ The main ones:
   `shot` never need it; the person and the orchestrator are never refused and may release any lease; a lease ends on
   release, when the holder's terminal exits, or after `verify.lease_timeout` seconds without it driving the pane) and
   `verify.report {check, pass, shots?, steps?}` (a helper's check, with the absolute paths of saved screenshots as
-  evidence, appended to the chat thread). `canvas.pane_new` takes `device: true` for `canopy spawn --device`. CLI:
+  evidence, appended to the chat thread). `canvas.pane_new` takes `device: "<helper name>"` for `canopy spawn --device`, which holds the pane until that helper starts. CLI:
   `canopy pane lease|release <pane>`, `canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps "<repro>"]`.
 - Orchestrator control (see `docs/site/content/orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
   id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
@@ -1302,6 +1302,7 @@ including a small herdr-core skill you can install with the user's permission.
 - `hc ls --json`, `hc read t3 --lines 50`, `hc run --json --cwd <dir> --label k=v -- <cmd>`,
   `hc label t3 k=v`, `hc wait t3`. `hc --help` for all. To message an
   agent use `canopy send t3 "text"`, which checks that you may; `hc send` skips the check.
+  With no Canopy window open it reaches only your own parent.
 - Other machines: `hc machine ls`; `hc run --on <machine> ...` starts a
   terminal there (`vps/t7`), `hc exec --on <machine> git status` runs one
   command there and prints exactly its output.

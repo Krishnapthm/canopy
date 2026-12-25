@@ -1,5 +1,6 @@
 //! The canvas.pane_* commands: open, read, shoot and point canvas panes. See docs/site/content/teach-agents.md.
 use super::*;
+use super::verify::agent_who;
 
 #[derive(serde::Deserialize)]
 struct PlanArgs { path: String, opener: Option<crate::comments::AgentAddr>, wire: Option<crate::comments::AgentAddr> }
@@ -22,7 +23,8 @@ fn same_browser_address(a: &str, b: &str) -> bool {
 }
 
 /// The pane wired to `caller` that a reused open should use, ignoring panes `skip` names (leased ones).
-fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
+/// Several equally good ones are an error, unless `any` of them will do (a helper's device).
+fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, any: bool, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
     let neighbors = crate::wire::neighbors(&doc.wires, &caller.0);
     let candidates: Vec<_> = doc.panes.iter().filter(|pane| neighbors.contains(&pane.id) && !skip(&pane.id)).filter_map(|pane| {
         let priority = match (&target, &pane.kind) {
@@ -38,6 +40,8 @@ fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target
     match matches.as_slice() {
         [] => Ok(None),
         [pane] => Ok(Some(pane)),
+        // The first on the canvas, so the pick does not change from one call to the next.
+        [first, ..] if any => Ok(Some(first)),
         _ => Err(format!("Multiple wired panes ({}): use canopy pane open <pane> <target> or --fresh",
             matches.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(", "))),
     }
@@ -138,7 +142,18 @@ impl AppWindow {
         a["pane"].as_str().is_some_and(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == id && such(p)))
     }
 
+    /// canvas.pane_new. With `device` (a helper's name) the pane is held for that helper from
+    /// this moment, so one starting at the same time is given another.
     pub(super) fn pane_new(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
+        let reply = self.open_new_pane(a, person, window, cx)?;
+        if let (Some(helper), Some(parent), Some(pane)) = (a["device"].as_str(), a["wire"].as_str(), reply["pane"].as_str()) {
+            self.leases.reserve(pane, parent, helper, std::time::Instant::now())?;
+            self.arm_lease_clock(window, cx);
+        }
+        Ok(reply)
+    }
+
+    fn open_new_pane(&mut self, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         // "mod:chat" was the chat's kind while it was a mod.
         let kind = match a["kind"].as_str().unwrap_or_default() { "mod:chat" => "chat", kind => kind };
         if kind == "plan" {
@@ -202,11 +217,12 @@ impl AppWindow {
             if let Some(crate::sim::Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) { return Err("The simulator is shutting down".into()); }
             (target, sim_url)
         } else { (None, None) };
-        // A helper's device is never one another helper holds.
-        let device = a["device"] == true;
-        let leased = |id: &str| device && self.leases.holder(id).is_some();
+        // An agent never reuses a pane another agent holds, and a helper's device is never a held one.
+        let device = a["device"].is_string();
+        let agent = self.lease_agent();
+        let leased = |id: &str| if device { self.leases.holder(id).is_some() } else { self.leases.refuses(id, agent_who(&agent)) };
         if !person && reuse == Some(true) && let Some(caller) = &wire {
-            if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url), &leased)? {
+            if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url), device, &leased)? {
                 let id = pane.id.clone();
                 let mut reply = json!({"pane":id,"kind":"browser","url":url,"wired":true,"reused":true});
                 if !url.is_empty() && !pane.url().is_some_and(|current| same_browser_address(current, url)) {
@@ -227,7 +243,7 @@ impl AppWindow {
                 }
                 return Ok(reply);
             }
-            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()), &leased)? {
+            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()), device, &leased)? {
                 let id = pane.id.clone();
                 let udid = pane.sim().filter(|udid| !udid.is_empty()).map(str::to_owned);
                 if let Some(target) = target {
@@ -467,16 +483,81 @@ mod tests {
         add("p3", canvas::Kind::Sim { udid: "my-device".into() });
         add("p4", canvas::Kind::Sim { udid: String::new() });
         let caller = AgentAddr("t1".into());
-        let resolve = |target| wired_pane(&doc, &caller, target, &|_| false).map(|p| p.map(|p| p.id.as_str()));
+        let resolve = |target| wired_pane(&doc, &caller, target, false, &|_| false).map(|p| p.map(|p| p.id.as_str()));
         assert_eq!(resolve(ReuseTarget::Browser("http://localhost:3000")).unwrap(), Some("p1"));
         assert!(resolve(ReuseTarget::Browser("https://example.test/")).is_err());
+        // A helper's device takes the first of two equally good panes instead of refusing.
+        let any = wired_pane(&doc, &caller, ReuseTarget::Browser("https://example.test/"), true, &|_| false).unwrap();
+        assert_eq!(any.map(|p| p.id.as_str()), Some("p1"));
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Booted))).unwrap(), Some("p3"));
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Udid("other-device".into())))).unwrap(), Some("p4"));
-        assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None), &|_| false).unwrap().is_none());
+        assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None), false, &|_| false).unwrap().is_none());
         // A shared device skips panes another helper holds: p3 is leased, so the empty p4 is taken.
-        let free = wired_pane(&doc, &caller, ReuseTarget::Sim(Some(&Target::Booted)), &|id| id == "p3").unwrap().map(|p| p.id.as_str());
+        let free = wired_pane(&doc, &caller, ReuseTarget::Sim(Some(&Target::Booted)), false, &|id| id == "p3").unwrap().map(|p| p.id.as_str());
         assert_eq!(free, Some("p4"));
-        assert!(wired_pane(&doc, &caller, ReuseTarget::Sim(None), &|id| id == "p3" || id == "p4").unwrap().is_none());
+        assert!(wired_pane(&doc, &caller, ReuseTarget::Sim(None), false, &|id| id == "p3" || id == "p4").unwrap().is_none());
+    }
+
+    const REUSE_TEST: &str = "window::canvas_view::pane_commands::tests::leased_pane_reuse_headless_run";
+
+    #[test]
+    fn an_agent_never_reuses_a_pane_another_agent_holds() { in_own_process(REUSE_TEST); }
+
+    #[gpui::test]
+    fn leased_pane_reuse_headless_run(cx: &mut TestAppContext) {
+        if !running_alone(REUSE_TEST) { return; }
+        let (view, cx) = open_window(cx, "leased-pane-reuse", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({"program":{"agent":true}})); }
+            this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
+            let open = json!({"kind":"browser","url":"localhost:3000","wire":"t1","place":"canvas","reuse":true});
+            let first = this.pane_new(&open, false, window, cx).unwrap()["pane"].as_str().unwrap().to_owned();
+            this.leases.acquire(&first, "t2", std::time::Instant::now()).unwrap();
+            let mut reuse = |this: &mut crate::window::AppWindow, caller: Option<&str>| {
+                this.control_caller = caller.map(str::to_owned);
+                this.pane_new(&open, false, window, cx).unwrap()["pane"].as_str().unwrap().to_owned()
+            };
+            // The person and the holder still reuse it; another agent gets a pane of its own.
+            assert_eq!(reuse(this, None), first);
+            assert_eq!(reuse(this, Some("t2")), first);
+            let second = reuse(this, Some("t1"));
+            assert_ne!(second, first);
+            assert_eq!(reuse(this, Some("t1")), second);
+            this.control_caller = None;
+        });
+    }
+
+    const START_TEST: &str = "window::canvas_view::pane_commands::tests::shared_device_start_headless_run";
+
+    #[test]
+    fn helpers_started_together_get_different_devices() { in_own_process(START_TEST); }
+
+    #[gpui::test]
+    fn shared_device_start_headless_run(cx: &mut TestAppContext) {
+        if !running_alone(START_TEST) { return; }
+        let (view, cx) = open_window(cx, "shared-device-start", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), json!({"state":"live","program":{"agent":true}}));
+            this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
+            this.control_caller = Some("t1".into());
+            let args = |name: &str| crate::verify::DeviceSpec::Browser(None).pane_args("t1", name, true);
+            let open = |this: &mut crate::window::AppWindow, name: &str, window: &mut _, cx: &mut _| {
+                this.pane_new(&args(name), false, window, cx).unwrap()["pane"].as_str().unwrap().to_owned()
+            };
+            let first = open(this, "a", window, cx);
+            let second = open(this, "b", window, cx);
+            assert_ne!(first, second, "the second helper does not get the pane the first one is starting on");
+            // A start that fails frees its pane for the next one.
+            this.verify_command("canvas.pane_release", &json!({"starting":"a"}), window, cx);
+            assert_eq!(open(this, "c", window, cx), first);
+            // The helper takes its reservation when its terminal shows up; one that ended frees it.
+            let label = |pane: &str, state: &str| json!({"state":state,"program":{"agent":true},"labels":{"canopy.device":pane}});
+            this.live.insert("t2".into(), label(&second, "live"));
+            this.live.insert("t3".into(), label(&first, "finished"));
+            this.sync_verify(window, cx);
+            assert_eq!((this.leases.holder(&second), this.leases.holder(&first)), (Some("t2"), None));
+            this.control_caller = None;
+        });
     }
 
     const TEST: &str = "window::canvas_view::pane_commands::tests::pane_commands_headless";

@@ -280,8 +280,7 @@ pub fn hook_idle() {}
 /// model, then the first message with one sentence telling the child to report to `parent`
 /// (the terminal that spawned it) with `canopy send` (nothing is added without a first message).
 fn spawn_argv(run: &[String], device_flags: &[String], template: &[String], model: Option<&str>, prompt: Option<&str>, parent: &str, exe: &str) -> Vec<String> {
-    // Device flags go first: `--allowedTools` takes many values, and the options session_launch
-    // adds after them (`--settings`) end the list before the prompt.
+    // Device flags go first, before the options session_launch adds.
     let mut argv = [run, device_flags].concat();
     let env = crate::programs::session_launch(&mut argv, exe);
     argv = crate::programs::env_argv(argv, env);
@@ -290,6 +289,9 @@ fn spawn_argv(run: &[String], device_flags: &[String], template: &[String], mode
         if template.is_empty() { argv.extend(["--model".into(), m.into()]); }
         else { argv.extend(template.iter().map(|arg| arg.replace("{model}", m))); }
     }
+    // An option that takes many values (Claude's `--allowedTools`) would read the task as one more,
+    // and nothing else need follow it (integration off, no model): `--` ends the options.
+    if !device_flags.is_empty() && prompt.is_some() { argv.push("--".into()); }
     argv.extend(prompt.map(|p| format!("{p}\n\nWhen you are done or stuck, report to your parent with: canopy send {parent} \"<what you did or need>\"")));
     argv
 }
@@ -328,14 +330,22 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     let run: Vec<String> = serde_json::from_value(run["run"].clone()).unwrap_or_default();
     let me = Me::new()?;
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "canopy".into());
-    // A device opens first, so the helper's message can name its pane; the app wires it to the
-    // helper and leases it when the helper's terminal shows up (label canopy.device).
+    // A device opens first, so the helper's message can name its pane. The app holds it for this
+    // helper from then on, and wires and leases it when its terminal shows up (label canopy.device).
+    // Every failure below gives it back.
     let mut device_pane = None;
     if let Some(spec) = &device {
         let shared = crate::settings::load_person().is_ok_and(|p| p.verify_devices == crate::lease::Devices::Shared);
-        let reply = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, shared)})).map_err(|e| (2, e))?;
-        if let Some(error) = reply["error"].as_str() { return fail(error); }
-        device_pane = Some(reply["pane"].as_str().ok_or_else(|| (2, "the window opened no device pane".to_owned()))?.to_owned());
+        let opened = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, &name, shared)}))
+            .map_err(|e| (2, e))
+            .and_then(|reply| match reply["error"].as_str() {
+                Some(error) => Err((1, error.to_owned())),
+                None => reply["pane"].as_str().map(str::to_owned).ok_or_else(|| (2, "the window opened no device pane".to_owned())),
+            });
+        match opened {
+            Ok(pane) => device_pane = Some(pane),
+            Err(failed) => { release_device(&name); return Err(failed); }
+        }
     }
     let prompt = match &device_pane { Some(pane) => Some(crate::verify::start_message(prompt.as_deref(), pane)), None => prompt };
     let argv = spawn_argv(&run, &device_flags, &template, model.as_deref(), prompt.as_deref(), &me.rec.addr, &exe);
@@ -355,11 +365,21 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
     hc_args.push("--".into());
     hc_args.extend(argv);
     let refs: Vec<&str> = hc_args.iter().map(String::as_str).collect();
-    match hc(&refs, Duration::from_secs(30)) {
+    let started = hc(&refs, Duration::from_secs(30));
+    if device_pane.is_some() && !matches!(started, Ok((0, ..))) { release_device(&name); }
+    match started {
         Ok((0, ..)) => Ok(format!("started {name}{}, wired to you. It reports back with canopy send; wait for it with hc wait --children any, and find its address with canopy wire",
             device_pane.map(|p| format!(" with device {p} (leased to it, wired to you)")).unwrap_or_default())),
         Ok((_, _, err)) => fail(hc_message(&err)),
         Err(e) => fail(e),
+    }
+}
+
+/// Frees the device held for a helper that did not start.
+fn release_device(helper: &str) {
+    let reply = crate::control::call(&serde_json::json!({"do": "canvas.pane_release", "args": {"starting": helper}}));
+    if let Some(error) = reply.map_or_else(Some, |r| r["error"].as_str().map(str::to_owned)) {
+        eprintln!("canopy spawn: the device stays held until its lease times out: {error}");
     }
 }
 
@@ -654,7 +674,8 @@ mod tests {
         let argv = spawn_argv(&["claude".to_owned()], &device, &[], None, Some("check login"), "t7", "/c");
         let at = argv.iter().position(|arg| arg == "--allowedTools").unwrap();
         assert_eq!(argv[at + 1], "Bash(canopy pane:*)");
-        assert!(argv[at + 2].starts_with("--"), "an option ends the many-valued list before the task: {argv:?}");
+        // Whatever Canopy's integration adds or leaves out, the task is past the end of the options.
+        assert_eq!(argv[argv.len() - 2], "--", "{argv:?}");
         assert!(!spawn_argv(&["claude".to_owned()], &[], &[], None, None, "t7", "/c").contains(&"--allowedTools".to_owned()), "no device, no extra allows");
     }
 

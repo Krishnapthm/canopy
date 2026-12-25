@@ -103,7 +103,7 @@ Usage:
   canopy agent stop <terminal>  end an agent you spawned (the orchestrator: any)
   canopy changes <terminal>     everything changed in its repository since it started
   canopy config get <key> | config set <key> <value>  read or write one config.toml setting (the orchestrator)
-  canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not)
+  canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not); with no window, only your parent
   canopy wait <terminal>        wait on an agent, tier-checked
   canopy read <terminal> [--lines <n>]  read an agent's output, tier-checked
   canopy pane devices           the available iOS simulators: udid, name, runtime, state

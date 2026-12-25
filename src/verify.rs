@@ -35,9 +35,10 @@ impl DeviceSpec {
         }
     }
 
-    /// The `canvas.pane_new` arguments that open it beside `caller`. `shared` reuses a wired
-    /// device nobody holds; otherwise the pane is a fresh one.
-    pub fn pane_args(&self, caller: &str, shared: bool) -> Value {
+    /// The `canvas.pane_new` arguments that open it beside `caller` for the helper named `helper`,
+    /// which it is held for. `shared` reuses a wired device nobody holds; otherwise the pane is
+    /// a fresh one.
+    pub fn pane_args(&self, caller: &str, helper: &str, shared: bool) -> Value {
         let mut a = match self {
             Self::Sim(_) => json!({"kind": "sim"}),
             Self::Browser(_) => json!({"kind": "browser"}),
@@ -49,7 +50,7 @@ impl DeviceSpec {
         }
         a["wire"] = json!(caller);
         a["place"] = json!("canvas");
-        a["device"] = json!(true);
+        a["device"] = json!(helper);
         a["reuse"] = json!(shared);
         a
     }
@@ -100,7 +101,17 @@ impl Report {
 pub struct Helpers { seen: HashMap<String, State>, ever: std::collections::HashSet<String> }
 
 #[derive(Default)]
-struct State { worked: bool, reported: bool }
+struct State { turn: Turn, reported: bool }
+
+#[derive(Default, PartialEq, Eq)]
+enum Turn {
+    /// Nothing done yet.
+    #[default]
+    Starting,
+    Working,
+    /// The last turn was judged, and no new work has followed.
+    Judged,
+}
 
 impl Helpers {
     /// Starts watching a helper; false when it was already added once.
@@ -110,7 +121,10 @@ impl Helpers {
         new
     }
 
-    /// Whether `add` has seen this terminal (a finished helper stays known).
+    /// Knows a helper that had already ended when first seen: nothing is left to watch.
+    pub fn skip(&mut self, terminal: &str) { self.ever.insert(terminal.to_owned()); }
+
+    /// Whether `add` or `skip` has seen this terminal (a finished helper stays known).
     pub fn knows(&self, terminal: &str) -> bool { self.ever.contains(terminal) }
 
     pub fn reported(&mut self, terminal: &str) {
@@ -119,18 +133,21 @@ impl Helpers {
 
     /// One look at a helper. `word` is its status ("working", "blocked", "idle", "done") or None
     /// once its terminal ended. True once, when it finished without a report. A helper that has
-    /// not worked yet is just starting, so idle then is not finished.
+    /// not worked yet is just starting, so idle then is not finished. A finished turn is judged
+    /// once: ending the terminal afterwards, with no new work, adds nothing.
     pub fn observe(&mut self, terminal: &str, word: Option<&str>) -> bool {
         let Some(s) = self.seen.get_mut(terminal) else { return false };
         match word {
-            Some("working" | "blocked") => { s.worked = true; return false; }
-            Some(_) if !s.worked => return false,
-            _ => {}
+            Some("working" | "blocked") => { s.turn = Turn::Working; false }
+            Some(_) if s.turn != Turn::Working => false,
+            // A later turn of the same terminal starts over.
+            Some(_) => !std::mem::replace(s, State { turn: Turn::Judged, reported: false }).reported,
+            None => {
+                let flagged = s.turn != Turn::Judged && !s.reported;
+                self.seen.remove(terminal);
+                flagged
+            }
         }
-        let flagged = !s.reported;
-        // A finished turn is judged once; a later turn of the same terminal starts over.
-        if word.is_some() { *s = State::default(); } else { self.seen.remove(terminal); }
-        flagged
     }
 
     pub fn terminals(&self) -> Vec<String> { self.seen.keys().cloned().collect() }
@@ -215,9 +232,9 @@ mod tests {
         assert_eq!(DeviceSpec::parse("browser:http://localhost:3000/a").unwrap(), DeviceSpec::Browser(Some("http://localhost:3000/a".into())));
         assert_eq!(DeviceSpec::parse("browser:").unwrap(), DeviceSpec::Browser(None));
         assert!(DeviceSpec::parse("phone").unwrap_err().contains("sim[:<udid>]"));
-        let fresh = DeviceSpec::Sim(Some("booted".into())).pane_args("t1", false);
-        assert_eq!(fresh, json!({"kind":"sim","udid":"booted","wire":"t1","place":"canvas","device":true,"reuse":false}));
-        assert_eq!(DeviceSpec::Browser(None).pane_args("t1", true)["reuse"], true);
+        let fresh = DeviceSpec::Sim(Some("booted".into())).pane_args("t1", "check", false);
+        assert_eq!(fresh, json!({"kind":"sim","udid":"booted","wire":"t1","place":"canvas","device":"check","reuse":false}));
+        assert_eq!(DeviceSpec::Browser(None).pane_args("t1", "check", true)["reuse"], true);
         assert!(start_message(Some("check login"), "p4").starts_with("check login\n\nYour device: pane p4."));
         assert!(start_message(None, "p4").contains("you hold its lease") && start_message(None, "p4").contains("never xcrun simctl"));
     }
@@ -259,6 +276,11 @@ mod tests {
         h.observe("t6", Some("working"));
         h.reported("t6");
         assert!(!h.observe("t6", Some("done")));
+        assert!(!h.observe("t6", None), "closing a helper that reported does not flag it");
+        h.add("t8");
+        h.observe("t8", Some("working"));
+        assert!(h.observe("t8", Some("done")));
+        assert!(!h.observe("t8", None), "one flag for one turn");
         h.add("t7");
         assert!(h.observe("t7", None));
         assert!(!h.observe("t9", None), "not a device helper");

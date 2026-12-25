@@ -28,11 +28,11 @@ A simulator needs Xcode. In a browser, agents can load pages but not click or ty
 
 ## report
 
-Each report is a card in the project's chat, marked **Completed** when the check passed and as an error when it didn't. Open it for the steps and screenshots. A failure also raises a toast. A helper that finishes without reporting is marked **unverified**.
+Each report is a card in the chat that started the helper, even while another project is showing, marked **Completed** when the check passed and as an error when it didn't. Open it for the steps and screenshots. A failure also raises a toast. A helper that finishes without reporting is marked **unverified**.
 
 ## devices
 
-While a helper holds a device, other agents cannot drive it, though they can look. You and the orchestrator always can. Click the lock on the pane's helper bar to take it back. It frees itself after 5 idle minutes.
+While a helper holds a device, other agents cannot drive it or reuse it with `canopy pane new`, though they can look. You and the orchestrator always can. The device is held from the moment it is picked, so two helpers started together get different ones; a helper that fails to start gives it back. Click the lock on the pane's helper bar to take it back. It frees itself after 5 idle minutes.
 
 A booted simulator uses over a gigabyte, so Canopy warns you when memory runs low. To reuse free simulators instead of opening new ones, set `verify.devices = "shared"`.
 
