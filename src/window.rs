@@ -3693,7 +3693,7 @@ impl AppWindow {
                 if let Some(point) = a.get("point") { args["point"] = point.clone(); }
                 self.pane_command("canvas.pane_new", &args, person, window, cx);
             }
-            "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" => self.pane_command(name, a, person, window, cx),
+            "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self.pane_command(name, a, person, window, cx),
             "plan.decide" => self.plan_decide(a, person, window, cx),
             "quote.send" => self.quote_send(a, person, window, cx),
             "canvas.browser_annotate" | "canvas.sim_annotate" | "canvas.annotate_send" | "canvas.annotate_action" => self.annotation_command(name, a, window, cx),
@@ -6203,9 +6203,9 @@ impl Render for AppWindow {
                     cx.stop_propagation();
                 }
             }))
-            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                 this.pointer = ev.position;
-                if ev.button == MouseButton::Left { this.quote_press(ev.position, window, cx); }
+                if ev.button == MouseButton::Left { this.selection_press(ev.position, cx); }
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
                 this.drag_window(ev, window);
@@ -6232,7 +6232,7 @@ impl Render for AppWindow {
             }))
             .child(tree)
             .children(overlays)
-            .children(self.quote_chip_element(cx))
+            .children(self.selection_bar(cx))
             .children(self.pdf_selection_bar(window, cx))
             .children(tracker)
             .children(win_tracker)

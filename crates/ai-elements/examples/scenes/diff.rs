@@ -33,6 +33,19 @@ fn file(split: bool, cx: &mut App) -> Div {
 pub fn scenes() -> Vec<Scene> {
     vec![
         Scene { name: "diff-unified", size: (560., 360.), act: None, build: |_, cx| still(cx, |_, cx| file(false, cx)) },
+        Scene { name: "comments", size: (640., 300.), act: None, build: |_, cx| still(cx, |_, cx| comments(cx)) },
         Scene { name: "diff-split", size: (900., 320.), act: None, build: |_, cx| still(cx, |_, cx| file(true, cx)) },
     ]
+}
+
+/// A saved comment, one being written, and the bar highlighting text offers.
+fn comments(cx: &mut App) -> Div {
+    let t = Tokens::of(cx);
+    let button = |id: &'static str, text: &'static str, variant: Variant| Button::new(id).child(text).size(ButtonSize::Sm).variant(variant);
+    div().size_full().p(u(16.)).flex().flex_col().items_start().gap(u(10.)).bg(t.surfaces.panel.background)
+        .child(CommentCard::new("saved", "Use the space between the two panels here, not a fixed number.").note("Waiting to send")
+            .action(button("delete", "Delete", Variant::Ghost)).action(button("send", "Send to Claude Code", Variant::Default)))
+        .child(CommentCard::new("draft", div().h(u(44.)).text_color(t.faint).child("Tell the agent what to change")).note("Lines 18 to 19")
+            .action(button("cancel", "Cancel", Variant::Ghost)).action(button("add", "Add comment", Variant::Default)))
+        .child(SelectionBar::new().child(button("comment", "Comment", Variant::Ghost).into_any_element()).child(button("ask", "Ask", Variant::Ghost).into_any_element()))
 }

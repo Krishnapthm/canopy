@@ -223,13 +223,24 @@ impl AppWindow {
         Some(PaneList::new(chips).compact(floats).names(names).on_pick(move |i, window, cx| pick(i, window, cx)).into_any_element())
     }
 
-    /// The canvas's zoom, unless it floats over a center too narrow for it.
+    /// Where the caret is while a file tab shows its source.
+    fn caret_label(&self, cx: &App) -> Option<String> {
+        let path = self.canvas_state.file_path()?;
+        if self.canvas_state.shown_mode(&FileHost::Panel, path) != FileMode::Source { return None; }
+        let at = self.slot_editor(&FileHost::Panel.slot(path), cx)?.read(cx).cursor_position();
+        Some(format!("Ln {}, Col {}", at.line + 1, at.character + 1))
+    }
+
+    /// The caret of a source tab, else the canvas's zoom; not when it floats over a center too narrow.
     pub(super) fn zoom_view(&self, floats: bool, cx: &App) -> Option<Div> {
         if floats && self.center_width() < SNUG { return None; }
-        if self.listed_panes(cx).is_empty() { return None; }
-        let zoom = if self.canvas_state.locked() { "Grid".to_owned() }
-            else { format!("{}%", (self.canvas_state.doc.camera.zoom() * 100.).round()) };
-        Some(div().flex_none().text_size(u(13.)).line_height(u(18.)).text_color(Tokens::of(cx).faint).child(zoom))
+        let label = match self.caret_label(cx) {
+            Some(caret) => caret,
+            None if self.listed_panes(cx).is_empty() => return None,
+            None if self.canvas_state.locked() => "Grid".to_owned(),
+            None => format!("{}%", (self.canvas_state.doc.camera.zoom() * 100.).round()),
+        };
+        Some(div().debug_selector(|| "bar-zoom".into()).flex_none().text_size(u(13.)).line_height(u(18.)).text_color(Tokens::of(cx).faint).child(label))
     }
 
     /// Opens the switcher, or moves it on. It takes the keyboard, so letting go of the key and

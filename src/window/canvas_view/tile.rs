@@ -155,11 +155,16 @@ impl AppWindow {
             && !self.chrome.walk().iter().flat_map(|n| &n.floating).any(|f| f.id == "toolbar" && f.edge != Edge::Bottom)
     }
 
+    /// Whether the grid is what the center shows, not a tab opened over it.
+    pub(in crate::window) fn grid_in_front(&self) -> bool {
+        self.canvas_state.locked() && self.canvas_state.file.is_none() && self.canvas_state.browser_tab.is_none()
+    }
+
     /// How far below its place the tucked toolbar, or the island beside it, is drawn now: `margin`
     /// is what it keeps from the window's edge and `height` its own.
     pub(in crate::window) fn tucked_by(&self, margin: f32, height: f32) -> f32 {
         let state = &self.canvas_state;
-        if !self.tucks_tools() || state.tools_pointer || state.tools_focused { return 0.; }
+        if !self.tucks_tools() || !self.grid_in_front() || state.tools_pointer || state.tools_focused { return 0.; }
         margin + height - PEEK[usize::from(settings::get().shell.floats())] * shell::scale()
     }
 

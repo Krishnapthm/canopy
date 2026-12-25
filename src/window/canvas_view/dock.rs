@@ -249,12 +249,17 @@ impl AppWindow {
                 "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":generation}}}}), window, cx);
             return;
         }
-        let comment_target = match tab {
-            PanelTab::File { path, role: canvas::FileRole::Plan, .. } =>
-                Some(crate::comments::Target::Plan(Path::new(path).to_owned())),
-            _ => None,
+        // What is being written is saved before the tab goes. A plan's comments go with its tab;
+        // a file's stay loaded, for the diff that shows them.
+        let (written_on, comment_target) = match tab {
+            PanelTab::File { path, role: canvas::FileRole::Plan, .. } => {
+                let target = crate::comments::Target::Plan(Path::new(path).to_owned());
+                (Some(target.clone()), Some(target))
+            }
+            PanelTab::File { path, role: canvas::FileRole::Doc, .. } => (Some(crate::comments::Target::File(Path::new(path).to_owned())), None),
+            PanelTab::Pane(_) => (None, None),
         };
-        if let Some(target) = &comment_target
+        if let Some(target) = &written_on
             && !self.finish_text_comment_for(target, window, cx)
         {
             return;

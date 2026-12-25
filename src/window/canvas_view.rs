@@ -26,6 +26,7 @@ mod comments_ui;
 mod changes_view;
 pub(super) use changes_view::{ChangesView, Column as ChangesColumn};
 mod file_column;
+mod file_comments;
 pub(in crate::window) use file_column::Fields;
 mod dictate;
 pub(in crate::window) use dictate::{VoiceReady, mic};
@@ -213,11 +214,18 @@ pub(super) struct State {
     motion: Motion,
     /// The name being edited inline: a space label's or a cell header's.
     rename: Option<(Rename, Entity<gpui_base::input::InputState>, Subscription)>,
-    /// A selected text range, retained after its inline comment editor takes focus.
-    quote_mark: Option<Entity<gpui_base::TextViewState>>,
-    /// A finished selection waiting behind a small quote icon: the quote (with its
-    /// window `point`) and the TextView it came from, None for the Files code viewer.
-    quote_chip: Option<(Value, Option<Entity<gpui_base::TextViewState>>)>,
+    /// A finished highlight and what it offers (file_comments.rs).
+    selection_offer: Option<file_comments::Offer>,
+    /// Comments of targets nothing has open, read from the store once.
+    comment_shelved: Option<HashMap<crate::comments::Target, crate::comments::CommentSet>>,
+    /// The first and last line each file comment covers.
+    comment_lines: HashMap<crate::comments::CommentId, (u32, u32)>,
+    /// The agent picked for the Comments list's Send all.
+    comment_list_agent: Option<String>,
+    /// A line to bring into view once its file's editor is up.
+    comment_jump: Option<(crate::comments::Target, u32)>,
+    /// What each Source editor's comment blocks were last made from, by slot.
+    editor_comments: HashMap<String, u64>,
     /// Per expanded cell: the layout before it grew, and what growing moved. Collapse puts those back.
     moves: HashMap<String, (canvas::Rest, canvas::Rest)>,
     /// The expanded cell's corner being dragged, and the pointer where it was last seen.
@@ -482,8 +490,12 @@ impl State {
             pan_moved: false,
             motion: Motion::default(),
             rename: None,
-            quote_mark: None,
-            quote_chip: None,
+            selection_offer: None,
+            comment_shelved: None,
+            comment_lines: HashMap::new(),
+            comment_list_agent: None,
+            comment_jump: None,
+            editor_comments: HashMap::new(),
             moves: HashMap::new(),
             cell_resize: None,
             resize_zone: (1, 1),
@@ -4819,18 +4831,6 @@ impl AppWindow {
         rows.into_iter().map(|r| r.1).collect()
     }
 
-    /// Opens the one-action menu that adds a shared pane comment.
-    fn quote_menu(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> String {
-        let mut quote = a.clone();
-        quote.as_object_mut().unwrap().remove("point");
-        let mut spec = json!({"mod":"quote","kind":"popup","width":200,
-            "props":{"quote":quote}});
-        if let Some(p) = a.get("point").filter(|p| p.get("x").is_some()) { spec["at"] = p.clone(); }
-        let id = mods::new_overlay_id();
-        self.open_overlay(id.clone(), spec, window, cx);
-        id
-    }
-
     /// A finished TextView selection becomes a typed file or plan anchor.
     fn quote_selection(&mut self, target: crate::comments::Target, view: &Entity<gpui_base::TextViewState>, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let state = view.read(cx);
@@ -4849,66 +4849,8 @@ impl AppWindow {
             }
             return;
         }
-        let quote = json!({"target":target,"anchor":anchor});
-        let mut quote = quote;
-        quote["point"] = json!({"x": f32::from(position.x), "y": f32::from(position.y)});
-        self.clear_quote_mark(cx);
-        self.canvas_state.quote_chip = Some((quote, Some(view.clone())));
-        cx.notify();
-    }
-
-    /// Where the quote icon sits: just below and right of the mouse-up point.
-    fn quote_chip_bounds(quote: &Value) -> Option<Bounds<Pixels>> {
-        let p = &quote["point"];
-        Some(Bounds::new(point(px(p["x"].as_f64()? as f32 + 6.), px(p["y"].as_f64()? as f32 + 6.)), size(px(26.), px(26.))))
-    }
-
-    /// The quote icon, absolutely placed in the window.
-    pub(super) fn quote_chip_element(&self, cx: &App) -> Option<AnyElement> {
-        let (quote, view) = self.canvas_state.quote_chip.as_ref()?;
-        if view.as_ref().is_some_and(|v| v.read(cx).selected_source_range().is_none()) { return None; }
-        let bounds = Self::quote_chip_bounds(quote)?;
-        Some(helper_bar::bar_shell(1.).id("quote-chip").absolute().left(bounds.origin.x).top(bounds.origin.y).size(bounds.size.width)
-            .items_center().justify_center().cursor_pointer().hover(|d| d.bg(c("hover")))
-            // The press itself opens the menu (quote_press); nothing under the icon takes it.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(svg().path("icons/quote.svg").size(px(14.)).text_color(c("foreground")))
-            .into_any_element())
-    }
-
-    fn clear_quote_mark(&mut self, cx: &mut Context<Self>) {
-        if let Some(view) = self.canvas_state.quote_mark.take() {
-            view.update(cx, |v, cx| v.clear_range_highlights(cx));
-            // The mark replaced the view's other highlights: put them back.
-            let path = self.canvas_state.previews.iter()
-                .find(|(_, preview)| preview.views.values().any(|own| own.entity_id() == view.entity_id()))
-                .map(|(path, _)| path.clone());
-            if let Some(path) = path { self.repaint_previews(&path, cx); }
-        }
-    }
-
-    /// A left press on the quote icon opens the quote menu there, marking the selection
-    /// first (the press would clear it). Any other press drops the icon, and the
-    /// highlight unless it lands in the open popover.
-    pub(super) fn quote_press(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((quote, view)) = self.canvas_state.quote_chip.take() {
-            cx.notify();
-            if view.as_ref().is_none_or(|v| v.read(cx).selected_source_range().is_some())
-                && Self::quote_chip_bounds(&quote).is_some_and(|b| b.contains(&position))
-            {
-                self.quote_menu(&quote, window, cx);
-                let marked = view.as_ref().is_some_and(|view| {
-                    let range = view.read(cx).selected_source_range().and_then(|r| view.read(cx).rendered_text().range_for_source(r));
-                    range.is_some_and(|range| view.update(cx, |v, cx| {
-                        let ok = v.set_range_highlights([gpui_base::RangeHighlight::new(range, c("accent").opacity(0.18)).with_underline(c("accent"))], cx).is_ok();
-                        if ok { v.clear_selection(cx); }
-                        ok
-                    }))
-                });
-                if marked { self.canvas_state.quote_mark = view; }
-                return;
-            }
-        }
+        let source = file_comments::Highlighted::Preview(view.clone());
+        self.offer_highlight(target, anchor, position, source, cx);
     }
 
     pub(super) fn canvas_command(
@@ -6285,14 +6227,26 @@ impl AppWindow {
         // into More, so the file's path keeps its room. Every other action is a More row only.
         let mut menu_only: Vec<helper_bar::BarAction> = Vec::new();
         let mut tools: Vec<helper_bar::BarAction> = Vec::new();
-        if let Some(path) = state.file_path().filter(|path| file_view::can_preview(Path::new(path))
-            && (plan.is_none() || plan_preview.is_some())) {
-            let mut action = file_view::mode_action(path, state.shown_mode(&FileHost::Panel, path), None);
-            if plan.is_some() { (action.icon, action.label) = ("mods/workspace-chrome/square-pen.svg".into(), "Edit plan".into()); }
+        let previewable = state.file_path().filter(|path| file_view::can_preview(Path::new(path)));
+        if let Some(path) = previewable.filter(|_| plan_preview.is_some()) {
+            let mut action = file_view::mode_action(path, FileMode::Preview, None);
+            (action.icon, action.label) = ("mods/workspace-chrome/square-pen.svg".into(), "Edit plan".into());
             tools.push(action);
         }
+        // Preview and Source of one file. A plan's way to its source is Edit plan, above.
+        let modes = previewable.filter(|_| plan.is_none()).map(|path| {
+            let shown = state.shown_mode(&FileHost::Panel, path);
+            let path = path.clone();
+            let pick = self.act(cx, move |this, ix: usize, window, cx| {
+                let mode = if ix == 0 { FileMode::Preview } else { FileMode::Source };
+                this.run("file.mode", json!({"path":path,"mode":mode}), window, cx);
+            });
+            ai_elements::Segments::new("panel-file-modes", usize::from(shown == FileMode::Source))
+                .item("Preview").item("Source").on_pick(pick).flex_none()
+        });
         if let Some(path) = state.file_path() {
-            tools.push(helper_bar::BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"path":path}) });
+            let find = helper_bar::BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"path":path}) };
+            if modes.is_some() { menu_only.push(find) } else { tools.push(find) }
         }
         if let Some(path) = state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))) {
             menu_only.push(helper_bar::BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
@@ -6301,6 +6255,7 @@ impl AppWindow {
             menu_only.push(helper_bar::BarAction { icon: "mods/workspace-chrome/pin.svg".into(), label: "Move to canvas".into(), command: "panel.to_canvas".into(), args: json!({}) });
         }
         // A plan's header keeps its room for the decision and Send all.
+        let ask = state.file_path().filter(|_| plan.is_none() && modes.is_none() && width >= 520.).cloned();
         let folded = if width < 520. || plan.is_some() { std::mem::take(&mut tools) } else { Vec::new() };
         // A local file tab's name is a ghost field: a hover tint, a border once clicked.
         let renamable = state.file.as_ref().filter(|tab| matches!(tab, canvas::PanelTab::File { role: canvas::FileRole::Doc, .. }))
@@ -6313,31 +6268,43 @@ impl AppWindow {
             None => header,
         };
         let name_field = renamable.map(|path| self.file_name_field(path, cx));
-        let name_field_absent = name_field.is_none();
-        // Who gets the comments, and Send all. A plan under review shows its decision buttons instead.
-        let comment_bar = state.file_path().filter(|path| state.shown_mode(&FileHost::Panel, path) == FileMode::Preview)
-            .map(|path| if plan.is_some() { crate::comments::Target::Plan(path.into()) } else { crate::comments::Target::File(path.into()) })
+        // Who this file's comments go to, chosen in More. A plan under review goes with its decision.
+        let commented = state.file_path().map(|path| if plan.is_some() { crate::comments::Target::Plan(path.into()) } else { crate::comments::Target::File(path.into()) })
             .filter(|target| state.has_comments(target))
-            .and_then(|target| self.comment_header(&target, cx));
-        let one_line = plan.is_none() && comment_bar.is_none();
+            .filter(|_| plan_preview.is_none_or(|path| !self.plan_reviews.contains_key(path)));
+        // The design's crumbs: the folders quiet, then the file.
+        let faint = ai_elements::Tokens::of(cx).faint;
+        let chevron = || svg().path("icons/chevron-right.svg").size(ai_elements::u(13.)).flex_none().text_color(faint);
+        let mut parts: Vec<&str> = header.trim_end_matches(" /").split(" / ").filter(|part| !part.is_empty()).collect();
+        let current = if name_field.is_some() { None } else { parts.pop() };
+        let mut crumbs = div().id("panel-file-hint").flex().items_center().gap(ai_elements::u(6.)).min_w_0().overflow_hidden().whitespace_nowrap();
+        for (ix, part) in parts.iter().enumerate() {
+            if ix > 0 { crumbs = crumbs.child(chevron()); }
+            crumbs = crumbs.child(div().min_w_0().truncate().text_color(faint).child(part.to_string()));
+        }
+        if let Some(current) = current {
+            if !parts.is_empty() { crumbs = crumbs.child(chevron()); }
+            crumbs = crumbs.child(div().flex_none().max_w_full().truncate().child(current.to_owned()));
+        } else if !parts.is_empty() {
+            crumbs = crumbs.child(chevron());
+        }
+        let floats = ai_elements::Tokens::of(cx).surfaces.panel.gap > 0.;
+        let height = if floats { 44. } else { 38. };
         let panel = panel.child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .px(px(12.))
-                .when(one_line, |d| d.h(px(36.)))
-                .when(!one_line, |d| d.min_h(px(36.)).py(px(4.)).flex_wrap())
+                .flex_wrap()
+                .gap(ai_elements::u(6.))
+                .pl(ai_elements::u(18.))
+                .pr(ai_elements::u(10.))
+                .min_h(ai_elements::u(height))
                 .flex_none()
-                .border_b_1()
-                .border_color(c("border"))
-                .when(!name_field_absent, |d| d.child(div().flex_none().max_w(px(240.)).truncate().text_size(px(12.))
-                    .text_color(c("muted-foreground")).child(header.clone())))
+                .text_size(ai_elements::u(13.))
+                .line_height(ai_elements::u(18.))
+                .child(crumbs)
                 .children(name_field)
-                .when(name_field_absent, |d| d.child(div().id("panel-file-hint").flex_1().min_w_0().text_ellipsis().text_size(px(12.))
-                    .text_color(c("muted-foreground"))
-                    .child(header)))
-                .when(!name_field_absent, |d| d.child(div().flex_1()))
+                .child(div().flex_1())
                 .when_some(plan_preview
                     .and_then(|path| self.plan_reviews.get(path).map(|review| (path, review))), |d, (path, review)| {
                     let codex = review.request.harness == crate::plan_review::Harness::Codex;
@@ -6363,7 +6330,12 @@ impl AppWindow {
                             }))
                             .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground"))))))
                 })
-                .children(comment_bar)
+                .children(modes)
+                .when_some(ask, |d, path| {
+                    let ask = self.act(cx, move |this, (): (), window, cx| this.ask_orchestrator(&format!("@{path} "), window, cx));
+                    d.child(ai_elements::Button::new("panel-ask").variant(ai_elements::Variant::Ghost).size(ai_elements::ButtonSize::Sm).has_icon()
+                        .child(ai_elements::Icon::new("icons/quote.svg")).child("Ask about file").on_click(move |_, window, cx| ask((), window, cx)))
+                })
                 .children(tools.into_iter().map(|action| {
                     let (command, args) = (action.command.clone(), action.args.clone());
                     panel_button(SharedString::from(format!("panel-tool-{}", action.command)), action.icon, c("muted-foreground"), c("hover"))
@@ -6391,6 +6363,16 @@ impl AppWindow {
                         }
                         // The list of installed editors is read again for the next time.
                         this.check_editors(window, cx);
+                        if let Some(target) = &commented {
+                            let (pane, home, _) = this.comment_context(target);
+                            let chosen = this.comment_recipient(target, None).ok().map(|to| to.0);
+                            let agents = this.ranked_agents(pane.as_deref(), home.as_deref());
+                            if !agents.is_empty() { items.push(Item::heading("Comments go to")); }
+                            items.extend(agents.into_iter().map(|(address, _, row)| Item::new(row["name"].as_str().unwrap_or_default(), "canvas.pane_comment_target", json!({"target": target, "to": address}))
+                                .icon(row["icon"].as_str().unwrap_or("icons/agent.svg"), row["tint"].as_bool().unwrap_or(true))
+                                .checked(chosen.as_deref() == Some(address.as_str()))));
+                            if chosen.is_some() || !items.is_empty() { items.push(Item::heading("")); }
+                        }
                         items.push(Item::new("Auto save", "files.auto_save", json!({"on": !on})).checked(on));
                         this.open_list_menu(items, None, window, cx);
                     }))),
@@ -8244,7 +8226,9 @@ mod input_tests {
         cx.run_until_parked();
         let bounds = view.read_with(cx, |this, _| this.bounds.borrow()[&format!("file-comments:{target:?}")]);
         let origin = bounds.origin;
-        let start = origin + point(px(25.), px(27.));
+        // Just inside the page's inset: the column is at most 760 wide, centered, 32 in.
+        let inset = ((bounds.size.width - px(760.)) / 2.).max(px(0.)) + px(32.);
+        let start = origin + point(inset + px(1.), px(27.));
         let end = start + point(px(90.), px(0.));
         let outside = origin + point(px(12.), px(160.));
         let none = Modifiers::default();

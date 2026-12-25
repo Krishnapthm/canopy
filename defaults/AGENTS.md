@@ -1427,7 +1427,10 @@ update from local file notifications after edits and atomic saves. They retain
 the last good preview if the file is briefly unreadable. The More menu's `files.auto_save {on}` persists the shared Auto save setting, and its
 `file.copy_path {path}` copies the open file's absolute path.
 
-Select text in a file pane and choose **Add comment** to open the shared editor.
+Select text in a file and choose **Comment** to open the shared comment card, or **Ask** to put the
+quote in the orchestrator's prompt. The file column's Comments segment lists every unsent comment of the
+space; `canvas.comments_target {to}` picks the agent its **Send all** goes to, and
+`canvas.pane_comment_target {target, to}` picks one file's or pane's.
 `quote.send {path, start?, end?, text, message?, terminal | argv, pane?}` remains
 available for programmatic quotes. It pastes into the agent's prompt without
 pressing Enter. File paths are absolute and line numbers are 1-based and inclusive.
