@@ -817,7 +817,7 @@ successful reload.
 - `visuals.open_live`: where an HTML visual goes live on double-click: "pane" (default) inside its pane, where the platform embeds a web view (macOS; Linux uses the system browser), or "external" for the system browser.
 - `visuals.new_version_toast`: toast a visual's new version: "away" (default) only when its pane is off screen, "always" or "off".
 - `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
-- `agents.plan_approve`: the mode Claude continues in after Approve in a Canopy plan review: `manual` (default), `accept_edits` or `auto`. Codex keeps its own chooser.
+- `agents.plan_approve`: the mode Claude continues in after Approve or Approve with comments in a Canopy plan review: `auto` (default), `accept_edits` or `manual`. Codex keeps its own chooser.
 - `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
@@ -1501,6 +1501,7 @@ Opening an already open plan shows that copy instead of adding one. To revise a
 plan, rewrite the same file: Canopy marks what changed for the user.
 Unsent comments survive restarts. Any change to the plan file, including
 the person's own edit, clears its old comments. Automatic review tabs send feedback to the originating session.
+An approved plan that ends in `## Comments from the user` was approved with those comments: follow them.
 When sent, a text comment includes `@<absolute path>` on its own line, then the
 quoted passage and the note. Use the quote to identify the text.
 
@@ -1616,6 +1617,11 @@ annotation tools. `canvas.pane_comment_add {target, anchor, text, point?}`
 adds a note or opens the shared editor with empty text.
 `canvas.pane_comment_send {target, to?, id?}` sends one comment by ID or the
 full target set.
+
+A plan under review is decided with `plan.decide {path, review, action}`: `accept`,
+`accept_with_comments` or `{"request_changes": null}`. `review` is the number of the
+review shown, so an old button cannot decide a newer plan. Only the user can run it: an
+agent cannot approve its own plan.
 
 Visuals are what agents draw to show the person something, kept with every version in
 `<project>/.canopy/visuals/<name>/`: `index.<ext>` is the working file (svg, png, jpg, webp,

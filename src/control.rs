@@ -194,6 +194,10 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         Ok(cmd) if matches!(cmd["do"].as_str(), Some("plan.review" | "plan.edit")) => {
             return serve_plan(stream, tx, cmd["args"].clone(), cmd["do"] == "plan.edit");
         }
+        Ok(cmd) if cmd["do"] == "plan.answered" => match serde_json::from_value(cmd["args"].clone()) {
+            Ok(session) => { let _ = tx.send_blocking(Request::PlanAnswered(session)); json!({}) }
+            Err(error) => json!({ "error": format!("bad plan session: {error}") }),
+        },
         Ok(cmd) => {
             // A shot, a page loading, or a simulator booting or listing can take a while.
             let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "canvas.sim_shutdown" | "canvas.sim_devices"));
@@ -214,6 +218,9 @@ fn serve_plan(mut stream: UnixStream, tx: async_channel::Sender<Request>, args: 
     static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = crate::plan_review::ReviewId(NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let (reply, response) = std::sync::mpsc::channel();
+    let wait = if editing { crate::plan_review::WAIT } else {
+        serde_json::from_value::<crate::plan_review::Harness>(args["harness"].clone()).unwrap_or_default().wait()
+    };
     let request = if editing {
         serde_json::from_value(args).map(|request| Request::PlanEdit { id, request, reply })
     } else {
@@ -233,7 +240,7 @@ fn serve_plan(mut stream: UnixStream, tx: async_channel::Sender<Request>, args: 
         let _ = observer.read(&mut [0]);
         let _ = close.send_blocking(Request::PlanReviewClosed(id));
     });
-    let reply = response.recv_timeout(crate::plan_review::WAIT).unwrap_or_else(|_|
+    let reply = response.recv_timeout(wait).unwrap_or_else(|_|
         if editing { json!({"edit":"cancel"}) } else { json!({"decision":"cancel"}) });
     let _ = writeln!(stream, "{reply}");
     let _ = stream.shutdown(Shutdown::Both);

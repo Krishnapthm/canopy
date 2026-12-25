@@ -26,10 +26,13 @@ pub(super) struct FileFind {
 /// One open plan's text, and what of it the user has not seen.
 #[derive(Default)]
 pub(super) struct PlanText {
+    /// How far the marks' opening pulse is above their resting color (0..1), and its running task.
+    glow: f32,
+    pulse: Option<Task<()>>,
     pub(super) current: String,
-    /// The text the user last saw, while there are unseen changes to mark.
+    /// The text before the latest revision, while its changes are marked.
     base: Option<String>,
-    /// The changes have been on screen: leaving the plan, or the next revision, drops them.
+    /// The changes have been on screen: the next revision is marked against what they show.
     seen: bool,
     scroll: bool,
     /// The pending announcement, replaced by each further write.
@@ -219,24 +222,25 @@ impl AppWindow {
     }
 
     /// Every highlight of one rendered preview, later ones over earlier: comments, the
-    /// plan's unseen changes, then find matches. A `TextViewState` holds one set, so this
+    /// plan's latest changes, then find matches. A `TextViewState` holds one set, so this
     /// is the only place that sets it (besides the passing quote mark).
     pub(super) fn paint_preview(&mut self, target: &crate::comments::Target, view: &Entity<gpui_base::TextViewState>, cx: &mut Context<Self>) {
         let (crate::comments::Target::Plan(file) | crate::comments::Target::File(file)) = target else { return };
         let path = file.to_string_lossy();
         let comments = self.comment_highlights(target, view, cx);
         let state = &self.canvas_state;
-        let plan = state.plan_texts.get(path.as_ref()).and_then(|plan| Some((plan.base.as_ref()?, &plan.current)));
+        let plan = state.plan_texts.get(path.as_ref()).and_then(|plan| Some((plan.base.as_ref()?, &plan.current, plan.glow)));
         let finding = state.find.as_ref().filter(|find| find.editor.is_none()
             && self.preview_view(&find.host, &find.path).is_some_and(|own| own.entity_id() == view.entity_id()))
             .map(|find| (find.current, find.reveal));
         let rendered = view.read(cx).rendered_text();
         let mut highlights = comments;
-        if let Some((base, current)) = plan && rendered.source() == current
+        if let Some((base, current, glow)) = plan && rendered.source() == current
             && let Some((_, marks)) = crate::plan_review::changed_lines(base, current)
         {
+            let fill = c("plan-underline").opacity(0.4 + 0.35 * glow);
             highlights.extend(marks.into_iter().filter_map(|mark| rendered.range_for_source(mark))
-                .map(|range| gpui_base::RangeHighlight::new(range, c("diff-added"))));
+                .map(|range| gpui_base::RangeHighlight::new(range, fill)));
         }
         let mut reveal = None;
         let mut total = 0;
@@ -283,10 +287,10 @@ impl AppWindow {
         let own = crate::mod_files::take_own_write(Path::new(path), text);
         let before = std::mem::replace(&mut plan.current, text.to_owned());
         if own || setting == PlanRevision::Off {
-            (plan.base, plan.announce) = (None, None);
+            (plan.base, plan.announce, plan.pulse, plan.glow) = (None, None, None, 0.);
         } else {
             if plan.base.is_none() || plan.seen { plan.base = Some(before); }
-            (plan.seen, plan.scroll) = (false, false);
+            (plan.seen, plan.scroll, plan.pulse, plan.glow) = (false, false, None, if cx.reduce_motion() { 0. } else { 1. });
             let path = path.to_owned();
             plan.announce = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(REVISION_QUIET).await;
@@ -378,35 +382,46 @@ impl AppWindow {
     }
 
     /// Once per frame: scrolls a revised plan to its first change when it comes on screen,
-    /// and drops the marks when the user leaves it after that.
+    /// and pulses the marks the first time the user sees them. They stay until the next revision,
+    /// the user's own save or the plan closing.
     pub(super) fn sync_plan_marks(&mut self, cx: &mut Context<Self>) {
         let pending: Vec<String> = self.canvas_state.plan_texts.iter()
             .filter(|(_, plan)| plan.base.is_some() && plan.announce.is_none())
             .map(|(path, _)| path.clone()).collect();
         for path in pending {
-            let view = self.plan_on_screen(&path);
+            let Some(view) = self.plan_on_screen(&path) else { continue };
             let Some(plan) = self.canvas_state.plan_texts.get_mut(&path) else { continue };
-            match view {
-                Some(view) => {
-                    if plan.scroll {
-                        // The new text may still be parsing; its arrival draws another frame.
-                        if view.read(cx).rendered_text().source() != plan.current { continue; }
-                        let first = plan.base.as_ref().and_then(|base| crate::plan_review::changed_lines(base, &plan.current));
-                        if let Some((first, _)) = first {
-                            view.update(cx, |view, cx| view.scroll_to_source_offset(first, cx));
-                        }
-                        plan.scroll = false;
-                    }
-                    // Not while the window is in the background: nobody is looking.
-                    plan.seen |= self.window_active;
+            if plan.scroll {
+                // The new text may still be parsing; its arrival draws another frame.
+                if view.read(cx).rendered_text().source() != plan.current { continue; }
+                let first = plan.base.as_ref().and_then(|base| crate::plan_review::changed_lines(base, &plan.current));
+                if let Some((first, _)) = first {
+                    view.update(cx, |view, cx| view.scroll_to_source_offset(first, cx));
                 }
-                None if plan.seen => {
-                    (plan.base, plan.seen) = (None, false);
-                    self.repaint_previews(&path, cx);
-                }
-                None => {}
+                plan.scroll = false;
+            }
+            // Not while the window is in the background: nobody is looking.
+            if self.window_active && !plan.seen {
+                plan.seen = true;
+                if !cx.reduce_motion() { plan.pulse = Some(Self::pulse_marks(path, cx)); }
             }
         }
+    }
+
+    /// Blinks a plan's marks from full brightness, then leaves them in their resting color.
+    fn pulse_marks(path: String, cx: &mut Context<Self>) -> Task<()> {
+        const STEPS: u32 = 60;
+        cx.spawn(async move |this, cx| {
+            for step in 1..=STEPS {
+                cx.background_executor().timer(Duration::from_millis(35)).await;
+                let alive = this.update(cx, |this, cx| {
+                    let Some(plan) = this.canvas_state.plan_texts.get_mut(&path) else { return };
+                    plan.glow = if step == STEPS { 0. } else { (std::f32::consts::PI * 2.5 * step as f32 / STEPS as f32).cos().powi(2) };
+                    this.repaint_previews(&path, cx);
+                });
+                if alive.is_err() { return; }
+            }
+        })
     }
 }
 
@@ -563,7 +578,10 @@ mod tests {
         });
         view.update_in(cx, |this, window, cx| this.open_preview(json!({"path":other}), true, window, cx));
         settle(cx);
-        assert_eq!(unseen(cx), None, "seen, then left");
+        assert_eq!(unseen(cx).as_deref(), Some(first.as_str()), "the marks stay after the user leaves");
+        cx.executor().advance_clock(std::time::Duration::from_secs(5));
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| assert_eq!(this.canvas_state.plan_texts[&plan].glow, 0., "the pulse ends"));
 
         // The user's own save is not a revision.
         std::fs::write(&plan, "one\ntwo\n").unwrap();

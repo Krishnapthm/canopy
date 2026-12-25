@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// How long a plan editor, and a Codex review, is held.
 pub(crate) const WAIT: Duration = Duration::from_secs(300);
 
 /// Where the lines `new` changed are: the byte offset of the first difference and the
@@ -42,7 +43,7 @@ pub(crate) fn changed_lines(old: &str, new: &str) -> Option<(usize, Vec<std::ops
 pub struct ReviewId(pub(crate) u64);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(crate) struct SessionId(String);
+pub struct SessionId(String);
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,11 +53,27 @@ pub(crate) enum Harness {
     Codex,
 }
 
+impl Harness {
+    /// How long a review waits for the user. Claude shows its own chooser meanwhile and says when
+    /// that answered (`plan.answered`), so its review lasts as long as the hook may run: the
+    /// `timeout` in programs.json. Codex shows its chooser only once its hook ends.
+    pub(crate) fn wait(self) -> Duration {
+        match self {
+            Self::Claude => Duration::from_secs(345_600),
+            Self::Codex => WAIT,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Request {
     #[serde(default)]
     pub(crate) harness: Harness,
-    pub(crate) terminal: AgentAddr,
+    /// The proven terminal the agent runs in. None for a Claude background session: Claude's
+    /// daemon hosts it, so no terminal owns it. Its decision still returns through the hook.
+    pub(crate) terminal: Option<AgentAddr>,
+    /// The session's folder, which picks the space when there is no terminal.
+    pub(crate) folder: Option<PathBuf>,
     pub(crate) session_id: SessionId,
     pub(crate) path: PathBuf,
     pub(crate) sha256: Revision,
@@ -87,13 +104,13 @@ pub(crate) enum Decision {
 
 /// Only intercept Claude's interactive ExitPlanMode permission request. Unknown hook events
 /// remain untouched so installing this command cannot change other Claude behavior.
-pub(crate) fn claude_request(payload: &Value, terminal: &str) -> Result<Option<Request>, String> {
+pub(crate) fn claude_request(payload: &Value, terminal: Option<&str>) -> Result<Option<Request>, String> {
     if payload["hook_event_name"].as_str() != Some("PermissionRequest")
         || payload["tool_name"].as_str() != Some("ExitPlanMode")
     {
         return Ok(None);
     }
-    if !crate::subs::valid_id(terminal) {
+    if terminal.is_some_and(|id| !crate::subs::valid_id(id)) {
         return Err("HC_TERMINAL_ID is missing or invalid".into());
     }
     let path = payload["tool_input"]["planFilePath"]
@@ -113,7 +130,8 @@ pub(crate) fn claude_request(payload: &Value, terminal: &str) -> Result<Option<R
     let bytes = std::fs::read(&path).unwrap_or_else(|_| plan.as_bytes().to_vec());
     Ok(Some(Request {
         harness: Harness::Claude,
-        terminal: AgentAddr(terminal.to_owned()),
+        terminal: terminal.map(|id| AgentAddr(id.to_owned())),
+        folder: payload["cwd"].as_str().map(PathBuf::from),
         session_id: SessionId(session_id.to_owned()),
         path,
         sha256: Revision::from_bytes(&bytes),
@@ -222,7 +240,7 @@ fn codex_request(payload: &Value, terminal: &str) -> Result<Option<Request>, Str
     let turn = payload["turn_id"].as_str().filter(|id| crate::subs::valid_id(id)).ok_or("Stop has no valid turn_id")?;
     let Some((session_id, plan)) = codex_proposal(payload)? else { return Ok(None) };
     let Some(path) = codex_snapshot(terminal, &session_id, turn, &plan)? else { return Ok(None) };
-    Ok(Some(Request { harness: Harness::Codex, terminal: AgentAddr(terminal.into()), session_id, path, sha256: Revision::from_bytes(plan.as_bytes()) }))
+    Ok(Some(Request { harness: Harness::Codex, terminal: Some(AgentAddr(terminal.into())), folder: None, session_id, path, sha256: Revision::from_bytes(plan.as_bytes()) }))
 }
 
 fn codex_reply(decision: Decision) -> Value {
@@ -259,6 +277,12 @@ pub(crate) fn hook_codex() {
     if !reply.is_null() { println!("{reply}"); }
 }
 
+/// The approved plan with the user's comments at its end. Claude hands the approved text to the
+/// model as is, so the comments arrive with the approval.
+pub(crate) fn with_comments(plan: &str, comments: &str) -> String {
+    format!("{}\n\n## Comments from the user\n\nThe user approved this plan with these comments. Follow them where they differ from the plan.\n\n{comments}\n", plan.trim_end())
+}
+
 pub(crate) fn claude_reply(decision: Decision, mut tool_input: Value) -> Value {
     match decision {
         Decision::Approve { plan, mode } => {
@@ -276,7 +300,7 @@ pub(crate) fn claude_reply(decision: Decision, mut tool_input: Value) -> Value {
     }
 }
 
-/// Runs from Claude's PermissionRequest hook. Errors and window loss intentionally produce no
+/// Runs from Claude's PermissionRequest hook, and after ExitPlanMode has run (PostToolUse). Errors and window loss intentionally produce no
 /// hook response, leaving Claude's own permission chooser in control.
 pub(crate) fn hook_claude() {
     let mut bytes = Vec::new();
@@ -290,16 +314,20 @@ pub(crate) fn hook_claude() {
     let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
         return;
     };
-    let Some(terminal) = calling_terminal() else {
+    // Claude leaves a held review hook running when its own chooser approves the plan.
+    if payload["hook_event_name"] == "PostToolUse" {
+        let _ = crate::control::call_timeout(&json!({"do":"plan.answered","args":payload["session_id"]}), Duration::from_secs(5));
         return;
-    };
-    let Ok(Some(request)) = claude_request(&payload, &terminal) else {
+    }
+    // An unproven caller is a background session: its inherited terminal id names someone else's.
+    let terminal = crate::caller::current().ok().map(|caller| caller.id.as_str());
+    let Ok(Some(request)) = claude_request(&payload, terminal) else {
         return;
     };
     let tool_input = payload["tool_input"].clone();
     let call = crate::control::call_timeout(
         &json!({"do":"plan.review","args":request}),
-        WAIT + Duration::from_secs(5),
+        Harness::Claude.wait() + Duration::from_secs(5),
     );
     let Ok(response) = call else { return };
     if response.get("error").is_some() {
@@ -400,9 +428,9 @@ mod tests {
     #[test]
     fn only_exit_plan_mode_permission_requests_are_claimed() {
         let unknown = json!({"hook_event_name":"PreToolUse","tool_name":"ExitPlanMode"});
-        assert_eq!(claude_request(&unknown, "t1").unwrap(), None);
+        assert_eq!(claude_request(&unknown, Some("t1")).unwrap(), None);
         let wrong_tool = json!({"hook_event_name":"PermissionRequest","tool_name":"Read"});
-        assert_eq!(claude_request(&wrong_tool, "t1").unwrap(), None);
+        assert_eq!(claude_request(&wrong_tool, Some("t1")).unwrap(), None);
     }
 
     #[test]
@@ -410,7 +438,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("canopy-plan-hash-{}.md", std::process::id()));
         std::fs::write(&path, "plan\n").unwrap();
         let payload = json!({"hook_event_name":"PermissionRequest", "tool_name":"ExitPlanMode", "session_id":"s1", "tool_input":{"plan":"plan", "planFilePath":path}});
-        let request = claude_request(&payload, "t1").unwrap().unwrap();
+        let request = claude_request(&payload, Some("t1")).unwrap().unwrap();
         assert_eq!(request.sha256, Revision::from_bytes(b"plan\n"));
         std::fs::remove_file(path).unwrap();
     }
