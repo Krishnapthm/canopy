@@ -15,6 +15,55 @@ pub(super) struct Dock {
     pub files: bool,
 }
 
+/// Puts back on `doc` what tile view moved: the camera, each member's place, open size and z, the
+/// space cards and (`restore_dock`) the files it hid. Leaving runs it, and so does every save made
+/// while tiled. A pane expanded or collapsed while tiled keeps that and only goes back to its
+/// spot; their keys are returned. A pane the grid took in after it began has no earlier place,
+/// so it goes where nothing lies.
+pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, restore_dock: bool) -> Vec<String> {
+    use canophy::Intent;
+    if restore_dock && tile.dock.files { doc.panel.tree_hidden = false; }
+    canophy::step(doc, Intent::Camera(tile.camera), viewport);
+    let back = |key: &str| tile.before.iter().find(|(k, ..)| k == key);
+    let (mut flipped, mut places, mut sizes) = (vec![], vec![], vec![]);
+    for c in &mut doc.panes {
+        let Some((_, r, size, z)) = back(&c.id) else { continue };
+        c.z = *z;
+        if c.size().is_some() == size.is_some() {
+            places.push((c.id.clone(), (*r).into()));
+            if let Some(size) = size { sizes.push((c.id.clone(), *size)); }
+        } else {
+            places.push((c.id.clone(), canophy::WorldRect { x: r[0], y: r[1], ..c.rect }));
+            flipped.push(c.id.clone());
+        }
+    }
+    canophy::step(doc, Intent::Place(places), viewport);
+    for (id, size) in sizes { canophy::step(doc, Intent::TerminalSize { id, size }, viewport); }
+    for s in &mut doc.spaces { if let Some((_, r, ..)) = back(&s.space) { s.rect = *r; } }
+
+    let mut newcomers: Vec<&String> = tile.order.iter().filter(|id| back(id).is_none()).collect();
+    // A zoomed cell covers the sheet: a newcomer's size is its own cell's.
+    let cells = tile.tree.as_ref().map(|tree| tree.rects(tile.area, tile.gap)).unwrap_or_default();
+    while let Some(id) = newcomers.pop() {
+        let Some(pane) = doc.panes.iter().find(|p| &p.id == id) else { continue };
+        let size = cells.iter().find(|(k, _)| k == id).map_or([pane.rect.w, pane.rect.h], |(_, r)| [r[2], r[3]]);
+        let occupied: Vec<canophy::Rect> = doc.panes.iter()
+            .filter(|p| p.space == pane.space && &p.id != id && !newcomers.contains(&&p.id))
+            .map(|p| { let r = p.rect.array(); match p.size() { Some([w, h]) => [r[0], r[1], w, h], None => r } })
+            // Home also holds the space cards.
+            .chain(doc.spaces.iter().filter(|_| pane.space.is_none()).map(|s| s.rect))
+            .collect();
+        let Some(left) = occupied.iter().map(|r| r[0]).reduce(f32::min) else { continue };
+        let top = occupied.iter().map(|r| r[1]).fold(f32::MAX, f32::min);
+        let right = occupied.iter().map(|r| r[0] + r[2]).fold(left, f32::max);
+        let [x, y, ..] = canophy::free_spot([left - 24., top - 24., (right - left).max(size[0]) + 48., 0.], &occupied, size);
+        let expanded = pane.size().is_some();
+        canophy::step(doc, Intent::Place(vec![(id.clone(), canophy::WorldRect::new(x, y, size[0], size[1]))]), viewport);
+        if expanded { canophy::step(doc, Intent::TerminalSize { id: id.clone(), size }, viewport); }
+    }
+    flipped
+}
+
 impl Tile {
     /// The tiles' first text zoom: the size the canvas showed at entry, so text keeps its size
     /// instead of jumping to 100%, kept between half and full size to stay readable.

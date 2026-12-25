@@ -276,8 +276,8 @@ pub(super) struct State {
 }
 
 /// Tile view of the current place (leaving it calls `State::untile`): the camera from before
-/// (its top-left is where the tiles start, at zoom 1) and each member's rect and expanded size
-/// from before, by pane id or space id.
+/// (its top-left is where the tiles start, at zoom 1) and each member's rect, expanded size
+/// and z from before, by pane id or space id.
 pub(super) struct Tile {
     camera: canophy::Camera,
     /// The text zoom every tiled terminal shares (1 = the app's font size): it starts at the
@@ -287,7 +287,7 @@ pub(super) struct Tile {
     /// changing re-tiles: the window resizing, or a panel beside the canvas opening or closing.
     size: canophy::Point,
     window: canophy::Point,
-    before: Vec<(String, canophy::Rect, Option<canophy::Point>)>,
+    before: Vec<(String, canophy::Rect, Option<canophy::Point>, u64)>,
     /// Keys of the members in layout order, fixed when tile view starts. A selection of two or
     /// more tiles only those (the others stay put, under them); otherwise `all` is set and cells
     /// opened later join at the end. Closed ones drop out.
@@ -300,6 +300,9 @@ pub(super) struct Tile {
     /// The display's scale factor: cells and their lines sit on its device pixels.
     scale: f32,
     dock: tile::Dock,
+    /// `tile.restore_dock` and `tile.gap` as of the last layout, for a save made while tiled.
+    restore_dock: bool,
+    gap: f32,
     divider_drag: Option<TileDrag>,
     swap_drag: Option<String>,
     /// While a header grip is dragged over another tile: where it would land.
@@ -542,40 +545,19 @@ impl State {
         self.tile.as_ref().map(|t| if t.all { vec![] } else { t.order.clone() })
     }
 
-    /// Turns tile view off, putting back the camera and geometry from before it. A cell expanded or
-    /// collapsed while tiled keeps that and only goes back to its spot; their keys are
-    /// returned so the caller can make room for their new size. Call before leaving a place.
+    /// Turns tile view off, putting back the camera and geometry from before it. Returns the panes
+    /// [`tile::put_back`] left expanded or collapsed, so the caller can make room for their new
+    /// size. Call before leaving a place.
     pub(super) fn untile(&mut self, restore_dock: bool, gap: f32) -> Vec<String> {
-        let Some(tile) = self.tile.take() else { return vec![] };
+        let Some(mut tile) = self.tile.take() else { return vec![] };
         (self.settling, self.tools_pointer) = (None, false);
-        if restore_dock && self.file.is_none() {
-            if tile.dock.files { self.doc.panel.tree_hidden = false; }
-            self.file = tile.dock.tab.clone().filter(|tab| self.panel_tabs().any(|saved| saved == tab));
-        }
-        self.step(canophy::Intent::Camera(tile.camera));
+        (tile.restore_dock, tile.gap) = (restore_dock, gap);
+        // An open tab is the user's later choice: it stays, and so does the hidden tree.
+        let restore_dock = restore_dock && self.file.is_none();
+        let flipped = tile::put_back(&tile, &mut self.doc, &self.viewport, restore_dock);
+        if restore_dock { self.file = tile.dock.tab.clone().filter(|tab| self.panel_tabs().any(|saved| saved == tab)); }
         self.motion = Motion::default();
-        let back = |key: &str| tile.before.iter().find(|(k, ..)| k == key);
-        let (mut flipped, mut places, mut sizes) = (vec![], vec![], vec![]);
-        let unzoomed = tile.tree.as_ref().filter(|_| tile.zoomed.is_some()).map(|tree| tree.rects(tile.area, gap)).unwrap_or_default();
-        for c in &self.doc.panes {
-            let Some((_, r, size)) = back(&c.id) else {
-                if let Some((_, r)) = unzoomed.iter().find(|(id, _)| id == &c.id) {
-                    places.push((c.id.clone(), (*r).into()));
-                    sizes.push((c.id.clone(), [r[2], r[3]]));
-                }
-                continue;
-            };
-            if c.size().is_some() == size.is_some() {
-                places.push((c.id.clone(), (*r).into()));
-                if c.size().is_some() && let Some(size) = size { sizes.push((c.id.clone(), *size)); }
-            } else {
-                places.push((c.id.clone(), canophy::WorldRect { x: r[0], y: r[1], ..c.rect }));
-                flipped.push(c.id.clone());
-            }
-        }
-        self.step(canophy::Intent::Place(places));
-        for (id, size) in sizes { self.step(canophy::Intent::TerminalSize { id, size }); }
-        for s in &mut self.doc.spaces { if let Some((_, r, _)) = back(&s.space) { s.rect = *r; } }
+        if let Some(shown) = &mut self.shown { canophy::derive_pinned(shown, self.doc.camera, &self.viewport); }
         flipped
     }
 
@@ -666,6 +648,8 @@ impl State {
     fn document_to_save(&self) -> Document {
         let mut doc = self.doc.clone();
         if let Some(paused) = &self.paused_remote { paused.restore_into(&mut doc); }
+        // Quitting or crashing in a grid saves what leaving it would: the app opens on the free canvas.
+        if let Some(tile) = &self.tile { tile::put_back(tile, &mut doc, &self.viewport, tile.restore_dock && self.file.is_none()); }
         self.without_fit(&mut doc);
         doc
     }
@@ -1467,8 +1451,8 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         if started {
             let doc = &mut state.doc;
-            let before = doc.panes.iter().map(|c| (c.id.clone(), c.rect.array(), c.size()))
-                .chain(doc.spaces.iter().map(|s| (s.space.clone(), s.rect, None)))
+            let before = doc.panes.iter().map(|c| (c.id.clone(), c.rect.array(), c.size(), c.z))
+                .chain(doc.spaces.iter().map(|s| (s.space.clone(), s.rect, None, 0)))
                 .filter(|(k, ..)| order.contains(k)).collect();
             // Members draw above the panes that stay put.
             let top = doc.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
@@ -1481,13 +1465,14 @@ impl AppWindow {
             if state.selected.is_empty() && let Some(tree) = &tree {
                 state.selected.push(tree.first_leaf().to_owned());
             }
-            state.tile = Some(Tile { camera, text: Tile::text_start(camera), size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, scale, dock, divider_drag: None, swap_drag: None, drop: None });
+            state.tile = Some(Tile { camera, text: Tile::text_start(camera), size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, scale, dock, restore_dock: self.person.tile_restore_dock, gap: self.person.tile_gap, divider_drag: None, swap_drag: None, drop: None });
         } else if let Some(t) = &mut state.tile {
             t.order = order;
             if t.area != area { t.divider_drag = None; }
             t.area = area;
             t.screen = screen;
             t.scale = scale;
+            (t.restore_dock, t.gap) = (self.person.tile_restore_dock, self.person.tile_gap);
             let mut lost_leaf = false;
             if let Some(tree) = &t.tree {
                 let removed: Vec<_> = tree.rects(area, self.person.tile_gap).into_iter().map(|(id, _)| id)
@@ -9058,8 +9043,11 @@ mod tile_tests {
                 {"id":"t3","kind":"terminal","props":{"size":[600,400]},"rect":[0,500,600,400],"z":2}
             ])).unwrap();
             for t in ["t1", "t2", "t3"] { this.live.insert(t.into(), json!({})); }
+            this.canvas_state.doc.wires.push(crate::canvas::Wire { a: "t1".into(), b: "t2".into(), born: false });
+            assert_eq!(this.wire_edges().len(), 1);
             this.run_key("canvas.tile", json!({}), window, cx);
             this.canvas_state.settle_for_test();
+            assert!(this.wire_edges().is_empty(), "a grid draws no wires");
             cx.notify();
         });
         let frame = |cx: &mut gpui::VisualTestContext| {
@@ -9124,6 +9112,62 @@ mod tile_tests {
         frame(cx);
         view.update_in(cx, |this, window, cx| this.tile_canvas(false, window, cx));
         assert!(raised(cx) && cells(cx).0[3] < tall, "{tall} {:?}", cells(cx).0);
+    }
+
+    const SAVED: &str = "window::canvas_view::tile_tests::saved_while_tiled";
+
+    #[test]
+    fn a_grid_is_never_what_gets_saved() { in_own_process(SAVED); }
+
+    /// Quitting or crashing in a grid must leave canvas.json as leaving the grid would.
+    #[gpui::test]
+    fn saved_while_tiled(cx: &mut TestAppContext) {
+        use crate::canophy::Camera;
+        if !running_alone(SAVED) { return; }
+        let (view, cx) = open_window(cx, "saved", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":3},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"rect":[700,0,600,400],"z":1},
+                {"id":"f1","kind":"file","props":{"path":"/tmp/a.md"},"rect":[0,500,300,200],"z":2}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({})); }
+            let camera = Camera::new(-40., -30., 0.5);
+            this.canvas_state.doc.camera = camera;
+            this.person.tile_close_dock = true;
+            let geometry = |doc: &crate::canvas::Document| doc.panes.iter().map(|p| (p.id.clone(), p.rect, p.size(), p.z)).collect::<Vec<_>>();
+            let before = geometry(&this.canvas_state.doc);
+            let files = this.canvas_state.doc.panel.tree_hidden;
+            let saved = |this: &mut super::AppWindow| {
+                this.canvas_state.save.dirty = true;
+                this.canvas_state.flush();
+                crate::canvas::Document::load(&super::file("canvas.json")).unwrap().0
+            };
+            // Entered from a fitted pane: the fit is no part of it either.
+            this.fit_pane("t1", window, cx);
+            assert!(this.canvas_state.fit.is_some());
+            this.tile_canvas(true, window, cx);
+            this.canvas_state.settle_for_test();
+            let disk = saved(this);
+            assert_eq!((geometry(&disk), disk.panel.tree_hidden), (before.clone(), files), "as it was");
+            // A pane opened in the grid, then one cell zoomed.
+            this.live.insert("new".into(), json!({}));
+            this.canvas_state.doc.panes.push(serde_json::from_value(json!({"id":"new","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":9})).unwrap());
+            this.tile_canvas(false, window, cx);
+            this.canvas_state.settle_for_test();
+            this.run_key("pane.zoom", json!({"pane":"t2"}), window, cx);
+            this.canvas_state.settle_for_test();
+            let disk = saved(this);
+            assert!(this.canvas_state.locked(), "saving leaves the grid on");
+            assert_eq!(geometry(&disk)[..3], before[..], "every pane where it was");
+            assert_eq!(disk.camera, this.canvas_state.tile.as_ref().unwrap().camera);
+            let new = disk.panes[3].rect.array();
+            assert!(disk.panes[..3].iter().all(|p| { let r = p.rect.array(); new[0] >= r[0] + r[2] || r[0] >= new[0] + new[2] || new[1] >= r[1] + r[3] || r[1] >= new[1] + new[3] }), "the new one lies clear: {new:?}");
+            // Leaving does the same.
+            this.tile_canvas(true, window, cx);
+            this.canvas_state.settle_for_test();
+            assert_eq!(geometry(&this.canvas_state.doc), geometry(&disk));
+        });
     }
 
     const LOCK: &str = "window::canvas_view::tile_tests::tile_view_locks";
