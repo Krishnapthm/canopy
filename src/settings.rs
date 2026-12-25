@@ -590,7 +590,7 @@ person_settings! {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     colors: BTreeMap<String, String> = BTreeMap::new(), "theme" => "Theme color overrides by name.";
     brain_active: String = "claude".into(), "brain" as "active" => "The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn.";
-    brain_fallback: Vec<String> = vec!["codex".into()], "brain" as "fallback" => "Brains offered, in order, when the active one fails or hits its limit.";
+    brain_fallback: Vec<String> = vec!["codex".into()], "brain" as "fallback" => "Brains offered, in order, when the active one fails or hits its limit. The active brain is skipped if listed.";
     brain_switch: BrainSwitch = BrainSwitch::Ask, "brain" as "switch" => "When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it).";
     brain_models_last: Vec<String> = vec!["fable".into()], "brain" as "models_last" => "Models listed at the bottom of the chat's model menu, below every brain's: any whose id or name contains one of these words. The default keeps Fable last, as it runs on usage credits only. [] keeps the lists' own order.";
     brain_list_models: bool = true, "brain" as "list_models" => "Ask each API brain's endpoint (the base_url you configured) for its models when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's model.";
@@ -1262,8 +1262,11 @@ pub fn load_person() -> Result<Person, String> {
 
 fn parse_person(text: &str) -> Result<Person, String> {
     let root = crate::config::parse(text)?;
-    let person = person_from(crate::config::settings(&root))?;
+    let mut person = person_from(crate::config::settings(&root))?;
     crate::brain::profile::Profiles::from_root(&root)?.check(&person)?;
+    // The active brain is no fallback for itself. Not an error: `active = "codex"` alone meets the
+    // default list.
+    person.brain_fallback.retain(|name| *name != person.brain_active);
     Ok(person)
 }
 
@@ -1799,6 +1802,15 @@ mod tests {
         assert_eq!(person.browser_open_links, OpenLinks::Default);
         assert!(parse_person("[browser]\nkeep_cookies = \"session\"\n").is_err());
         assert!(parse_person("[browser]\nopen_links = \"external\"\n").is_err());
+    }
+
+    #[test]
+    fn the_active_brain_is_dropped_from_the_fallback_list() {
+        let person = parse_person("[brain]\nactive = \"codex\"").unwrap();
+        assert_eq!((person.brain_active.as_str(), person.brain_fallback.len()), ("codex", 0));
+        let person = parse_person("[brain]\nactive = \"codex\"\nfallback = [\"codex\", \"claude\"]").unwrap();
+        assert_eq!(person.brain_fallback, ["claude"]);
+        assert!(parse_person("[brain]\nfallback = [\"claude\", \"claude\"]").unwrap_err().contains("listed twice"));
     }
 
     #[test]

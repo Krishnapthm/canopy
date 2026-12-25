@@ -184,14 +184,11 @@ impl Profiles {
     /// Names with a table of their own, in order.
     pub fn defined(&self) -> impl Iterator<Item = &str> { self.0.keys().map(String::as_str) }
 
-    /// `[brain]` against the profiles: the fallback list holds no repeat and not the active one.
+    /// `[brain]` against the profiles: valid names, and no name listed twice in the fallback list.
     pub fn check(&self, person: &Person) -> Result<(), String> {
         let fallback = &person.brain_fallback;
         for (i, name) in fallback.iter().enumerate() {
             if !valid_name(name) { return Err(format!("config.toml: brain.fallback: `{name}` is not a profile name")); }
-            if *name == person.brain_active {
-                return Err(format!("config.toml: brain.fallback: `{name}` is the active brain"));
-            }
             if fallback[..i].contains(name) { return Err(format!("config.toml: brain.fallback: `{name}` is listed twice")); }
         }
         if !valid_name(&person.brain_active) {
@@ -308,8 +305,6 @@ mod tests {
         let mut person = Person::default();
         assert_eq!((person.brain_active.as_str(), person.brain_fallback.as_slice()), ("claude", ["codex".to_owned()].as_slice()));
         assert!(profiles("").unwrap().check(&person).is_ok());
-        person.brain_fallback = vec!["claude".into()];
-        assert!(profiles("").unwrap().check(&person).unwrap_err().contains("is the active brain"));
         person.brain_fallback = vec!["codex".into(), "codex".into()];
         assert!(profiles("").unwrap().check(&person).unwrap_err().contains("listed twice"));
     }
