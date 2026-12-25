@@ -413,6 +413,36 @@ fn overflow_and_brain_switch_headless(cx: &mut TestAppContext) {
     });
 }
 
+const PICKS: &str = "window::chat_pane::window_tests::header_picks_during_a_turn_headless";
+
+#[test]
+fn a_header_pick_during_a_turn_waits_and_says_so() { in_own_process(PICKS); }
+
+#[gpui::test]
+fn header_picks_during_a_turn_headless(cx: &mut TestAppContext) {
+    if !running_alone(PICKS) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-picks");
+    view.update_in(cx, |this, window, cx| {
+        let toast = |this: &AppWindow| this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
+        let shown = |this: &mut AppWindow| this.chat.history().to_string();
+        say(this, "first question", window, cx);
+        this.chat_command("chat.new_thread", &json!({}), window, cx);
+        assert!(this.chat.running() && shown(this).contains("first question"), "the turn goes on in view");
+        assert!(toast(this).contains("Switching to a new thread after this turn") && toast(this).contains("chat.apply_now"), "{}", toast(this));
+        // A brain change waits beside it: both happen when the turn ends.
+        this.chat_command("chat.brain", &json!({"name": "claude", "model": "opus"}), window, cx);
+        done(this, window, cx);
+        assert!(!shown(this).contains("first question"), "the new thread");
+        assert_eq!(this.chat.resolve(&crate::brain::profile::Profiles::load().unwrap(), &this.person).unwrap().model, "opus");
+        // Apply now stops the turn and moves at once.
+        say(this, "second question", window, cx);
+        this.chat_command("chat.new_thread", &json!({}), window, cx);
+        this.chat_command("chat.apply_now", &json!({}), window, cx);
+        assert!(!this.chat.running() && this.chat.waiting_pick().is_none() && !shown(this).contains("second question"));
+        assert!(thread(&home.old).iter().any(|e| matches!(e, Entry::User { text } if text == "first question")));
+    });
+}
+
 const OPEN_CARDS: &str = "window::chat_pane::window_tests::stop_and_switch_with_cards_headless";
 
 #[test]

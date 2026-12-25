@@ -529,6 +529,15 @@ impl Switch {
     }
 }
 
+/// A pick in the header (a project, New thread, Follow the active space) made while the chat was
+/// busy: it waits, so that no turn is ended or left behind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Move {
+    Follow,
+    To { slug: String, thread: ThreadId },
+    New,
+}
+
 /// What became of a [`Switch`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requested {
@@ -616,6 +625,9 @@ pub struct Chat {
     sent: Sent,
     /// The change asked for during a turn; a later one replaces it.
     queued: Option<Switch>,
+    held: Option<Move>,
+    /// Why a pick that waited could not be made, until [`Chat::take_lost_pick`].
+    lost: Option<String>,
     /// Approvals the previous brain left open when the brain changed, for the handoff packet.
     dropped_approvals: Vec<(String, String)>,
     /// The brain whose plan limit was already reported from its usage reading, so it is said once.
@@ -694,7 +706,7 @@ impl Default for Sent {
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
         Self { store, follow, configured: follow, follow_due: None, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
-            started: Default::default(),
+            started: Default::default(), held: None, lost: None,
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
@@ -767,13 +779,12 @@ impl Chat {
     pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
 
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
-    /// While a message's files are read, a turn, its list or the retry of an overflowed message
-    /// runs, the chat keeps that thread, whoever switched: it follows the space shown when all of it has ended. Only a
-    /// switch of the turn's own says where the turn went ([`Chat::going`]).
+    /// While the chat is busy it keeps its thread, whoever switched: it follows the space shown,
+    /// and makes a pick that waited, when all of it has ended. Only a switch of the turn's own
+    /// says where the turn went ([`Chat::going`]).
     pub fn set_spaces(&mut self, mut spaces: Vec<(Project, String)>, active: Project) -> bool {
         self.shown = active.clone();
-        // A stopped turn's list may still be typing a message: its line belongs here too.
-        if self.loading || self.running || self.acting || self.overflow == Overflow::Folding {
+        if self.busy() {
             // A space closed under its turn keeps its name in the header until the chat leaves.
             if let Some(here) = self.spaces.iter().find(|(p, _)| p.slug == self.current().slug)
                 && !spaces.iter().any(|(p, _)| p.slug == here.0.slug)
@@ -782,12 +793,33 @@ impl Chat {
             if self.ours { self.going = Some(active); }
             return false;
         }
+        self.settle(spaces, active)
+    }
+
+    /// A message's files are read, or a turn, its list or the retry of an overflowed message runs.
+    /// A stopped turn's list may still be typing a message: its line belongs in the thread too.
+    fn busy(&self) -> bool { self.loading || self.running || self.acting || self.overflow == Overflow::Folding }
+
+    /// Takes the spaces as they are, and makes what waited: a change of `follow_space`, then the
+    /// person's pick, which wins over it.
+    fn settle(&mut self, spaces: Vec<(Project, String)>, active: Project) -> bool {
         self.going = None;
         // Reports of helpers that run in the thread now shown still go with its next message.
         let reports = std::mem::take(&mut self.reports);
+        let held = self.held.take();
         let moved = self.moving(|c| {
             (c.spaces, c.active) = (spaces, active);
             if let Some(follow) = c.follow_due.take() { c.follow = follow; }
+            match held {
+                None => {}
+                Some(Move::Follow) => c.follow = true,
+                // In the project the chat is in by now, which is where the person looks.
+                Some(Move::New) => c.thread_id = ThreadId::fresh(),
+                Some(Move::To { slug, thread }) => match c.project(&slug, &thread) {
+                    Ok(project) => (c.follow, c.pick, c.thread_id) = (false, project, thread),
+                    Err(e) => c.lost = Some(e),
+                },
+            }
         });
         if moved {
             let here = self.helpers();
@@ -814,26 +846,72 @@ impl Chat {
     }
 
     /// The pane picked a project (`Some(slug)` pins it, on its `thread` or its own) or "follow
-    /// the active space" (`None`).
+    /// the active space" (`None`). A pick that would leave a busy chat's thread waits
+    /// ([`Chat::waiting_pick`]); each pick replaces the one before.
     pub fn pick_project(&mut self, slug: Option<&str>, thread: Option<&str>) -> Result<bool, String> {
         let Some(slug) = slug else {
-            self.follow_due = None;
+            (self.follow_due, self.held) = (None, None);
+            if self.busy() && !self.follow {
+                self.held = Some(Move::Follow);
+                return Ok(false);
+            }
             return Ok(self.set_follow(true));
         };
-        let found = if slug == ProjectSlug::general().as_str() { Some(Project::general()) }
-            else { self.spaces.iter().find(|(p, _)| p.slug.as_str() == slug).map(|(p, _)| p.clone()) };
         let id = thread.map_or_else(|| Ok(ThreadId::main()), ThreadId::parse)?;
-        // A saved thread's project need not have a space any more.
-        let saved = || {
-            let thread = self.store.threads().into_iter().find(|t| t.project.as_str() == slug && t.id == id)?;
-            Some(Project { folder: thread.meta().folder, slug: thread.project })
-        };
-        let project = found.or_else(saved).ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))?;
+        let shown = slug == self.current().slug.as_str() && id == self.thread_id;
+        let project = if shown { self.current().clone() } else { self.project(slug, &id)? };
+        self.held = None;
+        if self.busy() && !shown {
+            self.held = Some(Move::To { slug: slug.to_owned(), thread: id });
+            return Ok(false);
+        }
         Ok(self.moving(|c| { (c.follow, c.follow_due, c.pick, c.thread_id) = (false, None, project, id); }))
     }
 
-    /// A new, empty thread of the current project.
-    pub fn new_thread(&mut self) { self.moving(|c| c.thread_id = ThreadId::fresh()); }
+    /// The project `slug` names: General, a space's, or that of a saved thread, which need not
+    /// have a space any more.
+    fn project(&self, slug: &str, id: &ThreadId) -> Result<Project, String> {
+        if slug == ProjectSlug::general().as_str() { return Ok(Project::general()); }
+        if let Some((project, _)) = self.spaces.iter().find(|(p, _)| p.slug.as_str() == slug) { return Ok(project.clone()); }
+        let saved = self.store.threads().into_iter().find(|t| t.project.as_str() == slug && t.id == *id);
+        saved.map(|t| Project { folder: t.meta().folder, slug: t.project }).ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))
+    }
+
+    /// A new, empty thread of the current project. While the chat is busy, it waits.
+    pub fn new_thread(&mut self) {
+        self.held = None;
+        if self.busy() { self.held = Some(Move::New); return; }
+        self.moving(|c| c.thread_id = ThreadId::fresh());
+    }
+
+    /// Where the pick that waits goes, for its toast.
+    pub fn waiting_pick(&self) -> Option<String> {
+        Some(match self.held.as_ref()? {
+            Move::Follow => "the active space".into(),
+            Move::New => "a new thread".into(),
+            Move::To { slug, .. } if slug == ProjectSlug::general().as_str() => "General".into(),
+            Move::To { slug, .. } => self.spaces.iter().find(|(p, _)| p.slug.as_str() == slug).map_or_else(|| slug.clone(), |(_, name)| name.clone()),
+        })
+    }
+
+    /// The toast's "Apply now" for a waiting pick: the caller has told the brain to stop. The turn
+    /// ends here, a waiting brain change applies, and the pick is made. Returns the pane events
+    /// that close the stopped turn's cards and the brain change applied, or `None` when no pick
+    /// waits.
+    pub fn pick_now(&mut self) -> Option<(Vec<Value>, Option<Switch>)> {
+        self.held.as_ref()?;
+        self.dropped_approvals.clear();
+        let cards = self.close_cards();
+        let switch = self.queued.take();
+        self.reset();
+        if let Some(switch) = switch.clone() { self.apply(switch); }
+        self.overflow = Overflow::None;
+        self.settle(self.spaces.clone(), self.shown.clone());
+        Some((cards, switch))
+    }
+
+    /// Why a pick that waited was not made, once.
+    pub fn take_lost_pick(&mut self) -> Option<String> { self.lost.take() }
 
     // ---- brains -------------------------------------------------------------------------
 
@@ -2845,6 +2923,66 @@ mod tests {
         chat.set_spaces(vec![], old.clone());
         assert!(chat.set_follow(true));
         assert_eq!(chat.current(), &old);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A pick in the header never ends a turn: it waits, however the turn ends, and the last one
+    /// stands.
+    #[cfg(unix)]
+    #[test]
+    fn a_pick_during_a_turn_waits_for_every_kind_of_end() {
+        let (old, new, other) = (space("/work/old"), space("/work/new"), space("/work/other"));
+        let spaces = || vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned()), (other.clone(), "other".to_owned())];
+        let (mut chat, dir) = chat("held-pick");
+        chat.set_spaces(spaces(), old.clone());
+        let attach = |chat: &mut Chat| {
+            let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
+            chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new())
+        };
+        let generation = attach(&mut chat);
+        chat.send("go", "claude", Scene::default());
+        chat.pick_project(Some(new.slug.as_str()), None).unwrap();
+        assert_eq!((chat.current(), chat.running(), chat.waiting_pick().as_deref()), (&old, true, Some("new")));
+        // A later pick replaces it, and the shown thread cancels it.
+        chat.new_thread();
+        assert_eq!(chat.waiting_pick().as_deref(), Some("a new thread"));
+        chat.pick_project(Some(old.slug.as_str()), None).unwrap();
+        assert!(chat.waiting_pick().is_none() && chat.running() && chat.is_live());
+        // It wins over the space the person moved to, after an error too.
+        chat.set_follow(true);
+        chat.pick_project(Some(new.slug.as_str()), None).unwrap();
+        chat.set_spaces(spaces(), other.clone());
+        chat.on_event(generation, BrainEvent::Error { message: "boom".into(), fix: Fix::Retry }, 0).unwrap();
+        assert!(!chat.set_spaces(spaces(), other.clone()), "the turn has not ended yet");
+        chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
+        assert!(chat.set_spaces(spaces(), other.clone()));
+        assert_eq!((chat.current(), chat.waiting_pick()), (&new, None));
+        // A dead process ends the turn too. Follow and New thread wait the same way.
+        let generation = attach(&mut chat);
+        chat.send("go", "claude", Scene::default());
+        chat.pick_project(None, None).unwrap();
+        assert_eq!(chat.current(), &new);
+        chat.detach(generation);
+        assert!(chat.set_spaces(spaces(), other.clone()) && chat.current() == &other);
+        attach(&mut chat);
+        chat.send("go", "claude", Scene::default());
+        let thread = chat.thread_id.clone();
+        chat.new_thread();
+        assert!(chat.running() && chat.thread_id == thread);
+        chat.detach(chat.generation());
+        // Following: the new thread is one of the space shown by then.
+        assert!(chat.set_spaces(spaces(), old.clone()));
+        assert!(chat.current() == &old && chat.thread_id != ThreadId::main());
+        // A space closed meanwhile, with nothing saved: said, not opened.
+        attach(&mut chat);
+        chat.send("go", "claude", Scene::default());
+        chat.pick_project(Some(other.slug.as_str()), None).unwrap();
+        chat.detach(chat.generation());
+        let gone = vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned())];
+        std::fs::remove_file(dir.join(other.slug.as_str()).join("main.jsonl")).ok();
+        chat.set_spaces(gone, old.clone());
+        assert_eq!(chat.current(), &old);
+        assert!(chat.take_lost_pick().unwrap().contains("not a space folder") && chat.take_lost_pick().is_none());
         std::fs::remove_dir_all(dir).ok();
     }
 

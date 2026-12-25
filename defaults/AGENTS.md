@@ -640,8 +640,8 @@ The main ones:
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
-  `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
-  `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
+  `chat.apply_now` stops it and applies the waiting change), `chat.project {slug, thread? | follow: true}`,
+  `chat.new_thread` (these two wait for the turn too, never ending it), `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
   orchestrator `rules.md`, creating it and an example first), `chat.memory`
   (selects the Memory tab of the Files panel), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of

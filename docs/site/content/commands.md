@@ -374,7 +374,7 @@ Pick the brain's effort; empty is the CLI's default. Only the person can run it.
 
 ## `chat.project`
 
-Show the chat thread of the project slug (thread: one of its other saved threads), or with follow: true follow the active space again. Only the person can run it.
+Show the chat thread of the project slug (thread: one of its other saved threads), or with follow: true follow the active space again. During a turn it waits for the turn to end. Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -384,7 +384,7 @@ Show the chat thread of the project slug (thread: one of its other saved threads
 
 ## `chat.new_thread`
 
-Start a new, empty chat thread in the current project. Only the person can run it.
+Start a new, empty chat thread in the current project. During a turn it waits for the turn to end. Only the person can run it.
 
 No arguments.
 
@@ -396,7 +396,7 @@ No arguments.
 
 ## `chat.apply_now`
 
-Stop the chat's running turn and make the brain, model or effort change that waits for it to end. Only the person can run it.
+Stop the chat's running turn and make what waits for it to end: a brain, model or effort change, or a project or new thread picked in the header. Only the person can run it.
 
 No arguments.
 
