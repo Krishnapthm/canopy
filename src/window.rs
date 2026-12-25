@@ -8343,6 +8343,11 @@ export default class SystemToast extends View {
         let [docked, islands] = ["docked", "islands"].map(super::default_layout);
         for layout in [&docked, &islands] {
             assert!(layout.walk().iter().any(|n| matches!(n.kind, super::Kind::Canvas)) && layout.find("toolbar").is_none(), "one canvas, the toolbar floats on it");
+            let mut look = layout.look.clone();
+            let problems = |look: &crate::layout::Look| crate::settings::Settings::compose(&Default::default(), look, true).problems();
+            assert!(problems(&look).is_empty(), "{:?}", problems(&look));
+            look.colors.get_or_insert_default().insert("panel".into(), "no-such-color".into());
+            assert_eq!(problems(&look).len(), 1, "a name no theme has is reported");
         }
         for gone in ["missing-layout", "main", "classic"] { assert_eq!(super::default_layout(gone), docked, "{gone}"); }
         // The two differ in values only, and a layout that says nothing is docked.
