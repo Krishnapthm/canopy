@@ -148,6 +148,13 @@ impl Regions {
         }
     }
 
+    /// What the sides take of the canvas, gaps included (left, top, right, bottom): a fitted pane
+    /// and the switcher are centered in the rest.
+    pub(super) fn sides(&self) -> [f32; 4] {
+        let inset = |page: Option<f32>, canvas: Option<f32>| page.unwrap_or(0.) - canvas.unwrap_or(0.);
+        [inset(self.page.left, self.canvas.left), self.free[1], inset(self.page.right, self.canvas.right), 0.]
+    }
+
     /// The window width the panels take from the canvas: none while they float over it.
     pub(super) fn beside_canvas(&self) -> f32 { self.canvas.left.unwrap_or(0.) + self.beside }
 

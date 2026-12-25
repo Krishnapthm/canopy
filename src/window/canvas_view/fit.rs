@@ -111,7 +111,7 @@ impl AppWindow {
         let back = state.unfit().unwrap_or_else(|| state.motion.camera.target().unwrap_or(from));
         let Some(pane) = state.doc.panes.iter().find(|p| p.id == id) else { return };
         let (saved, size) = (own_box(pane), pane.size());
-        let (rect, to) = state.fit_geometry(id, saved, canvas, self.shell.free, self.person.canvas_fit_padding).expect("the pane is there");
+        let (rect, to) = state.fit_geometry(id, saved, canvas, self.shell.sides(), self.person.canvas_fit_padding).expect("the pane is there");
         let original = state.doc.panes.iter().find(|p| p.id == id).map(|p| p.rect).expect("the pane is there");
         state.fit = Some(Fit { id: id.to_owned(), rect: original, size, camera: back, padding: self.person.canvas_fit_padding, settling: None });
         let top = state.doc.panes.iter().map(|p| p.z).max().unwrap_or(0).saturating_add(1);
@@ -146,7 +146,7 @@ impl AppWindow {
     /// ease, so its two paddings never differ.
     pub(super) fn refit(&mut self, window: &Window, cx: &mut Context<Self>) {
         let canvas = self.canvas_size(window);
-        let free = self.shell.free;
+        let free = self.shell.sides();
         let most_side = self.person.canvas_fit_padding;
         let state = &mut self.canvas_state;
         let Some((id, rect, size)) = state.fit.as_ref().map(|f| (f.id.clone(), f.rect, f.size)) else { return };

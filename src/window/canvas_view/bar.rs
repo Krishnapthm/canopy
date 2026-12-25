@@ -267,11 +267,10 @@ impl AppWindow {
             .map(|(i, p)| PaneCard { number: p.number, name: p.name, icon: Logo::new(p.icon, p.tint), current: i == at }).collect();
         let pick = self.act(cx, |this, index: usize, window, cx| { this.end_switch(Some(index), window, cx); });
         let floats = Tokens::of(cx).surfaces.panel.gap > 0.;
-        let [left, _, right, _] = self.shell.free;
+        let [left, _, right, _] = self.shell.sides();
         let center = self.shell.canvas;
-        let beside = self.shell.beside;
         let holder = div().absolute()
-            .left(px(center.left.unwrap_or(0.) + left)).right(px(center.right.unwrap_or(0.) + beside + right))
+            .left(px(center.left.unwrap_or(0.) + left)).right(px(center.right.unwrap_or(0.) + right))
             .top(gpui::relative(0.44)).h(px(0.)).flex().items_center().justify_center();
         Some(holder.child(div().flex().max_w(gpui::relative(if floats { 1. } else { 0.94 }))
             .child(PaneSwitcher::new(cards).radius(if floats { 20. } else { 18. }).on_pick(move |i, window, cx| pick(i, window, cx))))

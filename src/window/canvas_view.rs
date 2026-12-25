@@ -503,6 +503,11 @@ impl State {
     /// Finish a layout ease at once: test windows draw no frames, so it would never end.
     #[cfg(test)]
     pub(super) fn settle_for_test(&mut self) {
+        // No frames tick on their own in a test, so an ease is put where it was going.
+        if let Some(to) = self.motion.camera.target() {
+            self.doc.camera = to;
+            self.motion.camera = canophy::Motion::Rested;
+        }
         self.layout_motion = None;
         self.shown = None;
     }
@@ -5029,14 +5034,30 @@ impl AppWindow {
     }
 
     /// The number on a pane's header, unless `pane.header.show_number` hides it.
-    fn header_number(&self, id: &str) -> Option<usize> {
-        self.pane_number(id).filter(|_| self.person.pane_header_show_number)
+    /// A click on it adds or removes the pane from the selection, as shift-click does.
+    fn header_number(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let number = self.pane_number(id).filter(|_| self.person.pane_header_show_number)?;
+        let selected = &self.canvas_state.selected;
+        let badge = ai_elements::NumberBadge::new(number).selected(selected.len() > 1 && selected.iter().any(|s| s == id));
+        // As it was before the press: the card's own handler selects the pane alone first.
+        let (before, id) = (selected.clone(), id.to_owned());
+        Some(div().flex_none().debug_selector(|| "pane-number".into()).child(badge)
+            .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                if e.button != MouseButton::Left { return; }
+                cx.stop_propagation();
+                let mut next = before.clone();
+                if next.contains(&id) { next.retain(|s| s != &id); } else { next.push(id.clone()); }
+                this.canvas_state.selected = next;
+                cx.notify();
+            }))
+            .into_any_element())
     }
 
     /// Whether a header shows its buttons now (`pane.header.buttons`).
     fn header_actions_shown(&self, id: &str) -> bool {
         match self.person.pane_header_buttons {
-            settings::HeaderButtons::Hover => self.canvas_state.bar_hover.as_deref() == Some(id) || self.canvas_state.selected.iter().any(|p| p == id),
+            // The one selected pane keeps them; in a selection of several they are noise.
+            settings::HeaderButtons::Hover => self.canvas_state.bar_hover.as_deref() == Some(id) || matches!(self.canvas_state.selected.as_slice(), [only] if only == id),
             settings::HeaderButtons::Always => true,
             settings::HeaderButtons::Never => false,
         }
@@ -5143,7 +5164,7 @@ impl AppWindow {
             }),
         ));
         let header = (layout.header > 0.).then(|| {
-            let number = self.header_number(&card.id);
+            let number = self.header_number(&card.id, cx);
             let mut trailing: Vec<AnyElement> = Self::changes_summary(card).map(IntoElement::into_any_element).into_iter().collect();
             let below = match extra {
                 Some(HeaderExtra::Below(row)) => Some(row),
@@ -5864,7 +5885,7 @@ impl AppWindow {
             let name = div().min_w_0().truncate().when(sub.done, |d| d.text_color(c("muted-foreground")))
                 .child(format!("{} · {}", sub.name, if sub.done { "done" } else { "working" }));
             let pill = PaneHeader {
-                number: self.header_number(&key),
+                number: self.header_number(&key, cx),
                 icon: Some(icon_element(&icon, tint, wpx(16.), c("foreground"))),
                 title: Some(name.into_any_element()),
                 trailing: self.header_actions_shown(&key).then(|| self.pane_color_swatch(&card.id, cx).into_any_element()).into_iter().collect(),
@@ -5971,7 +5992,7 @@ impl AppWindow {
             // A collapsed pane can show two lines under its top-aligned icon; an expanded header
             // leads with the same icon, centered on its one line, so an agent reads at a glance.
             let header = PaneHeader {
-                number: self.header_number(&addr),
+                number: self.header_number(&addr, cx),
                 icon: Some(div().flex_none().debug_selector(|| "cell-icon".into())
                     .child(icon_element(&icon, tint, wpx(if expanded { 14. } else { 16. }), c("foreground"))).into_any_element()),
                 title: Some(title),
@@ -7183,17 +7204,28 @@ mod input_tests {
                 let state = &this.canvas_state;
                 let [x, _, w, _] = canophy::layout::screen(state.doc.camera, &state.doc.panes[0], state.doc.panes[0].rect.array());
                 let canvas = f32::from(this.canvas_bounds().unwrap().size.width);
-                let [left, _, right, _] = this.shell.free;
+                let [left, _, right, _] = this.shell.sides();
                 assert!(((x - left) - (canvas - right - x - w)).abs() < 1., "padding {x} {w} of {canvas}");
                 // What is saved is the pane's own place and the camera from before.
                 let saved = state.document_to_save();
                 assert_eq!((saved.panes[0].rect, saved.camera), (rect, camera));
             });
         }
-        view.update_in(cx, |this, window, cx| {
-            // A pan ends the fit and puts the pane back.
+        // A pan ends the fit and puts the pane back.
+        view.update_in(cx, |this, _, cx| {
             this.canvas_state.step(canophy::Intent::Pan([10., 0.]));
             assert_eq!((this.fitted(), this.canvas_state.doc.panes[0].rect), (None, rect));
+            // Another selected pane, so a click on a number has something to add to.
+            this.canvas_state.selected = vec!["other".into()];
+            cx.notify();
+        });
+        for picked in [2, 1] {
+            cx.run_until_parked();
+            let badge = cx.debug_bounds("pane-number").unwrap().center();
+            cx.simulate_click(badge, gpui::Modifiers::none());
+            view.update(cx, |this, _| assert_eq!(this.canvas_state.selected.len(), picked, "a number toggles its pane"));
+        }
+        view.update_in(cx, |this, window, cx| {
             // The switcher opens on the next pane; Escape changes nothing, release picks.
             this.canvas_state.selected = vec!["p1".into()];
             this.run_key("canvas.switch:next", serde_json::Value::Null, window, cx);

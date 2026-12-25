@@ -57,7 +57,7 @@ fn panes(window: &mut Window, cx: &mut App, state: PaneState, actions: bool, con
     let mut row = div().size_full().p(u(24.)).flex().gap(u(24.)).bg(t.surfaces.canvas.background);
     for (surface, color) in [(flat, Some(t.info)), (glow, Some(t.info))] {
         let header = PaneHeader {
-            number: Some(1), title: Some(div().child("Claude Code").into_any_element()), detail: "~/canopy".into(),
+            number: Some(NumberBadge::new(1).into_any_element()), title: Some(div().child("Claude Code").into_any_element()), detail: "~/canopy".into(),
             icon: Some(Icon::new("bot").into_any_element()), status: Some(StatusDot::new(Status::NeedsUser).into_any_element()),
             actions: if actions { vec![pane_action("close", "close", "icons/x.svg", "Close pane", false, cx).into_any_element()] } else { vec![] },
             ..Default::default()
