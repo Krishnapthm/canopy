@@ -1,25 +1,25 @@
-//! shadcn's `Button`, with `InputGroupButton`'s smaller sizes.
+//! The button: shadcn's variants, in this design's sizes and one muted fill.
 
 use gpui::{AnyElement, App, ClickEvent, ElementId, FontWeight, Hsla, IntoElement, RenderOnce, SharedString, Window, prelude::*, white};
 use gpui_base::transition;
 
 use crate::theme::{RADIUS_MD, RADIUS_SM};
-use crate::{Tokens, color_transition, ring, shadow_xs, u};
+use crate::{Tokens, color_transition, ring, u};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Variant { #[default] Default, Destructive, Outline, Secondary, Ghost }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonSize {
-    /// h-9 px-4
+    /// 30 tall, a row's height.
     #[default] Default,
-    /// h-8 px-3
+    /// 28 tall, for bars and cards.
     Sm,
-    /// size-9
+    /// 30 square.
     Icon,
-    /// size-8
+    /// 28 square, for bars.
     IconSm,
-    /// size-6, `InputGroupButton`'s icon-xs
+    /// 24 square, inside a row or an input.
     IconXs,
 }
 
@@ -48,6 +48,11 @@ impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self { id: id.into(), variant: Variant::Default, size: ButtonSize::Default, round: false, has_icon: false, disabled: false, selected: false,
             shrink: false, label: None, tooltip: None, fill: None, reveal: None, on_click: None, children: vec![] }
+    }
+    /// The plain icon button of every bar: muted, filled while hovered or on. `label` is its name
+    /// for assistive tech; `icon` is a name in `icons/` or a path.
+    pub fn icon(id: impl Into<ElementId>, icon: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+        Self::new(id).variant(Variant::Ghost).size(ButtonSize::IconSm).label(label).child(crate::Icon::new(icon))
     }
     pub fn variant(mut self, variant: Variant) -> Self { self.variant = variant; self }
     pub fn size(mut self, size: ButtonSize) -> Self { self.size = size; self }
@@ -81,13 +86,9 @@ fn colors(variant: Variant, t: &Tokens) -> (Hsla, Hsla, Hsla, Hsla, Option<Hsla>
             let rest = if t.dark { t.destructive.opacity(0.6) } else { t.destructive };
             (rest, t.destructive.opacity(0.9), white(), white(), None)
         }
-        Variant::Outline if t.dark => (t.input.opacity(0.3), t.input.opacity(0.5), t.foreground, t.accent_foreground, Some(t.input)),
-        Variant::Outline => (t.background, t.accent, t.foreground, t.accent_foreground, Some(t.border)),
+        Variant::Outline => (t.selected.opacity(0.), t.selected, t.foreground, t.foreground, Some(t.border)),
         Variant::Secondary => (t.secondary, t.secondary.opacity(0.8), t.secondary_foreground, t.secondary_foreground, None),
-        Variant::Ghost => {
-            let hover = if t.dark { t.accent.opacity(0.5) } else { t.accent };
-            (hover.opacity(0.), hover, t.foreground, t.accent_foreground, None)
-        }
+        Variant::Ghost => (t.selected.opacity(0.), t.selected, t.muted_foreground, t.foreground, None),
     }
 }
 
@@ -98,8 +99,8 @@ impl RenderOnce for Button {
         let hovered = window.use_keyed_state((self.id.clone(), "hover"), cx, |_, _| false);
         let on = !self.disabled && (self.selected || *hovered.read(cx));
         let (bg, bg_on, mut text, text_on, border) = colors(self.variant, &t);
-        // The originals set no resting text color on these, so they take their surroundings'.
-        if matches!(self.variant, Variant::Ghost | Variant::Outline) { text = window.text_style().color; }
+        // An outlined button reads like the text around it.
+        if self.variant == Variant::Outline { text = window.text_style().color; }
         let (bg, bg_on) = self.fill.unwrap_or((bg, bg_on));
         let bg = transition((self.id.clone(), "bg"), if on { bg_on } else { bg }, color_transition(), window, cx);
         // CSS fades a disabled button as one picture; GPUI fades each part over the one below, which
@@ -108,24 +109,24 @@ impl RenderOnce for Button {
         let flat = colors(self.variant, &t).0.a == 0.;
         let fade = |color: Hsla| if self.disabled && !flat { t.background.blend(color.opacity(color.a * 0.5)) } else { color };
         let (bg, border, text, text_on) = (fade(bg), border.map(fade), fade(text), fade(text_on));
-        let shadow = if self.variant == Variant::Outline { vec![shadow_xs(rem)] } else { vec![] };
         let focus = if self.variant == Variant::Destructive { t.destructive.opacity(if t.dark { 0.4 } else { 0.2 }) } else { t.ring.opacity(0.5) };
-        let ring_shadow: Vec<_> = std::iter::once(ring(focus, rem)).chain(shadow.iter().cloned()).collect();
-        let radius = match self.size { _ if self.round => 999., ButtonSize::IconXs => RADIUS_SM - 1., _ => RADIUS_MD };
+        let ring_shadow = vec![ring(focus, rem)];
+        let radius = match self.size { _ if self.round => 999., ButtonSize::IconXs => RADIUS_SM, ButtonSize::IconSm => 7., _ => RADIUS_MD };
         let reveal = self.reveal;
         gpui_base::Button::new(self.id)
             .disabled(self.disabled)
             .when(self.disabled && flat, |b| b.opacity(0.5))
             .when_some(self.label, |b, l| b.accessibility_label(l))
             .rounded(u(radius)).when_some(border, |b, color| b.border_1().border_color(color))
-            .bg(bg).shadow(shadow)
-            .text_size(u(14.)).font_weight(FontWeight::MEDIUM).line_height(u(20.)).whitespace_nowrap()
+            .bg(bg)
+            .text_size(u(13.)).line_height(u(18.)).whitespace_nowrap()
+            .font_weight(if matches!(self.variant, Variant::Default | Variant::Destructive) { FontWeight::MEDIUM } else { FontWeight::NORMAL })
             .text_color(if on { text_on } else { text })
             .map(|b| match self.size {
-                ButtonSize::Default => b.h(u(36.)).px(u(if self.has_icon { 12. } else { 16. })).gap(u(8.)),
-                ButtonSize::Sm => b.h(u(32.)).px(u(if self.has_icon { 10. } else { 12. })).gap(u(6.)),
-                ButtonSize::Icon => b.size(u(36.)),
-                ButtonSize::IconSm => b.size(u(32.)),
+                ButtonSize::Default => b.h(u(30.)).px(u(if self.has_icon { 10. } else { 12. })).gap(u(6.)),
+                ButtonSize::Sm => b.h(u(28.)).px(u(if self.has_icon { 8. } else { 10. })).gap(u(6.)),
+                ButtonSize::Icon => b.size(u(30.)),
+                ButtonSize::IconSm => b.size(u(28.)),
                 ButtonSize::IconXs => b.size(u(24.)),
             })
             .map(|b| if self.shrink { b.min_w_0().overflow_hidden() } else { b.flex_none() })
