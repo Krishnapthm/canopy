@@ -189,7 +189,7 @@ impl World {
         let user_notes = self.panes.iter().filter(|p| p.kind == "note" && !p.by_agent && !p.screen.trim().is_empty()).map(|p| p.id.clone()).collect();
         Scene { rows, spaces, user_notes, agents: vec!["claude".into(), "codex".into()], helpers: self.helpers, max_helpers: self.max_helpers,
             simulators: self.simulators, mods: self.mods.clone(), instructions: self.notes().names(),
-            own_sims: self.panes.iter().map(|p| p.id.clone()).filter(held).collect(),
+            own_sims: self.panes.iter().map(|p| p.id.clone()).filter(held).collect(), seen: [self.panes.len(), 0],
             reopens: self.panes.iter().filter(|p| !matches!(p.kind.as_str(), "terminal" | "agent")).map(|p| p.id.clone()).collect() }
     }
 

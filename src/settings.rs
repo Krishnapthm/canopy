@@ -477,6 +477,7 @@ person_settings! {
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
+    canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
     canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
     canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
@@ -961,6 +962,15 @@ impl KeepCookies {
     fn is_until_quit(&self) -> bool {
         *self == Self::UntilQuit
     }
+}
+
+/// Where a new browser or simulator opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewBrowser {
+    #[default]
+    Tab,
+    Canvas,
 }
 
 /// Where Canopy opens links.

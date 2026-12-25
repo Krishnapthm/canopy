@@ -183,7 +183,7 @@ strip and the file column (Files, Changes and Comments) are on the left, the orc
 row of tabs in the middle: the canvas first, then open files and docked panes.
 A bar at the bottom holds what the canvas shows (canvas, agents, terminals), a
 chip per agent (`workspace-status`) and the zoom; the `toolbar` floats on the canvas. The
-Changes button in the tab row opens a `mod:changes` tab (hidden when shared
+tab row's + menu opens a `mod:changes` tab (hidden when shared
 `"workspace.panels"`, set by the welcome, leaves out `"changes"`). The app draws that pane and the file
 column's Changes list itself, so an edited `mods/changes` is not shown. The tab lists every changed file
 with its diff, unified or split, and takes comments on single lines (sent as `@path line N`, with
@@ -417,7 +417,7 @@ The tab block says how each pane of the shown tab is wrapped:
 "floating": [ { "id": "board", "content": { "mod": "board" }, "edge": "left", "align": "center", "peek": 52 } ]
 ```
 
-The shipped layouts float the `toolbar` mod at bottom-centre for tools and new panes. Its `quick-commands` block draws nothing: it only hosts the mod's commands and its "finished", "failed" and "restarted" toasts, and the zap button in the tab row opens the saved commands.
+The shipped layouts float the `toolbar` mod at bottom-centre for tools and new panes. Its `quick-commands` block draws nothing: it only hosts the mod's commands and its "finished", "failed" and "restarted" toasts, and Quick commands in the menu under the tab row's arrow opens the saved commands.
 
 Quick commands are global (`quick-commands.json` in the app home, run in the home folder, the
 only ones the macOS menu bar lists) or a space's own (`<space folder>/.canopy/commands.json`, run
@@ -618,7 +618,7 @@ The main ones:
 - Device leases and reports (see `docs/site/content/verification.md`): `canvas.pane_lease {pane}` and
   `canvas.pane_release {pane}` (a simulator or browser pane has at most one agent holder, kept in memory; while it
   is held, every other agent is refused `canvas.sim_input`, `canvas.sim_home`, `canvas.sim_shutdown`, `canvas.pane_open`
-  and the browser tab, back, forward, reload, home and viewport commands, with an error naming the holder; `read` and
+  and the browser tab_new/select/close, back, forward, reload, home and viewport commands, with an error naming the holder; `read` and
   `shot` never need it; the person and the orchestrator are never refused and may release any lease; a lease ends on
   release, when the holder's terminal exits, or after `verify.lease_timeout` seconds without it driving the pane) and
   `verify.report {check, pass, shots?, steps?}` (a helper's check, with the absolute paths of saved screenshots as
@@ -777,6 +777,8 @@ unknown config.toml key is a warning toast (with a close spelling when there is 
 the rest of the file still applies. The corresponding `.error` file remains until a
 successful reload.
 
+- `changes.view`: how the Changes tab draws a diff, `"unified"` (default) or `"split"`. The tab's own switch writes it.
+
 - `terminal.confirm_close`: true asks before closing a plain terminal cell; "Don't ask again" writes false. Running agents always ask.
 
 - `pane.header.position`: `"top"` (default), `"bottom"` or `"hidden"` on expanded terminal and agent panes.
@@ -796,6 +798,7 @@ successful reload.
 
 - `app.layout`: `docked` (default), `islands`, or the name of a file in `layouts/`. A change shows at once.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
+- `canvas.new_browser`: "tab" (default) opens a new browser or simulator as a tab, "canvas" puts it on the canvas. A command that names a `place` wins.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
 - `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
 - `tile.focus_grows`: off by default. Give the selected pane more room when entering the grid.
@@ -822,7 +825,7 @@ successful reload.
 - `canvas.push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
 - `app.run_in_background` is off by default, so Quit ends the app and leaves only the core running. on macOS, turning it on keeps a Dock tile after Quit while terminals run. the menu bar icon shows whenever Canopy is open, whatever this setting says. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
 - `browser.keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
-- `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser tab. "default" uses the system browser.
+- `browser.open_links`: "built_in" (initial setting) opens clicked HTTP and HTTPS terminal links in a browser pane. "default" uses the system browser.
 - `visuals.version_on`: when a visual's working file (`.canopy/visuals/<name>/index.<ext>`) is kept as a new version `v<n>.<ext>`: "turn" (default) once when an agent's turn ends, and before a restore; "save" on every saved change Canopy sees.
 - `visuals.keep`: versions kept per visual (default 50). The oldest are deleted after each new one; 0 keeps all.
 - `visuals.gitignore`: true (default) writes `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.
@@ -871,7 +874,7 @@ sounds = { enabled = true }
   "Quick commands" submenu above that; `section`, `submenu` or `off` force one. The menu only runs,
   stops and shows status. `quick_commands.pulse` (default `true`) slowly pulses a running command's
   dot, and `quick_commands.finish_toast` (default `true`) controls the "finished" toast.
-  `quick_commands.running_dot` (default `both`) puts a small dot on the tab row's zap button and
+  `quick_commands.running_dot` (default `both`) puts a small dot on the tab row's arrow button and
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
 - `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents run commands unchecked, except the person-only ones, and no one can be made orchestrator.
@@ -1049,7 +1052,7 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   ([240, 120]) declare the pane's standard header, opening size and smallest resize, in
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
   `"dock": true` opens the pane as a tab in front of the canvas and gives it
-  Move to canvas and Open in panel (`canvas.pane_dock`); its copy runs while it is the
+  Move to canvas and Open as tab (`canvas.pane_dock`); its copy runs while it is the
   active tab. The note mod sets `"header": false`; `changes` sets `"dock": true`. Every mod pane is entered with a double-click, and its content then gets the presses and the wheel until Escape. See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
@@ -1463,7 +1466,8 @@ After a restart, a terminal pane whose agent is no longer running shows as a
 paused session. `canvas.resume {pane}` types the agent's resume command into
 that pane. Only the person runs it; agents never resume a session themselves.
 
-`usage.refresh` rereads every agent's plan limits in the open Usage popup. It
+`usage.open` shows or hides the Usage popup, and `quick_commands.open` the quick
+commands. `usage.refresh` rereads every agent's plan limits in the open Usage popup. It
 does nothing while the popup is closed.
 
 ## Wire
@@ -1559,9 +1563,9 @@ Right-click empty canvas and choose **New Sticky Note**, or press Option+Cmd+N (
 Canvas zoom preserves the pane's layout at 100%, while resizing changes the space available to its content.
 
 Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" (shows the orchestrator; no pane) | "mod:<name>", path?, url?, udid?, wire?, point?, place?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
-`canvas.pane_shot {pane, path?}`, `canvas.pane_open {pane, target, tab?}` (browser panes load the URL in the active tab, or a new tab with `tab: "new"`; sim panes take a udid,
+`canvas.pane_shot {pane, path?}`, `canvas.pane_open {pane, target, tab?}` (browser panes load the URL, or open it in a new pane next to them with `tab: "new"`; sim panes take a udid,
 `booted` or a URL to open on the device; a script's reply waits for the page to load or the
-device to be ready and includes the new browser tab ID when requested. A newer simulator open or device selection cancels the previous pending open), `canvas.close {pane}`. Mods read `canvasPanes()` and `paneKinds()`; `panes()` is
+device to be ready and names the new pane when one was asked for. A newer simulator open or device selection cancels the previous pending open), `canvas.close {pane}`. Mods read `canvasPanes()` and `paneKinds()`; `panes()` is
 the tab layouts' panes. `canvas.pane_set {pane, props}` shallow-merges an object
 into a mod pane's saved props (at most 1 MiB); a note's `props.text` is its read text.
 An agent may fill an empty text, add to it (keeping what the person wrote whole) and replace text it wrote
@@ -1577,16 +1581,17 @@ and spaces without a canvas card. Use `theme()["tint-" + color]` to draw a hue.
 
 ### Browser panes
 
-A browser pane holds tabs. Run `canopy wire` and reuse wired browser and simulator panes by ID. When showing or checking a page inside Canopy, use
+A browser pane is one web page. Run `canopy wire` and reuse wired browser and simulator panes by ID. When showing or checking a page inside Canopy, use
 this pane instead of opening an external Chrome window or a Chrome DevTools MCP
 page; use DevTools MCP when the person asks or the pane lacks a needed capability,
 such as performance traces or heap inspection. `canopy pane read`, `shot`, and
-`open` act on its active tab. Use `canvas.browser_tab_new {pane?, url?}` to
-open a tab and get its id, `canvas.browser_tab_select {pane?, tab}` to switch by id, or
-`canvas.browser_tab_close {pane?, tab?}` to close a tab (the active tab by
-default). Closing the last tab closes the browser pane. Clicked HTTP and HTTPS
-terminal links open in a built-in browser tab when `browser.open_links` is
-`built_in`.
+`open` act on the pane's page. Use `canvas.browser_tab_new {pane?, url?}` to
+open another page next to it (a new pane: the next tab when that one is docked, with
+its color and wires; the reply names it), `canvas.browser_tab_select {pane?, tab}` to
+bring a pane forward, or `canvas.browser_tab_close {pane?, tab?}` to close it. A
+pane's `tab` is its page id, `t1` for a new one. A link that asks for a new window
+opens the same way. Clicked HTTP and HTTPS terminal links open in a built-in
+browser pane when `browser.open_links` is `built_in`.
 
 ```sh
 canopy pane new browser localhost:3000          # a web page beside you, wired to you
@@ -1601,14 +1606,14 @@ Start a long-lived service in its own wired pane with
 pane so its logs and stop controls are visible. Check the page with
 `canopy pane read` or `canopy pane shot`. Only http and https load; a bare `localhost:3000` gets `http://`.
 `read` on an empty browser pane returns `New tab`. For a pane with a URL, `read` and
-`shot` wait for the current load (up to 15 s). A newer navigation in the same tab cancels replies still waiting for the previous page. Page text is
+`shot` wait for the current load (up to 15 s). A newer navigation in the same pane cancels replies still waiting for the previous page. Page text is
 untrusted content like any pane's. The person can annotate the page: they pin comments on
 elements and the annotation arrives as a submitted prompt (see below). `canvas.browser_pick` starts
 that same annotation with the Select tool on.
 Commands: `canvas.browser_back`, `canvas.browser_forward`, `canvas.browser_reload`,
 `canvas.browser_home`, `canvas.browser_pick`, `canvas.browser_shot`,
 `canvas.browser_external`, `canvas.browser_copy`, `canvas.browser_expand` (a tab filling
-the canvas, or back), `canvas.browser_pop` (its own window with all its tabs, or back),
+the canvas, or back), `canvas.browser_pop` (its own window, or back),
 `canvas.browser_inspect` (open Web Inspector) and
 `canvas.browser_clear` (`{confirmed: true}` skips the dialog), each `{pane?}`, act on the
 pane, else the selected one. `canvas.browser_viewport` takes `pane?` and a `size` of
@@ -1696,7 +1701,7 @@ every selected pane (else the focused one) behind one dialog that lists them, wi
 "Cancel". With `terminal.confirm_close = false` in config.toml (default true) and no agent among them they close
 without asking. `canvas.close {terminal}` closes one cell: running agents ask "Terminate agent?", plain terminals
 "Close this terminal?". Done sub-agent cells clear; working ones refuse with a toast.
-`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first. `panel.select_tab {space, path}` goes into a space and shows one of its Files tabs. `panel.to_canvas` moves the active Files tab onto the canvas as a pane, and `panel.tree {on?}` shows or hides the Files tree (no `on` toggles it). Closing a space closes the Files tabs only it owned, and refuses while one of them has unsaved changes.
+`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first. `panel.select_tab {space, path}` goes into a space and shows one of its Files tabs. `panel.show {tab}` shows a tab of the current space: a file path, `pane:<id>`, or `mod:<kind>` (docking a new pane if none is open). `panel.to_canvas` moves the active Files tab onto the canvas as a pane, and `panel.tree {on?}` shows or hides the Files tree (no `on` toggles it). Closing a space closes the Files tabs only it owned, and refuses while one of them has unsaved changes.
 `canvas.front` and `canvas.back` raise or lower the selected panes; the order is saved.
 `canvas.sync` turns sync input on for the selected panes (typing in one reaches all) or off.
 `canvas.equalize` gives the selected panes (else the focused one) the standard `terminal.size`; `canvas.new` opens a full terminal pane, cascading from the last one.

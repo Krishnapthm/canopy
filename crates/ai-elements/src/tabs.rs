@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyView, App, ElementId, IntoElement, MouseButton, Pixels, Point, RenderOnce, Role, SharedString, StyleRefinement, Window, div, prelude::*};
+use gpui::{AnyElement, AnyView, App, ElementId, IntoElement, MouseButton, Pixels, Point, RenderOnce, Role, SharedString, StyleRefinement, Window, div, prelude::*};
 
 use crate::{Icon, Label, Tokens, u};
 
@@ -79,14 +79,16 @@ impl Tab {
 /// A row of tabs. The open one shows its whole name (up to 220); the others shrink together and
 /// fade. The first never shrinks: it is the one that is always there.
 #[derive(IntoElement)]
-pub struct TabStrip { id: SharedString, height: f32, selected: usize, tabs: Vec<Tab>, style: StyleRefinement }
+pub struct TabStrip { id: SharedString, height: f32, selected: usize, tabs: Vec<Tab>, trailing: Option<AnyElement>, style: StyleRefinement }
 
 impl TabStrip {
     /// `height` of a tab, CSS px.
     pub fn new(id: impl Into<SharedString>, height: f32, selected: usize) -> Self {
-        Self { id: id.into(), height, selected, tabs: vec![], style: StyleRefinement::default() }
+        Self { id: id.into(), height, selected, tabs: vec![], trailing: None, style: StyleRefinement::default() }
     }
     pub fn tabs(mut self, tabs: impl IntoIterator<Item = Tab>) -> Self { self.tabs.extend(tabs); self }
+    /// What follows the last tab (a new tab button). It keeps its size while the tabs shrink.
+    pub fn trailing(mut self, element: impl IntoElement) -> Self { self.trailing = Some(element.into_any_element()); self }
 }
 
 impl Styled for TabStrip {
@@ -102,6 +104,7 @@ impl RenderOnce for TabStrip {
         root.style().refine(&self.style);
         // A line stands between two tabs only while neither has a fill.
         let filled = |i: usize| i == self.selected || hovered == Some(i);
+        let trailing = self.trailing.map(|element| div().flex_none().ml(u(6.)).child(element));
         root.id(self.id.clone()).role(Role::TabList).children(self.tabs.into_iter().enumerate().map(|(i, tab)| {
             let (on, hot, over) = (i == self.selected, hovered == Some(i), over.clone());
             let fill = if on { Some(t.selected) } else if hot { Some(t.accent) } else { None };
@@ -139,7 +142,7 @@ impl RenderOnce for TabStrip {
                 .when_some(tab.tooltip, |d, tip| d.tooltip(move |window, cx| tip(window, cx)))
                 .when_some(tab.on_click, |d, f| d.on_click(move |_, window, cx| f(window, cx)))
                 .when_some(tab.on_menu, |d, f| d.on_mouse_down(MouseButton::Right, move |e, window, cx| { cx.stop_propagation(); f(e.position, window, cx) }))
-        }))
+        })).children(trailing)
     }
 }
 
