@@ -774,7 +774,8 @@ fn editor_argv(open: &[String], app: Option<&str>, cli: bool, app_found: bool) -
 }
 
 fn installed_apps(apps: &[String], _: Option<&str>) -> Result<Vec<String>, String> {
-    Ok(apps.iter().filter(|app| cfg!(target_os = "macos") && crate::spawn::command("/usr/bin/open")
+    // Tests see no apps: asking macOS about each one is slow, and the answer differs by machine.
+    Ok(apps.iter().filter(|app| cfg!(all(target_os = "macos", not(test))) && crate::spawn::command("/usr/bin/open")
         .args(["-Ra", app]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
         .status().is_ok_and(|s| s.success())).cloned().collect())
 }

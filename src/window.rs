@@ -123,6 +123,8 @@ fn mtime(p: &std::path::Path) -> Option<SystemTime> {
 }
 
 pub fn shell() -> String {
+    // Tests never load the user's shell profile: it is slow, and its programs are not the test's.
+    if cfg!(all(test, unix)) { return "/bin/sh".into(); }
     if cfg!(windows) {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let pwsh = std::env::split_paths(&path).any(|d| d.join("pwsh.exe").is_file());
