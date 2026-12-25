@@ -460,7 +460,7 @@ export function openOverlay(spec: OverlaySpec): string;
  *  is false). The others build their own rows from `target`. */
 export type MenuTab =
   | "primary" | "pane" | "tab" | "space"
-  | "canvas-card" | "canvas-colors" | "canvas-pane" | "canvas-space" | "canvas-editors"
+  | "canvas-card" | "canvas-colors" | "canvas-pane" | "canvas-space"
   | "canvas-agents" | "canvas-empty" | "canvas-arrange" | "canvas-wire";
 
 /** Opens a context menu at the pointer (or `at: "above"`: over the floating block under it, as

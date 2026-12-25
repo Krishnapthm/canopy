@@ -184,8 +184,11 @@ row of tabs in the middle: the canvas first, then open files and docked panes.
 A bar at the bottom holds what the canvas shows (canvas, agents, terminals), a
 chip per agent (`workspace-status`) and the zoom; the `toolbar` floats on the canvas. The
 Changes button in the tab row opens a `mod:changes` tab (hidden when shared
-`"workspace.panels"`, set by the welcome, leaves out `"changes"`). The Changes header shows totals, and clicking a file
-expands its diff in place. Layouts Canopy used to ship (`main`, `classic`, `terminals`) are removed on start unless
+`"workspace.panels"`, set by the welcome, leaves out `"changes"`). The app draws that pane and the file
+column's Changes list itself, so an edited `mods/changes` is not shown. The tab lists every changed file
+with its diff, unified or split, and takes comments on single lines (sent as `@path line N`, with
+`(removed)` for a line that is gone). Both read the same Git facts as a mod's
+`gitChanges(folder, {on?})`, which never runs a repository's filters. Layouts Canopy used to ship (`main`, `classic`, `terminals`) are removed on start unless
 edited, and a saved choice of one opens `docked`. Add a layout by writing a
 new file. The file tree supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
@@ -1387,13 +1390,11 @@ world `point` also places a card. Open file and Finder drops keep placing cards.
 Clicking a pill expands it in place. The tab row holds the canvas, files, sub-agent transcripts,
 and docked browser and simulator panes. `panel.close` goes back to the canvas and keeps the tabs. Returning to a space restores the
 tab it showed. The file tree stands left of the canvas (`panel.tree` toggles it, for every space) and
-follows the active space. The column's segment is shared `"files.segment"` (`files`, `changes`, `comments`) and the files mod sets shared `"files.changed"`. A mod can draw a long name that fades and slides on hover with `import { Name } from "canopy-ui"`: `Name(text, selected)`. File tabs have a pin button to place a canvas card.
+follows the active space. The column's segment is shared `"files.segment"` (`files`, `changes`, `comments`) the files mod sets shared `"files.viewing"` while a file is on show, and draws the branch row under the Changes list. A mod can draw a long name that fades and slides on hover with `import { Name } from "canopy-ui"`: `Name(text, selected)`. **Move to canvas** in a file tab's **More** menu places a canvas card.
 The Files mod supplies the bounded lazy tree and
 highlighted code editor. Markdown uses the inert document renderer when read-only.
-File tabs have an editor split button: the main button repeats the last choice,
-and its menu offers Open here and installed external editors (local files only).
-The choice is saved as `panel.editor` in canvas.json; initially it uses the first installed
-editor, or Open here. Editors come from programs.json `open` argv and macOS `app`.
+A file tab's **More** menu offers Edit here and installed external editors (local files only).
+The last choice is saved as `panel.editor` in canvas.json. Editors come from programs.json `open` argv and macOS `app`.
 Open here edits in place, including markdown source, with highlighting. Save or cmd+s
 saves and keeps editing; Done saves pending edits and returns to the read-only view.
 Unsaved marks a draft, also shown as a dot in its tab (X on hover).
