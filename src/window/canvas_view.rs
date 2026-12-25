@@ -206,7 +206,6 @@ pub(super) struct State {
     motion: Motion,
     /// The name being edited inline: a space label's or a cell header's.
     rename: Option<(Rename, Entity<gpui_base::input::InputState>, Subscription)>,
-    /// A selected text range, retained after its inline comment editor takes focus.
     /// A finished highlight and what it offers (file_comments.rs).
     selection_offer: Option<file_comments::Offer>,
     /// Comments of targets nothing has open, read from the store once.
