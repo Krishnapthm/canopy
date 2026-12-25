@@ -2167,9 +2167,9 @@ impl AppWindow {
         page.cancel_asks(why);
     }
 
-    /// The pop-out's page area at window size `view`: the active tab's view (shown, the others
-    /// hidden, and all hidden while the menu is open or an annotation shows its still, since a
-    /// native view draws over GPUI), or a note for an empty tab.
+    /// The pop-out's page area at window size `view`: the page's view (hidden while the menu is
+    /// open or an annotation shows its still, since a native view draws over GPUI), or a note for
+    /// an empty page.
     fn popped_body(&self, id: &str, view: Size<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let annotating = self.canvas_state.annotations.get(id).is_some_and(|a| a.shows_still());
         // The ⋯ menu is cut out of the page, which stays visible around it.
@@ -3053,6 +3053,42 @@ mod host_tests {
         assert!(page.still_needs_scale(1.06));
         page.request_still(1.1);
         assert!(!page.still_needs_scale(1.1));
+    }
+
+    const MOVE_TEST: &str = "window::canvas_view::browser::host_tests::a_moved_page_keeps_its_view_headless";
+
+    #[test]
+    fn a_moved_page_keeps_its_view() { in_own_process(MOVE_TEST); }
+
+    /// Between a tab and the canvas, and across tabs and spaces, a pane's page is the same entry
+    /// with the same native view and load: nothing is closed or loaded again.
+    #[gpui::test]
+    fn a_moved_page_keeps_its_view_headless(cx: &mut TestAppContext) {
+        if !running_alone(MOVE_TEST) { return; }
+        let (view, cx) = open_window(cx, "moved-page", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            let page = |id: &str| json!({"id":id,"kind":"browser","props":{"url":"https://example.com/","home":""},"rect":[0,0,964,740],"z":0});
+            this.canvas_state.doc.panes = serde_json::from_value(json!([page("b1"), page("b2")])).unwrap();
+            this.sync_browsers(cx);
+            let kept = this.canvas_state.browsers.pages.get_mut("b1/t1").unwrap();
+            (kept.view_id, kept.load, kept.title) = (7, 3, "kept".into());
+            let same = |this: &crate::window::AppWindow, at: &str| {
+                let page = &this.canvas_state.browsers.pages["b1/t1"];
+                assert_eq!((page.view_id, page.load, page.title.as_str()), (7, 3, "kept"), "{at}");
+            };
+            this.dock_pane("b1", window, cx);
+            same(this, "to a tab");
+            this.dock_pane("b2", window, cx);
+            same(this, "another tab in front");
+            this.select_panel_tab(canvas::PanelTab::Pane("b1".into()), window, cx);
+            same(this, "back to its tab");
+            this.go_room(Some("elsewhere".into()), window, cx);
+            same(this, "another space");
+            this.go_room(None, window, cx);
+            this.undock_pane("b1", window, cx);
+            same(this, "to the canvas");
+            assert!(!this.canvas_state.doc.docked("b1"));
+        });
     }
 
     #[gpui::test]
