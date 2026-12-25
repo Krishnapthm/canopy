@@ -9,6 +9,8 @@ The files panel sits beside your canvas with the file tree and previews. Click *
 
 ## find
 
+Each row has a one-color icon for its file type.
+
 Type part of a name in **Filter, or ? to search in files**. To search inside files, start with `?`, such as `?TODO`.
 
 Click a file to preview it. Right-click to copy its path, rename it or move it to the trash.

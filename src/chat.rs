@@ -2594,7 +2594,7 @@ mod tests {
         assert!(!chat.listed(first, Listing::default()));
         assert!(chat.listed(second, Listing { installed: vec!["claude".into()], found }));
         let state = chat.state(&none, &person);
-        assert_eq!(json!(state.model_groups), json!([{ "brain": "claude", "label": "Claude Code", "kind": "cli", "icon": "icons/claude.svg", "tint": false, "access": "signed_out", "models": [] }]));
+        assert_eq!(json!(state.model_groups), json!([{ "brain": "claude", "label": "Claude Code", "kind": "cli", "icon": "icons/claude.svg", "tint": true, "access": "signed_out", "models": [] }]));
         std::fs::remove_dir_all(dir).ok();
     }
 

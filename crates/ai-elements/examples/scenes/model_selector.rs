@@ -17,7 +17,7 @@ pub fn scenes() -> Vec<Scene> {
 }
 
 fn group(id: &'static str, label: &'static str, logo: &'static str, models: &[&'static str]) -> ModelGroup {
-    ModelGroup { id: id.into(), label: label.into(), logo: Some(Logo::new(logo, false)), note: None,
+    ModelGroup { id: id.into(), label: label.into(), logo: Some(Logo::new(logo, true)), note: None,
         models: models.iter().map(|&name| Model { id: name.into(), name: name.into(), detail: None }).collect() }
 }
 
