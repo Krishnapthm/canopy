@@ -1691,7 +1691,9 @@ impl Chat {
         if let Some(u) = m.done {
             // The turn ended under a card nobody answered (the CLI gave up): nothing ran.
             self.pending_act = None;
-            self.origin = Origin::Typed;
+            // A turn that goes again after a fold is as careful the second time. A report's retry
+            // sets its own.
+            if self.overflow != Overflow::Folding || self.origin == Origin::Report { self.origin = Origin::Typed; }
             self.running = false;
             self.usage = Some(u);
             self.trace.finish(Some(&u));
@@ -2472,10 +2474,11 @@ mod tests {
         chat.reports.push(report("early"));
         chat.undid("opened a note", &[]);
         let (first, _) = chat.send("q1", "claude", scene.clone());
+        chat.spoken();
         let first = said(first);
         overflow(&mut chat);
         assert_eq!(said(chat.resend(scene.clone()).0), first);
-        assert!(!chat.report_turn());
+        assert_eq!(chat.origin(), Origin::Spoken, "the retry of a dictated message is dictated too");
         chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
         let (command, _) = chat.report(report("late"));
         let asked = said(command.unwrap());
