@@ -1202,7 +1202,7 @@ Make a space: its name (default: none, so it's called after where its first term
 
 ## `space.close`
 
-Close a space and end its terminals (asks first unless confirmed).
+Close a space and end its terminals (asks first unless confirmed). An agent cannot close one whose note or other mod pane holds text the person wrote.
 
 | Argument | Required |
 |---|---|
