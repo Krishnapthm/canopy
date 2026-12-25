@@ -111,6 +111,7 @@ struct World {
     selected: Option<String>,
     synced: Vec<String>,
     interrupted: Vec<String>,
+    voice_setup: bool,
     /// The space shown at the start, where a pane that names none is.
     home: String,
 }
@@ -162,6 +163,7 @@ impl World {
             selected: None,
             synced: list(&task["synced"]).map(text).collect(),
             interrupted: vec![],
+            voice_setup: false,
             home: list(&suite["spaces"]).find(|s| s["shown"] == true).map(|s| text(&s["id"])).unwrap_or_default(),
         }
     }
@@ -369,6 +371,7 @@ impl Canvas for World {
         let before = std::mem::replace(&mut self.synced, panes.iter().map(|p| p.0.clone()).collect());
         Ok(before.into_iter().map(PaneId).collect())
     }
+    fn voice_setup(&mut self) -> Result<(), String> { self.voice_setup = true; Ok(()) }
     fn interrupt(&mut self, pane: &PaneId) -> Result<(), String> {
         self.check("interrupt")?;
         let p = self.pane(&pane.0)?;
@@ -662,6 +665,7 @@ fn judge(task: &Value, ran: &Ran, world: &World) -> (Vec<String>, bool) {
     if let Some(words) = state["helper_brief"].as_str() && !world.helped.iter().any(|(_, brief)| brief.contains(words)) { problems.push(format!("no helper was given \"{words}\"")); }
     let ids = |list_: &Value| list(list_).map(text).collect::<Vec<_>>();
     if state.get("synced").is_some() && world.synced != ids(&state["synced"]) { problems.push(format!("synced is {:?}", world.synced)); }
+    if state.get("voice_setup").is_some_and(|want| *want != json!(world.voice_setup)) { problems.push(format!("voice setup shown: {}", world.voice_setup)); }
     if state.get("interrupted").is_some() && world.interrupted != ids(&state["interrupted"]) { problems.push(format!("interrupted {:?}", world.interrupted)); }
     if let Some(id) = state["focused"].as_str() && world.selected.as_deref() != Some(id) { problems.push(format!("focused is {:?}", world.selected)); }
     if state.get("wires").is_some() && world.wires.len() != list(&state["wires"]).count() { problems.push(format!("wires are {:?}", world.wires)); }

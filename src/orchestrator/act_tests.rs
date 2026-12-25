@@ -82,6 +82,7 @@ impl Canvas for Fake {
     fn write(&mut self, write: &crate::orchestrator::FileWrite) -> Result<(), String> { write.apply() }
     fn memory(&mut self, edit: &MemoryEdit) -> Result<Vec<crate::orchestrator::FileWrite>, String> { self.does(format!("memory {edit:?}"))?; Ok(vec![]) }
     fn shown(&self) -> Option<SpaceId> { self.shown.clone() }
+    fn voice_setup(&mut self) -> Result<(), String> { self.does("voice_setup".into()) }
     fn space_at(&self, folder: &Path) -> Option<SpaceId> { self.spaces.iter().find(|s| s.1 == folder).map(|s| SpaceId(s.0.clone())) }
     fn new_space(&mut self, folder: &Path, _: Option<&str>) -> Result<SpaceId, String> {
         self.does("new_space".into())?;
@@ -735,6 +736,7 @@ fn going_to_a_pane_interrupting_syncing_and_unwiring_undo_what_they_can() {
 fn the_new_actions_are_refused_where_they_cannot_work() {
     for (bad, why) in [
         (json!([{"do": "go", "pane": "t1", "space": "x"}]), "one of them"),
+        (json!([{"do": "open", "kind": "voice", "key": "sk-1"}]), "key"),
         (json!([{"do": "message", "pane": "t2", "panes": ["t2"], "text": "x"}]), "one of them"),
         (json!([{"do": "message", "panes": ["t2", "t1"], "text": "x"}]), "needs an agent"),
         (json!([{"do": "interrupt", "pane": "t1"}]), "needs an agent"),

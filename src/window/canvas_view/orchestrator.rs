@@ -1197,6 +1197,11 @@ impl Canvas for Hands<'_, '_> {
         })
     }
 
+    fn voice_setup(&mut self) -> Result<(), String> {
+        self.app.voice_setup(&json!({}), self.window, self.cx);
+        Ok(())
+    }
+
     fn terminal_of(&self, space: &SpaceId) -> Option<PaneId> {
         self.app.model.space(&space.0)?.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).next().map(PaneId)
     }

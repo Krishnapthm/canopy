@@ -73,7 +73,7 @@ installed coding agent, on your plan, if you type into it.
 
 ## Run the evals
 
-The 81 tasks are in
+The 82 tasks are in
 [docs/canopy/evals/orchestrator.json](https://github.com/Krishnapthm/canopy/blob/main/docs/canopy/evals/orchestrator.json):
 changing settings, opening and switching spaces, asking you with choices, messaging six agents, jumping to a pane, syncing input, interrupting a turn, writing in a note, reading a pane, refusing a pane ID that
 does not exist, asking before it ends an agent, ignoring instructions planted in

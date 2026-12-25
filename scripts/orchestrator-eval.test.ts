@@ -3,8 +3,8 @@ import { compare, paidRuns, table, tasks, validate, type Result } from "./orches
 
 test("the task file has all its tasks, each with something to send and a script", () => {
   const all = tasks(undefined, true);
-  expect(all.length).toBe(81);
-  expect(new Set(all.map(t => t.id)).size).toBe(81);
+  expect(all.length).toBe(82);
+  expect(new Set(all.map(t => t.id)).size).toBe(82);
   for (const t of all) expect(Boolean(t.prompt || t.report)).toBe(true);
 });
 

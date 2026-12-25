@@ -13,6 +13,8 @@ Click the microphone button and fill in **Set up voice mode**:
 - **Base URL**: only for `compatible`. Plain `http` works for this machine only.
 - **Key**: kept in your system keychain, never in a file.
 
+You can also tell the orchestrator "set up voice mode": it opens this form, and only you type the key.
+
 An OpenAI [API brain](models) with a saved key already works, with nothing to fill in.
 
 ## dictate
@@ -31,4 +33,4 @@ A dictated message is treated with more care: the orchestrator asks before [acti
 
 ## what is sent
 
-Audio goes only to the provider you set up, only while the microphone is on, and is never saved. The names of your open panes, spaces and agents go with it, so they are spelled right. ElevenLabs charges more for these names.
+Audio goes only to the provider you set up, only while the microphone is on, and is never saved. The names of your open panes, spaces and agents go with it, so they are spelled right. ElevenLabs lists a 20% surcharge for sending such names.

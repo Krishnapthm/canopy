@@ -47,7 +47,7 @@ const task = shape({
   helpers: num, max_helpers: num, fail: str, did: each(action), may: each(action), pick: str, asks: strings, allow: strings, ambiguous: bool, question: bool, undo: bool, calls: num,
   reply: shape({ has: strings, lacks: strings, sentences: num, chars: num }),
   wires: each(strings), synced: strings,
-  state: shape({ synced: strings, interrupted: strings, focused: str, wires: each(strings), notes: values(strings), settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str, helper_in: str, helper_brief: str, panes: values(shape({ name: str, color: str, pinned: bool, docked: bool, popped: bool })), space_names: values(str), booted: strings, off: strings, booted_count: num, wired: strings, holds: values(str), lacks: values(str), helper_model: str, no_task: bool }),
+  state: shape({ synced: strings, interrupted: strings, voice_setup: bool, focused: str, wires: each(strings), notes: values(strings), settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str, helper_in: str, helper_brief: str, panes: values(shape({ name: str, color: str, pinned: bool, docked: bool, popped: bool })), space_names: values(str), booted: strings, off: strings, booted_count: num, wired: strings, holds: values(str), lacks: values(str), helper_model: str, no_task: bool }),
   no_simulators: bool, off: strings, own: strings, recovers: bool, rules: str, changes: values(str), blocked: values(str),
   script: each(step), gullible: each(step),
 }, ["id"]);

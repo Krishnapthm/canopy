@@ -70,7 +70,7 @@ struct Spec {
 }
 
 const ACTIONS: &[Spec] = &[
-    Spec { name: "open", about: "Open a pane or a space. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false), ("device", Field::Text, false), ("mod", Field::Text, false)] },
+    Spec { name: "open", about: "Open a pane or a space, or voice: the user's form to set up dictation. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false), ("device", Field::Text, false), ("mod", Field::Text, false)] },
     Spec { name: "go", about: "Take the user to a pane (any space) or a space (id, name or \"$n\"). One of the two.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
     Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
     Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Field::Layout, true)] },
@@ -92,7 +92,7 @@ const ACTIONS: &[Spec] = &[
 ];
 
 /// `open`'s kinds; `sim`, the last, only on a Mac with Xcode.
-const KINDS: [&str; 7] = ["terminal", "file", "browser", "space", "note", "mod", "sim"];
+const KINDS: [&str; 8] = ["terminal", "file", "browser", "space", "note", "mod", "voice", "sim"];
 const CHANGES: [&str; 8] = ["color", "pin", "unpin", "dock", "undock", "pop_out", "bring_back", "shutdown"];
 const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
 const MODES: [&str; 2] = ["add", "replace"];
@@ -228,6 +228,8 @@ pub enum Action {
     Open { what: Open, name: Option<String> },
     /// `open` kind space: an existing folder.
     OpenSpace { folder: PathBuf, name: Option<String> },
+    /// The voice setup form. Only the user fills it in, so no key passes through a model.
+    VoiceSetup,
     Go { to: GoTo },
     Close { pane: Ref },
     CloseSpace { space: SpaceId },
@@ -398,6 +400,8 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             let title = a.text("name").map(|n| name(&n)).transpose()?;
             let dir = a.text("folder").map(|f| folder(&f, here, &crate::mods::home())).transpose()?;
             let what = match kind.as_str() {
+                "voice" if title.is_some() => return Err("open voice takes no name".into()),
+                "voice" => return Ok(Action::VoiceSetup),
                 "space" => return Ok(Action::OpenSpace { folder: dir.ok_or("open space needs folder")?, name: title }),
                 "file" => Open::File(a.text("path").ok_or("open file needs path")?),
                 "browser" => Open::Browser(a.text("url").unwrap_or_default()),
@@ -646,7 +650,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 agent(pane, "interrupt", true)?;
                 if scene.of(pane).is_some_and(|row| row.status.as_deref() != Some("working")) { return Err(fail("that agent is not working: there is no turn to interrupt".into())); }
             }
-            Action::Sync { panes: None } => {}
+            Action::Sync { panes: None } | Action::VoiceSetup => {}
             Action::Sync { panes: Some(panes) } => {
                 if panes.len() < 2 { return Err(fail("sync needs 2 or more different panes".into())); }
                 for pane in panes {
@@ -686,7 +690,7 @@ impl Action {
     /// Whether it may change which panes are selected, which ends sync input.
     fn reselects(&self) -> bool {
         match self {
-            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Delegate { .. } | Action::Stop { .. } => true,
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Delegate { .. } | Action::Stop { .. } => true,
             Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => false,
         }
     }
@@ -713,7 +717,7 @@ impl Action {
             Action::Set { .. } if self.guarded() => Effect::Destroys,
             Action::Note { .. } if self.replaces_words(scene) => Effect::Destroys,
             Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => Effect::Changes,
-            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
                 | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => Effect::Changes,
         }
     }
@@ -721,7 +725,7 @@ impl Action {
     /// The action's name, as the model and `orchestrator.allow` spell it.
     pub fn verb(&self) -> &'static str {
         match self {
-            Action::Open { .. } | Action::OpenSpace { .. } => "open", Action::Go { .. } => "go", Action::Close { .. } | Action::CloseSpace { .. } => "close", Action::Rename { .. } => "rename", Action::Pane { .. } => "pane", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup => "open", Action::Go { .. } => "go", Action::Close { .. } | Action::CloseSpace { .. } => "close", Action::Rename { .. } => "rename", Action::Pane { .. } => "pane", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
             Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
             Action::Stop { .. } => "stop", Action::Interrupt { .. } => "interrupt", Action::Sync { .. } => "sync", Action::Unwire { .. } => "unwire", Action::Note { .. } => "note", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules",
         }
@@ -754,7 +758,7 @@ impl Action {
         match self {
             Action::Set { key, .. } => guarded(key),
             Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => true,
-            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
                 | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. }
                 | Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => false,
         }
@@ -800,6 +804,7 @@ impl Action {
         let space = |id: &SpaceId| scene.spaces.iter().find(|s| s.id == id.0).map_or_else(|| id.0.clone(), |s| s.name.clone());
         match self {
             Action::Open { what: Open::Note, .. } => "open a note".into(),
+            Action::VoiceSetup => "open voice setup".into(),
             Action::Open { what: Open::Mod(name), .. } => format!("open a {name} pane"),
             Action::Open { what: Open::Sim(device), .. } => format!("open the simulator {}", device.as_deref().unwrap_or("that is booted")),
             Action::CloseSpace { space: id } => format!("close space {} and everything in it", space(id)),
@@ -953,6 +958,8 @@ pub trait Canvas {
     fn shown(&self) -> Option<SpaceId>;
     /// The open space of this folder, if there is one.
     fn space_at(&self, folder: &Path) -> Option<SpaceId>;
+    /// Shows the user the voice setup form.
+    fn voice_setup(&mut self) -> Result<(), String>;
     fn new_space(&mut self, folder: &Path, name: Option<&str>) -> Result<SpaceId, String>;
     fn go(&mut self, space: Option<&SpaceId>) -> Result<(), String>;
     /// The first terminal of the space.
@@ -1099,6 +1106,10 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             let words = if new { format!("opened a space at {}", folder.display()) } else { format!("went to {}", canvas.space_label(&space)) };
             let terminal = canvas.terminal_of(&space);
             Ok(Applied::Done(Done { made: Some(Made::Space(space, terminal)), reverse, words, ..Done::default() }))
+        }
+        Action::VoiceSetup => {
+            canvas.voice_setup()?;
+            done("opened voice setup".into(), None)
         }
         Action::Go { to } => {
             let (from, selected) = (canvas.shown(), canvas.focused());

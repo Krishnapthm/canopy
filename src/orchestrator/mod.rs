@@ -180,7 +180,7 @@ mod tests {
         // About 4 bytes a token: about 1.9K tokens, leaving room for memory and the canvas below 5K.
         let bytes = fixed_bytes();
         eprintln!("fixed prompt and tools: {bytes} bytes");
-        assert!(bytes < 7630, "{bytes} bytes");
+        assert!(bytes < 7690, "{bytes} bytes");
     }
 
     #[test]
