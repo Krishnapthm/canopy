@@ -23,7 +23,7 @@ You can also press `Cmd+P` to jump to a space, terminal or open file, or `Cmd+Sh
 
 ## edit
 
-The path stands above the file. Markdown and SVG open in **Preview**. Click **Source** to edit. Your changes save on their own, or press `Cmd+S`.
+The path stands above the file. Markdown and SVG open in **Preview**. Click **Source** to edit. Your changes save on their own, or press `Cmd+S`. A bar above the file shows only when something needs you, such as a change on disk or a failed save. The bottom row names the line and column you are on.
 
 On a code file, **Ask about file** puts it in the orchestrator's prompt box. Editors such as Cursor are under **⋯**.
 
