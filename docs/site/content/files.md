@@ -39,6 +39,6 @@ Wire a file or note to an agent with **Connect**, and the agent can read it.
 
 ## review
 
-Click **Changes** (the compare icon) in the tab row to see every uncommitted file in the repository. Click a file to open its diff.
+Choose **Changes** from the **+** menu in the tab row to see every uncommitted file in the repository. Click a file to open its diff.
 
 Under **Comments**, click a comment to go to it, or **Send all** to hand them to an agent.

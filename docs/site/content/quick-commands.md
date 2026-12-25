@@ -3,7 +3,7 @@ title: quick commands
 description: Save the commands you run all day and start them with one click.
 ---
 
-Click the zap button in the tab row to see your saved commands, each with a **Start** or **Stop** button.
+Choose **Quick commands** from the arrow at the end of the tab row to see your saved commands, each with a **Start** or **Stop** button.
 
 ![The quick commands dropdown with global and space commands](shots/quick-commands)
 

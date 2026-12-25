@@ -341,8 +341,8 @@ pub enum Kind {
     Pdf { path: String, highlights: Vec<PdfMark> },
     /// A pane drawn by a mod. kind: "mod:<mod name>"; props: what the mod saved with canvas.pane_set.
     Mod { kind: String, props: serde_json::Map<String, serde_json::Value> },
-    /// Web pages in one pane. Home and the optional fixed CSS viewport belong to the pane.
-    Browser { tabs: Vec<Tab>, active: usize, home: String, viewport: Option<[f32; 2]>, source: Option<String> },
+    /// One web page. Home and the optional fixed CSS viewport belong to the pane.
+    Browser { page: Tab, home: String, viewport: Option<[f32; 2]>, source: Option<String> },
     /// An iOS Simulator's screen. udid: the simulator; empty until the person picks one.
     Sim { udid: String },
     /// A visual (src/visual.rs): `path` is the version shown, `.canopy/visuals/<name>/index.<ext>`
@@ -377,27 +377,14 @@ pub enum TermView { Open, Collapsed }
 /// saved open size. New terminals use the current font and terminal-size settings instead.
 pub(crate) const MIGRATED_TERMINAL_SIZE: Point = [800., 500.];
 
-/// One tab of a browser pane. Its id is unique within that pane.
+/// The web page a browser pane or HTML visual holds. canvas.json saves a browser's under
+/// `tabs`, as older versions read it; its id is part of the name of the page's still.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
     pub id: String,
     pub url: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
-}
-
-/// The next local browser tab id, after the highest numeric suffix.
-pub fn next_tab_id(tabs: &[Tab]) -> String {
-    let max = tabs.iter().filter_map(|tab| tab_number(&tab.id)).max().unwrap_or(0);
-    if let Some(next) = max.checked_add(1) { return format!("t{next}"); }
-    // An imported id can exhaust the counter. One of the first len+1 ids must be free.
-    (1..=tabs.len() + 1).map(|n| format!("t{n}")).find(|id| tabs.iter().all(|tab| &tab.id != id)).unwrap()
-}
-
-fn tab_number(id: &str) -> Option<u64> {
-    let n = id.strip_prefix('t')?;
-    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) { return None; }
-    n.parse().ok()
 }
 
 /// A highlight kept in canvas.json, never written into the PDF.
@@ -478,17 +465,17 @@ impl TryFrom<RawKind> for Kind {
             },
             Builtin::Sub { parent, sub } => Self::Sub { parent, sub },
             Builtin::File { path, role } => Self::File { path, role },
+            // `Document::parse` has already given every further tab a pane of its own.
             Builtin::Browser { url, mut tabs, active, home, viewport, source } => {
-                if tabs.is_empty() {
-                    tabs.push(Tab { id: "t1".into(), url, title: String::new() });
+                let page = match tabs.len() {
+                    0 => Tab { id: "t1".into(), url, title: String::new() },
+                    n => tabs.swap_remove(active.min(n - 1)),
+                };
+                // The id names a file on disk.
+                if page.id.strip_prefix('t').is_none_or(|n| n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit())) {
+                    return Err("a browser page needs a numeric tab id".into());
                 }
-                let mut ids = std::collections::HashSet::new();
-                if tabs.iter().any(|tab| {
-                    tab_number(&tab.id).is_none() || !ids.insert(&tab.id)
-                }) {
-                    return Err("browser tabs need unique numeric tab ids".into());
-                }
-                Self::Browser { active: active.min(tabs.len() - 1), tabs, home, viewport, source }
+                Self::Browser { page, home, viewport, source }
             }
             Builtin::Image { path } => Self::Image { path },
             Builtin::Pdf { path, highlights } => Self::Pdf { path, highlights },
@@ -510,11 +497,7 @@ impl From<Kind> for RawKind {
             Kind::Terminal { size, view, agent } => Builtin::Terminal { size: Some(size), view: Some(view), agent },
             Kind::Sub { parent, sub } => Builtin::Sub { parent, sub },
             Kind::File { path, role } => Builtin::File { path, role },
-            Kind::Browser { tabs, active, home, viewport, source } => {
-                let active = active.min(tabs.len() - 1);
-                let url = tabs[active].url.clone();
-                Builtin::Browser { url, tabs, active, home, viewport, source }
-            }
+            Kind::Browser { page, home, viewport, source } => Builtin::Browser { url: page.url.clone(), tabs: vec![page], active: 0, home, viewport, source },
             Kind::Image { path } => Builtin::Image { path },
             Kind::Pdf { path, highlights } => Builtin::Pdf { path, highlights },
             Kind::Sim { udid } => Builtin::Sim { udid },
@@ -640,35 +623,27 @@ impl Pane {
     pub fn file(&self) -> Option<&str> {
         if let Kind::File { path, .. } = &self.kind { Some(path) } else { None }
     }
-    /// The web pages a pane holds: a browser pane's tabs, or an HTML visual's one page.
-    /// Browser machinery (live views, stills, annotation) addresses pages through this.
-    pub fn tabs(&self) -> &[Tab] {
+    /// The web page a browser pane or HTML visual holds. Browser machinery (live views, stills,
+    /// annotation) addresses pages through this.
+    pub fn page(&self) -> Option<&Tab> {
         match &self.kind {
-            Kind::Browser { tabs, .. } => tabs,
-            Kind::Visual { page, .. } => page.as_slice(),
-            _ => &[],
-        }
-    }
-    /// Mutable [`Pane::tabs`], for titles a page reports.
-    pub fn tabs_mut(&mut self) -> &mut [Tab] {
-        match &mut self.kind {
-            Kind::Browser { tabs, .. } => tabs,
-            Kind::Visual { page, .. } => page.as_mut_slice(),
-            _ => &mut [],
-        }
-    }
-    /// The page a browser pane or HTML visual shows.
-    pub fn active_tab(&self) -> Option<&Tab> {
-        match &self.kind {
-            Kind::Browser { tabs, active, .. } => Some(&tabs[(*active).min(tabs.len() - 1)]),
+            Kind::Browser { page, .. } => Some(page),
             Kind::Visual { page, .. } => page.as_ref(),
+            _ => None,
+        }
+    }
+    /// Mutable [`Pane::page`], for the title a page reports.
+    pub fn page_mut(&mut self) -> Option<&mut Tab> {
+        match &mut self.kind {
+            Kind::Browser { page, .. } => Some(page),
+            Kind::Visual { page, .. } => page.as_mut(),
             _ => None,
         }
     }
 
     /// The address a browser pane shows.
     pub fn url(&self) -> Option<&str> {
-        self.active_tab().map(|tab| tab.url.as_str())
+        self.page().map(|page| page.url.as_str())
     }
 
     /// Whether this is a browser pane. An HTML visual has a page and an address but is not one.
@@ -676,12 +651,9 @@ impl Pane {
         matches!(self.kind, Kind::Browser { .. })
     }
 
-    /// Saves the active browser tab's address.
+    /// Saves a browser pane's address.
     pub fn set_url(&mut self, url: String) {
-        if let Kind::Browser { tabs, active, .. } = &mut self.kind {
-            let index = (*active).min(tabs.len() - 1);
-            tabs[index].url = url;
-        }
+        if let Kind::Browser { page, .. } = &mut self.kind { page.url = url; }
     }
     /// The simulator udid for a sim pane (empty: none picked yet).
     pub fn sim(&self) -> Option<&str> {
@@ -970,6 +942,57 @@ impl Default for Document {
     }
 }
 
+/// A pane made from one tab of a browser pane that had several.
+struct Split {
+    id: String,
+    from: String,
+    /// The pane whose tab its own follows. `None`: it came before the tab in front.
+    follows: Option<String>,
+}
+
+/// Browser panes once held several tabs. Each saved tab becomes a pane of its own: the one in
+/// front keeps the pane (its id, place and pin), and every other one gets a new id and a copy of
+/// the rest. Runs before the typed parse, whose browser pane holds one page.
+fn split_browser_tabs(doc: &mut serde_json::Value) -> Vec<Split> {
+    use serde_json::{Value, json};
+    let mut last = doc["file_ids"].as_u64().unwrap_or(0);
+    let Some(panes) = doc.get_mut("panes").and_then(Value::as_array_mut) else { return vec![] };
+    last = panes.iter().filter_map(|p| p["id"].as_str()?.strip_prefix('p')?.parse().ok()).fold(last, u64::max);
+    let (mut split, mut added) = (vec![], vec![]);
+    for pane in panes.iter_mut().filter(|p| p["kind"] == "browser") {
+        let Some(from) = pane["id"].as_str().map(str::to_owned) else { continue };
+        let Some(tabs) = pane["props"]["tabs"].as_array().filter(|tabs| tabs.len() > 1).cloned() else { continue };
+        let front = (pane["props"]["active"].as_u64().unwrap_or(0) as usize).min(tabs.len() - 1);
+        let hold = |pane: &mut Value, tab: &Value| {
+            pane["props"]["url"] = tab["url"].clone();
+            pane["props"]["tabs"] = json!([tab]);
+            pane["props"]["active"] = json!(0);
+        };
+        let mut previous = from.clone();
+        for (i, tab) in tabs.iter().enumerate().filter(|(i, _)| *i != front) {
+            let Some(next) = last.checked_add(1) else { return vec![] };
+            last = next;
+            let mut own = pane.clone();
+            let id = format!("p{last}");
+            own["id"] = json!(id);
+            if let Some(own) = own.as_object_mut() { own.remove("pinned"); }
+            // A file's preview follows its file; a web address does not.
+            if !tab["url"].as_str().is_some_and(|url| url.starts_with("file:"))
+                && let Some(props) = own["props"].as_object_mut() { props.remove("source"); }
+            hold(&mut own, tab);
+            let follows = (i > front).then(|| std::mem::replace(&mut previous, id.clone()));
+            split.push(Split { id, from: from.clone(), follows });
+            added.push(own);
+        }
+        hold(pane, &tabs[front]);
+    }
+    if !split.is_empty() {
+        panes.extend(added);
+        doc["file_ids"] = json!(last);
+    }
+    split
+}
+
 /// Canvas records owned by paused remote spaces. The live layout never sees them.
 pub struct PausedRemote {
     spaces: Vec<Space>,
@@ -1221,7 +1244,9 @@ impl Document {
     /// Parses, migrates to version 3 and validates saved bytes, touching no file: None when
     /// they are not a valid canvas, an error for a version this build cannot read.
     pub fn parse(bytes: &[u8]) -> io::Result<Option<Self>> {
-        let Ok(mut doc) = serde_json::from_slice::<Self>(bytes) else { return Ok(None) };
+        let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(bytes) else { return Ok(None) };
+        let split = split_browser_tabs(&mut value);
+        let Ok(mut doc) = serde_json::from_value::<Self>(value) else { return Ok(None) };
         let valid_rect = |r: Rect| r.iter().all(|n| n.is_finite()) && r[2] > 0. && r[3] > 0.;
         if doc.version != 1 && doc.version != 2 && doc.version != 3 {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "unsupported canvas version"));
@@ -1234,7 +1259,47 @@ impl Document {
             && doc.spaces.iter().all(|s| valid_rect(s.rect))
             && [doc.panel.width, doc.panel.tree_width, doc.orchestrator.width].iter().all(|w| w.is_none_or(|w| w.is_finite() && w > 0.));
         doc.camera = doc.camera.clamped();
+        if valid { doc.seat_split(split); }
         Ok(valid.then_some(doc))
+    }
+    /// Gives the panes `split_browser_tabs` made their place: tabs beside a docked pane's tab, or
+    /// free spots beside it on the canvas, with its wires and group.
+    fn seat_split(&mut self, split: Vec<Split>) {
+        for Split { id, from, follows } in split {
+            let anchor = follows.as_ref().unwrap_or(&from);
+            if let Some(at) = self.panel.tabs.iter().position(|t| t.pane() == Some(anchor)) {
+                self.panel.tabs.insert(at + usize::from(follows.is_some()), PanelTab::Pane(id.clone()));
+            } else if let Some([x, y]) = self.beside(&from, &id) && let Some(pane) = self.panes.iter_mut().find(|p| p.id == id) {
+                (pane.rect.x, pane.rect.y) = (x, y);
+            }
+            self.copy_links(&from, &id);
+        }
+    }
+    /// A free spot for the pane `id` beside `from`, clear of everything on the canvas of its place.
+    pub fn beside(&self, from: &str, id: &str) -> Option<Point> {
+        let near = self.panes.iter().find(|p| p.id == from)?;
+        let size = self.panes.iter().find(|p| p.id == id)?.rect.array();
+        let size = [size[2], size[3]];
+        let occupied: Vec<Rect> = self.panes.iter()
+            .filter(|p| p.id != id && p.space == near.space && p.pinned.is_none() && !self.docked(&p.id))
+            .map(|p| { let r = p.rect.array(); match p.size() { Some([w, h]) => [r[0], r[1], w, h], None => r } })
+            // Home also holds the space cards.
+            .chain(self.spaces.iter().filter(|_| near.space.is_none()).map(|s| s.rect))
+            .collect();
+        let r = near.rect.array();
+        let area = [r[0] + r[2], r[1] - 24., 4. * (size[0] + 48.) + 48., 0.];
+        let spot = crate::canophy::free_spot(area, &occupied, size);
+        Some([spot[0], spot[1]])
+    }
+    /// Gives `to` the wires and the group of `from`: the pages were one pane's, so whoever could
+    /// read them still can.
+    pub fn copy_links(&mut self, from: &str, to: &str) {
+        let wires: Vec<Wire> = self.wires.iter().filter(|w| w.a == from || w.b == from).map(|w| {
+            let end = |k: &String| if k == from { to.to_owned() } else { k.clone() };
+            Wire { a: end(&w.a), b: end(&w.b), born: w.born }
+        }).collect();
+        self.wires.extend(wires);
+        if let Some(group) = self.groups.get(from).cloned() { self.groups.insert(to.to_owned(), group); }
     }
     /// The chat used to be a canvas pane or a tab; it has its own surface now. Takes
     /// those off, and opens the surface if one was showing. Threads live elsewhere (thread.rs).
@@ -1333,6 +1398,8 @@ mod tests {
     use super::*;
     use crate::canophy::{check, intersects, solve};
 
+    fn blank_page() -> Tab { Tab { id: "t1".into(), url: String::new(), title: String::new() } }
+
     /// The gap the layout tests leave between panes.
     const GAP: f32 = 24.;
 
@@ -1385,7 +1452,7 @@ mod tests {
 
     #[test]
     fn browser_panes_have_the_taller_header() {
-        let browser = Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None };
+        let browser = Kind::Browser { page: blank_page(), home: String::new(), viewport: None, source: None };
         assert_eq!(header_height(&browser), BROWSER_HEADER);
         assert_eq!(header_height(&Kind::File { path: "/a.md".into(), role: FileRole::Doc }), HEADER);
     }
@@ -1395,20 +1462,67 @@ mod tests {
         let legacy = serde_json::json!({"id":"p2","kind":"browser","props":{"url":"http://a","home":"http://a"},"rect":[0.,0.,960.,640.],"z":1});
         let pane: Pane = serde_json::from_value(legacy).unwrap();
         assert_eq!((pane.url(), pane.kind_name(), pane.boxed(), pane.verbs()), (Some("http://a"), "browser", true, &["read", "shot", "open", "close"][..]));
-        assert!(matches!(&pane.kind, Kind::Browser { tabs, active: 0, viewport: None, source: None, .. } if tabs.len() == 1));
-        assert_eq!(pane.active_tab().unwrap().id, "t1");
+        assert!(matches!(&pane.kind, Kind::Browser { viewport: None, source: None, .. }));
+        assert_eq!(pane.page().unwrap().id, "t1");
 
         let mut saved = serde_json::to_value(pane).unwrap();
-        saved["props"]["tabs"].as_array_mut().unwrap().push(serde_json::json!({"id":"t2","url":"http://b","title":"Second"}));
-        saved["props"]["active"] = 99.into();
         saved["props"]["viewport"] = serde_json::json!([1280., 800.]);
         let pane: Pane = serde_json::from_value(saved.clone()).unwrap();
-        assert!(matches!(&pane.kind, Kind::Browser { active: 1, viewport: Some([1280., 800.]), .. }));
-        assert_eq!((pane.url(), pane.active_tab().unwrap().title.as_str()), (Some("http://b"), "Second"));
-        saved["props"]["active"] = 1.into();
-        saved["props"]["url"] = "http://b".into();
+        assert!(matches!(&pane.kind, Kind::Browser { viewport: Some([1280., 800.]), .. }));
+        // Saved as older versions read it: one tab, in front.
         assert_eq!(serde_json::to_value(&pane).unwrap(), saved);
-        assert_eq!(serde_json::from_value::<Pane>(saved).unwrap().kind, pane.kind);
+        assert_eq!((&saved["props"]["active"], saved["props"]["tabs"].as_array().unwrap().len()), (&0.into(), 1));
+    }
+
+    /// A document as released versions saved it: browser panes with several tabs, the one in
+    /// front not first, on the canvas (pinned, colored, wired, grouped, one tab empty) and docked,
+    /// and a visual with a page.
+    #[test]
+    fn a_saved_browser_with_tabs_opens_as_one_pane_per_tab() {
+        let tab = |id: &str, url: &str, title: &str| serde_json::json!({"id":id,"url":url,"title":title});
+        let browser = |id: &str, rect: [f32; 4], active: usize, tabs: Vec<serde_json::Value>| serde_json::json!({
+            "id":id,"kind":"browser","rect":rect,"z":3,"space":"s","color":"#ff0000",
+            "props":{"url":tabs[active]["url"],"tabs":tabs,"active":active,"home":"http://home","viewport":[390.,844.]}});
+        let mut pinned = browser("p2", [1000., 0., 960., 680.], 1,
+            vec![tab("t1", "http://one", "One"), tab("t4", "http://two", "Two"), tab("t5", "", ""), tab("t7", "http://four", "")]);
+        pinned["pinned"] = serde_json::json!([10., 10., 300., 200.]);
+        let saved = serde_json::json!({"version":3,"camera":{"x":0.,"y":0.,"zoom":1.},"view":"all","spaces":[],"file_ids":6,
+            "panes":[
+                {"id":"t1","kind":"terminal","props":{"size":[800.,500.],"view":"open"},"rect":[0.,0.,800.,500.],"z":0,"space":"s"},
+                pinned,
+                browser("p3", [0., 900., 960., 680.], 2, vec![tab("t1", "http://a", "A"), tab("t2", "http://b", "B"), tab("t3", "http://c", "C"), tab("t4", "http://d", "D")]),
+                {"id":"p6","kind":"visual","props":{"path":"/w/.canopy/visuals/v/index.html","page":{"id":"t1","url":"file:///w/.canopy/visuals/v/index.html"}},"rect":[0.,-900.,480.,360.],"z":1,"space":"s"}],
+            "panel":{"tabs":["/w/a.md","pane:p3"],"width":null},
+            "wires":[{"a":"t1","b":"p2"},{"a":"p3","b":"t1"}],"groups":{"p2":"web"}});
+        let doc = Document::parse(&serde_json::to_vec(&saved).unwrap()).unwrap().unwrap();
+        let pane = |url: &str| doc.panes.iter().find(|p| p.url() == Some(url)).unwrap_or_else(|| panic!("{url} is lost"));
+        // Every page, one pane each, the visual's untouched.
+        assert_eq!(doc.panes.len(), 1 + 4 + 4 + 1);
+        assert_eq!(doc.panes.iter().filter(|p| p.is_browser()).count(), 8);
+        assert_eq!(doc.panes.iter().filter(|p| p.url() == Some("")).count(), 1);
+        // The tab in front keeps the pane, its place and its pin.
+        let two = pane("http://two");
+        assert_eq!((two.id.as_str(), two.rect.array(), two.pinned.is_some()), ("p2", [1000., 0., 960., 680.], true));
+        assert_eq!((two.page().unwrap().id.as_str(), two.page().unwrap().title.as_str()), ("t4", "Two"));
+        // The others are beside it, not pinned, with its color, space, size, wire and group.
+        let others = [pane("http://one"), pane(""), pane("http://four")];
+        for p in others {
+            assert!(p.pinned.is_none() && p.color == two.color && p.space == two.space && p.id != "p6", "{p:?}");
+            assert!(matches!(&p.kind, Kind::Browser { home, viewport: Some([390., 844.]), .. } if home == "http://home"));
+            assert!(doc.wires.iter().any(|w| w.joins("t1", &p.id)) && doc.groups[&p.id] == "web");
+            assert!(p.rect.x >= two.rect.x + two.rect.w, "{p:?}");
+        }
+        assert!(doc.panes.iter().filter(|p| !doc.docked(&p.id) && p.pinned.is_none())
+            .all(|a| doc.panes.iter().filter(|b| b.id > a.id && !doc.docked(&b.id) && b.pinned.is_none()).all(|b| !intersects(a.rect.array(), b.rect.array()))));
+        // A docked pane's tabs are docked tabs, in their old order, with the front one in place.
+        let tabs: Vec<_> = doc.panel.tabs.iter().map(|t| match t { PanelTab::Pane(id) => doc.panes.iter().find(|p| &p.id == id).unwrap().url().unwrap().to_owned(), PanelTab::File { path, .. } => path.clone() }).collect();
+        assert_eq!(tabs, ["/w/a.md", "http://a", "http://b", "http://c", "http://d"]);
+        assert_eq!(pane("http://c").id, "p3");
+        for url in ["http://a", "http://b", "http://d"] { assert!(doc.wires.iter().any(|w| w.joins("t1", &pane(url).id))); }
+        // New ids never reuse an old one, and a saved file opens again unchanged.
+        assert!(doc.file_ids >= 12);
+        let again = serde_json::to_vec(&doc).unwrap();
+        assert_eq!(Document::parse(&again).unwrap().unwrap().panes, doc.panes);
     }
 
     /// A canvas saved while the chat was a pane: the tab and the panes go, the surface opens only

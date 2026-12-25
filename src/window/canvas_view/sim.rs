@@ -781,7 +781,8 @@ impl AppWindow {
         if view.is_some_and(|view| view.popped.is_some()) { return None; }
         let send = self.kept_annotation_send(id, cx);
         // Shown on a fallback screenshot too: Refresh is how the live view comes back.
-        let show_controls = (state.bar_hover.as_ref() == Some(id) || state.selected.contains(id))
+        // Docked, the row under the tabs has these buttons.
+        let show_controls = !state.doc.docked(id) && (state.bar_hover.as_ref() == Some(id) || state.selected.contains(id))
             && pane.sim().is_some_and(|udid| !udid.is_empty())
             && view.is_some_and(|view| matches!(view.screen, Screen::Shot(_) | Screen::Loading)
                 && view.live.as_ref().is_none_or(|s| pane.sim() == Some(s.read(cx).device.udid.as_str())));

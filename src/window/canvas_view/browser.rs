@@ -1,5 +1,6 @@
-//! Open a browser pane on the canvas and enter an address in its focused New tab field.
-//! Each tab has its own WebKit view, created when the page first loads.
+//! A browser pane is one web page. Open one and enter an address in its focused field.
+//! Each page has its own WebKit view, created when it first loads, and the pane keeps that view
+//! as it moves between a tab and the canvas.
 //! Click a loaded page to interact with it. WebKit follows pans, zoom and resizes while
 //! live, with the canvas edge and foreground panes, helper bars and overlays masked out.
 //! Click elsewhere to rest the page and draw its last snapshot.
@@ -7,10 +8,10 @@
 //! Responsive pages reflow with the pane. Fixed CSS viewport presets scale to fit the
 //! pane body and sit centered inside it. See docs/site/content/browser.md.
 //!
-//! The browser header puts tabs and pane controls above navigation, the address field and
-//! Annotate. A docked browser puts its upper row in the Files tab strip. A popped
-//! pane keeps no views of its own: every tab's page is built in the pop-out window (`BrowserWindow`),
-//! and bringing the pane back destroys them, to be rebuilt in the pane when next used.
+//! On the canvas the pane header is followed by a row with navigation, the address field,
+//! Annotate and the browser's buttons. Docked, that row sits under the tab strip. A popped
+//! pane keeps no view of its own: its page is built in the pop-out window (`BrowserWindow`),
+//! and bringing the pane back destroys it, to be rebuilt in the pane when next used.
 //!
 //! The page loads only what the person or an agent opens: no homepage, a persistent
 //! website store per Canopy home (see `store_id`), no downloads, and bundled react-grab with its
@@ -264,7 +265,7 @@ struct Page {
     /// and waking it does not reload.
     #[cfg(target_os = "macos")]
     native: Option<Native>,
-    /// A folder chosen for this exact file and tab. Never saved to disk.
+    /// A folder chosen for this exact file and pane. Never saved to disk.
     #[cfg(target_os = "macos")]
     local_folder: Option<(String, std::path::PathBuf)>,
     /// Rested and not yet checked out of sight for media still playing (`watch_pages`).
@@ -286,18 +287,12 @@ struct Page {
     /// The generation of the native navigation these replies are waiting for.
     load: u64,
     load_timer: Option<Task<()>>,
-    /// Identifies callbacks from this view even if a closed tab's id is used again.
+    /// Identifies callbacks from this view even if a closed page's key is used again.
     view_id: u64,
 }
 
 /// An address field and the subscription that opens what is typed in it.
 type UrlInput = (Entity<gpui_base::input::InputState>, Subscription);
-
-/// Whether a wheel event scrolls the tab strip: vertical-only input, and on the canvas only when
-/// the pane under the pointer is entered (`owner` is None in a pop-out, where nothing pans).
-fn tab_wheel_scrolls(no_x: bool, no_y: bool, owner: Option<Option<canophy::Owner>>) -> bool {
-    no_x && !no_y && owner.is_none_or(|owner| owner == Some(canophy::Owner::Content))
-}
 
 /// Where a browser header is drawn: on its pane, or in the pop-out window.
 #[derive(Clone, Copy, PartialEq)]
@@ -315,9 +310,6 @@ struct PaneUi {
     /// The pop-out's open menu (GPUI draws it: the menu mod draws only in the main window).
     // shortcut: the page hides while this menu is open (a native view covers GPUI), mask it like the canvas does if that bothers.
     pop_menu: Option<(Point<Pixels>, Vec<Item>)>,
-    /// The header's tab strip scroll, and the (active, count) it last scrolled into view for.
-    tab_scroll: ScrollHandle,
-    tab_seen: std::cell::Cell<(usize, usize)>,
 }
 
 /// A page's native view: the GPUI entity, and the same view for scripts run without a GPUI
@@ -498,13 +490,10 @@ pub(super) fn cef_navigation_command(script: &str) -> Result<&str, String> {
 
 impl AppWindow {
     pub(super) fn browser_kind(url: String, source: Option<String>) -> canvas::Kind {
-        canvas::Kind::Browser {
-            home: url.clone(), tabs: vec![canvas::Tab { id: "t1".into(), url, title: String::new() }],
-            active: 0, viewport: None, source,
-        }
+        canvas::Kind::Browser { home: url.clone(), page: canvas::Tab { id: "t1".into(), url, title: String::new() }, viewport: None, source }
     }
 
-    /// Adds a browser pane at `point` in `space`. An empty URL focuses its New tab field.
+    /// Adds a browser pane at `point` in `space`. An empty URL focuses its address field.
     pub(super) fn add_browser_pane(&mut self, url: String, point: canophy::Point, space: Option<String>, source: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
@@ -519,15 +508,15 @@ impl AppWindow {
         id
     }
 
-    /// Tears down closed tabs and loads saved snapshots for tabs new to this run.
+    /// Tears down closed pages and loads saved snapshots for pages new to this run.
     pub(super) fn sync_browsers(&mut self, cx: &mut Context<Self>) {
         let mut ids = HashSet::new();
         let mut keys = HashSet::new();
         for pane in &self.canvas_state.doc.panes {
             // Browser panes, and HTML visuals' one page.
-            if !pane.tabs().is_empty() {
+            if let Some(page) = pane.page() {
                 ids.insert(pane.id.clone());
-                keys.extend(pane.tabs().iter().map(|tab| tab_key(&pane.id, &tab.id)));
+                keys.insert(tab_key(&pane.id, &page.id));
             }
         }
         let state = &mut self.canvas_state;
@@ -547,13 +536,13 @@ impl AppWindow {
             let keep = keys.contains(key);
             if !keep {
                 let _ = std::fs::remove_file(shot_file(key));
-                page.cancel_asks("the browser tab closed");
+                page.cancel_asks("the browser pane closed");
                 #[cfg(target_os = "macos")]
                 if let Some(native) = page.native.take() { destroy(native); }
             }
             keep
         });
-        // The saved snapshot of a tab new to this run is decoded off the UI thread; the tab
+        // The saved snapshot of a page new to this run is decoded off the UI thread; the pane
         // shows no still until it lands.
         let fresh: Vec<String> = keys.into_iter().filter(|key| !browsers.pages.contains_key(key)).collect();
         for key in fresh {
@@ -572,10 +561,10 @@ impl AppWindow {
         }
     }
 
-    /// Resolves pane-level actions to the current tab.
+    /// The key of a pane's page: its native view, still and waiting replies go by it.
     pub(super) fn page_key(&self, id: &str) -> Option<String> {
         let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id)?;
-        Some(tab_key(id, &pane.active_tab()?.id))
+        Some(tab_key(id, &pane.page()?.id))
     }
 
     /// Whether the pane's page has a web view (loaded or loading).
@@ -595,21 +584,14 @@ impl AppWindow {
     fn tab_by_key(&self, key: &str) -> Option<&canvas::Tab> {
         let (id, tab) = key.split_once('/')?;
         let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id)?;
-        pane.tabs().iter().find(|t| t.id == tab)
+        pane.page().filter(|page| page.id == tab)
     }
 
     pub(super) fn browser_popped(&self, id: &str) -> bool {
         self.canvas_state.browsers.panes.get(id).is_some_and(|ui| ui.popped.is_some())
     }
 
-    /// The keys of every tab's page in a browser pane.
-    fn pane_page_keys(&self, id: &str) -> Vec<String> {
-        let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id);
-        let tabs = pane.map_or(&[][..], |p| p.tabs());
-        tabs.iter().map(|t| tab_key(id, &t.id)).collect()
-    }
-
-    /// Draws New tab, the live web view, or the resting snapshot. Click a resting page to wake it.
+    /// Draws the empty page, the live web view, or the resting snapshot. Click a resting page to wake it.
     pub(super) fn browser_body(&self, pane: &canvas::Pane, layout: canophy::Layout, cx: &mut Context<Self>) -> AnyElement {
         let id = pane.id.clone();
         let page = self.active_page(&id);
@@ -691,10 +673,9 @@ impl AppWindow {
         self.annotate_body(pane, body, layout.body_size(), cx)
     }
 
-    /// The active tab's title, falling back to its address or New tab.
+    /// The page's title, falling back to its address or New tab.
     pub(super) fn browser_title(&self, pane: &canvas::Pane) -> (String, String) {
-        let tab = pane.active_tab().unwrap();
-        if tab.url.is_empty() { return ("New tab".into(), String::new()); }
+        let Some(tab) = pane.page().filter(|tab| !tab.url.is_empty()) else { return ("New tab".into(), String::new()) };
         let title = self.active_page(&pane.id).map(|page| page.title.as_str())
             .filter(|title| !title.is_empty()).unwrap_or(&tab.title);
         if title.is_empty() { (tab.url.clone(), String::new()) } else { (title.to_owned(), tab.url.clone()) }
@@ -706,163 +687,79 @@ impl AppWindow {
             .on_click(cx.listener(move |this, _, window, cx| this.run_key(command, json!({"pane": id}), window, cx)))
     }
 
-    /// The browser's page tabs. In the Files strip they share its horizontal scroll area.
-    /// The tab strip's color and the active tab's fill, which the navigation row shares so the
-    /// tab flows into it. Docked, the tabs sit on the Files strip and flow into the panel body.
-    fn browser_tab_colors(&self, docked: bool) -> (&'static str, &str) {
-        if docked { ("chrome", self.person.canvas_color.as_deref().unwrap_or("canvas")) } else { ("surface", "hover") }
-    }
-
-    pub(super) fn browser_tabs(&self, id: &str, host: Host, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id)?;
-        let canvas::Kind::Browser { tabs, active, .. } = &pane.kind else { return None };
-        let docked = host == Host::Pane && self.canvas_state.doc.docked(id);
-        let tint = docked.then(|| self.docked_tab(id, cx).2).flatten();
-        // Docked, the tabs sit on the Files strip and the active one flows into the panel body;
-        // in a pane or pop-out header they sit on the header.
-        let (strip_color, fill) = self.browser_tab_colors(docked);
-        let scroll = self.canvas_state.browsers.panes.get(id).map(|ui| {
-            // A new or newly selected tab scrolls into view; the person's own scrolling is left alone.
-            if ui.tab_seen.replace((*active, tabs.len())) != (*active, tabs.len()) { ui.tab_scroll.scroll_to_item(*active); }
-            ui.tab_scroll.clone()
-        }).unwrap_or_default();
-        let mut strip = div().id(SharedString::from(format!("{id}-tabs")))
-            .flex().items_center().h_full()
-            .when(docked, |d| d.flex_none())
-            // Room for the active tab's outward curves, which the clip would otherwise cut off.
-            // The strip scrolls on horizontal input by itself; a vertical wheel scrolls it only
-            // where the canvas does not claim it (see `tab_wheel`).
-            .when(!docked, |d| d.role(gpui::Role::TabList).min_w_0().flex_shrink_1().overflow_x_scroll().restrict_scroll_to_axis()
-                .track_scroll(&scroll).px(wpx(ui::RADIUS))
-                .on_scroll_wheel(cx.listener(move |this, e: &ScrollWheelEvent, window, cx| this.tab_wheel(&scroll, host, e, window, cx))));
-        for (i, tab) in tabs.iter().enumerate() {
-            let selected = i == *active;
-            let title = if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab".to_owned() };
-            let args = json!({"pane": id, "tab": tab.id});
-            let (select, close, middle) = (args.clone(), args.clone(), args);
-            let (menu_pane, menu_tab) = (id.to_owned(), tab.id.clone());
-            let group = SharedString::from(format!("{id}-tab-{}", tab.id));
-            // shortcut: a globe for every tab, no favicons: loading one would be a request outside WebKit.
-            // The same tab as the Files strip, so pages and files read as one set of tabs.
-            strip = strip.child(strip_tab(group.clone(), selected, c(fill), c(strip_color))
-                .flex().items_center().h_full().w(wpx(180.)).min_w(wpx(96.)).flex_shrink_1().pr(wpx(4.)).text_size(wpx(12.))
-                .text_color(c(if selected { "foreground" } else { "muted-foreground" }))
-                .hover(|d| d.text_color(c("foreground")))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.run_key("canvas.browser_tab_close", middle.clone(), window, cx);
-                }))
-                .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.browser_tab_menu(&menu_pane, &menu_tab, host, window, cx);
-                }))
-                .child(div().id("select").role(gpui::Role::Tab).aria_selected(selected).aria_label(title.clone())
-                    .flex().items_center().gap(wpx(6.)).flex_1().min_w_0().h_full().pl(wpx(8.)).cursor_pointer()
-                    .tooltip(strip_tooltip(title.clone(), None))
-                    .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.browser_tab_select", select.clone(), window, cx)))
-                    .child(svg().path("icons/globe.svg").flex_none().size(wpx(14.)).text_color(c("muted-foreground")))
-                    .child(div().flex_1().min_w_0().truncate().child(title))
-                    .when_some(tint.as_deref().filter(|_| selected), |d, tint| d.child(div().flex_none().size(wpx(6.)).rounded_full().bg(c(tint)))))
-                .child(div().id("close").role(gpui::Role::Button).aria_label("Close tab").flex_none().size(wpx(16.))
-                    .flex().items_center().justify_center().rounded(wpx(ui::RADIUS_SM)).cursor_pointer().hover(|d| d.bg(c("hover")))
-                    .when(!selected, |d| d.opacity(0.).group_hover(group.clone(), |d| d.opacity(1.)))
-                    .tooltip(strip_tooltip("Close tab".into(), Some("canvas.browser_tab_close")))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.browser_tab_close", close.clone(), window, cx)))
-                    .child(svg().path("icons/x.svg").size(wpx(12.)).text_color(c("muted-foreground")))));
-        }
-        Some(strip.into_any_element())
-    }
-
-    /// A vertical wheel over the tab strip scrolls it sideways, unless the canvas pans with it:
-    /// a canvas pane that is not entered passes the wheel through (horizontal input still scrolls).
-    fn tab_wheel(&mut self, scroll: &ScrollHandle, host: Host, e: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let delta = e.delta.pixel_delta(window.line_height());
-        let owner = (host == Host::Pane).then(|| self.wheel_pane_owner(e.position));
-        if !tab_wheel_scrolls(delta.x.is_zero(), delta.y.is_zero(), owner) { return; }
-        let mut offset = scroll.offset();
-        offset.x += delta.y;
-        scroll.set_offset(offset);
-        cx.stop_propagation();
-        cx.notify();
-    }
-
-    pub(super) fn browser_tab_add(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.browser_button(id, "browser-tab-new", "mods/workspace-chrome/plus.svg", "New tab", "canvas.browser_tab_new", cx)
-    }
-
-    /// Pane controls stay visible when the Files tabs scroll.
-    pub(super) fn browser_tab_actions(&self, id: &str, host: Host, cx: &mut Context<Self>) -> Div {
+    /// The browser's own buttons: its menu, Pop out and Expand. In the pop-out, Bring back.
+    fn browser_actions(&self, id: &str, host: Host, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let more = id.to_owned();
-        let connect = id.to_owned();
         let pop_label = if self.browser_popped(id) { "Bring back" } else { "Pop out" };
         let docked = self.canvas_state.doc.docked(id);
-        div().flex().flex_none().items_center().gap(wpx(4.))
-            .child(self.pane_color_swatch(id, cx))
-            .when(host == Host::Pane, |d| d.child(panel_button("browser-connect", "icons/link.svg", c("muted-foreground"), c("hover"))
-                .aria_label("Connect").tooltip(strip_tooltip("Connect".into(), Some("canvas.connect")))
-                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.wire_start(&connect, e.position(), window, cx)))))
-            .child(panel_button("browser-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover")).aria_label("More").tooltip(strip_tooltip("More".into(), None))
-                .on_click(cx.listener(move |this, _, window, cx| this.browser_menu(&more, host, window, cx))))
-            // In the pop-out, Close already brings the page back.
-            .when(host == Host::Pane && !prototype_active(), |d| d.child(self.browser_button(id, "browser-pop", "icons/picture-in-picture-2.svg", pop_label, "canvas.browser_pop", cx)))
-            .when(host == Host::Pane && !docked && !prototype_active(), |d| d.child(self.browser_button(id, "browser-expand", "icons/maximize-2.svg", "Expand", "canvas.browser_expand", cx)))
-            .when(host == Host::Pane, |d| d.child(self.browser_button(id, "browser-close", "icons/x.svg", "Close", "canvas.close", cx)))
-            .when(host == Host::Window, |d| d.child(self.browser_button(id, "browser-close", "icons/x.svg", "Bring back", "canvas.browser_pop", cx)))
+        let mut actions = vec![panel_button("browser-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover")).aria_label("More").tooltip(strip_tooltip("More".into(), None))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| this.browser_menu(&more, host, window, cx)))];
+        if !prototype_active() {
+            // In the pop-out this is the way back.
+            actions.push(self.browser_button(id, "browser-pop", "icons/picture-in-picture-2.svg", pop_label, "canvas.browser_pop", cx));
+            if host == Host::Pane && !docked {
+                actions.push(self.browser_button(id, "browser-expand", "icons/maximize-2.svg", "Expand", "canvas.browser_expand", cx));
+            }
+        }
+        actions
     }
 
-    /// Navigation, the address field and Annotate, below the browser tabs.
+    /// Navigation, the address field, Annotate and the browser's buttons, below the header.
     pub(super) fn browser_navigation(&self, id: &str, host: Host, cx: &mut Context<Self>) -> AnyElement {
         let ui = self.canvas_state.browsers.panes.get(id);
         let field = ui.and_then(|ui| if host == Host::Pane { ui.url_input.as_ref() } else { ui.pop_input.as_ref() }).map(|(input, _)| input.clone());
         let reset = id.to_owned();
-        let annotate = id.to_owned();
         #[cfg(target_os = "macos")]
         let send = self.kept_annotation_send(id, cx);
+        // Docked, this is the row under the tabs: it names the page with its address and ends in
+        // the screenshot, the color and Add to canvas.
         let docked = host == Host::Pane && self.canvas_state.doc.docked(id);
-        let navigation = div().id("browser-navigation").flex().items_center().h(wpx(32.)).min_w_0().overflow_x_scroll().px(wpx(8.)).gap(wpx(4.))
-            .bg(c(self.browser_tab_colors(docked).1))
-            .child(self.browser_button(id, "browser-back", "icons/arrow-left.svg", "Back", "canvas.browser_back", cx))
-            .child(self.browser_button(id, "browser-forward", "icons/arrow-right.svg", "Forward", "canvas.browser_forward", cx))
-            .child(self.browser_button(id, "browser-reload", "icons/rotate-cw.svg", "Reload", "canvas.browser_reload", cx))
-            .child(div().flex().flex_1().min_w_0().h(wpx(24.)).px(wpx(8.)).items_center().overflow_hidden()
-                .rounded(wpx(ui::RADIUS_SM)).bg(c("canvas")).border_1().border_color(c("border"))
-                // Typing in the field is not a pane drag.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                    if e.keystroke.key == "escape" { this.reset_url(&reset, host, window, cx); cx.stop_propagation(); }
-                }))
-                .children(field.map(|input| gpui_base::Input::new(&input))))
-            .when(!prototype_active(), |d| d.child(div().id("browser-annotate").role(gpui::Role::Button).aria_label("Annotate")
-                .flex().flex_none().items_center().gap(wpx(4.)).h(wpx(24.)).px(wpx(8.)).rounded(wpx(ui::RADIUS_SM)).border_1().border_color(c("border"))
-                .text_size(wpx(12.)).text_color(c("muted-foreground")).cursor_pointer().hover(|d| d.bg(c("hover")).text_color(c("foreground")))
-                .tooltip(strip_tooltip("Annotate".into(), Some("canvas.browser_annotate")))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.browser_annotate", json!({"pane": annotate}), window, cx)))
-                .child("Annotate")));
+        let navigation = div().id("browser-navigation").flex().flex_none().items_center().h(wpx(if docked { 38. } else { 32. })).min_w_0().overflow_x_scroll()
+            .px(wpx(if docked { 12. } else { 8. })).gap(wpx(if docked { 6. } else { 4. }))
+            .when(docked, |d| d.border_b_1().border_color(c("border"))
+                .child(svg().path("icons/globe.svg").flex_none().size(wpx(16.)).text_color(c("muted-foreground"))));
+        let address = div().flex().flex_1().min_w(wpx(80.)).h(wpx(24.)).px(wpx(8.)).items_center().overflow_hidden()
+            .rounded(wpx(ui::RADIUS_SM)).border_1()
+            .map(|d| if docked { d.border_color(gpui::transparent_black()).hover(|d| d.border_color(c("border"))) } else { d.bg(c("canvas")).border_color(c("border")) })
+            // Typing in the field is not a pane drag.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" { this.reset_url(&reset, host, window, cx); cx.stop_propagation(); }
+            }))
+            .children(field.map(|input| gpui_base::Input::new(&input)));
+        let moves = [
+            self.browser_button(id, "browser-back", "icons/arrow-left.svg", "Back", "canvas.browser_back", cx),
+            self.browser_button(id, "browser-forward", "icons/arrow-right.svg", "Forward", "canvas.browser_forward", cx),
+            self.browser_button(id, "browser-reload", "icons/rotate-cw.svg", "Reload", "canvas.browser_reload", cx),
+        ];
+        let navigation = if docked { navigation.child(address).children(moves) } else { navigation.children(moves).child(address) };
+        let navigation = navigation
+            .when(docked && !prototype_active(), |d| d.child(self.browser_button(id, "browser-shot", "icons/camera.svg", "Screenshot", "canvas.browser_shot", cx)))
+            .when(!prototype_active(), |d| d.child(self.browser_button(id, "browser-annotate", "icons/pencil.svg", "Annotate", "canvas.browser_annotate", cx)));
         #[cfg(target_os = "macos")]
         let navigation = navigation.children(send);
-        navigation.into_any_element()
+        navigation
+            .when(docked, |d| d.child(self.pane_color_swatch(id, cx)))
+            .children(self.browser_actions(id, host, cx))
+            .when(docked, |d| d.child(self.add_to_canvas(id, cx)))
+            .into_any_element()
     }
 
-    /// The two-row canvas or pop-out header. Buttons stop mouse-down so empty space
-    /// in the top row can still drag the pane or window.
-    pub(super) fn browser_chrome(&self, id: &str, host: Host, cx: &mut Context<Self>) -> AnyElement {
-        let Some(tabs) = self.browser_tabs(id, host, cx) else { return div().into_any_element() };
-        // The tabs take what the navigation row leaves, so it always meets the page.
-        let row = div().flex().items_center().flex_1().min_h_0().pr(wpx(8.)).pl(wpx(super::TAB_INSET - ui::RADIUS)).gap(wpx(4.))
-            // The strip's own padding makes up the inset.
-            .when(host == Host::Window, |d| d.pl(wpx(super::bar_inset(true, false) - ui::RADIUS)).on_mouse_down(MouseButton::Left, |e: &MouseDownEvent, window, _| {
+    /// The pop-out window's header: the page's title over the navigation row. The empty top
+    /// row drags the window.
+    pub(super) fn browser_chrome(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return div().into_any_element() };
+        let row = div().flex().items_center().flex_1().min_h_0().pr(wpx(8.)).pl(wpx(super::bar_inset(true, false))).gap(wpx(8.))
+            .on_mouse_down(MouseButton::Left, |e: &MouseDownEvent, window, _| {
                 if e.click_count == 2 { window.titlebar_double_click(); } else { window.start_window_move(); }
-            }))
-            .child(tabs)
-            .child(self.browser_tab_add(id, cx))
-            .child(div().flex_1())
-            .child(self.browser_tab_actions(id, host, cx));
+            })
+            .child(svg().path("icons/globe.svg").flex_none().size(wpx(16.)))
+            .child(div().flex_1().min_w_0().truncate().text_size(wpx(13.)).child(self.browser_title(pane).0))
+            .child(self.pane_color_swatch(id, cx));
         div().flex().flex_col().w_full().h(wpx(canvas::BROWSER_HEADER)).min_w_0().text_color(c("foreground"))
-            .when(host == Host::Window, |d| d.bg(c("surface")).border_b_1().border_color(c("border")))
-            .child(row).child(self.browser_navigation(id, host, cx)).into_any_element()
+            .bg(c("surface")).border_b_1().border_color(c("border"))
+            .child(row).child(self.browser_navigation(id, Host::Window, cx)).into_any_element()
     }
 
     pub(in crate::window) fn selected_browser(&self) -> Option<String> {
@@ -956,14 +853,16 @@ impl AppWindow {
         if prototype_active() { items.retain(|row| matches!(row.command.as_deref(), Some("canvas.browser_external" | "canvas.browser_copy"))); }
         let at = json!({"pane": id});
         if LOCAL_FILES_SUPPORTED && pane.url().is_some_and(|url| url.starts_with("file:")) {
-            items.insert(4, Item::new("Allow folder assets…", "canvas.browser_allow_folder", at.clone()));
+            let row = if host == Host::Pane && self.canvas_state.doc.docked(id) { 6 } else { 4 };
+            items.insert(row, Item::new("Allow folder assets…", "canvas.browser_allow_folder", at.clone()));
         }
         items.insert(0, Item::new("Home", "canvas.browser_home", at.clone()));
         if host == Host::Pane {
             let docked = self.canvas_state.doc.docked(id);
-            items.insert(1, Item::new(if docked { "Move to canvas" } else { "Open in panel" }, "canvas.pane_dock", json!({"pane": id, "docked": !docked})));
+            items.insert(1, Item::new(if docked { "Move to canvas" } else { "Open as tab" }, "canvas.pane_dock", json!({"pane": id, "docked": !docked})));
             if docked {
-                items.insert(2, Item::new("Close browser pane", "canvas.close", at));
+                items.insert(2, Item::new("Connect", "canvas.connect", at.clone()));
+                items.insert(3, Item::new("Close browser pane", "canvas.close", at));
             } else {
                 let pinned = pane.pinned.is_some();
                 items.insert(2, Item::new(if pinned { "Unpin" } else { "Pin to screen" }, "canvas.pane_pin", json!({"pane": id, "pinned": !pinned})));
@@ -971,13 +870,6 @@ impl AppWindow {
         }
         // The pop-out shows the page at window size: viewport presets apply on the canvas only.
         if host == Host::Window { items.retain(|i| i.command.as_deref() != Some("canvas.browser_viewport") && i.label != "Viewport"); }
-        self.show_browser_menu(id, host, items, window, cx);
-    }
-
-    /// A tab's right-click menu.
-    fn browser_tab_menu(&mut self, id: &str, tab: &str, host: Host, window: &mut Window, cx: &mut Context<Self>) {
-        let at = json!({"pane": id, "tab": tab});
-        let items = vec![Item::new(open_in_label(), "canvas.browser_external", at.clone()), Item::new("Close tab", "canvas.browser_tab_close", at)];
         self.show_browser_menu(id, host, items, window, cx);
     }
 
@@ -1098,7 +990,7 @@ impl AppWindow {
                 let title: String = title.chars().filter(|c| !c.is_control()).take(300).collect();
                 page.title = title.clone();
                 if let Some(saved) = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id)
-                    && let Some(saved) = saved.tabs_mut().iter_mut().find(|t| t.id == tab)
+                    && let Some(saved) = saved.page_mut().filter(|t| t.id == tab)
                     && saved.title != title
                 {
                     saved.title = title;
@@ -1250,14 +1142,8 @@ impl AppWindow {
             let Some((id, tab)) = key.split_once('/') else { return };
             let Some(url) = self.raw_page(key).and_then(|raw| page_url(raw.raw())) else { return };
             if web_url(&url).is_err() || self.tab_by_key(key).is_none_or(|t| t.url == url) { return; }
-            let Some(pane) = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id) else { return };
-            if pane.active_tab().is_some_and(|t| t.id == tab) {
-                pane.set_url(url);
-            } else if let canvas::Kind::Browser { tabs, .. } = &mut pane.kind
-                && let Some(saved) = tabs.iter_mut().find(|t| t.id == tab)
-            {
-                saved.url = url;
-            }
+            let Some(saved) = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).and_then(|p| p.page_mut()) else { return };
+            if saved.id == tab { saved.url = url; }
             self.canvas_changed(cx);
         }
         #[cfg(not(target_os = "macos"))]
@@ -1284,94 +1170,66 @@ impl AppWindow {
         self.canvas_state.selected = vec![id.to_owned()];
     }
 
-    pub(super) fn select_tab(&mut self, id: &str, tab: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no browser pane {id}"))?;
-        let canvas::Kind::Browser { tabs, active, .. } = &pane.kind else { return Err(format!("no browser pane {id}")); };
-        let next = tabs.iter().position(|t| t.id == tab).ok_or_else(|| format!("no tab {tab} in browser pane {id}"))?;
-        let shown = self.canvas_state.shows_pane(pane);
-        if next == *active {
-            if shown { self.select_browser_pane(id); }
-            if self.browser_url(id)? == "" { self.focus_browser_url(id, cx)?; }
-            cx.notify();
-            return Ok(());
-        }
-        let was_live = self.active_page(id).is_some_and(|page| page.live.is_some());
-        if self.canvas_state.browser_tab.as_deref() == Some(id) {
-            self.collapse_browser(window, cx);
-        } else if was_live {
-            self.rest_browser(id, cx);
-        }
-        #[cfg(target_os = "macos")]
-        if was_live && let Some(native) = self.active_page(id).and_then(|page| page.native.as_ref()) {
-            native.view.update(cx, |v, _| v.hide());
-        }
-        let pane = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
-        let canvas::Kind::Browser { tabs, active, .. } = &mut pane.kind else { unreachable!() };
-        *active = next;
-        let empty = tabs[next].url.is_empty();
-        let url = tabs[next].url.clone();
-        let ui = self.canvas_state.browsers.panes.entry(id.to_owned()).or_default();
-        ui.focus_url = empty;
-        // The field of the window the click came from: an input belongs to one window.
-        let here = ui.popped.is_some_and(|handle| handle == window.window_handle());
-        if let Some((input, _)) = if here { &ui.pop_input } else { &ui.url_input } {
-            input.update(cx, |input, cx| input.set_value(url, window, cx));
-        }
-        if shown { self.select_browser_pane(id); }
-        self.canvas_changed(cx);
+    /// Brings a browser pane forward where it is: its tab when docked, else selected.
+    pub(super) fn show_page(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.canvas_state.doc.docked(id) { self.select_panel_tab(canvas::PanelTab::Pane(id.to_owned()), window, cx); }
+        if self.canvas_state.doc.panes.iter().any(|p| p.id == id && self.canvas_state.shows_pane(p)) { self.select_browser_pane(id); }
+        if self.browser_url(id)? == "" { self.focus_browser_url(id, cx)?; }
         cx.notify();
-        if !empty && self.browser_popped(id) {
-            self.ensure_view(id, window, cx)?;
-        } else if was_live && shown && !empty {
-            self.wake_browser_result(id, window, cx)?;
-        }
         Ok(())
     }
 
-    fn new_browser_tab(&mut self, id: &str, url: String, live: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<String, String> {
-        let pane = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("no browser pane {id}"))?;
-        let canvas::Kind::Browser { tabs, .. } = &mut pane.kind else { return Err(format!("no browser pane {id}")); };
-        let tab = canvas::next_tab_id(tabs);
-        let has_url = !url.is_empty();
-        tabs.push(canvas::Tab { id: tab.clone(), url, title: String::new() });
-        self.canvas_state.last_browser = Some(id.to_owned());
-        self.select_tab(id, &tab, window, cx)?;
-        if has_url {
-            if live && !self.browser_popped(id) && !self.active_page(id).is_some_and(|page| page.live.is_some()) {
-                self.wake_browser_result(id, window, cx)?;
-            } else if let Err(e) = self.ensure_view(id, window, cx) {
-                self.command_error("Open tab", &e, window, cx);
+    /// Opens `url` in a new browser pane next to `from`: the tab after it when `from` is docked
+    /// (in front if `from` was), else a free spot beside it. The new pane takes `from`'s color,
+    /// space, wires and group, so whoever could use the one page can use the other. `live` runs
+    /// the page right away where it shows.
+    pub(super) fn new_page_beside(&mut self, from: &str, url: String, live: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<String, String> {
+        let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == from).ok_or_else(|| format!("no browser pane {from}"))?;
+        let (at, space, color) = ([pane.rect.x, pane.rect.y], pane.space.clone(), pane.color.clone());
+        let front = self.canvas_state.file.as_ref().and_then(canvas::PanelTab::pane).is_some_and(|id| id == from);
+        let empty = url.is_empty();
+        let id = self.add_browser_pane(url, at, space, None, cx);
+        let doc = &mut self.canvas_state.doc;
+        if let Some(pane) = doc.panes.iter_mut().find(|p| p.id == id) { pane.color = color; }
+        doc.copy_links(from, &id);
+        let docked = doc.docked(from);
+        if docked {
+            doc.dock(&id);
+            if let Some(at) = doc.panel.tabs.iter().position(|t| t.pane().is_some_and(|p| p == from))
+                && let Some(tab) = doc.panel.tabs.pop() { doc.panel.tabs.insert(at + 1, tab); }
+            if front {
+                self.canvas_state.file = Some(canvas::PanelTab::Pane(id.clone()));
+                self.select_browser_pane(&id);
             }
+        } else {
+            if let Some([x, y]) = doc.beside(from, &id) && let Some(pane) = doc.panes.iter_mut().find(|p| p.id == id) {
+                (pane.rect.x, pane.rect.y) = (x, y);
+            }
+            self.solve_layout(Some(&id), None, cx);
+            if self.canvas_state.doc.panes.iter().any(|p| p.id == id && self.canvas_state.shows_pane(p)) { self.select_browser_pane(&id); }
         }
-        Ok(tab)
+        self.canvas_changed(cx);
+        self.sync_browsers(cx);
+        if !empty { self.start_page(&id, live && (!docked || front), window, cx); }
+        Ok(id)
     }
 
-    fn close_browser_tab(&mut self, id: &str, tab: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let pane = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
-        let canvas::Kind::Browser { tabs, active, .. } = &mut pane.kind else { unreachable!() };
-        let index = match tab {
-            Some(tab) => tabs.iter().position(|t| t.id == tab).ok_or_else(|| format!("no tab {tab} in browser pane {id}"))?,
-            None => *active,
-        };
-        if tabs.len() == 1 {
-            self.close_canvas_cell(&json!({"pane": id}), window, cx);
-            return Ok(());
+    /// Builds a just-opened page's view, running where `live` asks and it can show.
+    fn start_page(&mut self, id: &str, live: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let running = self.active_page(id).is_some_and(|page| page.live.is_some());
+        let result = if live && !running && !self.browser_popped(id) { self.wake_browser_result(id, window, cx) } else { self.ensure_view(id, window, cx) };
+        if let Err(e) = result { self.command_error("Open page", &e, window, cx); }
+    }
+
+    /// Opens `url` from the page in `from`: in it while it is empty or popped out (a pop-out is
+    /// one window), else in a new pane next to it. Returns the pane that has it.
+    fn open_from(&mut self, from: &str, url: String, window: &mut Window, cx: &mut Context<Self>) -> Result<String, String> {
+        if self.browser_popped(from) || self.browser_url(from)?.is_empty() {
+            self.load_browser(from, &url, true, window, cx)?;
+            self.start_page(from, true, window, cx);
+            return Ok(from.to_owned());
         }
-        let selected = if index == *active {
-            let next = if index == 0 { 1 } else { index - 1 };
-            let tab = tabs[next].id.clone();
-            self.select_tab(id, &tab, window, cx)
-        } else {
-            Ok(())
-        };
-        let pane = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
-        let canvas::Kind::Browser { tabs, active, .. } = &mut pane.kind else { unreachable!() };
-        tabs.remove(index);
-        if index < *active { *active -= 1; }
-        self.sync_browsers(cx);
-        self.canvas_changed(cx);
-        cx.notify();
-        selected
+        self.new_page_beside(from, url, true, window, cx)
     }
 
     /// Grants a picked directory to the current local file for the lifetime of this tab.
@@ -1382,13 +1240,14 @@ impl AppWindow {
         if !folder.is_dir() || !file.starts_with(&folder) {
             return Err("Choose a folder containing the file and its assets".into());
         }
-        let key = self.page_key(id).ok_or("the browser tab closed")?;
+        let key = self.page_key(id).ok_or("the browser pane closed")?;
         self.canvas_state.browsers.pages.entry(key).or_default().local_folder = Some((url.to_owned(), folder));
         self.load_browser(id, url, false, window, cx)
     }
 
-    /// Opens a terminal's HTTP(S) link in the last browser here or a pane beside it.
-    /// Wires the browser to its terminal when possible, except for quick commands.
+    /// Opens a terminal's HTTP(S) link next to the last browser used here, or in a new pane
+    /// beside the terminal. Wires the browser to its terminal when possible, except for quick
+    /// commands.
     pub(in crate::window) fn open_link(&mut self, terminal: &str, url: String, window: &mut Window, cx: &mut Context<Self>) {
         let url = match web_url(&url) {
             Ok(url) => url,
@@ -1397,6 +1256,7 @@ impl AppWindow {
         let doc = &self.canvas_state.doc;
         let shown = doc.panes.iter().filter(|pane| pane.is_browser() && self.canvas_state.shows_pane(pane)).map(|p| p.id.as_str());
         let last = link_target(self.canvas_state.last_browser.as_deref(), shown);
+        let made = last.is_none();
         let id = last.unwrap_or_else(|| {
             let doc = &self.canvas_state.doc;
             let (at, space) = match self.wire_cell(doc, terminal).zip(doc.panes.iter().find(|p| p.id == terminal)) {
@@ -1406,22 +1266,30 @@ impl AppWindow {
                     ([x - SIZE[0] / 2., y - SIZE[1] / 2.], doc.room.clone())
                 }
             };
-            let id = self.add_browser_pane(String::new(), at, space, None, cx);
+            let id = self.add_browser_pane(url.clone(), at, space, None, cx);
             self.solve_layout(Some(&id), None, cx);
             id
         });
+        if self.canvas_state.browser_tab.as_deref().is_some_and(|expanded| expanded != id) {
+            self.collapse_browser(window, cx);
+        }
+        self.select_browser_pane(&id);
+        // Wired before the next page opens, so that one takes the wire with it.
         if !self.is_quick_command(terminal)
             && self.canvas_state.doc.connect(&id, terminal)
         {
             self.canvas_changed(cx);
         }
-        if self.canvas_state.browser_tab.as_deref().is_some_and(|expanded| expanded != id) {
-            self.collapse_browser(window, cx);
-        }
-        self.select_browser_pane(&id);
-        if let Err(e) = self.new_browser_tab(&id, url, true, window, cx) {
-            self.command_error("Open link", &e, window, cx);
-        }
+        let id = if made {
+            self.sync_browsers(cx);
+            self.start_page(&id, true, window, cx);
+            id
+        } else {
+            match self.open_from(&id, url, window, cx) {
+                Ok(id) => id,
+                Err(e) => return self.command_error("Open link", &e, window, cx),
+            }
+        };
         // The person clicked the link, so this is their open (the `Open` law).
         self.show_full_size(&id, window, cx);
     }
@@ -1459,7 +1327,16 @@ impl AppWindow {
         }
         let id = match self.browser_target(a) { Ok(id) => id, Err(e) => return self.fail(e) };
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap();
-        let canvas::Kind::Browser { home, .. } = &pane.kind else { return };
+        let canvas::Kind::Browser { home, page, .. } = &pane.kind else { return };
+        if matches!(name, "canvas.browser_tab_select" | "canvas.browser_tab_close" | "canvas.browser_external") {
+            // Each page is its own pane; these still name it by the id it had as a tab.
+            if !a["tab"].is_null() && a["tab"].as_str() != Some(page.id.as_str()) {
+                return self.fail(match a["tab"].as_str() {
+                    Some(tab) => format!("no tab {tab} in browser pane {id}"),
+                    None => "tab must be a tab id".to_owned(),
+                });
+            }
+        }
         let home = home.clone();
         let url = pane.url().unwrap().to_owned();
         if url.is_empty() && matches!(name, "canvas.browser_home" | "canvas.browser_reload" | "canvas.browser_back" | "canvas.browser_forward") { return; }
@@ -1470,27 +1347,18 @@ impl AppWindow {
                     Value::String(url) => browser_target_url(url),
                     _ => Err("url must be a string".into()),
                 };
-                let result = url.and_then(|url| self.new_browser_tab(&id, url, false, window, cx))
-                    .map(|tab| json!({"pane":id,"tab":tab}));
-                self.answer(result);
+                let result = url.and_then(|url| self.new_page_beside(&id, url, false, window, cx));
+                if let Ok(new) = &result {
+                    if person { self.show_full_size(new, window, cx); } else { self.toast_out_of_view(new, window, cx); }
+                }
+                self.answer(result.map(|new| json!({"pane":new,"tab":"t1"})));
             }
             "canvas.browser_tab_select" => {
-                let Some(tab) = a["tab"].as_str() else { return self.fail("tab must be a tab id"); };
-                if let Err(e) = self.select_tab(&id, tab, window, cx) { self.fail(e); }
+                if a["tab"].is_null() { return self.fail("tab must be a tab id"); }
+                if let Err(e) = self.show_page(&id, window, cx) { self.fail(e); }
             }
-            "canvas.browser_tab_close" => {
-                if !a["tab"].is_null() && !a["tab"].is_string() { return self.fail("tab must be a tab id"); }
-                if let Err(e) = self.close_browser_tab(&id, a["tab"].as_str(), window, cx) { self.fail(e); }
-            }
+            "canvas.browser_tab_close" => self.close_canvas_cell(&json!({"pane": id}), window, cx),
             "canvas.browser_external" => {
-                // A tab's own menu names its tab; otherwise the active tab opens.
-                let url = match a["tab"].as_str() {
-                    Some(tab) => match self.tab_by_key(&tab_key(&id, tab)) {
-                        Some(t) => t.url.clone(),
-                        None => return self.fail(format!("no tab {tab} in browser pane {id}")),
-                    },
-                    None => url,
-                };
                 if url.is_empty() { return self.fail(ENTER_URL); }
                 crate::links::open(&crate::links::Target::Url(url));
             }
@@ -1507,7 +1375,7 @@ impl AppWindow {
                                 .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"));
                             let result = if is_html {
                                 checked_file(&path).and_then(|path| file_url(&path))
-                                    .and_then(|url| this.new_browser_tab(&id, url, true, window, cx))
+                                    .and_then(|url| this.open_from(&id, url, window, cx))
                             } else { Err("Choose an .html or .htm file".into()) };
                             if let Err(e) = result { this.command_error("Open HTML file", &e, window, cx); }
                         });
@@ -1629,7 +1497,7 @@ impl AppWindow {
         cx.notify();
     }
 
-    /// Refresh only the local file tab, keeping its current browser viewport.
+    /// Refresh only pages of that local file, keeping their browser viewports.
     pub(super) fn reload_html_previews(&mut self, path: &str) {
         #[cfg(target_os = "macos")]
         {
@@ -1642,8 +1510,7 @@ impl AppWindow {
                     _ => false,
                 };
                 if !shows { continue; }
-                let tabs = pane.tabs();
-                for tab in tabs.iter().filter(|tab| tab.url == url) {
+                if let Some(tab) = pane.page().filter(|tab| tab.url == url) {
                     if let Some(raw) = self.raw_page(&format!("{}/{}", pane.id, tab.id)) {
                         let _ = raw.raw().reload();
                     }
@@ -1694,10 +1561,10 @@ impl AppWindow {
         Ok(())
     }
 
-    /// Holds the control reply for the tab the command opened, or returns its setup error.
+    /// Holds the control reply for the page the command opened, or returns its setup error.
     pub(super) fn browser_opened(&mut self, id: &str, reply: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if prototype_active() { return Err("Open the local fixture from the CEF prototype's address field".into()); }
-        let key = reply["tab"].as_str().map(|tab| tab_key(id, tab)).or_else(|| self.page_key(id)).ok_or("the browser tab closed")?;
+        let key = self.page_key(id).ok_or("the browser pane closed")?;
         self.ensure_page(&key, window, cx)?;
         let tx = self.held_reply.take().unwrap();
         let ask = Ask::Opened(reply.clone(), tx);
@@ -1706,12 +1573,12 @@ impl AppWindow {
         Ok(())
     }
 
-    /// Loads a target in the active tab, or in a new tab when requested.
+    /// Loads a target in the pane, or in a new pane next to it when a new tab is asked for.
     pub(super) fn browser_open(&mut self, id: &str, target: &str, tab: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let url = browser_target_url(target)?;
         if tab == "new" {
-            let tab = self.new_browser_tab(id, url.clone(), false, window, cx)?;
-            return Ok(json!({"pane":id,"url":url,"tab":tab}));
+            let new = self.new_page_beside(id, url.clone(), false, window, cx)?;
+            return Ok(json!({"pane":new,"url":url,"tab":"t1"}));
         }
         if !tab.is_null() { return Err("tab must be new".into()); }
         if let Err(e) = self.load_browser(id, &url, true, window, cx) {
@@ -1726,7 +1593,7 @@ impl AppWindow {
         if url.is_empty() { return Ok(()); }
         #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
         if available() { super::browser_cef::check_url(url)?; }
-        let key = self.page_key(id).ok_or("the browser tab closed")?;
+        let key = self.page_key(id).ok_or("the browser pane closed")?;
         #[cfg(target_os = "macos")]
         let previous = self.browser_url(id).unwrap_or_default().to_owned();
         #[cfg(target_os = "macos")]
@@ -1755,7 +1622,7 @@ impl AppWindow {
         Ok(())
     }
 
-    /// Makes the active page's native view if it is missing.
+    /// Makes the pane's native view if it is missing.
     pub(super) fn ensure_view(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let key = self.page_key(id).ok_or_else(|| format!("no browser pane {id}"))?;
         self.ensure_page(&key, window, cx)
@@ -1971,7 +1838,7 @@ impl Render for BrowserWindow {
                 input.update(cx, |i, cx| i.focus(window, cx));
             }
             let title = app.canvas_state.doc.panes.iter().find(|p| p.id == self.pane).map(|p| app.browser_title(p).0);
-            (title, app.browser_chrome(&self.pane, Host::Window, cx), app.popped_body(&self.pane, view, cx), app.pop_menu(&self.pane, view, cx))
+            (title, app.browser_chrome(&self.pane, cx), app.popped_body(&self.pane, view, cx), app.pop_menu(&self.pane, view, cx))
         }).ok();
         let Some((title, chrome, body, menu)) = parts else { return div().into_any_element() };
         if let Some(title) = title.filter(|t| *t != self.title) {
@@ -2022,6 +1889,15 @@ fn snapshot(view: &wry::WebView, width: Option<f64>, done: impl FnOnce(Option<im
     unsafe { view.webview().takeSnapshotWithConfiguration_completionHandler(configuration.as_deref(), &block) };
 }
 
+/// A new window opens a new pane, so a page may only ask for one from a click: macOS lets
+/// script open them on its own by default.
+#[cfg(target_os = "macos")]
+fn only_click_opens_windows(view: &wry::WebView) {
+    use wry::WebViewExtMacOS as _;
+    // SAFETY: called on the main thread with a live WKWebView.
+    unsafe { view.webview().configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
+}
+
 #[cfg(target_os = "macos")]
 fn set_magnification(view: &wry::WebView, enabled: bool) {
     use objc2::{msg_send, runtime::Bool};
@@ -2035,26 +1911,23 @@ fn set_magnification(view: &wry::WebView, enabled: bool) {
 impl AppWindow {
     fn sync_browser_magnification(&mut self, id: &str) {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
-        let tabs = pane.tabs();
-        if tabs.is_empty() { return; }
+        let Some(tab) = pane.page() else { return };
         let magnifies = canophy::pinch_owner(&canophy::traits(&pane.kind), self.placement(id)) == canophy::Owner::Content;
-        for tab in tabs {
-            if let Some(native) = self.canvas_state.browsers.pages.get_mut(&tab_key(id, &tab.id)).and_then(|p| p.native.as_mut())
-                && native.magnifies != magnifies
-            {
-                set_magnification(native.raw.raw(), magnifies);
-                native.magnifies = magnifies;
-            }
+        if let Some(native) = self.canvas_state.browsers.pages.get_mut(&tab_key(id, &tab.id)).and_then(|p| p.native.as_mut())
+            && native.magnifies != magnifies
+        {
+            set_magnification(native.raw.raw(), magnifies);
+            native.magnifies = magnifies;
         }
     }
 
-    /// Makes the tab's web view (hidden, loading the saved URL) unless it has one. A popped pane's
-    /// views are built in its pop-out window, whichever window asked.
-    // shortcut: hidden views stay allocated until their tab closes, drop views on rest if memory matters.
+    /// Makes the page's web view (hidden, loading the saved URL) unless it has one. A popped pane's
+    /// view is built in its pop-out window, whichever window asked.
+    // shortcut: hidden views stay allocated until their pane closes, drop views on rest if memory matters.
     fn ensure_page(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         use super::browser_navigation::{Delegate, FIRST_LOAD};
         use wry::WebViewExtMacOS as _;
-        let tab = self.tab_by_key(key).ok_or("the browser tab closed")?;
+        let tab = self.tab_by_key(key).ok_or("the browser pane closed")?;
         if tab.url.is_empty() { return Err(ENTER_URL.into()); }
         if self.canvas_state.browsers.pages.get(key).is_some_and(Page::has_view) { return Ok(()); }
         let (id, _) = key.split_once('/').unwrap();
@@ -2062,7 +1935,7 @@ impl AppWindow {
         let (url, frame) = (tab.url.clone(), self.host_frame(pane));
         let magnifies = canophy::pinch_owner(&canophy::traits(&pane.kind), self.placement(id)) == canophy::Owner::Content;
         // A file's Preview shows its HTML inert: no page scripts (Canopy's own still run). A web
-        // tab opened later in the same pane keeps them.
+        // page opened from it runs its scripts.
         let preview = matches!(&pane.kind, canvas::Kind::Browser { source: Some(_), .. });
         let local = if url.starts_with("file:") {
             let path = checked_file(&file_path(&url)?)?;
@@ -2127,6 +2000,7 @@ impl AppWindow {
                 .build_as_child(window)
                 .map_err(|e| format!("cannot make the web view: {e}"))?;
             set_magnification(&webview, magnifies);
+            only_click_opens_windows(&webview);
             let wk = webview.webview();
             let navigation = Delegate::attach(&wk, move |event| {
                 let _ = tx.try_send((key.clone(), view_id, event));
@@ -2222,7 +2096,7 @@ impl AppWindow {
         }
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id && p.is_browser()).cloned().ok_or_else(|| format!("no browser pane {id}"))?;
         if self.canvas_state.browser_tab.as_deref() == Some(id) { self.collapse_browser(window, cx); }
-        for key in self.pane_page_keys(id) {
+        if let Some(key) = self.page_key(id) {
             self.note_browser_url(&key, cx);
             self.release_page(&key, "the page was popped out");
         }
@@ -2278,7 +2152,7 @@ impl AppWindow {
         let ui = self.canvas_state.browsers.panes.get_mut(id)?;
         let popped = ui.popped.take()?;
         (ui.pop_input, ui.pop_menu) = (None, None);
-        for key in self.pane_page_keys(id) { self.release_page(&key, "the page came back to its pane"); }
+        if let Some(key) = self.page_key(id) { self.release_page(&key, "the page came back to its pane"); }
         cx.notify();
         Some(popped)
     }
@@ -2303,17 +2177,16 @@ impl AppWindow {
             .map(|(at, items)| pop_menu_rect(*at, items, view));
         let frame = [0., canvas::BROWSER_HEADER, f32::from(view.width), (f32::from(view.height) - canvas::BROWSER_HEADER).max(1.)];
         let active = self.page_key(id);
-        for key in self.pane_page_keys(id) {
-            let Some(native) = self.canvas_state.browsers.pages.get(&key).and_then(|p| p.native.as_ref()) else { continue };
-            let show = !annotating && active.as_ref() == Some(&key);
-            native.view.update(cx, |v, _| { if show && !v.visible() { v.show(); } else if !show && v.visible() { v.hide(); } });
-            if !show { continue; }
-            match menu {
-                Some(hole) => {
-                    let open = super::browser_mask::visible(frame, &[hole]);
-                    if !super::browser_mask::set_mask(native.raw.raw(), frame, &open, &open) { native.view.update(cx, |v, _| v.hide()); }
+        if let Some(native) = active.as_ref().and_then(|key| self.canvas_state.browsers.pages.get(key)).and_then(|p| p.native.as_ref()) {
+            native.view.update(cx, |v, _| { if !annotating && !v.visible() { v.show(); } else if annotating && v.visible() { v.hide(); } });
+            if !annotating {
+                match menu {
+                    Some(hole) => {
+                        let open = super::browser_mask::visible(frame, &[hole]);
+                        if !super::browser_mask::set_mask(native.raw.raw(), frame, &open, &open) { native.view.update(cx, |v, _| v.hide()); }
+                    }
+                    None => super::browser_mask::clear_mask(native.raw.raw()),
                 }
-                None => super::browser_mask::clear_mask(native.raw.raw()),
             }
         }
         match active.and_then(|key| self.canvas_state.browsers.pages.get(&key)).and_then(|p| p.native.as_ref()) {
@@ -2560,7 +2433,7 @@ impl AppWindow {
     }
 
     fn navigate_browser(&mut self, key: &str, url: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-        let page = self.canvas_state.browsers.pages.get_mut(key).ok_or("the browser tab closed")?;
+        let page = self.canvas_state.browsers.pages.get_mut(key).ok_or("the browser pane closed")?;
         let native = page.native.as_ref().ok_or("the browser page closed")?;
         match native.navigation.open(url) {
             Ok(()) => {
@@ -2816,10 +2689,10 @@ impl AppWindow {
     fn ensure_page(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if !available() { return Err("browser panes run on macOS only for now".into()); }
         if self.canvas_state.browsers.pages.get(key).is_some_and(Page::has_view) { return Ok(()); }
-        let url = self.tab_by_key(key).ok_or("the browser tab closed")?.url.clone();
-        let (pane, _) = key.split_once('/').ok_or("invalid browser tab key")?;
+        let url = self.tab_by_key(key).ok_or("the browser pane closed")?.url.clone();
+        let (pane, _) = key.split_once('/').ok_or("invalid browser page key")?;
         let view = super::browser_cef::View::open(&url, pane.to_owned(), window, cx)?;
-        self.canvas_state.browsers.pages.get_mut(key).ok_or("the browser tab closed")?.cef = Some(view);
+        self.canvas_state.browsers.pages.get_mut(key).ok_or("the browser pane closed")?.cef = Some(view);
         cx.notify();
         Ok(())
     }
@@ -2956,18 +2829,6 @@ mod tests {
     }
 
     #[test]
-    fn tab_strip_wheel_passes_through_an_unentered_canvas_pane() {
-        use super::tab_wheel_scrolls as scrolls;
-        use crate::canophy::Owner;
-        assert!(scrolls(true, false, None), "a pop-out scrolls on a vertical wheel");
-        assert!(scrolls(true, false, Some(Some(Owner::Content))), "an entered pane scrolls");
-        assert!(!scrolls(true, false, Some(Some(Owner::Canvas))), "an unentered pane pans the canvas");
-        assert!(!scrolls(true, false, Some(None)));
-        assert!(!scrolls(false, false, None), "horizontal input scrolls natively");
-        assert!(!scrolls(true, true, None));
-    }
-
-    #[test]
     fn viewports_parse_and_zoom_the_page() {
         for (name, _, viewport) in PRESETS {
             assert_eq!(parse_viewport(Some(name)), Ok(viewport));
@@ -2976,8 +2837,8 @@ mod tests {
         assert!(parse_viewport(Some("Mobile")).is_err());
         let mut pane = Pane {
             id: "p1".into(), kind: Kind::Browser {
-                tabs: vec![crate::canvas::Tab { id: "t1".into(), url: String::new(), title: String::new() }],
-                active: 0, home: String::new(), viewport: None, source: None,
+                page: crate::canvas::Tab { id: "t1".into(), url: String::new(), title: String::new() },
+                home: String::new(), viewport: None, source: None,
             },
             rect: [0., 0., 640., 838.].into(), z: 1, space: None, color: None, pinned: None,
         };
@@ -3140,15 +3001,12 @@ impl AppWindow {
         let state = &self.canvas_state;
         let mut refresh = Vec::new();
         for pane in &state.doc.panes {
-            let tabs = pane.tabs();
-            if tabs.is_empty() { continue; }
+            let Some(tab) = pane.page() else { continue };
             if !state.shows_pane(pane) || self.browser_popped(&pane.id) || state.annotations.contains_key(&pane.id) { continue; }
             let Some((_, scale)) = self.measured_host_frame(pane) else { continue };
-            for tab in tabs {
-                let key = tab_key(&pane.id, &tab.id);
-                if state.browsers.pages.get(&key).is_some_and(|page| page.needs_still(scale)) {
-                    refresh.push(key);
-                }
+            let key = tab_key(&pane.id, &tab.id);
+            if state.browsers.pages.get(&key).is_some_and(|page| page.needs_still(scale)) {
+                refresh.push(key);
             }
         }
         for key in refresh { self.rest_page(&key, cx); }

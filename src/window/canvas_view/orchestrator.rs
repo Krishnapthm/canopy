@@ -123,7 +123,7 @@ fn pane_title(pane: &canvas::Pane) -> String {
     let file = |path: &str| std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
     match &pane.kind {
         canvas::Kind::File { path, .. } | canvas::Kind::Image { path } | canvas::Kind::Pdf { path, .. } => file(path),
-        canvas::Kind::Browser { tabs, active, home, .. } => tabs.get(*active).map(|t| if t.title.is_empty() { t.url.clone() } else { t.title.clone() }).unwrap_or_else(|| home.clone()),
+        canvas::Kind::Browser { page, .. } => if page.title.is_empty() { page.url.clone() } else { page.title.clone() },
         // The visual's name, not the version file it happens to show.
         canvas::Kind::Visual { path, .. } => crate::visual::Visual::parse(std::path::Path::new(path)).map_or_else(|| file(path), |v| v.name.as_str().to_owned()),
         canvas::Kind::Mod { kind, .. } => kind.clone(),
@@ -139,7 +139,7 @@ fn reopening(pane: &canvas::Pane) -> Option<(Open, bool)> {
     match &pane.kind {
         canvas::Kind::File { path, role } => Some((Open::File(path.clone()), *role == canvas::FileRole::Doc)),
         // One address comes back: not the other tabs, a fixed size or the local file it shows.
-        canvas::Kind::Browser { tabs, viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), tabs.len() == 1 && viewport.is_none() && source.is_none())),
+        canvas::Kind::Browser { viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), viewport.is_none() && source.is_none())),
         canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| (Open::Sim(Some(udid.clone())), true)),
         canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some((Open::Note, true)),
         canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
@@ -266,12 +266,6 @@ impl AppWindow {
             let Some(current) = current else { return Err(format!("{command}: name the {key} to act on")) };
             if !args.is_object() { args = json!({}); }
             args[key] = json!(current);
-        }
-        // The pane's tab in front may change too.
-        if command == "canvas.browser_tab_close" && args["tab"].is_null()
-            && let Some(canvas::Kind::Browser { tabs, active, .. }) = self.canvas_state.doc.panes.iter().find(|p| args["pane"] == p.id.as_str()).map(|p| &p.kind)
-            && let Some(tab) = tabs.get(*active) {
-            args["tab"] = json!(tab.id);
         }
         Ok(args)
     }

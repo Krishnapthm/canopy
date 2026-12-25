@@ -14,7 +14,9 @@ Panes move, select, wire and close the same way. The kinds are [terminal](termin
 
 ![The toolbar with tools, Terminal, Agent, Open file and Connect](shots/toolbar)
 
-**Browser** and **Simulator** are in the tab row and open as tabs. Use **Move to canvas** to pull one out.
+**Browser** and **Simulator** are in the tab row's **+** menu and open as tabs. **Add to canvas** pulls one out, and **Open as tab** puts it back.
+
+The tab row starts with **Canvas**. The arrow at its end lists every tab and holds Usage, Quick commands, Tile view and the orchestrator.
 
 ## enter and leave
 

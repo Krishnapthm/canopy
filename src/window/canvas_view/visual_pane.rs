@@ -150,15 +150,15 @@ impl AppWindow {
     fn page_body(&self, card: &canvas::Pane, path: &str, layout: canophy::Layout, cx: &mut Context<Self>) -> AnyElement {
         let annotating = self.canvas_state.annotation_starts.contains_key(&card.id)
             || self.canvas_state.annotations.get(&card.id).is_some_and(|a| a.annotating());
-        if card.active_tab().is_some() && (annotating || self.canvas_state.entered() == Some(card.id.as_str())) {
+        if card.page().is_some() && (annotating || self.canvas_state.entered() == Some(card.id.as_str())) {
             return self.browser_body(card, layout, cx);
         }
-        let still = match card.active_tab() {
+        let still = match card.page() {
             Some(_) => self.page_still(&card.id),
             None => self.canvas_state.visual_stills.get(path).cloned(),
         };
         let id = card.id.clone();
-        if card.active_tab().is_none() && still.is_some() && let Some(target) = target(path) {
+        if card.page().is_none() && still.is_some() && let Some(target) = target(path) {
             return div().size_full().child(self.image_body(card, path, target, cx))
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if e.button == MouseButton::Left && e.click_count == 2 { this.go_live(&id, window, cx); }
@@ -192,7 +192,7 @@ impl AppWindow {
     /// Entering an HTML visual: live in its pane, or in the system browser.
     pub(super) fn go_live(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
-        if pane.active_tab().is_some() && self.person.visuals_open_live == settings::OpenLive::Pane {
+        if pane.page().is_some() && self.person.visuals_open_live == settings::OpenLive::Pane {
             if let Err(error) = self.wake_browser_result(id, window, cx) {
                 self.toast(Toast { title: "Visual not opened live".into(), body: Some(error), level: Level::Error, action: None }, window, cx);
             }

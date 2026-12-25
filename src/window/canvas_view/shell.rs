@@ -7,6 +7,7 @@
 //! docs/site/content/layouts-and-mods.md explains it.
 use super::*;
 use crate::layout::Shell;
+use crate::menu::Item;
 use ai_elements::{Button as IconButton, Label, OnSurface, Resizer, ScrollFade, Side, Status, StatusDot, Tab, TabStrip, Tokens, u};
 
 /// The spaces strip, closed and open. All lengths here are px at 100%.
@@ -424,7 +425,7 @@ impl AppWindow {
     /// The open tabs, then what opens another one.
     fn tab_row(&self, floats: bool, cx: &mut Context<Self>) -> Div {
         let state = &self.canvas_state;
-        let mut tabs = vec![Tab::new("tab-canvas", "Canvas").icon("icons/layout-grid.svg").on_click({
+        let mut tabs = vec![Tab::new("tab-canvas", "Canvas").icon("icons/canvas-tab.svg").on_click({
             let show = self.act(cx, |this, (): (), window, cx| this.show_canvas(window, cx));
             move |window, cx| show((), window, cx)
         })];
@@ -440,7 +441,7 @@ impl AppWindow {
             let (key, icon, label, path) = match tab {
                 canvas::PanelTab::File { path, role, .. } => {
                     let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
-                    (path.clone(), "mods/files/file.svg".into(), label, (*role != canvas::FileRole::Plan).then(|| path.clone()))
+                    (path.clone(), file_icon(path).into(), label, (*role != canvas::FileRole::Plan).then(|| path.clone()))
                 }
                 canvas::PanelTab::Pane(id) => {
                     let (icon, label, _) = self.docked_tab(id, cx);
@@ -471,11 +472,101 @@ impl AppWindow {
         let row = row.child(self.window_controls(true, cx));
         let row = row.when(files_hidden, |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(IconButton::icon("files-show", "mods/workspace-chrome/panel-left.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
-            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).flex_1().min_w(u(100.)))
-            .child(self.tab_tools(cx));
+            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).flex_1().min_w(u(100.))
+                .trailing(self.tab_menu_button("tab-new", "plus", "New tab", Self::new_tab_items, false, cx)))
+            .child(self.all_tabs_button(cx));
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let row = row.when(!self.orchestrator_edges()[1], |d| d.child(self.window_controls(false, cx)));
         row
+    }
+
+    /// A button of the tab row that opens a menu under itself.
+    fn tab_menu_button(&self, id: &'static str, icon: &'static str, label: &'static str, items: fn(&Self, &App) -> Vec<Item>, lit: bool, cx: &mut Context<Self>) -> Div {
+        let bounds = self.bounds.clone();
+        let open = self.act(cx, move |this, (): (), window, cx| {
+            let at = this.bounds.borrow().get(id).map(|b| point(b.left(), b.bottom() + px(4.)));
+            this.open_list_menu(items(this, cx), at, window, cx);
+        });
+        div().relative().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(id.into(), b); }, |_, _, _, _| {}).absolute().size_full())
+            .child(IconButton::icon(id, icon, label).tooltip(label).selected(lit).on_click(move |_, window, cx| open((), window, cx)))
+    }
+
+    /// The arrow at the end of the tab row: every tab, then the tools. It carries the quick
+    /// commands' dot, and is lit while tile view locks the canvas.
+    fn all_tabs_button(&self, cx: &mut Context<Self>) -> Div {
+        use crate::quick_command::Activity;
+        // A failure always shows (red); a running job only when `running_dot` allows it.
+        let dot = match crate::quick_command::activity(&self.live.values().cloned().collect::<Vec<_>>()) {
+            Activity::Failed => Some("red"),
+            Activity::Running if self.person.quick_commands_running_dot.top_bar() => Some("foreground"),
+            Activity::Running | Activity::Idle => None,
+        };
+        self.tab_menu_button("tab-menu", "chevron-down", "All tabs and tools", Self::all_tabs_items, self.canvas_state.locked(), cx)
+            // shortcut: surface.rs's room test finds the row's tools by this name; rename both once #265 has landed.
+            .debug_selector(|| "canvas-tile".into())
+            .children(dot.map(|color| div().absolute().top(u(5.)).right(u(5.)).size(u(5.)).rounded_full().bg(c(color))))
+    }
+
+    /// The + menu: what can be opened as a tab or a pane.
+    fn new_tab_items(&self, _: &App) -> Vec<Item> {
+        let item = |label: &str, command: &str, args: Value, icon: &str| Item::new(label, command, args).icon(icon, true);
+        let pane = |label: &str, kind: &str, icon: &str| item(label, "canvas.pane_new", json!({"kind": kind}), icon);
+        let mut items = vec![
+            item("Terminal", "canvas.new", json!({}), "icons/square-terminal.svg"),
+            item("Agent", "canvas.agents", json!({}), "icons/bot.svg"),
+        ];
+        if browser::available() { items.push(pane("Browser", "browser", "icons/globe.svg")); }
+        if crate::sim::available() { items.push(pane("Simulator", "sim", "icons/smartphone.svg")); }
+        // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) shows its
+        // space's open tab of that kind, or docks a new one. Changes can be turned off on the
+        // welcome's panel page (`workspace.panels`).
+        let panels = mods::shared("workspace.panels").and_then(|v| v.as_array().cloned());
+        let mut dockable: Vec<_> = self.folders.iter().filter_map(|(id, folder)| {
+            let pane = folder.hint.pane.as_ref().filter(|pane| pane.shape.is_some_and(|shape| shape.dock))?;
+            let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
+            shown.then_some((id, pane))
+        }).collect();
+        dockable.sort_by_key(|(id, _)| *id);
+        items.extend(dockable.into_iter().map(|(id, pane)| item(&pane.label, "panel.show", json!({"tab": format!("mod:{id}")}), &pane.icon)));
+        items
+    }
+
+    /// The arrow's menu: every tab, the open one checked, then the tools.
+    fn all_tabs_items(&self, cx: &App) -> Vec<Item> {
+        let state = &self.canvas_state;
+        let expanded = state.browser_tab.as_ref().filter(|_| state.file.is_none())
+            .and_then(|id| state.doc.panes.iter().find(|p| &p.id == id));
+        let mut items = vec![Item::new("Canvas", "panel.close", json!({})).icon("icons/canvas-tab.svg", true)
+            .checked(state.file.is_none() && expanded.is_none())];
+        if let Some(pane) = expanded {
+            items.push(Item::new(self.browser_title(pane).0, "canvas.browser_expand", json!({"pane": pane.id})).icon("icons/globe.svg", true).checked(true));
+        }
+        for tab in state.panel_tabs() {
+            let (icon, label) = match tab {
+                canvas::PanelTab::File { path, .. } => (file_icon(path).into(), crate::subs::transcript_title(path)
+                    .unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned())),
+                canvas::PanelTab::Pane(id) => { let (icon, label, _) = self.docked_tab(id, cx); (icon, label) }
+            };
+            items.push(Item::new(label, "panel.show", json!({"tab": tab})).icon(icon.to_string(), true).checked(state.file.as_ref() == Some(tab)));
+        }
+        items.push(Item::heading("Tools"));
+        let item = |label: &str, command: &str, icon: &str| Item::new(label, command, json!({})).icon(icon, true);
+        if !crate::programs::usage_programs().is_empty() { items.push(item("Usage", "usage.open", "icons/gauge.svg")); }
+        if self.folders.contains_key("quick-commands") { items.push(item("Quick commands", "quick_commands.open", "icons/zap.svg")); }
+        items.push(item("Tile view", "canvas.tile", "icons/layout-grid.svg").checked(state.locked()));
+        items.push(item("Orchestrator", "chat.toggle", "icons/chat.svg"));
+        items
+    }
+
+    /// Opens the Usage or quick commands popup under the arrow that lists them, or closes it.
+    pub(in crate::window) fn toggle_tool_popup(&mut self, popup: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlays.iter().any(|overlay| overlay.id == popup) { return self.close_overlay(popup, window, cx); }
+        self.close_menus(window, cx);
+        let width = if popup == USAGE_POPUP { crate::usage::WIDTH } else { QUICK_WIDTH };
+        let at = self.bounds.borrow().get("tab-menu").map(|b| point(b.right() - settings::z(width), b.bottom() + px(4.)))
+            .unwrap_or_else(|| window.mouse_position());
+        if popup == USAGE_POPUP { self.open_usage_popup(at, window, cx); } else { self.open_quick_popup(at, window, cx); }
     }
 
     /// What the bottom bar shows: a one-line hint while a wire is drawn, else the space's agents.
@@ -490,6 +581,30 @@ impl AppWindow {
     pub(super) fn status_in_bar(&self) -> bool {
         self.folders.contains_key("workspace-status") && !self.chrome.walk().iter()
             .any(|node| matches!(node.content(), Some(crate::layout::Content::Mod { name, .. }) if name == "workspace-status"))
+    }
+}
+
+/// The file column's icon for a file, by its name. The files mod keeps the same table
+/// (`ICONS` in defaults/mods/files/main.js): keep them in step.
+fn file_icon(path: &str) -> &'static str {
+    let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    if matches!(name.as_str(), "package-lock.json" | "pnpm-lock.yaml" | "go.sum") { return "mods/files/lock.svg"; }
+    match name.rsplit_once('.').map_or("", |(_, ext)| ext) {
+        "rs" => "mods/files/rs.svg",
+        "ts" | "tsx" | "mts" | "cts" => "mods/files/ts.svg",
+        "js" | "jsx" | "mjs" | "cjs" => "mods/files/js.svg",
+        "json" | "jsonc" | "json5" => "mods/files/json.svg",
+        "md" | "mdx" => "mods/files/md.svg",
+        "css" | "scss" | "sass" | "less" => "mods/files/css.svg",
+        "sh" | "bash" | "zsh" | "fish" | "ps1" => "mods/files/sh.svg",
+        "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "env" => "mods/files/toml.svg",
+        "html" | "htm" | "xml" | "vue" | "svelte" | "astro" | "c" | "cc" | "cpp" | "cs" | "go" | "h" | "hpp" | "java" | "kt" | "lua" | "php" | "py" | "rb" | "sql" | "swift" | "zig" => "mods/files/html.svg",
+        "lock" | "lockb" => "mods/files/lock.svg",
+        "gitignore" | "gitattributes" | "gitmodules" | "gitkeep" => "mods/files/git.svg",
+        "svg" => "mods/files/svg.svg",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "icns" | "tif" | "tiff" | "avif" => "mods/files/img.svg",
+        "pdf" => "mods/files/pdf.svg",
+        _ => "mods/files/file.svg",
     }
 }
 
