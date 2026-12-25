@@ -503,8 +503,7 @@ impl AppWindow {
             Activity::Running | Activity::Idle => None,
         };
         self.tab_menu_button("tab-menu", "chevron-down", "All tabs and tools", Self::all_tabs_items, self.canvas_state.locked(), cx)
-            // shortcut: surface.rs's room test finds the row's tools by this name; rename both once #265 has landed.
-            .debug_selector(|| "canvas-tile".into())
+            .debug_selector(|| "tab-menu".into())
             .children(dot.map(|color| div().absolute().top(u(5.)).right(u(5.)).size(u(5.)).rounded_full().bg(c(color))))
     }
 

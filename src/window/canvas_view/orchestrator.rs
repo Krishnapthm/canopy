@@ -631,7 +631,7 @@ impl AppWindow {
         let user_notes = doc.panes.iter().filter(|p| p.text().is_some_and(|t| self.canvas_state.agent_text.get(&p.id).map(String::as_str) != Some(t))).map(|p| p.id.clone()).collect();
         Scene { rows, spaces, agents, helpers, user_notes, max_helpers: self.person.orchestrator_max_helpers as usize,
             simulators: crate::sim::available(), own_sims, reopens, mods: crate::mods::pane_kinds(),
-            instructions: Instructions::of(self.person.orchestrator_instructions).names() }
+            instructions: Instructions::of(self.person.orchestrator_instructions).names(), seen: doc.seen() }
     }
 
     /// A simulator pane by its device, once that is known.

@@ -1119,6 +1119,12 @@ impl Document {
     pub fn shows(&self, space: Option<&String>) -> bool {
         space == self.room.as_ref()
     }
+    /// How many panes of the space in view are on the canvas and how many are in tabs.
+    pub fn seen(&self) -> [usize; 2] {
+        let mut seen = [0; 2];
+        for pane in self.panes.iter().filter(|pane| self.shows(pane.space.as_ref())) { seen[usize::from(self.docked(&pane.id))] += 1; }
+        seen
+    }
     /// Shows another place, keeping the camera of the one left: `room` None is Home.
     pub fn go(&mut self, room: Option<String>) {
         if room == self.room { return; }
@@ -1521,6 +1527,9 @@ mod tests {
         for url in ["http://a", "http://b", "http://d"] { assert!(doc.wires.iter().any(|w| w.joins("t1", &pane(url).id))); }
         // New ids never reuse an old one, and a saved file opens again unchanged.
         assert!(doc.file_ids >= 12);
+        let mut in_space = doc.clone();
+        in_space.room = Some("s".into());
+        assert_eq!(in_space.seen(), [6, 4]);
         let again = serde_json::to_vec(&doc).unwrap();
         assert_eq!(Document::parse(&again).unwrap().unwrap().panes, doc.panes);
     }
