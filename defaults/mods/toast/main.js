@@ -48,6 +48,8 @@ export default class Toast extends View {
       .when(open, (el) => el.items_start())
       .when(!open, (el) => el.items_center())
       .bg(t.popover)
+      // The window clips to a rectangle, so this rounds itself inside its 1px border.
+      .rounded(7)
       .when(!open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => expandable ? expand(cx) : jump()))
       .child(p.icon ? image(p.icon).w(18).h(18).flex_none() : div().size(8).rounded(4).flex_none().bg(t[DOT[p.level] ?? "accent"]))
