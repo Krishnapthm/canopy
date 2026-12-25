@@ -1,7 +1,10 @@
-//! Canvas pane commands and split-divider input. Classic uses its own tab trees.
+//! Tile view: the canvas's panes as one sheet of cells parted by 1 px lines, its split commands
+//! and divider input, and the toolbar tucked under it. Classic uses its own tab trees.
 use super::*;
 use crate::canophy::{Direction, Split};
-use crate::layout::Axis;
+use crate::layout::{Axis, Edge};
+use crate::settings::TileToolbar;
+use ai_elements::OnSurface as _;
 
 /// What tile view took out of the way when it began, for leaving it to bring back.
 #[derive(Default)]
@@ -45,8 +48,43 @@ impl Tile {
         if let Some((_, rect)) = rects.iter_mut().find(|(id, _)| self.zoomed.as_ref() == Some(id)) {
             *rect = self.area;
         }
+        for (_, rect) in &mut rects { *rect = self.snap(*rect); }
         rects
     }
+
+    /// `rect` with its edges on the display's pixels, counted from the sheet's corner. Two cells
+    /// that meet round their shared edge alike, so they neither overlap nor leave a seam.
+    fn snap(&self, [x, y, w, h]: canophy::Rect) -> canophy::Rect {
+        let [ax, ay, ..] = self.area;
+        let to = |v: f32, from: f32| from + ((v - from) * self.scale).round() / self.scale;
+        let (left, top) = (to(x, ax), to(y, ay));
+        [left, top, to(x + w, ax) - left, to(y + h, ay) - top]
+    }
+}
+
+/// How tall the strip at the bottom edge is that brings the tucked toolbar up (docked, floating),
+/// how much of it shows while tucked, and the height of what floats down there. px at 100%.
+const NEAR: [f32; 2] = [20., 16.];
+const PEEK: [f32; 2] = [5., 6.];
+const TOOLS: f32 = 42.;
+
+/// Something laid `down` px below where it is at rest, moving there as panels do.
+#[derive(IntoElement)]
+pub(in crate::window) struct Tuck {
+    pub id: &'static str,
+    pub down: f32,
+    pub place: Box<dyn FnOnce(f32) -> AnyElement>,
+}
+
+impl RenderOnce for Tuck {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        (self.place)(gpui_base::transition((self.id, "tuck"), self.down, ai_elements::panel_transition(), window, cx))
+    }
+}
+
+/// `el` with each corner its own radius, world px: top left, top right, bottom right, bottom left.
+pub(super) fn rounded<E: Styled>(el: E, [tl, tr, br, bl]: [f32; 4]) -> E {
+    el.rounded_tl(wpx(tl)).rounded_tr(wpx(tr)).rounded_br(wpx(br)).rounded_bl(wpx(bl))
 }
 
 impl AppWindow {
@@ -61,13 +99,92 @@ impl AppWindow {
         }
     }
 
-    pub(in crate::window) fn tile_hides_toolbar(&self) -> bool {
-        self.canvas_state.locked() && self.person.tile_hide_toolbar
+    /// Whether the toolbar is tucked under the sheet (`tile.toolbar`).
+    pub(in crate::window) fn tucks_tools(&self) -> bool {
+        // shortcut: a toolbar dragged to another edge stays up, tuck each edge when someone asks.
+        self.canvas_state.locked() && self.person.tile_toolbar == TileToolbar::Tucked
+            && !self.chrome.walk().iter().flat_map(|n| &n.floating).any(|f| f.id == "toolbar" && f.edge != Edge::Bottom)
     }
 
+    /// How far below its place the tucked toolbar, or the island beside it, is drawn now: `margin`
+    /// is what it keeps from the window's edge and `height` its own.
+    pub(in crate::window) fn tucked_by(&self, margin: f32, height: f32) -> f32 {
+        let state = &self.canvas_state;
+        if !self.tucks_tools() || state.tools_pointer || state.tools_focused { return 0.; }
+        margin + height - PEEK[usize::from(settings::get().shell.floats())] * shell::scale()
+    }
+
+    /// The pointer moved: at the bottom edge it brings the tucked toolbar up, and away from it
+    /// (once up, past its top) the toolbar goes back. Nothing but this check runs for a move.
+    pub(super) fn tools_near(&mut self, e: &MouseMoveEvent, canvas: Bounds<Pixels>, cx: &mut Context<Self>) {
+        if !self.tucks_tools() || e.pressed_button.is_some() { return; }
+        let shell = &settings::get().shell;
+        let [left, _, right, _] = self.shell.free;
+        let reach = if self.canvas_state.tools_pointer { 2. * shell.raised.gap + TOOLS } else { NEAR[usize::from(shell.floats())] };
+        let at = e.position;
+        let near = at.y <= canvas.bottom() && at.y >= canvas.bottom() - px(reach * shell::scale())
+            && at.x >= canvas.left() + px(left) && at.x <= canvas.right() - px(right);
+        if near != self.canvas_state.tools_pointer {
+            self.canvas_state.tools_pointer = near;
+            cx.notify();
+        }
+    }
+
+    /// The free canvas's pane corners. Cells are square but for the sheet's own corners.
     pub(super) fn canvas_corner_radius(&self, cx: &App) -> f32 {
-        if self.canvas_state.locked() { self.person.tile_corner_radius }
+        if self.canvas_state.locked() { 0. }
         else { self.person.canvas_corner_radius.unwrap_or_else(|| ai_elements::Tokens::of(cx).surfaces.pane.radius) }
+    }
+
+    /// Pane `id`'s corner radii: a cell takes the sheet's radius where it is in the sheet's corner.
+    pub(super) fn pane_radii(&self, id: &str, cx: &App) -> [f32; 4] {
+        let cell = self.canvas_state.tile.as_ref().filter(|tile| tile.contains(id))
+            .zip(self.canvas_state.doc.panes.iter().find(|p| p.id == id));
+        let Some((tile, pane)) = cell else { return [self.canvas_corner_radius(cx); 4] };
+        let radius = ai_elements::Tokens::of(cx).surfaces.panel.radius;
+        let ([x, y, w, h], [ax, ay, aw, ah]) = (pane.rect.array(), tile.area);
+        let at = |a: f32, b: f32| (a - b).abs() < 1.;
+        let (left, top, right, bottom) = (at(x, ax), at(y, ay), at(x + w, ax + aw), at(y + h, ay + ah));
+        [left && top, right && top, right && bottom, left && bottom].map(|corner| if corner { radius } else { 0. })
+    }
+
+    /// What a tiled pane does beyond a free one: dims while another is in use, and takes the
+    /// keyboard on hover where `tile.focus_follows_mouse` asks.
+    pub(super) fn as_cell(&self, el: gpui::Stateful<Div>, id: &str, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let state = &self.canvas_state;
+        if !state.tile.as_ref().is_some_and(|tile| tile.contains(id)) { return el; }
+        let id = id.to_owned();
+        el.when(!state.selected.contains(&id), |d| d.opacity(self.person.tile_dim_inactive))
+            .when(self.person.tile_focus_follows_mouse, |d| {
+                d.on_hover(cx.listener(move |this, hovered, window, cx| this.terminal_hover(&id, *hovered, window, cx)))
+            })
+    }
+
+    /// The sheet on screen, once it has stopped moving, with the surface its outer corners and
+    /// line come from: only where panels float is it a thing of its own.
+    fn sheet_box(&self, cx: &App) -> Option<(Div, ai_elements::Surface)> {
+        let state = &self.canvas_state;
+        let tile = state.tile.as_ref().filter(|_| state.layout_motion.is_none() && state.motion.camera.target().is_none())?;
+        let surface = ai_elements::Tokens::of(cx).surfaces.panel;
+        // With a gap asked for between cells there is no one sheet to frame.
+        if surface.gap == 0. || self.person.tile_gap > 0. { return None; }
+        let [x, y, w, h] = state.doc.camera.rect_to_screen(tile.area);
+        let el = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).rounded(px(surface.radius * shell::scale()));
+        Some((el, surface))
+    }
+
+    /// Under the cells: the sheet's shadow.
+    pub(super) fn tile_sheet(&self, cx: &App) -> Option<Div> {
+        let (el, surface) = self.sheet_box(cx)?;
+        let pane = ai_elements::Tokens::of(cx).surfaces.pane.background;
+        let radius = px(surface.radius * shell::scale());
+        Some(el.surface(&surface, px(settings::ui_font_size())).rounded(radius).bg(pane))
+    }
+
+    /// Over the cells: the sheet's own line.
+    pub(super) fn tile_sheet_edge(&self, cx: &App) -> Option<Div> {
+        let (el, surface) = self.sheet_box(cx)?;
+        Some(el.border_1().border_color(surface.border?))
     }
 
     pub(in crate::window) fn canvas_pane_command(&mut self, name: &str, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -226,16 +343,20 @@ impl AppWindow {
         let Some(tile) = state.tile.as_ref().filter(|t| t.zoomed.is_none()) else { return vec![] };
         let Some(tree) = &tile.tree else { return vec![] };
         let gap = self.person.tile_gap;
+        // Whole device pixels wide, on the second cell's edge: one crisp line, never two.
+        let line = (self.person.tile_divider_width * tile.scale).round() / tile.scale;
+        let color = settings::color_or_literal(&self.person.tile_divider_color);
         tree.dividers(tile.area, gap).into_iter().map(|divider| {
-            let [x, y, w, h] = self.canvas_state.doc.camera.rect_to_screen(divider.rect);
+            let [x, y, w, h] = self.canvas_state.doc.camera.rect_to_screen(tile.snap(divider.rect));
             let row = divider.axis == Axis::Row;
             let hit = super::super::HANDLE;
-            let line = self.person.tile_divider_width;
-            let color = settings::color_or_literal(&self.person.tile_divider_color);
-            div().absolute().flex().items_center().justify_center().occlude()
-                .when(row, |d| d.left(px(x + (w - hit) / 2.)).top(px(y)).w(px(hit)).h(px(h)).cursor_col_resize())
-                .when(!row, |d| d.left(px(x)).top(px(y + (h - hit) / 2.)).w(px(w)).h(px(hit)).cursor_row_resize())
-                .when(gap == 0. && line > 0., |d| d.child(super::super::separator_line(row, line, color, 0.)))
+            let (left, top) = if row { (x + (w - hit) / 2., y) } else { (x, y + (h - hit) / 2.) };
+            div().absolute().left(px(left)).top(px(top)).occlude()
+                .when(row, |d| d.w(px(hit)).h(px(h)).cursor_col_resize())
+                .when(!row, |d| d.w(px(w)).h(px(hit)).cursor_row_resize())
+                .when(gap == 0. && line > 0., |d| d.child(div().absolute().bg(color)
+                    .when(row, |d| d.left(px(x - left)).top_0().bottom_0().w(px(line)))
+                    .when(!row, |d| d.top(px(y - top)).left_0().right_0().h(px(line)))))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                     if let Some(tile) = &mut this.canvas_state.tile && let Some(tree) = &tile.tree {
                         tile.divider_drag = Some(TileDrag { divider: divider.clone(), start: divider_position(e.position, row), tree: tree.clone() });
@@ -314,7 +435,7 @@ impl AppWindow {
         let from = tile.drop.as_ref().map(|drop| drop.rect);
         let next = hit.and_then(|(target, zone)| {
             let tree = self.dropped_tree(&pane, &target, zone)?;
-            let rect = tree.rects(tile.area, self.person.tile_gap).into_iter().find(|(id, _)| *id == pane)?.1;
+            let rect = tile.snap(tree.rects(tile.area, self.person.tile_gap).into_iter().find(|(id, _)| *id == pane)?.1);
             let rect = self.canvas_state.doc.camera.rect_to_screen(rect);
             Some(DropPreview { target, zone, rect, from: from.unwrap_or(rect) })
         });

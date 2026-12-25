@@ -76,11 +76,13 @@ fn spans(area: Rect, axis: Axis, kids: &[(Split, f32)], gap: f32) -> impl Iterat
 }
 
 impl Split {
-    pub fn from_order(ids: &[String], arrangement: Arrangement) -> Option<Self> {
+    /// A tree of `ids` in reading order. A grid has about as many columns as rows, `most_cols` at
+    /// most, and its last row stretches, so no cell is empty.
+    pub fn from_order(ids: &[String], arrangement: Arrangement, most_cols: usize) -> Option<Self> {
         let group = |ids: &[String], axis| Self::group(axis, ids.iter().cloned().map(Self::Leaf));
         match arrangement {
             Arrangement::Grid if !ids.is_empty() => {
-                let cols = (ids.len() as f32).sqrt().ceil() as usize;
+                let cols = ((ids.len() as f32).sqrt().ceil() as usize).min(most_cols.max(1));
                 Self::group(Axis::Column, ids.chunks(cols).filter_map(|row| group(row, Axis::Row)))
             }
             Arrangement::Grid | Arrangement::Columns => group(ids, Axis::Row),

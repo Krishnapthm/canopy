@@ -794,7 +794,7 @@ fn nested_split_dividers_resize_only_their_adjacent_children() {
     use super::{Arrangement, Direction, Split};
 
     let area = [0., 0., 600., 360.];
-    let mut tree = Split::from_order(&["Left".into()], Arrangement::Columns).unwrap();
+    let mut tree = Split::from_order(&["Left".into()], Arrangement::Columns, usize::MAX).unwrap();
     assert!(tree.split("Left", "R1".into(), Direction::Right, 0.5));
     assert!(tree.split("R1", "R2".into(), Direction::Down, 0.5));
     assert!(tree.split("R2", "R3".into(), Direction::Down, 0.5));
@@ -827,7 +827,7 @@ fn split_navigation_resize_and_close_follow_the_tree() {
 
     let ids = ["a", "b", "c"].map(str::to_owned);
     let area = [0., 0., 400., 300.];
-    let mut tree = Split::from_order(&ids, Arrangement::Grid).unwrap();
+    let mut tree = Split::from_order(&ids, Arrangement::Grid, usize::MAX).unwrap();
     assert_eq!(tree.neighbor("a", Direction::Right, area, 4.).as_deref(), Some("b"));
     assert_eq!(tree.neighbor("a", Direction::Down, area, 4.).as_deref(), Some("c"));
     assert!(tree.neighbor("b", Direction::Up, area, 4.).is_none());
@@ -848,6 +848,21 @@ fn split_navigation_resize_and_close_follow_the_tree() {
 }
 
 #[test]
+fn a_grid_of_two_to_nine_panes_has_no_empty_cell() {
+    use super::{Arrangement, Split};
+
+    let area = [0., 0., 750., 824.];
+    for (count, most_cols) in (2..=9).flat_map(|n| [(n, 1), (n, 2), (n, usize::MAX)]) {
+        let ids: Vec<_> = (0..count).map(|id| id.to_string()).collect();
+        let rects = Split::from_order(&ids, Arrangement::Grid, most_cols).unwrap().rects(area, 0.);
+        assert_eq!(rects.len(), count);
+        let filled: f32 = rects.iter().map(|(_, [_, _, w, h])| w * h).sum();
+        assert!((filled - area[2] * area[3]).abs() < 1., "{count} panes, {most_cols} columns: {rects:?}");
+        assert!(rects.iter().all(|(_, [x, _, w, _])| *w >= area[2] / most_cols.min(count) as f32 - 0.01 && x + w <= area[2] + 0.01));
+    }
+}
+
+#[test]
 fn split_grid_starts_with_the_previous_grid_geometry() {
     use super::{Arrangement, Split};
 
@@ -855,7 +870,7 @@ fn split_grid_starts_with_the_previous_grid_geometry() {
     let ids = (0..7).map(|id| id.to_string()).collect::<Vec<_>>();
     for active in [None, Some(0), Some(6)] {
         let gap = 7.;
-        let mut tree = Split::from_order(&ids, Arrangement::Grid).unwrap();
+        let mut tree = Split::from_order(&ids, Arrangement::Grid, usize::MAX).unwrap();
         if let Some(active) = active { tree.grow_grid_focus(&ids[active]); }
         let (old, _) = super::tile(area, ids.len(), active, &[], gap);
         let (open, _) = super::tile_pills(area, true, &[], gap);
@@ -874,14 +889,14 @@ fn moving_a_pane_next_to_another_lands_on_the_side_it_was_dropped() {
     let rect_of = |tree: &Split, id: &str| tree.rects(area, 0.).into_iter().find(|(k, _)| k == id).unwrap().1;
 
     // a | b | c: drop c on the left half of a, and it takes the left half of a's space.
-    let mut tree = Split::from_order(&ids, Arrangement::Columns).unwrap();
+    let mut tree = Split::from_order(&ids, Arrangement::Columns, usize::MAX).unwrap();
     assert!(tree.move_pane("c", "a", Direction::Left, 0.5));
     let order: Vec<_> = tree.rects(area, 0.).into_iter().map(|(k, _)| k).collect();
     assert_eq!(order, ["c", "a", "b"]);
     assert!((rect_of(&tree, "c")[2] - rect_of(&tree, "a")[2]).abs() < 0.001);
 
     // Dropping on the top edge of b stacks c above it, in b's column.
-    let mut tree = Split::from_order(&ids, Arrangement::Columns).unwrap();
+    let mut tree = Split::from_order(&ids, Arrangement::Columns, usize::MAX).unwrap();
     assert!(tree.move_pane("c", "b", Direction::Up, 0.5));
     let (c, b) = (rect_of(&tree, "c"), rect_of(&tree, "b"));
     assert_eq!((c[0], c[2], b[0], b[2]), (b[0], b[2], c[0], c[2]));

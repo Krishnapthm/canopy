@@ -45,6 +45,7 @@ export default class Toolbar extends View {
       .children(this.kinds.map(p => button(p.kind, p.icon, p.label, () => run("canvas.pane_new", p.args), key("canvas.pane_new", p.args))))
       .child(divider())
       .child(button("wire", "icons/link.svg", "Connect (select a pane first)", () => run("canvas.connect", {}), key("canvas.connect")))
-      .child(button("grid", "icons/layout-grid.svg", "Grid", () => run("canvas.tile", {}), key("canvas.tile")));
+      .child(button("grid", "icons/layout-grid.svg", "Grid", () => run("canvas.tile", {}), key("canvas.tile"))
+        .when(win.tiled, el => el.bg(t.selected).text_color(t.foreground)));
   }
 }

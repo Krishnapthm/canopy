@@ -108,13 +108,20 @@ impl AppWindow {
         let tab = self.canvas_state.panel_tabs().find(|t| t.pane_id().is_some_and(|p| p == id)).cloned();
         match tab {
             Some(tab) if self.canvas_state.doc.docked(id) => self.select_panel_tab(tab, window, cx),
+            // In a grid a cell is picked where it is.
+            _ if self.canvas_state.tile.as_ref().is_some_and(|tile| tile.contains(id)) => {
+                self.show_canvas(window, cx);
+                self.focus_canvas_pane(id.to_owned(), window, cx);
+            }
             _ => self.fit_pane(id, window, cx),
         }
     }
 
     /// Fits the pane `by` places on from the one in use, around the end.
     fn step_pane(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let order = self.canvas_order();
+        let mut order = self.canvas_order();
+        // The arrows stay inside the grid.
+        if let Some(tile) = &self.canvas_state.tile { order.retain(|id| tile.contains(id)); }
         if order.is_empty() { return; }
         let current = self.fitted().or_else(|| self.canvas_state.selected.last().map(String::as_str));
         let at = current.and_then(|id| order.iter().position(|p| *p == id));
@@ -123,7 +130,7 @@ impl AppWindow {
             None => if by > 0 { 0 } else { order.len() - 1 },
         };
         let id = order[next].to_owned();
-        self.fit_pane(&id, window, cx);
+        self.pick_pane(&id, window, cx);
     }
 
     /// Joins the first selected pane to each of the others.
@@ -220,8 +227,9 @@ impl AppWindow {
     pub(super) fn zoom_view(&self, floats: bool, cx: &App) -> Option<Div> {
         if floats && self.center_width() < SNUG { return None; }
         if self.listed_panes(cx).is_empty() { return None; }
-        let percent = (self.canvas_state.doc.camera.zoom() * 100.).round();
-        Some(div().flex_none().text_size(u(13.)).line_height(u(18.)).text_color(Tokens::of(cx).faint).child(format!("{percent}%")))
+        let zoom = if self.canvas_state.locked() { "Grid".to_owned() }
+            else { format!("{}%", (self.canvas_state.doc.camera.zoom() * 100.).round()) };
+        Some(div().flex_none().text_size(u(13.)).line_height(u(18.)).text_color(Tokens::of(cx).faint).child(zoom))
     }
 
     /// Opens the switcher, or moves it on. It takes the keyboard, so letting go of the key and

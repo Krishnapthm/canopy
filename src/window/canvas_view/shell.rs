@@ -318,9 +318,15 @@ impl AppWindow {
             else { self.pane_list_view(floats, cx) };
         let zoom = self.zoom_view(floats, cx);
         if floats {
+            // In a grid the two tuck away with the toolbar and come up with it.
+            let tuck = |id: &'static str, focus: usize, at: Place, island: Div| {
+                let (margin, height) = (at.bottom.unwrap_or(0.), at.height.unwrap_or(0.));
+                let island = island.track_focus(&self.tools_focus[focus]);
+                Tuck { id, down: self.tucked_by(margin, height), place: Box::new(move |y| island.bottom(px(margin - y)).into_any_element()) }
+            };
             // Two islands: the canvas between them takes the pointer.
-            root = root.children(list.map(|list| bar(self.region("bar", r.bar.on(div()))).flex().items_center().overflow_hidden().px(u(5.)).child(list)))
-                .children(r.zoom.zip(zoom).map(|(at, zoom)| bar(self.region("zoom", at.on(div()))).flex().items_center().px(u(11.)).child(zoom)));
+            root = root.children(list.map(|list| tuck("bar", 1, r.bar, bar(self.region("bar", r.bar.on(div()))).flex().items_center().overflow_hidden().px(u(5.)).child(list))))
+                .children(r.zoom.zip(zoom).map(|(at, zoom)| tuck("zoom", 2, at, bar(self.region("zoom", at.on(div()))).flex().items_center().px(u(11.)).child(zoom))));
         } else {
             root = root.child(bar(self.region("bar", r.bar.on(div()))).flex().items_center().gap(u(12.)).px(u(8.)).border_t_1().border_color(border)
                 .child(div().flex().flex_1().min_w_0().items_center().h_full().children(list)).children(zoom));

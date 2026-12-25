@@ -93,6 +93,7 @@ impl AppWindow {
             "fullscreen": window.is_fullscreen(),
             "active": self.window_active,
             "hand": self.canvas_state.hand,
+            "tiled": self.canvas_state.locked(),
             "keys": self.canvas_state.actions.is_some(),
         })
     }

@@ -374,6 +374,8 @@ export function window(): {
   active: boolean;
   /** The canvas hand tool is on (canvas.hand). */
   hand: boolean;
+  /** Tile view is on (canvas.tile). */
+  tiled: boolean;
   /** The person holds Cmd (Ctrl off macOS): surfaces show their keys. */
   keys: boolean;
 };

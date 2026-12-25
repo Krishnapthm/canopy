@@ -164,7 +164,7 @@ impl AppWindow {
     pub(in crate::window) fn open_canvas_in(&self, fallback: Size<Pixels>) -> canophy::Rect {
         let canvas = self.canvas_bounds().unwrap_or(Bounds::new(point(px(0.), px(0.)), fallback));
         let free = self.shell.free;
-        if self.tile_hides_toolbar() { return uncovered(canvas.size, free, None); }
+        if self.tucks_tools() { return uncovered(canvas.size, free, None); }
         let bounds = self.bounds.borrow();
         let edge = self.chrome.walk().iter().flat_map(|n| &n.floating).find(|f| f.id == "toolbar" && !f.hidden).map(|f| f.edge);
         let toolbar = bounds.get("cover:canvas-float:toolbar").zip(edge)
