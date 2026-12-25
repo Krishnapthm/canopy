@@ -52,7 +52,7 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
           if [ "$RUNNER_OS" = Linux ]; then
             nohup bash -c 'scripts/ci-apt libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-              libvulkan-dev mesa-vulkan-drivers libfontconfig-dev libfreetype-dev libxcb1-dev libclang-dev
+              libvulkan-dev mesa-vulkan-drivers libfontconfig-dev libfreetype-dev libxcb1-dev libasound2-dev libclang-dev
               echo $? > "$RUNNER_TEMP/apt.exit"' > "$RUNNER_TEMP/apt.log" 2>&1 &
           fi
       # The Zig cache is not kept: ghostty's build output lives in target/.

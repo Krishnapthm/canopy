@@ -2,7 +2,7 @@ Canopy third-party notices
 ==========================
 Regenerate with just notices. See licenses/README.md.
 
-Input-SHA256: 421e8300ab2ceeff013cbc7a191688f2ef34c256577d236658a55a930024c665 Cargo.lock
+Input-SHA256: 91265ffe94d8db35450449dfdc8a654c672fd5c8635315394963ccd0f969311e Cargo.lock
 Input-SHA256: a547eed18dccda6afef216a96ad9de03dfb7d21bd1f8246de81b96a32b304be1 Cargo.toml
 Input-SHA256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 LICENSE
 Input-SHA256: e58cb0de2dde300bcda769ca993fde2737f42c0274082f038621ab22975a49e2 about.toml
@@ -1875,6 +1875,7 @@ Apache License 2.0 (Apache-2.0)
   windows-interface 0.58.0 — https://github.com/microsoft/windows-rs
   windows-interface 0.59.3 — https://github.com/microsoft/windows-rs
   windows-link 0.1.3 — https://github.com/microsoft/windows-rs
+  windows-link 0.100.0 — https://github.com/microsoft/windows-rs
   windows-link 0.2.1 — https://github.com/microsoft/windows-rs
   windows-numerics 0.2.0 — https://github.com/microsoft/windows-rs
   windows-numerics 0.3.1 — https://github.com/microsoft/windows-rs
@@ -2972,7 +2973,7 @@ Apache License 2.0 (Apache-2.0)
 
 ----------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
-  canopy 0.1.8
+  canopy 0.1.11
 
                                  Apache License
                            Version 2.0, January 2004
@@ -3178,8 +3179,9 @@ Apache License 2.0 (Apache-2.0)
 
 ----------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
-  canopy 0.1.8
+  canopy 0.1.11
   codespan-reporting 0.13.1 — https://github.com/brendanzab/codespan
+  cpal 0.18.2 — https://github.com/RustAudio/cpal
   crypto-primes 0.7.2 — https://github.com/entropyxyz/crypto-primes
   self_cell 1.3.0 — https://github.com/Voultapher/self_cell
   sys-locale 0.3.2 — https://github.com/1Password/sys-locale
@@ -8025,6 +8027,7 @@ Apache License 2.0 (Apache-2.0)
   core-graphics 0.24.0 — https://github.com/servo/core-foundation-rs
   core-text 21.0.0 — https://github.com/servo/core-foundation-rs
   core-video 0.5.2 — https://github.com/rust-media/apple-media-rs
+  coreaudio-rs 0.14.2 — https://github.com/RustAudio/coreaudio-rs.git
   crossbeam-channel 0.5.17 — https://github.com/crossbeam-rs/crossbeam
   crossbeam-deque 0.8.7 — https://github.com/crossbeam-rs/crossbeam
   crossbeam-epoch 0.9.20 — https://github.com/crossbeam-rs/crossbeam
@@ -8097,6 +8100,7 @@ Apache License 2.0 (Apache-2.0)
   num-bigint-dig 0.9.1 — https://github.com/dignifiedquire/num-bigint
   num-bigint 0.4.8 — https://github.com/rust-num/num-bigint
   num-complex 0.4.6 — https://github.com/rust-num/num-complex
+  num-derive 0.4.2 — https://github.com/rust-num/num-derive
   num-integer 0.1.47 — https://github.com/rust-num/num-integer
   num-iter 0.1.46 — https://github.com/rust-num/num-iter
   num-rational 0.4.2 — https://github.com/rust-num/num-rational
@@ -8149,6 +8153,7 @@ Apache License 2.0 (Apache-2.0)
   serde_fmt 1.1.0 — https://github.com/KodrAus/serde_fmt.git
   servo_arc 0.2.0 — https://github.com/servo/servo
   signal-hook-registry 1.4.8 — https://github.com/vorner/signal-hook
+  simd_cesu8 1.2.1 — https://github.com/seancroach/simd_cesu8
   simplecss 0.2.2 — https://github.com/linebender/simplecss
   smallvec 1.15.2 — https://github.com/servo/rust-smallvec
   smol 2.0.2 — https://github.com/smol-rs/smol
@@ -12868,6 +12873,7 @@ Apache License 2.0 (Apache-2.0)
   llrt_url 0.9.0-beta — https://github.com/awslabs/llrt
   llrt_utils 0.9.0-beta — https://github.com/awslabs/llrt
   llrt_zlib 0.9.0-beta — https://github.com/awslabs/llrt
+  ai-elements 0.0.0
   ghostty-sys 0.0.0
   gpui-fps 0.7.1 — https://github.com/longbridge/gpui-kit/tree/main/crates/fps
   gpui-shell 0.7.1 — https://github.com/longbridge/gpui-kit
@@ -12878,6 +12884,7 @@ Apache License 2.0 (Apache-2.0)
   accesskit_unix 0.22.1 — https://github.com/AccessKit/accesskit
   accesskit_windows 0.34.0 — https://github.com/AccessKit/accesskit
   allocator-api2 0.2.21 — https://github.com/zakarumych/allocator-api2
+  alsa 0.11.0 — https://github.com/diwic/alsa-rs
   android_system_properties 0.1.6 — https://github.com/nical/android_system_properties
   anyhow 1.0.104 — https://github.com/dtolnay/anyhow
   async-trait 0.1.92 — https://github.com/dtolnay/async-trait
@@ -12886,6 +12893,7 @@ Apache License 2.0 (Apache-2.0)
   cranelift-bitset 0.116.1 — https://github.com/bytecodealliance/wasmtime
   cranelift-isle 0.116.1 — https://github.com/bytecodealliance/wasmtime/tree/main/cranelift/isle
   crc32c 0.6.8 — https://github.com/zowens/crc32c
+  dasp_sample 0.11.0 — https://github.com/rustaudio/sample.git
   dirs-sys 0.4.1 — https://github.com/dirs-dev/dirs-sys-rs
   dirs-sys 0.5.0 — https://github.com/dirs-dev/dirs-sys-rs
   dirs 5.0.1 — https://github.com/soc/dirs-rs
@@ -12922,7 +12930,9 @@ Apache License 2.0 (Apache-2.0)
   image 0.25.10 — https://github.com/image-rs/image
   inventory 0.3.24 — https://github.com/dtolnay/inventory
   itoa 1.0.18 — https://github.com/dtolnay/itoa
+  jni-macros 0.22.5 — https://github.com/jni-rs/jni-rs
   jni-sys-macros 0.4.1 — https://github.com/jni-rs/jni-sys
+  jni 0.22.5 — https://github.com/jni-rs/jni-rs
   khronos_api 3.1.0 — https://github.com/brendanzab/gl-rs/
   leak 0.1.2 — https://github.com/jmesmon/leak.git
   leaky-cow 0.1.1 — https://github.com/notriddle/rust-leaky-cow
@@ -12937,17 +12947,23 @@ Apache License 2.0 (Apache-2.0)
   mac-notification-sys 0.6.15 — https://github.com/h4llow3En/mac-notification-sys
   mac 0.1.1 — https://github.com/reem/rust-mac.git
   mach2 0.5.0 — https://github.com/JohnTitor/mach2
+  mach2 0.6.0 — https://github.com/JohnTitor/mach2
   match_token 0.1.0 — https://github.com/servo/html5ever
   miniz_oxide 0.8.9 — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
   miniz_oxide 0.9.1 — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
   naga 29.0.4 — https://github.com/gfx-rs/wgpu
+  ndk-context 0.1.1 — https://github.com/rust-windowing/android-ndk-rs
   ndk-sys 0.6.0+11769913 — https://github.com/rust-mobile/ndk
   ndk 0.9.0 — https://github.com/rust-mobile/ndk
   num-conv 0.2.2 — https://github.com/jhpratt/num-conv
   num_enum 0.7.6 — https://github.com/illicitonion/num_enum
   num_enum_derive 0.7.6 — https://github.com/illicitonion/num_enum
   objc2-app-kit 0.3.2 — https://github.com/madsmtm/objc2
+  objc2-audio-toolbox 0.3.2 — https://github.com/madsmtm/objc2
+  objc2-avf-audio 0.3.2 — https://github.com/madsmtm/objc2
   objc2-cloud-kit 0.3.2 — https://github.com/madsmtm/objc2
+  objc2-core-audio-types 0.3.2 — https://github.com/madsmtm/objc2
+  objc2-core-audio 0.3.2 — https://github.com/madsmtm/objc2
   objc2-core-data 0.3.2 — https://github.com/madsmtm/objc2
   objc2-core-foundation 0.3.2 — https://github.com/madsmtm/objc2
   objc2-core-graphics 0.3.2 — https://github.com/madsmtm/objc2
@@ -13119,12 +13135,12 @@ limitations under the License.
 
 ----------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
-  canopy 0.1.8
-  canopy 0.1.8
-  canopy 0.1.8
-  canopy 0.1.8
-  canopy 0.1.8
-  canopy 0.1.8
+  canopy 0.1.11
+  canopy 0.1.11
+  canopy 0.1.11
+  canopy 0.1.11
+  canopy 0.1.11
+  canopy 0.1.11
   gpui-pre 0.3.8 — https://github.com/zed-industries/zed
   gpui-pre-apple 0.3.8 — https://github.com/zed-industries/zed
   gpui-pre-linux 0.3.8 — https://github.com/zed-industries/zed
@@ -13374,9 +13390,9 @@ Apache License
 
 ----------------------------------------------------------------------
 Apache License 2.0 (Apache-2.0)
-  canopy 0.1.8
-  canopy 0.1.8
-  canopy 0.1.8
+  canopy 0.1.11
+  canopy 0.1.11
+  canopy 0.1.11
   gpui-base 0.7.1 — https://github.com/longbridge/gpui-kit
   gpui-wry 0.7.1 — https://github.com/longbridge/gpui-kit/tree/main/crates/webview
 
@@ -17103,6 +17119,33 @@ MIT License (MIT)
 MIT License
 
 Copyright (c) 2018 Yilin Chen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+----------------------------------------------------------------------
+MIT License (MIT)
+  alsa-sys 0.4.0 — https://github.com/diwic/alsa-sys
+
+MIT License
+
+Copyright (c) 2018 diwic
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
