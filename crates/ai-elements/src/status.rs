@@ -31,7 +31,7 @@ impl RenderOnce for NumberBadge {
 pub enum Status { #[default] Idle, Working, NeedsUser }
 
 /// A quarter of a ring, drawn over the whole one.
-const ARC: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11" fill="none" stroke="#000" stroke-width="1.5"><path d="M2.14 2.14a4.75 4.75 0 0 1 6.72 0"/></svg>"##;
+pub(crate) const ARC: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11" fill="none" stroke="#000" stroke-width="1.5"><path d="M2.14 2.14a4.75 4.75 0 0 1 6.72 0"/></svg>"##;
 
 /// The dot beside a name. `Working` turns, so it asks for a frame each frame while it shows: on a
 /// surface that is costly to draw, put it in a view of its own.
@@ -62,4 +62,4 @@ impl RenderOnce for StatusDot {
     }
 }
 
-const RING: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11" fill="none" stroke="#000" stroke-width="1.5"><circle cx="5.5" cy="5.5" r="4.75"/></svg>"##;
+pub(crate) const RING: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 11" fill="none" stroke="#000" stroke-width="1.5"><circle cx="5.5" cy="5.5" r="4.75"/></svg>"##;

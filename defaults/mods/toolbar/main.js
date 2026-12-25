@@ -16,8 +16,11 @@ export default class Toolbar extends View {
   init() {
     // paneKinds() scans the mods folder: read it once, not every render.
     const kinds = paneKinds();
-    // Browser, simulator and dockable mod panes (Changes) open from the tab row.
-    this.kinds = kinds.filter(p => p.kind.startsWith("mod:") && !p.dock);
+    // paneKinds() lists only what this computer has. Dockable mod panes (Changes) open from the tab row.
+    const builtin = [["browser", "Browser", "icons/globe.svg"], ["sim", "Simulator", "icons/smartphone.svg"]]
+      .filter(([kind]) => kinds.some(p => p.kind === kind))
+      .map(([kind, label, icon]) => ({ kind, label, icon, args: { kind, place: "canvas" } }));
+    this.kinds = [...builtin, ...kinds.filter(p => p.kind.startsWith("mod:") && !p.dock).map(p => ({ ...p, args: { kind: p.kind } }))];
   }
   render(cx) {
     const t = theme();
@@ -32,16 +35,16 @@ export default class Toolbar extends View {
       name === "hand" ? "Space" : key("canvas.hand", { on: false }))
       .when(win.hand === (name === "hand"), el => el.bg(t.selected).text_color(t.foreground));
     const vertical = Boolean(placement()?.vertical);
-    const divider = () => vertical ? div().w(18).h(1).my(2).bg(t.border) : div().w(1).h(18).mx(2).bg(t.border);
+    const divider = () => vertical ? div().w(18).h(1).my(5).bg(t.border) : div().w(1).h(18).mx(5).bg(t.border);
     return h_flex().when(vertical, el => el.flex_col()).gap(2).items_center()
       .child(tool("select", "mods/toolbar/pointer.svg", "Select"))
       .child(tool("hand", "mods/toolbar/hand.svg", "Hand (pan)"))
       .child(divider())
       .child(button("terminal", "icons/square-terminal.svg", "Terminal", () => run("canvas.new"), key("canvas.new")))
       .child(button("agent", "icons/bot.svg", "Agent", () => openMenu({ tab: "canvas-agents", at: "above", target: { ...(space ? { space: space.id } : {}), ...(space?.machine ? { machine: space.machine } : {}) } }), key("canvas.agents")))
-      .child(button("file", "mods/toolbar/file-plus.svg", "Open file", () => run("preview.open", { place: "canvas" }), key("preview.open", { place: "canvas" })))
-      .children(this.kinds.map(p => button(p.kind, p.icon, p.label, () => run("canvas.pane_new", { kind: p.kind }), key("canvas.pane_new", { kind: p.kind }))))
+      .children(this.kinds.map(p => button(p.kind, p.icon, p.label, () => run("canvas.pane_new", p.args), key("canvas.pane_new", p.args))))
       .child(divider())
-      .child(button("wire", "icons/link.svg", "Connect (select a pane first)", () => run("canvas.connect", {}), key("canvas.connect")));
+      .child(button("wire", "icons/link.svg", "Connect (select a pane first)", () => run("canvas.connect", {}), key("canvas.connect")))
+      .child(button("grid", "icons/layout-grid.svg", "Grid", () => run("canvas.tile", {}), key("canvas.tile")));
   }
 }

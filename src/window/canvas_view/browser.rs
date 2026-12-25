@@ -137,7 +137,7 @@ fn file_url(path: &std::path::Path) -> Result<String, String> {
 pub(super) const LOCAL_FILES_SUPPORTED: bool = cfg!(target_os = "macos");
 
 /// A Linux browser is exposed only when the development helper is configured.
-pub(super) fn available() -> bool {
+pub(crate) fn available() -> bool {
     #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
     return super::browser_cef::helper().is_some();
     #[cfg(not(all(target_os = "linux", feature = "cef-prototype")))]

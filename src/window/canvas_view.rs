@@ -16,6 +16,7 @@ mod wire_view;
 mod keyboard;
 mod tile;
 mod fit;
+mod bar;
 mod terminal_header;
 mod helper_bar;
 mod comments_ui;
@@ -2313,9 +2314,6 @@ impl AppWindow {
             && let Some(name) = pane.mod_name().filter(|_| self.mod_pane_hint(pane).is_some())
         {
             slots.push((format!("pane:{}", pane.id), Instance { name: name.into(), props: json!({"pane":pane.id}) }));
-        }
-        if self.status_in_bar() {
-            slots.push(("canvas-status".into(), Instance { name: "workspace-status".into(), props: json!({"canvas":true}) }));
         }
         let space = self.panel_space();
         if self.files_shown() {

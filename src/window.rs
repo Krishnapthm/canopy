@@ -11,6 +11,7 @@ mod chat_pane;
 mod chat_previews;
 mod chat_view;
 mod canvas_view;
+pub(crate) use canvas_view::browser::available as browser_available;
 pub(crate) use canvas_view::browser::forget_browser_data_if_until_quit;
 mod ui;
 mod updates;
