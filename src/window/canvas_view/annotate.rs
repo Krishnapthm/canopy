@@ -1111,7 +1111,7 @@ impl AppWindow {
             && let Some(path) = path.to_str()
             && let Some(review) = self.plan_reviews.get(path)
         {
-            if recipient.as_ref().is_some_and(|address| address != &review.request.terminal.0) {
+            if recipient.as_ref().is_some_and(|address| review.request.terminal.as_ref().is_none_or(|terminal| address != &terminal.0)) {
                 return Err("Send review comments to the originating terminal".into());
             }
             self.decide_plan_review(path, review.id, PlanReviewAction::RequestChanges(only), window, cx);

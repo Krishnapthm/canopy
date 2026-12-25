@@ -76,6 +76,11 @@ impl State {
             .or_else(|| self.files.then_some(Content::Tree))
     }
 
+    /// Whether `target` has a comment, counting one being written.
+    pub(super) fn has_comments(&self, target: &crate::comments::Target) -> bool {
+        self.comment_drafts.contains_key(target) || self.comment_sets.get(target).is_some_and(|set| !set.comments.is_empty())
+    }
+
     pub(super) fn show_dock_tab(&mut self, tab: PanelTab, owner: Option<SpaceId>) {
         if owner == self.active_dock.space {
             self.file = Some(tab);
@@ -441,8 +446,7 @@ impl AppWindow {
             .child(controls);
         // Its buttons' own 8 px padding puts their text on the toolbar's 12 px inset.
         // The send strip shows once there is something to send, as on a file or image.
-        let comments = comments.filter(|target| self.canvas_state.comment_sets.get(target).is_some_and(|set| !set.comments.is_empty())
-            || self.canvas_state.comment_drafts.contains_key(target))
+        let comments = comments.filter(|target| self.canvas_state.has_comments(target))
             .and_then(|target| self.comment_header(&target, cx))
             .map(|strip| div().flex().flex_col().justify_center().px(px(4.)).h(px(36.)).flex_none()
                 .border_b_1().border_color(c("border")).child(strip));
