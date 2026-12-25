@@ -8036,7 +8036,9 @@ mod input_tests {
         cx.run_until_parked();
         let bounds = view.read_with(cx, |this, _| this.bounds.borrow()[&format!("file-comments:{target:?}")]);
         let origin = bounds.origin;
-        let start = origin + point(px(25.), px(27.));
+        // Just inside the page's inset: the column is at most 760 wide, centered, 32 in.
+        let inset = ((bounds.size.width - px(760.)) / 2.).max(px(0.)) + px(32.);
+        let start = origin + point(inset + px(1.), px(27.));
         let end = start + point(px(90.), px(0.));
         let outside = origin + point(px(12.), px(160.));
         let none = Modifiers::default();
