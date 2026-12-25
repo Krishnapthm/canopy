@@ -319,7 +319,7 @@ export default class Panel extends View {
             .async_function("next", |_| Ok(std::future::ready(Ok(HostValue::Null))))
         ).unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     let (first, mut second) = window.update(cx, |_, window, cx| {
         let mut first = DescriptionSession::load(runtime.clone(), &root, policy("A"), window, cx).unwrap();
@@ -366,7 +366,7 @@ export default class Panel extends View { render() { return div().child('version
             marks.set(marks.get() + 1); Ok(HostValue::Null)
         })).unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     window.update(cx, |_, window, cx| {
         let mut old = DescriptionSession::load(runtime.clone(), &root, policy(), window, cx).unwrap();
@@ -409,7 +409,7 @@ export default class Panel extends View {
   render() { return div().child('kind:' + this.kind); }
 }
 "#).unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     window.update(cx, |_, window, cx| {
         let sync = HostModule::new("copy").function("value", |_| Ok(HostValue::Number(1.0)));
@@ -469,7 +469,7 @@ fn drive(
         .with_storage_path(staged.0.join(format!("store-{}.json", NEXT_STORE.fetch_add(1, Ordering::Relaxed))))
         .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]));
     let policy = crate::mods::with_api(policy, module(values, calls.clone()))?;
-    let runtime = ShellRuntime::new_isolated()?;
+    let runtime = ShellRuntime::new_isolated_with_components(super::components())?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);
     let mut session = window.update(cx, |_, window, cx| {
@@ -725,7 +725,7 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
         std::fs::write(staged.0.join("main.js"), format!(
             "import {{ View, div }} from 'gpui-kit'; import {{ v_flex, v_virtual_list }} from 'gpui-base'; export default class Demo extends View {{ render() {{ return {body}; }} }}"
         )).unwrap();
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
         let window = cx.add_window(|_, _| Empty);
         let description = window.update(cx, |_, window, cx| runtime.check(&staged.0, window, cx)).unwrap().unwrap();
         assert!(!description.is_empty(), "{body}");
@@ -840,7 +840,7 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
     cx.update(|cx| cx.set_http_client(client));
     let staged = Staged::new();
     for explicit in [false, true] {
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
         let url = format!("https://images.example/animation-{explicit}.gif");
         let source = format!("import {{ View, image }} from 'gpui-kit'; export default class Demo extends View {{ render() {{ return image('{url}'){}.size(20); }} }}", if explicit { ".id('clip')" } else { "" });
         std::fs::write(staged.0.join("main.js"), source).unwrap();
