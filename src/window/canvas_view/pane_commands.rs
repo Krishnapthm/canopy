@@ -596,6 +596,15 @@ mod tests {
             // An agent cannot delete the person's text; the confirmed dialog's list can.
             this.close_canvas_cell(&json!({"pane":"p1"}), window, cx);
             assert!(this.canvas_state.doc.panes.iter().any(|p| p.id == "p1"));
+            // Nor with a list: it is refused whole, the empty note in it too.
+            let other = this.pane_new(&json!({"kind":"mod:note"}), false, window, cx).unwrap()["pane"].clone();
+            for list in [json!({"panes":[other, "p1"]}), json!({"wired":"confirmed","panes":[other, "p1"],"terminals":[]})] {
+                let reply = this.run_as("canvas.close", list, false, window, cx);
+                assert!(reply["error"].as_str().unwrap().contains("only they can close it"), "{reply}");
+                assert!(["p1", other.as_str().unwrap()].iter().all(|id| this.canvas_state.doc.panes.iter().any(|p| p.id == *id)));
+            }
+            this.run_as("canvas.close", json!({"panes":[other]}), false, window, cx);
+            assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == other), "an agent still closes an empty one");
             this.close_canvas_cell(&json!({"panes":["p1"]}), window, cx);
             assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == "p1"));
             let blank = this.pane_new(&json!({"kind":"mod:note"}), false, window, cx).unwrap();

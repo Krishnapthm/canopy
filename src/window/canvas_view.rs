@@ -1630,6 +1630,12 @@ impl AppWindow {
         self.close_canvas_cell(&json!({"terminal":id}), window, cx);
     }
 
+    /// The first of the panes `list` names that holds text, which closing would delete.
+    pub(super) fn written_pane(&self, list: &Value) -> Option<String> {
+        list.as_array()?.iter().filter_map(Value::as_str)
+            .find(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == *id && p.text().is_some())).map(str::to_owned)
+    }
+
     /// Closes the selected cell with confirmation appropriate to its current kind.
     pub(super) fn close_canvas_cell(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = a["pane"].as_str() {

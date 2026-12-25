@@ -3606,6 +3606,11 @@ impl AppWindow {
             "canvas.clear_finished" => self.clear_subs(a, window, cx),
             "usage.refresh" => self.refresh_usage_popup(window, cx),
             "canvas.resume" => if person { self.resume_canvas_agent(a, window, cx) } else { self.fail("only the person can resume a session") },
+            // The dialogs hand back lists of panes, notes among them: only the person may close those.
+            "canvas.close" if !person && self.written_pane(&a["panes"]).is_some() => {
+                let id = self.written_pane(&a["panes"]).unwrap_or_default();
+                self.fail(format!("pane {id} holds text the person wrote: only they can close it. Nothing was closed."))
+            }
             "canvas.close" => self.close_canvas_cell(a, window, cx),
             "canvas.close_focused" => if person { self.close_focused(window, cx) } else { self.fail("only the person can close the focused pane") },
             "canvas.note_new" => {
