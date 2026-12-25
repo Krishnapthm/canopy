@@ -7,7 +7,7 @@ Voice in Canopy is dictation: you speak, and your words appear as text while you
 
 ## set up
 
-On macOS 26 or later there is nothing to set up. Canopy uses `SpeechAnalyzer`, Apple's on-device speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
+On macOS 26 or later there is nothing to set up. Canopy uses Apple's on-device speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
 
 To use another provider, open **Settings**, then **Voice**:
 
@@ -25,20 +25,20 @@ Click the microphone or press `Cmd+Shift+Space`, then say "start a Claude helper
 
 ## how it works
 
-A speech model turns sound into text, and only the text reaches your agent. With Apple, all of it happens on your Mac:
+A speech model turns sound into text, and only the text reaches your agent. With Apple, this happens on your Mac, through its [Speech framework](https://developer.apple.com/documentation/speech):
 
-1. **Capture.** Canopy records the microphone through Core Audio as 24 kHz mono, 16-bit PCM (raw sound samples).
-2. **Bridge.** Canopy is written in Rust and Apple's API is Swift only, so a small Swift library inside the app passes the sound on. `AVAudioConverter` changes it to the format the model asks for.
-3. **Recognition.** `SpeechAnalyzer` from Apple's Speech framework runs a `DictationTranscriber`, the module made for dictation, with punctuation on.
-4. **Live words.** The transcriber sends volatile results, which are guesses it corrects as you go on, then a final result. Canopy replaces each guess in place.
+1. **Capture.** Canopy records the microphone through [Core Audio](https://developer.apple.com/documentation/coreaudio) as 24 kHz mono, 16-bit PCM (raw sound samples).
+2. **Bridge.** Canopy is written in Rust and this API is Swift only, so a small Swift library in the app passes the sound on. [`AVAudioConverter`](https://developer.apple.com/documentation/avfaudio/avaudioconverter) changes it to the format the model asks for.
+3. **Recognition.** [`SpeechAnalyzer`](https://developer.apple.com/documentation/speech/speechanalyzer) runs a [`DictationTranscriber`](https://developer.apple.com/documentation/speech/dictationtranscriber), the module made for dictation. The names of your open panes, spaces and agents go in as [`contextualStrings`](https://developer.apple.com/documentation/speech/analysiscontext/contextualstrings), so they are spelled right.
+4. **Live words.** [Volatile results](https://developer.apple.com/documentation/speech/dictationtranscriber/reportingoption/volatileresults) are guesses that Canopy replaces in place until the final text arrives.
 
-The names of your open panes, spaces and agents go in as `contextualStrings`, so they are spelled right. macOS stores the speech model, one per language, and shares it between apps. Canopy checks and downloads it through `AssetInventory`.
+macOS keeps one speech model per language. Canopy checks and downloads it through [`AssetInventory`](https://developer.apple.com/documentation/speech/assetinventory).
 
-With OpenAI or ElevenLabs, the same recording goes to their live transcription API over an encrypted WebSocket while dictation is on, and the names go along. Canopy never saves the audio, and keys stay in your system keychain.
+OpenAI and ElevenLabs get the same recording and names over an encrypted WebSocket while dictation is on. Canopy never saves the audio, and keys stay in your system keychain.
 
 ## config
 
-**Settings**, **Voice** has the language, the silence limit, the sounds, holding the shortcut while you speak, and sending a chat message as soon as dictation stops. The same options are under `[voice]` in the [config reference](config-reference).
+**Settings**, **Voice** has the language, silence limit, sounds, hold to talk, and sending a chat message when dictation stops. The same options are under `[voice]` in the [config reference](config-reference).
 
 ## limits
 
