@@ -65,7 +65,6 @@ function location() {
 const key = () => JSON.stringify(location());
 const LANG = { md: "markdown", mdx: "markdown", ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 const PER_FOLDER = 500, TOTAL = 5000, HITS = 200;
-const CODE = new Set(["c", "cc", "cpp", "cs", "css", "go", "h", "hpp", "html", "java", "js", "json", "jsonc", "jsx", "kt", "lua", "mjs", "cjs", "mts", "cts", "php", "py", "rb", "rs", "scss", "sh", "sql", "svelte", "swift", "toml", "ts", "tsx", "vue", "xml", "yaml", "yml", "zig", "zsh"]);
 
 // Every folder that holds one of `files` (relative paths), parents included.
 export function foldersOf(files) {
@@ -105,11 +104,25 @@ async function branchDirectory(path, branch, cwd) {
   });
 }
 
-// Lucide icon for a tree row: folders, markdown notes, code, else a plain file.
-function icon(entry) {
-  if (entry.dir) return "folder";
-  const ext = entry.name.includes(".") ? entry.name.split(".").pop().toLowerCase() : "";
-  return ext === "md" || ext === "mdx" ? "sticky-note" : CODE.has(ext) ? "code" : "file";
+// The icons this folder ships, each with the extensions it stands for. Types the design has no
+// icon for borrow the closest one: other code takes html's brackets, the rest takes plain text.
+const ICONS = Object.fromEntries(Object.entries({
+  rs: "rs", ts: "ts tsx mts cts", js: "js jsx mjs cjs", json: "json jsonc json5", md: "md mdx",
+  css: "css scss sass less", sh: "sh bash zsh fish ps1", toml: "toml yaml yml ini cfg conf env",
+  html: "html htm xml vue svelte astro c cc cpp cs go h hpp java kt lua php py rb sql swift zig",
+  lock: "lock lockb", git: "gitignore gitattributes gitmodules gitkeep", svg: "svg",
+  img: "png jpg jpeg gif webp bmp ico icns tif tiff avif", pdf: "pdf",
+}).flatMap(([icon, exts]) => exts.split(" ").map(ext => [ext, icon])));
+// Lock files whose extension says something else.
+const LOCKS = new Set(["package-lock.json", "pnpm-lock.yaml", "go.sum"]);
+
+// The icon for a tree row.
+function icon(entry, open) {
+  if (entry.dir) return open ? "folder-open" : "folder";
+  const name = entry.name.toLowerCase();
+  if (LOCKS.has(name)) return "lock";
+  const ext = name.includes(".") ? name.split(".").pop() : "";
+  return Object.hasOwn(ICONS, ext) ? ICONS[ext] : "file";
 }
 
 const byteLength = text => encodeURIComponent(text).replace(/%[0-9A-F]{2}/gi, "x").length;
@@ -772,7 +785,7 @@ export default class Files extends View {
         this.show(path, cx);
       })
       .child(entry.dir ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-      .child(svg(`mods/files/${icon(entry)}.svg`).size(14).flex_none().text_color(t.muted))
+      .child(svg(`mods/files/${icon(entry, open)}.svg`).size(14).flex_none().text_color(t.muted))
       .child(div().min_w(0).truncate().text_color(tone ?? t.foreground).child(entry.name))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(hint))
       .when(Boolean(mark), el => el.child(div().text_size(11).text_color(tone).child(mark)));

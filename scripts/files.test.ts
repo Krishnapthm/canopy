@@ -452,3 +452,13 @@ test("Files runs no filter or monitor of the repository to mark a file", async (
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("each tree row gets an icon that ships", async () => {
+  const icon = new Function(`${source.slice(source.indexOf("const ICONS ="), source.indexOf("const byteLength"))}; return icon;`)();
+  const names = ["a.rs", "A.TSX", "b.yaml", "c.py", "package-lock.json", "Cargo.lock", ".gitignore", "README", "x.constructor"];
+  expect(names.map(name => icon({ name }))).toEqual(["rs", "ts", "toml", "html", "lock", "lock", "git", "file", "file"]);
+  expect([icon({ name: "d", dir: true }), icon({ name: "d", dir: true }, true)]).toEqual(["folder", "folder-open"]);
+  for (const name of [...names.map(name => icon({ name })), "folder", "folder-open", "json", "md", "css", "sh", "svg", "img", "pdf", "js"]) {
+    expect(await Bun.file(new URL(`../defaults/mods/files/${name}.svg`, import.meta.url)).exists()).toBe(true);
+  }
+});

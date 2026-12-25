@@ -310,7 +310,7 @@ mod tests {
         let model = |id: &str| ModelInfo { id: id.into(), name: id.to_uppercase(), efforts: vec![], default_effort: None, is_default: false, text_only: false };
         let found = Found { access: Access::Ready, models: vec![model("opus"), model("sonnet")] };
         assert_eq!(serde_json::to_value(group("fast", &profiles, &found)).unwrap(), serde_json::json!({
-            "brain": "fast", "label": "fast", "kind": "cli", "icon": "icons/claude.svg", "tint": false, "access": "ready",
+            "brain": "fast", "label": "fast", "kind": "cli", "icon": "icons/claude.svg", "tint": true, "access": "ready",
             "models": [{"id": "opus", "name": "OPUS", "default": false}, {"id": "sonnet", "name": "SONNET", "default": true}] }));
         let needs = serde_json::to_value(group("a", &profiles, &Found::without_models(Access::NeedsKey))).unwrap();
         assert_eq!((&needs["access"], &needs["kind"], &needs["models"]), (&serde_json::json!("needs_key"), &serde_json::json!("api"), &serde_json::json!([])));
