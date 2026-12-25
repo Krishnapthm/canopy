@@ -457,7 +457,7 @@ impl ChangesView {
         let t = Tokens::of(cx);
         let read = self.shown.as_ref();
         let since = match self.props["since"].as_str() {
-            Some(since) if self.props["base"].is_string() => format!("since {since} started, by anyone"),
+            Some(since) if self.props["base"].is_string() => format!("since {since} started, by anyone, with what was uncommitted before"),
             _ if read.is_some_and(|r| r.against.is_none()) => "not committed yet".into(),
             _ => "since the last commit".into(),
         };

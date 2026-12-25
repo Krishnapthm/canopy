@@ -65,12 +65,13 @@ pub struct FileDiff {
 
 /// Text draws a tab as nothing: pad each to the next 4-column stop.
 fn untab(line: &str) -> String {
-    let line = match line.char_indices().nth(LINE) { Some((at, _)) => &line[..at], None => line };
+    let (line, cut) = match line.char_indices().nth(LINE) { Some((at, _)) => (&line[..at], true), None => (line, false) };
     let mut out = String::with_capacity(line.len());
     for (i, part) in line.trim_end_matches('\r').split('\t').enumerate() {
         if i > 0 { out.push_str(&" ".repeat(4 - out.chars().count() % 4)); }
         out.push_str(part);
     }
+    if cut { out.push_str("… (line truncated)"); }
     out
 }
 
