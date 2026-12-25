@@ -623,7 +623,10 @@ impl AppWindow {
         for target in targets {
             if is_open(&target, self) { continue; }
             self.keep_comment_draft(&target, cx);
+            // Closed is not sent: what is stored stays in the list.
+            let stored = self.canvas_state.comment_sets.get(&target).filter(|set| !set.comments.is_empty()).cloned();
             removed |= self.forget_comment_set(&target, cx);
+            if let (Some(set), Some(shelved)) = (stored, &mut self.canvas_state.comment_shelved) { shelved.insert(target.clone(), set); }
             self.canvas_state.comment_ui.remove(&target);
             self.canvas_state.comment_sending.remove(&target);
         }
@@ -711,8 +714,6 @@ impl AppWindow {
             self.canvas_state.comment_inputs.remove(&comment.id);
             self.canvas_state.comment_enters.remove(&comment.id);
         }
-        // Closed is not sent: what is stored stays in the list.
-        if !set.comments.is_empty() && let Some(shelved) = &mut self.canvas_state.comment_shelved { shelved.insert(target.clone(), set); }
         true
     }
 

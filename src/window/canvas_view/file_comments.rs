@@ -376,6 +376,7 @@ impl AppWindow {
             if let Some(line) = jump {
                 editor.update(cx, |state, cx| state.set_cursor_position(gpui_base::input::Position::new(line.saturating_sub(1), 0), window, cx));
             }
+            // shortcut: an edit that keeps the length leaves cards where they were until the next one.
             let mut hasher = std::hash::DefaultHasher::new();
             (editor.entity_id(), editor.read(cx).text().len()).hash(&mut hasher);
             for (_, id, _) in &anchors { id.hash(&mut hasher); }
