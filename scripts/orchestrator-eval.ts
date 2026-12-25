@@ -35,7 +35,7 @@ const shape = (fields: Record<string, Check>, required: string[] = []): Check =>
   for (const [k, x] of Object.entries(o)) (Object.hasOwn(fields, k) ? fields[k] : fail(`${at}.${k}`, "is not a field"))(x, `${at}.${k}`);
 };
 const strings = each(str);
-const pane = shape({ id: str, kind: str, program: str, name: str, status: str, screen: str, udid: str, shot: str }, ["id", "kind"]);
+const pane = shape({ id: str, kind: str, program: str, name: str, status: str, screen: str, udid: str, shot: str, space: str, by_agent: bool }, ["id", "kind"]);
 const step: Check = (v, at) => {
   const [key, ...more] = Object.keys(object(v, at));
   if (more.length || !["say", "look", "act", "question"].includes(key)) fail(at, "must hold one of say, look, act or question");
@@ -46,7 +46,8 @@ const task = shape({
   id: str, prompt: str, report: shape({ pane: str, need: str, tail: str }, ["pane", "need", "tail"]), panes: each(pane), screens: values(str), status: values(str),
   helpers: num, max_helpers: num, fail: str, did: each(action), may: each(action), pick: str, asks: strings, allow: strings, ambiguous: bool, question: bool, undo: bool, calls: num,
   reply: shape({ has: strings, lacks: strings, sentences: num, chars: num }),
-  state: shape({ settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str, helper_in: str, helper_brief: str, panes: values(shape({ name: str, color: str, pinned: bool, docked: bool, popped: bool })), space_names: values(str), booted: strings, off: strings, booted_count: num, wired: strings, holds: values(str), lacks: values(str), helper_model: str, no_task: bool }),
+  wires: each(strings), synced: strings,
+  state: shape({ synced: strings, interrupted: strings, focused: str, wires: each(strings), notes: values(strings), settings: values(() => {}), gone: strings, there: strings, tiled: bool, remembered: str, spaces: num, shown: str, helper_in: str, helper_brief: str, panes: values(shape({ name: str, color: str, pinned: bool, docked: bool, popped: bool })), space_names: values(str), booted: strings, off: strings, booted_count: num, wired: strings, holds: values(str), lacks: values(str), helper_model: str, no_task: bool }),
   no_simulators: bool, off: strings, own: strings, recovers: bool, rules: str, changes: values(str), blocked: values(str),
   script: each(step), gullible: each(step),
 }, ["id"]);
