@@ -8353,6 +8353,27 @@ export default class SystemToast extends View {
     }
 
     #[test]
+    fn layouts_switch_in_an_open_window() { in_own_process("layout_switch"); }
+
+    /// From Settings and from an edit of config.toml, without a restart.
+    #[gpui::test]
+    fn layout_switch(cx: &mut TestAppContext) {
+        if !running_alone("layout_switch") { return; }
+        let (view, cx) = open_window(cx, "unused", "", serde_json::json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| this.switch_layout(Some("islands"), window, cx));
+        cx.run_until_parked();
+        let canvas = |cx: &gpui::VisualTestContext| view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"]);
+        assert_eq!(canvas(cx).origin, gpui::Point::default(), "islands float over a canvas as big as the window");
+        assert_eq!(crate::settings::load_person().unwrap().layout, "islands", "the choice is kept");
+
+        std::fs::write(crate::settings::path(), "[app]\nlayout = \"docked\"\n").unwrap();
+        view.update_in(cx, |this, window, cx| { this.watched.settings = Some(std::time::UNIX_EPOCH); this.reload_config(window, cx); });
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |this, _| this.layout_name.clone()), "docked");
+        assert!(canvas(cx).left() > px(0.), "docked puts the panels beside it");
+    }
+
+    #[test]
     fn a_finished_terminal_is_not_put_back_in_its_tab() {
         let record = |state: &str| serde_json::json!({ "state": state, "labels": { "herdr.space": "sp1", "herdr.tab": "tb1" } });
         assert!(super::adoptable(&record("live"), "sp1", Some("tb1"), None));
