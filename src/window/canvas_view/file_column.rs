@@ -20,7 +20,7 @@ impl Segment {
     fn name(self) -> &'static str { match self { Self::Files => "files", Self::Changes => "changes", Self::Comments => "comments" } }
     fn label(self) -> &'static str { match self { Self::Files => "Files", Self::Changes => "Changes", Self::Comments => "Comments" } }
     fn current() -> Self { Self::parse(mods::shared(Self::KEY).as_ref()) }
-    fn show(self) { mods::set_shared(Self::KEY.into(), json!(self.name())); }
+    pub(super) fn show(self) { mods::set_shared(Self::KEY.into(), json!(self.name())); }
 }
 
 /// The fields of the strip and the column head, which live as long as what they edit.

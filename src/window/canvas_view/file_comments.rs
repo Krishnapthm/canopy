@@ -211,7 +211,7 @@ impl AppWindow {
                 })
             };
             let change = self.act(cx, move |this, (): (), window, cx| this.open_list_agent_menu(to.clone(), window, cx));
-            rows = rows.child(div().flex().flex_none().min_w_0().items_center().gap(u(2.)).mx(u(4.)).my(u(8.))
+            rows = rows.child(div().debug_selector(|| "files-comments-send".into()).flex().flex_none().min_w_0().items_center().gap(u(2.)).mx(u(4.)).my(u(8.))
                 .child(IconButton::new("files-comments-send").child(div().min_w_0().truncate().child(label)).shrink()
                     .size(ButtonSize::Sm).variant(Variant::Default).on_click(move |_, window, cx| send((), window, cx)))
                 .when(pick, |row| row.child(IconButton::icon("files-comments-agent", "icons/chevron-down.svg", "Send to another agent")
@@ -552,5 +552,170 @@ mod large_file_tests {
         assert!(rows.len() < 100 && rows.contains(&30_000), "{rows:?}");
         // A window of under 100 lines holds one card; the frame may be drawn more than once.
         assert!((1..=4).contains(&built.get()), "{} cards built", built.get());
+    }
+}
+
+/// The comments as a user meets them: a window with the docked layout, its own app home.
+#[cfg(test)]
+mod window_tests {
+    use super::super::super::tests::{in_own_process, open_window, running_alone};
+    use super::{AppWindow, Target};
+    use gpui::{Entity, Focusable as _, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size};
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    const CLOSE: &str = "window::canvas_view::file_comments::window_tests::a_closed_file_keeps_its_half_written_comment_flow";
+    const ASK: &str = "window::canvas_view::file_comments::window_tests::ask_fills_the_prompt_flow";
+    const FAIL: &str = "window::canvas_view::file_comments::window_tests::a_failed_send_all_keeps_every_comment_flow";
+
+    #[test]
+    fn a_closed_file_keeps_its_half_written_comment() { in_own_process(CLOSE); }
+    #[test]
+    fn ask_fills_the_prompt_and_sends_nothing() { in_own_process(ASK); }
+    #[test]
+    fn a_failed_send_all_keeps_every_comment() { in_own_process(FAIL); }
+
+    fn docked(cx: &mut TestAppContext) -> (Entity<AppWindow>, &mut VisualTestContext) {
+        let layout = serde_json::from_str(include_str!("../../../defaults/layouts/docked.json")).unwrap();
+        let (view, cx) = open_window(cx, "comments", "", layout);
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    /// A file of 200 numbered lines in the test's own home.
+    fn file(name: &str) -> PathBuf {
+        let path = PathBuf::from(std::env::var("HOME").unwrap()).join(name);
+        std::fs::write(&path, (1..=200).map(|n| format!("line {n}\n")).collect::<String>()).unwrap();
+        path
+    }
+
+    fn open(view: &Entity<AppWindow>, cx: &mut VisualTestContext, path: &std::path::Path) {
+        view.update_in(cx, |this, window, cx| this.open_preview(json!({"path":path}), true, window, cx));
+        frames(view, cx);
+    }
+
+    /// Mods build their views and the editor lays out over a few frames.
+    fn frames(view: &Entity<AppWindow>, cx: &mut VisualTestContext) {
+        for _ in 0..4 {
+            cx.run_until_parked();
+            view.update(cx, |_, cx| cx.notify());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    }
+
+    fn click(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    }
+
+    #[gpui::test]
+    fn a_closed_file_keeps_its_half_written_comment_flow(cx: &mut TestAppContext) {
+        if !running_alone(CLOSE) { return; }
+        let (view, cx) = docked(cx);
+        let path = file("notes.rs");
+        open(&view, cx, &path);
+        let target = Target::File(path.clone());
+        // The gutter's + on line 150, then half a sentence typed into the card.
+        view.update_in(cx, |this, window, cx| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let start = text.find("line 150").unwrap();
+            let reply = this.run_as("canvas.pane_comment_add", json!({"target":target,
+                "anchor":{"kind":"text","start":start,"end":start + 8,"quote":"line 150"},"text":""}), true, window, cx);
+            assert!(reply["error"].is_null(), "{reply}");
+        });
+        frames(&view, cx);
+        view.update_in(cx, |this, window, cx| {
+            let (id, _) = this.canvas_state.comment_drafts[&target].clone();
+            let input = this.canvas_state.comment_inputs[&id].clone();
+            input.update(cx, |input, cx| { input.focus(window, cx); input.set_value("half a tho", window, cx); });
+            assert!(input.read(cx).focus_handle(cx).is_focused(window));
+            // What the close key runs.
+            let reply = this.run_as("panel.close_tab", json!({"path":path}), true, window, cx);
+            assert!(reply["error"].is_null(), "{reply}");
+        });
+        frames(&view, cx);
+        let stored = crate::comments::Store::app_home().load(target.clone(), None).unwrap().set.comments;
+        assert_eq!(stored.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["half a tho"]);
+
+        // A diff comment on the same file joins it: one list, a count of two.
+        view.update_in(cx, |this, window, cx| {
+            this.comment_on_line(path.clone(), crate::comments::LineSide::New, 3, "line 3".into(), point(px(600.), px(300.)), window, cx);
+            let (id, _) = this.canvas_state.comment_drafts[&target].clone();
+            this.canvas_state.comment_inputs[&id].clone().update(cx, |input, cx| input.set_value("from the diff", window, cx));
+            this.commit_comment(&target, &id, window, cx).unwrap();
+            assert!(this.canvas_state.file.is_none(), "the file is closed");
+            assert_eq!(this.space_comments().len(), 2, "the segment's count and its list");
+        });
+        super::super::file_column::Segment::Comments.show();
+        frames(&view, cx);
+        assert!(cx.debug_bounds("files-comment-1").is_some() && cx.debug_bounds("files-comment-2").is_none());
+
+        // Pressing the row of line 150 opens the closed file there.
+        let row = view.read_with(cx, |this, _| this.space_comments().iter().position(|(_, c)| c.text == "half a tho").unwrap());
+        let at = cx.debug_bounds(if row == 0 { "files-comment-0" } else { "files-comment-1" }).unwrap().center();
+        click(cx, at);
+        frames(&view, cx);
+        view.update(cx, |this, cx| {
+            let editor = this.slot_editor(&super::FileHost::Panel.slot(path.to_str().unwrap()), cx).expect("the file is open in its source");
+            let rows = editor.read(cx).visible_row_range().expect("the editor was drawn");
+            assert!(rows.contains(&149), "{rows:?}");
+        });
+    }
+
+    #[gpui::test]
+    fn ask_fills_the_prompt_flow(cx: &mut TestAppContext) {
+        if !running_alone(ASK) { return; }
+        let (view, cx) = docked(cx);
+        let path = file("ask.rs");
+        open(&view, cx, &path);
+        // Highlight the first lines of the editor.
+        let page = view.read_with(cx, |this, _| this.bounds.borrow()["canvas-panel"]);
+        let from = page.origin + point(px(75.), px(48.));
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(from + point(px(30.), px(22.)), MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(from + point(px(30.), px(22.)), MouseButton::Left, Modifiers::default());
+        frames(&view, cx);
+        let bar = cx.debug_bounds("selection-bar").expect("highlighting offers Comment and Ask");
+        click(cx, point(bar.right() - px(20.), bar.center().y));
+        frames(&view, cx);
+        view.update(cx, |this, cx| {
+            let prompt = this.chat_view.as_ref().expect("the orchestrator is open").view.read(cx).prompt.clone();
+            let text = prompt.read(cx).text(cx);
+            assert!(text.contains("ask.rs line") && text.contains("> "), "{text:?}");
+            assert!(this.canvas_state.comment_drafts.is_empty(), "asking is no comment");
+        });
+    }
+
+    #[gpui::test]
+    fn a_failed_send_all_keeps_every_comment_flow(cx: &mut TestAppContext) {
+        if !running_alone(FAIL) { return; }
+        let (view, cx) = docked(cx);
+        let targets = ["a.rs", "b.rs"].map(|name| Target::File(file(name)));
+        view.update_in(cx, |this, window, cx| {
+            // An agent waiting for an approval takes no paste, so the delivery fails at once.
+            this.listed_once = false;
+            this.live.insert("t1".into(), json!({"state":"live","pid":1,"status":"blocked","app":"claude-code"}));
+            for target in &targets {
+                for line in [1, 2] {
+                    let reply = this.run_as("canvas.pane_comment_add", json!({"target":target,
+                        "anchor":{"kind":"line","side":"new","line":line,"quote":"line"},"text":"keep me"}), true, window, cx);
+                    assert!(reply["error"].is_null(), "{reply}");
+                }
+            }
+        });
+        super::super::file_column::Segment::Comments.show();
+        frames(&view, cx);
+        let send = cx.debug_bounds("files-comments-send").expect("the list offers Send all");
+        click(cx, send.origin + point(px(20.), send.size.height / 2.));
+        frames(&view, cx);
+        view.update(cx, |this, _| {
+            assert!(this.canvas_state.comment_sending.is_empty(), "the delivery ended");
+            assert_eq!(this.space_comments().len(), 4);
+            assert!(this.overlays.iter().filter_map(|o| this.copies.get(&format!("overlay:{}", o.id))).any(|c| c.inst.props["title"] == "Comment was not sent"), "it says so");
+        });
+        for target in targets {
+            assert_eq!(crate::comments::Store::app_home().load(target, None).unwrap().set.comments.len(), 2);
+        }
     }
 }
