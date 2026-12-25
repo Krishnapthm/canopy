@@ -192,6 +192,93 @@ fn a_helper_after_go_headless(cx: &mut TestAppContext) {
     }
 }
 
+const RETRY_FILES: &str = "window::chat_pane::window_tests::retry_while_files_load_headless";
+
+#[test]
+fn a_retry_goes_although_other_files_are_loading() { in_own_process(RETRY_FILES); }
+
+#[gpui::test]
+fn retry_while_files_load_headless(cx: &mut TestAppContext) {
+    if !running_alone(RETRY_FILES) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-retry-load");
+    let notes = home.old.join("notes.txt");
+    std::fs::write(&notes, "text").unwrap();
+    view.update_in(cx, |this, window, cx| {
+        say(this, "first", window, cx);
+        done(this, window, cx);
+        say(this, &crate::brain::files::with_files("read it", [notes.as_path()]), window, cx);
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        event(this, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, window, cx);
+        // Another message's files are still being read when the fold ends.
+        this.chat.loading = true;
+        done(this, window, cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |this, _| assert!(this.chat.running(), "the message went again"));
+}
+
+const BROKEN: &str = "window::chat_pane::window_tests::broken_config_headless";
+
+#[test]
+fn a_broken_config_still_answers_a_tool_call_and_stops() { in_own_process(BROKEN); }
+
+#[gpui::test]
+fn broken_config_headless(cx: &mut TestAppContext) {
+    if !running_alone(BROKEN) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-broken");
+    view.update_in(cx, |this, window, cx| {
+        say(this, "look around", window, cx);
+        std::fs::write(crate::config::path(), "[brains").unwrap();
+        event(this, BrainEvent::Tool { id: ToolCallId("call".into()), tool: Tool::Look, args: json!({"what": "memory", "target": "x"}) }, window, cx);
+        assert!(matches!(thread(&home.old).last(), Some(Entry::Tool { ok: Some(false), .. })), "answered, and the step says so");
+        this.chat_command("chat.stop", &json!({}), window, cx);
+        done(this, window, cx);
+        assert!(!this.chat.running());
+    });
+}
+
+const LOADING: &str = "window::chat_pane::window_tests::switch_while_files_load_headless";
+
+#[test]
+fn a_space_switch_while_files_load_sends_to_the_thread_written_in() { in_own_process(LOADING); }
+
+#[gpui::test]
+fn switch_while_files_load_headless(cx: &mut TestAppContext) {
+    if !running_alone(LOADING) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-switch-load");
+    let (notes, deck) = (home.old.join("notes.txt"), home.old.join("deck.pptx"));
+    std::fs::write(&notes, "text").unwrap();
+    std::fs::write(&deck, b"PK\x03\x04\0\0").unwrap();
+    let send = |this: &mut AppWindow, file: &std::path::Path, window: &mut Window, cx: &mut Context<AppWindow>| {
+        say(this, &crate::brain::files::with_files("read it", [file]), window, cx);
+    };
+    let new_space = view.update_in(cx, |this, window, cx| {
+        send(this, &notes, window, cx);
+        let new_space = this.run_as("space.new", json!({"folder": home.new}), true, window, cx)["space"].as_str().unwrap().to_owned();
+        this.run_as("space.select", json!({"id": new_space}), true, window, cx);
+        this.chat_follow_space(window, cx);
+        assert_eq!(this.chat.current(), &Project::folder(&home.old), "held while the file is read");
+        new_space
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        assert!(matches!(thread(&home.old).as_slice(), [Entry::User { .. }]) && this.chat.running());
+        done(this, window, cx);
+        assert_eq!(this.chat.current(), &Project::folder(&home.new));
+        // A file that cannot be read starts no turn: the chat moves on all the same.
+        this.run_as("space.select", json!({"id": home.old_space}), true, window, cx);
+        this.chat_follow_space(window, cx);
+        send(this, &deck, window, cx);
+        this.run_as("space.select", json!({"id": new_space}), true, window, cx);
+        this.chat_follow_space(window, cx);
+        assert_eq!(this.chat.current(), &Project::folder(&home.old));
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |this, _| assert_eq!(this.chat.current(), &Project::folder(&home.new)));
+}
+
 const SPACES: &str = "window::chat_pane::window_tests::a_turn_that_switches_headless";
 
 #[test]
@@ -303,14 +390,14 @@ fn overflow_and_brain_switch_headless(cx: &mut TestAppContext) {
 const OPEN_CARDS: &str = "window::chat_pane::window_tests::stop_and_switch_with_cards_headless";
 
 #[test]
-fn stop_and_a_space_switch_close_open_cards_and_a_click_unblocks() { in_own_process(OPEN_CARDS); }
+fn stop_closes_open_cards_and_a_space_switch_keeps_them() { in_own_process(OPEN_CARDS); }
 
 #[gpui::test]
 fn stop_and_switch_with_cards_headless(cx: &mut TestAppContext) {
     if !running_alone(OPEN_CARDS) { return; }
     let (view, cx, home) = chat_window(cx, "chat-cards");
     let ask = || BrainEvent::Tool { id: ToolCallId("q".into()), tool: Tool::Ask, args: json!({"questions": [{"text": "Which?", "choices": [{"label": "a"}, {"label": "b"}]}]}) };
-    view.update_in(cx, |this, window, cx| {
+    let new_space = view.update_in(cx, |this, window, cx| {
         let picked = json!({"id": "q", "answers": [["a"]]});
         say(this, "ask me", window, cx);
         event(this, ask(), window, cx);
@@ -349,7 +436,7 @@ fn stop_and_switch_with_cards_headless(cx: &mut TestAppContext) {
         let ran = this.canvas_state.doc.panes.last().unwrap().id.clone();
         assert_eq!(this.cwds.get(&ran).map(PathBuf::from), Some(home.old.clone()));
         done(this, window, cx);
-        // Following again, the user's own switch cuts the turn off with its cards.
+        // Following again, the user's own switch leaves the turn, its card and its folder alone.
         this.run_as("space.select", json!({"id": home.old_space}), true, window, cx);
         this.chat.set_follow(true);
         this.chat_follow_space(window, cx);
@@ -359,12 +446,29 @@ fn stop_and_switch_with_cards_headless(cx: &mut TestAppContext) {
         assert!(this.chat.act_waiting());
         let new_space = this.model.spaces.iter().find(|s| s.folder == home.new.display().to_string()).unwrap().id.clone();
         this.run_as("space.select", json!({"id": new_space}), true, window, cx);
+        new_space
     });
     cx.run_until_parked();
-    view.update_in(cx, |this, _, _| {
-        assert_eq!(this.chat.current(), &Project::folder(&home.new));
-        assert!(!this.chat.running() && !this.chat.act_waiting());
-        assert!(this.chat.answer("q", &[vec!["a".into()]]).is_err());
+    view.update_in(cx, |this, window, cx| {
+        assert_eq!(this.chat.current(), &Project::folder(&home.old));
+        assert!(this.chat.running() && this.chat.act_waiting());
+        let before = this.canvas_state.doc.panes.len();
+        this.chat_command("chat.approve", &json!({"id": "act-4", "decision": "allow"}), window, cx);
+        assert_eq!(this.canvas_state.doc.panes.len(), before + 1, "the card still runs");
+        let ran = this.canvas_state.doc.panes.last().unwrap().id.clone();
+        assert_eq!(this.cwds.get(&ran).map(PathBuf::from), Some(home.old.clone()), "in the turn's folder");
+        // Closing another space is not the turn going anywhere.
+        this.person.orchestrator_confirm = crate::tier::Confirm::Never;
+        let third = home.new.parent().unwrap().join("third");
+        std::fs::create_dir_all(&third).unwrap();
+        let third = this.run_as("space.new", json!({"folder": third}), true, window, cx)["space"].as_str().unwrap().to_owned();
+        listed(this, window, cx);
+        this.run_as("space.select", json!({"id": new_space}), true, window, cx);
+        act(this, json!([{"do": "close", "space": third}]), window, cx);
+        assert!(this.model.space(&third).is_none());
+        assert_eq!(this.chat.going(), None);
+        done(this, window, cx);
+        assert_eq!(this.chat.current(), &Project::folder(&home.new), "the chat follows once the turn ends");
     });
 }
 

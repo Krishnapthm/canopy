@@ -984,7 +984,10 @@ impl Canvas for Hands<'_, '_> {
     fn close_space(&mut self, space: &SpaceId) -> Result<(), String> {
         // Again: an approval card may have waited while the user typed.
         if let Some(why) = self.app.space_blocker(&space.0) { return Err(format!("it stays open: {why}")); }
-        self.switching(|hands| hands.command("space.close", json!({"id": space.0, "confirmed": true})))?;
+        let close = |hands: &mut Self| hands.command("space.close", json!({"id": space.0, "confirmed": true}));
+        // Only closing the shown space moves the view. Elsewhere, the shown one is the user's own
+        // place, not where the list went.
+        if self.app.shown_space().as_ref() == Some(&space.0) { self.switching(close)?; } else { close(self)?; }
         if self.app.model.space(&space.0).is_some() { return Err("the space did not close".into()); }
         Ok(())
     }

@@ -200,6 +200,7 @@ impl AppWindow {
     pub(in crate::window) fn chat_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // Needs no brain, so it works even when the profiles do not load.
         if name == "chat.toggle" { return self.toggle_orchestrator(window, cx); }
+        if name == "chat.stop" { return self.chat_stop(cx); }
         let profiles = match Profiles::load() {
             Ok(p) => p,
             Err(e) => return self.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
@@ -228,22 +229,22 @@ impl AppWindow {
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
                 if files::split(body).1.is_empty() { return self.chat_message(body, vec![], &profiles, window, cx); }
+                // One message's files at a time: a second Enter would send it twice. A retry
+                // after a fold is not held back by this.
+                if self.chat.loading { return; }
+                self.chat.loading = true;
                 let text = body.to_owned();
-                self.chat_load(body, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
-                    (Ok(files), Ok(profiles)) => this.chat_message(&text, files, &profiles, window, cx),
-                    (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
-                    (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
+                self.chat_load(body, &profiles, window, cx, move |this, loaded, window, cx| {
+                    this.chat.loading = false;
+                    match (loaded, Profiles::load()) {
+                        (Ok(files), Ok(profiles)) => this.chat_message(&text, files, &profiles, window, cx),
+                        (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
+                        (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
+                    }
+                    // The chat held this thread while the files were read: with no turn now, it
+                    // moves to the space shown.
+                    this.chat_follow_space(window, cx);
                 });
-            }
-            "chat.stop" => {
-                self.chat.stop_act();
-                let asked = self.chat.stop_ask();
-                self.chat_send(asked, cx);
-                if let Some((pending, card)) = self.chat.drop_act() {
-                    self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
-                    self.chat_send(vec![card], cx);
-                }
-                self.chat.command(BrainCommand::Interrupt);
             }
             "chat.undo" => self.chat_undo(&profiles, window, cx),
             "chat.answer" => {
@@ -313,6 +314,18 @@ impl AppWindow {
             },
             other => self.fail(format!("{other} is not a chat command")),
         }
+    }
+
+    /// Stops the turn: its list, the question or card that waits, and the brain's own work.
+    fn chat_stop(&mut self, cx: &mut Context<Self>) {
+        self.chat.stop_act();
+        let asked = self.chat.stop_ask();
+        self.chat_send(asked, cx);
+        if let Some((pending, card)) = self.chat.drop_act() {
+            self.chat.tool_reply(pending.call, ToolReply::error("The user stopped the turn. Nothing was changed."));
+            self.chat_send(vec![card], cx);
+        }
+        self.chat.command(BrainCommand::Interrupt);
     }
 
     /// The API profile `name`, else the one in use, or a toast that says there is none.
@@ -546,22 +559,19 @@ impl AppWindow {
         }).detach();
     }
 
-    /// Reads the files `text` lists, off the UI thread, for the brain in use, then runs `then`.
-    /// One load at a time; one that ends on another thread sends nothing.
+    /// Reads the files `text` lists, off the UI thread, for the brain in use, then runs `then`,
+    /// always: a load that ends on another thread gets an error.
     fn chat_load(&mut self, text: &str, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Result<Vec<files::Part>, String>, &mut Window, &mut Context<Self>) + 'static)
     {
-        if self.chat.loading { return; }
         let accepts = match self.chat_installed().and_then(|()| self.chat.accepts(profiles, &self.person)) {
             Ok(accepts) => accepts,
             Err(e) => return then(self, Err(e), window, cx),
         };
-        self.chat.loading = true;
         let (thread, paths) = (self.chat.trace_thread(), files::split(text).1);
         cx.spawn_in(window, async move |this, cx| {
             let loaded = cx.background_executor().spawn(async move { files::load(&paths, accepts) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.chat.loading = false;
                 let loaded = if this.chat.trace_thread() == thread { loaded } else { Err("The chat moved to another thread while the files were read.".into()) };
                 then(this, loaded, window, cx);
             });
@@ -646,7 +656,10 @@ impl AppWindow {
         // config.toml is read only for the events that need it: a reply streams many deltas.
         let Some(event) = event else {
             let ended = self.chat.detach(generation);
-            if !ended.is_empty() && let Ok(profiles) = Profiles::load() { self.chat_send(ended, cx); self.chat_push_state(&profiles, cx); }
+            if !ended.is_empty() {
+                self.chat_send(ended, cx);
+                if let Ok(profiles) = Profiles::load() { self.chat_push_state(&profiles, cx); }
+            }
             self.chat_apply_queued(window, cx);
             self.chat_follow_space(window, cx);
             return self.chat_housekeeping(window, cx);
@@ -655,10 +668,18 @@ impl AppWindow {
         let Some(mapped) = self.chat.on_event(generation, event, now) else { return };
         self.chat_send(mapped.push, cx);
         if mapped.state && let Ok(profiles) = Profiles::load() { self.chat_push_state(&profiles, cx); }
-        if let Some((call, tool, args)) = mapped.tool
-            && let Ok(profiles) = Profiles::load()
-        {
-            self.chat_tool(call, tool, args, &profiles, window, cx);
+        // Every call gets an answer: a brain waits for it.
+        if let Some((call, tool, args)) = mapped.tool {
+            match Profiles::load() {
+                Ok(profiles) => self.chat_tool(call, tool, args, &profiles, window, cx),
+                Err(e) => {
+                    let reply = ToolReply::error(format!("Nothing was done. config.toml cannot be read: {e}"));
+                    let step = self.chat.looked(&call, &reply);
+                    self.chat_send(step, cx);
+                    self.chat.tool_reply(call, reply);
+                    self.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx);
+                }
+            }
         }
         if let Some(alert) = mapped.alert { self.chat_alert(alert, window, cx); }
         if mapped.done.is_none() && mapped.problem.is_none() { return; }
@@ -669,7 +690,16 @@ impl AppWindow {
         {
             self.chat_toast("Could not write the memory journal", e, Level::Error, None, window, cx);
         }
-        let Ok(profiles) = Profiles::load() else { return };
+        let profiles = match Profiles::load() {
+            Ok(profiles) => profiles,
+            Err(e) => {
+                // Nothing can be folded or sent again: the turn is over, and the person is told why.
+                self.chat.overflow_cancel();
+                self.chat_follow_space(window, cx);
+                let why = mapped.problem.map_or(e.clone(), |(message, _)| format!("{message} {e}"));
+                return self.chat_toast("The chat cannot read its brains", why, Level::Error, Some(open_config()), window, cx);
+            }
+        };
         if mapped.done.is_some() { self.chat_push_state(&profiles, cx); }
         if let Some((message, fix)) = mapped.problem { self.chat_problem(&message, fix, &profiles, window, cx); }
         if let Some(usage) = mapped.done {
@@ -721,24 +751,29 @@ impl AppWindow {
     }
 
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
-        let resend = self.chat.overflow_resend();
+        let (resend, here) = (self.chat.overflow_resend(&job), self.chat.shows(&job));
         match self.chat.finish_compaction(job, reply) {
-            Ok(()) => if let (Some(ask), Ok(profiles)) = (resend, Profiles::load()) {
-                if files::split(&ask).1.is_empty() { return self.chat_resend(&ask, vec![], &profiles, window, cx); }
-                // The thread keeps paths only, so the files are read again.
-                let text = ask.clone();
-                return self.chat_load(&text, &profiles, window, cx, move |this, loaded, window, cx| match (loaded, Profiles::load()) {
-                    (Ok(files), Ok(profiles)) => this.chat_resend(&ask, files, &profiles, window, cx),
-                    (loaded, profiles) => {
-                        this.chat.overflow_cancel();
-                        this.chat_follow_space(window, cx);
-                        let why = loaded.err().or(profiles.err()).unwrap_or_default();
-                        this.chat_toast("Not sent again", why, Level::Warning, Some(open_chat()), window, cx);
-                    }
+            Ok(()) => if let Some(sent) = resend {
+                let profiles = match Profiles::load() {
+                    Ok(profiles) => profiles,
+                    Err(e) => return self.chat_not_resent(e, window, cx),
+                };
+                // The thread keeps paths only, so the files are read again. A report's text
+                // names none: what a helper printed is never read as a file list.
+                let paths: Vec<std::path::PathBuf> = match sent {
+                    chat::Sent::User { texts, .. } => texts.iter().flat_map(|t| files::split(t).1).collect(),
+                    chat::Sent::Report(_) => vec![],
+                };
+                if paths.is_empty() { return self.chat_resend(vec![], &profiles, window, cx); }
+                let text = files::with_files("", paths.iter().map(std::path::PathBuf::as_path));
+                return self.chat_load(&text, &profiles, window, cx, |this, loaded, window, cx| match (loaded, Profiles::load()) {
+                    (Ok(files), Ok(profiles)) => this.chat_resend(files, &profiles, window, cx),
+                    (loaded, profiles) => this.chat_not_resent(loaded.err().or(profiles.err()).unwrap_or_default(), window, cx),
                 });
             },
             Err(e) => {
-                self.chat.overflow_cancel();
+                // Another thread's wait is not this fold's to end.
+                if here { self.chat.overflow_cancel(); }
                 self.chat_toast("Could not summarize the thread", e, Level::Warning, Some(open_chat()), window, cx);
             }
         }
@@ -747,14 +782,22 @@ impl AppWindow {
         self.chat_housekeeping(window, cx);
     }
 
+    /// The message that overflowed cannot go again: the person is told, and the chat is free.
+    fn chat_not_resent(&mut self, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat.overflow_cancel();
+        self.chat_follow_space(window, cx);
+        self.chat_toast("Not sent again", why, Level::Warning, Some(open_chat()), window, cx);
+    }
+
     /// The thread was too long for the model: its older turns are folded, so the same message goes again, once.
-    fn chat_resend(&mut self, ask: &str, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+    fn chat_resend(&mut self, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = self.chat_start(profiles, window, cx) {
             self.chat.overflow_cancel();
             self.chat_follow_space(window, cx);
             return self.chat_toast("The brain could not start", e, Level::Error, Some(open_config()), window, cx);
         }
-        let (mut command, events) = self.chat.resend(ask);
+        let scene = self.orchestrator_scene();
+        let (mut command, events) = self.chat.resend(scene);
         if let BrainCommand::SendUser(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
@@ -864,7 +907,7 @@ impl AppWindow {
             && let Ok(profiles) = Profiles::load()
         {
             self.chat_push_thread(&profiles, cx);
-            // Leaving a thread cuts its turn off.
+            // The thread left behind may still have a trace to write.
             self.chat_write_trace(window, cx);
         }
     }
@@ -874,7 +917,9 @@ impl AppWindow {
         // A broken file was already reported by the settings loader.
         if let Some(slot) = &self.chat_view { slot.view.update(cx, |view, cx| view.set_prefs(&self.person, cx)); }
         let Ok(profiles) = Profiles::load() else { return };
-        if self.chat.set_follow(self.person.orchestrator_follow_space) { self.chat_push_thread(&profiles, cx); self.chat_write_trace(window, cx); }
+        self.chat.configure_follow(self.person.orchestrator_follow_space);
+        self.chat_follow_space(window, cx);
+        self.chat_push_state(&profiles, cx);
         let problems = profiles.program_problems(&self.person);
         if !problems.is_empty() {
             self.chat_toast("A brain profile cannot run", problems.join("\n"), Level::Warning, Some(open_config()), window, cx);
