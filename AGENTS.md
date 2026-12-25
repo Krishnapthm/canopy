@@ -55,6 +55,11 @@ Read AGENTS.local.md too when present.
   https://krishnapthm.github.io/canopy/docs/. The orchestrator reviews docs for
   accuracy and clarity before a phase is done and fixes what falls short.
   Document what you touch, not the whole app.
+- All documentation lives on that site. Nothing goes to the GitHub wiki.
+- Docs are for people and for any AI. A page must make sense when copied alone
+  into an LLM, and a newcomer must learn the idea behind an agent feature from
+  its short `## how it works`. The site serves every page as Markdown and lists
+  them in `/llms.txt`; doc-style.md has the rules.
 
 ## Principles
 
@@ -182,10 +187,11 @@ change more than herdr does. These rules apply to every change, no exceptions.
   change touches gets a config.toml setting with a sensible default: a
   `person_settings!` entry in src/settings.rs with its section and help text,
   validated where it is parsed. Prefer typed enums over free strings.
-- **Documented in the same change.** docs/site/content/config-reference.md is
-  generated from that table; regenerate it with
-  `CANOPY_WRITE_DOCS=1 cargo test reference_page`, and explain each new key in
-  defaults/AGENTS.md (## The person) and on the feature's own docs page.
+- **Documented in the same change.** The settings tables on each feature's docs
+  page are generated from that table; regenerate them with
+  `CANOPY_WRITE_DOCS=1 cargo test reference_page`. A new section also names its
+  page in `SETTINGS_PAGES` (src/config.rs). Explain each new key in
+  defaults/AGENTS.md (## The person).
 - **Never finish without the config answer.** Do not end a task, hand off,
   open a PR or report done before you have asked about the config.toml
   surface and got an answer. Without an answer, stop with `needs input`.

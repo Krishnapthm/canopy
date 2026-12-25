@@ -102,6 +102,14 @@ scripts/dev
 
 `--locked` builds exactly the dependency versions pinned in `Cargo.lock`. `scripts/dev` opens a development window with its own scratch home and core, so it never touches your installed canopy. close the window, then run `scripts/dev-stop`.
 
+the docs site lives in `docs/site`. to preview it at http://localhost:3000/canopy/docs/, with [Bun](https://bun.sh) installed:
+
+```sh
+cd docs/site
+bun install
+bun run dev
+```
+
 ## Built on herdr
 
 canopy is a fork of [herdr-app](https://github.com/herdrdev/herdr-app), and every terminal in canopy runs on [herdr-core](https://github.com/herdrdev/herdr-core). both are made by [herdr](https://github.com/herdrdev). if you like canopy, give herdr a try too.
