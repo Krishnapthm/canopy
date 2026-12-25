@@ -8,7 +8,7 @@ Build Canopy yourself to try a change or the newest code. You need:
 - [Rust](https://rustup.rs) 1.95 or newer
 - Zig 0.16
 - [herdr-core](https://github.com/herdrdev/herdr-core)
-- Xcode command line tools (`xcode-select --install`)
+- Xcode 26 command line tools or later (`xcode-select --install`)
 
 [just](https://github.com/casey/just) and [Bun](https://bun.sh) are only needed for the full test suite.
 

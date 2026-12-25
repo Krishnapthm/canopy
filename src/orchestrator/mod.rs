@@ -9,7 +9,7 @@ mod instructions;
 mod scene;
 
 pub use instructions::{FileWrite, Instructions, change_memory, changed_lines, dir as instructions_dir, edit as edit_instructions, plan as plan_instructions};
-pub use act::{Answer, Change, Wait, Action, Call, Canvas, Geometry, Layout, MemoryEdit, Open, Outcome, PaneId, Ref, Reverse, Run, SpaceId, Step, check, guarded, is_action, never_set, parse, undo};
+pub use act::{Answer, Change, Wait, Action, Call, Canvas, Geometry, Layout, MemoryEdit, Note, Open, Outcome, PaneId, Ref, Reverse, Run, SpaceId, Step, check, guarded, is_action, never_set, parse, undo};
 pub use scene::{Check, HelperReport, Need, PaneKind, Row, Scene, SpaceRow};
 
 use serde_json::{Value, json};
@@ -98,11 +98,15 @@ pub fn said(actions: &[Action], scene: &Scene) -> String {
 }
 
 /// What the approval card says, one line per action, when the user is asked before this list.
-pub fn card(actions: &[Action], scene: &Scene, policy: crate::tier::Confirm, allow: &[crate::tier::Allowed]) -> Option<String> {
-    let asking: Vec<&Action> = actions.iter().filter(|a| a.asks(scene, policy, allow)).collect();
+pub fn card(actions: &[Action], scene: &Scene, gate: crate::tier::Gate) -> Option<String> {
+    // Three messages in one dictated list are a message to three.
+    // shortcut: counted per list, count per turn if models start splitting lists.
+    let crowd = gate.origin == crate::tier::Origin::Spoken && actions.iter().map(Action::recipients).sum::<usize>() >= act::MANY;
+    let crowds = |a: &Action| crowd && a.recipients() > 0;
+    let asking: Vec<&Action> = actions.iter().filter(|a| crowds(a) || a.asks(scene, gate)).collect();
     if asking.is_empty() { return None; }
     let mut lines = vec![said(actions, scene)];
-    let mut covers: Vec<String> = asking.iter().filter(|a| a.allowable())
+    let mut covers: Vec<String> = asking.iter().filter(|a| !crowds(a) && a.allowable(scene, gate.origin))
         .filter_map(|a| crate::tier::Allowed::try_from(a.kind()).ok()).map(|a| a.covers()).collect();
     covers.dedup();
     if !covers.is_empty() { lines.push(format!("Always allow covers {}.", covers.join(", "))); }
@@ -173,10 +177,10 @@ mod tests {
 
     #[test]
     fn the_prompt_and_tools_stay_small() {
-        // About 4 bytes a token: under 1.7K tokens, leaving room for memory and the canvas below 5K.
+        // About 4 bytes a token: about 1.9K tokens, leaving room for memory and the canvas below 5K.
         let bytes = fixed_bytes();
         eprintln!("fixed prompt and tools: {bytes} bytes");
-        assert!(bytes < 6600, "{bytes} bytes");
+        assert!(bytes < 7690, "{bytes} bytes");
     }
 
     #[test]

@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 const DONE: &[u8] = include_bytes!("../assets/sounds/done.mp3");
 const BLOCKED: &[u8] = include_bytes!("../assets/sounds/request.mp3");
+const MIC_ON: &[u8] = include_bytes!("../assets/sounds/mic-on.mp3");
+const MIC_OFF: &[u8] = include_bytes!("../assets/sounds/mic-off.mp3");
 
 /// Players that decode MP3, tried in order (never bare `aplay`: it plays MP3 bytes as noise).
 #[cfg(not(windows))]
@@ -27,15 +29,15 @@ const PLAYERS: &[(&str, &[&str])] = &[
 #[cfg(not(windows))]
 const PLAYER_LIMIT: Duration = Duration::from_secs(15);
 
-/// `done`, `blocked`, or a file (absolute, or relative to ~/.config/canopy). Off the UI thread.
+/// `done`, `blocked`, `mic-on`, `mic-off`, or a file (absolute, or relative to ~/.config/canopy). Off the UI thread.
 pub fn play(sound: &str) {
-    if crate::mods::app_env("NO_SOUND").is_some() {
+    if cfg!(test) || crate::mods::app_env("NO_SOUND").is_some() {
         return;
     }
     let sound = sound.to_owned();
-    let attention = matches!(sound.as_str(), "done" | "blocked");
+    let ours = matches!(sound.as_str(), "done" | "blocked" | "mic-on" | "mic-off");
     // Settings are local to the UI thread; resolve them before handing playback off.
-    let chosen = if attention { custom(&sound) } else { Some(resolve(&sound)) };
+    let chosen = if ours { custom(&sound) } else { Some(resolve(&sound)) };
     std::thread::spawn(move || {
         if let Some(path) = chosen {
             match play_file(&path) {
@@ -44,7 +46,7 @@ pub fn play(sound: &str) {
             }
         }
         // A custom attention sound that can't play (moved, other OS) falls back to the bundled one.
-        if attention && let Err(e) = bundled(&sound).and_then(|p| play_file(&p)) {
+        if ours && let Err(e) = bundled(&sound).and_then(|p| play_file(&p)) {
             tracing::warn!("sound {sound}: {e}");
         }
     });
@@ -58,13 +60,13 @@ fn resolve(path: &str) -> PathBuf {
 /// The file config.toml names for `done` / `blocked`, if any.
 fn custom(sound: &str) -> Option<PathBuf> {
     let s = crate::settings::get();
-    let path = if sound == "done" { &s.sounds.done } else { &s.sounds.blocked };
+    let path = match sound { "done" => &s.sounds.done, "blocked" => &s.sounds.blocked, _ => return None };
     path.as_deref().filter(|p| !p.is_empty()).map(resolve)
 }
 
 /// The bundled sound, written once to a temp file players can open.
 fn bundled(sound: &str) -> Result<PathBuf, String> {
-    let (name, bytes) = if sound == "done" { ("done", DONE) } else { ("blocked", BLOCKED) };
+    let (name, bytes) = match sound { "done" => ("done", DONE), "mic-on" => ("mic-on", MIC_ON), "mic-off" => ("mic-off", MIC_OFF), _ => ("blocked", BLOCKED) };
     let path = std::env::temp_dir().join(format!("herdr-app-{}-{name}.mp3", std::process::id()));
     if !path.exists() {
         std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;

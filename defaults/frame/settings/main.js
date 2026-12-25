@@ -11,7 +11,16 @@ const SECTIONS = [
   { id: "look", title: "Look", icon: "palette" },
   ...(window()?.platform === "macos" ? [{ id: "keyboard", title: "Keyboard", icon: "keyboard" }] : []),
   { id: "shortcuts", title: "Shortcuts", icon: "keyboard" },
+  { id: "voice", title: "Voice", icon: "mic" },
   { id: "alerts", title: "Alerts", icon: "bell" },
+];
+
+// Who turns speech into text. `keys` and `models` are where the provider gives them out.
+const ENGINES = [
+  { id: "apple", name: "Apple", about: "Free. Your voice stays on this Mac." },
+  { id: "openai", name: "OpenAI", about: "About $0.02 a minute. Needs an API key.", keys: "https://platform.openai.com/api-keys", models: "https://platform.openai.com/docs/models" },
+  { id: "elevenlabs", name: "ElevenLabs", about: "About $0.22 an hour. Needs an API key.", keys: "https://elevenlabs.io/app/settings/api-keys", models: "https://elevenlabs.io/docs/overview/models" },
+  { id: "local", name: "Local server", about: "Your own OpenAI compatible API URL." },
 ];
 
 const LOOKS = { main: "Canopy", terminals: "Terminals" };
@@ -144,6 +153,35 @@ export default class Settings extends View {
     this.shortcutInput = InputState.new({ placeholder: "Search actions, descriptions or keys" });
     this.shortcutInput.on("change", (_e, cx) => { this.shortcutQuery = this.shortcutInput.value(); cx.notify(); });
     this.shortcutInput.on("focus", (_e, cx) => { this.cancelShortcut(); cx.notify(); });
+    this.voice = null; // what `voice.status` answered
+    this.downloading = false;
+    this.replacingKey = false;
+    this.keyInput = InputState.new({ placeholder: "Paste your API key" });
+    this.keyInput.set_masked(true);
+    this.keyInput.on("submit", (_e, cx) => this.saveKey(cx));
+    this.voiceInputs = {};
+    for (const [key, placeholder] of [["voice_base_url", "http://localhost:8000/v1"], ["voice_model", "Model name"], ["voice_language", "Automatic"]]) {
+      const input = InputState.new({ placeholder });
+      const save = (_e, cx) => {
+        const text = input.value().trim();
+        if (text !== (this.person[key] ?? "")) this.setVoice(key, text, "", cx);
+      };
+      input.on("submit", save);
+      input.on("blur", save);
+      this.voiceInputs[key] = input;
+    }
+    // Saved as you type once it is a number the app takes, so closing the page loses nothing.
+    this.stopInput = InputState.new({ placeholder: "60" });
+    const stopAfter = () => { const text = this.stopInput.value().trim(); return text === "" ? 60 : /^\d+$/.test(text) && (+text === 0 || (+text >= 5 && +text <= 3600)) ? +text : null; };
+    this.stopInput.on("change", (_e, cx) => {
+      const seconds = stopAfter();
+      if (seconds !== null && seconds !== (this.person.voice_stop_after ?? 60)) this.setVoice("voice_stop_after", seconds, 60, cx);
+    });
+    this.stopInput.on("blur", () => {
+      if (stopAfter() !== null) return;
+      notify({ title: "That time was not saved", body: "Type 5 to 3600 seconds, or 0 to never stop.", level: "error" });
+      this.stopInput.set_value(String(this.person.voice_stop_after ?? 60));
+    });
     this.recording = null;
     this.shortcutBusy = false;
     this.shortcutRevision = null;
@@ -160,6 +198,7 @@ export default class Settings extends View {
     cx.spawn(async (cx) => {
       await this.load();
       if (this.section === "shortcuts") await this.loadShortcuts();
+      if (this.section === "voice") this.openVoice();
       cx.notify();
     });
     cx.spawn(async (cx) => {
@@ -168,6 +207,11 @@ export default class Settings extends View {
         if (command === "reset_shortcuts") this.saveShortcuts(current => resetShortcuts(current, this.shortcutDefaults, commands(), this.secondary), cx);
         else if (command === "focus" && this.section === "shortcuts") { await this.loadShortcuts(); cx.notify(); }
         else if (command.startsWith('{"shortcut":')) this.captureShortcut(JSON.parse(command).shortcut, cx);
+        else if (command.startsWith('{"voice":')) {
+          this.voice = JSON.parse(command).voice;
+          if (this.voice.apple !== "needs_download") this.downloading = false;
+          cx.notify();
+        }
       }
     });
   }
@@ -404,8 +448,8 @@ export default class Settings extends View {
       );
   }
 
-  settingPicker(t, key, choices) {
-    const defaultValue = choices[0][0];
+  // The first choice is the default unless `defaultValue` names another.
+  settingPicker(t, key, choices, defaultValue = choices[0][0]) {
     const now = this.person[key] ?? defaultValue;
     return h_flex()
       .p(2)
@@ -804,6 +848,151 @@ export default class Settings extends View {
       }));
   }
 
+  // Voice ----------------------------------------------------------------
+
+  // Keys, models and microphones are looked up only when this page opens or changes something.
+  openVoice() {
+    for (const [key, input] of Object.entries(this.voiceInputs)) input.set_value(this.person[key] ?? "");
+    this.stopInput.set_value(String(this.person.voice_stop_after ?? 60));
+    run("voice.status");
+  }
+
+  setVoice(key, value, def, cx) {
+    this.change((p) => {
+      if (value === def) delete p[key];
+      else p[key] = value;
+      // A model name means nothing to another provider.
+      if (key === "voice_provider") delete p.voice_model;
+    }, cx);
+    if (key === "voice_provider") { this.voiceInputs.voice_model.set_value(""); this.keyInput.set_value(""); this.replacingKey = false; }
+  }
+
+  saveKey(cx) {
+    const key = this.keyInput.value().trim();
+    if (!key) return;
+    run("voice.key", { provider: this.person.voice_provider ?? this.voice?.provider, key });
+    this.keyInput.set_value("");
+    this.replacingKey = false;
+    cx.notify();
+  }
+
+  // Provider pages open where the user is signed in: their own browser.
+  link(t, id, label, url) {
+    return div().id(id).text_size(12.5).text_color(t.muted).underline().cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => cx.spawn(async () => {
+        try {
+          const result = await exec(window()?.platform === "macos" ? "/usr/bin/open" : "xdg-open", [url]);
+          if (result.code !== 0) throw new Error(result.stderr.trim() || url);
+        } catch (e) {
+          notify({ title: "Couldn't open the page", body: String(e), level: "error" });
+        }
+      }))
+      .child(label);
+  }
+
+  // One question of the page: its title, what it means, then its controls.
+  group(t, title, about, body) {
+    return v_flex().w_full().pb(32)
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(title))
+      .when(Boolean(about), (el) => el.child(div().pt(4).text_size(12.5).line_height("18px").text_color(t.dim).child(about)))
+      .child(div().h(12))
+      .child(body);
+  }
+
+  // One of several, a line each: [value, label].
+  oneOf(t, id, now, choices, pick) {
+    return v_flex().w_full().gap(2).children(choices.map(([value, label]) =>
+      h_flex().id(`${id}-${value}`).w_full().gap(10).px(12).py(9).rounded(ui.size.radiusSm).items_center().cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => pick(value, cx))
+        .child(div().text_color(now === value ? t.accent : t.muted).child(now === value ? "◉" : "○"))
+        .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(t.foreground).child(label))));
+  }
+
+  voicePage(t) {
+    const v = this.voice;
+    if (!v) return div().text_size(13).text_color(t.dim).child("Looking for microphones and keys...");
+    const p = this.person;
+    const chosen = p.voice_provider ?? v.provider;
+    const engine = ENGINES.find((e) => e.id === chosen);
+    const engines = ENGINES.filter((e) => e.id !== "apple" || v.apple_supported);
+    const card = (e) => v_flex().id(`st-voice-${e.id}`).flex_1().min_w(0).gap(6).p(16).rounded(ui.size.radius).border_1().cursor_pointer()
+      .border_color(e.id === chosen ? t.accent : t.border)
+      .bg(e.id === chosen ? t.raised : t.background)
+      .hover((s) => s.bg(t.raised))
+      .on_click((_e, cx) => this.setVoice("voice_provider", e.id, null, cx))
+      .child(div().text_size(14).font_medium().text_color(t.foreground).child(e.name))
+      .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(e.about));
+    const rows = [];
+    for (let i = 0; i < engines.length; i += 2) rows.push(h_flex().w_full().gap(12).items_stretch().children(engines.slice(i, i + 2).map(card)));
+    const flip = (key, def) => this.toggle(t, `st-${key}`, p[key] ?? def, (_e, cx) => this.setVoice(key, !(p[key] ?? def), def, cx));
+    const field = (key, w) => Input.new(this.voiceInputs[key]).w(w).h(30);
+    const microphones = [["", "System default"], ...v.microphones.map((m) => [m.id, m.name])];
+    const microphone = p.voice_microphone ?? "";
+    if (!microphones.some(([id]) => id === microphone)) microphones.push([microphone, "Your microphone (not connected, the default is used)"]);
+    return v_flex().w_full()
+      .child(this.group(t, "Dictation", "Press the microphone in a message box and speak. Pick who turns your speech into text.",
+        v_flex().w_full().gap(12).children(rows)))
+      .when(Boolean(engine), (el) => el.child(this.group(t, `Set up ${engine.name}`, null, this.voiceSetup(t, engine, v, field))))
+      .child(this.group(t, "Microphone", null,
+        this.oneOf(t, "st-voice-mic", microphone, microphones, (id, cx) => this.setVoice("voice_microphone", id, "", cx))))
+      .child(this.group(t, "While you speak", null, v_flex().w_full()
+        .child(this.row(t, "Language", `A code such as en, en-GB or ta. Empty ${chosen === "apple" ? "uses your Mac's language" : "detects it"}.`, field("voice_language", 130)))
+        .when(chosen === "openai", (el) => el.child(this.row(t, "Speed or accuracy", "How long OpenAI waits before it writes a word. Longer is more accurate.",
+          this.settingPicker(t, "voice_delay", [["minimal", "Fastest"], ["low", "Fast"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Highest"]], "low"))))
+        .child(this.row(t, "Name hints", `Send the names of your open panes, spaces and agents along, so they are spelled right.${chosen === "elevenlabs" ? " Adds $0.05 an hour." : ""}`, flip("voice_hints", true)))
+        .child(this.row(t, "Stop after silence", "Seconds without a new word before the microphone turns itself off, from 5 to 3600. 0 never stops.",
+          h_flex().gap(8).items_center().child(Input.new(this.stopInput).w(70).h(30)).child(div().text_size(13).text_color(t.dim).child("seconds"))))))
+      .child(this.group(t, "Controls", null, v_flex().w_full()
+        .child(this.row(t, "Shortcut", "Press once to start and again to stop, or hold it while you speak.",
+          this.settingPicker(t, "voice_key_mode", [["toggle", "Press"], ["hold", "Hold"]])))
+        .child(this.row(t, "When I stop", "Leave the text for you to check, or send it. The same when silence stops it.",
+          this.settingPicker(t, "voice_send", [["review", "Let me check"], ["auto", "Send"]])))
+        .child(this.row(t, "Sounds", "A short sound when it starts listening and when it stops.", flip("voice_sounds", true)))
+        .child(this.row(t, "Show the microphone button", "The shortcut works either way.", flip("voice_button", true)))));
+  }
+
+  // Only what the chosen provider needs.
+  voiceSetup(t, engine, v, field) {
+    if (engine.id === "apple") {
+      const [title, about] = {
+        ready: ["Ready", "The speech model is on this Mac."],
+        needs_download: ["Download the speech model", "macOS downloads and keeps it. You need it once per language."],
+        downloading: ["Downloading", "macOS is downloading the speech model."],
+        unsupported: ["Not available in this language", "Pick another language below, or another provider."],
+      }[this.downloading ? "downloading" : v.apple];
+      return this.row(t, title, about, v.apple === "needs_download" && !this.downloading
+        ? this.button(t, "st-voice-download", "Download", (_e, cx) => { this.downloading = true; run("voice.download"); cx.notify(); })
+        : div());
+    }
+    const saved = v.keys[engine.id];
+    const editing = !saved || this.replacingKey;
+    const key = editing
+      ? h_flex().gap(8).items_center().child(Input.new(this.keyInput).w(230).h(30)).child(this.button(t, "st-voice-key", "Save", (_e, cx) => this.saveKey(cx)))
+      : h_flex().gap(8)
+        .child(this.button(t, "st-voice-replace", "Replace", (_e, cx) => { this.replacingKey = true; this.keyInput.focus(); cx.notify(); }))
+        .child(this.button(t, "st-voice-remove", "Remove", () => run("voice.key_remove", { provider: engine.id })));
+    const about = saved ? "Saved in your system keychain." : engine.id === "local" ? "Only if your server asks for one." : "Kept in your system keychain, never in a file.";
+    const page = v_flex().w_full();
+    if (engine.id === "local")
+      return page
+        .child(this.row(t, "Server address", "Without live transcription on the server, words appear at each pause.", field("voice_base_url", 260)))
+        .child(this.row(t, "Model", "As your server names it.", field("voice_model", 260)))
+        .child(this.row(t, "API key", about, key));
+    const models = v.models[engine.id];
+    const best = v.recommended[engine.id];
+    const model = this.person.voice_model ?? best;
+    return page
+      .child(this.row(t, "API key", engine.id === "openai" ? `${about} It also adds OpenAI's chat models to the model menu.` : about, key))
+      .child(h_flex().pt(10).gap(16)
+        .child(this.link(t, "st-voice-keys", `Get a key from ${engine.name}`, engine.keys))
+        .child(this.link(t, "st-voice-models", "See its models", engine.models)))
+      .child(div().pt(20).pb(6).text_size(14).text_color(t.foreground).child("Model"))
+      .child(this.oneOf(t, "st-voice-model", model, [...new Set([best, ...models, model])].map((m) => [m, m === best ? `${m} (recommended)` : m]),
+        (m, cx) => this.setVoice("voice_model", m, best, cx)))
+      .when(Boolean(v.models_problem), (el) => el.child(div().pt(6).text_size(12.5).text_color(t.dim).child(`Could not list your models: ${v.models_problem}`)));
+  }
+
   // Machines -------------------------------------------------------------
 
   alerts(t) {
@@ -873,6 +1062,7 @@ export default class Settings extends View {
               this.section = s.id;
               this.picking = null;
               this.handle.focus();
+              if (s.id === "voice") this.openVoice();
               if (s.id === "shortcuts") cx.spawn(async (cx) => { await this.loadShortcuts(); cx.notify(); });
               cx.notify();
             })
@@ -931,6 +1121,8 @@ export default class Settings extends View {
                         ? this.shortcuts(t, cx)
                       : this.section === "keyboard"
                         ? this.keyboard(t)
+                      : this.section === "voice"
+                        ? this.voicePage(t)
                       : this.section === "alerts"
                         ? this.alerts(t)
                         : this.look(t, cx),

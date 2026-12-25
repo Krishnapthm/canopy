@@ -531,7 +531,7 @@ struct Curl {
 
 impl Host for Curl {
     fn request(&mut self, body: &Value, data: &mut dyn FnMut(&str)) -> Result<(), Failure> {
-        let key = request_key(self.profile.is_local(), crate::secret::get(&self.name))?;
+        let key = request_key(self.profile.is_local(), self.profile.key(&self.name, crate::secret::get))?;
         let file = BodyFile::write(body).map_err(Failure::Local)?;
         let mut child = crate::spawn::command("curl").args(curl_args(&file.0))
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())

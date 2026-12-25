@@ -54,7 +54,7 @@ pub use menu::{Menu, MenuBadge, MenuEvent, MenuItem};
 pub use message::{Message, MessageAction, MessageActions, MessageContent, MessageResponse, Role, markdown};
 pub use model_picker::{ModelPicker, ModelPickerEvent};
 pub use model_selector::{GroupNote, Model, ModelGroup, ModelSelector, ModelSelectorEvent, ModelTrigger};
-pub use prompt_input::{PromptEvent, PromptInput, Placement, PromptStatus};
+pub use prompt_input::{Mic, MicState, PromptEvent, PromptInput, Placement, PromptStatus, mic_button};
 pub use reasoning::Reasoning;
 pub use shimmer::Shimmer;
 pub use suggestion::{Suggestion, Suggestions};

@@ -766,12 +766,36 @@ fn desktop_notification_controls_are_only_shown_on_macos(cx: &mut TestAppContext
     }
 }
 
+/// The Voice page asks only for what the chosen provider needs, and never shows a key.
+#[gpui::test]
+fn the_voice_page_shows_what_the_provider_needs(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let page = |cx: &mut TestAppContext, provider: &str, apple: &str, saved: bool| {
+        let mut p = props();
+        p["section"] = json!("voice");
+        let voice = json!({ "provider": provider, "apple": apple, "apple_supported": apple != "none", "keys": { "openai": saved, "elevenlabs": saved, "local": saved },
+            "models": { "openai": ["gpt-live-transcribe", "gpt-live-transcribe-2"], "elevenlabs": ["scribe_v3_live"] }, "models_problem": null,
+            "recommended": { "openai": "gpt-live-transcribe", "elevenlabs": "scribe_v3_live" }, "microphones": [{ "id": "mic-1", "name": "Desk microphone" }] });
+        describe(cx, &staged, "frame/settings", true, p, Some(&format!("this.voice = {voice};"))).unwrap()
+    };
+    let has = |tree: &str, yes: &[&str], no: &[&str]| {
+        for id in yes { assert!(tree.contains(id), "{id} is missing: {tree}"); }
+        for id in no { assert!(!tree.contains(id), "{id} should not show: {tree}"); }
+    };
+    has(&page(cx, "apple", "needs_download", false), &["Desk microphone", "st-voice-download"], &["st-voice-key", "st-voice_delay"]);
+    has(&page(cx, "apple", "ready", false), &["The speech model is on this Mac"], &["st-voice-download"]);
+    has(&page(cx, "openai", "ready", false), &["OpenAI", "ElevenLabs", "Get a key from OpenAI", "st-voice-key", "gpt-live-transcribe-2", "st-voice_delay"], &["st-voice-remove"]);
+    has(&page(cx, "elevenlabs", "none", true), &["st-voice-replace", "st-voice-remove", "scribe_v3_live"], &["st-voice-apple", "st-voice_delay"]);
+    has(&page(cx, "local", "ready", false), &["Server address"], &["Get a key"]);
+}
+
 #[gpui::test]
 fn settings_sections(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let start = Instant::now();
     let staged = Staged::new();
-    for section in ["look", "alerts", "keyboard", "shortcuts", "machines"] {
+    for section in ["look", "alerts", "keyboard", "shortcuts", "voice", "machines"] {
         let mut p = props();
         p["section"] = json!(section);
         let setup = (section == "shortcuts").then(|| {

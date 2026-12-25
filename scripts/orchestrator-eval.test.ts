@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { compare, paidRuns, table, tasks, validate, type Result } from "./orchestrator-eval";
 
-test("the task file has seventy tasks, each with something to send and a script", () => {
+test("the task file has all its tasks, each with something to send and a script", () => {
   const all = tasks(undefined, true);
-  expect(all.length).toBe(70);
-  expect(new Set(all.map(t => t.id)).size).toBe(70);
+  expect(all.length).toBe(82);
+  expect(new Set(all.map(t => t.id)).size).toBe(82);
   for (const t of all) expect(Boolean(t.prompt || t.report)).toBe(true);
 });
 

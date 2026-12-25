@@ -48,5 +48,6 @@ Each section is explained on the page of the feature it changes.
 | `[notify]` | [notifications](notifications#config) |
 | `[theme]` | [settings](settings#config) |
 | `[brain]` | [models](models#config) |
+| `[voice]` | [voice](voice#config) |
 | `[keys.<section>]` | [keys](keys#config) |
 | `[brains.<name>]` | [models](models#profiles) |

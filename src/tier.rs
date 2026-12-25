@@ -89,6 +89,27 @@ pub fn decide(command: &str, authority: Authority, tier: Tier, caller: Option<&s
 
 fn unreachable_refusal(command: &str) -> String { format!("{command}: refused") }
 
+/// Who started the orchestrator's turn. What it may do without asking follows from it
+/// ([`crate::orchestrator::Action::asks`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Origin {
+    /// The user typed the message.
+    #[default]
+    Typed,
+    /// The user dictated it, so a word may be misheard.
+    Spoken,
+    /// Canopy passes a helper's report on: the turn may only answer.
+    Report,
+}
+
+/// What decides whether a list of actions waits for the user.
+#[derive(Clone, Copy, Debug)]
+pub struct Gate<'a> {
+    pub origin: Origin,
+    pub policy: Confirm,
+    pub allow: &'a [Allowed],
+}
+
 /// How often an orchestrator's actions ask the person first (`orchestrator.confirm`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -296,7 +317,7 @@ mod tests {
         let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
         let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
             "canvas.pane_lease", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check",
-            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.instructions", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review", "plan.decide",
+            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.new_thread", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.instructions", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review", "plan.decide", "voice.toggle", "voice.setup", "voice.status", "voice.key", "voice.key_remove", "voice.download",
             "space.close", "layout.reset", "file.trash", "panel.close_tab", "canvas.browser_tab_close", "canvas.browser_clear", "canvas.browser_cookies", "canvas.sim_shutdown", "canvas.pdf_clear"];
         want.sort_unstable();
         let mut got = gated.clone();

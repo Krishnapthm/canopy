@@ -363,6 +363,8 @@ fn toast_json(t: &Toast) -> Value {
         // The jump button says "Go to" unless the command has a better word.
         if name == "chat.api_key" { note["action"]["label"] = json!("Set API key"); }
         if name == "chat.apply_now" { note["action"]["label"] = json!("Apply now"); }
+        if name == "voice.download" { note["action"]["label"] = json!("Download"); }
+        if name == "voice.setup" { note["action"]["label"] = json!("Open voice settings"); }
     }
     json!({"kind": "toast", "notification": note})
 }
@@ -3601,6 +3603,12 @@ impl AppWindow {
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
+            "voice.toggle" | "voice.setup" | "voice.status" | "voice.key" | "voice.key_remove" | "voice.download" => {
+                if !person { self.fail("only the user can use the microphone and set up voice") }
+                else if name == "voice.toggle" { self.voice_toggle(window, cx) }
+                else if name == "voice.setup" { self.voice_setup(window, cx) }
+                else { self.voice_command(name, a, window, cx) }
+            }
             "memory.refresh" | "memory.forget" | "memory.review" => {
                 if person { self.memory_command(name, a, window, cx) } else { self.fail("only the person can change memory here") }
             }
@@ -6031,12 +6039,16 @@ impl Render for AppWindow {
                     cx.notify();
                 }
             }))
-            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| this.canvas_modifiers(e.modifiers, window, cx)))
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
+                if !e.modifiers.modified() { this.voice_release(cx); }
+                this.canvas_modifiers(e.modifiers, window, cx)
+            }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.hide_key_hints(window, cx);
                 if this.pdf_selection_key(&ev.keystroke, window, cx) { cx.stop_propagation(); }
             }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
+                this.voice_release(cx);
                 if e.keystroke.key == "space" {
                     this.canvas_state.space_down = false;
                     cx.notify();

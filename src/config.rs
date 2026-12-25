@@ -262,6 +262,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("notify", "notifications"),
     ("theme", "settings"),
     ("brain", "models"),
+    ("voice", "voice"),
 ];
 
 /// One section of config.toml as a Markdown table: every setting with its default and meaning.

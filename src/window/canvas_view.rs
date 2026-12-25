@@ -17,6 +17,8 @@ mod tile;
 mod terminal_header;
 mod helper_bar;
 mod comments_ui;
+mod dictate;
+pub(in crate::window) use dictate::{VoiceReady, mic};
 mod file_view;
 mod viewer;
 use file_view::{FileHost, FileMode};
@@ -126,6 +128,11 @@ pub(super) struct State {
     comment_ui: HashMap<crate::comments::Target, comments_ui::State>,
     comment_inputs: HashMap<crate::comments::CommentId, Entity<gpui_base::input::TextareaState>>,
     comment_enters: HashMap<crate::comments::CommentId, Subscription>,
+    comment_voice: Option<dictate::CommentVoice>,
+    /// The dictation shortcut is held.
+    voice_hold: Option<dictate::Hold>,
+    /// Settings showed its Voice page since it opened, so it is told what changes.
+    voice_page: bool,
     text_comment_editor: Option<(crate::comments::Target, crate::comments::CommentId)>,
     comment_drafts: HashMap<crate::comments::Target, (crate::comments::CommentId, crate::comments::Anchor)>,
     comment_points: HashMap<crate::comments::Target, [f32; 2]>,
@@ -419,6 +426,9 @@ impl State {
             comment_ui: HashMap::new(),
             comment_inputs: HashMap::new(),
             comment_enters: HashMap::new(),
+            comment_voice: None,
+            voice_hold: None,
+            voice_page: false,
             text_comment_editor: None,
             comment_drafts: HashMap::new(),
             comment_points: HashMap::new(),
@@ -1748,13 +1758,17 @@ impl AppWindow {
 
     /// `canvas.sync`: turns sync input on for the target panes (two or more), or off.
     pub(super) fn toggle_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.canvas_state.synced.borrow().is_empty() {
-            self.canvas_state.synced.borrow_mut().clear();
-        } else {
-            let panes: Vec<_> = self.targets(window).into_iter().filter(|k| self.live.contains_key(k)).collect();
+        let mut panes = vec![];
+        if self.canvas_state.synced.borrow().is_empty() {
+            panes = self.targets(window).into_iter().filter(|k| self.live.contains_key(k)).collect();
             if panes.len() < 2 { return self.fail("select two or more terminal panes to sync their input"); }
-            *self.canvas_state.synced.borrow_mut() = panes;
         }
+        self.set_sync(panes, cx);
+    }
+
+    /// Sync input across `panes` (empty: off). The panes must be selected, or drawing ends it.
+    pub(super) fn set_sync(&mut self, panes: Vec<String>, cx: &mut Context<Self>) {
+        *self.canvas_state.synced.borrow_mut() = panes;
         cx.notify();
     }
 
@@ -7731,7 +7745,7 @@ mod input_tests {
             // Closing what Undo cannot bring back whole asks; an ordinary file pane does not.
             let scene = this.orchestrator_scene();
             let close = |id: &str| Action::Close { pane: crate::orchestrator::Ref::Pane(crate::orchestrator::PaneId(id.into())) };
-            let asks = |id: &str| close(id).asks(&scene, crate::tier::Confirm::Destructive, &[]);
+            let asks = |id: &str| close(id).asks(&scene, crate::tier::Gate { origin: crate::tier::Origin::Typed, policy: crate::tier::Confirm::Destructive, allow: &[] });
             let doc = &this.canvas_state.doc;
             let of = |want: fn(&crate::canvas::Kind) -> bool| doc.panes.iter().find(|p| want(&p.kind)).unwrap().id.clone();
             assert!(asks(&of(|k| matches!(k, crate::canvas::Kind::Image { .. }))));

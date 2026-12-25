@@ -3,7 +3,7 @@ title: orchestrator
 description: One conversation per project that runs the canvas for you.
 ---
 
-The orchestrator is a chat beside your canvas. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
+Canopy's orchestrator is an AI chat beside your canvas, the space where your terminals and agents sit. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
 
 ![The orchestrator chat beside a canvas of agent panes](shots/orchestrator)
 
@@ -33,6 +33,10 @@ Start a Sonnet session and wire the simulator to it.
 Open localhost:3000 and remember that we use pnpm here.
 ```
 
+```text
+Take me to the billing agent and interrupt it.
+```
+
 It already sees your panes and their status. What it did shows as one line, with [Undo](actions-and-approvals#undo).
 
 When it needs a decision, it shows the choices as buttons. Click one, or type your own answer.
@@ -45,6 +49,7 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 - **Expand orchestrator** fills the window.
 - Set `orchestrator.side = "left"` to move it across.
 - **+** adds [attachments](attachments) to a message.
+- The microphone button [dictates](voice) a message: your speech becomes text in the input.
 - `Up` in the input brings back your earlier messages.
 - Click the quiet line above a reply to read its reasoning and steps.
 - **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory** and **Edit instructions**.
@@ -78,7 +83,7 @@ It has two tools: one to look at your canvas, one to act on it. No shell and no 
 | Key | Default | What it does |
 | --- | --- | --- |
 | `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set. |
-| `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates and trace sections) and writes to rules, instructions and memory always ask. |
+| `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask. |
 | `allow` | `[]` | Kinds of thing the orchestrator does without asking, added by Always allow: command names such as "agent.stop", chat actions such as "stop", or one setting's changes such as "config.set:canvas.gap". Remove an entry to be asked again. |
 | `ask_wait` | `90` | Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. |
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |

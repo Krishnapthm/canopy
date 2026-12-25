@@ -14,6 +14,7 @@ A native Mac app in Rust, plus a tiny background program that keeps your termina
 | [herdr-core](https://github.com/herdrdev/herdr-core) | Runs your terminals and agents, so closing the window stops nothing |
 | libghostty | Reads terminal output. It comes from the Ghostty terminal |
 | QuickJS | Runs [mods](layouts-and-mods), which are JavaScript |
+| Speech framework | Turns your voice into text on your Mac, for [dictation](voice). It comes with macOS 26 |
 | WebKit | Shows pages in [browser panes](browser) |
 | Xcode | Runs the [iOS simulator](simulator) |
 

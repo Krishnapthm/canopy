@@ -41,7 +41,7 @@ jobs:
           # glibc, so this sets how old a distro it runs on.
           - { target: linux-x86_64, runner: ubuntu-22.04 }
           - { target: linux-aarch64, runner: ubuntu-22.04-arm }
-          - { target: macos-aarch64, runner: macos-15 }
+          - { target: macos-aarch64, runner: macos-26 }
     runs-on: ${{ matrix.runner }}
     # shortcut: no build cache, so each release builds cold (tags can't save
     # caches for later tags); add a main-branch warm-up job if this gets slow.
@@ -66,7 +66,7 @@ jobs:
         timeout-minutes: 10
         run: |
           scripts/ci-apt pkg-config clang libclang-dev \
-            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxcb1-dev libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libvulkan-dev libfontconfig-dev libfreetype-dev
       - name: Version matches the tag
         if: github.ref_type == 'tag'

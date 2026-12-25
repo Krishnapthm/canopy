@@ -87,6 +87,7 @@ herdr-core is the engine herdr runs on too, so keep it if you use herdr. if you 
 
 - [rust](https://rustup.rs) 1.95 or newer
 - [zig](https://ziglang.org/download/) 0.16
+- macOS: Xcode 26 or its command line tools, for the macOS 26 SDK
 - [herdr-core](https://github.com/herdrdev/herdr-core), which runs your terminals
 
 on linux you also need the system libraries for windowing and fonts. the docs' [build from source](https://krishnapthm.github.io/canopy/docs/build-from-source/) page lists them.

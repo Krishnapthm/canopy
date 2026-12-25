@@ -77,3 +77,10 @@ it waits for it.
 
 - `hc send [OPTIONS] <TERMINAL> <TEXT>`; options are `--force`, `--json`, `--if idle|working`, `--wait`, `--timeout`. No `--` is needed.
 - `hc send t1 -- <text>` and `hc send -- t1 <text>` both parse (checked against a missing terminal: not_found, not a usage error), and text starting with `-` only parses after `--`. Canopy keeps the `--` so a message like `-v is wrong` is not read as a flag.
+
+## `hc interrupt`, 2026-12-25 (hc 0.1.23, from `hc schema`)
+
+Presses the stop key (esc for a program that reports status, else ctrl+c), watches for `--timeout`
+seconds (default 10) and never escalates. It returns `{"outcome", "key"}`; `outcome` is `stopped`,
+`exited`, `still_working` or `unknown` (the program reports no status). The orchestrator's
+`interrupt` succeeds only on `stopped`. Not run against a live agent.

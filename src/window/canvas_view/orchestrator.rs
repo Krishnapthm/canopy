@@ -6,7 +6,7 @@ use super::*;
 use crate::runtime::Runtime;
 use crate::brain::{ToolCallId, ToolReply};
 use crate::control::{Asker, Tell};
-use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, FileWrite, Geometry, Layout, Look, MemoryEdit, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
+use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, FileWrite, Geometry, Layout, Look, MemoryEdit, Note, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
 use crate::programs::ProgramKey;
 use crate::tier::{self, Facts};
 
@@ -634,7 +634,8 @@ impl AppWindow {
         let held = |udid: &str| doc.panes.iter().any(|p| p.sim() == Some(udid) && self.leases.holder(&p.id).is_some());
         let own_sims = doc.panes.iter().filter(|p| p.sim().is_some_and(|udid| self.canvas_state.booted_sims.contains(udid) && !held(udid))).map(|p| p.id.clone()).collect();
         let reopens = doc.panes.iter().filter(|p| reopening(p).is_some_and(|(_, whole)| whole)).map(|p| p.id.clone()).collect();
-        Scene { rows, spaces, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize,
+        let user_notes = doc.panes.iter().filter(|p| p.text().is_some_and(|t| self.canvas_state.agent_text.get(&p.id).map(String::as_str) != Some(t))).map(|p| p.id.clone()).collect();
+        Scene { rows, spaces, agents, helpers, user_notes, max_helpers: self.person.orchestrator_max_helpers as usize,
             simulators: crate::sim::available(), own_sims, reopens, mods: crate::mods::pane_kinds(),
             instructions: Instructions::of(self.person.orchestrator_instructions).names() }
     }
@@ -683,6 +684,7 @@ impl AppWindow {
         let lookup = wait == Wait::Devices;
         let waited = match wait {
             Wait::Type(pane, text) => cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text).map(|()| Answer::Typed) }),
+            Wait::Interrupt(pane) => cx.background_executor().spawn(async move { crate::runtime::interrupt_cli(&pane.0).map(|()| Answer::Interrupted) }),
             Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),
             Wait::Shutdown(pane) => {
                 let udid = self.canvas_state.doc.panes.iter().find(|p| p.id == pane.0).and_then(|p| p.sim()).unwrap_or_default().to_owned();
@@ -1046,7 +1048,84 @@ impl Canvas for Hands<'_, '_> {
         Ok(self.app.canvas_state.doc.wires.len() > before)
     }
 
-    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String> { self.command("wire.remove", json!({"a": a.0, "b": b.0})).map(drop) }
+    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(PaneId, PaneId), String> {
+        let drawn = self.app.canvas_state.doc.wires.iter().find(|w| w.joins(&a.0, &b.0)).map(|w| (PaneId(w.a.clone()), PaneId(w.b.clone())));
+        let Some(ends) = drawn else {
+            let parent = |k: &str| self.app.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned);
+            let born = crate::wire::born(&self.app.canvas_state.doc, parent).iter().any(|w| w.joins(&a.0, &b.0));
+            let (a, b) = (self.label(a), self.label(b));
+            return Err(if born { format!("{a} and {b} are wired because one started the other: that wire ends with the pane") } else { format!("{a} and {b} are not wired") });
+        };
+        self.command("wire.remove", json!({"a": a.0, "b": b.0}))?;
+        Ok(ends)
+    }
+
+    fn focused(&self) -> Option<PaneId> {
+        let doc = &self.app.canvas_state.doc;
+        let id = self.app.canvas_state.selected.last()?;
+        doc.panes.iter().any(|p| p.id == *id).then(|| PaneId(id.clone()))
+    }
+
+    fn focus(&mut self, pane: &PaneId) -> Result<(), String> {
+        let sub = matches!(self.pane(pane)?.kind, canvas::Kind::Sub { .. });
+        // The user asked to see it: not left under the orchestrator.
+        self.app.uncover_orchestrator(self.window, self.cx);
+        if sub {
+            let space = self.app.canvas_state.doc.panes.iter().zip(self.app.canvas_members()).find(|(p, _)| p.id == pane.0).and_then(|(_, space)| space);
+            self.switching(|hands| {
+                hands.app.go_room(space, hands.window, hands.cx);
+                hands.app.canvas_state.selected = vec![pane.0.clone()];
+                hands.app.reveal_pane(&pane.0, hands.window, hands.cx);
+            });
+            return Ok(());
+        }
+        self.switching(|hands| hands.command("pane.focus", json!({"pane": pane.0})).map(drop))
+    }
+
+    fn sync(&mut self, panes: &[PaneId]) -> Result<Vec<PaneId>, String> {
+        let before: Vec<PaneId> = self.app.canvas_state.synced.borrow().iter().cloned().map(PaneId).collect();
+        if !panes.is_empty() && !self.app.has_canvas() { return Err("sync input needs the canvas layout".into()); }
+        for pane in panes {
+            let found = self.pane(pane)?;
+            let name = self.label(pane);
+            if !matches!(found.kind, canvas::Kind::Terminal { .. }) || !self.app.live.get(&pane.0).is_some_and(|r| r["state"] != "finished") {
+                return Err(format!("{name} is not a running terminal"));
+            }
+            if !self.app.canvas_state.doc.shown(found) { return Err(format!("{name} is not on the canvas in front: go to its space first (go with that pane, before sync)")); }
+            // A collapsed pane has no terminal view, so the keys would never reach it.
+            if found.size().is_none() || self.app.canvas_state.popped.contains_key(&pane.0) { return Err(format!("{name} is collapsed or popped out, so typing would not reach it: the user can expand it")); }
+        }
+        let ids: Vec<String> = panes.iter().map(|p| p.0.clone()).collect();
+        // Sync input lasts while its panes are selected, as when the user turns it on.
+        if !ids.is_empty() { self.app.canvas_state.selected = ids.clone(); }
+        self.app.set_sync(ids, self.cx);
+        Ok(before)
+    }
+
+    fn interrupt(&mut self, pane: &PaneId) -> Result<(), String> {
+        // Checked again here: a prompt would take the key as its answer.
+        if !self.app.live.get(&pane.0).is_some_and(|r| is_agent(r) && r["state"] != "finished") { return Err(format!("{} is not a running agent", pane.0)); }
+        if self.app.model.status(&pane.0) != Some("working") { return Err(format!("{} is not working: there is no turn to interrupt", pane.0)); }
+        Ok(())
+    }
+
+    fn note(&self, pane: &PaneId) -> Result<Note, String> {
+        let found = self.pane(pane)?;
+        let canvas::Kind::Mod { kind, props } = &found.kind else { return Err(format!("{} is not a note", pane.0)) };
+        if kind != "mod:note" { return Err(format!("{} is not a note", pane.0)); }
+        let text = props.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let by_user = !text.trim().is_empty() && self.app.canvas_state.agent_text.get(&pane.0) != Some(&text);
+        Ok(Note { text, by_user })
+    }
+
+    fn write_note(&mut self, pane: &PaneId, note: &Note) -> Result<(), String> {
+        // As the user: the gate has already asked about words of theirs that this replaces.
+        let reply = self.app.run_as("canvas.pane_set", json!({"pane": pane.0, "props": {"text": note.text}}), true, self.window, self.cx);
+        if let Some(e) = reply["error"].as_str() { return Err(e.to_owned()); }
+        // Words Canopy wrote may be replaced again unasked, as an agent's own may.
+        if !note.by_user { self.app.canvas_state.agent_text.insert(pane.0.clone(), note.text.clone()); }
+        Ok(())
+    }
 
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> {
         let old = settings::get_setting(key)?;
@@ -1116,6 +1195,11 @@ impl Canvas for Hands<'_, '_> {
             Some(space) => hands.command("space.select", json!({"id": space.0})).map(drop),
             None => { hands.app.go_room(None, hands.window, hands.cx); Ok(()) }
         })
+    }
+
+    fn voice_setup(&mut self) -> Result<(), String> {
+        self.app.voice_setup(self.window, self.cx);
+        Ok(())
     }
 
     fn terminal_of(&self, space: &SpaceId) -> Option<PaneId> {

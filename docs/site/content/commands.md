@@ -336,11 +336,12 @@ No arguments.
 
 ## `chat.send`
 
-Send a message to the orchestrator chat's brain. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.
+Send a message to the orchestrator chat's brain. spoken: true when the message was dictated, which makes approvals stricter. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.
 
 | Argument | Required |
 |---|---|
 | `text` | yes |
+| `spoken` | no |
 
 ## `chat.stop`
 
@@ -439,6 +440,47 @@ Answer a question the brain is waiting on (id): answers is one list of the offer
 ## `chat.undo`
 
 Take back what the orchestrator's last action did to the canvas, newest first. A sent message and an ended agent cannot be undone. Only the person can run it.
+
+No arguments.
+
+## `voice.toggle`
+
+Start dictation into the focused comment box, else the orchestrator's input, or stop the one that records. Only the person can run it.
+
+No arguments.
+
+## `voice.setup`
+
+Open Settings at its Voice page: who turns speech into text, the key, the microphone. Only the person can run it.
+
+No arguments.
+
+## `voice.status`
+
+Send the open Voice page what dictation has: saved keys (never the keys), models and microphones. Only the person can run it.
+
+No arguments.
+
+## `voice.key`
+
+Save the speech key of provider (openai, elevenlabs or local) in the system keychain, never in config.toml. OpenAI's is also used for its chat models. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `provider` | yes |
+| `key` | yes |
+
+## `voice.key_remove`
+
+Delete the speech key of provider from the system keychain. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `provider` | yes |
+
+## `voice.download`
+
+Have macOS download Apple's speech model for voice.language. Only the person can run it.
 
 No arguments.
 
@@ -1667,7 +1709,7 @@ No arguments.
 
 ## `app.settings`
 
-Open the settings (section: look, keyboard, shortcuts, alerts).
+Open the settings (section: look, keyboard, shortcuts, voice, alerts).
 
 | Argument | Required |
 |---|---|

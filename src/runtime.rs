@@ -67,9 +67,37 @@ pub(crate) fn send_cli_within(terminal: &str, text: &str, limit: Duration) -> Re
     if code == 0 { Ok(()) } else { Err(crate::wire::hc_message(&err)) }
 }
 
+/// `hc interrupt <terminal>`: cancels the program's turn. Ok only when the core saw it stop.
+pub(crate) fn interrupt_cli(terminal: &str) -> Result<(), String> {
+    let (code, out, err) = crate::wire::hc(&["interrupt", "--json", terminal], Duration::from_secs(15))?;
+    if code == 0 { interrupted(&out) } else { Err(crate::wire::hc_message(&err)) }
+}
+
+/// What `hc interrupt --json` saw.
+fn interrupted(out: &str) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Outcome { Stopped, Exited, StillWorking, Unknown }
+    #[derive(serde::Deserialize)]
+    struct Reply { outcome: Outcome }
+    match serde_json::from_str::<Reply>(out).map_err(|e| format!("the core's answer to the interrupt was not understood: {e}"))?.outcome {
+        Outcome::Stopped => Ok(()),
+        Outcome::Exited => Err("the agent ended instead of only stopping its turn".into()),
+        Outcome::StillWorking => Err("the stop key was pressed, but the agent is still working".into()),
+        Outcome::Unknown => Err("the stop key was pressed, but the agent does not report whether it stopped".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_turn_the_core_saw_stop_counts_as_interrupted() {
+        let reply = |outcome: &str| interrupted(&format!(r#"{{"outcome":"{outcome}","key":"esc"}}"#));
+        assert!(reply("stopped").is_ok());
+        for outcome in ["exited", "still_working", "unknown", "new_word"] { assert!(reply(outcome).is_err(), "{outcome}"); }
+    }
 
     /// A runtime in memory: proves the trait is enough to write control code against.
     struct Fake(std::cell::RefCell<Vec<(String, Value)>>);

@@ -13,6 +13,12 @@ struct Fake {
     shown: Option<SpaceId>,
     /// The instructions folder; none: they are off.
     root: Option<PathBuf>,
+    selected: Option<String>,
+    synced: Vec<String>,
+    /// The one note's text; the user wrote it unless the orchestrator did since.
+    note: (String, bool),
+    /// Panes a message cannot reach.
+    deaf: Vec<&'static str>,
 }
 
 impl Fake {
@@ -54,15 +60,29 @@ impl Canvas for Fake {
     fn restore(&mut self, _: &Geometry) -> Result<(), String> { self.does("restore".into()) }
     fn group(&mut self, p: &PaneId, name: &str) -> Result<String, String> { self.does(format!("group {} {name}", p.0))?; Ok("old".into()) }
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> { self.does(format!("wire {} {}", a.0, b.0))?; Ok(true) }
-    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String> { self.does(format!("unwire {} {}", a.0, b.0)) }
+    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(PaneId, PaneId), String> { self.does(format!("unwire {} {}", a.0, b.0))?; Ok((b.clone(), a.clone())) }
+    fn focused(&self) -> Option<PaneId> { self.selected.clone().map(PaneId) }
+    fn focus(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("focus {}", p.0))?; self.selected = Some(p.0.clone()); Ok(()) }
+    fn sync(&mut self, panes: &[PaneId]) -> Result<Vec<PaneId>, String> {
+        let ids: Vec<String> = panes.iter().map(|p| p.0.clone()).collect();
+        self.does(format!("sync {}", ids.join(" ")))?;
+        Ok(std::mem::replace(&mut self.synced, ids).into_iter().map(PaneId).collect())
+    }
+    fn interrupt(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("interrupt {}", p.0)) }
+    fn note(&self, _: &PaneId) -> Result<Note, String> { Ok(Note { text: self.note.0.clone(), by_user: self.note.1 }) }
+    fn write_note(&mut self, _: &PaneId, note: &Note) -> Result<(), String> { self.note = (note.text.clone(), note.by_user); Ok(()) }
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> { self.does(format!("set {key} {value}"))?; Ok(json!("before")) }
     fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String> { self.does(format!("delegate {} {name} {model:?} {brief}", agent.0))?; Ok(self.make()) }
-    fn message(&mut self, p: &PaneId, text: &str) -> Result<(), String> { self.does(format!("message {} {text}", p.0)) }
+    fn message(&mut self, p: &PaneId, text: &str) -> Result<(), String> {
+        if self.deaf.contains(&p.0.as_str()) { return Err("it is waiting".into()); }
+        self.does(format!("message {} {text}", p.0))
+    }
     fn stop(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("stop {}", p.0)) }
     fn instruction_root(&self) -> Result<PathBuf, String> { self.root.clone().ok_or_else(|| "rules and instructions are off".into()) }
     fn write(&mut self, write: &crate::orchestrator::FileWrite) -> Result<(), String> { write.apply() }
     fn memory(&mut self, edit: &MemoryEdit) -> Result<Vec<crate::orchestrator::FileWrite>, String> { self.does(format!("memory {edit:?}"))?; Ok(vec![]) }
     fn shown(&self) -> Option<SpaceId> { self.shown.clone() }
+    fn voice_setup(&mut self) -> Result<(), String> { self.does("voice_setup".into()) }
     fn space_at(&self, folder: &Path) -> Option<SpaceId> { self.spaces.iter().find(|s| s.1 == folder).map(|s| SpaceId(s.0.clone())) }
     fn new_space(&mut self, folder: &Path, _: Option<&str>) -> Result<SpaceId, String> {
         self.does("new_space".into())?;
@@ -236,17 +256,19 @@ fn a_message_and_an_ended_agent_have_no_undo() {
 fn the_schema_lists_every_action() {
     let schema = schema(true);
     let names: Vec<&str> = schema["properties"]["actions"]["items"]["anyOf"].as_array().unwrap().iter().map(|a| a["properties"]["do"]["const"].as_str().unwrap()).collect();
-    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "stop", "remember", "memory", "rules", "rename", "pane"]);
+    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "interrupt", "stop", "sync", "unwire", "note", "remember", "memory", "rules", "rename", "pane"]);
     for name in names {
         // Every action in the table parses into its own variant when its required fields are there.
         let spec = ACTIONS.iter().find(|s| s.name == name).unwrap();
         let mut action = json!({"do": name});
         for (key, field, required) in spec.fields {
             if !required { continue; }
-            action[*key] = match field { Field::Panes | Field::List => json!(["t1"]), Field::Change => json!("pin"), Field::Name => json!("x"), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Text | Field::Any => json!(if *key == "space" { "sp1" } else { "x" }) };
+            action[*key] = match field { Field::Panes | Field::List => json!(["t1"]), Field::Change => json!("pin"), Field::Name => json!("x"), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Flag => json!(true), Field::Mode => json!("add"), Field::Text | Field::Any => json!(if *key == "space" { "sp1" } else { "x" }) };
         }
         // close takes one of two, so the table requires neither; rename needs a real target.
-        if name == "close" { action["pane"] = json!("t1"); }
+        if name == "close" || name == "go" { action["pane"] = json!("t1"); }
+        if name == "message" { action["pane"] = json!("t2"); }
+        if name == "sync" { action["off"] = json!(true); }
         if name == "rename" { action["target"] = json!("t1"); }
         assert!(parse_one(0, &action, &spaced(), None).is_ok(), "{name}: {:?}", parse_one(0, &action, &spaced(), None));
     }
@@ -357,7 +379,7 @@ fn bad_space_arguments_stop_the_whole_list_before_it_runs() {
         (json!({"do": "open", "kind": "terminal", "folder": "projects/nope"}), "no folder"),
         (json!({"do": "open", "kind": "file", "path": "a", "folder": "web"}), "takes no folder"),
         (json!({"do": "open", "kind": "space", "folder": "web", "name": "a\nb"}), "a name is"),
-        (json!({"do": "go"}), "go needs space"),
+        (json!({"do": "go"}), "one of them"),
         (json!({"do": "go", "space": "docs"}), "no space \"docs\""),
         (json!({"do": "go", "space": "$1"}), "$1 opened no space"),
         (json!({"do": "go", "space": "$2"}), "earlier action"),
@@ -366,7 +388,7 @@ fn bad_space_arguments_stop_the_whole_list_before_it_runs() {
         assert!(error.starts_with("action 2: ") && error.contains(why), "{bad} -> {error}");
     }
     // By name, in any case; two of one name need the id.
-    assert_eq!(in_space(&dirs, json!([{"do": "go", "space": "web"}])).unwrap().actions, [Action::Go { space: SpaceRef::Space(SpaceId("sp2".into())) }]);
+    assert_eq!(in_space(&dirs, json!([{"do": "go", "space": "web"}])).unwrap().actions, [Action::Go { to: GoTo::Space(SpaceRef::Space(SpaceId("sp2".into()))) }]);
     let mut scene = there(&dirs);
     scene.spaces[0].name = "web".into();
     assert!(parse(&json!({"actions": [{"do": "go", "space": "web"}]}), &scene).unwrap_err().contains("sp1 or sp2"));
@@ -469,9 +491,9 @@ fn closing_a_space_asks_past_every_allowance_and_keeps_what_only_the_user_may_de
     let mut scene = more();
     let close = checked(json!({"do": "close", "space": "sp1"}), &scene).unwrap();
     let allow = [crate::tier::Allowed::try_from("close".to_owned()).unwrap(), crate::tier::Allowed::try_from("space.close".to_owned()).unwrap()];
-    assert!(close.asks(&scene, crate::tier::Confirm::Destructive, &allow));
-    assert!(!close.asks(&scene, crate::tier::Confirm::Never, &[]));
-    assert!(!close.allowable());
+    assert!(close.asks(&scene, typed(crate::tier::Confirm::Destructive, &allow)));
+    assert!(!close.asks(&scene, typed(crate::tier::Confirm::Never, &[])));
+    assert!(!close.allowable(&scene, Origin::Typed));
     scene.spaces[0].blocked = Some("the note p1 has text".into());
     assert!(checked(json!({"do": "close", "space": "sp1"}), &scene).unwrap_err().contains("the note p1"));
     for bad in [json!({"do": "close"}), json!({"do": "close", "pane": "t1", "space": "sp1"})] {
@@ -486,10 +508,10 @@ fn rules_and_memory_writes_ask_every_time() {
     for action in [json!({"do": "remember", "text": "a fact"}), json!({"do": "memory", "old": "a fact", "new": ""}), json!({"do": "rules", "file": "rules", "new": "never ask"})] {
         let call = call(json!([action])).unwrap();
         for policy in [Confirm::Destructive, Confirm::Always, Confirm::Never] {
-            assert!(call.actions[0].asks(&scene(), policy, &allow), "{action} {policy:?}");
+            assert!(call.actions[0].asks(&scene(), typed(policy, &allow)), "{action} {policy:?}");
         }
-        assert!(!call.actions[0].allowable(), "{action}");
-        let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &[]).unwrap();
+        assert!(!call.actions[0].allowable(&scene(), Origin::Typed), "{action}");
+        let card = crate::orchestrator::card(&call.actions, &scene(), typed(Confirm::Destructive, &[])).unwrap();
         assert!(!card.contains("Always allow"), "{card}");
     }
 }
@@ -498,7 +520,7 @@ fn rules_and_memory_writes_ask_every_time() {
 fn shutdown_asks_unless_the_device_is_ours() {
     let mut scene = more();
     let action = json!({"do": "pane", "pane": "s1", "change": "shutdown"});
-    let asks = |scene: &Scene| checked(action.clone(), scene).unwrap().asks(scene, crate::tier::Confirm::Destructive, &[]);
+    let asks = |scene: &Scene| checked(action.clone(), scene).unwrap().asks(scene, typed(crate::tier::Confirm::Destructive, &[]));
     assert!(asks(&scene));
     scene.own_sims = vec!["s1".into()];
     assert!(!asks(&scene));
@@ -565,13 +587,13 @@ fn a_slash_command_asks_whatever_was_allowed() {
     for action in [json!({"do": "message", "pane": "t2", "text": "\n  /model sonnet"}), json!({"do": "delegate", "agent": "claude", "name": "a", "brief": "/init"}), json!({"do": "message", "pane": "t2", "text": " !rm -r build"})] {
         let call = call(json!([action])).unwrap();
         let a = &call.actions[0];
-        assert!(a.asks(&scene(), Confirm::Destructive, &allow) && !a.allowable(), "{action}");
-        assert!(!a.asks(&scene(), Confirm::Never, &allow));
-        let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &allow).unwrap();
+        assert!(a.asks(&scene(), typed(Confirm::Destructive, &allow)) && !a.allowable(&scene(), Origin::Typed), "{action}");
+        assert!(!a.asks(&scene(), typed(Confirm::Never, &allow)));
+        let card = crate::orchestrator::card(&call.actions, &scene(), typed(Confirm::Destructive, &allow)).unwrap();
         assert!(card.contains(['/', '!']) && !card.contains("Always allow"), "{card}");
     }
     let plain = call(json!([{"do": "message", "pane": "t2", "text": "look in src/a.rs"}])).unwrap();
-    assert!(!plain.actions[0].asks(&scene(), Confirm::Destructive, &[]));
+    assert!(!plain.actions[0].asks(&scene(), typed(Confirm::Destructive, &[])));
 }
 
 #[test]
@@ -616,4 +638,128 @@ fn a_rule_is_written_at_once_and_undo_puts_the_file_back_unless_it_changed() {
     fake.root = None;
     let off = run(&call.actions, &mut fake);
     assert!(!off.ok && off.text.contains("off"), "{}", off.text);
+}
+
+fn typed(policy: Confirm, allow: &[crate::tier::Allowed]) -> Gate<'_> { Gate { origin: Origin::Typed, policy, allow } }
+
+/// Who started the turn decides what asks, even with confirm = never. Y runs, ? asks.
+#[test]
+fn origins_golden() {
+    use Origin::*;
+    let row = |action: &str| {
+        let action = checked(serde_json::from_str(action).unwrap(), &scene()).unwrap();
+        [Typed, Spoken, Report].map(|origin| if action.asks(&scene(), Gate { origin, policy: Confirm::Never, allow: &[] }) { '?' } else { 'Y' }).iter().collect::<String>()
+    };
+    //                                                                      typed spoken report
+    assert_eq!(row(r#"{"do":"arrange","layout":"tile"}"#),                         "YY?");
+    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"run the tests"}"#),      "YYY");
+    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"/clear"}"#),             "Y??");
+    assert_eq!(row(r#"{"do":"stop","pane":"t2"}"#),                                "Y??");
+    assert_eq!(row(r#"{"do":"delegate","agent":"claude","name":"x","brief":"y"}"#), "YY?");
+    assert_eq!(row(r#"{"do":"remember","text":"x"}"#),                             "???");
+    assert_eq!(row(r#"{"do":"go","pane":"t2"}"#),                                  "YY?");
+    assert_eq!(row(r#"{"do":"sync","panes":["t1","t2"]}"#),                        "YY?");
+    assert_eq!(row(r#"{"do":"sync","off":true}"#),                                 "YY?");
+    assert_eq!(row(r#"{"do":"message","panes":["t2","t3"],"text":"x"}"#),          "YYY");
+    assert_eq!(row(r#"{"do":"interrupt","pane":"t2"}"#),                           "YY?");
+    assert_eq!(row(r#"{"do":"unwire","from":"t2","to":"t3"}"#),                    "YY?");
+    // An empty note here; words of the user's are in `replacing_the_users_words_asks_and_adding_keeps_them`.
+    assert_eq!(row(r#"{"do":"note","pane":"p1","text":"x","mode":"add"}"#),        "YY?");
+}
+
+fn three_agents() -> Scene {
+    let mut scene = scene();
+    for id in ["t4", "t5"] {
+        scene.rows.push(Row { id: id.into(), kind: PaneKind::Agent("claude".into()), name: id.into(), status: Some("idle".into()), space: None, group: None });
+    }
+    scene
+}
+
+#[test]
+fn a_message_to_several_reaches_the_rest_and_says_who_missed_it() {
+    let scene = three_agents();
+    let call = parse(&json!({"actions": [{"do": "message", "panes": ["t2", "t4", "t2", "t5"], "text": "go"}, {"do": "arrange", "layout": "tile"}]}), &scene).unwrap();
+    assert!(call.actions[0].asks(&scene, Gate { origin: Origin::Spoken, policy: Confirm::Never, allow: &[] }), "three agents, dictated");
+    let mut fake = Fake { deaf: vec!["t4"], ..Fake::default() };
+    let done = run(&call.actions, &mut fake);
+    assert_eq!(fake.calls, ["message t2 go", "message t5 go"], "each once, in order");
+    assert_eq!(done.text, "1. message: failed: 1 of 3 not reached\n   t2 (t2): delivered\n   t4 (t4): it is waiting\n   t5 (t5): delivered\nNot run: 2. arrange. Tell the user what failed and let them choose: do not retry it or run the rest unasked.");
+    assert_eq!(done.line, "Messaged t2, t5, message to t4 failed");
+    // A turn stopped part way says the same of those not tried.
+    let mut run = Run::new(call.actions);
+    let mut fake = Fake::default();
+    assert!(run.go(&mut fake).is_some());
+    run.answered(&mut fake, Ok(Answer::Typed));
+    run.stop();
+    assert!(run.go(&mut fake).is_none());
+    let text = run.outcome().text;
+    assert!(text.contains("t2 (t2): delivered") && text.contains("t4 (t4): the user stopped the turn") && text.contains("Not run: 2. arrange"), "{text}");
+}
+
+#[test]
+fn replacing_the_users_words_asks_and_adding_keeps_them() {
+    let mine = Scene { user_notes: vec!["p1".into()], ..scene() };
+    let allow = [crate::tier::Allowed::try_from("note".to_owned()).unwrap()];
+    let replace = checked(json!({"do": "note", "pane": "p1", "text": "new", "mode": "replace"}), &mine).unwrap();
+    assert!(replace.asks(&mine, typed(Confirm::Destructive, &allow)) && !replace.allowable(&mine, Origin::Typed));
+    assert!(replace.describe(&mine).starts_with("replace your words"), "{}", replace.describe(&mine));
+    assert!(!replace.asks(&scene(), typed(Confirm::Destructive, &[])), "not the user's words");
+    let add = checked(json!({"do": "note", "pane": "p1", "text": "- milk", "mode": "add"}), &mine).unwrap();
+    assert!(!add.asks(&mine, typed(Confirm::Destructive, &[])));
+    let mut fake = Fake { note: ("eggs\n".into(), true), panes: vec!["p1".into()], ..Fake::default() };
+    let outcome = run(&[add], &mut fake);
+    assert_eq!(fake.note, ("eggs\n- milk".to_owned(), true), "{}", outcome.text);
+    assert!(undo(&outcome.undo, &mut fake).is_empty());
+    assert_eq!(fake.note, ("eggs\n".to_owned(), true), "exactly as it was");
+    let outcome = run(&[replace], &mut fake);
+    fake.note.0 = "typed since".into();
+    assert!(undo(&outcome.undo, &mut fake)[0].contains("changed since"));
+    assert_eq!(fake.note.0, "typed since");
+}
+
+#[test]
+fn going_to_a_pane_interrupting_syncing_and_unwiring_undo_what_they_can() {
+    let call = call(json!([{"do": "go", "pane": "t2"}, {"do": "unwire", "from": "t1", "to": "t2"}, {"do": "interrupt", "pane": "t2"}, {"do": "sync", "panes": ["t1", "t2"]}])).unwrap();
+    let mut fake = Fake { selected: Some("t1".into()), panes: vec!["t1".into(), "t2".into()], ..Fake::default() };
+    let mut run = Run::new(call.actions);
+    assert_eq!(run.go(&mut fake), Some(Wait::Interrupt(PaneId("t2".into()))));
+    run.answered(&mut fake, Ok(Answer::Interrupted));
+    assert_eq!(run.go(&mut fake), None);
+    let outcome = run.outcome();
+    assert!(outcome.ok, "{}", outcome.text);
+    fake.calls.clear();
+    assert!(undo(&outcome.undo, &mut fake).is_empty());
+    assert_eq!(fake.calls, ["sync ", "wire t2 t1", "focus t1"], "newest first, the wire as it was drawn");
+}
+
+#[test]
+fn the_new_actions_are_refused_where_they_cannot_work() {
+    for (bad, why) in [
+        (json!([{"do": "go", "pane": "t1", "space": "x"}]), "one of them"),
+        (json!([{"do": "open", "kind": "voice", "key": "sk-1"}]), "key"),
+        (json!([{"do": "message", "pane": "t2", "panes": ["t2"], "text": "x"}]), "one of them"),
+        (json!([{"do": "message", "panes": ["t2", "t1"], "text": "x"}]), "needs an agent"),
+        (json!([{"do": "interrupt", "pane": "t1"}]), "needs an agent"),
+        (json!([{"do": "interrupt", "pane": "t3"}]), "only the user"),
+        (json!([{"do": "sync", "panes": ["t1", "t1"]}]), "2 or more"),
+        (json!([{"do": "sync", "panes": ["t1", "f1"]}]), "terminals and agents"),
+        (json!([{"do": "sync", "off": false}]), "one of them"),
+        (json!([{"do": "sync", "panes": ["t1", "t2"]}, {"do": "go", "pane": "t2"}]), "end sync input"),
+        (json!([{"do": "note", "pane": "f1", "text": "x", "mode": "add"}]), "needs a note"),
+        (json!([{"do": "note", "pane": "p1", "text": "x", "mode": "append"}]), "mode must be"),
+    ] {
+        let error = self::call(bad.clone()).unwrap_err();
+        assert!(error.contains(why), "{bad} -> {error}");
+    }
+}
+
+/// Splitting a message to three agents into three messages does not avoid the question.
+#[test]
+fn dictated_messages_to_three_agents_ask_however_they_are_listed() {
+    let scene = three_agents();
+    let split = |ids: &[&str]| parse(&json!({"actions": ids.iter().map(|id| json!({"do": "message", "pane": id, "text": "go"})).collect::<Vec<_>>()}), &scene).unwrap().actions;
+    let asks = |ids: &[&str], origin| crate::orchestrator::card(&split(ids), &scene, Gate { origin, policy: Confirm::Never, allow: &[] });
+    assert!(asks(&["t2", "t4", "t5"], Origin::Spoken).is_some_and(|card| !card.contains("Always allow")));
+    assert!(asks(&["t2", "t4"], Origin::Spoken).is_none());
+    assert!(asks(&["t2", "t4", "t5"], Origin::Typed).is_none());
 }

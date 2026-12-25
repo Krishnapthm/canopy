@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardEntry, Context, Edges, Entity, EntityInputHandler as _, EventEmitter,
+    AnyElement, App, Bounds, ClickEvent, ClipboardEntry, Context, Edges, ElementId, Entity, EntityInputHandler as _, EventEmitter,
     ExternalPaths, FocusHandle, Focusable, FontWeight, Image, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, Role,
     SharedString, Subscription, Window, canvas, div, prelude::*,
 };
-use gpui_base::input::{Backspace, Enter, InputEditorStyle, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_base::input::{Backspace, Enter, Escape, InputEditorStyle, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
 use gpui_base::motion::Presence;
 use gpui_base::transition;
 
@@ -25,6 +25,42 @@ pub enum PromptStatus { #[default] Ready, Submitted, Streaming, Error }
 impl PromptStatus {
     /// Whether an answer is on its way, so the button stops it.
     pub fn generating(self) -> bool { matches!(self, Self::Submitted | Self::Streaming) }
+}
+
+/// What the microphone button shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicState {
+    /// Voice is not set up.
+    Muted,
+    Ready,
+    /// Waiting for the provider: to connect, or for the last words.
+    Connecting,
+    Listening,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mic {
+    pub state: MicState,
+    /// Its name and shortcut, or what a press does.
+    pub tooltip: SharedString,
+}
+
+/// The dictation button of the composer and of a host's other text boxes. Pressing it leaves the
+/// keyboard where it is, so the box being dictated into keeps it.
+pub fn mic_button(id: impl Into<ElementId>, mic: &Mic, on_click: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let icon = match mic.state {
+        MicState::Muted => Icon::new("mic-off").size(GLYPH).into_any_element(),
+        MicState::Ready => Icon::new("mic").size(GLYPH).into_any_element(),
+        MicState::Listening => Icon::new("square").size(GLYPH).into_any_element(),
+        MicState::Connecting => Spinner::new().size(GLYPH).into_any_element(),
+    };
+    // Filled while it records, so that is never missed.
+    let variant = if mic.state == MicState::Listening { Variant::Default } else { Variant::Ghost };
+    div().flex_none().debug_selector(|| "mic".into())
+        .capture_any_mouse_down(|_, window, _| window.prevent_default())
+        .child(Button::new(id).variant(variant).size(ButtonSize::IconXs).label(mic.tooltip.clone()).tooltip(mic.tooltip.clone())
+            .on_click(move |_, window, cx| on_click(window, cx)).child(icon))
+        .into_any_element()
 }
 
 /// The icons of the footer's 24 px buttons.
@@ -45,6 +81,15 @@ pub enum PromptEvent {
     /// Send this. The input keeps both until the host calls [`PromptInput::clear`], so a failed send loses nothing.
     Submit { text: SharedString, attachments: Vec<Attachment> },
     Stop,
+    /// The microphone button was pressed.
+    Mic,
+    /// The microphone was right-clicked, or Down pressed on it (`keyboard`): answer with
+    /// [`PromptInput::open_mic_menu`].
+    MicMenu { keyboard: bool },
+    /// A row of the microphone's menu was picked.
+    MicPick(SharedString),
+    /// Escape while the microphone is on.
+    MicStop,
     /// Open the file picker and answer with [`PromptInput::add_attachments`].
     PickFiles,
     /// A menu item other than [`MenuItem::ATTACH`].
@@ -62,12 +107,16 @@ type Tools = Rc<dyn Fn(Width, &mut Window, &mut App) -> Vec<AnyElement>>;
 struct Geometry {
     root: Bounds<Pixels>,
     trigger: Bounds<Pixels>,
+    mic: Bounds<Pixels>,
     /// The pane's clip around the composer, which plays the page's viewport.
     pane: Bounds<Pixels>,
 }
 
 struct OpenMenu {
     view: Entity<Menu>,
+    /// Its rows, for the height; and whether it hangs from the microphone, not from "+".
+    rows: usize,
+    mic: bool,
     /// The element focused when it opened, which gets focus back.
     return_focus: Option<FocusHandle>,
     /// Still drawn while it fades out.
@@ -93,6 +142,7 @@ pub struct PromptInput {
     model: Option<Entity<ModelPicker>>,
     items: Vec<MenuItem>,
     tools: Option<Tools>,
+    mic: Option<Mic>,
     menu: Option<OpenMenu>,
     geometry: Rc<Cell<Geometry>>,
     _events: Subscription,
@@ -119,7 +169,7 @@ impl PromptInput {
         });
         Self {
             input, attachments: vec![], history: vec![], recall: None, previews: None, status: PromptStatus::Ready, disabled: false, submit_while_streaming: false,
-            width: Width::Regular, placement: Placement::default(), model: None, items: vec![MenuItem::add_attachments()], tools: None, menu: None, geometry: Rc::default(), _events: events,
+            width: Width::Regular, placement: Placement::default(), model: None, items: vec![MenuItem::add_attachments()], tools: None, mic: None, menu: None, geometry: Rc::default(), _events: events,
         }
     }
 
@@ -220,6 +270,14 @@ impl PromptInput {
 
     pub fn text(&self, cx: &App) -> SharedString { self.input.read(cx).value() }
 
+    /// The textarea, which dictation writes into.
+    pub fn input(&self) -> &Entity<TextareaState> { &self.input }
+
+    /// The microphone button beside submit; `None` draws none.
+    pub fn set_mic(&mut self, mic: Option<Mic>, cx: &mut Context<Self>) {
+        if self.mic != mic { self.mic = mic; cx.notify(); }
+    }
+
     pub fn attachments(&self) -> &[Attachment] { &self.attachments }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -246,7 +304,8 @@ impl PromptInput {
 
     pub fn menu_open(&self) -> bool { self.menu.as_ref().is_some_and(|menu| !menu.closing) }
 
-    fn submit(&mut self, cx: &mut Context<Self>) {
+    /// Submits the draft, as Enter does.
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
         let text = self.text(cx);
         let steering = self.submit_while_streaming || !self.status.generating();
         if self.disabled || !steering || (text.is_empty() && self.attachments.is_empty()) { return; }
@@ -258,18 +317,27 @@ impl PromptInput {
     }
 
     fn open_menu(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let items = self.items.clone();
+        self.show_menu(self.items.clone(), false, keyboard, window, cx);
+    }
+
+    /// Opens `items` from the microphone. A pick is [`PromptEvent::MicPick`].
+    pub fn open_mic_menu(&mut self, items: Vec<MenuItem>, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_menu(items, true, keyboard, window, cx);
+    }
+
+    fn show_menu(&mut self, items: Vec<MenuItem>, mic: bool, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let rows = items.len();
         let view = cx.new(|cx| Menu::new(items, keyboard, cx));
-        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+        let events = cx.subscribe_in(&view, window, move |this, _, event, window, cx| match event {
             MenuEvent::Select(id) => {
                 this.close_menu(window, cx);
-                cx.emit(if id == MenuItem::ATTACH { PromptEvent::PickFiles } else { PromptEvent::Menu(id.clone()) });
+                cx.emit(if mic { PromptEvent::MicPick(id.clone()) } else if id == MenuItem::ATTACH { PromptEvent::PickFiles } else { PromptEvent::Menu(id.clone()) });
             }
             MenuEvent::Dismiss => this.close_menu(window, cx),
         });
         let return_focus = window.focused(cx);
         window.focus(&view.focus_handle(cx), cx);
-        self.menu = Some(OpenMenu { view, return_focus, closing: false, _events: events });
+        self.menu = Some(OpenMenu { view, rows, mic, return_focus, closing: false, _events: events });
         cx.notify();
     }
 
@@ -358,10 +426,12 @@ impl PromptInput {
         }
         let (view, closing) = (menu.view.clone(), menu.closing);
         let g = self.geometry.get();
+        let (rows, mic) = (menu.rows, menu.mic);
+        let from = if mic { g.mic } else { g.trigger };
         let rem = window.rem_size();
         let gap = u(4.).to_pixels(rem);
-        let height = u(MenuItem::menu_height(self.items.len())).to_pixels(rem);
-        let (below, above) = (g.pane.bottom() - g.trigger.bottom(), g.trigger.top() - g.pane.top());
+        let height = u(MenuItem::menu_height(rows)).to_pixels(rem);
+        let (below, above) = (g.pane.bottom() - from.bottom(), from.top() - g.pane.top());
         let flip = below < height + gap && above > below;
         // Enter slides from the trigger's side; leaving only fades.
         let slide = u(8.).to_pixels(rem) * (1. - presence.progress) * if closing { 0. } else { 1. };
@@ -369,8 +439,10 @@ impl PromptInput {
         let layer = (!closing).then(|| div().absolute().occlude()
             .left(g.pane.left() - g.root.left()).top(g.pane.top() - g.root.top()).w(g.pane.size.width).h(g.pane.size.height)
             .on_any_mouse_down(|_, window, _| window.prevent_default()));
-        let panel = div().absolute().left(g.trigger.left() - g.root.left()).opacity(presence.progress)
-            .map(|d| if flip { d.bottom(g.root.bottom() - g.trigger.top() + gap - slide) } else { d.top(g.trigger.bottom() - g.root.top() + gap - slide) })
+        let panel = div().absolute().opacity(presence.progress)
+            // The microphone is at the right end, so its menu grows to the left.
+            .map(|d| if mic { d.right(g.root.right() - from.right()) } else { d.left(from.left() - g.root.left()) })
+            .map(|d| if flip { d.bottom(g.root.bottom() - from.top() + gap - slide) } else { d.top(from.bottom() - g.root.top() + gap - slide) })
             .child(view);
         Some(div().absolute().inset_0().children(layer).child(panel).into_any_element())
     }
@@ -426,6 +498,29 @@ impl Render for PromptInput {
             }
         });
         let submit = div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(Variant::Default, cx));
+        let mic = self.mic.as_ref().filter(|_| !self.disabled).map(|mic| {
+            let this = cx.entity().downgrade();
+            let button = mic_button("prompt-mic", mic, move |_, cx| { this.update(cx, |_, cx| cx.emit(PromptEvent::Mic)).ok(); });
+            let geometry = self.geometry.clone();
+            div().relative().flex().flex_none().items_center().debug_selector(|| "prompt-mic-group".into())
+                .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| {
+                    if this.menu_open() { this.close_menu(window, cx) } else { cx.emit(PromptEvent::MicMenu { keyboard: false }) }
+                    cx.stop_propagation();
+                }))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "down" && !this.menu_open() {
+                        cx.emit(PromptEvent::MicMenu { keyboard: true });
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(canvas(move |bounds, _, _| {
+                    let mut g = geometry.get();
+                    g.mic = bounds;
+                    geometry.set(g);
+                }, |_, _, _, _| {}).absolute().inset_0())
+                .child(button)
+        });
+        let send = div().flex().flex_none().items_center().gap(u(4.)).children(mic).child(submit);
         let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
 
         let group = div().id("prompt-input-group").role(Role::Group)
@@ -437,6 +532,12 @@ impl Render for PromptInput {
             .capture_action(cx.listener(Self::paste))
             .capture_action(cx.listener(Self::backspace))
             .capture_action(cx.listener(Self::enter))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.mic.as_ref().is_some_and(|mic| matches!(mic.state, MicState::Connecting | MicState::Listening)) {
+                    cx.emit(PromptEvent::MicStop);
+                    cx.stop_propagation();
+                }
+            }))
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.walk(true, window, cx)))
             .capture_action(cx.listener(|this, _: &MoveDown, window, cx| this.walk(false, window, cx)))
             // The textarea reports a sending Enter and lets it through; unclaimed, it would type a newline.
@@ -460,7 +561,7 @@ impl Render for PromptInput {
         let group = group.children(header)
             .child(textarea.child(Textarea::new(&self.input)))
             // Held to the buttons' height: a taller model button stays centred on their line.
-            .child(footer().debug_selector(|| "prompt-footer".into()).child(row(inside).h(u(24.))).child(submit));
+            .child(footer().debug_selector(|| "prompt-footer".into()).child(row(inside).h(u(24.))).child(send));
         let body = div().flex().flex_col().w_full().min_w_0().child(group).children(under);
 
         let geometry = self.geometry.clone();
@@ -849,6 +950,17 @@ mod tests {
             assert!(!picker.read_with(cx, |picker, _| picker.is_open()));
             assert!(textarea_focused(&input, cx), "focus goes back where it was");
         }
+    }
+
+    #[gpui::test]
+    fn a_right_click_on_the_microphone_asks_for_its_menu_and_does_not_dictate(cx: &mut TestAppContext) {
+        let (input, events, cx) = open(cx);
+        input.update(cx, |input, cx| input.set_mic(Some(Mic { state: MicState::Ready, tooltip: "Dictate".into() }), cx));
+        cx.run_until_parked();
+        let at = cx.debug_bounds("prompt-mic-group").unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+        assert!(matches!(events.borrow().as_slice(), [PromptEvent::MicMenu { keyboard: false }]));
     }
 }
 

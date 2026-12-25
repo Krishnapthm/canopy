@@ -21,6 +21,7 @@ A local control socket in the app home lets agents drive the window. Anyone who 
 
 - **Update check.** One request to github.com when the app opens, with nothing but the request. Turn it off with `updates.check = false`.
 - **API brains.** If you set one up, the orchestrator sends your messages, attached files, memory, thread context and tool output, including pane text, to the `base_url` you wrote. It also asks that address for its model list, unless `brain.list_models` is `false`. The key stays in your system keychain.
+- **Dictation.** With Apple, your voice stays on your Mac. With another [speech provider](voice), your audio and the names of open panes, spaces and installed agents go to it while the microphone button is on. Canopy never saves the audio, and the key stays in your system keychain.
 
 ## pane content
 

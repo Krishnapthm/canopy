@@ -80,6 +80,8 @@ pub struct Scene {
     pub mods: Vec<String>,
     /// The names of the user's instruction files.
     pub instructions: Vec<String>,
+    /// Note panes holding words the user wrote: replacing them asks first.
+    pub user_notes: Vec<String>,
 }
 
 /// Untrusted text as one short line that cannot close the markers around it.

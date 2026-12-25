@@ -42,6 +42,7 @@ Skim this to find the thing you want.
 ## orchestrator
 
 - [Chat](orchestrator): ask in plain words and it opens, arranges, delegates and messages.
+- [Voice](voice): dictate messages and comments, on your Mac or with your own provider.
 - [Approvals and undo](actions-and-approvals): risky actions ask first, and the latest can be undone.
 - [Models](models): switch brain, model and effort mid-thread.
 - [Attachments](attachments): show it screenshots, PDFs and logs.
