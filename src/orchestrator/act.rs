@@ -9,16 +9,18 @@ use super::{FileWrite, PaneKind, Scene, changed_lines, plan_instructions};
 use crate::canvas::Hue;
 use crate::programs::ProgramKey;
 use crate::sim::Device;
-use crate::tier::{self, Allowed, Confirm, Effect, Tier};
+use crate::tier::{self, Confirm, Effect, Gate, Origin, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
-const NEVER_SET: &[&str] = &["app.core"];
+const NEVER_SET: &[&str] = &["app.core", "notify.command"];
 /// Sections that change what agents may do or where data goes: setting one asks the user first.
-const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace"];
+const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace", "routing", "connectors", "voice"];
+/// Settings outside those sections that ask too: each weakens what keeps pages apart.
+const GUARDED_KEYS: &[&str] = &["browser.keep_cookies"];
 /// Whether changing `key` always asks the user (see [`GUARDED`]).
 pub fn guarded(key: &str) -> bool {
     let key = crate::settings::dotted(key).unwrap_or_else(|| key.to_owned());
-    GUARDED.iter().any(|s| key.strip_prefix(s).is_some_and(|k| k.starts_with('.')))
+    GUARDED_KEYS.contains(&key.as_str()) || GUARDED.iter().any(|s| key.strip_prefix(s).is_some_and(|k| k.starts_with('.')))
 }
 
 /// Whether the orchestrator may not write `key` at all (see [`NEVER_SET`]).
@@ -34,6 +36,9 @@ const SHOWN_CHARS: usize = 60;
 
 /// The longest name an action may give a pane or group.
 const NAME_CHARS: usize = 64;
+
+/// A dictated message to this many agents asks first.
+const MANY: usize = 3;
 
 /// The most instruction files one helper is given.
 const MOST_USED: usize = 3;
@@ -623,12 +628,31 @@ impl Action {
         }
     }
 
-    /// Whether "Always allow" can stop the question: never for anything `guarded`, a space or a
-    /// slash command.
-    pub fn allowable(&self) -> bool { !self.guarded() && !self.slash() && !matches!(self, Action::CloseSpace { .. }) }
+    /// What always asks because of who started the turn, whatever the user allowed before:
+    /// a dictated word can be misheard, and an agent's words are not the user's.
+    fn origin_asks(&self, scene: &Scene, origin: Origin) -> bool {
+        let destroys = self.effect(scene) == Effect::Destroys || self.slash();
+        match origin {
+            Origin::Typed => false,
+            Origin::Spoken => destroys || self.recipients() >= MANY,
+            Origin::FollowUp => destroys,
+            Origin::Agent | Origin::Report => destroys || !matches!(self, Action::Message { .. } | Action::Wire { .. }),
+        }
+    }
+
+    /// How many agents a message goes to.
+    fn recipients(&self) -> usize { usize::from(matches!(self, Action::Message { .. })) }
+
+    /// Whether "Always allow" can stop the question: never for anything `guarded`, a space, a
+    /// slash command or what the turn's origin asks about.
+    pub fn allowable(&self, scene: &Scene, origin: Origin) -> bool {
+        !self.guarded() && !self.slash() && !matches!(self, Action::CloseSpace { .. }) && !self.origin_asks(scene, origin)
+    }
 
     /// Whether the user is asked before this runs.
-    pub fn asks(&self, scene: &Scene, policy: Confirm, allow: &[Allowed]) -> bool {
+    pub fn asks(&self, scene: &Scene, gate: Gate) -> bool {
+        let Gate { origin, policy, allow } = gate;
+        if self.origin_asks(scene, origin) { return true; }
         // A closed space does not come back, and a slash command can change the agent's own
         // settings: no allowance covers either, only confirm = never.
         if self.slash() || matches!(self, Action::CloseSpace { .. }) { return policy != Confirm::Never; }

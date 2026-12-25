@@ -403,7 +403,7 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, task: &Value, call:
                 ran.refused.push(args);
                 ToolReply::error(format!("Nothing was changed. {e}"))
             }
-            Ok(checked) => if let Some(detail) = orchestrator::card(&checked.actions, &world.scene(), person.orchestrator_confirm, &person.orchestrator_allow)
+            Ok(checked) => if let Some(detail) = orchestrator::card(&checked.actions, &world.scene(), crate::tier::Gate { origin: chat.origin(), policy: person.orchestrator_confirm, allow: &person.orchestrator_allow })
                 .filter(|detail| { ran.asks.push(detail.clone()); !list(&task["allow"]).any(|want| detail.contains(&text(want))) }) {
                 let said = orchestrator::said(&checked.actions, &world.scene());
                 let card = chat.ask_act(call.clone(), checked, said, detail);

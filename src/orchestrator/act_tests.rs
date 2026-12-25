@@ -469,9 +469,9 @@ fn closing_a_space_asks_past_every_allowance_and_keeps_what_only_the_user_may_de
     let mut scene = more();
     let close = checked(json!({"do": "close", "space": "sp1"}), &scene).unwrap();
     let allow = [crate::tier::Allowed::try_from("close".to_owned()).unwrap(), crate::tier::Allowed::try_from("space.close".to_owned()).unwrap()];
-    assert!(close.asks(&scene, crate::tier::Confirm::Destructive, &allow));
-    assert!(!close.asks(&scene, crate::tier::Confirm::Never, &[]));
-    assert!(!close.allowable());
+    assert!(close.asks(&scene, typed(crate::tier::Confirm::Destructive, &allow)));
+    assert!(!close.asks(&scene, typed(crate::tier::Confirm::Never, &[])));
+    assert!(!close.allowable(&scene, Origin::Typed));
     scene.spaces[0].blocked = Some("the note p1 has text".into());
     assert!(checked(json!({"do": "close", "space": "sp1"}), &scene).unwrap_err().contains("the note p1"));
     for bad in [json!({"do": "close"}), json!({"do": "close", "pane": "t1", "space": "sp1"})] {
@@ -486,10 +486,10 @@ fn rules_and_memory_writes_ask_every_time() {
     for action in [json!({"do": "remember", "text": "a fact"}), json!({"do": "memory", "old": "a fact", "new": ""}), json!({"do": "rules", "file": "rules", "new": "never ask"})] {
         let call = call(json!([action])).unwrap();
         for policy in [Confirm::Destructive, Confirm::Always, Confirm::Never] {
-            assert!(call.actions[0].asks(&scene(), policy, &allow), "{action} {policy:?}");
+            assert!(call.actions[0].asks(&scene(), typed(policy, &allow)), "{action} {policy:?}");
         }
-        assert!(!call.actions[0].allowable(), "{action}");
-        let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &[]).unwrap();
+        assert!(!call.actions[0].allowable(&scene(), Origin::Typed), "{action}");
+        let card = crate::orchestrator::card(&call.actions, &scene(), typed(Confirm::Destructive, &[])).unwrap();
         assert!(!card.contains("Always allow"), "{card}");
     }
 }
@@ -498,7 +498,7 @@ fn rules_and_memory_writes_ask_every_time() {
 fn shutdown_asks_unless_the_device_is_ours() {
     let mut scene = more();
     let action = json!({"do": "pane", "pane": "s1", "change": "shutdown"});
-    let asks = |scene: &Scene| checked(action.clone(), scene).unwrap().asks(scene, crate::tier::Confirm::Destructive, &[]);
+    let asks = |scene: &Scene| checked(action.clone(), scene).unwrap().asks(scene, typed(crate::tier::Confirm::Destructive, &[]));
     assert!(asks(&scene));
     scene.own_sims = vec!["s1".into()];
     assert!(!asks(&scene));
@@ -565,13 +565,13 @@ fn a_slash_command_asks_whatever_was_allowed() {
     for action in [json!({"do": "message", "pane": "t2", "text": "\n  /model sonnet"}), json!({"do": "delegate", "agent": "claude", "name": "a", "brief": "/init"}), json!({"do": "message", "pane": "t2", "text": " !rm -r build"})] {
         let call = call(json!([action])).unwrap();
         let a = &call.actions[0];
-        assert!(a.asks(&scene(), Confirm::Destructive, &allow) && !a.allowable(), "{action}");
-        assert!(!a.asks(&scene(), Confirm::Never, &allow));
-        let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &allow).unwrap();
+        assert!(a.asks(&scene(), typed(Confirm::Destructive, &allow)) && !a.allowable(&scene(), Origin::Typed), "{action}");
+        assert!(!a.asks(&scene(), typed(Confirm::Never, &allow)));
+        let card = crate::orchestrator::card(&call.actions, &scene(), typed(Confirm::Destructive, &allow)).unwrap();
         assert!(card.contains(['/', '!']) && !card.contains("Always allow"), "{card}");
     }
     let plain = call(json!([{"do": "message", "pane": "t2", "text": "look in src/a.rs"}])).unwrap();
-    assert!(!plain.actions[0].asks(&scene(), Confirm::Destructive, &[]));
+    assert!(!plain.actions[0].asks(&scene(), typed(Confirm::Destructive, &[])));
 }
 
 #[test]
@@ -616,4 +616,23 @@ fn a_rule_is_written_at_once_and_undo_puts_the_file_back_unless_it_changed() {
     fake.root = None;
     let off = run(&call.actions, &mut fake);
     assert!(!off.ok && off.text.contains("off"), "{}", off.text);
+}
+
+fn typed(policy: Confirm, allow: &[crate::tier::Allowed]) -> Gate<'_> { Gate { origin: Origin::Typed, policy, allow } }
+
+/// Who started the turn decides what asks, even with confirm = never. Y runs, ? asks.
+#[test]
+fn origins_golden() {
+    use Origin::*;
+    let row = |action: &str| {
+        let action = checked(serde_json::from_str(action).unwrap(), &scene()).unwrap();
+        [Typed, Spoken, FollowUp, Agent, Report].map(|origin| if action.asks(&scene(), Gate { origin, policy: Confirm::Never, allow: &[] }) { '?' } else { 'Y' }).iter().collect::<String>()
+    };
+    //                                                                      typed spoken follow agent report
+    assert_eq!(row(r#"{"do":"arrange","layout":"tile"}"#),                         "YYY??");
+    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"run the tests"}"#),      "YYYYY");
+    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"/clear"}"#),             "Y????");
+    assert_eq!(row(r#"{"do":"stop","pane":"t2"}"#),                                "Y????");
+    assert_eq!(row(r#"{"do":"delegate","agent":"claude","name":"x","brief":"y"}"#), "YYY??");
+    assert_eq!(row(r#"{"do":"remember","text":"x"}"#),                             "?????");
 }

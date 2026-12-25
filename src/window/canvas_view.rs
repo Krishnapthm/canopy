@@ -7667,7 +7667,7 @@ mod input_tests {
             // Closing what Undo cannot bring back whole asks; an ordinary file pane does not.
             let scene = this.orchestrator_scene();
             let close = |id: &str| Action::Close { pane: crate::orchestrator::Ref::Pane(crate::orchestrator::PaneId(id.into())) };
-            let asks = |id: &str| close(id).asks(&scene, crate::tier::Confirm::Destructive, &[]);
+            let asks = |id: &str| close(id).asks(&scene, crate::tier::Gate { origin: crate::tier::Origin::Typed, policy: crate::tier::Confirm::Destructive, allow: &[] });
             let doc = &this.canvas_state.doc;
             let of = |want: fn(&crate::canvas::Kind) -> bool| doc.panes.iter().find(|p| want(&p.kind)).unwrap().id.clone();
             assert!(asks(&of(|k| matches!(k, crate::canvas::Kind::Image { .. }))));

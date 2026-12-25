@@ -98,11 +98,11 @@ pub fn said(actions: &[Action], scene: &Scene) -> String {
 }
 
 /// What the approval card says, one line per action, when the user is asked before this list.
-pub fn card(actions: &[Action], scene: &Scene, policy: crate::tier::Confirm, allow: &[crate::tier::Allowed]) -> Option<String> {
-    let asking: Vec<&Action> = actions.iter().filter(|a| a.asks(scene, policy, allow)).collect();
+pub fn card(actions: &[Action], scene: &Scene, gate: crate::tier::Gate) -> Option<String> {
+    let asking: Vec<&Action> = actions.iter().filter(|a| a.asks(scene, gate)).collect();
     if asking.is_empty() { return None; }
     let mut lines = vec![said(actions, scene)];
-    let mut covers: Vec<String> = asking.iter().filter(|a| a.allowable())
+    let mut covers: Vec<String> = asking.iter().filter(|a| a.allowable(scene, gate.origin))
         .filter_map(|a| crate::tier::Allowed::try_from(a.kind()).ok()).map(|a| a.covers()).collect();
     covers.dedup();
     if !covers.is_empty() { lines.push(format!("Always allow covers {}.", covers.join(", "))); }

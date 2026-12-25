@@ -20,6 +20,7 @@ use crate::brain::profile::{ApiProfile, ApiWire, CliProfile, Profile, Profiles};
 use crate::handoff::{Handoff, OpenWork};
 use crate::brain::{self, ApprovalId, Brain, BrainCommand, BrainEvent, BrainSpec, CallId, PlanState, Question, ToolCallId, ToolReply, DEFAULT_WINDOW, Fix, ModelInfo, Start, TokenUsage, api};
 use crate::orchestrator::{self, Check, HelperReport, Need, Reverse, Scene, Tool};
+use crate::tier::Origin;
 use crate::programs::{self, EventFormat, Mode, Note, ProgramKey, SessionId};
 use crate::settings::{BrainSwitch, Person};
 use crate::thread::{Decision, Entry, Project, ProjectSlug, Stamped, Status, Store, Thread, ThreadId, transcript_text};
@@ -650,8 +651,8 @@ pub struct Chat {
     /// An `act` list is running (a message of it is being typed), and whether it was stopped.
     acting: bool,
     act_stopped: bool,
-    /// The running turn answers a helper report, not the user: it may not change anything.
-    report_turn: bool,
+    /// Who started the running turn. A helper report's turn may not change anything.
+    origin: Origin,
     /// The local trace of each turn (`trace.enabled`); the window configures and writes it.
     pub trace: crate::trace::Tracer,
     /// The terminals of the helpers the chat started, in every thread: read from disk when
@@ -711,7 +712,7 @@ impl Chat {
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
-            pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, report_turn: false, idle: None, trace: Default::default(),
+            pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, origin: Origin::Typed, idle: None, trace: Default::default(),
             warmed: false, reported: BTreeMap::new(), homes: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
@@ -734,7 +735,8 @@ impl Chat {
         self.reports.clear();
         self.pending_act = None;
         self.act_stopped = true;
-        self.report_turn = false;
+        // Choosing an answer lifts a report's limits, not the care a dictated or an agent's turn gets.
+        if self.origin == Origin::Report { self.origin = Origin::Typed; }
         self.idle = None;
         self.trace.stop();
         self.generation += 1;
@@ -1215,7 +1217,7 @@ impl Chat {
                 self.scene = Some(scene);
                 framed
             }
-            Sent::Report(message) => { self.report_turn = true; message.clone() }
+            Sent::Report(message) => { self.origin = Origin::Report; message.clone() }
         };
         if let Ok(t) = self.thread() { self.store.set_status(&t, Status::Working); }
         self.running = true;
@@ -1318,7 +1320,8 @@ impl Chat {
             }
             if self.running { BrainCommand::Steer(framed.into()) } else { BrainCommand::SendUser(framed.into()) }
         });
-        self.report_turn = false;
+        // A typed word during a dictated turn does not lift the care that turn gets.
+        if !(self.running && self.origin == Origin::Spoken) { self.origin = Origin::Typed; }
         if answered.is_some() {
             // An answer is one of the turn's messages too: a retry takes it along.
             if let Sent::User { texts, .. } = &mut self.sent && self.running { texts.push(text.to_owned()); }
@@ -1420,7 +1423,7 @@ impl Chat {
     /// The user picked answers on the card `id`: what to tell the brain and the pane.
     pub fn answer(&mut self, id: &str, chosen: &[Vec<String>]) -> Result<(BrainCommand, Vec<Value>), String> {
         let (command, card, asked, said) = self.turn.choose(id, chosen).ok_or("that question is no longer waiting, or the answer is not one of its choices")?;
-        self.report_turn = false;
+        self.origin = Origin::Typed;
         if let Ok(t) = self.thread() {
             let brain = self.live.as_ref().map_or_else(String::new, |l| l.name.clone());
             let _ = t.append(Entry::Assistant { text: asked, brain });
@@ -1432,7 +1435,12 @@ impl Chat {
         Ok((command, vec![card]))
     }
 
-    pub fn report_turn(&self) -> bool { self.report_turn }
+    pub fn report_turn(&self) -> bool { self.origin == Origin::Report }
+
+    pub fn origin(&self) -> Origin { self.origin }
+
+    /// The message just sent was dictated.
+    pub fn spoken(&mut self) { self.origin = Origin::Spoken; }
 
     pub fn act_waiting(&self) -> bool { self.pending_act.is_some() }
 
@@ -1606,7 +1614,7 @@ impl Chat {
         }
         self.running = true;
         self.failed = false;
-        self.report_turn = true;
+        self.origin = Origin::Report;
         self.sent = Sent::Report(report.message());
         self.trace.begin(&self.trace_thread(), "report", &report.message());
         self.trace.report(&self.trace_thread(), &need, &line);
@@ -1676,14 +1684,14 @@ impl Chat {
             self.outcome = format!("failed: {}", brain::one_line(message, 120));
             self.trace.problem(message);
         }
-        if m.done.is_some() && !self.failed && !self.report_turn && self.overflow != Overflow::Folding {
+        if m.done.is_some() && !self.failed && !self.report_turn() && self.overflow != Overflow::Folding {
             // A turn that only changed the canvas says nothing.
             m.alert = Some(Alert::Finished(if self.outcome.is_empty() { "Done.".into() } else { self.outcome.clone() }));
         }
         if let Some(u) = m.done {
             // The turn ended under a card nobody answered (the CLI gave up): nothing ran.
             self.pending_act = None;
-            self.report_turn = false;
+            self.origin = Origin::Typed;
             self.running = false;
             self.usage = Some(u);
             self.trace.finish(Some(&u));

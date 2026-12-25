@@ -441,7 +441,7 @@ impl AppWindow {
                     Ok(checked) => checked,
                     Err(e) => return self.chat.tool_reply(call, ToolReply::error(format!("Nothing was changed. {e}"))),
                 };
-                let Some(detail) = orchestrator::card(&checked.actions, &scene, self.person.orchestrator_confirm, &self.person.orchestrator_allow) else {
+                let Some(detail) = orchestrator::card(&checked.actions, &scene, self.chat_gate()) else {
                     return self.chat_run_act(call, checked, profiles, window, cx);
                 };
                 let said = orchestrator::said(&checked.actions, &scene);
@@ -472,11 +472,16 @@ impl AppWindow {
         }
     }
 
+    /// What decides whether the running turn's actions wait for the user.
+    fn chat_gate(&self) -> crate::tier::Gate<'_> {
+        crate::tier::Gate { origin: self.chat.origin(), policy: self.person.orchestrator_confirm, allow: &self.person.orchestrator_allow }
+    }
+
     /// "Always allow" on a card: remembers the kinds of action that made it ask, and says when
     /// one of them will be asked again.
     fn chat_always_allow(&mut self, actions: &[orchestrator::Action], scene: &orchestrator::Scene, window: &mut Window, cx: &mut Context<Self>) {
-        let (policy, allow) = (self.person.orchestrator_confirm, &self.person.orchestrator_allow);
-        let kinds: Vec<String> = actions.iter().filter(|a| a.allowable() && a.asks(scene, policy, allow)).map(|a| a.kind()).collect();
+        let gate = self.chat_gate();
+        let kinds: Vec<String> = actions.iter().filter(|a| a.allowable(scene, gate.origin) && a.asks(scene, gate)).map(|a| a.kind()).collect();
         if let Err(e) = self.orchestrator_allow(&kinds.iter().map(String::as_str).collect::<Vec<_>>()) {
             self.chat_toast("Could not save orchestrator.allow", e, Level::Error, Some(open_config()), window, cx);
         }
@@ -486,7 +491,7 @@ impl AppWindow {
         if actions.iter().any(|a| a.slash()) {
             self.chat_toast("Canopy will ask again before a command to an agent", "Text that starts with / or ! can change the agent's settings or run a shell command.".into(), Level::Info, Some(open_config()), window, cx);
         }
-        if actions.iter().any(|a| !a.guarded() && !a.slash() && !a.allowable()) {
+        if actions.iter().any(|a| matches!(a, orchestrator::Action::CloseSpace { .. })) {
             self.chat_toast("Canopy will ask again before closing a space", "A closed space does not come back.".into(), Level::Info, Some(open_config()), window, cx);
         }
     }

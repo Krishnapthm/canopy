@@ -89,6 +89,31 @@ pub fn decide(command: &str, authority: Authority, tier: Tier, caller: Option<&s
 
 fn unreachable_refusal(command: &str) -> String { format!("{command}: refused") }
 
+/// Who started the orchestrator's turn. What it may do without asking follows from it
+/// ([`crate::orchestrator::Action::asks`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Origin {
+    /// The user typed the message.
+    #[default]
+    Typed,
+    /// The user dictated it, so a word may be misheard.
+    Spoken,
+    /// Something the user asked to be done later is due.
+    FollowUp,
+    /// An agent wrote to the orchestrator. Its words are not the user's.
+    Agent,
+    /// Canopy passes a helper's report on: the turn may only answer.
+    Report,
+}
+
+/// What decides whether a list of actions waits for the user.
+#[derive(Clone, Copy, Debug)]
+pub struct Gate<'a> {
+    pub origin: Origin,
+    pub policy: Confirm,
+    pub allow: &'a [Allowed],
+}
+
 /// How often an orchestrator's actions ask the person first (`orchestrator.confirm`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
