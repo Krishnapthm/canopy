@@ -143,6 +143,14 @@ started the daemon, so later background sessions carried that window's
 therefore proves a caller by process ancestry (`src/caller.rs`), not by
 variables.
 
+Seen again on 2026-12-25 (2.1.358): a session dispatched from `claude agents`
+ran as `claude bg-spare` under the daemon with a closed terminal's
+`HC_TERMINAL_ID`. Its plan hook has no terminal to prove, so plan review sends
+the hook payload's `cwd` instead and the window picks the space by folder. The
+decision returns through the hook, which needs no terminal. Sessions dispatched
+by a `claude` that was started without Canopy's plugin do not load the hook at
+all, so their plans stay in Claude's own chooser.
+
 ## Pre-allowed commands for helpers, 2026-12-21 (2.1.353)
 
 `claude --help` documents `--settings <file-or-json>` and `--allowedTools, --allowed-tools <tools...>`.
@@ -161,3 +169,15 @@ prompt. Sessions the user starts keep asking for pane and verify commands. Check
 `delegate` and `canopy spawn` add to a helper's command line. The `/model` command typed into a
 session also rewrites the user's default for new sessions, so Canopy never picks a model that way.
 Checked against `--help` only; no session was started.
+
+## Held plan hooks, 2026-12-25 (2.1.358)
+
+Isolated interactive TUI, local Messages fixture, `PermissionRequest` hook on `ExitPlanMode` held open:
+
+- Approving in Claude's own chooser continues the turn and does not stop the hook, which keeps running
+  to its own end. `PostToolUse` for `ExitPlanMode` does fire, with the same `session_id`, so Canopy ends
+  the review from there.
+- Esc in the chooser stops the hook with SIGTERM.
+- An allow whose `updatedInput.plan` has text added gives the model `## Approved Plan (edited by user):`
+  and that text word for word. `setMode` `auto` in `updatedPermissions` switched the session to auto mode.
+- Rejecting with feedback in the chooser was not checked.
