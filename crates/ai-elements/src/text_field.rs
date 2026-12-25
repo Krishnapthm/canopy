@@ -38,6 +38,8 @@ impl NameField {
             input
         });
         let sub = cx.subscribe_in(&input, window, |this, input, event, _, cx| {
+            // The box is as wide as what is typed.
+            if matches!(event, InputEvent::Change) { cx.notify(); }
             if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) || this.editing.take().is_none() { return; }
             let typed: SharedString = input.read(cx).value().to_string().into();
             if typed != this.value { cx.emit(Renamed(typed)); }
@@ -57,13 +59,15 @@ impl Render for NameField {
             .text_size(u(13.)).line_height(u(18.)).font_weight(FontWeight::MEDIUM);
         let hovered = self.hovered;
         match &self.editing {
-            Some((input, _)) => field.w_full().bg(t.selected).text_color(t.foreground)
+            Some((input, _)) => field.relative().bg(t.selected).text_color(t.foreground)
                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| if e.keystroke.key == "escape" {
                     this.editing = None;
                     cx.stop_propagation();
                     cx.notify();
                 }))
-                .child(gpui_base::Input::new(input)),
+                // Unseen, the text gives the box its width, with room for the caret at its end.
+                .child(div().invisible().whitespace_nowrap().pr(u(2.)).child(input.read(cx).value()))
+                .child(div().absolute().inset_0().px(u(8.)).flex().items_center().child(gpui_base::Input::new(input))),
             None => field.tab_index(0).text_color(if hovered { t.foreground } else { t.muted_foreground }).when(hovered, |d| d.bg(t.accent))
                 .focus_visible(|d| d.bg(t.accent))
                 .on_hover(cx.listener(|this, over: &bool, _, cx| if this.hovered != *over { this.hovered = *over; cx.notify(); }))
