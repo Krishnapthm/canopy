@@ -334,6 +334,9 @@ impl AppWindow {
         self.folders.get(pane.mod_name()?)?.hint.pane.as_ref()
     }
 
+    /// The row under the tabs that holds a docked page's or device's controls.
+    pub(super) fn page_row_height() -> f32 { if crate::settings::get().shell.floats() { 44. } else { 38. } }
+
     /// The button that puts a docked page or device on the canvas.
     pub(super) fn add_to_canvas(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = id.to_owned();
@@ -414,16 +417,24 @@ impl AppWindow {
                 .child(self.toolbar(id, actions, wired.is_some(), cx)).into_any_element()
         };
         // One toolbar row, as a file's: title, then the color and the pane's buttons.
-        let toolbar = div().flex().items_center().gap(px(8.)).px(px(12.)).h(px(36.)).flex_none().border_b_1().border_color(c("border"))
+        // A device's row is the design's: its icon, name and what it runs.
+        let device_name = (device && wired.is_none()).then(|| self.sim_title(pane, cx));
+        let toolbar = div().flex().items_center().gap(px(8.)).flex_none().border_b_1().border_color(c("border"))
+            .map(|d| if device { d.h(px(Self::page_row_height())).pl(px(18.)).pr(px(10.)) } else { d.h(px(36.)).px(px(12.)) })
             .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).overflow_hidden()
                 .children(wired_icon.map(|(icon, tint)| icon_element(&icon, tint, px(14.), c("foreground"))))
-                .map(|d| match rename {
+                .map(|d| if let Some((name, runs)) = device_name {
+                    d.text_size(px(13.))
+                        .child(svg().path("icons/smartphone.svg").flex_none().size(px(13.)).text_color(c("muted-foreground")))
+                        .child(div().flex_none().text_color(c("foreground")).child(name))
+                        .child(div().min_w_0().truncate().text_color(c("muted-foreground")).child(runs))
+                } else { match rename {
                     // A PDF or image is renamed from its header, like any file: the folder, then the name.
                     Some(path) => d.child(div().flex_none().max_w(px(160.)).truncate().text_size(px(12.)).text_color(c("muted-foreground"))
                             .child(self.parent_crumb(&path)))
                         .child(self.file_name_field(path, cx)),
                     None => d.child(div().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label)),
-                }))
+                } }))
             .children(Self::changes_summary(pane))
             .children((!shown.is_empty()).then(|| self.toolbar(id, shown, false, cx)))
             .child(self.pane_color_swatch(id, cx))

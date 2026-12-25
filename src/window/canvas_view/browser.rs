@@ -715,8 +715,8 @@ impl AppWindow {
         // Docked, this is the row under the tabs: it names the page with its address and ends in
         // the screenshot, the color and Add to canvas.
         let docked = host == Host::Pane && self.canvas_state.doc.docked(id);
-        let navigation = div().id("browser-navigation").flex().flex_none().items_center().h(wpx(if docked { 38. } else { 32. })).min_w_0().overflow_x_scroll()
-            .px(wpx(if docked { 12. } else { 8. })).gap(wpx(if docked { 6. } else { 4. }))
+        let navigation = div().id("browser-navigation").flex().flex_none().items_center().h(wpx(if docked { Self::page_row_height() } else { 32. })).min_w_0().overflow_x_scroll()
+            .map(|d| if docked { d.pl(wpx(18.)).pr(wpx(10.)) } else { d.px(wpx(8.)) }).gap(wpx(if docked { 6. } else { 4. }))
             .when(docked, |d| d.border_b_1().border_color(c("border"))
                 .child(svg().path("icons/globe.svg").flex_none().size(wpx(16.)).text_color(c("muted-foreground"))));
         let address = div().flex().flex_1().min_w(wpx(80.)).h(wpx(24.)).px(wpx(8.)).items_center().overflow_hidden()

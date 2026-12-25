@@ -40,7 +40,7 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
             vec![dock("icons/layout-grid.svg", "Move to canvas", false)]
         } else {
             let (icon, label, pinned) = if pane.pinned.is_some() { ("icons/pin-off.svg", "Unpin", false) } else { ("icons/pin.svg", "Pin to screen", true) };
-            vec![BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_pin".into(), args: json!({"pinned":pinned}) }, dock("icons/panel-right.svg", "Open as tab", true)]
+            vec![BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_pin".into(), args: json!({"pinned":pinned}) }, dock("icons/open-tab.svg", "Open as tab", true)]
         };
         actions.splice(at..at, extra);
         if docked {
@@ -51,7 +51,7 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
         actions.retain(|action| !docked || action.command != "canvas.close");
         if !docked && let Some(path) = pane.path() {
             let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
-            actions.insert(at, BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(),
+            actions.insert(at, BarAction { icon: "icons/open-tab.svg".into(), label: "Open as tab".into(),
                 command: "preview.open".into(), args: json!({"path":path}) });
         }
     }
@@ -73,7 +73,7 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
         }
         canvas::Kind::File { path, .. } => vec![
             BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"pane":pane.id}) },
-            BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
+            BarAction { icon: "icons/open-tab.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ],
