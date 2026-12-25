@@ -547,6 +547,30 @@ fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
     }
 }
 
+/// The file column's mod under each segment: the tree, the changed files with their counts, and
+/// under Comments (which the app draws) only the branch row.
+#[gpui::test]
+fn the_file_column_shows_each_segment(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let setup = "this.context = { key: JSON.stringify({cwd:'/fixture',on:null}), cwd:'/fixture' }; this.root = this.repo = '/fixture'; this.branch = 'feat/names'; \
+        this.entries = new Map([['', [{name:'src', dir:true}, {name:'a.rs', dir:false}]]]); this.marks = {'/fixture/a.rs':'M'}; \
+        this.changes = [{path:'src/b.rs', mark:'M', add:16, del:6}, {path:'gone.md', mark:'D', add:0, del:0}]; this.loading = false; this.refresh = () => {};";
+    // A `Name` does not print its text, so rows and the branch go by their ids.
+    for (segment, shows, hides) in [
+        ("files", vec!["canvas-files-tree", "file-a.rs", "files-branch", "+16", "-6"], vec!["canvas-changes"]),
+        ("changes", vec!["canvas-changes", "change-src/b.rs", "change-gone.md", "files-branch", "+16"], vec!["canvas-files-tree"]),
+        ("comments", vec!["files-branch", "+16"], vec!["canvas-files-tree", "canvas-changes"]),
+    ] {
+        let mut calls = Calls::default();
+        calls.shared.insert("files.segment".into(), json!(segment));
+        let props = json!({"canvas":"tree","root":"/fixture"});
+        let (tree, _) = drive(cx, &staged, "mods/files", fixture(true, props), Some(setup), calls).unwrap();
+        for text in shows { assert!(tree.contains(text), "{segment} lacks {text}: {tree}"); }
+        for text in hides { assert!(!tree.contains(text), "{segment} shows {text}: {tree}"); }
+    }
+}
+
 /// A mod's localStorage write lands on the executor; one that lands after the
 /// staged folder's drop recreates it, and the folder outlives the test.
 #[gpui::test]

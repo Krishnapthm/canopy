@@ -17,6 +17,8 @@ mod tile;
 mod terminal_header;
 mod helper_bar;
 mod comments_ui;
+mod file_column;
+pub(in crate::window) use file_column::Fields;
 mod dictate;
 pub(in crate::window) use dictate::{VoiceReady, mic};
 mod file_view;
