@@ -72,6 +72,7 @@ impl Instructions {
     pub fn load(root: &Path) -> Self {
         let mut out = Self::default();
         if let Some(rules) = text(&root.join("rules.md"), RULES_BYTES * 4) {
+            let unread = rules.len() > RULES_BYTES * 4;
             let mut rules = uncommented(&rules);
             if rules.len() > RULES_BYTES {
                 let mut at = RULES_BYTES;
@@ -79,6 +80,8 @@ impl Instructions {
                 at = rules[..at].rfind('\n').unwrap_or(at);
                 rules.truncate(at);
                 out.problems.push(format!("rules.md is over {RULES_BYTES} bytes: only its first part is loaded"));
+            } else if unread {
+                out.problems.push(format!("rules.md is over {} bytes, comments included: what follows that is not read", RULES_BYTES * 4));
             }
             out.rules = rules;
         }
@@ -341,6 +344,19 @@ mod tests {
         assert_eq!(loaded.problems.len(), if cfg!(unix) { 5 } else { 4 }, "{:?}", loaded.problems);
         assert!(loaded.body("review").unwrap().starts_with("Review for bugs"));
         assert!(loaded.body("../secret").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_rules_file_too_long_to_read_is_reported() {
+        let root = std::env::temp_dir().join(format!("canopy-long-rules-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let rules = format!("- Tile.\n<!--\n{}-->\n- Be brief.\n", "a note\n".repeat(RULES_BYTES));
+        std::fs::write(root.join("rules.md"), rules).unwrap();
+        let loaded = Instructions::load(&root);
+        assert_eq!(loaded.rules, "- Tile.");
+        assert!(matches!(loaded.problems.as_slice(), [p] if p.contains("not read")), "{:?}", loaded.problems);
         std::fs::remove_dir_all(root).unwrap();
     }
 

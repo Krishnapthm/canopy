@@ -779,10 +779,7 @@ impl AppWindow {
         });
         settings::install_themes();
         crate::programs::install_icons();
-        match crate::programs::load() {
-            Ok(()) => { let _ = std::fs::remove_file(file("programs.error")); }
-            Err(e) => w.report("programs", &e, window, cx),
-        }
+        w.programs_read(crate::programs::load(), window, cx);
         w.watched.programs = mtime(&crate::programs::path());
         w.reload_config(window, cx);
         mods::warm_known_agents();
@@ -1060,6 +1057,20 @@ impl AppWindow {
         let _ = std::fs::write(file(&format!("{what}.error")), format!("{name} was not applied: {message}\n"));
     }
 
+    /// Says what is wrong with programs.json, as a toast and in `programs.error`, or clears that.
+    fn programs_read(&mut self, read: Result<Option<String>, String>, window: &mut Window, cx: &mut Context<Self>) {
+        match read {
+            Ok(None) => { let _ = std::fs::remove_file(file("programs.error")); }
+            Ok(Some(ignored)) => {
+                tracing::warn!("{ignored}");
+                let _ = std::fs::write(file("programs.error"), format!("{ignored}\n"));
+                self.toast(Toast { title: "programs.json was partly applied".into(), body: Some(ignored), level: Level::Warning,
+                    action: Some(("canvas.pane_new".into(), json!({"kind":"file","path":crate::programs::path()}))) }, window, cx);
+            }
+            Err(e) => self.report("programs", &e, window, cx),
+        }
+    }
+
     // ---- config files ------------------------------------------------------
 
     /// Changes config.toml from inside the app (the zoom keys). If the file
@@ -1169,13 +1180,12 @@ impl AppWindow {
         }
         let p_time = mtime(&crate::programs::path());
         if p_time != self.watched.programs {
-            match crate::programs::load() {
-                Ok(()) => {
-                    let _ = std::fs::remove_file(file("programs.error"));
-                    mods::warm_known_agents();
-                    self.check_editors(window, cx);
-                }
-                Err(e) => self.report("programs", &e, window, cx),
+            let read = crate::programs::load();
+            let applied = read.is_ok();
+            self.programs_read(read, window, cx);
+            if applied {
+                mods::warm_known_agents();
+                self.check_editors(window, cx);
             }
             self.watched.programs = p_time;
             self.publish(cx);
@@ -7318,6 +7328,14 @@ export default class Probe extends View {
                 .map(|b| b.keystrokes().to_vec()).collect();
                 assert_eq!(keys_after, keys_before);
             }
+            // A programs.json with one wrong-shaped `model` is applied, and says what it left out.
+            std::fs::write(crate::programs::path(), r#"{"programs":{"phase6":{"name":"Kept","model":"opus"}}}"#).unwrap();
+            this.watched.programs = None;
+            this.reload_config(window, cx);
+            assert_eq!(crate::programs::name("phase6"), "Kept");
+            assert!(std::fs::read_to_string(super::file("programs.error")).unwrap().contains("programs.phase6.model ignored"));
+            let toast = this.overlays.last().unwrap();
+            assert_eq!(this.copies[&format!("overlay:{}", toast.id)].inst.props["level"], "warning");
             std::fs::write(settings, "[canvas]\ngab = 24\ngap = 40\n").unwrap();
             this.watched.settings = None;
             this.reload_config(window, cx);

@@ -1000,6 +1000,8 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   include functions in bash and zsh; fish checks find executables only. Installation
   checks are cached for up to a minute; changing the commands checks again.
   Invalid JSON is reported in `programs.error` (a valid file has no error).
+  A `model` that is not a list of arguments is left out and reported there too; the
+  rest of the file still applies.
 - `headless`: how the orchestrator's chat runs the agent without a terminal. It
   needs `format` ("claude-stream-json" or "codex-app-server", one parser each), `argv`,
   `approval` ("control-stdio" or "server-requests") and `models`; it may add `model`,

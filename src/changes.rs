@@ -61,8 +61,22 @@ pub fn since(folder: &Path, started_ms: u64) -> Result<Since, String> {
     let folder = PathBuf::from(top.trim_end_matches(['\r', '\n']));
     let at = format!("HEAD@{{{} +0000}}", started_ms / 1000);
     let (base, _, ok) = git(&folder, &[], &["rev-parse", "--verify", "-q", &at])?;
-    let base = if ok { base.trim().to_owned() } else { EMPTY.to_owned() };
+    // For a time before the reflog's first entry git answers with that entry's commit. That is
+    // right for a clone or a new worktree, but not for the repository's first commit.
+    let base = if ok && !first_commit_after(&folder, started_ms / 1000)? { base.trim().to_owned() } else { EMPTY.to_owned() };
     Ok(Since { folder, base })
+}
+
+/// Whether HEAD's reflog opens with the repository's first commit, made later than `at` (unix
+/// seconds).
+fn first_commit_after(folder: &Path, at: u64) -> Result<bool, String> {
+    let (count, ..) = git(folder, &[], &["rev-list", "-g", "--count", "HEAD"])?;
+    let Some(oldest) = count.trim().parse::<u64>().ok().and_then(|n| n.checked_sub(1)) else { return Ok(false) };
+    // With `--date=unix` the entry's name is `HEAD@{<seconds>}`, unless it was asked for by number,
+    // so the oldest is reached by skipping the rest.
+    let (entry, ..) = git(folder, &[], &["log", "-g", "-1", "--no-show-signature", "--date=unix", "--format=%gd %gs", &format!("--skip={oldest}"), "HEAD"])?;
+    let Some((date, subject)) = entry.strip_prefix("HEAD@{").and_then(|e| e.split_once("} ")) else { return Ok(false) };
+    Ok(subject.starts_with("commit (initial)") && date.parse::<u64>().is_ok_and(|date| date > at))
 }
 
 impl Since {
@@ -74,7 +88,8 @@ impl Since {
         // A submodule's work tree has filters of its own config: it is not looked into.
         let ignore = "--ignore-submodules=dirty";
         let (tracked, cut_a, ok) = git(dir, &off, &["diff", &self.base, "--name-status", "-z", "--no-renames", ignore, "--"])?;
-        if !ok { return Err(format!("git cannot compare {} with {}", dir.display(), self.base)); }
+        // Git stopped at the size limit did not fail: the list is shortened.
+        if !ok && !cut_a { return Err(format!("git cannot compare {} with {}", dir.display(), self.base)); }
         let (untracked, cut_b, _) = git(dir, &off, &["ls-files", "--others", "--exclude-standard", "-z"])?;
         // A path is one line, whatever bytes it holds.
         let line = |status: &str, path: &str| format!("{status} {}\n", path.replace(char::is_control, "?"));
@@ -142,6 +157,55 @@ mod tests {
         std::fs::write(dir.join("new"), "x\n".repeat(BYTES)).unwrap();
         let report = since.report().unwrap();
         assert!(report.len() < BYTES + 100 && report.ends_with("[diff cut]\n"), "{}", report.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_repository_made_after_the_start_reports_its_first_commit() {
+        let dir = std::env::temp_dir().join(format!("canopy-first-commit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let run = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args)
+            .env("GIT_COMMITTER_DATE", "1700001000 +0000").env("GIT_AUTHOR_DATE", "1700001000 +0000").output().unwrap().status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        std::fs::write(dir.join("first"), "by the helper\n").unwrap();
+        run(&["add", "first"]);
+        run(&["commit", "-qm", "first"]);
+        let before = since(&dir, 1_700_000_500_000).unwrap();
+        assert_eq!(before.base, EMPTY);
+        let report = before.report().unwrap();
+        assert!(report.contains("A first") && report.contains("+by the helper"), "{report}");
+        // From the commit's own second on, it was there.
+        assert!(since(&dir, 1_700_001_000_000).unwrap().report().unwrap().starts_with("No changes"));
+        // A worktree or a clone made after the start has a younger reflog, not younger files.
+        run(&["worktree", "add", "-q", "--detach", "worktree"]);
+        run(&["clone", "-q", ".", "clone"]);
+        for copy in ["worktree", "clone"] {
+            let report = since(&dir.join(copy), 1_700_000_500_000).unwrap().report().unwrap();
+            assert!(report.starts_with("No changes"), "{copy}: {report}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_very_large_change_is_shortened_not_refused() {
+        let dir = std::env::temp_dir().join(format!("canopy-large-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let run = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]).args(args)
+            .output().unwrap().status.success(), "{args:?}");
+        run(&["init", "-q"]);
+        // The list of names alone is far over the limit, and more than a pipe holds.
+        for n in 0..1500 { std::fs::write(dir.join(format!("{n:0>200}")), "x\n").unwrap(); }
+        run(&["add", "."]);
+        run(&["commit", "-qm", "many"]);
+        let report = Since { folder: dir.clone(), base: EMPTY.to_owned() }.report().unwrap();
+        assert!(report.contains("[more files not listed]") && report.ends_with("[diff cut]\n"), "{}", report.len());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

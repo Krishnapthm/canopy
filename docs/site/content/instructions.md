@@ -48,11 +48,11 @@ Have Codex review the login changes, using my review instructions.
 
 ## limits
 
-- `rules.md` loads its first 2 KB. Text inside `<!-- -->` is skipped.
+- `rules.md` loads its first 2 KB. Text inside `<!-- -->` is skipped, but only the first 8 KB of the file are read, comments included.
 - Up to 20 instruction files, 4 KB each. A helper gets at most three.
 - File names use `a-z`, `0-9` and `-`.
 
-A file that breaks a limit is left out, and a toast says why.
+A file that breaks a limit is left out (`rules.md` is cut short), and a toast says why.
 
 ## safety
 
