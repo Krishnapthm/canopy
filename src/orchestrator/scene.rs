@@ -82,6 +82,8 @@ pub struct Scene {
     pub instructions: Vec<String>,
     /// Note panes holding words the user wrote: replacing them asks first.
     pub user_notes: Vec<String>,
+    /// Panes of the shown space on the canvas and in tabs, as the composer says it.
+    pub seen: [usize; 2],
 }
 
 /// Untrusted text as one short line that cannot close the markers around it.
@@ -145,6 +147,8 @@ impl Scene {
             if !changes.is_empty() { lines.push(clean(&format!("since the last message: {}", changes.join(", ")), 600).replace(" - ", " -> ")); }
         }
         lines.extend(reports.iter().rev().take(5).map(|r| clean(&r.summary(), 300)));
+        let [canvas, tabs] = self.seen;
+        if tabs > 0 { lines.push(format!("the shown space has {canvas} panes on the canvas, {tabs} in tabs")); }
         // The shown one first, so the limit never drops it.
         lines.extend(self.spaces.iter().filter(|s| s.shown).chain(self.spaces.iter().filter(|s| !s.shown)).take(SPACES).map(SpaceRow::line));
         lines.extend(self.rows.iter().map(|r| r.line(&self.spaces)));

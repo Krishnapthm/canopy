@@ -18,7 +18,6 @@ use crate::brain::files;
 use crate::chat::{BrainInfo, BrainKind, ChatState};
 use crate::programs::{Note, Tone};
 use crate::settings::{Fold, Person};
-use crate::thread::Status;
 use crate::voice::{Dictation, DictationEvent};
 use crate::brain::catalog::{self, Access};
 use ai_elements::{self as ai, u};

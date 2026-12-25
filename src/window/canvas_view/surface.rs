@@ -187,9 +187,7 @@ impl AppWindow {
     /// Tells the composer how many panes of the space in view are on the canvas and in tabs.
     fn sync_seen(&mut self, cx: &mut Context<Self>) {
         let Some(view) = self.chat_view.as_ref().map(|slot| slot.view.clone()) else { return };
-        let doc = &self.canvas_state.doc;
-        let mut seen = [0; 2];
-        for pane in doc.panes.iter().filter(|pane| doc.shows(pane.space.as_ref())) { seen[usize::from(doc.docked(&pane.id))] += 1; }
+        let seen = self.canvas_state.doc.seen();
         view.update(cx, |view, cx| view.set_seen(seen, cx));
     }
 
@@ -322,7 +320,7 @@ mod tests {
             assert_eq!(shown, window_width >= 820. && room - 1. - 76. - files.unwrap_or(256.) >= 359., "{at}");
             assert!(f32::from(tabs.size.width) >= if shown { 359. } else { 0. }, "{at}: {tabs:?}");
             // A tool that does not fit wraps out of the row; one in it stays inside.
-            let tile = cx.debug_bounds("canvas-tile").unwrap();
+            let tile = cx.debug_bounds("tab-menu").unwrap();
             assert!(tile.top() >= tabs.bottom() - px(8.) || tile.right() <= tabs.right(), "{at}: {tile:?}");
         }
     }

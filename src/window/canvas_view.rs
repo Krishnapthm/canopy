@@ -6,7 +6,7 @@ use crate::canvas::{self, Document, PILL_WIDTH};
 use canvas::SpaceId;
 use gpui::AnimationExt as _;
 use std::path::Path;
-use ai_elements::{NumberBadge, PORT, PORT_OUT, PaneFrame, PaneHeader, PaneState, edge_fades, Status, StatusDot, Tokens, pane_action, wire_port};
+use ai_elements::{PORT, PORT_OUT, PaneFrame, PaneHeader, PaneState, edge_fades, Status, StatusDot, Tokens, pane_action, wire_port};
 
 #[cfg(test)]
 mod chat_pictures;
@@ -675,8 +675,11 @@ fn return_popped_pane(owner: WindowHandle<AppWindow>, addr: &str, cx: &mut App) 
         cx.notify();
     });
 }
-const USAGE_POPUP: &str = "agent-usage";
-const QUICK_POPUP: &str = "quick-commands";
+pub(in crate::window) const USAGE_POPUP: &str = "agent-usage";
+pub(in crate::window) const QUICK_POPUP: &str = "quick-commands";
+
+/// The quick commands popup's width.
+pub(super) const QUICK_WIDTH: f32 = 340.;
 
 /// The New space dialog's overlay id.
 pub(super) const SPACE_DIALOG: &str = "space-new";
@@ -708,7 +711,7 @@ impl AppWindow {
             .map_or(0, |s| crate::quick_command::saved(&std::path::Path::new(&s.folder).join(".canopy/commands.json")).len());
         let height = (230 + 32 * (global + local)).clamp(300, 560);
         self.open_overlay(QUICK_POPUP.into(), json!({
-            "mod": "quick-commands", "kind": "popup", "width": 340, "height": height,
+            "mod": "quick-commands", "kind": "popup", "width": QUICK_WIDTH, "height": height,
             "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
             "props": {"list": true},
         }), window, cx);
@@ -1610,20 +1613,14 @@ impl AppWindow {
     pub(super) fn close_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Typing in the orchestrator, Cmd+W closes it, never a pane behind it.
         if self.surface.has_focus(window, cx) { return self.close_orchestrator(window, cx); }
-        if let Some(id) = self.popped_pane(window) { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
+        if let Some(id) = self.popped_pane(window) { return self.run("canvas.close", json!({"pane":id}), window, cx); }
         // A closed panel has no active tab, so a stale panel click does not swallow the key.
         if let Some(tab) = self.canvas_state.file.clone().filter(|_| self.canvas_state.close_panel_focus) {
-            if let canvas::PanelTab::Pane(id) = &tab {
-                if self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.is_browser()) {
-                    return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx);
-                }
-            }
             return self.close_panel_tab(&tab, window, cx);
         }
         let [id] = self.canvas_state.selected.as_slice() else { return };
         let id = id.clone();
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id && self.canvas_state.doc.shown(p)) else { return };
-        if pane.is_browser() { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
         if pane.text().is_some() { return self.confirm_close_written(vec![id], window, cx); }
         if pane.boxed() { return self.close_boxed_panes(&[id], cx); }
         self.close_canvas_cell(&json!({"terminal":id}), window, cx);
@@ -5105,17 +5102,12 @@ impl AppWindow {
         let header = (layout.header > 0.).then(|| {
             let number = self.pane_number(&card.id);
             let mut trailing: Vec<AnyElement> = Self::changes_summary(card).map(IntoElement::into_any_element).into_iter().collect();
-            let custom = match extra {
-                Some(HeaderExtra::Custom(custom)) => Some(custom),
+            let below = match extra {
+                Some(HeaderExtra::Below(row)) => Some(row),
                 Some(HeaderExtra::Trailing(more)) => { trailing.push(more); None }
                 None => None,
             };
-            match custom {
-                // A browser's tabs and address are its header; it pads itself and fills the height.
-                Some(custom) => div().flex().flex_none().items_center().pl(wpx(8.)).overflow_hidden()
-                    .children(number.map(NumberBadge::new))
-                    .child(div().flex_1().min_w_0().h_full().child(custom)),
-                None => PaneHeader {
+            let row = PaneHeader {
                     number,
                     icon: Some(div().flex_none().debug_selector(|| "pane-icon".into()).child(svg().path(icon).size(wpx(16.)).text_color(c("foreground"))).into_any_element()),
                     title: Some(div().min_w_0().truncate().child(title).into_any_element()),
@@ -5126,7 +5118,10 @@ impl AppWindow {
                     }).unwrap_or_default(),
                     fade: self.header_fade(&card.id),
                     ..Default::default()
-                }.build(surface.background, cx),
+                }.build(surface.background, cx);
+            match below {
+                Some(below) => div().flex().flex_col().overflow_hidden().child(row.flex_1().min_h_0()).child(below),
+                None => row,
             }
         });
         let card_element = card_element
@@ -5742,9 +5737,10 @@ impl AppWindow {
                 }
                 canvas::Kind::Browser { .. } => {
                     drawn_pages.extend(self.page_key(&card.id));
-                    let header = self.browser_chrome(&card.id, browser::Host::Pane, cx);
+                    let (title, address) = self.browser_title(card);
+                    let navigation = self.browser_navigation(&card.id, browser::Host::Pane, cx);
                     let body = self.browser_body(card, canophy::layout(cam(card), card), cx);
-                    self.pane_card(card, SharedString::default(), String::new(), String::new(), Some(HeaderExtra::Custom(header)), body, cam(card), cx)
+                    self.pane_card(card, "icons/globe.svg".into(), title, address, Some(HeaderExtra::Below(navigation)), body, cam(card), cx)
                 }
                 canvas::Kind::Mod { .. } => {
                     let name = card.mod_name().unwrap();
@@ -6137,116 +6133,17 @@ impl AppWindow {
         [area.into_any_element(), chrome::Layer { controls, panes, placed: state.chrome.clone(), bounds: self.bounds.clone() }.into_any_element()]
     }
 
-    /// What opens tabs and tools, at the end of the tab row.
-    fn tab_tools(&self, cx: &mut Context<Self>) -> Div {
-        let state = &self.canvas_state;
-        let control = || div().flex().items_center().gap(px(4.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        let height = 28. * shell::scale();
-        // Browser and simulator open in a tab; their controls move them onto the canvas.
-        let docked_new = |id: &'static str, icon: &'static str, label: &'static str, kind: &'static str| panel_button(id, icon, c("muted-foreground"), c("hover"))
-            .aria_label(label).tooltip(top_strip_tooltip(label.into(), None))
-            .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
-        let usage_bounds = self.bounds.clone();
-        let quick_bounds = self.bounds.clone();
-        // A failure always shows (red); a running job only when `running_dot` allows it.
-        let activity = match crate::quick_command::activity(&self.live.values().cloned().collect::<Vec<_>>()) {
-            crate::quick_command::Activity::Running if !self.person.quick_commands_running_dot.top_bar() => crate::quick_command::Activity::Idle,
-            other => other,
-        };
-        // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) gets a
-        // button that shows its space's open tab of that kind, or docks a new one. Changes can be
-        // turned off on the welcome's panel page (`workspace.panels`).
-        let panels = mods::shared("workspace.panels").and_then(|v| v.as_array().cloned());
-        let dockable: Vec<_> = self.folders.iter().filter_map(|(id, folder)| {
-            let pane = folder.hint.pane.as_ref().filter(|pane| pane.shape.is_some_and(|shape| shape.dock))?;
-            let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
-            shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
-        }).collect();
-        // The orchestrator's button stands between Changes and Memory; it toggles the surface.
-        let mut dockable = dockable;
-        dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
-        dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
-        let dock_buttons: Vec<AnyElement> = dockable.into_iter().map(|(kind, icon, label)| {
-                let toggle = (kind == "chat").then_some("chat.toggle");
-                panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
-                    .aria_label(label.clone()).tooltip(top_strip_tooltip(label, toggle))
-                    .on_click(cx.listener(move |this, _, window, cx| match toggle {
-                        Some(command) => this.run_key(command, json!({}), window, cx),
-                        None => this.show_dock(&kind, window, cx),
-                    }))
-                    .into_any_element()
-            })
-            .chain(browser::available().then(|| docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser").into_any_element()))
-            .chain(crate::sim::available().then(|| docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim").into_any_element()))
-            .collect();
-        // Buttons that do not fit wrap onto a second line, out of sight, so none is drawn over the
-        // tabs or cut in half. The empty first child holds the first line open at the row's height.
-        control().min_w_0().h(px(height)).flex_wrap().content_start().justify_end().overflow_hidden()
-            .child(div().w_0().h(px(height)))
-            .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
-                panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
-                    .relative().aria_label("Usage").tooltip(usage_tooltip)
-                    .child(canvas(move |bounds, _, _| {
-                        usage_bounds.borrow_mut().insert("canvas-usage".into(), bounds);
-                    }, |_, _, _, _| {}).absolute().size_full())
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        if this.overlays.iter().any(|overlay| overlay.id == USAGE_POPUP) {
-                            this.close_overlay(USAGE_POPUP, window, cx);
-                            return;
-                        }
-                        this.close_menus(window, cx);
-                        let at = this.bounds.borrow().get("canvas-usage")
-                            .map(|b| point(b.right() - settings::z(crate::usage::WIDTH), b.bottom() + px(4.)))
-                            .unwrap_or_else(|| event.position());
-                        this.open_usage_popup(at, window, cx);
-                    }))))
-            .when(self.folders.contains_key("quick-commands"), |d| d.child(
-                panel_button("canvas-quick-commands", "icons/zap.svg", c("muted-foreground"), c("hover"))
-                    .relative().aria_label("Quick commands").tooltip(top_strip_tooltip("Quick commands".into(), None))
-                    .child(canvas(move |bounds, _, _| {
-                        quick_bounds.borrow_mut().insert("canvas-quick-commands".into(), bounds);
-                    }, |_, _, _, _| {}).absolute().size_full())
-                    // A tiny neutral dot while any command runs, a red one while any run has failed.
-                    .when(activity != crate::quick_command::Activity::Idle, |d| d.child(div().absolute().top(px(5.)).right(px(5.)).size(px(5.)).rounded_full()
-                        .bg(c(if activity == crate::quick_command::Activity::Failed { "red" } else { "foreground" }))))
-                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        if this.overlays.iter().any(|overlay| overlay.id == QUICK_POPUP) {
-                            this.close_overlay(QUICK_POPUP, window, cx);
-                            return;
-                        }
-                        this.close_menus(window, cx);
-                        let at = this.bounds.borrow().get("canvas-quick-commands")
-                            .map(|b| point(b.right() - settings::z(340.), b.bottom() + px(4.)))
-                            .unwrap_or_else(|| event.position());
-                        this.open_quick_popup(at, window, cx);
-                    }))))
-            // Lit while tile view is on: it reads the same state as the shortcut.
-            .child(panel_button("canvas-tile", "icons/layout-grid.svg", c(if state.locked() { "foreground" } else { "muted-foreground" }), c("hover"))
-            .debug_selector(|| "canvas-tile".into())
-            .when(state.locked(), |d| d.bg(c("selected")))
-            .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
-            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
-            .children(dock_buttons)
-    }
-
     /// An open tab: a file under its header, or a docked pane under its own.
     fn file_page(&self, cx: &mut Context<Self>) -> Div {
         let state = &self.canvas_state;
         let bounds = self.bounds.clone();
         let width = bounds.borrow().get("canvas-panel").map_or(800., |b| f32::from(b.size.width));
-        let mut panel = div().debug_selector(|| "canvas-panel".into())
+        let panel = div().debug_selector(|| "canvas-panel".into())
             .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("canvas-panel".into(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
                 if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
             }))
             .relative().size_full().overflow_hidden().flex().flex_col();
-        // An open page's own tabs, until one strip holds them all (#259).
-        if let Some(id) = state.active_panel_pane() && let Some(tabs) = self.browser_tabs(id, browser::Host::Pane, cx) {
-            panel = panel.child(div().flex().flex_none().items_center().h(px(BAR)).px(px(TAB_INSET)).gap(px(4.)).bg(c("chrome"))
-                .child(div().flex().flex_1().min_w_0().h_full().items_center().overflow_hidden().child(tabs))
-                .child(self.browser_tab_add(id, cx))
-                .child(self.browser_tab_actions(id, browser::Host::Pane, cx)));
-        }
         let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
         if let Some((header, body)) = docked {
             return panel.child(header).child(div().flex().flex_col().flex_1().min_h_0().w_full().child(body));
@@ -6412,9 +6309,6 @@ impl AppWindow {
 /// The width of one shortcut hint row: two columns and the gap.
 const HINTS_WIDTH: f32 = 332.;
 
-/// Height of the bar the canvas draws across the window top (px at zoom 1).
-const BAR: f32 = 36.;
-
 const TAB_INSET: f32 = 12.;
 
 /// Space left of the bar's Home tab: macOS traffic lights sit there, except in full screen.
@@ -6524,8 +6418,8 @@ impl AppWindow {
 pub(super) enum HeaderExtra {
     /// Shown after the path.
     Trailing(AnyElement),
-    /// Replaces icon, name and path: a browser's tabs and address.
-    Custom(AnyElement),
+    /// A second row of the header: a browser's navigation and address.
+    Below(AnyElement),
 }
 
 /// Whether the core has answered for this machine's layout (with a document, or that it has none).
@@ -6595,30 +6489,6 @@ impl Render for StripTooltip {
                 .when_some(self.2.clone(), |d, path| d.child(div().text_color(c("muted-foreground")).child(path))))
     }
 }
-/// The Usage button's tooltip: each agent's 5-hour limit, read when the tooltip appears.
-fn usage_tooltip(window: &mut Window, cx: &mut App) -> AnyView {
-    let rows = crate::usage::readings().into_iter().map(|reading| {
-        let five_hour = reading.five_hour.as_ref()
-            .map_or_else(|| "no limits yet".to_owned(), |limit| format!("{:.0}%", limit.used_percent));
-        (reading.name, five_hour)
-    }).collect();
-    let view = cx.new(|_| UsageTooltip(rows)).into();
-    pin_below_strip(view, window, cx)
-}
-
-struct UsageTooltip(Vec<(String, String)>);
-impl Render for UsageTooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui_base::Tooltip::new("usage-tooltip").m(px(TOOLTIP_MARGIN)).px(px(8.)).py(px(4.))
-            .rounded(px(6.)).bg(c("popover")).text_color(c("foreground")).text_size(px(12.))
-            .child(gpui_base::v_flex().gap(px(2.))
-                .child(div().text_color(c("muted-foreground")).child("5-hour limit"))
-                .children(self.0.iter().map(|(name, value)| gpui_base::h_flex().gap(px(16.)).justify_between()
-                    .child(name.clone())
-                    .child(div().text_color(c("muted-foreground")).child(value.clone())))))
-    }
-}
-
 pub(super) fn strip_tooltip(label: String, command: Option<&str>) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> {
     let command = command.map(str::to_owned);
     move |_, cx| {
@@ -6671,35 +6541,6 @@ fn action_binding(keys: &[(String, String, String)], command: &str) -> Option<St
         }
     }).min_by_key(|(section, _, _)| match section.as_str() { "canvas-mode" => 0, "canvas" => 1, "global" => 2, _ => 3 })
         .map(|(_, key, _)| key.clone())
-}
-
-/// A Chrome-style tab for every strip: radius 8 on top and, when active, the body's `fill`
-/// with outward bottom curves that join it to the body below. GPUI can't round a corner
-/// outward, so each curve is an 8 px square of `fill` under a square of the `strip` color
-/// rounded on the corner facing the tab. `group` is its id and hover group.
-/// Inactive tabs end in a 1 px divider, hidden next to the active or hovered tab: the active
-/// tab's curves paint over its left neighbour's divider, a hovered tab masks it.
-/// The space above every strip tab.
-const TAB_GAP: f32 = 6.;
-
-fn strip_tab(group: impl Into<SharedString>, active: bool, fill: Hsla, strip: Hsla) -> Stateful<Div> {
-    let group = group.into();
-    let curve = |left: bool| {
-        div().absolute().bottom_0().size(wpx(ui::RADIUS)).bg(fill)
-            .map(|d| if left { d.left(wpx(-ui::RADIUS)) } else { d.right(wpx(-ui::RADIUS)) })
-            .child(div().size_full().bg(strip)
-                .map(|d| if left { d.rounded_br(wpx(ui::RADIUS)) } else { d.rounded_bl(wpx(ui::RADIUS)) }))
-    };
-    let line = || div().absolute().top(wpx(10.)).bottom(wpx(10.)).w(wpx(1.));
-    // As in Chrome: space above the tab and between tabs. The fill starts below the gap, so
-    // callers keep sizing the tab to the strip's full height.
-    div().id(group.clone()).group(group.clone()).relative().pt(wpx(TAB_GAP)).mx(wpx(2.))
-        .when(active, |d| d
-            .child(div().absolute().top(wpx(TAB_GAP)).bottom_0().left_0().right_0().rounded_t(wpx(ui::RADIUS)).bg(fill))
-            .child(curve(true)).child(curve(false)))
-        .when(!active, |d| d
-            .child(line().right_0().bg(c("border")).group_hover(group.clone(), |d| d.opacity(0.)))
-            .child(line().left(wpx(-1.)).bg(strip).opacity(0.).group_hover(group, |d| d.opacity(1.))))
 }
 
 /// A 24 px plain icon button for canvas and panel controls.
@@ -8087,10 +7928,11 @@ mod input_tests {
             this.pane_command("canvas.pane_open", &json!({"pane":id,"target":"http://localhost:5000"}), false, window, cx);
             assert_eq!(this.reply.take().unwrap()["error"], format!("pane {id} (visual) has no verb open"));
             // A terminal link goes to the browser used last, not to the visual clicked since.
-            let tabs = |this: &AppWindow| this.canvas_state.doc.panes.iter().find(|p| p.id == browser).unwrap().tabs().len();
             let panes = this.canvas_state.doc.panes.len();
             this.open_link("t1", "http://localhost:4000".into(), window, cx);
-            assert_eq!((tabs(this), this.canvas_state.doc.panes.len()), (2, panes));
+            assert_eq!(this.canvas_state.doc.panes.len(), panes + 1);
+            let opened = this.canvas_state.doc.panes.iter().find(|p| p.url() == Some("http://localhost:4000")).unwrap();
+            assert_eq!(this.canvas_state.last_browser.as_deref(), Some(opened.id.as_str()));
             // Close-pane closes the visual.
             this.canvas_state.selected = vec![id.clone()];
             this.close_focused(window, cx);

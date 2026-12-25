@@ -205,7 +205,7 @@ mod tests {
             let s = self.0;
             let (fg, bg) = (gpui::black(), gpui::white());
             let header = div().debug_selector(|| "header".into()).flex().items_center().w_full().h(wpx(crate::canvas::HEADER)).px(wpx(8.)).gap(wpx(6.))
-                .child(super::super::strip_tab("tab", true, fg, bg).debug_selector(|| "tab".into()).w(wpx(120.)).h_full())
+                .child(div().debug_selector(|| "tab".into()).w(wpx(120.)).h_full().rounded(wpx(8.)).bg(bg))
                 .child(super::super::panel_button("close", "icons/x.svg", fg, bg).debug_selector(|| "button".into()))
                 .child(div().debug_selector(|| "title".into()).text_size(wpx(13.)).child("Terminal"));
             div().size_full().child(div().absolute().left(px(40. * s)).top(px(40. * s)).w(px(400. * s)).h(px(300. * s)).child(ScaledPane::new(s, header)))

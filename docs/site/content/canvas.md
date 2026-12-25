@@ -54,6 +54,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | --- | --- | --- |
 | `color` | unset | Canvas background; unset follows the theme. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
+| `new_browser` | `"tab"` | Where a new browser or simulator opens when nothing says where: tab, or canvas. |
 | `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
 | `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |

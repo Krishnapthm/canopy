@@ -3653,6 +3653,8 @@ impl AppWindow {
             "wire.connect" | "wire.remove" => self.wire_command(name, a, cx),
             "canvas.clear_finished" => self.clear_subs(a, window, cx),
             "usage.refresh" => self.refresh_usage_popup(window, cx),
+            "usage.open" => self.toggle_tool_popup(canvas_view::USAGE_POPUP, window, cx),
+            "quick_commands.open" => self.toggle_tool_popup(canvas_view::QUICK_POPUP, window, cx),
             "canvas.resume" => if person { self.resume_canvas_agent(a, window, cx) } else { self.fail("only the person can resume a session") },
             // The dialogs hand back lists of panes, notes among them: only the person may close those.
             "canvas.close" if !person && self.written_pane(&a["panes"]).is_some() => {
@@ -3711,6 +3713,19 @@ impl AppWindow {
                         return self.fail("Save or discard the open Source draft first.");
                     }
                     self.change_panel(canvas_view::PanelChange::SelectInSpace { space: id.to_owned(), path: path.to_owned() }, window, cx);
+                }
+            }
+            "panel.show" => {
+                if !person && self.canvas_state.file_path().is_some_and(|file| self.canvas_state.dirty.contains_key(file)) {
+                    return self.fail("Save or discard the open Source draft first.");
+                }
+                // `mod:<kind>` names a pane by what it is; anything else is a tab as canvas.json writes it.
+                match a["tab"].as_str() {
+                    Some(kind) if kind.starts_with("mod:") => self.show_dock(kind, window, cx),
+                    _ => match serde_json::from_value::<crate::canvas::PanelTab>(a["tab"].clone()) {
+                        Ok(tab) => self.select_panel_tab(tab, window, cx),
+                        Err(_) => self.fail("panel.show: tab must be a file path, pane:<id> or mod:<kind>"),
+                    },
                 }
             }
             "panel.close_tab" => {

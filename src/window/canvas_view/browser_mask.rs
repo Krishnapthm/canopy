@@ -120,7 +120,11 @@ impl AppWindow {
             let expanded = state.browser_tab.as_deref() == Some(id);
             let docked = self.has_canvas() && state.active_panel_pane() == Some(id);
             let (above, grips) = if expanded || docked { (vec![], vec![]) } else { self.page_covers(id) };
-            Some((key.to_owned(), id.to_owned(), view, expanded, docked, above, grips))
+            // The canvas owns a press and the wheel over a pane nobody is in, also over a page an
+            // agent woke (canophy laws 10 and 11): it shows, and clicks go past it. A tiled or
+            // annotated page takes its input as it is.
+            let yields = !expanded && !docked && !state.locked() && state.entered() != Some(id) && !state.annotations.contains_key(id);
+            Some((key.to_owned(), id.to_owned(), view, expanded, docked, above, grips, yields))
         }).collect();
         let bounds = self.bounds.clone();
         // A menu's frame is wider than its painted boxes (room for a submenu). The page shows
@@ -150,7 +154,7 @@ impl AppWindow {
                         .map(|c| rect(frames.iter().find(|f| f.intersects(&c)).map_or(c, |f| f.intersect(&c)))));
                     let frames: Vec<_> = frames.into_iter().map(rect).collect();
                     let controls = controls.borrow();
-                    for (key, id, view, expanded, docked, above, grips) in pages {
+                    for (key, id, view, expanded, docked, above, grips, yields) in pages {
                         let host = if docked && !expanded {
                             bounds.get(&format!("panel-body:{id}")).copied()
                         } else {
@@ -176,7 +180,7 @@ impl AppWindow {
                         if popup_open {
                             above.push([0., 0., f32::MAX / 4., f32::MAX / 4.]);
                         }
-                        let hits = if frames.is_empty() && grips.is_empty() && !popup_open { pieces.clone() } else { visible_in_host(frame, clip.map(rect), &above) };
+                        let hits = if yields { vec![] } else if frames.is_empty() && grips.is_empty() && !popup_open { pieces.clone() } else { visible_in_host(frame, clip.map(rect), &above) };
                         // Translation alone can reuse the mask. Resizing also changes its layer frame.
                         let local = (pieces != [frame] || hits != [frame])
                             .then(|| ([frame[2], frame[3]], local_rects(frame, &pieces), local_rects(frame, &hits)));

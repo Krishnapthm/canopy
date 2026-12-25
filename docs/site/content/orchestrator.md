@@ -9,7 +9,7 @@ Canopy's orchestrator is an AI chat beside your canvas, the space where your ter
 
 ## open
 
-Press `Cmd+Shift+O`, or click **Orchestrator** at the end of the tab row. It runs on an agent you already have. To pick another, see [models](models).
+Press `Cmd+Shift+O`, or choose **Orchestrator** from the arrow at the end of the tab row. It runs on an agent you already have. To pick another, see [models](models).
 
 ## ask
 

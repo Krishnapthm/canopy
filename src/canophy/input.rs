@@ -72,7 +72,7 @@ mod tests {
             ("file", Kind::File { path: path(), role: FileRole::Doc }, Enter::Content),
             ("image", Kind::Image { path: path() }, Enter::Content),
             ("pdf", Kind::Pdf { path: path(), highlights: vec![] }, Enter::Content),
-            ("browser", Kind::Browser { tabs: vec![], active: 0, home: path(), viewport: None, source: None }, Enter::Program),
+            ("browser", Kind::Browser { page: crate::canvas::Tab { id: "t1".into(), url: String::new(), title: String::new() }, home: path(), viewport: None, source: None }, Enter::Program),
             ("live visual", Kind::Visual { path: "a.html".into(), page: Some(crate::canvas::Tab { id: "t1".into(), url: String::new(), title: String::new() }) }, Enter::Program),
             ("visual", Kind::Visual { path: "a.svg".into(), page: None }, Enter::Content),
             ("simulator", Kind::Sim { udid: path() }, Enter::Content),
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn pinch_follows_the_content_and_its_placement() {
-        let browser = traits(&Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None });
+        let browser = traits(&Kind::Browser { page: crate::canvas::Tab { id: "t1".into(), url: String::new(), title: String::new() }, home: String::new(), viewport: None, source: None });
         assert_eq!(pinch_owner(&browser, Placement::Canvas { entered: false }), Owner::Canvas);
         for at in [Placement::Canvas { entered: true }, Placement::Docked, Placement::Popped] {
             assert_eq!(pinch_owner(&browser, at), Owner::Content);
