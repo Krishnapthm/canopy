@@ -9,7 +9,7 @@ Canopy's orchestrator is an AI chat beside your canvas, the space where your ter
 
 ## open
 
-Press `Cmd+Shift+O`, or click **Orchestrator** in the canvas's top strip. It runs on an agent you already have. To pick another, see [models](models).
+Press `Cmd+Shift+O`, or click **Orchestrator** at the end of the tab row. It runs on an agent you already have. To pick another, see [models](models).
 
 ## ask
 
@@ -47,7 +47,6 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 
 - Drag its edge to resize it.
 - **Expand orchestrator** fills the window.
-- Set `orchestrator.side = "left"` to move it across.
 - **+** adds [attachments](attachments) to a message.
 - The microphone button [dictates](voice) a message: your speech becomes text in the input.
 - `Up` in the input brings back your earlier messages.
@@ -89,8 +88,7 @@ It has two tools: one to look at your canvas, one to act on it. No shell and no 
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
 | `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
-| `side` | `"right"` | The window edge the orchestrator stands at: right or left. |
-| `width` | `420.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
+| `width` | `356.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
 | `notify` | `"away"` | When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never. |
 | `after_action` | `"quiet"` | What happens after the orchestrator changes the canvas: quiet (the turn ends and the chat shows one line) or reply (the model says something too, which costs one more model call). It always replies when something failed. |
 | `warm` | `"chat"` | When the orchestrator's agent process runs: chat (from the time the chat opens until a few minutes after it closes), app (as long as Canopy runs) or message (started by your first message). No tokens are used before you write. |

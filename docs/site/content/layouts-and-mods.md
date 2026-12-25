@@ -19,8 +19,19 @@ That file is the guide to layouts and mods, installed with the app.
 
 ## layouts
 
+Canopy ships two. **Docked** sets the panels edge to edge around the canvas. **Islands** floats the same panels over it as rounded cards. Pick one under **Look** in Settings, or in `config.toml`:
+
+```toml
+[app]
+layout = "islands"
+```
+
+It changes at once and your spaces, panes and sizes stay as they are.
+
+To make your own:
+
 1. Press `Cmd+Shift+P` and run **Duplicate layout**.
-2. Edit `layouts/main-copy.json` and save.
+2. Edit `layouts/docked-copy.json` and save.
 
 Change the copy, not the original. Shipped layouts and mods are replaced on every start, and an original you edited is moved aside under a new name.
 

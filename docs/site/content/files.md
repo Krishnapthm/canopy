@@ -3,9 +3,11 @@ title: files
 description: Read, edit and review your project without leaving the canvas.
 ---
 
-The files panel sits beside your canvas with the file tree and previews. Click **Files** in the top strip to open it, and drag its left edge to resize it.
+The file tree stands left of your canvas. Drag its right edge to resize it, or click the **Files** button above it to put it away.
 
-![The files panel open beside the canvas, showing the file tree and a preview](shots/files-panel)
+A file you click opens as a tab in front of the canvas. Click **Canvas**, the first tab, to go back.
+
+![A file open in a tab, beside the file tree](shots/files-panel)
 
 ## find
 
@@ -35,4 +37,4 @@ Wire a file or note to an agent with **Connect**, and the agent can read it.
 
 ## review
 
-Click **Changes** (the compare icon) in the top strip to see every uncommitted file in the repository. Click a file to open its diff.
+Click **Changes** (the compare icon) in the tab row to see every uncommitted file in the repository. Click a file to open its diff.

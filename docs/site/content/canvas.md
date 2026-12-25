@@ -71,8 +71,8 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
-| `close_dock` | `true` | Hide the Files panel when entering tile view. |
-| `restore_dock` | `true` | Reopen the Files panel tab hidden on entry when leaving tile view. |
+| `close_dock` | `true` | Hide the file tree and go back from an open tab when entering tile view. |
+| `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
 | `hide_toolbar` | `true` | Hide the floating canvas toolbar in tile view. |
 | `above_status` | `true` | Stop tiled panes above the bottom status strip. |
 | `corner_radius` | `0.0` | Pane corner radius in tile view in px (0..32). |

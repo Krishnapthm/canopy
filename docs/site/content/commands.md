@@ -90,7 +90,7 @@ Select the nearest shown cell left, right, up or down without expanding it.
 
 ## `canvas.space`
 
-Go into the next or prev space, space N (1-based, top strip order) or a space id, or the recent / oldest one entered; its cells fill the canvas.
+Go into the next or prev space, space N (1-based, in the spaces strip's order) or a space id, or the recent / oldest one entered; its cells fill the canvas.
 
 | Argument | Required |
 |---|---|
@@ -158,7 +158,7 @@ Resume the saved agent session in its terminal pane. Only the person can run it.
 
 ## `canvas.close_focused`
 
-Close the focused Files panel tab, or the one selected canvas pane. A browser closes its active tab, and its last tab closes the pane; with several or no panes selected, nothing closes. Only the person can run it.
+Close the focused tab, or the one selected canvas pane. A browser closes its active tab, and its last tab closes the pane; with several or no panes selected, nothing closes. Only the person can run it.
 
 No arguments.
 
@@ -186,7 +186,7 @@ Open a sticky note on the canvas. The optional point is in world coordinates.
 
 ## `canvas.pane_new`
 
-Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window: it opens as its own surface at the window's edge, not as a pane, so place and wire do not apply and the reply names no pane), or mod:&lt;name> pane. Files and plans require path. A plan opens as a rendered tab in the Files panel. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device (a helper's name) marks a pane opened for `canopy spawn --device`: it is held for that helper until its terminal shows up (or the lease times out), with reuse it takes only a wired pane nobody holds, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
+Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window: it opens as its own surface at the window's edge, not as a pane, so place and wire do not apply and the reply names no pane), or mod:&lt;name> pane. Files and plans require path. A plan opens as a rendered tab. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device (a helper's name) marks a pane opened for `canopy spawn --device`: it is held for that helper until its terminal shows up (or the lease times out), with reuse it takes only a wired pane nobody holds, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
 
 | Argument | Required |
 |---|---|
@@ -234,7 +234,7 @@ Send one pane comment by id, or the full target set when id is omitted, to a run
 
 ## `canvas.pane_dock`
 
-Dock a browser, sim or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in the Files panel, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
+Dock a browser, sim or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
 
 | Argument | Required |
 |---|---|
@@ -492,7 +492,7 @@ No arguments.
 
 ## `chat.memory`
 
-Open the Memory tab of the Files panel. Only the person can run it.
+Open the Memory tab. Only the person can run it.
 
 No arguments.
 
@@ -733,7 +733,7 @@ Set a browser viewport to responsive, 1280x800, 1024x768, mobile (375x812) or ta
 
 ## `canvas.browser_expand`
 
-Expand a browser pane's live page into a tab of the top strip that fills the canvas area, or collapse it again (pane, else the selected pane). Escape, any space tab or Home, and closing the pane collapse it.
+Expand a browser pane's live page into a tab that fills the canvas area, or collapse it again (pane, else the selected pane). Escape, any space tab or Home, and closing the pane collapse it.
 
 | Argument | Required |
 |---|---|
@@ -1053,7 +1053,7 @@ Expand the named or last selected terminal cell into a live terminal in place, o
 
 ## `panel.open`
 
-Expand a terminal's cell in the canvas, as canvas.expand does (it no longer opens the side panel).
+Expand a terminal's cell in the canvas, as canvas.expand does (it opens no tab).
 
 | Argument | Required |
 |---|---|
@@ -1061,19 +1061,19 @@ Expand a terminal's cell in the canvas, as canvas.expand does (it no longer open
 
 ## `panel.close`
 
-Close the canvas file panel.
+Go back to the canvas from an open tab. Its tab stays.
 
 No arguments.
 
 ## `panel.to_canvas`
 
-Move the Files panel's open file tab onto the canvas as a pane.
+Move the open file tab onto the canvas as a pane.
 
 No arguments.
 
 ## `panel.tree`
 
-Show or hide the Files panel's file tree (default: toggle).
+Show or hide the file tree beside the canvas (default: toggle).
 
 | Argument | Required |
 |---|---|
@@ -1125,7 +1125,7 @@ Assign the next unused color in the pane's space.
 
 ## `panel.select_tab`
 
-Go into a space and show a file tab in its Files panel.
+Go into a space and show one of its file tabs.
 
 | Argument | Required |
 |---|---|
@@ -1134,7 +1134,7 @@ Go into a space and show a file tab in its Files panel.
 
 ## `panel.close_tab`
 
-Close a file tab in the Files panel, asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it.
+Close a file tab, asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -1144,7 +1144,7 @@ Close a file tab in the Files panel, asking before discarding unsaved changes. T
 
 ## `panel.editor`
 
-Choose a file panel editor, return to the read-only view after saving, or report an editor's dirty state (pane names a canvas file pane, else the panel).
+Choose the editor of a file tab, return to the read-only view after saving, or report an editor's dirty state (pane names a canvas file pane, else the panel).
 
 | Argument | Required |
 |---|---|
@@ -1157,7 +1157,7 @@ Choose a file panel editor, return to the read-only view after saving, or report
 
 ## `file.mode`
 
-Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for the Files panel tab.
+Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for its tab.
 
 | Argument | Required |
 |---|---|
@@ -1555,7 +1555,7 @@ No arguments.
 
 ## `file.find`
 
-Find text in an open file or plan: a file pane, the Files panel's file, or the one with the keyboard.
+Find text in an open file or plan: a file pane, the open tab, or the one with the keyboard.
 
 | Argument | Required |
 |---|---|
@@ -1717,7 +1717,7 @@ Open the settings (section: look, keyboard, shortcuts, voice, alerts).
 
 ## `app.open_config`
 
-Open config.toml as a source tab in the Files panel.
+Open config.toml as a source tab.
 
 No arguments.
 

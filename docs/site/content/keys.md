@@ -74,7 +74,8 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 | `global` | the whole window |
 | `terminal` | a focused terminal |
 | `canvas-mode` | the canvas when no pane is entered, single keys only (no sequences) |
-| `"layout:<name>"` | while that layout is shown, for example `"layout:main"` |
+| `canvas` | any layout with the canvas, which both of Canopy's have |
+| `"layout:<name>"` | while that layout is shown, for example `"layout:islands"` |
 | `"mod:<name>"` | while that mod has focus |
 
 An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.

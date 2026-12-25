@@ -7,7 +7,7 @@ Watch your agent tap through your app, and take over with the mouse whenever you
 
 ## open
 
-Click **Simulator** in the top strip and pick a device. Canopy boots it for you. It opens in the [files panel](files), and **Move to canvas** puts it with your other panes.
+Click **Simulator** in the tab row and pick a device. Canopy boots it for you. It opens as a tab, and **Move to canvas** puts it with your other panes.
 
 ## use
 

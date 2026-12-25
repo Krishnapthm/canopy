@@ -20,7 +20,7 @@ Skim this to find the thing you want.
 ## panes
 
 - [Every kind](panes): terminals, agents, files, notes, images, PDFs, browsers and simulators.
-- [Files panel](files): file tree, previews, quick edits and a review of uncommitted changes.
+- [Files](files): file tree, previews, quick edits and a review of uncommitted changes.
 - [File and note panes](files): keep code or a plan in view and share it with agents.
 - [Images and PDFs](images-and-pdfs): view, search, highlight and quote.
 - [Browser](browser): your dev server beside the agent working on it.

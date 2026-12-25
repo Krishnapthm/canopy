@@ -22,9 +22,9 @@ You see **Welcome to Canopy**.
 
 If Canopy already knows some folders, it lists them first. Click one, or click **Add folder** for the picker.
 
-You get an empty canvas, with your space in the top strip and the toolbar at the bottom.
+You get an empty canvas, with your space in the strip on the left and the toolbar at the bottom.
 
-![A new empty space with the top strip above and the toolbar below](shots/empty-space)
+![A new empty space with the spaces on the left and the toolbar below](shots/empty-space)
 
 ## start
 
