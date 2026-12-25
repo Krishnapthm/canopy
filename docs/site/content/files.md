@@ -3,7 +3,9 @@ title: files
 description: Read, edit and review your project without leaving the canvas.
 ---
 
-The file tree stands left of your canvas. Drag its right edge to resize it, or click the **Files** button above it to put it away.
+The file column stands left of your canvas. Drag its right edge to resize it, or click **Hide files** at its top to put it away.
+
+Its three segments are **Files**, **Changes** (every uncommitted file, with its added and removed lines) and **Comments** (what you noted on open files and panes). At the foot are the branch and the line totals. Click the totals to open **Changes**.
 
 A file you click opens as a tab in front of the canvas. Click **Canvas**, the first tab, to go back.
 
@@ -13,9 +15,9 @@ A file you click opens as a tab in front of the canvas. Click **Canvas**, the fi
 
 Each row has a one-color icon for its file type.
 
-Type part of a name in **Filter, or ? to search in files**. To search inside files, start with `?`, such as `?TODO`.
+Click **Search files** at the top of the column, then type part of a name. To search inside files, start with `?`, such as `?TODO`. `Escape` closes the box.
 
-Click a file to preview it. Right-click to copy its path, rename it or move it to the trash.
+Click a file to preview it. Right-click to copy its path, rename it or move it to the trash, or on a folder to close every open one.
 
 You can also press `Cmd+P` to jump to a space, terminal or open file, or `Cmd+Shift+P` to run any command by name.
 
@@ -25,7 +27,7 @@ Markdown and SVG open in **Preview**. Click **Source** to edit. Your changes sav
 
 Press `Cmd+F` to find text in the open file. The editor takes files up to 1 MiB.
 
-The branch button under the tree shows how files look on another branch. It's read-only and leaves your checkout alone.
+The branch button at the foot of the column shows how files look on another branch. It's read-only and leaves your checkout alone.
 
 ## place
 
@@ -38,3 +40,5 @@ Wire a file or note to an agent with **Connect**, and the agent can read it.
 ## review
 
 Click **Changes** (the compare icon) in the tab row to see every uncommitted file in the repository. Click a file to open its diff.
+
+Under **Comments**, click a comment to go to it, or **Send all** to hand them to an agent.

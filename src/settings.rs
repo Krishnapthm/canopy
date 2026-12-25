@@ -1273,9 +1273,10 @@ impl Settings {
             }
         }
         out.dedup();
+        let theme = std::cell::LazyCell::new(|| palette(&self.theme).map(|(p, colors)| resolve(&p, &colors)).unwrap_or_default());
         for (k, v) in &self.colors {
-            if parse_hex(v).is_none() {
-                out.push(format!("colors.{k}: {v:?} is not #rrggbb or #rrggbbaa"));
+            if parse_hex(v).is_none() && !theme.contains_key(v) {
+                out.push(format!("colors.{k}: {v:?} is not #rrggbb, #rrggbbaa or the name of a theme color"));
             }
         }
         if !(1.0..=21.0).contains(&self.minimum_contrast) {

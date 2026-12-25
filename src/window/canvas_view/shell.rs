@@ -11,6 +11,9 @@ use ai_elements::{Button as IconButton, Label, OnSurface, Resizer, ScrollFade, S
 
 /// The spaces strip, closed and open. All lengths here are px at 100%.
 const STRIP: [f32; 2] = [76., 208.];
+/// The open strip's row with its gap, and the strip's foot.
+const ROW: f32 = 40.;
+const FOOT: f32 = 32.;
 /// The file column until the user drags it, and how far they can.
 const FILES: f32 = 256.;
 const FILES_RANGE: [f32; 2] = [200., 620.];
@@ -265,14 +268,14 @@ impl AppWindow {
         // once, so the canvas lays out one time.
         let strip = r.strip.map(|at| self.region("strip", at.on(div())).flex().flex_col()
             .when(!floats, |d| d.bg(surfaces.panel.background))
-            .border_r_1().border_color(border).child(self.spaces_strip(floats, cx)));
+            .border_r_1().border_color(border).child(self.spaces_strip(floats, at, cx)));
         let files = r.files.map(|at| {
             let width = at.width.unwrap_or_else(|| self.files_width());
             let column = |cx: &mut Context<Self>| div().id("files-column").debug_selector(|| "panel-tree".into()).track_focus(&self.panel_paste_focus)
                 .size_full().flex().flex_col()
                 .when(!floats, |d| d.child(self.space_head(cx).h(u(settings::get().shell.top)).px(u(8.))))
                 .when(floats, |d| d.pt(u(8.)))
-                .child(div().flex_1().min_h_0().child(self.render_slot("canvas-tree", cx)));
+                .child(self.file_column(cx));
             let shown = Place { width: None, ..at }.on(div());
             if floats { self.region("files", shown.w(px(width)).child(column(cx))) } else {
                 self.region("files", shown.child(ai_elements::Panel::new("files-panel", Side::Left, width, at.width.is_some())
@@ -344,40 +347,58 @@ impl AppWindow {
     }
 
     /// The spaces, one below the other, with Home first and New last.
-    fn spaces_strip(&self, floats: bool, cx: &mut Context<Self>) -> Div {
-        let (surfaces, selected, muted, faint) = { let t = Tokens::of(cx); (t.surfaces, t.selected, t.muted_foreground, t.faint) };
+    fn spaces_strip(&self, floats: bool, at: Place, cx: &mut Context<Self>) -> Div {
+        let (surfaces, selected, hover, faint, muted) = { let t = Tokens::of(cx); (t.surfaces, t.selected, t.accent, t.faint, t.muted_foreground) };
         let open = self.canvas_state.doc.panel.strip_open;
         let panel = surfaces.panel.background;
-        let item = |id: SharedString, mark: AnyElement, name: String, on: bool, needs: bool, active: usize| {
-            let behind = if on { panel.blend(selected) } else { panel };
+        let hovered = self.fields.hover.clone();
+        let item = |id: SharedString, mark: Option<AnyElement>, name: String, on: bool, needs: bool, active: usize, cx: &mut Context<Self>| {
+            let over = hovered.as_ref() == Some(&id);
+            let behind = if on { panel.blend(selected) } else if over { panel.blend(hover) } else { panel };
             let selector = id.to_string();
+            // New has no fill behind its plus.
+            let ghost = id.as_ref() == "canvas-space-new";
             let mono = div().relative().flex().flex_none().items_center().justify_center().size(u(28.)).rounded(u(8.))
-                .bg(c("foreground").opacity(0.08)).font_weight(FontWeight::MEDIUM).text_size(u(13.)).child(mark)
+                .when(!ghost, |d| d.bg(c("foreground").opacity(0.08))).font_weight(FontWeight::MEDIUM).text_size(u(13.)).children(mark)
                 .when(needs, |d| d.child(need_dot(behind).top(u(-2.)).right(u(-2.))));
+            let row = id.clone();
             div().id(id.clone()).debug_selector(move || selector).role(gpui::Role::Tab).aria_selected(on).aria_label(name.clone())
                 .relative().flex().flex_none().items_center().mx(u(6.)).mb(u(2.)).rounded(u(9.)).cursor_pointer()
                 .text_color(if on { c("foreground") } else { muted })
-                .map(|d| if on { d.bg(selected) } else { d.hover(|d| d.text_color(c("foreground"))) })
+                .map(|d| if on { d.bg(selected) } else { d.hover(|d| d.bg(hover)) })
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over { this.fields.hover = Some(row.clone()); } else if this.fields.hover.as_ref() == Some(&row) { this.fields.hover = None; } else { return; }
+                    cx.notify();
+                }))
                 .map(|d| if open { d.gap(u(10.)).px(u(6.)).py(u(5.)) } else { d.flex_col().gap(u(3.)).px(u(2.)).pt(u(7.)).pb(u(5.)) })
                 .child(mono)
-                .child(Label::new((ElementId::from(id), "name"), name, behind)
+                .child(Label::new((ElementId::from(id), "name"), name, behind).running(over)
                     .map(|l| if open { l.flex_1().text_size(u(13.)).line_height(u(18.)) } else { l.max_w_full().px(u(5.)).text_size(u(12.)).line_height(u(17.4)) }))
                 .when(open && active > 0, |d| d.child(div().flex_none().text_size(u(13.)).text_color(faint).child(format!("{active} active"))))
         };
         let state = &self.canvas_state;
-        let icon = |path: &'static str| svg().path(path).size(u(16.)).text_color(c("foreground")).into_any_element();
+        let icon = |path: &'static str| Some(svg().path(path).size(u(16.)).text_color(c("foreground")).into_any_element());
+        let spaces: Vec<_> = self.model.spaces.iter().filter(|s| !root_space(s)).map(|s| (s, self.model.space_name(s, &home()))).collect();
+        // Search comes when the open list, Home and New included, is taller than what holds it.
+        let room = self.fields.window_height - at.top.unwrap_or(0.) - at.bottom.unwrap_or(0.) - (if floats { 7. } else { settings::get().shell.top } + FOOT) * scale();
+        let search = self.fields.search.as_ref().map(|input| (&input.0, input.0.read(cx).value().to_lowercase()))
+            .filter(|(_, query)| !query.is_empty() || (spaces.len() + 2) as f32 * ROW * scale() > room);
+        let query = search.as_ref().map_or("", |(_, query)| query.as_str()).to_owned();
+        let search = search.map(|(input, _)| div().flex().flex_none().items_center().gap(u(7.)).h(u(30.)).px(u(8.)).mx(u(8.)).mb(u(8.))
+            .rounded(u(8.)).bg(c("foreground").opacity(0.05)).text_size(u(13.)).debug_selector(|| "canvas-spaces-search".into())
+            .child(svg().path("icons/search.svg").flex_none().size(u(16.)).text_color(faint))
+            .child(div().flex_1().min_w_0().text_color(c("foreground")).child(gpui_base::Input::new(input))));
         let mut list = ScrollFade::new("canvas-spaces", panel).flex_1().min_h_0()
-            .child(item("canvas-home".into(), icon("icons/house.svg"), "Home".into(), state.doc.room.is_none(), false, 0)
+            .child(item("canvas-home".into(), icon("icons/house.svg"), "Home".into(), state.doc.room.is_none(), false, 0, cx)
                 .tooltip(strip_tooltip("Home".into(), Some("canvas.home")))
                 .on_click(cx.listener(|this, _, window, cx| this.go_room(None, window, cx))));
-        for space in self.model.spaces.iter().filter(|s| !root_space(s)) {
+        for (space, name) in spaces.into_iter().filter(|(_, name)| name.to_lowercase().contains(&query)) {
             let (id, menu) = (space.id.clone(), space.id.clone());
-            let name = self.model.space_name(space, &home());
             let active = space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root))
                 .filter(|a| matches!(self.model.status(a), Some("working" | "blocked"))).count();
             let on = state.doc.room.as_ref() == Some(&space.id);
-            list = list.child(item(format!("space-tab-{id}").into(), monogram(&name).into_any_element(), name.clone(), on,
-                    self.space_status(space) == Status::NeedsUser, active)
+            let letters = Some(monogram(&name).into_any_element());
+            list = list.child(item(format!("space-tab-{id}").into(), letters, name.clone(), on, self.space_status(space) == Status::NeedsUser, active, cx)
                 .tooltip(path_tooltip(name, &space.folder))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     this.open_menu(MenuTab::CanvasSpace, json!({"id":menu}), Some(e.position), window, cx);
@@ -385,7 +406,7 @@ impl AppWindow {
                 }))
                 .on_click(cx.listener(move |this, _, window, cx| this.go_room(Some(id.clone()), window, cx))));
         }
-        list = list.child(item("canvas-space-new".into(), icon("icons/plus.svg"), "New".into(), false, false, 0)
+        list = list.child(item("canvas-space-new".into(), icon("icons/plus.svg"), "New".into(), false, false, 0, cx)
             .tooltip(strip_tooltip("New space".into(), Some("space.new")))
             .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx))));
         let expand = self.act(cx, |this, (): (), _, cx| {
@@ -394,26 +415,10 @@ impl AppWindow {
             cx.notify();
         });
         let head = if floats { div().flex_none().h(u(7.)) } else { self.window_drag(div().flex_none().h(u(settings::get().shell.top)), cx) };
-        div().size_full().flex().flex_col().child(head).child(list)
-            .child(div().flex().flex_none().items_center().h(u(32.)).px(u(8.)).when(!open, |d| d.justify_center())
+        div().size_full().flex().flex_col().child(head).children(search).child(list)
+            .child(div().flex().flex_none().items_center().h(u(FOOT)).px(u(8.)).when(!open, |d| d.justify_center())
                 .child(IconButton::icon("canvas-spaces-expand", "mods/workspace-chrome/panel-left.svg", "Expand or collapse spaces")
                     .tooltip("Expand or collapse spaces").on_click(move |_, window, cx| expand((), window, cx))))
-    }
-
-    /// The row above the files: the space's name, and hiding this side.
-    fn space_head(&self, cx: &mut Context<Self>) -> Div {
-        let muted = Tokens::of(cx).muted_foreground;
-        let name = self.panel_space().map_or_else(|| "Home".to_owned(), |space| self.model.space_name(space, &home()));
-        let button = |id: &'static str, icon: &'static str, label: &'static str, command: &'static str, cx: &mut Context<Self>| {
-            let run = self.act(cx, move |this, (): (), window, cx| this.run(command, json!({}), window, cx));
-            div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(IconButton::icon(id, icon, label).tooltip(label).on_click(move |_, window, cx| run((), window, cx)))
-        };
-        let collapse = button("files-collapse", "icons/chevrons-down-up.svg", "Collapse folders", "files.collapse_all", cx);
-        let hide = button("files-hide", "mods/workspace-chrome/panel-left.svg", "Hide files", "panel.tree", cx);
-        self.window_drag(div().flex().flex_none().items_center().gap(u(2.)), cx)
-            .child(div().flex_1().min_w_0().px(u(6.)).truncate().font_weight(FontWeight::MEDIUM).text_size(u(13.)).text_color(muted).child(name))
-            .child(collapse).child(hide)
     }
 
     /// The open tabs, then what opens another one.

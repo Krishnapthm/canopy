@@ -11,6 +11,8 @@ Click **+** in the strip on the left, or press `Cmd+N`. Pick a folder from the l
 
 ## switch
 
+Click a space in the strip on the left. Widen the strip to see full names and how many agents are working; once the list no longer fits, it has a **Search spaces** box.
+
 **Home** shows every space as a card, with a bell when an agent needs you. Double-click a card to go in, or press `Cmd+Shift+H` to come back.
 
 - `Cmd+1` to `Cmd+9` jump to a space in tab order.
@@ -18,6 +20,8 @@ Click **+** in the strip on the left, or press `Cmd+N`. Pick a folder from the l
 - `Cmd+K` opens **Go to**, where you type a name.
 
 ## edit
+
+Click the space's name above the file column, type, and press `Enter`. `Escape` keeps the old name, and an empty name calls the space after its folder again.
 
 Right-click a card for **Rename**, **Color** or **Delete space**. A color tints the space's panes so you can tell projects apart.
 
