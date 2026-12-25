@@ -5,7 +5,7 @@ description: Read, edit and review your project without leaving the canvas.
 
 The file column stands left of your canvas. Drag its right edge to resize it, or click **Hide files** at its top to put it away.
 
-Its three segments are **Files**, **Changes** (every uncommitted file, with its added and removed lines) and **Comments** (what you noted on open files and panes). At the foot are the branch and the line totals. Click the totals to open **Changes**.
+Its three segments are **Files**, **Changes** (every uncommitted file, with its added and removed lines) and **Comments** (every [comment](quotes-and-comments) not sent yet). At the foot are the branch and the line totals. Click the totals to open **Changes**.
 
 A file you click opens as a tab in front of the canvas. Click **Canvas**, the first tab, to go back.
 
@@ -23,7 +23,9 @@ You can also press `Cmd+P` to jump to a space, terminal or open file, or `Cmd+Sh
 
 ## edit
 
-Markdown and SVG open in **Preview**. Click **Source** to edit. Your changes save on their own, or press `Cmd+S`.
+The path stands above the file. Markdown and SVG open in **Preview**. Click **Source** to edit. Your changes save on their own, or press `Cmd+S`.
+
+On a code file, **Ask about file** puts it in the orchestrator's prompt box. Editors such as Cursor are under **⋯**.
 
 Press `Cmd+F` to find text in the open file. The editor takes files up to 1 MiB.
 
@@ -45,7 +47,7 @@ Pick **Unified** or **Split**, and click a file's header to fold it. **Open file
 
 Point at a line and click **+** to comment on it. Right-click a file in the list for **Copy path**, **Reveal in Finder** and your editor. A file page keeps those under **⋯**.
 
-Under **Comments**, click a comment to go to it, or **Send all** to hand them to an agent.
+Comments on a diff join the same list as comments on files.
 
 ## config
 
