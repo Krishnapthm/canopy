@@ -179,6 +179,10 @@ pub fn provider(person: &Person, apple: bool) -> Option<VoiceProvider> {
     person.voice_provider.or(apple.then_some(VoiceProvider::Apple))
 }
 
+/// Whether the microphone button shows. A missing key or a refused model does not hide it: a press
+/// says what is wrong and leads to Settings, which nothing else on screen would.
+pub fn button(person: &Person, apple: bool) -> bool { person.voice_button && provider(person, apple).is_some() }
+
 /// Keychain names that may hold `provider`'s key, the one Settings writes first.
 pub fn accounts(provider: VoiceProvider, person: &Person, profiles: &Profiles) -> Result<Vec<String>, Problem> {
     Ok(match provider {
@@ -227,11 +231,6 @@ impl Plan {
             }
         };
         Ok(Plan { engine, language: person.voice_language.clone(), microphone: person.voice_microphone.clone(), hints: person.voice_hints, stop_after: person.voice_stop_after })
-    }
-
-    /// Whether it has the key it needs, read with `get` (the keychain).
-    pub fn ready(&self, get: impl Fn(&str) -> Result<Option<String>, String>) -> bool {
-        match &self.engine { Engine::Apple => true, Engine::Server(server) => server.key(get).is_ok() }
     }
 }
 
@@ -304,6 +303,14 @@ mod tests {
         assert_eq!(Plan::new(&person(None, ""), &none, true).unwrap().engine, Engine::Apple);
         assert_eq!(Plan::new(&person(None, ""), &none, false), Err(Problem::NotSetUp));
         assert!(matches!(Plan::new(&person(Some(VoiceProvider::Openai), ""), &none, true).unwrap().engine, Engine::Server(_)));
+    }
+
+    #[test]
+    fn a_broken_setting_keeps_the_microphone_button() {
+        let broken = Person { voice_model: "gpt-transcribe".into(), ..person(Some(VoiceProvider::Openai), "") };
+        assert!(Plan::new(&broken, &Profiles::default(), true).is_err() && button(&broken, true));
+        assert!(!button(&person(None, ""), false), "nothing to dictate with");
+        assert!(!button(&Person { voice_button: false, ..person(None, "") }, true));
     }
 
     #[test]

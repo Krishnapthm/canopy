@@ -12,9 +12,9 @@ use ai_elements::{MenuItem, Mic, MicState};
 /// The id of the microphone menu's row that opens Settings. No device id looks like it.
 const VOICE_SETTINGS: &str = "voice-settings";
 
-/// What the buttons last found, so drawing them reads no file or keychain.
+/// What the buttons show, so drawing them reads no key file.
 pub(in crate::window) struct VoiceReady {
-    /// Dictation can be used and `voice.button` is on.
+    /// [`voice::button`].
     show: bool,
     /// `voice.toggle`'s key for the tooltip, as ` (key)`.
     key: String,
@@ -50,7 +50,7 @@ impl CommentVoice {
 }
 
 /// The button for a box whose dictation is `dictation`, `None` before the first press. No button
-/// while dictation cannot be used or is hidden, unless this one records.
+/// where [`voice::button`] says so, unless this one records.
 pub(in crate::window) fn mic(dictation: Option<&Dictation>, cx: &App) -> Option<Mic> {
     let found = cx.try_global::<VoiceReady>();
     let key = found.map_or("", |found| found.key.as_str());
@@ -72,21 +72,13 @@ fn plan(person: &crate::settings::Person) -> Result<Plan, Problem> {
 }
 
 impl AppWindow {
-    /// Looks up in the background whether voice has what it needs, for the buttons.
+    /// Tells the buttons, and an open Voice page, what the settings say now.
     pub(in crate::window) fn voice_refresh(&mut self, cx: &mut Context<Self>) {
         // A test never reads the real keychain.
         if cfg!(test) { return; }
-        let plan = plan(&self.person).ok();
         let key = action_key(&crate::keys::listing(), "voice.toggle").map_or_else(String::new, |k| format!(" ({k})"));
-        let button = self.person.voice_button;
-        let ready = cx.background_executor().spawn(async move { plan.is_some_and(|plan| plan.ready(crate::secret::get)) });
-        cx.spawn(async move |this, cx| {
-            let show = ready.await && button;
-            let _ = this.update(cx, |_, cx| {
-                cx.set_global(VoiceReady { show, key });
-                cx.notify();
-            });
-        }).detach();
+        cx.set_global(VoiceReady { show: voice::button(&self.person, voice::apple::supported()), key });
+        cx.notify();
         // The Voice page shows what a setting it just changed did.
         if self.canvas_state.voice_page {
             self.canvas_state.voice_page = self.overlays.iter().any(|o| o.id == "settings");

@@ -209,7 +209,7 @@ A mistake never loses your other settings. A broken file keeps the last good val
 | `stop_after` | `60` | Seconds of silence after which the microphone turns itself off (5..3600). 0 never does. |
 | `key_mode` | `"toggle"` | What the dictation shortcut does: toggle (press to start, press to stop) or hold (dictate while it is held). |
 | `send` | `"review"` | What happens to a dictated message when you stop: review (it stays in the box until you send it) or auto (it is sent). Comments always wait for you. |
-| `button` | `true` | Show the microphone button once dictation can be used. The shortcut works either way. |
+| `button` | `true` | Show the microphone button. The shortcut works either way. |
 
 ## [verify]
 

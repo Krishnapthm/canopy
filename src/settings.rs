@@ -551,7 +551,7 @@ person_settings! {
     voice_stop_after: u32 = 60, "voice" => "Seconds of silence after which the microphone turns itself off (5..3600). 0 never does.";
     voice_key_mode: KeyMode = KeyMode::Toggle, "voice" => "What the dictation shortcut does: toggle (press to start, press to stop) or hold (dictate while it is held).";
     voice_send: VoiceSend = VoiceSend::Review, "voice" => "What happens to a dictated message when you stop: review (it stays in the box until you send it) or auto (it is sent). Comments always wait for you.";
-    voice_button: bool = true, "voice" => "Show the microphone button once dictation can be used. The shortcut works either way.";
+    voice_button: bool = true, "voice" => "Show the microphone button. The shortcut works either way.";
     chat_markdown: bool = true, "chat" => "Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text.";
     verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
