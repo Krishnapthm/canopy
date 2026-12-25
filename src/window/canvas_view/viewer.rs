@@ -67,7 +67,7 @@ impl AppWindow {
     }
 
     /// Every place a file is on screen or could be: the panel's tab, then the drawn cards.
-    fn file_hosts(&self) -> Vec<(FileHost, String)> {
+    pub(super) fn file_hosts(&self) -> Vec<(FileHost, String)> {
         let state = &self.canvas_state;
         state.file_path().map(|path| (FileHost::Panel, path.clone())).into_iter()
             .chain(state.doc.panes.iter().filter(|pane| state.doc.shown(pane))

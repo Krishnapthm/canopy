@@ -524,19 +524,6 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn quote_popover_offers_the_shared_comment_editor(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    let tree = describe(cx, &staged, "mods/quote", true, json!({
-        "quote":{
-            "target":{"kind":"file","value":"/work/a.md"},
-            "anchor":{"kind":"text","start":0,"end":1,"quote":"a"}
-        }
-    }), None).unwrap();
-    assert!(tree.contains("Add comment"), "{tree}");
-}
-
-#[gpui::test]
 fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();

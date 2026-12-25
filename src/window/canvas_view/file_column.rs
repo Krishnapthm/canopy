@@ -3,8 +3,7 @@
 //! changed files are the app's (changes_view.rs) and comments are the ones the window holds.
 //! docs/site/content/files.md explains it.
 use super::*;
-use crate::comments::{Anchor, Comment, Target};
-use ai_elements::{Button as IconButton, NameField, Renamed, ButtonSize, ScrollFade, Segments, Tokens, Variant, u};
+use ai_elements::{Button as IconButton, NameField, Renamed, Segments, Tokens, u};
 use gpui_base::input::{InputEvent, InputState};
 
 /// What the file column shows. Kept in the shared value `files.segment`, which the files mod reads
@@ -42,6 +41,8 @@ impl AppWindow {
     /// the strip is open.
     pub(in crate::window) fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fields.window_height = window.viewport_size().height.into();
+        self.read_stored_comments();
+        self.sync_editor_comments(window, cx);
         let shown = self.panel_space().map(|s| (s.id.clone(), self.model.space_name(s, &home())));
         match shown {
             None => self.fields.name = None,
@@ -112,103 +113,6 @@ impl AppWindow {
             Segment::Changes => d.child(self.changes_list(read, cx).flex_1().min_h_0()).child(body.flex_none().h(u(32.))),
             Segment::Comments => d.child(self.comment_list(comments, cx)).child(body.flex_none().h(u(32.))),
         })
-    }
-
-    /// The unsent comments of the shown space (all of them on Home), oldest first under their file.
-    fn space_comments(&self) -> Vec<(&Target, &Comment)> {
-        let space = self.panel_space();
-        let mut rows: Vec<_> = self.canvas_state.comment_sets.values()
-            .filter(|set| space.is_none_or(|space| self.comment_in(&set.target, space)))
-            .flat_map(|set| set.comments.iter().map(move |comment| (&set.target, comment)))
-            .collect();
-        rows.sort_by_key(|(target, comment)| (comment_place(target), comment.created));
-        rows
-    }
-
-    fn comment_in(&self, target: &Target, space: &crate::model::Space) -> bool {
-        let in_folder = match target {
-            Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) | Target::Visual(path) => {
-                !space.folder.is_empty() && path.starts_with(&space.folder)
-            }
-            Target::Browser(_) | Target::Sim(_) => false,
-        };
-        in_folder || self.comment_pane(target).is_some_and(|pane| pane.space.as_ref() == Some(&space.id))
-    }
-
-    /// The pane that shows what a comment is on.
-    fn comment_pane(&self, target: &Target) -> Option<&canvas::Pane> {
-        self.canvas_state.doc.panes.iter().find(|pane| match target {
-            Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) => pane.path().is_some_and(|open| Path::new(open) == path),
-            Target::Browser(url) => pane.url() == Some(url.as_str()),
-            Target::Sim(device) => pane.sim() == Some(device.as_str()),
-            Target::Visual(dir) => visual_pane::shows(pane, dir),
-        })
-    }
-
-    fn open_comment(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(pane) = self.comment_pane(&target).map(|pane| pane.id.clone()) {
-            return self.run_key("pane.focus", json!({"pane": pane}), window, cx);
-        }
-        match target {
-            Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) | Target::Visual(path) => {
-                self.open_preview(json!({"path": path}), true, window, cx);
-            }
-            Target::Browser(_) | Target::Sim(_) => self.command_error("Comments", "The pane this comment is on is closed", window, cx),
-        }
-    }
-
-    fn comment_list(&self, comments: Vec<(&Target, &Comment)>, cx: &mut Context<Self>) -> ScrollFade {
-        let (panel, hover, muted, faint) = { let t = Tokens::of(cx); (t.surfaces.panel.background, t.accent, t.muted_foreground, t.faint) };
-        let mut list = ScrollFade::new("files-comments", panel).flex_1().min_h_0();
-        let mut rows = div().flex().flex_col().px(u(8.)).pb(u(12.)).text_size(u(13.)).line_height(u(18.));
-        if comments.is_empty() {
-            rows = rows.child(div().p(u(8.)).text_color(muted).child("Highlight text in a file to leave a comment."));
-        }
-        let mut targets: Vec<Target> = vec![];
-        for (ix, (target, comment)) in comments.into_iter().enumerate() {
-            if !targets.contains(target) { targets.push(target.clone()); }
-            let text = match (&comment.anchor, comment.text.is_empty()) {
-                (Anchor::Text { quote, .. } | Anchor::PageQuote { quote, .. }, true) => quote.clone(),
-                _ => comment.text.clone(),
-            };
-            let open = target.clone();
-            rows = rows.child(div().id(("files-comment", ix)).debug_selector(move || format!("files-comment-{ix}"))
-                .flex().flex_col().flex_none().gap(u(2.)).p(u(8.)).rounded(u(8.)).cursor_pointer().hover(|d| d.bg(hover))
-                .child(div().truncate().text_color(faint).child(comment_where(target, &comment.anchor)))
-                .child(div().line_clamp(3).child(text))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_comment(open.clone(), window, cx))));
-        }
-        if !targets.is_empty() {
-            let send = self.act(cx, move |this, (): (), window, cx| {
-                for target in &targets { this.run_key("canvas.pane_comment_send", json!({"target": target}), window, cx); }
-            });
-            rows = rows.child(div().flex().flex_none().mx(u(4.)).my(u(8.))
-                .child(IconButton::new("files-comments-send").child("Send all").size(ButtonSize::Sm).variant(Variant::Default).on_click(move |_, window, cx| send((), window, cx))));
-        }
-        list.extend([rows.into_any_element()]);
-        list
-    }
-}
-
-/// What a comment's target is called: the file's name, the page's address or the device.
-fn comment_place(target: &Target) -> String {
-    match target {
-        Target::File(path) | Target::Plan(path) | Target::Pdf(path) | Target::Image(path) | Target::Visual(path) => {
-            path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
-        }
-        Target::Browser(url) => url.clone(),
-        Target::Sim(device) => device.clone(),
-    }
-}
-
-fn comment_where(target: &Target, anchor: &Anchor) -> String {
-    match anchor {
-        Anchor::Page { page, .. } | Anchor::PageQuote { page, .. } => format!("{}, page {page}", comment_place(target)),
-        Anchor::Line { side, line, .. } => {
-            let old = if *side == crate::comments::LineSide::Old { " (old)" } else { "" };
-            format!("{}, line {line}{old}", comment_place(target))
-        }
-        Anchor::Text { .. } | Anchor::Region { .. } | Anchor::Element { .. } => comment_place(target),
     }
 }
 

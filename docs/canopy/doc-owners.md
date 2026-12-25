@@ -28,7 +28,7 @@ list a new page in `docs/site/content/meta.json`.
 | notifications | hook notifications, `canopy notify`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |
 | wiring | wires, messaging, writer and reviewer pairs | `src/wire.rs`, `wire_view.rs` |
 | helpers | `canopy spawn`, sub-agents | `src/wire.rs`, `src/subs.rs` |
-| quotes-and-comments | quoting and commenting on any pane, what the agent receives | `defaults/mods/quote`, `src/comments.rs`, `canvas_view.rs` `format_quote` |
+| quotes-and-comments | quoting and commenting on any pane, what the agent receives | `src/comments.rs`, `canvas_view/file_comments.rs`, `canvas_view.rs` `format_quote` |
 | plan-review | plan tabs, approval, request changes | `src/plan_review.rs`, `src/window/canvas_view.rs` |
 | teach-agents | the `canopy` skill, `canopy --skill`, `canopy pane`, agents showing you things | `src/skill.rs`, `src/panes.rs`, `pane_commands.rs` |
 | orchestrator | the orchestrator role, the chat pane, groups | `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |
