@@ -286,6 +286,14 @@ impl AppWindow {
             // The toast's "Apply now": stop the turn and make the waiting change.
             "chat.apply_now" => {
                 self.chat.command(BrainCommand::Interrupt);
+                if let Some((cards, switch)) = self.chat.pick_now() {
+                    self.chat_send(cards, cx);
+                    self.chat_push_thread(&profiles, cx);
+                    if let Some(switch) = switch { self.chat_switched(&switch, &profiles, window, cx); }
+                    // A pick that is gone by now is told here.
+                    self.chat_follow_space(window, cx);
+                    return self.chat_housekeeping(window, cx);
+                }
                 match self.chat.apply_now() {
                     Some((switch, cards)) => {
                         self.chat_send(cards, cx);
@@ -300,14 +308,17 @@ impl AppWindow {
                 let follow = a.get("follow").and_then(Value::as_bool) == Some(true);
                 if !follow && text("slug").is_none() { return self.fail("chat.project needs slug or follow: true"); }
                 match self.chat.pick_project(if follow { None } else { text("slug") }, text("thread")) {
-                    Ok(true) => { self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); }
-                    Ok(false) => self.chat_push_state(&profiles, cx),
+                    Ok(moved) => self.chat_picked(moved, &profiles, window, cx),
                     Err(e) => self.fail(e),
                 }
             }
             "chat.api_key" => self.chat_api_key(text("name"), text("key"), &profiles, window, cx),
             "chat.api_key_remove" => self.chat_api_key_remove(text("name"), &profiles, window, cx),
-            "chat.new_thread" => { self.chat.new_thread(); self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); self.chat_warm(window, cx); }
+            "chat.new_thread" => {
+                self.chat.new_thread();
+                self.chat_picked(true, &profiles, window, cx);
+                self.chat_warm(window, cx);
+            }
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
                     let mut args = json!({"argv": argv, "name": "Orchestrator"});
@@ -374,6 +385,18 @@ impl AppWindow {
             }
             Err(e) => self.chat_toast("Could not remove the API key", e, Level::Error, Some(open_chat()), window, cx),
         }
+    }
+
+    /// A pick in the header: the thread it moved to, or the toast that says it waits for the turn.
+    fn chat_picked(&mut self, moved: bool, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(to) = self.chat.waiting_pick() {
+            self.chat_push_state(profiles, cx);
+            return self.chat_toast(&format!("Switching to {to} after this turn"),
+                "The turn in progress finishes first. Apply now stops it.".into(), Level::Info, Some(("chat.apply_now".into(), json!({}))), window, cx);
+        }
+        if !moved { return self.chat_push_state(profiles, cx); }
+        self.chat_push_thread(profiles, cx);
+        self.chat_housekeeping(window, cx);
     }
 
     /// The pane asked for a new brain, model or effort. During a turn it waits for the turn to
@@ -925,6 +948,8 @@ impl AppWindow {
 
     /// Follows the active space: its folder's thread, or the general one at Home.
     pub(in crate::window) fn chat_follow_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // First, so that a brain change that waited is not dropped by a move to another thread.
+        self.chat_apply_queued(window, cx);
         let local = |s: &model::Space| (s.machine.is_none() && !s.folder.is_empty()).then(|| (Project::folder(std::path::Path::new(&s.folder)), self.model.space_name(s, &home())));
         let spaces: Vec<_> = self.model.spaces.iter().filter_map(local).collect();
         let shown = if self.has_canvas() { self.canvas_state.doc.room.as_deref().and_then(|r| self.model.space(r)) } else { self.model.active_space() };
@@ -935,6 +960,9 @@ impl AppWindow {
             self.chat_push_thread(&profiles, cx);
             // The thread left behind may still have a trace to write.
             self.chat_write_trace(window, cx);
+        }
+        if let Some(why) = self.chat.take_lost_pick() {
+            self.chat_toast("Could not open the thread you picked", why, Level::Warning, Some(open_chat()), window, cx);
         }
     }
 

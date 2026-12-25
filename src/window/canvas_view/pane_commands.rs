@@ -98,7 +98,7 @@ impl AppWindow {
                 return;
             }
             "canvas.pane_read" => self.pane_read(a, cx),
-            "canvas.pane_set" => self.pane_set(a, cx),
+            "canvas.pane_set" => self.pane_set(a, person, cx),
             "canvas.pane_shot" => match self.pane_shot(a, window, cx) {
                 Ok(Some(reply)) => Ok(reply),
                 // The reply comes from the background thread.
@@ -343,8 +343,10 @@ impl AppWindow {
         Ok(pin)
     }
 
-    /// Shallow-merges mod state only after validating the complete saved props.
-    fn pane_set(&mut self, a: &Value, cx: &mut Context<Self>) -> Result<Value, String> {
+    /// Shallow-merges mod state only after validating the complete saved props. An agent's change
+    /// keeps whole whatever text the person wrote: it may fill an empty pane, add to the text,
+    /// and replace text it wrote itself that nobody changed since.
+    fn pane_set(&mut self, a: &Value, person: bool, cx: &mut Context<Self>) -> Result<Value, String> {
         let Some(id) = a["pane"].as_str() else { return Err("canvas.pane_set needs pane".into()); };
         let pane = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         let kind = pane.kind_name().to_owned();
@@ -353,6 +355,17 @@ impl AppWindow {
         let mut merged = props.clone();
         merged.extend(patch.clone());
         if serde_json::to_vec(&merged).unwrap().len() > 1024 * 1024 { return Err("canvas.pane_set: props over 1 MiB".into()); }
+        let text = |props: &serde_json::Map<String, Value>| props.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let (old, new) = (text(props), text(&merged));
+        if old != new {
+            let agents = old.trim().is_empty() || self.canvas_state.agent_text.get(id) == Some(&old);
+            if !person && !agents && !new.contains(old.trim()) {
+                return Err(format!("canvas.pane_set: pane {id} holds text the person wrote, which this would remove. Keep it whole and add to it: read it with `canopy pane read {id}`, then send it unchanged with your text before or after it. Or write in a new note (`canopy pane new mod:note`)."));
+            }
+            // What an agent added to the person's text is not its own to replace.
+            if !person && agents { self.canvas_state.agent_text.insert(id.to_owned(), new); }
+            else { self.canvas_state.agent_text.remove(id); }
+        }
         *props = merged;
         self.canvas_changed(cx);
         Ok(json!({}))
@@ -586,16 +599,42 @@ mod tests {
             assert_eq!(reply, json!({"pane":"p1","kind":"mod:note","wired":true}));
             assert_eq!(crate::wire::neighbors(&this.canvas_state.doc.wires, "t1"), ["p1"]);
             assert_eq!(this.pane_read(&json!({"pane":"p1"}), cx).unwrap()["text"], canvas::envelope("p1", "mod:note", &[], ""));
-            assert!(this.pane_set(&json!({"pane":"p1","props":{"text":"hello"}}), cx).is_ok());
+            assert!(this.pane_set(&json!({"pane":"p1","props":{"text":"hello"}}), true, cx).is_ok());
             assert_eq!(this.pane_read(&json!({"pane":"p1"}), cx).unwrap()["text"], canvas::envelope("p1", "mod:note", &[], "hello"));
-            assert_eq!(this.pane_set(&json!({"pane":"p1","props":3}), cx).unwrap_err(), "canvas.pane_set: props must be an object");
-            assert_eq!(this.pane_set(&json!({"pane":"t1","props":{}}), cx).unwrap_err(), "pane t1 is a terminal: only mod panes take canvas.pane_set");
-            assert_eq!(this.pane_set(&json!({"pane":"p1","props":{"text":"x".repeat(1024 * 1024 + 1)}}), cx).unwrap_err(), "canvas.pane_set: props over 1 MiB");
+            assert_eq!(this.pane_set(&json!({"pane":"p1","props":3}), true, cx).unwrap_err(), "canvas.pane_set: props must be an object");
+            assert_eq!(this.pane_set(&json!({"pane":"t1","props":{}}), true, cx).unwrap_err(), "pane t1 is a terminal: only mod panes take canvas.pane_set");
+            assert_eq!(this.pane_set(&json!({"pane":"p1","props":{"text":"x".repeat(1024 * 1024 + 1)}}), true, cx).unwrap_err(), "canvas.pane_set: props over 1 MiB");
             assert_eq!(this.pane_read(&json!({"pane":"p1"}), cx).unwrap()["text"], canvas::envelope("p1", "mod:note", &[], "hello"));
-            assert_eq!(this.pane_set(&json!({"props":{}}), cx).unwrap_err(), "canvas.pane_set needs pane");
+            assert_eq!(this.pane_set(&json!({"props":{}}), true, cx).unwrap_err(), "canvas.pane_set needs pane");
+            // An agent adds to the person's text but never removes any of it.
+            let set = |this: &mut crate::window::AppWindow, pane: &str, text: Value, person: bool, window: &mut gpui::Window, cx: &mut gpui::Context<crate::window::AppWindow>|
+                this.run_as("canvas.pane_set", json!({"pane":pane,"props":{"text":text}}), person, window, cx)["error"].as_str().map(str::to_owned);
+            for erase in [json!(""), json!("bye"), json!(null)] {
+                assert!(set(this, "p1", erase, false, window, cx).unwrap().contains("Keep it whole"));
+            }
+            assert_eq!(set(this, "p1", json!("hello\nand more"), false, window, cx), None);
+            assert!(set(this, "p1", json!("and more"), false, window, cx).is_some(), "the person's part stays the person's");
+            let mine = this.pane_new(&json!({"kind":"mod:note"}), false, window, cx).unwrap()["pane"].as_str().unwrap().to_owned();
+            assert_eq!(set(this, &mine, json!("draft"), false, window, cx), None, "an empty note is filled");
+            assert_eq!(set(this, &mine, json!("better"), false, window, cx), None, "and what the agent wrote replaced");
+            // The note saves the same text back as it shows it: that changes nothing.
+            assert_eq!(set(this, &mine, json!("better"), true, window, cx), None);
+            assert_eq!(set(this, &mine, json!("best"), false, window, cx), None);
+            assert_eq!(set(this, &mine, json!("best, says the person"), true, window, cx), None);
+            assert!(set(this, &mine, json!("worst"), false, window, cx).is_some(), "once the person typed, it is theirs");
+            this.canvas_state.doc.panes.retain(|p| p.id != mine);
             // An agent cannot delete the person's text; the confirmed dialog's list can.
             this.close_canvas_cell(&json!({"pane":"p1"}), window, cx);
             assert!(this.canvas_state.doc.panes.iter().any(|p| p.id == "p1"));
+            // Nor with a list: it is refused whole, the empty note in it too.
+            let other = this.pane_new(&json!({"kind":"mod:note"}), false, window, cx).unwrap()["pane"].clone();
+            for list in [json!({"panes":[other, "p1"]}), json!({"wired":"confirmed","panes":[other, "p1"],"terminals":[]})] {
+                let reply = this.run_as("canvas.close", list, false, window, cx);
+                assert!(reply["error"].as_str().unwrap().contains("only they can close it"), "{reply}");
+                assert!(["p1", other.as_str().unwrap()].iter().all(|id| this.canvas_state.doc.panes.iter().any(|p| p.id == *id)));
+            }
+            this.run_as("canvas.close", json!({"panes":[other]}), false, window, cx);
+            assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == other), "an agent still closes an empty one");
             this.close_canvas_cell(&json!({"panes":["p1"]}), window, cx);
             assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == "p1"));
             let blank = this.pane_new(&json!({"kind":"mod:note"}), false, window, cx).unwrap();

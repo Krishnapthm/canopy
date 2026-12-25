@@ -640,8 +640,8 @@ The main ones:
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
-  `chat.apply_now` stops it and applies the waiting change), `chat.project {slug | follow: true}`,
-  `chat.new_thread`, `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
+  `chat.apply_now` stops it and applies the waiting change), `chat.project {slug, thread? | follow: true}`,
+  `chat.new_thread` (these two wait for the turn too, never ending it), `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
   orchestrator `rules.md`, creating it and an example first), `chat.memory`
   (selects the Memory tab of the Files panel), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of
@@ -1548,6 +1548,10 @@ Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" (shows the
 device to be ready and includes the new browser tab ID when requested. A newer simulator open or device selection cancels the previous pending open), `canvas.close {pane}`. Mods read `canvasPanes()` and `paneKinds()`; `panes()` is
 the tab layouts' panes. `canvas.pane_set {pane, props}` shallow-merges an object
 into a mod pane's saved props (at most 1 MiB); a note's `props.text` is its read text.
+An agent may fill an empty text, add to it (keeping what the person wrote whole) and replace text it wrote
+last itself; other changes to `props.text` are refused. What a mod saves counts as the person's. A list of
+panes in `canvas.close` that names one with text is refused for an agent, and so is `space.close` of a space
+holding one.
 Use `canvas.pane_color {pane, color}` to set a canvas pane's hue. Pass `null` or omit
 `color` to inherit the space's hue. Each `canvasPanes()` entry has an optional `color`
 override. A `panes()` entry reports its terminal's effective canvas hue or `null`.

@@ -140,6 +140,9 @@ pub(super) struct State {
     modes: HashMap<(FileHost, String), FileMode>,
     /// Canvas file panes (by id) with unsaved text. The panel's draft is `dirty`.
     card_drafts: HashSet<String>,
+    /// The text an agent last wrote into each mod pane with `canvas.pane_set`, until someone else
+    /// changes it: what an agent may replace.
+    agent_text: HashMap<String, String>,
     switching_branches: HashSet<std::path::PathBuf>,
     /// The code block text last copied from a Markdown preview, shown with a check until its
     /// timer clears it.
@@ -425,6 +428,7 @@ impl State {
             active_dock: Default::default(),
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
+            agent_text: HashMap::new(),
             switching_branches: HashSet::new(),
             copied_code: None,
             dirty: HashMap::new(),
@@ -1628,6 +1632,12 @@ impl AppWindow {
         if pane.text().is_some() { return self.confirm_close_written(vec![id], window, cx); }
         if pane.boxed() { return self.close_boxed_panes(&[id], cx); }
         self.close_canvas_cell(&json!({"terminal":id}), window, cx);
+    }
+
+    /// The first of the panes `list` names that holds text, which closing would delete.
+    pub(super) fn written_pane(&self, list: &Value) -> Option<String> {
+        list.as_array()?.iter().filter_map(Value::as_str)
+            .find(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == *id && p.text().is_some())).map(str::to_owned)
     }
 
     /// Closes the selected cell with confirmation appropriate to its current kind.
@@ -7716,7 +7726,9 @@ mod input_tests {
         let (view, cx) = panes(cx);
         view.update_in(cx, |this, window, cx| {
             let generation = this.chat.start_act();
+            // A pick waits for the list; "Apply now" changes the thread under it.
             this.chat.new_thread();
+            this.chat.pick_now().unwrap();
             let outcome = crate::orchestrator::Outcome { text: "1. open: done (pane p1)\nNot run: 2. close".into(), ok: false,
                 line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Go(None)], steps: vec![], detail: String::new() };
             let profiles = crate::brain::profile::Profiles::load().unwrap();

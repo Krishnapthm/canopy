@@ -57,6 +57,8 @@ Each project folder has its own thread, and the chat follows the space you are i
 
 You can switch spaces while it works. The turn goes on in the same chat, with its cards and Stop button, and files and helpers it starts still use its own project folder. When the turn ends, the chat moves to the space you are in then.
 
+A project or **New thread** picked in the header during a turn waits the same way, so no turn is cut short. A toast says so, and **Apply now** on it stops the turn and moves at once. Only your last pick counts, and picking the thread you are on drops it. When the chat follows spaces, the new thread is one of the space it is in by then.
+
 ## terminal agent
 
 Any agent in a terminal can take the role. Click **Make orchestrator** (the crown) on its helper bar. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role at a time.

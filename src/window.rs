@@ -3606,6 +3606,11 @@ impl AppWindow {
             "canvas.clear_finished" => self.clear_subs(a, window, cx),
             "usage.refresh" => self.refresh_usage_popup(window, cx),
             "canvas.resume" => if person { self.resume_canvas_agent(a, window, cx) } else { self.fail("only the person can resume a session") },
+            // The dialogs hand back lists of panes, notes among them: only the person may close those.
+            "canvas.close" if !person && self.written_pane(&a["panes"]).is_some() => {
+                let id = self.written_pane(&a["panes"]).unwrap_or_default();
+                self.fail(format!("pane {id} holds text the person wrote: only they can close it. Nothing was closed."))
+            }
             "canvas.close" => self.close_canvas_cell(a, window, cx),
             "canvas.close_focused" => if person { self.close_focused(window, cx) } else { self.fail("only the person can close the focused pane") },
             "canvas.note_new" => {
@@ -3754,6 +3759,10 @@ impl AppWindow {
                 let Some(id) = Self::owned(a, "id").or_else(|| self.model.active.clone()) else { return self.fail("no space to close") };
                 let boxed: Vec<_> = self.canvas_state.doc.panes.iter().filter(|p| p.boxed() && p.space.as_deref() == Some(id.as_str())).map(|p| p.id.clone()).collect();
                 let Some(p) = self.model.space(&id) else { return self.fail(format!("no space {id:?}")) };
+                // Its notes close with it, and only the person may delete their text.
+                if !person && let Some(pane) = self.written_pane(&json!(boxed)) {
+                    return self.fail(format!("pane {pane} holds text the person wrote: only they can close its space. Nothing was closed."));
+                }
                 let space_name = self.model.space_name(p, &home());
                 if let Some(path) = self.unsaved_only_in(&id) {
                     let name = Path::new(&path).file_name().unwrap_or_default().to_string_lossy();
@@ -7934,6 +7943,26 @@ export default class Probe extends View {
             assert!(!this.canvas_state.doc.panel.tabs.contains(&tab) && !this.canvas_state.doc.panel.file_spaces.contains_key(&file));
             let switched = this.run_as("files.branch_switch", json!({"root":three,"branch":"topic"}), false, window, cx);
             assert_ne!(switched["error"], "Save your edits in this checkout before switching branches", "a closed space's tab no longer blocks");
+
+            // An agent cannot close a space over a note's text; the person can, also by allowing it.
+            let document = this.documents.entry("".into()).or_default();
+            (document.read_attempted, document.available) = (true, true);
+            for (space, pane) in [("sp1", "n1"), ("sp2", "n2")] {
+                let note = json!({"id":pane,"kind":"mod:note","props":{"text":"mine"},"rect":[0,0,200,100],"z":1,"space":space});
+                this.canvas_state.doc.panes.push(serde_json::from_value(note).unwrap());
+            }
+            // Undoing an opened space keeps it and says so.
+            let kept = crate::orchestrator::Reverse::KeepSpace(crate::orchestrator::SpaceId("sp2".into()));
+            let skipped = this.orchestrator_undo(&[kept], window, cx);
+            assert!(skipped.len() == 1 && skipped[0].contains("was kept") && this.model.space("sp2").is_some(), "{skipped:?}");
+            let close = json!({"id":"sp2","confirmed":true});
+            let refused = this.run_as("space.close", close.clone(), false, window, cx);
+            assert!(refused["error"].as_str().unwrap().contains("pane n2 holds text"), "{refused}");
+            assert!(this.model.space("sp2").is_some() && this.canvas_state.doc.panes.iter().any(|p| p.id == "n2"));
+            this.run_as("space.close", close, true, window, cx);
+            assert!(this.model.space("sp2").is_none() && !this.canvas_state.doc.panes.iter().any(|p| p.id == "n2"));
+            this.run_as("orchestrator.run", json!({"command":"space.close","args":{"id":"sp1","confirmed":true}}), true, window, cx);
+            assert!(this.model.space("sp1").is_none() && !this.canvas_state.doc.panes.iter().any(|p| p.id == "n1"));
         }));
     }
 

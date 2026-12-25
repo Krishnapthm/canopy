@@ -164,7 +164,7 @@ No arguments.
 
 ## `canvas.close`
 
-Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking; working sub-agents refuse. Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
+Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking (an agent's list that names a mod pane holding text is refused whole); working sub-agents refuse. Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
 
 | Argument | Required |
 |---|---|
@@ -252,7 +252,7 @@ Pin a pane where it shows on screen, so it stays there while the canvas pans and
 
 ## `canvas.pane_set`
 
-Merge props (an object) into a mod pane's saved props; mods save their state with it, and a string props.text is what canopy pane read returns. Replies with nothing.
+Merge props (an object) into a mod pane's saved props; mods save their state with it, and a string props.text is what canopy pane read returns. An agent may fill an empty text, add to it and replace text it wrote itself, but not remove what the person wrote: keep that whole in the new text. Replies with nothing.
 
 | Argument | Required |
 |---|---|
@@ -374,7 +374,7 @@ Pick the brain's effort; empty is the CLI's default. Only the person can run it.
 
 ## `chat.project`
 
-Show the chat thread of the project slug (thread: one of its other saved threads), or with follow: true follow the active space again. Only the person can run it.
+Show the chat thread of the project slug (thread: one of its other saved threads), or with follow: true follow the active space again. During a turn it waits for the turn to end. Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -384,7 +384,7 @@ Show the chat thread of the project slug (thread: one of its other saved threads
 
 ## `chat.new_thread`
 
-Start a new, empty chat thread in the current project. Only the person can run it.
+Start a new, empty chat thread in the current project. During a turn it waits for the turn to end. Only the person can run it.
 
 No arguments.
 
@@ -396,7 +396,7 @@ No arguments.
 
 ## `chat.apply_now`
 
-Stop the chat's running turn and make the brain, model or effort change that waits for it to end. Only the person can run it.
+Stop the chat's running turn and make what waits for it to end: a brain, model or effort change, or a project or new thread picked in the header. Only the person can run it.
 
 No arguments.
 
@@ -1202,7 +1202,7 @@ Make a space: its name (default: none, so it's called after where its first term
 
 ## `space.close`
 
-Close a space and end its terminals (asks first unless confirmed).
+Close a space and end its terminals (asks first unless confirmed). An agent cannot close one whose note or other mod pane holds text the person wrote.
 
 | Argument | Required |
 |---|---|
