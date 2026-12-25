@@ -29,6 +29,7 @@ use crate::layout_sync;
 use crate::terminal::{TerminalEvent, TerminalView, scroll_target};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use ai_elements::OnSurface as _;
 use gpui_shell::action::ShellAction;
 use gpui_shell::{ShellRoot, ShellRuntime, Watcher};
 use serde_json::{Value, json};
@@ -164,9 +165,9 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
 fn agent_alert_copy(alert: model::Alert, name: &str, report: &Value) -> (String, &'static str, Option<String>) {
     let (suffix, level, detail) = match alert {
         model::Alert::Blocked => match (report["state"].as_str(), report["kind"].as_str()) {
-            (Some("blocked"), Some("permission")) => ("needs your permission", "error", true),
-            (Some("blocked"), Some("question")) => ("has a question", "error", true),
-            _ => ("needs you", "error", false),
+            (Some("blocked"), Some("permission")) => ("needs your permission", "warning", true),
+            (Some("blocked"), Some("question")) => ("has a question", "warning", true),
+            _ => ("needs you", "warning", false),
         },
         model::Alert::Done => ("finished", "info", report["state"] == "done" && report["kind"].is_null()),
     };
@@ -5405,6 +5406,8 @@ impl AppWindow {
         // A mod that is a pane in a tab: a click makes it the focused pane, and the
         // keyboard is its own (an editor, a board), like a terminal's.
         let in_pane = self.model.tab_of(slot).is_some();
+        // A toast is as wide as its content, not as its overlay.
+        let hugs = self.overlays.iter().any(|o| o.kind == OverlayKind::Toast && o.slot == slot);
         match self.copies.get(slot) {
             // A layout block from when the chat was a mod; empty while the surface has the view.
             Some(Copy { inst, .. }) if inst.name == "chat" && !self.canvas_state.doc.orchestrator.open => self.chat_body(),
@@ -5438,6 +5441,7 @@ impl AppWindow {
                 // spinners over it, waking only itself (GPUI rebuilds all under a cached
                 // view that changed, so a spinner step would rebuild the mod).
                 .map(|d| if in_overlay { d.h_auto().min_h_0().flex().flex_col().child(root.clone()) } else { d.child(root.clone()) })
+                .when(hugs, |d| d.w_auto().min_w_0())
                 .into_any_element(),
             Some(Copy { error, inst, .. }) => div()
                 .id(SharedString::from(format!("err-{slot}")))
@@ -5567,7 +5571,7 @@ impl AppWindow {
         }
     }
 
-    fn render_overlays(&self, viewport: Size<Pixels>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_overlays(&self, viewport: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
         // Above the bar and beside the orchestrator, window px.
         let [toast_x, toast_bottom] = self.shell.toast(canvas_view::scale()).filter(|_| self.has_canvas())
@@ -5586,6 +5590,9 @@ impl AppWindow {
                 (w, h) = (w.min(viewport.width - px(16.)), h.min(viewport.height - px(16.)));
             }
             let sized = |v: f32| v > 0.0 || o.kind != OverlayKind::Window;
+            // A toast is as wide as its content needs, and wears the raised surface.
+            let toast = o.kind == OverlayKind::Toast;
+            let raised = ai_elements::Tokens::of(cx).surfaces.raised;
             let content = match &o.layout {
                 Some(l) => self.render_node(l, &HashSet::new(), None, cx),
                 None => self.render_slot(&o.slot, cx),
@@ -5601,9 +5608,10 @@ impl AppWindow {
                 .track_focus(&o.focus)
                 // Esc stays with terminals (agents use it to interrupt) and windows.
                 .when(o.layout.is_none() && o.kind.modal_keys(), |d| d.key_context("Overlay"))
-                .when(sized(o.size.width), |d| d.w(w))
+                .when(sized(o.size.width), |d| if toast { d.max_w(w) } else { d.w(w) })
                 .when(sized(o.size.height), |d| if o.fit { d.max_h(h) } else { d.h(h) })
-                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg())
+                .when(!o.bare && !toast, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg())
+                .when(!o.bare && toast, |d| d.surface(&raised, window.rem_size()))
                 .overflow_hidden()
                 // A menu taller than the window scrolls instead of being cut off.
                 .when(o.kind == OverlayKind::Popup, |d| d.overflow_y_scroll())
@@ -5648,10 +5656,11 @@ impl AppWindow {
                     );
                 }
                 OverlayKind::Toast => {
-                    out.push(div().absolute().right(px(toast_x)).bottom(px(toast_bottom) + settings::z(toast_y)).child(body).into_any_element());
-                    // Its height as last drawn (an expanded toast is taller); 72 before the first frame.
-                    let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).map(|b| f32::from(b.size.height) / settings::zoom());
-                    toast_y += drawn.unwrap_or(72.0) + 8.0;
+                    let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).copied();
+                    let at = div().absolute().right(px(toast_x)).bottom(px(toast_bottom) + settings::z(toast_y)).child(body);
+                    out.push(canvas_view::pop(&o.id, drawn, at, window, cx).into_any_element());
+                    // Its height as last drawn (an expanded toast is taller); 48 before the first frame.
+                    toast_y += drawn.map_or(48.0, |b| f32::from(b.size.height) / settings::zoom()) + 8.0;
                 }
             }
         }
@@ -6107,7 +6116,7 @@ impl Render for AppWindow {
         // Inside the frame, so a system title bar or strip stays above both.
         let tree = self.with_orchestrator(tree, window, cx);
         let tree = self.window_frame(tree, window, cx);
-        let overlays = self.render_overlays(window.viewport_size(), cx);
+        let overlays = self.render_overlays(window.viewport_size(), window, cx);
         // Everything on screen is marked by now; the rest gives its drawing back.
         for t in self.terms.values() {
             if !t.view.read(cx).on_screen_this_frame() { t.view.update(cx, |v, cx| v.rest_soon(cx)); }
@@ -6855,7 +6864,7 @@ mod tests {
         let approval = json!({"state": "blocked", "kind": "permission", "msg": "approve Bash: pwd"});
         let alert = Model::alert(Some("working"), approval["state"].as_str(), false).unwrap();
         assert_eq!(agent_alert_copy(alert, name, &approval),
-            ("Claude Code needs your permission".into(), "error", Some("approve Bash: pwd".into())));
+            ("Claude Code needs your permission".into(), "warning", Some("approve Bash: pwd".into())));
 
         let completed = json!({"state": "done", "app": "claude-code", "title": "Claude needs your permission"});
         let alert = Model::alert(approval["state"].as_str(), completed["state"].as_str(), false).unwrap();
@@ -6863,7 +6872,7 @@ mod tests {
 
         let question = json!({"state": "blocked", "kind": "question", "msg": "Which folder?\x07"});
         assert_eq!(agent_alert_copy(Alert::Blocked, name, &question),
-            ("Claude Code has a question".into(), "error", Some("Which folder?".into())));
+            ("Claude Code has a question".into(), "warning", Some("Which folder?".into())));
         let unknown = json!({"state": "blocked", "msg": "Claude needs your permission"});
         assert_eq!(agent_alert_copy(Alert::Blocked, name, &unknown), ("Claude Code needs you".into(), "error", None));
     }

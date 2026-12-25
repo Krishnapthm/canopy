@@ -576,6 +576,8 @@ mod window_tests {
     fn a_failed_send_all_keeps_every_comment() { in_own_process(FAIL); }
 
     fn docked(cx: &mut TestAppContext) -> (Entity<AppWindow>, &mut VisualTestContext) {
+        // The files mod reads files and runs git on threads of their own.
+        cx.executor().allow_parking();
         let layout = serde_json::from_str(include_str!("../../../defaults/layouts/docked.json")).unwrap();
         let (view, cx) = open_window(cx, "comments", "", layout);
         cx.simulate_resize(size(px(1440.), px(900.)));
@@ -592,7 +594,21 @@ mod window_tests {
 
     fn open(view: &Entity<AppWindow>, cx: &mut VisualTestContext, path: &std::path::Path) {
         view.update_in(cx, |this, window, cx| this.open_preview(json!({"path":path}), true, window, cx));
-        frames(view, cx);
+        until_rows(view, cx, path, |_| true);
+    }
+
+    /// Frames until `path`'s editor is drawn with rows `want` accepts. The files mod reads on a
+    /// thread of its own, which no executor waits for, so this waits for the editor itself.
+    fn until_rows(view: &Entity<AppWindow>, cx: &mut VisualTestContext, path: &std::path::Path, want: impl Fn(std::ops::Range<usize>) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let slot = super::FileHost::Panel.slot(path.to_str().unwrap());
+        loop {
+            frames(view, cx);
+            let rows = view.read_with(cx, |this, cx| this.slot_editor(&slot, cx).and_then(|editor| editor.read(cx).visible_row_range()));
+            if rows.clone().is_some_and(&want) { return; }
+            assert!(std::time::Instant::now() < deadline, "the editor of {path:?} never showed them: {rows:?}");
+            std::thread::yield_now();
+        }
     }
 
     /// Mods build their views and the editor lays out over a few frames.
@@ -655,12 +671,8 @@ mod window_tests {
         let row = view.read_with(cx, |this, _| this.space_comments().iter().position(|(_, c)| c.text == "half a tho").unwrap());
         let at = cx.debug_bounds(if row == 0 { "files-comment-0" } else { "files-comment-1" }).unwrap().center();
         click(cx, at);
-        frames(&view, cx);
-        view.update(cx, |this, cx| {
-            let editor = this.slot_editor(&super::FileHost::Panel.slot(path.to_str().unwrap()), cx).expect("the file is open in its source");
-            let rows = editor.read(cx).visible_row_range().expect("the editor was drawn");
-            assert!(rows.contains(&149), "{rows:?}");
-        });
+        // Open in its source, at the line.
+        until_rows(&view, cx, &path, |rows| rows.contains(&149));
     }
 
     #[gpui::test]

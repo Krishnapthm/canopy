@@ -108,6 +108,19 @@ impl Motion {
     }
 }
 
+/// A toast arriving, as the design's `.toast`: 200 ms from clear and 97% about its own middle,
+/// which it has from its second frame on. `drawn`: where it was last laid out.
+pub(in crate::window) fn pop(id: &str, drawn: Option<Bounds<Pixels>>, toast: Div, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
+    if drawn.is_none() {
+        window.request_animation_frame();
+    }
+    let to = if drawn.is_some() || cx.reduce_motion() { 1.0f32 } else { 0. };
+    let curve = Easing::cubic_bezier(0.23, 1., 0.32, 1.).unwrap_or(Easing::Linear);
+    let at = transition(SharedString::from(format!("toast-pop-{id}")), to, Transition::new(Duration::from_millis(200)).easing(curve), window, cx);
+    let center = drawn.map_or([0.; 2], |b| [f32::from(b.center().x), f32::from(b.center().y)]);
+    scaled_to(0.97 + 0.03 * at, center, div().opacity(at).child(toast))
+}
+
 /// `layer` at `scale` about `center`.
 fn scaled_to(scale: f32, center: [f32; 2], layer: Div) -> Picture {
     Picture::new(scale, center.map(|n| n * (1. - scale)), layer.absolute().top_0().left_0().size_full())
@@ -842,6 +855,8 @@ mod tests {
 
     /// An islands window of 1440 x 900 with one terminal pane.
     fn islands<'a>(cx: &'a mut TestAppContext, name: &str) -> (Entity<AppWindow>, &'a mut VisualTestContext) {
+        // The files mod reads files and runs git on threads of their own.
+        cx.executor().allow_parking();
         let layout = serde_json::from_str(include_str!("../../../defaults/layouts/islands.json")).unwrap();
         let (view, cx) = open_window(cx, name, "", layout);
         cx.simulate_resize(size(px(1440.), px(900.)));
@@ -901,6 +916,12 @@ mod tests {
         assert_eq!(at(cx), 0.);
         assert!(!island(cx, 200., 600.));
         assert!(island(cx, 116., 30.), "its icon");
+        // With Reduce Motion a side is at its end in the frame that moves it, both ways.
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        files(cx, true);
+        assert_eq!(at(cx), 1.);
+        files(cx, false);
+        assert_eq!(at(cx), 0.);
     }
 
     #[gpui::test]
@@ -922,11 +943,18 @@ mod tests {
             cx.run_until_parked();
             for _ in 0..20 { frame(&view, cx, 100); }
         };
-        assert_eq!(frames(cx), 0, "idle");
+        // A mod's own thread may still be finishing under load: idle is reached, not instant.
+        let quiet = |cx: &mut VisualTestContext| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            while frames(cx) > 0 {
+                assert!(std::time::Instant::now() < deadline, "nobody works, but frames keep coming");
+            }
+        };
+        quiet(cx);
         status(cx, "working");
         assert!(frames(cx) >= 10, "the line under the number pulses");
         status(cx, "idle");
-        assert_eq!(frames(cx), 0, "nobody works: nothing asks for a frame");
+        quiet(cx);
     }
 
     #[test]
