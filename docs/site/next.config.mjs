@@ -5,5 +5,6 @@ export default createMDX()({
   output: "export",
   basePath: "/canopy/docs",
   trailingSlash: true,
+  agentRules: false,
   images: { unoptimized: true },
 });
