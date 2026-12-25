@@ -628,11 +628,15 @@ The main ones:
   checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
   peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
   from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
+  Only the orchestrator or the person may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
+  `canvas.browser_clear`, `canvas.browser_cookies` and `canvas.pdf_clear`. `canvas.browser_tab_close` and
+  `canvas.sim_shutdown` need the pane wired to you; name it with `pane`. A command that asks the person names
+  its target in the question, so `canvas.close` with no target is refused then.
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
 - The orchestrator chat (see `docs/site/content/orchestrator.md`) changes the canvas through its own `act` tool (open a pane (also a note, mod pane or iOS simulator) or
-  space, show a space, close a pane or space (a space always asks), rename a terminal or space, color, pin, dock, pop out, shut down a simulator, arrange, group, wire, set, delegate with the person's instruction files, on a named model (`model` in a programs.json entry, `{model}` replaced) and with or without a brief, message, stop, remember, change or forget a memory, and add, change or remove the person's rules and instruction files (saved at once, with Undo); a helper starts in the shown space; text starting with `/` always asks; no clicking or typing in panes, no other file changes, no shell) and runs on `chat.*` commands that only the person
+  space, show a space, close a pane or space (a space always asks), rename a terminal or space, color, pin, dock, pop out, shut down a simulator, arrange, group, wire, set, delegate with the person's instruction files, on a named model (`model` in a programs.json entry, `{model}` replaced) and with or without a brief, message, stop, remember, change or forget a memory, and add, change or remove the person's rules and instruction files (each memory, rules or instruction write asks the person first, then saves with Undo); a helper starts in the shown space; text starting with `/` always asks; no clicking or typing in panes, no other file changes, no shell) and runs on `chat.*` commands that only the person
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
@@ -857,8 +861,8 @@ sounds = { enabled = true }
   `quick_commands.running_dot` (default `both`) puts a small dot on the top bar's zap button and
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
-- `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents keep unchecked commands and no one can be made orchestrator.
-- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first), `"always"` (every change it makes asks) or `"never"`. Changing a guarded setting (under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace`) always asks.
+- `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents run commands unchecked, except the person-only ones, and no one can be made orchestrator.
+- `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first), `"always"` (every change it makes asks) or `"never"`. Changing a guarded setting (under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace`) and writing rules, instructions or memory always ask.
 - `orchestrator.allow` (default `[]`): kinds of thing that no longer ask, added one at a time by "Always allow": command names (`"agent.stop"`), chat actions (`"stop"`) or one setting's changes (`"config.set:canvas.gap"`, a card's `"set:canvas.gap"`). Remove an entry to be asked again.
 - `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal.
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.

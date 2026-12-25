@@ -524,7 +524,7 @@ impl AppWindow {
         let Some(action) = crate::keys::canvas_action(key, cx) else { return false };
         let Some(action) = action.as_any().downcast_ref::<ShellAction>() else { return false };
         match action.id() {
-            "canvas.pdf_highlight" => self.pdf_command(action.id(), window, cx),
+            "canvas.pdf_highlight" => self.pdf_command(action.id(), None, window, cx),
             "canvas.pane_quote" => { self.quote_pdf_selection(window, cx); }
             _ => return false,
         }
@@ -556,14 +556,15 @@ impl AppWindow {
         true
     }
 
-    /// Runs a PDF helper action on the last selected pane.
+    /// Runs a PDF helper action on `pane`, else the last selected pane.
     pub(in crate::window) fn pdf_command(
         &mut self,
         name: &str,
+        pane: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self.canvas_state.selected.last().cloned() else {
+        let Some(id) = pane.map(str::to_owned).or_else(|| self.canvas_state.selected.last().cloned()) else {
             return self.fail("Select a PDF pane first");
         };
         let Some(path) = self.canvas_state.doc.panes.iter().find_map(|pane| {

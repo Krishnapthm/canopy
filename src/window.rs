@@ -3576,7 +3576,7 @@ impl AppWindow {
             "canvas.pane_quote" => {
                 if !self.quote_pdf_selection(window, cx) { self.quote_image(window, cx); }
             }
-            "canvas.pdf_copy_selection" | "canvas.pdf_find" | "canvas.pdf_highlight" | "canvas.pdf_prev" | "canvas.pdf_next" | "canvas.pdf_zoom_out" | "canvas.pdf_zoom_reset" | "canvas.pdf_zoom_in" | "canvas.pdf_clear" => self.pdf_command(name, window, cx),
+            "canvas.pdf_copy_selection" | "canvas.pdf_find" | "canvas.pdf_highlight" | "canvas.pdf_prev" | "canvas.pdf_next" | "canvas.pdf_zoom_out" | "canvas.pdf_zoom_reset" | "canvas.pdf_zoom_in" | "canvas.pdf_clear" => self.pdf_command(name, a["pane"].as_str(), window, cx),
             "app.menu" => {
                 let Some(target) = crate::app_menu::popup(&self.canvas_state.doc.view, a["group"].as_str()) else {
                     return self.fail("Unknown main menu group");
@@ -7476,6 +7476,30 @@ export default class Probe extends View {
                     }
                 }
             }
+        }));
+    }
+
+    #[test]
+    fn an_approved_classic_pane_close_keeps_its_target() {
+        in_own_process("classic_pane_close_is_pinned");
+    }
+
+    #[gpui::test]
+    fn classic_pane_close_is_pinned(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("classic_pane_close_is_pinned") {
+            return;
+        }
+        let (view, cx) = open_window(cx, "unused", "", json!({
+            "id": "root", "type": "block", "content": { "tab": "active" }
+        }));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.add_space("sp1", "", "/tmp", crate::model::Tab::new("tb1", "", "p1", "t1"));
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            this.sync(window, cx);
+            this.gate("t1", "pane.close", &json!(null), window, cx).unwrap();
+            let card = &this.copies[&this.overlays.last().unwrap().slot].inst.props;
+            assert_eq!(card["command"]["args"]["args"], json!({"pane": "p1"}), "{card}");
         }));
     }
 

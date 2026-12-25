@@ -1078,7 +1078,7 @@ export default class extends View { render() { return div(); } }
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
             // Clear removes the saved marks of the selected pane and never touches the file.
             this.canvas_state.selected = vec![id.to_owned()];
-            this.pdf_command("canvas.pdf_clear", window, cx);
+            this.pdf_command("canvas.pdf_clear", None, window, cx);
             assert!(this.canvas_state.comment_sets[&target].comments.is_empty());
             assert!(this.canvas_state.doc.panes.iter().any(|p| p.id == id && matches!(&p.kind, canvas::Kind::Pdf { highlights, .. } if highlights.is_empty())));
             assert_eq!(std::fs::read(&pdf).unwrap(), bytes);
@@ -1161,7 +1161,7 @@ export default class extends View { render() { return div(); } }
         cx.run_until_parked();
         assert!(cx.debug_bounds("pdf-selection-bar").is_some(), "the selection has its actions");
         app.update_in(cx, |this, window, cx| {
-            this.pdf_command("canvas.pdf_copy_selection", window, cx);
+            this.pdf_command("canvas.pdf_copy_selection", None, window, cx);
             let copy = cx.read_from_clipboard().and_then(|item| item.text()).unwrap();
             assert_eq!(copy, "Hello canvas");
         });
@@ -1174,7 +1174,7 @@ export default class extends View { render() { return div(); } }
         cx.simulate_mouse_move(to, MouseButton::Left, mods);
         cx.simulate_mouse_up(to, MouseButton::Left, mods);
         app.update_in(cx, |this, window, cx| {
-            this.pdf_command("canvas.pdf_highlight", window, cx);
+            this.pdf_command("canvas.pdf_highlight", None, window, cx);
             let target = crate::comments::Target::Pdf(dir.join("reference.pdf").canonicalize().unwrap());
             let comments = &this.canvas_state.comment_sets[&target].comments;
             assert!(matches!(&comments[0].anchor, crate::comments::Anchor::PageQuote { page: 1, quote, .. }

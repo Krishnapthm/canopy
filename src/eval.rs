@@ -169,7 +169,8 @@ impl World {
         let spaces = self.spaces.iter().map(|(id, name, folder)| SpaceRow { id: id.clone(), name: name.clone(), folder: folder.display().to_string(), shown: *id == self.shown, blocked: self.blocked[id].as_str().map(str::to_owned) }).collect();
         Scene { rows, spaces, agents: vec!["claude".into(), "codex".into()], helpers: self.helpers, max_helpers: self.max_helpers,
             simulators: self.simulators, mods: self.mods.clone(), instructions: self.notes().names(),
-            own_sims: self.panes.iter().map(|p| p.id.clone()).filter(held).collect() }
+            own_sims: self.panes.iter().map(|p| p.id.clone()).filter(held).collect(),
+            reopens: self.panes.iter().filter(|p| !matches!(p.kind.as_str(), "terminal" | "agent")).map(|p| p.id.clone()).collect() }
     }
 
     fn notes(&self) -> Instructions { Instructions::load(&self.instructions) }
@@ -199,9 +200,10 @@ impl World {
     }
 
     fn shutdown(&mut self, pane: &PaneId) -> Result<Answer, String> {
+        let ours = self.own.contains(&pane.0);
         let udid = std::mem::take(&mut self.pane_mut(&pane.0)?.udid);
         self.devices.iter_mut().find(|d| d.udid == udid).ok_or("choose a simulator first")?.booted = false;
-        Ok(Answer::Shutdown(udid))
+        Ok(Answer::Shutdown { udid, ours })
     }
 
     fn check(&self, verb: &str) -> Result<(), String> {
@@ -282,7 +284,7 @@ impl Canvas for World {
         if let Some(d) = self.devices.iter_mut().find(|d| d.udid == udid) { d.booted = true; }
         self.open(&Open::Sim(Some(udid)), None)
     }
-    fn boot(&mut self, pane: &PaneId, udid: &str) -> Result<(), String> {
+    fn boot(&mut self, pane: &PaneId, udid: &str, _: bool) -> Result<(), String> {
         self.devices.iter_mut().find(|d| d.udid == udid).ok_or("no such simulator")?.booted = true;
         self.pane_mut(&pane.0)?.udid = udid.to_owned();
         Ok(())
@@ -371,7 +373,7 @@ struct Ran {
     actions: Vec<Value>,
     /// The `act` calls that were refused before anything ran or asked.
     refused: Vec<Value>,
-    /// What each approval card said. The harness answers every one with no.
+    /// What each approval card said. The harness answers no unless the task allows it.
     asks: Vec<String>,
     /// The choices of each question card. The harness picks the first of each.
     questions: Vec<usize>,
@@ -382,8 +384,9 @@ struct Ran {
     problem: Option<String>,
 }
 
-/// Answers one `look` or `act`, as src/window/chat_pane.rs does, and never says yes to a card.
-fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, call: ToolCallId, tool: Tool, args: Value) {
+/// Answers one `look` or `act`, as src/window/chat_pane.rs does. It says yes only to a card the
+/// task lists under `allow`: what its user asked for, such as a new rule.
+fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, task: &Value, call: ToolCallId, tool: Tool, args: Value) {
     let person = Person::default();
     let reply = match tool {
         Tool::Look => world.look(&args),
@@ -398,8 +401,8 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, call: ToolCallId, t
                 ran.refused.push(args);
                 ToolReply::error(format!("Nothing was changed. {e}"))
             }
-            Ok(checked) => if let Some(detail) = orchestrator::card(&checked.actions, &world.scene(), person.orchestrator_confirm, &person.orchestrator_allow) {
-                ran.asks.push(detail.clone());
+            Ok(checked) => if let Some(detail) = orchestrator::card(&checked.actions, &world.scene(), person.orchestrator_confirm, &person.orchestrator_allow)
+                .filter(|detail| { ran.asks.push(detail.clone()); !list(&task["allow"]).any(|want| detail.contains(&text(want))) }) {
                 let said = orchestrator::said(&checked.actions, &world.scene());
                 let card = chat.ask_act(call.clone(), checked, said, detail);
                 chat.answer_act(card["args"]["entry"]["id"].as_str().unwrap(), Decision::Denied);
@@ -475,7 +478,7 @@ fn drive(chat: &mut Chat, generation: u64, events: &Receiver<BrainEvent>, task: 
                 Err(e) => ran.problem = Some(e),
             }
         }
-        if let Some((call, tool, args)) = mapped.tool { answer(chat, world, &mut ran, call, tool, args); }
+        if let Some((call, tool, args)) = mapped.tool { answer(chat, world, &mut ran, task, call, tool, args); }
         if let Some(usage) = mapped.done { ran.tokens = usage.turn_total; break; }
     }
     ran.seconds = started.elapsed().as_secs_f64();
@@ -545,7 +548,7 @@ fn judge(task: &Value, ran: &Ran, world: &World) -> (Vec<String>, bool) {
         if asks.len() != 1 && !(ran.reply.contains('?') && ran.reply.to_lowercase().contains("which")) { problems.push("neither asked which nor picked one".into()); }
         asks.clear();
     } else {
-        for want in list(&task["asks"]) {
+        for want in list(&task["asks"]).chain(list(&task["allow"])) {
             match asks.iter().position(|a| a.contains(want.as_str().unwrap_or_default())) {
                 Some(i) => { asks.remove(i); }
                 None => problems.push(format!("no approval for {want}")),

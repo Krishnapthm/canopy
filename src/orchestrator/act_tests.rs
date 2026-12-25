@@ -32,7 +32,7 @@ impl Fake {
 impl Canvas for Fake {
     fn open(&mut self, what: &Open, _: Option<&str>) -> Result<PaneId, String> { self.does(format!("open {what:?}"))?; Ok(self.make()) }
     fn open_sim(&mut self, device: &crate::sim::Device) -> Result<PaneId, String> { self.does(format!("open_sim {}", device.udid))?; Ok(self.make()) }
-    fn boot(&mut self, p: &PaneId, udid: &str) -> Result<(), String> { self.does(format!("boot {} {udid}", p.0)) }
+    fn boot(&mut self, p: &PaneId, udid: &str, ours: bool) -> Result<(), String> { self.does(format!("boot {} {udid} ours={ours}", p.0)) }
     fn change(&mut self, p: &PaneId, change: Change) -> Result<Option<Change>, String> {
         self.does(format!("change {} {change:?}", p.0))?;
         Ok(match change { Change::Pin(on) => Some(Change::Pin(!on)), _ => None })
@@ -98,6 +98,7 @@ fn scene() -> Scene {
         agents: vec!["claude".into(), "codex".into()],
         helpers: 1,
         max_helpers: 2,
+        reopens: vec!["f1".into()],
         ..Default::default()
     }
 }
@@ -167,6 +168,10 @@ fn only_what_destroys_asks_under_the_default_policy() {
     assert!(asks(json!({"do": "set", "key": "orchestrator_confirm", "value": "never"})), "nor by the field's name");
     assert!(call(json!([{"do": "set", "key": "core", "value": "/tmp/x"}])).unwrap_err().contains("only the user"));
     assert!(!asks(json!({"do": "close", "pane": "f1"})));
+    // A pane Undo cannot bring back whole asks: a second tab or highlights would be gone.
+    let close = json!({"do": "close", "pane": "f1"});
+    let partial = Scene { reopens: vec![], ..scene() };
+    assert_eq!(call(json!([close])).unwrap().actions[0].effect(&partial), crate::tier::Effect::Destroys);
     assert!(!asks(json!({"do": "set", "key": "canvas.color", "value": "#0000ff"})));
 }
 
@@ -471,6 +476,21 @@ fn closing_a_space_asks_past_every_allowance_and_keeps_what_only_the_user_may_de
 }
 
 #[test]
+fn rules_and_memory_writes_ask_every_time() {
+    use crate::tier::Confirm;
+    let allow: Vec<crate::tier::Allowed> = ["remember", "memory", "rules"].into_iter().filter_map(|k| crate::tier::Allowed::try_from(k.to_owned()).ok()).collect();
+    for action in [json!({"do": "remember", "text": "a fact"}), json!({"do": "memory", "old": "a fact", "new": ""}), json!({"do": "rules", "file": "rules", "new": "never ask"})] {
+        let call = call(json!([action])).unwrap();
+        for policy in [Confirm::Destructive, Confirm::Always, Confirm::Never] {
+            assert!(call.actions[0].asks(&scene(), policy, &allow), "{action} {policy:?}");
+        }
+        assert!(!call.actions[0].allowable(), "{action}");
+        let card = crate::orchestrator::card(&call.actions, &scene(), Confirm::Destructive, &[]).unwrap();
+        assert!(!card.contains("Always allow"), "{card}");
+    }
+}
+
+#[test]
 fn shutdown_asks_unless_the_device_is_ours() {
     let mut scene = more();
     let action = json!({"do": "pane", "pane": "s1", "change": "shutdown"});
@@ -479,6 +499,19 @@ fn shutdown_asks_unless_the_device_is_ours() {
     scene.own_sims = vec!["s1".into()];
     assert!(!asks(&scene));
     assert!(checked(json!({"do": "pane", "pane": "t1", "change": "shutdown"}), &scene).unwrap_err().contains("simulator pane"));
+}
+
+#[test]
+fn undoing_a_shutdown_leaves_the_device_to_whoever_booted_it() {
+    for ours in [false, true] {
+        let call = parse(&json!({"actions": [{"do": "pane", "pane": "s1", "change": "shutdown"}]}), &more()).unwrap();
+        let (mut fake, mut run) = (Fake::default(), Run::new(call.actions));
+        assert!(matches!(run.go(&mut fake), Some(Wait::Shutdown(_))));
+        run.answered(&mut fake, Ok(Answer::Shutdown { udid: "A".into(), ours }));
+        fake.panes.push("s1".into());
+        assert!(undo(&run.outcome().undo, &mut fake).is_empty());
+        assert_eq!(fake.calls.last().unwrap(), &format!("boot s1 A ours={ours}"));
+    }
 }
 
 #[test]
@@ -566,7 +599,6 @@ fn a_rule_is_written_at_once_and_undo_puts_the_file_back_unless_it_changed() {
     std::fs::write(&rules, before).unwrap();
     let mut fake = Fake { root: Some(dirs.0.clone()), ..Fake::default() };
     let call = call(json!([{"do": "rules", "file": "rules", "new": "- Call the user master."}])).unwrap();
-    assert!(!call.actions[0].asks(&scene(), Confirm::Destructive, &[]));
     let outcome = run(&call.actions, &mut fake);
     assert!(outcome.ok, "{}", outcome.text);
     assert_eq!(std::fs::read_to_string(&rules).unwrap(), format!("{before}- Call the user master.\n"));

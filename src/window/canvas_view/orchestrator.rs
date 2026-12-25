@@ -123,6 +123,19 @@ fn pane_title(pane: &canvas::Pane) -> String {
     }
 }
 
+/// How Undo opens a closed pane again, and whether that brings back all it held. `None`: it
+/// cannot open it.
+fn reopening(pane: &canvas::Pane) -> Option<(Open, bool)> {
+    match &pane.kind {
+        canvas::Kind::File { path, role } => Some((Open::File(path.clone()), *role == canvas::FileRole::Doc)),
+        // One address comes back: not the other tabs, a fixed size or the local file it shows.
+        canvas::Kind::Browser { tabs, viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), tabs.len() == 1 && viewport.is_none() && source.is_none())),
+        canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| (Open::Sim(Some(udid.clone())), true)),
+        canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some((Open::Note, true)),
+        canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
+    }
+}
+
 impl AppWindow {
     pub(super) fn label_of(&self, addr: &str, key: &str) -> Option<&str> {
         self.live.get(addr)?["labels"][key].as_str().filter(|v| !v.is_empty())
@@ -159,23 +172,17 @@ impl AppWindow {
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
         // Holds with the orchestrator off too: starting a program is never a tier's to grant.
-        if let Some(error) = start_refusal(args, installed_agents) {
-            let who = self.pill_name(caller);
-            self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
-                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
-            return Some(json!({"error": error}));
-        }
-        if !self.person.orchestrator_enabled { return None; }
+        if let Some(error) = start_refusal(args, installed_agents) { return Some(self.refuse(caller, name, error, window, cx)); }
         let command = crate::commands::find(name)?;
+        // Off, agents run commands unchecked, except those only the person runs: orchestrator.run
+        // would otherwise run any command with the person's rights.
+        if !self.person.orchestrator_enabled && command.authority != tier::Authority::User { return None; }
         let targets = tier::targets(args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
         let target = targets.first().map(String::as_str);
         if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
-            let who = self.pill_name(caller);
-            self.toast(Toast { title: format!("{who} was refused {}", command.name), body: Some(error.clone()), level: Level::Warning,
-                action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
-            return Some(json!({"error": error}));
+            return Some(self.refuse(caller, command.name, error, window, cx));
         }
         let key = args["key"].as_str().filter(|_| command.name == "config.set");
         if tier == tier::Tier::Orchestrator && key.is_some_and(orchestrator::never_set) {
@@ -184,7 +191,10 @@ impl AppWindow {
         let guarded = key.is_some_and(orchestrator::guarded);
         let kind = tier::kind(command.name, key);
         if !tier::asks(self.person.orchestrator_confirm, tier, command.effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
-        let args = self.pinned(command.name, args.clone());
+        let args = match self.pinned(command.name, args.clone()) {
+            Ok(args) => args,
+            Err(error) => return Some(self.refuse(caller, command.name, error, window, cx)),
+        };
         let asker = Asker::of(caller, &self.live[caller]);
         let request = (command.name.to_owned(), args);
         // Killed and tried again: the same question waits on, and one yes runs it once.
@@ -214,20 +224,46 @@ impl AppWindow {
         Some(self.hold_ask(id, window, cx))
     }
 
+    /// Tells an agent why its command was not run, and the person with it.
+    fn refuse(&mut self, caller: &str, name: &str, error: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let who = self.pill_name(caller);
+        self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
+            action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
+        json!({"error": error})
+    }
+
     /// Names the target a command would otherwise take when it runs, after the user looked
-    /// elsewhere: what is approved is what was shown.
-    fn pinned(&self, command: &str, mut args: Value) -> Value {
+    /// elsewhere: what is approved is what was shown. Err: it has none to name now.
+    fn pinned(&self, command: &str, mut args: Value) -> Result<Value, String> {
+        // What closes with no argument depends on the focus, the selection and the wires.
+        if command == "canvas.close" && ["terminal", "terminals", "pane", "panes"].iter().all(|k| args[*k].is_null()) {
+            return Err("canvas.close: name what to close (terminal, terminals, pane or panes), so the user can see it before allowing it".into());
+        }
+        let selected = || self.canvas_state.selected.last().cloned();
         let (key, current) = match command {
             "tab.close" | "tab.rename" | "tab.move" => ("id", self.model.active_tab().map(|t| t.id.clone())),
             "space.close" | "space.rename" | "space.move" => ("id", self.model.active.clone()),
-            "pane.close" => ("pane", self.canvas_state.selected.last().cloned()),
-            _ => return args,
+            "pane.close" if self.has_canvas() => ("pane", selected()),
+            // With a layout block focused the command refuses: the pane behind it is not the one.
+            "pane.close" => ("pane", self.model.focused_pane().filter(|_| terminal_block(&self.chrome, self.focused_pane.as_deref()).is_none())),
+            "layout.reset" => ("name", Some(self.layout_name.clone())),
+            "canvas.browser_tab_close" => ("pane", self.selected_browser()),
+            "canvas.sim_shutdown" => ("pane", self.selected_sim()),
+            "canvas.pdf_clear" => ("pane", selected()),
+            _ => return Ok(args),
         };
-        if args[key].is_null() && let Some(current) = current {
+        if args[key].is_null() {
+            let Some(current) = current else { return Err(format!("{command}: name the {key} to act on")) };
             if !args.is_object() { args = json!({}); }
             args[key] = json!(current);
         }
-        args
+        // The pane's tab in front may change too.
+        if command == "canvas.browser_tab_close" && args["tab"].is_null()
+            && let Some(canvas::Kind::Browser { tabs, active, .. }) = self.canvas_state.doc.panes.iter().find(|p| args["pane"] == p.id.as_str()).map(|p| &p.kind)
+            && let Some(tab) = tabs.get(*active) {
+            args["tab"] = json!(tab.id);
+        }
+        Ok(args)
     }
 
     /// Keeps the asking command waiting for `orchestrator.ask_wait`, then lets it go with a note;
@@ -579,8 +615,9 @@ impl AppWindow {
         // A device is ours to shut down when we booted it and no helper holds a pane of it.
         let held = |udid: &str| doc.panes.iter().any(|p| p.sim() == Some(udid) && self.leases.holder(&p.id).is_some());
         let own_sims = doc.panes.iter().filter(|p| p.sim().is_some_and(|udid| self.canvas_state.booted_sims.contains(udid) && !held(udid))).map(|p| p.id.clone()).collect();
+        let reopens = doc.panes.iter().filter(|p| reopening(p).is_some_and(|(_, whole)| whole)).map(|p| p.id.clone()).collect();
         Scene { rows, spaces, agents, helpers, max_helpers: self.person.orchestrator_max_helpers as usize,
-            simulators: crate::sim::available(), own_sims, mods: crate::mods::pane_kinds(),
+            simulators: crate::sim::available(), own_sims, reopens, mods: crate::mods::pane_kinds(),
             instructions: Instructions::of(self.person.orchestrator_instructions).names() }
     }
 
@@ -631,10 +668,12 @@ impl AppWindow {
             Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),
             Wait::Shutdown(pane) => {
                 let udid = self.canvas_state.doc.panes.iter().find(|p| p.id == pane.0).and_then(|p| p.sim()).unwrap_or_default().to_owned();
+                // Read now: shutting it down forgets who booted it.
+                let ours = self.canvas_state.booted_sims.contains(&udid);
                 let reply = self.run_held("canvas.sim_shutdown", json!({"pane": pane.0}), window, cx);
                 cx.background_executor().spawn(async move {
                     let reply = reply();
-                    match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(Answer::Shutdown(udid)) }
+                    match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(Answer::Shutdown { udid, ours }) }
                 })
             }
         };
@@ -844,14 +883,12 @@ impl Canvas for Hands<'_, '_> {
 
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
         let found = self.pane(pane)?;
-        let again = match &found.kind {
-            canvas::Kind::Terminal { .. } => { self.command("terminal.kill", json!({"terminal": pane.0}))?; return Ok(None) }
-            canvas::Kind::File { path, .. } => Some(Open::File(path.clone())),
-            canvas::Kind::Browser { .. } => Some(Open::Browser(found.url().unwrap_or_default().to_owned())),
-            canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| Open::Sim(Some(udid.clone()))),
-            canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some(Open::Note),
-            _ => None,
-        };
+        if matches!(found.kind, canvas::Kind::Terminal { .. }) {
+            self.command("terminal.kill", json!({"terminal": pane.0}))?;
+            return Ok(None);
+        }
+        // A partial one (the front tab) is still worth offering once the user allowed the close.
+        let again = reopening(found).map(|(open, _)| open);
         self.command("canvas.close", json!({"pane": pane.0}))?;
         Ok(again)
     }
@@ -862,9 +899,9 @@ impl Canvas for Hands<'_, '_> {
         Ok(pane)
     }
 
-    fn boot(&mut self, pane: &PaneId, udid: &str) -> Result<(), String> {
+    fn boot(&mut self, pane: &PaneId, udid: &str, ours: bool) -> Result<(), String> {
         self.command("canvas.pane_open", json!({"pane": pane.0, "target": udid}))?;
-        self.app.canvas_state.booted_sims.insert(udid.to_owned());
+        if ours { self.app.canvas_state.booted_sims.insert(udid.to_owned()); }
         Ok(())
     }
 

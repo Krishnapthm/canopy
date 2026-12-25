@@ -70,6 +70,8 @@ pub struct Scene {
     pub simulators: bool,
     /// Simulator panes whose device the orchestrator booted and no helper holds.
     pub own_sims: Vec<String>,
+    /// Panes Undo can open again as they are after a close. Closing any other asks first.
+    pub reopens: Vec<String>,
     /// The installed pane mods, without `mod:`.
     pub mods: Vec<String>,
     /// The names of the user's instruction files.

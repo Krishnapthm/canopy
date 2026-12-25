@@ -7439,6 +7439,30 @@ mod input_tests {
         });
     }
 
+    const OFF: &str = "window::canvas_view::input_tests::orchestrator_off";
+
+    #[test]
+    fn the_persons_commands_stay_theirs_with_the_orchestrator_off() { in_own_process(OFF); }
+
+    #[gpui::test]
+    fn orchestrator_off(cx: &mut TestAppContext) {
+        if !running_alone(OFF) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.person.orchestrator_enabled = false;
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{}}));
+            let run = json!({"command":"app.quit", "args":{"argv":["sh"]}});
+            for (name, args) in [("orchestrator.run", run), ("orchestrator.set", json!({"terminal":"t1"})), ("orchestrator.clear", json!(null)), ("canvas.close_focused", json!(null))] {
+                let reply = this.control(json!({"do": name, "caller": "t1", "args": args}), window, cx);
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the person")), "{name}: {reply}");
+            }
+            // Everything else stays unchecked, and the person's own requests run as before.
+            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t9"}), window, cx).is_none());
+            // A caller that is no agent is the person at a shell.
+            assert!(this.gate("t9", "orchestrator.clear", &json!(null), window, cx).is_none());
+        });
+    }
+
     const SHORTHAND: &str = "window::canvas_view::input_tests::shorthand_is_checked";
 
     #[test]
@@ -7474,6 +7498,43 @@ mod input_tests {
             let (_, card) = ask(this, "config.set", json!({"key":"orchestrator.confirm", "value": long}));
             let card = card.unwrap();
             assert!(card.contains("key: orchestrator.confirm") && card.contains("value: a?x") && card.contains('…') && !card.contains(&"x".repeat(100)), "{card}");
+        });
+    }
+
+    const SHOWN: &str = "window::canvas_view::input_tests::approvals_name_their_target";
+
+    #[test]
+    fn what_destroys_is_checked_and_approved_as_it_was_shown() { in_own_process(SHOWN); }
+
+    #[gpui::test]
+    fn approvals_name_their_target(cx: &mut TestAppContext) {
+        if !running_alone(SHOWN) { return; }
+        use crate::orchestrator::Action;
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes.push(serde_json::from_value(json!({"id":"f1","kind":"file","props":{"path":"/missing.md"},"rect":[0,0,300,180],"z":2})).unwrap());
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            this.live.insert("t5".into(), json!({"state":"live", "pid":5, "program":{"agent":true,"key":"claude"}, "labels":{}}));
+            // An unrelated agent ends no space, trashes no file and resets no layout.
+            for (name, args) in [("space.close", json!({"id":"sp1","confirmed":true})), ("layout.reset", json!(null)), ("file.trash", json!({"path":"/tmp/x"})), ("canvas.browser_clear", json!({"confirmed":true}))] {
+                let reply = this.control(json!({"do": name, "caller": "t5", "args": args}), window, cx);
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the orchestrator")), "{name}: {reply}");
+            }
+            // The orchestrator is not asked about a target the question cannot name.
+            this.canvas_state.selected.clear();
+            for name in ["canvas.close", "pane.close", "canvas.sim_shutdown"] {
+                let reply = this.gate("t1", name, &json!(null), window, cx).unwrap();
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("name")), "{name}: {reply}");
+            }
+            assert!(this.asks.is_empty());
+            // Closing what Undo cannot bring back whole asks; an ordinary file pane does not.
+            let scene = this.orchestrator_scene();
+            let close = |id: &str| Action::Close { pane: crate::orchestrator::Ref::Pane(crate::orchestrator::PaneId(id.into())) };
+            let asks = |id: &str| close(id).asks(&scene, crate::tier::Confirm::Destructive, &[]);
+            let doc = &this.canvas_state.doc;
+            let of = |want: fn(&crate::canvas::Kind) -> bool| doc.panes.iter().find(|p| want(&p.kind)).unwrap().id.clone();
+            assert!(asks(&of(|k| matches!(k, crate::canvas::Kind::Image { .. }))));
+            assert!(!asks(&of(|k| matches!(k, crate::canvas::Kind::File { .. }))));
         });
     }
 

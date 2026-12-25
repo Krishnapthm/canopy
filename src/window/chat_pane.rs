@@ -430,8 +430,8 @@ impl AppWindow {
         }
     }
 
-    /// "Always allow" on a card: remembers the kinds of action that made it ask, and says when a
-    /// guarded setting among them will be asked again.
+    /// "Always allow" on a card: remembers the kinds of action that made it ask, and says when
+    /// one of them will be asked again.
     fn chat_always_allow(&mut self, actions: &[orchestrator::Action], scene: &orchestrator::Scene, window: &mut Window, cx: &mut Context<Self>) {
         let (policy, allow) = (self.person.orchestrator_confirm, &self.person.orchestrator_allow);
         let kinds: Vec<String> = actions.iter().filter(|a| a.allowable() && a.asks(scene, policy, allow)).map(|a| a.kind()).collect();
@@ -439,7 +439,7 @@ impl AppWindow {
             self.chat_toast("Could not save orchestrator.allow", e, Level::Error, Some(open_config()), window, cx);
         }
         if actions.iter().any(|a| a.guarded()) {
-            self.chat_toast("Canopy will ask about this setting again", "Guarded settings are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
+            self.chat_toast("Canopy will ask about this again", "Guarded settings, rules and memory are asked about every time.".into(), Level::Info, Some(open_config()), window, cx);
         }
         if actions.iter().any(|a| a.slash()) {
             self.chat_toast("Canopy will ask again before a command to an agent", "Text that starts with / or ! can change the agent's settings or run a shell command.".into(), Level::Info, Some(open_config()), window, cx);

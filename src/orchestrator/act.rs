@@ -567,10 +567,10 @@ impl Action {
                 Ref::Pane(PaneId(id)) if scene.own_sims.contains(id) => Effect::Changes,
                 Ref::Pane(_) | Ref::Made(_) => Effect::Destroys,
             },
-            // A terminal's programs end with it; any other pane can be opened again.
-            Action::Close { pane } => match scene.of(pane).map(|r| &r.kind) {
-                Some(PaneKind::Note | PaneKind::Other(_)) => Effect::Changes,
-                Some(PaneKind::Terminal | PaneKind::Agent(_)) | None => Effect::Destroys,
+            // A terminal's programs end with it, and much of what other panes hold is gone too.
+            Action::Close { pane } => match pane {
+                Ref::Pane(PaneId(id)) if scene.reopens.contains(id) => Effect::Changes,
+                Ref::Pane(_) | Ref::Made(_) => Effect::Destroys,
             },
             Action::Set { .. } if self.guarded() => Effect::Destroys,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
@@ -606,10 +606,20 @@ impl Action {
         tier::kind(self.verb(), match self { Action::Set { key, .. } => Some(key), _ => None })
     }
 
-    /// A change to a setting that no allowance covers.
-    pub fn guarded(&self) -> bool { matches!(self, Action::Set { key, .. } if guarded(key)) }
+    /// What no allowance and no `confirm = never` covers: a change to a guarded setting, and
+    /// anything written to the rules, instruction files or memory. Those are the user's to ask
+    /// for, and nothing here can tell whether the model took the words from their message or
+    /// from a pane.
+    pub fn guarded(&self) -> bool {
+        match self {
+            Action::Set { key, .. } => guarded(key),
+            Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => true,
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
+                | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. } => false,
+        }
+    }
 
-    /// Whether "Always allow" can stop the question: never for a guarded setting, a space or a
+    /// Whether "Always allow" can stop the question: never for anything `guarded`, a space or a
     /// slash command.
     pub fn allowable(&self) -> bool { !self.guarded() && !self.slash() && !matches!(self, Action::CloseSpace { .. }) }
 
@@ -703,8 +713,9 @@ pub enum Reverse {
     Change(PaneId, Change),
     RenamePane(PaneId, String),
     RenameSpace(SpaceId, String),
-    /// Boot the device (udid) again in the pane that showed it.
-    Boot(PaneId, String),
+    /// Boot the device (udid) again in the pane that showed it. `ours`: the orchestrator had
+    /// booted it, so it may shut it down again unasked. One the user booted stays theirs.
+    Boot { pane: PaneId, udid: String, ours: bool },
 }
 
 /// What running needs of the window. Every method does one thing now, or says why not.
@@ -712,7 +723,8 @@ pub trait Canvas {
     fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String>;
     /// A pane showing `device`; a shut down one boots behind it, and a failure reaches the user.
     fn open_sim(&mut self, device: &Device) -> Result<PaneId, String>;
-    fn boot(&mut self, pane: &PaneId, udid: &str) -> Result<(), String>;
+    /// Boots the device in the pane. `ours` as in [`Reverse::Boot`].
+    fn boot(&mut self, pane: &PaneId, udid: &str, ours: bool) -> Result<(), String>;
     /// Applies one change (never [`Change::Shutdown`], see [`Wait`]). Returns the change that
     /// takes it back; `None` when the pane was like that already.
     fn change(&mut self, pane: &PaneId, change: Change) -> Result<Option<Change>, String>;
@@ -838,8 +850,8 @@ pub enum Wait {
 pub enum Answer {
     Typed,
     Devices(Vec<Device>),
-    /// The udid that was shut down.
-    Shutdown(String),
+    /// The device that was shut down, and whether the orchestrator had booted it (`ours`).
+    Shutdown { udid: String, ours: bool },
 }
 
 /// What one action came to: done, or something the caller has to wait for first.
@@ -1052,9 +1064,9 @@ impl Run {
                 let pane = canvas.open_sim(device)?;
                 Ok(Done { words: format!("opened {}", device.name), reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), ..Done::default() })
             }
-            (Action::Pane { pane, .. }, Answer::Shutdown(udid)) => {
+            (Action::Pane { pane, .. }, Answer::Shutdown { udid, ours }) => {
                 let id = resolve(pane, &self.made)?;
-                Ok(Done { words: format!("shut down {}", canvas.label(&id)), reverse: vec![Reverse::Boot(id, udid)], ..Done::default() })
+                Ok(Done { words: format!("shut down {}", canvas.label(&id)), reverse: vec![Reverse::Boot { pane: id, udid, ours }], ..Done::default() })
             }
             _ => Err("that answer is not for this action".into()),
         });
@@ -1112,7 +1124,7 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
     for reverse in reverses.iter().rev() {
         let gone = |pane: &PaneId| Err(format!("{} is gone", pane.0));
         let result = match reverse {
-            Reverse::Close(p) | Reverse::Change(p, _) | Reverse::RenamePane(p, _) | Reverse::Boot(p, _) if !canvas.exists(p) => gone(p),
+            Reverse::Close(p) | Reverse::Change(p, _) | Reverse::RenamePane(p, _) | Reverse::Boot { pane: p, .. } if !canvas.exists(p) => gone(p),
             Reverse::Group(p, _) if !canvas.exists(p) => gone(p),
             Reverse::Unwire(a, _) if !canvas.exists(a) => gone(a),
             Reverse::Unwire(_, b) if !canvas.exists(b) => gone(b),
@@ -1127,7 +1139,7 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
             Reverse::Change(p, change) => canvas.change(p, *change).map(drop),
             Reverse::RenamePane(p, old) => canvas.rename_pane(p, old).map(drop),
             Reverse::RenameSpace(space, old) => canvas.rename_space(space, old).map(drop),
-            Reverse::Boot(p, udid) => canvas.boot(p, udid),
+            Reverse::Boot { pane, udid, ours } => canvas.boot(pane, udid, *ours),
             Reverse::KeepSpace(space) => Err(format!("space {} was kept: close it yourself if you do not need it", canvas.space_label(space))),
         };
         if let Err(e) = result { skipped.push(e); }

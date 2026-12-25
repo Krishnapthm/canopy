@@ -27,11 +27,11 @@ Click **Undo** on the latest line to take it back. Your next message tells it wh
 
 ## approvals
 
-Before it ends an agent, closes a terminal or a space, shuts down a simulator someone else is using, or changes a guarded setting, you get a card. Nothing in that step runs until you answer.
+Before it ends an agent, closes a terminal or a space, closes a pane that Undo cannot bring back whole (a browser with several tabs, an image, a PDF, a visual or most mod panes), shuts down a simulator someone else is using, changes a guarded setting, or writes to its rules, instruction files or memory, you get a card. Nothing in that step runs until you answer.
 
 ![An approval card with Deny, Always allow and Allow buttons](shots/orchestrator-approval)
 
-**Always allow** stops asking for that kind of action only, and saves it in `orchestrator.allow`. Closing a space and changing a guarded setting always ask. So does text starting with `/` or `!`, which an agent runs as a command. Set `orchestrator.confirm = "always"` to approve every change.
+**Always allow** stops asking for that kind of action only, and saves it in `orchestrator.allow`. Changing a guarded setting and writing rules, instructions or memory always ask, even with `orchestrator.confirm = "never"`. Closing a space always asks too unless it is `never`, and so does text starting with `/` or `!`, which an agent runs as a command. Set `orchestrator.confirm = "always"` to approve every change.
 
 ## reports
 
@@ -46,6 +46,11 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 | An agent, over agents it started | Message, read, stop, close |
 | An agent, over wired panes | Message, read, group, close |
 | Any agent | List panes |
+
+Some commands destroy something that does not come back, so agents cannot run them just because they can reach Canopy:
+
+- Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through Canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
+- Also an agent wired to the pane: close one of its browser tabs, or shut down its simulator.
 
 An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
 

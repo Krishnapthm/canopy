@@ -35,7 +35,8 @@ an optional `pane` (else the selected browser):
 
 - Tabs: `canvas.browser_tab_new {pane?, url?}` (replies with the tab id),
   `canvas.browser_tab_select {pane?, tab}`, `canvas.browser_tab_close {pane?, tab?}`.
-  `canvas.pane_open {pane, target, tab: "new"}` opens a URL in a new tab.
+  `canvas.pane_open {pane, target, tab: "new"}` opens a URL in a new tab. Closing a tab needs
+  `pane` and a pane wired to you.
 - Navigation: `canvas.browser_back`, `canvas.browser_forward`, `canvas.browser_reload`,
   `canvas.browser_home`.
 - Size: `canvas.browser_viewport {pane?, size}` with `responsive`, `1280x800`,
