@@ -1,82 +1,54 @@
-# Wiki map
+# Docs map
 
-Which page owns which facts, so each fact is stated in full in one place. Other
-pages may restate a fact in a sentence to save the reader a click, using the
-same values, and link here for the rest. The style is in
-[doc-style.md](doc-style.md).
+Which page in `docs/site/content/` owns which facts, so each is stated in full
+once. Other pages may restate a fact in a sentence and link. The style is in
+[doc-style.md](doc-style.md). When you add a feature, give it an owner here and
+list a new page in `docs/site/content/meta.json`.
 
-When you change a feature, update its owner page. When you add a feature, give
-it an owner here and list the page in `docs/wiki/_Sidebar.md`.
-
-## Get started
-
-| Page | Type | Owns |
+| Slug | Owns | Sources |
 |---|---|---|
-| Home | Landing | What Canopy is, who it is for, where to start. |
-| Quick-Start | Tutorial | The first-run path: welcome, first space, an agent, teaching agents Canopy, a second agent, a wire, a quote. |
-| Concepts | Concept | The mental model: spaces, canvas, panes, canvas mode, agent states, wires, quotes, helpers, herdr-core, layouts and mods. |
-
-## Guides
-
-| Page | Owns |
-|---|---|
-| Pair-Agents | Two agents working as writer and reviewer through a wire. |
-| Point-Agents-at-Things | Quoting from every pane kind, end to end, and what the agent receives. |
-| Let-Agents-Show-You | Agents opening, reading and photographing panes: dev servers, files, simulators. |
-| Delegate-to-Helpers | Visible helpers (`canopy spawn`) and in-process sub-agents, as a workflow. |
-| Parallel-Branches | Worktree spaces for agents working on separate branches. |
-
-Guides tell the story and link to feature pages for each control.
-
-## Using Canopy
-
-| Page | Owns | Sources |
-|---|---|---|
-| Canvas | Pan, zoom, selection, moving, Arrange, tile view, focus fit, sync input, canvas settings. | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
-| Spaces | Spaces, Home, the top strip, switching, worktree dialogs. | `defaults/mods/space-new`, `spaces`, `worktree` |
-| Panes | Pane kinds, opening, closing rules, stacking, pane IDs, what `canvas.json` keeps. | `src/panes.rs` |
-| Toolbar-and-Helper-Bar | Toolbar buttons and the shared helper bar. | `defaults/mods/toolbar`, `helper_bar.rs` |
-| Quick-Commands | Saved commands, the top-right pill and dropdown, headless command terminals, quick-commands.json. | `defaults/mods/quick-commands`, `src/quick_command.rs` |
-| Terminals | Terminal panes: expand, enter, rename, pop out, text zoom, restored shells. | `src/window/canvas_view*` |
-| Agents | Starting agents, agent states and notifications, the status bar's agent chips, `programs.json`, which agents Canopy integrates with. | `defaults/programs.json`, `defaults/mods/workspace-status` |
-| Sub-Agents | Helper and in-process sub-agent panes, the spawn task sentence, clearing. | `src/wire.rs`, `src/subs.rs` |
-| Wiring | Drawing and removing wires, `canopy wire`, `hc` messaging commands, the wire hook. | `src/wire.rs`, `wire_view.rs` |
-| Quotes | The quote menu and quote formats. | `defaults/mods/quote`, `canvas_view.rs` `format_quote` |
-| Comments | Typed anchors, comment persistence, revisions, message formatting and prompt delivery, including mod access. | `src/comments.rs`, `src/mods.rs`, `defaults/canopy.d.ts`, `src/window/canvas_view.rs` |
-| Plan-Review | Automatic plan tabs, the review setting, approval and request changes. | `src/plan_review.rs`, `src/window/canvas_view.rs` |
-| File-and-Note-Panes, Images-and-PDFs, Browser-Pane, Simulator-Devices | Each pane kind: use, helper bar, limits. | their `canvas_view/*.rs` |
-| Files-Panel | The side panel: tree, previews, editing, the Changes pane, transcripts. | `defaults/mods/files`, `changes` |
-| Go-To-and-Palette | Go to and the command palette. | `defaults/mods/picker`, `defaults/frame/palette` |
-| Machines | Remote machine and mobile availability. | `src/hc.rs`, `src/window.rs` |
-| Agent-Setup | The `canopy` skill, the launch note and `canopy --skill`. | `src/skill.rs` |
-| Agent-Pane-Commands | `canopy pane` verbs and the envelope. | `src/panes.rs`, `pane_commands.rs` |
-
-## Make it yours
-
-| Page | Owns |
-|---|---|
-| Settings-and-Themes | The Settings window, themes, settings errors, quitting and the background Dock tile. |
-| Config-Reference | `config.toml`: every setting with its section, default and meaning (generated from `settings::SPECS` by `config::reference`), the `[keys]` syntax, and the move from settings.json and keys.json. |
-| Linux-Desktop | Main Menu, window controls, and launcher identity on Linux. |
-| Keys-and-Mouse | Every default key and gesture, and changing keys in Settings or `[keys]`. |
-| Layouts-and-Mods | Built-in layouts, changing a layout, writing mods, mod panes, `openMenu` and the menu tabs. |
-
-## Reference and help
-
-| Page | Owns |
-|---|---|
-| CLI | Every `canopy` subcommand. |
-| Commands | Generated by `scripts/docs.ts`. Do not edit. |
-| Files-and-Folders | The app home, its files, temp files, environment variables. |
-| Labels | The `herdr.seen` and `herdr.pinned` label protocol for core clients. |
-| Updating | The update notice, `canopy update`, `updates.check`, what the check sends, where a copy may update itself. |
-| herdr-core | What the core is, installing, updating and checking it. |
-| Glossary | One meaning per Canopy word. |
-| Troubleshooting | Symptoms that span features, and how to report a bug. Feature-specific problems stay on the feature page. |
-| Security-and-Privacy | Mod trust, the control socket, untrusted pane content, network rules, installer checks. |
-| Build-from-Source | Building, testing and the isolated development window. |
-
-README owns the install command and uninstall. Updating owns how updates are offered and installed. Link to them, never copy them.
+| index | what Canopy is, who it is for, where to start |  |
+| install | installing and uninstalling on macOS, the Linux status | README.md |
+| quick-start | the first run: space, agent, wire, quote |  |
+| concepts | the mental model and one meaning per Canopy word |  |
+| features | the list of what Canopy does |  |
+| canvas | pan, zoom, selection, moving, Arrange, tile view | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
+| spaces | spaces, Home, the top strip, worktrees, parallel branches | `defaults/mods/space-new`, `spaces`, `worktree` |
+| panes | pane kinds, opening, closing, stacking, the toolbar and helper bar | `src/panes.rs`, `defaults/mods/toolbar`, `helper_bar.rs` |
+| terminals | expand, enter, rename, pop out, restored shells | `src/window/canvas_view*` |
+| quick-commands | saved commands and their dropdown | `defaults/mods/quick-commands`, `src/quick_command.rs` |
+| keys | default keys and gestures, rebinding | `defaults/keys.macos.json` |
+| files | the Files panel, changes, file and note panes, Go to, the palette | `defaults/mods/files`, `changes`, `picker`, `defaults/frame/palette` |
+| images-and-pdfs | image and PDF panes | `canvas_view/image_pane.rs`, `canvas_view/pdf.rs` |
+| browser | browser panes and annotating | `canvas_view/browser.rs` |
+| simulator | iOS simulator panes | `src/sim.rs`, `canvas_view/sim.rs` |
+| visuals | agent drawings, versions, `[visuals]` | `src/visual.rs`, `canvas_view/visual_pane.rs` |
+| agents | starting agents, states, supported CLIs | `defaults/programs.json`, `defaults/mods/workspace-status` |
+| notifications | hook notifications, `canopy notify`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |
+| wiring | wires, messaging, writer and reviewer pairs | `src/wire.rs`, `wire_view.rs` |
+| helpers | `canopy spawn`, sub-agents | `src/wire.rs`, `src/subs.rs` |
+| quotes-and-comments | quoting and commenting on any pane, what the agent receives | `defaults/mods/quote`, `src/comments.rs`, `canvas_view.rs` `format_quote` |
+| plan-review | plan tabs, approval, request changes | `src/plan_review.rs`, `src/window/canvas_view.rs` |
+| teach-agents | the `canopy` skill, `canopy --skill`, `canopy pane`, agents showing you things | `src/skill.rs`, `src/panes.rs`, `pane_commands.rs` |
+| orchestrator | the orchestrator role, the chat pane, groups | `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |
+| actions-and-approvals | permission tiers, approvals, undo | `src/tier.rs`, `canvas_view/orchestrator.rs` |
+| instructions | `rules.md` and instruction files: format, limits, what loads when, `orchestrator.instructions` | `src/orchestrator/instructions.rs` |
+| attachments | files in the chat, what each brain reads | `src/brain/files.rs`, `src/window/chat_view.rs` |
+| models | brains and brain profiles, the model menu | `src/brain/`, `src/thread.rs`, `defaults/programs.json` |
+| traces-and-evals | recording and reading the orchestrator's traces, running evals | `src/trace.rs`, `src/eval.rs`, `scripts/trace-view.ts`, `scripts/orchestrator-eval.ts`, docs/canopy/traces-and-evals.md |
+| memory | the memory folder, review, `canopy memory` | `src/memory.rs`, `src/memory/`, `defaults/mods/memory` |
+| verification | devices for helpers, leases, verify reports | `src/lease.rs`, `src/verify.rs`, `canvas_view/verify.rs` |
+| settings | the Settings window, themes, quitting |  |
+| layouts-and-mods | layouts, writing mods | `defaults/mods`, `defaults/canopy.d.ts` |
+| cli | every `canopy` subcommand |  |
+| commands | generated by `scripts/docs.ts` |  |
+| config-reference | generated by `config::reference` | `src/settings.rs` |
+| files-and-folders | the app home, environment variables, herdr-core, core labels | `src/hc.rs` |
+| performance | speed and memory numbers | `docs/canopy/benchmarks.md` |
+| updating | updates and the update check | `src/update.rs` |
+| troubleshooting | symptoms that span features, reporting a bug |  |
+| security-and-privacy | mod trust, the control socket, network rules |  |
+| build-from-source | building, testing, the dev window | `scripts/dev` |
 
 ## Developer pages
 

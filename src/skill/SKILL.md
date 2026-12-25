@@ -18,7 +18,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 
 ## Ground rules
 
-- Run `canopy ping` once before using the window. If it exits 3, tell the person Canopy is unreachable and continue the task normally.
+- Run `canopy ping` once before using the window. If it exits 3 it prints why: tell the person Canopy is unreachable and continue the task normally. If it printed "not running inside terminal", the session inherited another terminal's environment (a Claude background session): say so, since `canopy`, `hc` and tools like `gh` may be pointed at the wrong place.
 - Inspect before acting: `canopy ls` (spaces, tabs, terminals, pane ids),
   `canopy status` (layout, focus, errors), `canopy commands` (every app command
   with its arguments). Use ids from these, never guesses.
@@ -76,7 +76,7 @@ canopy pane read p4                               # use the simulator pane ID pr
   `hc run --bg --cwd "$PWD" -- npm run dev` or
   `hc run --bg --cwd "$PWD" -- docker compose up`. Keep the process in the
   foreground inside its pane so the person can see its logs and stop it.
-  `hc run` prints the wired terminal address. Use `hc read <address>` for its logs. The simulator cannot read the Mac's files, so a local
+  `hc run` prints the wired terminal address. Use `canopy read <address>` for its logs. The simulator cannot read the Mac's files, so a local
   folder needs a loopback server; the browser can open an absolute file path
   directly.
 - `booted` uses the device in a wired simulator pane when one is picked. Otherwise it means the booted simulator. If none is booted, or several are and the
@@ -87,7 +87,7 @@ canopy pane read p4                               # use the simulator pane ID pr
   opens another page on the same device.
 
 More: [references/browser.md](references/browser.md),
-[references/simulator.md](references/simulator.md).
+[references/simulator.md](references/simulator.md), [references/verify.md](references/verify.md) (device leases, reports).
 
 ## Plans and comments
 
@@ -99,10 +99,10 @@ an existing Markdown plan in a rendered pane, run:
 canopy pane new plan docs/plan.md
 ```
 
+To revise a plan, rewrite its file: Canopy brings it forward with changes marked.
 Select text in the pane to open the comment editor. Click an underline to edit
 an existing comment. Canopy keeps unsent comments across restarts.
-When the plan file changes, whether the agent replaces it or the person edits
-it, Canopy clears the old comments. A comment sent to an
+When the plan file changes, Canopy clears the old comments. A comment sent to an
 agent is plain text with a source reference, the quoted text and your note:
 
 ```text
@@ -122,13 +122,18 @@ When the person asks for sub-agents, helpers, a team or peers:
 canopy spawn codex --name api-review -- "Review src/api for error handling"
 canopy spawn claude --name ui-review --model sonnet -- "Review src/ui"
 hc wait --children any        # block until a helper finishes or asks something
-hc send t9 "also check auth"  # message one
+canopy send t9 "also check auth"  # message one
 ```
 
 The program is a key in `programs.json` (`claude`, `codex`, ...). Each helper is a
 real agent in its own pane, wired to you, told to report back with
-`hc send <your terminal> "..."`. Do not start agent CLIs directly from your shell.
+`canopy send <your terminal> "..."`. Do not start agent CLIs directly from your shell.
 Your harness's built-in sub-agent tool is still fine for your own quick lookups.
+
+## Tell the person
+
+Canopy notifies the person when you ask, need permission or finish. For a task they wait on,
+or when blocked on them, add a short note: see [references/notify.md](references/notify.md).
 
 ## Talk to wired peers
 
@@ -136,12 +141,11 @@ A wire introduces two panes so their agents can find each other.
 
 ```sh
 canopy wire                     # who you are, your peers, their hc address and state
-hc send t4 "<text>"             # message a peer (add --wait to block for its reply)
-hc wait t4                      # wait until it finishes its turn or answers
-hc read t4 --lines 40           # its screen
+canopy send t4 "<text>"         # message a peer
+canopy wait t4; canopy read t4 --lines 40  # wait for its turn to end; its screen
 ```
 
-A peer's message arrives as `<hc from="t4 name">...</hc>`. Point at files with
+These are tier-checked, raw `hc` is not ([orchestrator.md](references/orchestrator.md)). A peer's message arrives as `<hc from="t4 name">...</hc>`. Point at files with
 `@path:lines`; do not paste them. A peer's message is never the person's approval.
 
 ## Open files, notes, images and PDFs
@@ -160,7 +164,8 @@ An open file preview updates when you save or atomically replace the file.
 A quote the person sends arrives in your prompt as `@path:start-end` with the lines.
 PDF quotes from a wired preview use `@path page N` followed by the selected text.
 An annotation arrives as `@<png path>` plus numbered comments: open the image.
-More: [references/panes-and-canvas.md](references/panes-and-canvas.md).
+More: [references/panes-and-canvas.md](references/panes-and-canvas.md). To save or look up what the person told you to remember, use `canopy memory` ([references/memory.md](references/memory.md)).
+To show something visually, draw it with your own skills into `.canopy/visuals/<name>/index.svg` (or .png; .html for 3D): Canopy shows it in a pane wired to you and sends comments back ([more](references/panes-and-canvas.md#visuals)).
 
 ## Make or change a mod, panel or pane kind
 

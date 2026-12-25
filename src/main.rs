@@ -3,6 +3,11 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod bench;
+mod brain;
+mod caller;
+mod changes;
+mod chat;
+mod handoff;
 mod app_menu;
 mod commands;
 mod config;
@@ -11,6 +16,7 @@ mod control;
 mod core_bin;
 mod file_ops;
 mod files;
+mod find;
 mod hc;
 mod keys;
 mod canophy;
@@ -18,12 +24,14 @@ mod canvas;
 mod layout;
 mod layout_sync;
 mod links;
+mod memory;
 mod menu;
 mod model;
 mod mirror;
 mod mirror_sync;
 mod panes;
 mod plan_review;
+mod secret;
 mod sim;
 #[cfg(target_os = "macos")]
 mod sim_live;
@@ -31,6 +39,9 @@ mod skill;
 mod place;
 mod persist;
 mod usage;
+mod visual;
+mod lease;
+mod verify;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -40,19 +51,28 @@ mod macos_check;
 mod mods;
 mod mod_files;
 mod process_cwd;
+mod orch_cli;
+mod orchestrator;
+mod runtime;
 mod subs;
+mod tier;
+mod trace;
+#[cfg(test)]
+mod eval;
 mod work_hook;
 mod programs;
 mod quick_command;
 mod remote_shell;
 mod settings;
 mod setup;
+mod notice;
 #[cfg(target_os = "macos")]
 mod notify_mac;
 mod sound;
 mod spawn;
 mod sprites;
 mod terminal;
+mod thread;
 mod update;
 mod vt;
 mod win32_keys;
@@ -69,18 +89,32 @@ Usage:
   canopy ls                     spaces, their tabs and terminals, in the open window
   canopy ping                   report whether this terminal can reach its Canopy window by exit code
   canopy do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
-  canopy commands               every command, its arguments, what it does
+  canopy commands [--tools]     every command, its arguments, what it does (--tools: what an API brain's model is given)
   canopy status                 what the window shows, and any errors
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
-  canopy hook sub-start|sub-stop|session-end|wire|work|idle|plan claude  report a session hook (JSON on stdin, best effort)
+  canopy hook sub-start|sub-stop|session-end|wire|work|idle|notify|plan claude  report a session hook (JSON on stdin, best effort)
   canopy wire                   who you are, and the peers and panes wired to you
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
   canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  reuse wired panes; --fresh or --place panel|canvas|pinned opens a separate pane
   canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
+  canopy pane list [--group <name>] [--lines <n>]  every pane: kind, name, project, group, status, wired peers, recent output
+  canopy group set <pane> <name> | group tile <name>  put a pane in a group (empty name clears); tile one group
+  canopy orchestrator set <terminal> | clear  the person picks the one orchestrator agent
+  canopy agent stop <terminal>  end an agent you spawned (the orchestrator: any)
+  canopy changes <terminal>     everything changed in its repository since it started
+  canopy config get <key> | config set <key> <value>  read or write one config.toml setting (the orchestrator)
+  canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not); with no window, only your parent
+  canopy wait <terminal>        wait on an agent, tier-checked
+  canopy read <terminal> [--lines <n>]  read an agent's output, tier-checked
   canopy pane devices           the available iOS simulators: udid, name, runtime, state
-  canopy spawn <program> --name <n> [--model <m>] [-- <message>]  start an agent beside this one, wired to it
+  canopy pane lease <pane> | release <pane>  hold a simulator or browser pane so no other agent drives it; give it back
+  canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps \"<repro>\"]  report a check with evidence to the chat
+  canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
+  canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]|browser[:<url>]] [-- <message>]  start an agent beside this one, wired to it (--device: and leasing it a device)
+  canopy visual ls [<name>] | show <name> [<version>] | check <name> | restore <name> <version>  list, open, check or bring back what agents drew in .canopy/visuals
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
+  canopy memory list|search|read|edit|forget|remember|review|promote|boot  the local memory files (remember and boot take --project <name>; forget deletes only with --yes)
   canopy config                 Settings defaults and explanations
   canopy --skill                Agent Skill: driving the window, and where hc fits
   canopy skill remove           delete the skill Canopy installed for your agents
@@ -108,6 +142,12 @@ fn attach_console() {
 }
 
 fn main() {
+    // The bundle's LSEnvironment asks macOS for its space efficient malloc: freed memory goes back
+    // to the system instead of waiting in caches, 8 to 10 MB for the app. It has done its work by
+    // now, and the programs in terminals must not inherit it.
+    // SAFETY: no other thread is running yet.
+    #[cfg(target_os = "macos")]
+    unsafe { std::env::remove_var("MallocSpaceEfficient") };
     let args: Vec<String> = std::env::args().collect();
     #[cfg(target_os = "macos")]
     if args.get(1).is_some_and(|s| s == "--background") {
@@ -130,6 +170,8 @@ fn main() {
             Some("status") => usage::hook_status(),
             Some("work") => work_hook::run(),
             Some("idle") => wire::hook_idle(),
+            Some("visual") => visual::hook(),
+            Some("notify") => notice::hook(args.get(3).map(String::as_str)),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
             Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
             action => subs::hook(action),
@@ -143,12 +185,25 @@ fn main() {
     if args.get(1).is_some_and(|s| s == "wire") {
         std::process::exit(wire::cli(&args[2..]));
     }
+    if args.get(1).is_some_and(|s| s == "memory") {
+        std::process::exit(memory::cli(&args[2..]));
+    }
+    if args.get(1).is_some_and(|s| s == "notify") {
+        std::process::exit(notice::cli(&args[2..]));
+    }
     if args.get(1).is_some_and(|s| s == "spawn") {
         std::process::exit(wire::spawn_cli(&args[2..]));
     }
+    if matches!(args.get(1).map(String::as_str), Some("group" | "orchestrator" | "agent" | "changes" | "send" | "wait" | "read"))
+        || (args.get(1).is_some_and(|s| s == "config") && args.len() > 2)
+    {
+        std::process::exit(orch_cli::cli(&args[1..]));
+    }
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "verify") { std::process::exit(verify::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "skill") { std::process::exit(skill::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "visual") { std::process::exit(visual::cli(&args[2..])); }
     #[cfg(target_os = "macos")]
     macos_check::startup(&args);
     #[cfg(windows)]
@@ -172,7 +227,7 @@ fn main() {
         Some("-h" | "--help" | "help") => return print!("{HELP}"),
         Some("config") => return print!("{}", settings::config()),
         Some("--skill") => return print!("{}", skill::printed()),
-        Some("-V" | "--version" | "version") => return println!("canopy {}", env!("CARGO_PKG_VERSION")),
+        Some("-V" | "--version" | "version") => return println!("canopy {}", control::shown_build(control::build())),
         Some(other) => {
             eprint!("canopy: unknown argument {other:?}\n\n{HELP}");
             std::process::exit(2);
@@ -241,6 +296,7 @@ fn main() {
                     if let Some(w) = w.downcast::<window::AppWindow>() {
                         let _ = w.update(cx, |this, window, cx| {
                             this.drain_documents(window, cx);
+                            this.stop_chat();
                             #[cfg(target_os = "macos")]
                             if start_tile && this.has_live_terminals() {
                                 start_tile = false;

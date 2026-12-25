@@ -3,7 +3,7 @@
 //! them afterwards (docs/canopy/harness-notes/hc.md, "Parent lifetime"). So before a close
 //! ends or strands anything wired, one dialog lists every wired pane: drawn wires can be cut
 //! and their panes left open; children that end with the parent can only be closed with it.
-//! "Close all" asks once more. docs/wiki/Wiring.md describes it for people.
+//! "Close all" asks once more. docs/site/content/wiring.md describes it for people.
 use super::*;
 
 /// How far a `canvas.close` of terminals has got through the wired dialogs.

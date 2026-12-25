@@ -102,7 +102,12 @@ Canvas pane bodies are drawn only in the current place and when they intersect t
 `sync_panes` still computes layout for panes in the current place, including off-screen panes.
 Terminal views use GPUI's view cache, so output in one visible terminal redraws that terminal
 without re-rendering the other unchanged terminals. Terminal views stay attached while hidden
-and ingest output into their grids; output requests a
+and ingest output into their grids. A terminal has one view: its canvas cell's, which its tab's
+pane uses too (`AppWindow::tab_term`), and which moves to the pane when the layout has no canvas.
+It takes the keyboard only once entered (`AppWindow::pane_focus`). Beside an agent block each
+pane keeps a second view of its own. Two seconds after its output settles, a terminal packs the
+history out of view (Ghostty's LZ4 pages, `Vt::pack_some`), and one that is off screen lets go of
+its drawing state (`TerminalView::rest_soon`). Output requests a
 redraw only when the view was drawn in the latest window frame. After typing, the first changed
 output requests a frame immediately and further chunks wait for that terminal's next render.
 Other output shares a 33 ms clock.
@@ -135,7 +140,7 @@ for the control socket (agents and scripts). Paths that open panes take it and c
 5. Add its parts to the scale-equivalence test if it draws its own chrome.
 
 A mod pane kind needs no Rust: its `mod.json` `"pane"` block declares `header`, `size` and
-`min`, which `mods::pane_shape` feeds into `traits()` (see the Layouts and Mods wiki page).
+`min`, which `mods::pane_shape` feeds into `traits()` (see docs/site/content/layouts-and-mods.md).
 
 ## Add or change a law
 
@@ -146,8 +151,8 @@ A mod pane kind needs no Rust: its `mod.json` `"pane"` block declares `header`, 
    debug builds catch any path that skips it.
 4. Add a unit test for the law and an `Op` to the property test in `tests.rs` that exercises
    it in random sequences.
-5. Update the laws above, the module docs in `mod.rs`, and the user-facing page (Canvas in
-   the wiki).
+5. Update the laws above, the module docs in `mod.rs`, and the user-facing page
+   (docs/site/content/canvas.md).
 
 ## Testing
 

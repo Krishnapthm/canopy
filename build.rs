@@ -46,8 +46,24 @@ fn embed(base: &Path, folder: &str, name: &str, file: &str) {
     std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join(file), code).unwrap();
 }
 
+/// The commit the sources are at, for `canopy -V`: empty without git or outside a checkout (a
+/// source archive). The same commit always gives the same build.
+fn commit(base: &Path) -> String {
+    // Without its own `.git`, git would answer for whatever repository holds the unpacked sources.
+    if !base.join(".git").exists() { return String::new(); }
+    let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(base).args(args).output().ok()
+        .filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    // The reflog moves on every commit and checkout.
+    // shortcut: worktrees sharing a target dir can keep the other's commit until a watched file changes; touch build.rs.
+    if let Some(log) = git(&["rev-parse", "--git-path", "logs/HEAD"]).map(|p| base.join(p)).filter(|p| p.is_file()) {
+        println!("cargo:rerun-if-changed={}", log.display());
+    }
+    git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_default()
+}
+
 fn main() {
     let base = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    println!("cargo:rustc-env=CANOPY_COMMIT={}", commit(&base));
     embed(&base, "defaults/mods", "DEFAULT_MODS", "default_mods.rs");
     embed(&base, "defaults/icons", "DEFAULT_ICONS", "default_icons.rs");
     embed(&base, "defaults/frame", "FRAME_MODS", "frame_mods.rs");

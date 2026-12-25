@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use crate::settings::{HelperMode, Inherit};
+
 const BUILT_IN: &str = include_str!("../defaults/programs.json");
 include!(concat!(env!("OUT_DIR"), "/default_icons.rs"));
 
@@ -175,6 +177,16 @@ struct Entry {
     /// a command typed in a terminal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<String>,
+    /// Arguments added only to a helper started with `canopy spawn --device`, so it can drive and
+    /// report on its device without permission prompts (sessions you start keep asking).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    device_flags: Vec<String>,
+    /// How the interactive command line takes a model; `{model}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    model: Vec<String>,
+    /// Added to a helper the orchestrator starts, per `orchestrator.helper_mode`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    helper_mode: Option<HelperModes>,
     /// Released programs.json files declared Claude's hooks as `{"hooks": …}` here; read as `hooks`
     /// with the `claude-plugin` format.
     #[serde(default, skip_serializing)]
@@ -206,6 +218,243 @@ struct Entry {
     env: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     app: Option<String>,
+    /// How the orchestrator's chat pane drives this agent without a terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    headless: Option<Headless>,
+}
+
+/// The wire format a headless agent speaks: one parser per format in `src/brain/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EventFormat {
+    /// `claude -p --output-format stream-json`: one JSON object per line.
+    ClaudeStreamJson,
+    /// `codex app-server`: JSON-RPC over stdio.
+    CodexAppServer,
+}
+
+/// How a headless agent asks the person for approval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApprovalTransport {
+    /// `can_use_tool` control requests on the same stdio pipes.
+    ControlStdio,
+    /// JSON-RPC requests from the server, answered by id.
+    ServerRequests,
+}
+
+/// One model the picker offers.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ModelChoice {
+    pub id: String,
+    pub name: String,
+}
+
+/// Where the model list comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "source", rename_all = "kebab-case")]
+pub enum ModelSource {
+    /// The list below, for a CLI that cannot list its own models.
+    Static { list: Vec<ModelChoice> },
+    /// Ask the agent (Codex `model/list`, Claude Code's `initialize`), started with `args` added
+    /// so that the question runs no hooks and leaves no session.
+    Rpc { #[serde(default)] args: Vec<String> },
+}
+
+/// A sandbox the agent enforces itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sandbox {
+    ReadOnly,
+}
+
+/// What keeps a headless agent to Canopy's two tools: arguments for one that restricts on its
+/// command line, a sandbox mode for one that sandboxes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Restrict {
+    /// Added for the orchestrator: its tools and nothing else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orchestrator: Vec<String>,
+    /// Added for a memory job, which gets no tools at all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub job: Vec<String>,
+    /// What keeps the user's own setup out, by `orchestrator.inherit`. A job always uses `none`.
+    #[serde(default)]
+    pub inherit: Inherited,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<Sandbox>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Inherited {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub none: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub project: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub all: Vec<String>,
+}
+
+/// What a headless process is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The orchestrator chat, with how much of the user's setup it loads.
+    Chat(Inherit),
+    /// A summary or a memory tidy: text in, text out.
+    #[default]
+    Job,
+}
+
+/// An agent's permission-mode arguments, by `orchestrator.helper_mode`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct HelperModes {
+    #[serde(default)]
+    pub auto: Vec<String>,
+    #[serde(default)]
+    pub ask: Vec<String>,
+    #[serde(default)]
+    pub bypass: Vec<String>,
+}
+
+/// How much a [`Note`] asks for attention, which also picks its icon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Tone {
+    #[default] Plain,
+    Info,
+    Warning,
+}
+
+/// What the model menu says beside a model or an effort, where the CLI's own list does not.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    pub text: String,
+    #[serde(default)]
+    pub tone: Tone,
+}
+
+/// An agent's headless contract, parsed once from programs.json.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Headless {
+    pub format: EventFormat,
+    /// The command that starts the long-lived process.
+    pub argv: Vec<String>,
+    /// A command that exits 0 when the agent is signed in and costs nothing. Empty: assume it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auth: Vec<String>,
+    /// Added when a model is chosen; `{model}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub model: Vec<String>,
+    /// Added when an effort is chosen; `{effort}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effort: Vec<String>,
+    /// Added when a saved session is resumed; `{session}` is replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resume: Vec<String>,
+    /// Added when extra instructions are given; `{instructions}` is replaced. Empty for an agent
+    /// that takes them over its protocol.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instructions: Vec<String>,
+    pub approval: ApprovalTransport,
+    pub models: ModelSource,
+    /// The effort names the picker lists; empty when the agent reports them per model.
+    #[serde(default)]
+    pub efforts: Vec<String>,
+    /// Notes beside models: each is shown by a model whose id or name contains its key, in any case.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_notes: BTreeMap<String, Note>,
+    /// Notes beside effort names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub effort_notes: BTreeMap<String, Note>,
+    #[serde(default)]
+    pub restrict: Restrict,
+    /// The model when the user picked none. Empty: the CLI's own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub default_model: String,
+}
+
+/// What one headless process is started with. Empty text and `None` add nothing.
+#[derive(Clone, Debug, Default)]
+pub struct Launch<'a> {
+    pub model: &'a str,
+    pub effort: &'a str,
+    pub session: Option<&'a SessionId>,
+    /// Extra system prompt for the agent; goes in as one operand, never through a shell.
+    pub instructions: &'a str,
+    pub mode: Mode,
+}
+
+impl Headless {
+    /// The command line for one process. Values reach the agent as single operands, so a model,
+    /// effort or session that starts with `-` or holds a control character is refused.
+    pub fn command(&self, launch: &Launch) -> Result<Vec<String>, String> {
+        let operand = |name: &str, value: &str| {
+            if value.starts_with('-') || value.chars().any(char::is_control) {
+                Err(format!("{name} `{value}` is not a valid value"))
+            } else { Ok(()) }
+        };
+        let mut argv = self.argv.clone();
+        for (name, value, template) in [("model", launch.model, &self.model), ("effort", launch.effort, &self.effort)] {
+            if value.is_empty() { continue; }
+            operand(name, value)?;
+            argv.extend(template.iter().map(|arg| arg.replace(&format!("{{{name}}}"), value)));
+        }
+        if let Some(id) = launch.session {
+            if !id.is_operand() { return Err(format!("session `{}` is not a valid value", id.0)); }
+            argv.extend(self.resume.iter().map(|arg| arg.replace("{session}", &id.0)));
+        }
+        if !launch.instructions.is_empty() {
+            argv.extend(self.instructions.iter().map(|arg| arg.replace("{instructions}", launch.instructions)));
+        }
+        let r = &self.restrict;
+        let (tools, inherit) = match launch.mode {
+            Mode::Chat(inherit) => (&r.orchestrator, match inherit { Inherit::None => &r.inherit.none, Inherit::Project => &r.inherit.project, Inherit::All => &r.inherit.all }),
+            Mode::Job => (&r.job, &r.inherit.none),
+        };
+        argv.extend(tools.iter().chain(inherit).cloned());
+        Ok(argv)
+    }
+}
+
+/// The arguments that start `key`'s interactive command line on `model`. Err: why it cannot,
+/// for an agent with no `model` in programs.json or a name that is not one.
+pub fn model_args(key: &ProgramKey, model: &str) -> Result<Vec<String>, String> {
+    // It goes into argv: nothing but what model names are written with, and never a flag.
+    if model.is_empty() || model.starts_with('-') || !model.chars().all(|c| c.is_ascii_alphanumeric() || ".-_/[]:".contains(c)) {
+        return Err(format!("\"{model}\" is not a model name"));
+    }
+    let template = TABLE.with(|t| t.borrow().programs.get(&key.0).map(|e| e.model.clone())).unwrap_or_default();
+    if template.is_empty() { return Err(format!("{} takes no model: leave model out (programs.json has no model for it)", key.0)); }
+    Ok(template.iter().map(|arg| arg.replace("{model}", model)).collect())
+}
+
+/// The command that starts a helper of `key` in `mode`, on `model` when one is given: its `run`,
+/// the mode's arguments and the model's.
+pub fn helper_argv(key: &ProgramKey, mode: HelperMode, model: Option<&str>) -> Result<Vec<String>, String> {
+    let model = model.map(|m| model_args(key, m)).transpose()?.unwrap_or_default();
+    TABLE.with(|t| {
+        let table = t.borrow();
+        let entry = table.programs.get(&key.0).filter(|e| !e.run.is_empty()).ok_or_else(|| format!("{} cannot be started", key.0))?;
+        let flags = entry.helper_mode.as_ref().map(|m| match mode { HelperMode::Auto => &m.auto, HelperMode::Ask => &m.ask, HelperMode::Bypass => &m.bypass });
+        Ok(entry.run.iter().chain(flags.into_iter().flatten()).cloned().chain(model).collect())
+    })
+}
+
+/// The headless contract of an agent, when its programs.json entry has one.
+pub fn headless(key: &ProgramKey) -> Option<Headless> {
+    TABLE.with(|t| t.borrow().programs.get(&key.0).and_then(|e| e.headless.clone()))
+}
+
+/// Agents that have a headless contract, by display name: the chat favors no agent. The person's
+/// `brain.active`, fallbacks and `[brains.*]` come before these (`chat::brain_list`).
+pub fn headless_programs() -> Vec<ProgramKey> {
+    TABLE.with(|t| {
+        let table = t.borrow();
+        let mut keys: Vec<(&String, &Entry)> = table.programs.iter().filter(|(_, e)| e.headless.is_some()).collect();
+        keys.sort_by_cached_key(|(k, e)| (e.name.as_deref().unwrap_or(k).to_lowercase(), (*k).clone()));
+        keys.into_iter().map(|(k, _)| ProgramKey(k.clone())).collect()
+    })
 }
 
 impl Entry {
@@ -221,6 +470,9 @@ impl Entry {
         if !mine.resume.is_empty() { self.resume = mine.resume; }
         if !mine.continue_session.is_empty() { self.continue_session = mine.continue_session; }
         if !mine.flags.is_empty() { self.flags = mine.flags; }
+        if !mine.device_flags.is_empty() { self.device_flags = mine.device_flags; }
+        if !mine.model.is_empty() { self.model = mine.model; }
+        self.helper_mode = mine.helper_mode.or(self.helper_mode.take());
         if let Some(hooks) = mine.hooks.or_else(|| mine.session_plugin.as_ref().and_then(|p| p.get("hooks").cloned())) {
             self.hook_format = mine.hook_format.or(mine.session_plugin.is_some().then_some(HookFormat::ClaudePlugin)).or(self.hook_format);
             self.hooks = Some(hooks);
@@ -232,6 +484,7 @@ impl Entry {
         self.usage = mine.usage.or(self.usage.take());
         if !mine.env.is_empty() { self.env = mine.env; }
         self.app = mine.app.or(self.app.take());
+        self.headless = mine.headless.or(self.headless.take());
         self.skills = mine.skills.or(self.skills.take());
         if !mine.open.is_empty() {
             self.open = mine.open;
@@ -246,7 +499,7 @@ impl Entry {
 const AGENTS_FIRST: &[&str] = &["claude", "codex", "pi", "opencode", "cursor", "copilot", "amp", "gemini", "grok"];
 
 /// Every agent the table can start (entries with `run`), most picked first:
-/// `{ key, name, icon, tint, tile, color, run }`.
+/// `{ key, name, icon, tint, tile, color, run, device_flags }`.
 pub fn startable() -> Vec<Value> {
     TABLE.with(|t| {
         let t = t.borrow();
@@ -257,10 +510,17 @@ pub fn startable() -> Vec<Value> {
                 let e = &t.programs[k];
                 let mut v = shown(k, e, None, false, true);
                 v["run"] = json!(e.run);
+                v["device_flags"] = json!(e.device_flags);
+                v["model"] = json!(e.model);
                 v
             })
             .collect()
     })
+}
+
+/// What `~/` means in a skills folder: `$CANOPY_SKILL_HOME` when set, else home.
+fn skill_home() -> std::path::PathBuf {
+    std::env::var_os("CANOPY_SKILL_HOME").map(std::path::PathBuf::from).unwrap_or_else(crate::mods::home)
 }
 
 /// Each startable agent's command (`run[0]`) and its skills folder, `~/` expanded against
@@ -268,7 +528,7 @@ pub fn startable() -> Vec<Value> {
 /// The bool says Canopy's skill does not belong there: integration is off for that agent, or the
 /// agent gets the skill from the session bundle instead (`claude-plugin` hooks).
 pub fn skill_folders() -> Vec<(String, std::path::PathBuf, bool)> {
-    let home = std::env::var_os("CANOPY_SKILL_HOME").map(std::path::PathBuf::from).unwrap_or_else(crate::mods::home);
+    let home = skill_home();
     let integration = integration();
     TABLE.with(|t| t.borrow().programs.iter().filter_map(|(key, e)| {
         let command = e.run.first()?;
@@ -644,31 +904,53 @@ pub fn install_icons() {
     }
 }
 
-/// Reads the person's table on top of the built-in one. Err: what's wrong with their file.
-pub fn load() -> Result<(), String> {
+/// Reads the person's table on top of the built-in one. Err: what's wrong with their file, which
+/// is then not applied. Ok(Some): it is applied, apart from what this says.
+pub fn load() -> Result<Option<String>, String> {
     let mut table: Table = serde_json::from_str(BUILT_IN).expect("defaults/programs.json");
-    let result = match std::fs::read_to_string(path()) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("programs.json: {e}")),
-        Ok(text) => match serde_json::from_str::<Table>(&text) {
-            Err(e) => Err(crate::settings::json_error("programs.json", e)),
-            Ok(mine) => {
-                table.note = mine.note.or(table.note);
-                table.shells.extend(mine.shells);
-                table.interpreters.extend(mine.interpreters);
-                for (key, entry) in mine.programs {
-                    table.programs.entry(key).or_default().over(entry);
-                }
-                Ok(())
+    let ignored = match std::fs::read_to_string(path()) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("programs.json: {e}")),
+        Ok(text) => {
+            let (mine, ignored) = parse(&text)?;
+            table.note = mine.note.or(table.note);
+            table.shells.extend(mine.shells);
+            table.interpreters.extend(mine.interpreters);
+            for (key, entry) in mine.programs {
+                table.programs.entry(key).or_default().over(entry);
             }
-        },
+            ignored
+        }
     };
-    result?;
     // Releases before 0.1.11 wrapped agent commands in generated zsh/fish startup files here.
     // Terminals now carry the integration in their environment; nothing reads this folder.
     let _ = std::fs::remove_dir_all(crate::mods::app_dir().join("shell"));
     TABLE.with(|t| *t.borrow_mut() = table);
-    Ok(())
+    Ok(ignored)
+}
+
+/// The person's file, and what of it was left out. `model` was an unknown key, so ignored, before
+/// it took a list of arguments: a file with another shape there keeps everything else. One
+/// argument written as a string is taken as the list of it.
+fn parse(text: &str) -> Result<(Table, Option<String>), String> {
+    let error = match serde_json::from_str::<Table>(text) {
+        Ok(table) => return Ok((table, None)),
+        Err(e) => crate::settings::json_error("programs.json", e),
+    };
+    let Ok(mut value) = serde_json::from_str::<Value>(text) else { return Err(error) };
+    let mut ignored = vec![];
+    for (key, entry) in value.get_mut("programs").and_then(Value::as_object_mut).into_iter().flatten() {
+        let Some(entry) = entry.as_object_mut() else { continue };
+        let Some(model) = entry.get("model") else { continue };
+        if model.as_array().is_some_and(|args| args.iter().all(Value::is_string)) { continue; }
+        match model.as_str().filter(|arg| arg.contains("{model}") && !arg.contains(char::is_whitespace)).map(str::to_owned) {
+            Some(arg) => { entry.insert("model".into(), json!([arg])); }
+            None => if entry.remove("model").is_some_and(|m| !m.is_null()) { ignored.push(format!("programs.{key}.model")); }
+        }
+    }
+    let Ok(table) = serde_json::from_value::<Table>(value) else { return Err(error) };
+    let ignored = (!ignored.is_empty()).then(|| format!("programs.json: {} ignored. `model` is a list of arguments, such as [\"--model\", \"{{model}}\"]. The rest of the file is applied.", ignored.join(", ")));
+    Ok((table, ignored))
 }
 
 /// How a terminal shows: from the agent's own report (`app`), else the
@@ -838,6 +1120,24 @@ mod tests {
     fn t() -> Table {
         serde_json::from_str(BUILT_IN).unwrap()
     }
+
+    #[test]
+    fn a_wrong_shaped_model_leaves_out_only_itself() {
+        let (table, ignored) = parse(r#"{"shells":["myshell"],"programs":{
+            "claude":{"name":"Mine","model":"opus"},
+            "one":{"run":["one"],"model":"--model={model}"},
+            "two":{"model":{"flag":"-m"}},
+            "three":{"model":null}}}"#).unwrap();
+        assert_eq!(table.shells, ["myshell"]);
+        assert_eq!(table.programs["claude"].name.as_deref(), Some("Mine"));
+        assert!(table.programs["claude"].model.is_empty(), "the shipped one stays");
+        assert_eq!(table.programs["one"].model, ["--model={model}"]);
+        assert_eq!(table.programs["one"].run, ["one"]);
+        let ignored = ignored.unwrap();
+        assert!(ignored.contains("programs.claude.model, programs.two.model ignored") && !ignored.contains("three"), "{ignored}");
+        // Another mistake is still the whole file's, with its place.
+        assert!(parse("{\"programs\":{\"x\":{\"model\":\"opus\",\"run\":1}}}").err().unwrap().starts_with("programs.json:1:"));
+    }
     fn key(app: Option<&str>, argv: &[&str]) -> String {
         let argv: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
         resolve(&t(), app, &argv)["key"].as_str().unwrap().to_owned()
@@ -861,6 +1161,51 @@ mod tests {
     }
 
     #[test]
+    fn the_chats_agents_come_in_the_order_of_their_names() {
+        assert_eq!(headless_programs().iter().map(|k| k.0.as_str()).collect::<Vec<_>>(), ["claude", "codex"], "Claude Code, Codex");
+        TABLE.with(|t| t.borrow_mut().programs.get_mut("codex").unwrap().name = Some("a codex".into()));
+        assert_eq!(headless_programs().iter().map(|k| k.0.as_str()).collect::<Vec<_>>(), ["codex", "claude"], "no agent is favored");
+    }
+
+    #[test]
+    fn headless_data_parses_and_builds_commands() {
+        let table = t();
+        let claude = table.programs["claude"].headless.clone().unwrap();
+        assert_eq!(claude.format, EventFormat::ClaudeStreamJson);
+        assert_eq!(claude.approval, ApprovalTransport::ControlStdio);
+        let argv = claude.command(&Launch { model: "opus", effort: "high", session: Some(&SessionId("abc".into())), instructions: "be brief", mode: Mode::Chat(Inherit::None) }).unwrap();
+        let at = |flag: &str| argv.iter().position(|a| a == flag).map(|i| argv[i + 1].as_str());
+        assert_eq!((at("--model"), at("--effort"), at("--resume")), (Some("opus"), Some("high"), Some("abc")));
+        assert_eq!(at("--permission-prompt-tool"), Some("stdio"));
+        assert_eq!(at("--system-prompt"), Some("be brief"));
+        // The chat: its own tools, nothing of the user's, and never `--bare`, which skips their login.
+        assert_eq!((at("--tools"), at("--allowedTools"), at("--setting-sources")), (Some("AskUserQuestion"), Some("mcp__canopy"), Some("")));
+        assert!(at("--mcp-config").unwrap().contains("\"type\":\"sdk\"") && argv.contains(&"--strict-mcp-config".to_owned()) && !argv.contains(&"--bare".to_owned()));
+        let all = claude.command(&Launch { mode: Mode::Chat(Inherit::All), ..Launch::default() }).unwrap();
+        assert!(!all.contains(&"--strict-mcp-config".to_owned()) && !all.contains(&"--setting-sources".to_owned()));
+        let job = claude.command(&Launch::default()).unwrap();
+        assert!(job.windows(2).any(|w| w == ["--tools", ""]) && !job.contains(&"--mcp-config".to_owned()));
+        let bare = claude.command(&Launch::default()).unwrap();
+        assert!(!bare.contains(&"--model".to_owned()) && !bare.contains(&"--resume".to_owned()));
+        assert!(claude.command(&Launch { model: "--dangerously-skip-permissions", ..Launch::default() }).is_err());
+        assert!(claude.command(&Launch { session: Some(&SessionId("-x".into())), ..Launch::default() }).is_err());
+        let codex = table.programs["codex"].headless.clone().unwrap();
+        assert_eq!(codex.format, EventFormat::CodexAppServer);
+        assert_eq!(codex.models, ModelSource::Rpc { args: vec![] });
+        assert_eq!(codex.restrict.sandbox, Some(Sandbox::ReadOnly));
+        let chat = codex.command(&Launch { mode: Mode::Chat(Inherit::None), ..Launch::default() }).unwrap();
+        assert_eq!(chat[..2], ["codex", "app-server"]);
+        assert!(chat.contains(&"features.shell_tool=false".to_owned()) && chat.contains(&"project_doc_max_bytes=0".to_owned()));
+        assert_eq!(helper_argv(&ProgramKey("claude".into()), HelperMode::Auto, None).unwrap(), ["claude", "--permission-mode", "auto"]);
+        assert_eq!(helper_argv(&ProgramKey("claude".into()), HelperMode::Auto, Some("opus[1m]")).unwrap()[3..], ["--model", "opus[1m]"]);
+        for bad in ["--dangerously-skip-permissions", "a b", "", "x;y"] { assert!(model_args(&ProgramKey("codex".into()), bad).is_err(), "{bad}"); }
+        assert!(helper_argv(&ProgramKey("pi".into()), HelperMode::Auto, Some("x")).unwrap_err().contains("takes no model"));
+        assert_eq!(helper_argv(&ProgramKey("codex".into()), HelperMode::Bypass, None).unwrap().last().unwrap(), "--dangerously-bypass-approvals-and-sandbox");
+        assert_eq!(helper_argv(&ProgramKey("pi".into()), HelperMode::Auto, None).unwrap(), ["pi"], "no flag of its own: left alone");
+        assert!(table.programs["pi"].headless.is_none());
+    }
+
+    #[test]
     fn skill_folders_follow_startable_entries_and_overrides() {
         let mut table = t();
         assert_eq!(table.programs["claude"].skills.as_deref(), Some("~/.claude/skills"));
@@ -878,7 +1223,8 @@ mod tests {
         let original = TABLE.with(|t| t.replace(table));
         let folders = skill_folders();
         TABLE.with(|t| t.replace(original));
-        assert_eq!(folders, vec![("agent-a".into(), crate::mods::home().join("skills"), false), ("agent-b".into(), "/custom/skills".into(), false)]);
+        // skill_home, not home: agent terminals inside a dev window set CANOPY_SKILL_HOME.
+        assert_eq!(folders, vec![("agent-a".into(), skill_home().join("skills"), false), ("agent-b".into(), "/custom/skills".into(), false)]);
     }
 
     #[test]
@@ -891,9 +1237,12 @@ mod tests {
         assert!(hooks["UserPromptSubmit"].to_string().contains("hook wire"));
         assert_eq!(hooks["PreToolUse"][0]["matcher"], "Bash");
         assert!(hooks["PreToolUse"].to_string().contains("hook work"));
-        assert!(table.programs["claude"].launch_settings.as_ref().unwrap().to_string().contains("Bash(canopy wire:*)"));
-        assert!(!hooks.to_string().contains("hook idle"), "children report with hc send, not a Stop hook");
-        assert!(note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
+        // A helper must never be stopped by a permission prompt for the commands it is told to use.
+        let allowed = table.programs["claude"].launch_settings.as_ref().unwrap().to_string();
+        assert!(allowed.contains("Bash(canopy wire:*)") && !allowed.contains("canopy pane"), "only device helpers skip prompts for pane and verify");
+        assert!(["pane", "verify"].iter().all(|verb| table.programs["claude"].device_flags.join(" ").contains(&format!("Bash(canopy {verb}:*)"))));
+        assert!(!hooks.to_string().contains("hook idle"), "children report with canopy send, not a Stop hook");
+        assert!(note.contains("canopy send") && !note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
         let codex = &table.programs["codex"];
         assert_eq!(codex.hook_format, Some(HookFormat::CodexConfig));
         assert!(codex.flags.join(" ").contains("developer_instructions={note_json}"));
@@ -901,6 +1250,12 @@ mod tests {
         assert!(codex_hooks.contains("hooks.Stop=") && codex_hooks.contains("hook plan codex"));
         assert!(codex_hooks.contains("hooks.SessionStart=") && codex_hooks.contains("hooks.UserPromptSubmit="));
         assert!(codex_hooks.contains("hooks.PreToolUse=") && codex_hooks.contains("hook work"));
+        // Notifications ride a second Stop entry and Codex's PermissionRequest; the plan hook stays.
+        assert!(codex_hooks.contains("hook notify finished") && codex_hooks.contains("hook plan codex"));
+        assert!(codex_hooks.contains("hooks.PermissionRequest=") && codex_hooks.contains("hook notify permission"));
+        assert_eq!(hooks["Notification"][0]["hooks"][0]["command"], "{canopy} hook notify claude-notification");
+        assert!(hooks["Stop"].to_string().contains("hook notify finished"));
+        assert!(hooks["StopFailure"].to_string().contains("hook notify claude-failure"));
         for entry in [&table.programs["claude"], codex] {
             assert!(!entry.hooks.as_ref().unwrap().to_string().contains("\"canopy "), "hooks run the app home's CLI link, never a bare PATH lookup");
         }

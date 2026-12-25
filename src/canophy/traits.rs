@@ -83,6 +83,7 @@ pub const BROWSER: WorldSize = WorldSize::new(960., 680.);
 /// A phone in its bezel (about 1:2) under the header.
 pub const SIM: WorldSize = WorldSize::new(340., 700.);
 
+
 /// The declared behavior of a pane of `kind`.
 pub fn traits(kind: &Kind) -> Traits {
     let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, scrolls: false, enter: Enter::Never, content: Content::Text };
@@ -98,6 +99,14 @@ pub fn traits(kind: &Kind) -> Traits {
             Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), dockable: shape.dock, scrolls: shape.scroll, content: Content::Mod, ..base }
         }
         Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, scrolls: true, enter: Enter::Click, content: Content::Page, ..base },
+        // An HTML visual rests as a still and goes live on double-click, like a page after that.
+        Kind::Visual { page: Some(_), .. } => Traits { default: BROWSER, dockable: true, zooms: true, scrolls: true, enter: Enter::DoubleClick, content: Content::Page, ..base },
+        // SVG and images draw like an image (the body takes region drags); an HTML visual's still
+        // where pages go live outside Canopy too, at page size.
+        Kind::Visual { path, page: None } => match crate::visual::Format::of(std::path::Path::new(path)) {
+            Some(crate::visual::Format::Html) => Traits { default: BROWSER, dockable: true, content: Content::Picture, ..base },
+            _ => Traits { fit: Fit::Natural, dockable: true, content: Content::Picture, ..base },
+        },
         Kind::Sim { .. } => Traits { default: SIM, dockable: true, content: Content::Device, ..base },
     }
 }

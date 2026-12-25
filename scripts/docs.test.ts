@@ -49,9 +49,11 @@ describe("CLI examples", () => {
 
 test("command reference comes from the catalog", () => {
   const page = commandPage(ref.commands);
+  expect(page.startsWith("---\ntitle: commands\ndescription: Every action you can run with canopy do.\n---\n<!-- Generated")).toBe(true);
   expect(page).toContain("## `pane.split`");
   expect(page).toContain("| `direction` | yes |");
   expect(page).toContain("Split a pane.");
-  expect(checkMarkdown("docs/wiki/Commands.md", page, ref)).toEqual([]);
+  expect(checkMarkdown("docs/site/content/commands.md", page, ref)).toEqual([]);
+  expect(commandPage([{ name: "a.b", about: "Save <temp> as `<pane>`.", args: [] }])).toContain("Save &lt;temp> as `<pane>`.");
 });
 

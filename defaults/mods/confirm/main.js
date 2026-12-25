@@ -1,6 +1,6 @@
 // Modified for Canopy.
 // Asks before something destructive, e.g. "Delete space?". Opened as a dialog.
-// Props: title, detail, panes? (icon, tint, name), command?, accept?, cancel?, destructive?, dontAsk?,
+// Props: title, detail, panes? (icon, tint, name), command?, accept?, cancel?, destructive?, dontAsk? (dontAskLabel? names the box),
 // alternate? ({ label, command, destructive? }: a second action, left of the main one).
 // Enter confirms (runs the command), Esc cancels.
 
@@ -16,8 +16,17 @@ export default class Confirm extends View {
 
   yes() {
     const p = props();
-    closeOverlay(p.overlay);
-    if (p.command) run(p.command.name, { ...(p.command.args ?? {}), ...(p.dontAsk && this.dontAsk ? { dont_ask: true } : {}) });
+    const accept = () => {
+      if (p.command) run(p.command.name, { ...(p.command.args ?? {}), ...(p.dontAsk && this.dontAsk ? { dont_ask: true } : {}) });
+    };
+    // An agent waiting for this answer reads a close before it as a no.
+    if (p.command?.args?.ask) {
+      accept();
+      closeOverlay(p.overlay);
+    } else {
+      closeOverlay(p.overlay);
+      accept();
+    }
   }
 
   // The second action never takes Enter: only a click picks it.
@@ -44,7 +53,7 @@ export default class Confirm extends View {
         .children(p.panes.map((pane, i) => div().id(`confirm-pane-${i}`).flex().items_center().gap(8).py(4)
           .child(pane.tint ? svg(pane.icon).size(16).flex_none().text_color(theme().muted) : image(pane.icon).w(16).h(16).flex_none())
           .child(div().flex_1().min_w(0).child(pane.name))))))
-      .when(p.dontAsk, (el) => el.child(ui.checkbox("dont-ask", this.dontAsk, "Don't ask again", (checked, cx) => { this.dontAsk = checked; cx.notify(); })))
+      .when(p.dontAsk, (el) => el.child(ui.checkbox("dont-ask", this.dontAsk, p.dontAskLabel ?? "Don't ask again", (checked, cx) => { this.dontAsk = checked; cx.notify(); })))
       .child(ui.footer(
         ui.button("no", p.cancel ?? (p.command ? "Cancel" : "Close")).on_click(close),
         ...(p.alternate ? [ui.button("other", p.alternate.label, p.alternate.destructive ? "destructive" : "secondary").on_click(() => this.other())] : []),

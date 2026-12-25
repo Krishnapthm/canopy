@@ -7,7 +7,7 @@ use crate::vt::{self, CursorShape, Rgb, Select, Vt};
 use ghostty_sys::*;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
-use gpui_base::input::{Input, InputEditorStyle, InputEvent, InputState};
+use gpui_base::input::{InputEvent, InputState};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -211,6 +211,8 @@ pub struct TerminalView {
     /// When the person last typed here: output right after is shown at once.
     typed_at: Cell<Option<Instant>>,
     redraw_queued: bool,
+    /// A `rest_soon` is waiting or packing.
+    resting: bool,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
     /// Search UI and query belong to this terminal view, not the window. Each
@@ -247,6 +249,9 @@ thread_local! {
     /// Terminals with output waiting for the next tick of the output clock.
     static OUTPUT_CLOCK: RefCell<Vec<WeakEntity<TerminalView>>> = const { RefCell::new(Vec::new()) };
 }
+
+/// How long a terminal stays as it is before it gives memory back (`TerminalView::rest_soon`).
+const REST: Duration = Duration::from_secs(2);
 
 /// The window's frame number, counted where the window renders.
 static FRAME: AtomicU64 = AtomicU64::new(0);
@@ -409,6 +414,7 @@ impl TerminalView {
             standalone: false,
             typed_at: Cell::new(None),
             redraw_queued: false,
+            resting: false,
             scrolled: point(0.0, 0.0),
             search_open: false,
             search_keys: false,
@@ -589,6 +595,12 @@ impl TerminalView {
         (grid.vt.cols, grid.vt.rows)
     }
 
+    /// Whether it is laid out as a canvas cell, not to fill a tab's pane.
+    #[cfg(test)]
+    pub(crate) fn on_canvas_test(&self) -> bool {
+        self.body.is_some() || self.rest.is_some() || self.wheel_needs_focus
+    }
+
     pub fn focus_handle(&self) -> &FocusHandle {
         &self.focus
     }
@@ -605,7 +617,15 @@ impl TerminalView {
         }
     }
 
+    /// Fills whatever it is drawn in, as in a tab; the canvas sets its own layout before it draws it.
+    pub fn leave_canvas(&mut self, cx: &mut Context<Self>) {
+        (self.scale, self.body, self.rest, self.corner) = (1.0, None, None, 0.0);
+        (self.tile_zoom, self.wheel_needs_focus) = (None, false);
+        cx.notify();
+    }
+
     /// The text zoom this terminal draws at: the tile view's while tiled, else its own.
+    #[cfg(test)]
     pub fn text_zoom(&self) -> f32 {
         self.tile_zoom.unwrap_or(self.font_zoom)
     }
@@ -729,13 +749,45 @@ impl TerminalView {
         if self.on_screen_this_frame() && self.grid.borrow_mut().vt.shows_change() {
             self.redraw_soon(cx);
         }
+        self.rest_soon(cx);
         open
+    }
+
+    /// Gives back memory nothing is using: history out of view is packed, and a terminal off
+    /// screen lets go of its drawing. Waits `REST` first, so a burst of output, a scroll or a
+    /// quick look elsewhere costs nothing, then works a millisecond at a time between frames.
+    /// Asks for no timer when there is nothing to give back.
+    pub fn rest_soon(&mut self, cx: &mut Context<Self>) {
+        if self.resting || !self.can_rest() { return; }
+        self.resting = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            while let Ok(true) = this.update(cx, |this, _| {
+                if !this.on_screen_this_frame() {
+                    let mut g = this.grid.borrow_mut();
+                    if g.vt.holds_drawing() { g.vt.forget_drawing(); }
+                    g.painted = Vec::new();
+                }
+                this.resting = this.grid.borrow_mut().vt.pack_some();
+                this.resting
+            }) {
+                cx.background_executor().timer(Duration::from_millis(8)).await;
+            }
+        }).detach();
+    }
+
+    fn can_rest(&self) -> bool {
+        let g = self.grid.borrow();
+        g.vt.wants_packing() || (g.vt.holds_drawing() && !self.on_screen_this_frame())
     }
 
     #[cfg(test)]
     pub(crate) fn ingest_test(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
         self.ingest([Stream::Data(bytes.to_vec())], cx);
     }
+
+    #[cfg(test)]
+    pub(crate) fn holds_drawing_test(&self) -> bool { self.grid.borrow().vt.holds_drawing() }
 
     #[cfg(test)]
     pub(crate) fn first_row_test(&self) -> String {
@@ -983,7 +1035,7 @@ impl TerminalView {
         };
         // Re-applied on every open, so a theme change while the bar was closed
         // doesn't leave the field with the old colors.
-        input.update(cx, |state, _| state.set_editor_style(find_input_style()));
+        input.update(cx, |state, _| state.set_editor_style(crate::find::input_style()));
 
         self.search_open = true;
         self.search_keys = true;
@@ -1465,6 +1517,14 @@ fn image_file(item: &ClipboardItem) -> Option<std::path::PathBuf> {
         ClipboardEntry::Image(i) => Some(i),
         _ => None,
     })?;
+    save_image(image)
+}
+
+/// A pasted image as a file of its own, in the temporary folder.
+pub(crate) fn save_image(image: &gpui::Image) -> Option<std::path::PathBuf> { save_image_in(image, &std::env::temp_dir()) }
+
+/// [`save_image`] in a folder of the caller's.
+pub(crate) fn save_image_in(image: &gpui::Image, dir: &std::path::Path) -> Option<std::path::PathBuf> {
     let (format, bytes) = paste_image_bytes(image.format, &image.bytes)?;
     let ext = match format {
         ImageFormat::Jpeg => "jpg",
@@ -1474,7 +1534,7 @@ fn image_file(item: &ClipboardItem) -> Option<std::path::PathBuf> {
         _ => "png",
     };
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    let path = std::env::temp_dir().join(format!("herdr-paste-{stamp}.{ext}"));
+    let path = dir.join(format!("herdr-paste-{stamp}.{ext}"));
     std::fs::write(&path, bytes).ok()?;
     Some(path)
 }
@@ -2075,19 +2135,6 @@ fn row_ops(row: &[vt::Cell], cell: Size<Pixels>, cursor: Option<usize>, window: 
     ops
 }
 
-/// The find field's editor colors, following the theme at open time.
-fn find_input_style() -> InputEditorStyle {
-    InputEditorStyle {
-        foreground: crate::settings::color("foreground"),
-        muted_foreground: crate::settings::color("muted"),
-        background: crate::settings::color("input"),
-        border: crate::settings::color("border"),
-        selection: crate::settings::color("selection"),
-        caret: crate::settings::color("foreground"),
-        ..InputEditorStyle::default()
-    }
-}
-
 /// `corner` rounds the background's bottom corners to sit inside a rounded pane frame.
 fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, corner: Pixels, window: &mut Window, cx: &mut App) {
     crate::bench::count(&crate::bench::GRID);
@@ -2389,6 +2436,7 @@ impl EntityInputHandler for TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.redraw_queued = false;
+        self.rest_soon(cx);
         crate::bench::count(&crate::bench::TERMINAL);
         let terminal_focused = self.focus.is_focused(window);
         if terminal_focused {
@@ -2631,79 +2679,20 @@ impl Render for TerminalView {
                 .size_full(),
             )
             .when_some(search_input, |d, input| {
-                d.child(
-                    div()
-                        .flex()
-                        .id(SharedString::from(format!("find-bar-{address}")))
-                        .debug_selector(|| "find-bar".to_owned())
-                        .absolute()
-                        .top_2()
-                        .right_2()
-                        .w_full()
-                        .max_w(px(460.0))
-                        .h(px(38.0))
-                        .gap_1()
-                        .items_center()
-                        .px_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(crate::settings::color("border"))
-                        .bg(crate::settings::color("popover"))
-                        .shadow_md()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(div().flex_1().min_w(px(48.0)).h_full().child(Input::new(&input)))
-                        .child(div().w(px(58.0)).text_xs().text_color(crate::settings::color("muted")).child(search_label))
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-next-{address}")))
-                                .debug_selector(|| "find-up".to_owned())
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.queue_search_navigation(false, cx);
-                                    this.focus_search_input(window, cx);
-                                }))
-                                .child("↑"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-prev-{address}")))
-                                .debug_selector(|| "find-down".to_owned())
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.queue_search_navigation(true, cx);
-                                    this.focus_search_input(window, cx);
-                                }))
-                                .child("↓"),
-                        )
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("find-close-{address}")))
-                                .w(px(26.0))
-                                .h(px(26.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .hover(|d| d.bg(crate::settings::color("hover")))
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)))
-                                .child("×"),
-                        ),
-                )
+                d.child(crate::find::bar(
+                    &address,
+                    &input,
+                    search_label,
+                    cx.listener(|this, _, window, cx| {
+                        this.queue_search_navigation(false, cx);
+                        this.focus_search_input(window, cx);
+                    }),
+                    cx.listener(|this, _, window, cx| {
+                        this.queue_search_navigation(true, cx);
+                        this.focus_search_input(window, cx);
+                    }),
+                    cx.listener(|this, _, window, cx| this.close_search(window, cx)),
+                ))
             })
             .when_some(ended, |d, why| {
                 d.child(

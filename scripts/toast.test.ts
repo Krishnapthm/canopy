@@ -65,3 +65,10 @@ test("a kept toast can be closed after collapsing it", () => {
   h.clicks["toast-close"](null, h.cx);
   expect(h.closed).toEqual(["o1"]);
 });
+
+test("extra action buttons each run their own command and close the toast", () => {
+  const h = harness({ overlay: "o1", title: "Memory", actions: [{ label: "Show devices", name: "pane.focus", args: { pane: "p1" } }, { label: "Share devices instead", name: "config.set", args: { key: "verify.devices", value: "shared" } }] });
+  h.clicks["toast-act-1"](null, h.cx);
+  expect(h.actions).toEqual([["config.set", { key: "verify.devices", value: "shared" }]]);
+  expect(h.closed).toEqual(["o1"]);
+});

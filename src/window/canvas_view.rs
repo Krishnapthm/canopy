@@ -7,6 +7,10 @@ use canvas::SpaceId;
 use gpui::AnimationExt as _;
 use std::path::Path;
 
+#[cfg(test)]
+mod chat_pictures;
+#[cfg(test)]
+mod docs_pictures;
 mod wire_view;
 mod keyboard;
 mod tile;
@@ -14,13 +18,21 @@ mod terminal_header;
 mod helper_bar;
 mod comments_ui;
 mod file_view;
+mod viewer;
 use file_view::{FileHost, FileMode};
 use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
+mod orchestrator;
+pub(super) use orchestrator::Ask;
+mod surface;
+pub(in crate::window) use surface::Surface;
+pub(in crate::window) use pdf::has_pdf_header;
+mod verify;
 mod pane_commands;
 mod wired_close;
 pub(super) mod browser;
+mod visual_pane;
 #[cfg(all(target_os = "linux", feature = "cef-prototype"))]
 mod browser_cef;
 mod browser_mask;
@@ -95,6 +107,11 @@ pub(super) struct State {
     /// Rendered Markdown and JSONL files by path.
     previews: HashMap<String, Preview>,
     file_watches: HashMap<String, Task<()>>,
+    find: Option<viewer::FileFind>,
+    /// The last query, offered again when the bar reopens.
+    find_query: String,
+    /// Each open plan's text and unseen changes.
+    plan_texts: HashMap<String, viewer::PlanText>,
     /// Open paths whose watch failed. They are toasted once and not retried until closed.
     file_watch_failed: HashSet<String>,
     file_images: HashMap<String, Arc<gpui::RenderImage>>,
@@ -123,6 +140,9 @@ pub(super) struct State {
     modes: HashMap<(FileHost, String), FileMode>,
     /// Canvas file panes (by id) with unsaved text. The panel's draft is `dirty`.
     card_drafts: HashSet<String>,
+    /// The text an agent last wrote into each mod pane with `canvas.pane_set`, until someone else
+    /// changes it: what an agent may replace.
+    agent_text: HashMap<String, String>,
     switching_branches: HashSet<std::path::PathBuf>,
     /// The code block text last copied from a Markdown preview, shown with a check until its
     /// timer clears it.
@@ -142,6 +162,9 @@ pub(super) struct State {
     /// The folder button opened the panel for the file tree, with no tab needed.
     pub files: bool,
     pub popped: HashMap<String, WindowHandle<PopOut>>,
+    /// Devices (udid) the orchestrator booted: it may shut these down unasked.
+    // shortcut: one the user shut down and booted again elsewhere still counts until the app restarts.
+    pub booted_sims: std::collections::HashSet<String>,
     save: canvas::SaveSchedule,
     pub space_down: bool,
     pub hand: bool,
@@ -213,6 +236,14 @@ pub(super) struct State {
     pdf_drops: Vec<Entity<gpui_pdf::PdfView>>,
     /// Image paths that failed to load, so each toasts once.
     image_errors: HashSet<String>,
+    /// Visuals being redrawn, or whose newest file did not draw, by shown path (visual_pane.rs).
+    visual_redraw: HashMap<String, visual_pane::Redraw>,
+    /// When each visual folder's working file was last seen changed; visuals changed before
+    /// Canopy started (`visuals_since`) are not news.
+    visual_seen: HashMap<std::path::PathBuf, std::time::SystemTime>,
+    visuals_since: std::time::SystemTime,
+    /// Stills of HTML visuals made by an installed browser where there is no embedded web view.
+    visual_stills: HashMap<String, Arc<RenderImage>>,
 }
 
 /// Tile view of the current place (leaving it calls `State::untile`): the camera from before
@@ -321,7 +352,7 @@ impl State {
         self.file.as_ref().and_then(canvas::PanelTab::file)
     }
 
-    fn active_panel_pane(&self) -> Option<&str> {
+    pub(super) fn active_panel_pane(&self) -> Option<&str> {
         self.file.as_ref().and_then(canvas::PanelTab::pane).map(String::as_str)
     }
 
@@ -374,6 +405,9 @@ impl State {
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
             file_watches: HashMap::new(),
+            find: None,
+            find_query: String::new(),
+            plan_texts: HashMap::new(),
             file_watch_failed: HashSet::new(),
             file_images: HashMap::new(),
             outlines: RefCell::default(),
@@ -394,6 +428,7 @@ impl State {
             active_dock: Default::default(),
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
+            agent_text: HashMap::new(),
             switching_branches: HashSet::new(),
             copied_code: None,
             dirty: HashMap::new(),
@@ -405,6 +440,7 @@ impl State {
             recent: Vec::new(),
             files: false,
             popped: HashMap::new(),
+            booted_sims: Default::default(),
             save: canvas::SaveSchedule::default(),
             space_down: false,
             hand: false,
@@ -449,6 +485,10 @@ impl State {
             pdfs: HashMap::new(),
             pdf_drops: Vec::new(),
             image_errors: HashSet::new(),
+            visual_redraw: HashMap::new(),
+            visual_seen: HashMap::new(),
+            visuals_since: std::time::SystemTime::now(),
+            visual_stills: HashMap::new(),
         }
     }
     /// The requested camera before animation finishes, for keyboard integration tests.
@@ -466,6 +506,11 @@ impl State {
     /// Law 12: tile view locks the canvas. The one answer every input path reads (`step` drops
     /// what the person does by hand; hover cursors and presses ask it too).
     pub(super) fn locked(&self) -> bool { self.tile.is_some() }
+
+    /// What tile view holds (empty: everything); `None`: it is off.
+    pub(super) fn tiled(&self) -> Option<Vec<String>> {
+        self.tile.as_ref().map(|t| if t.all { vec![] } else { t.order.clone() })
+    }
 
     /// Turns tile view off, putting back the camera and geometry from before it. A cell expanded or
     /// collapsed while tiled keeps that and only goes back to its spot; their keys are
@@ -644,6 +689,9 @@ fn return_popped_pane(owner: WindowHandle<AppWindow>, addr: &str, cx: &mut App) 
 const USAGE_POPUP: &str = "agent-usage";
 const QUICK_POPUP: &str = "quick-commands";
 
+/// The New space dialog's overlay id.
+pub(super) const SPACE_DIALOG: &str = "space-new";
+
 impl AppWindow {
     /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
     pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -719,7 +767,7 @@ impl AppWindow {
         self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
                 canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return c.space.clone(),
-                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => return c.space.clone(),
+                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return c.space.clone(),
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
             };
@@ -867,6 +915,7 @@ impl AppWindow {
     /// chrome, or the open Files panel (its text scrolls and pinches as itself).
     fn canvas_input_covered(&self, position: Point<Pixels>) -> bool {
         self.canvas_overlay_at(position)
+            || self.orchestrator_at(position)
             || self.canvas_chrome_at(position)
             || self.files_panel_at(position)
             || self.layout_overlay_bounds.borrow().iter().any(|b| b.contains(&position))
@@ -1192,7 +1241,7 @@ impl AppWindow {
             .iter()
             .map(|i| {
                 doc.panes.get(*i)
-                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => None })
+                    .and_then(|c| match &c.kind { canvas::Kind::Sub { parent, .. } => Some(parent.as_str()), canvas::Kind::Terminal { .. } => self.live.get(&c.id)?["parent"].as_str(), canvas::Kind::File { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => None })
                     .and_then(|p| indices.iter().position(|j| ids[*j] == p))
             })
             .collect();
@@ -1224,8 +1273,22 @@ impl AppWindow {
     }
     pub(super) fn tile_geometry_changed(&self, window: &Window) -> bool {
         self.canvas_state.tile.as_ref().is_some_and(|tile| {
-            tile.window != window_size(window) || tile.screen != self.tile_screen(tile.size, window)
+            tile.window != self.tile_window(window) || tile.screen != self.tile_screen(tile.size, window)
         })
+    }
+
+    /// Whether tile view would hold this pane now. Only terminals, agents and sub-agent cells
+    /// join; every other pane stays where it is, under the tiles.
+    pub(super) fn joins_tiles(&self, c: &canvas::Pane) -> bool {
+        let doc = &self.canvas_state.doc;
+        doc.shown(c) && c.pinned.is_none() && !c.boxed() && !self.canvas_state.popped.contains_key(&c.id)
+            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()))
+    }
+
+    /// The window less what the orchestrator takes beside the canvas: tiles keep to this size.
+    fn tile_window(&self, window: &Window) -> canophy::Point {
+        let [w, h] = window_size(window);
+        [w - self.orchestrator_inset(window), h]
     }
 
     /// Canvas-local screen area the splits share before reserving space for pills.
@@ -1280,8 +1343,8 @@ impl AppWindow {
             self.canvas_command("panel.close", window, cx);
             if self.canvas_state.dock_content().is_some() { return; }
         }
+        let win = self.tile_window(window);
         let state = &mut self.canvas_state;
-        let win = window_size(window);
         if let Some(t) = &mut state.tile {
             t.size = [t.size[0] + win[0] - t.window[0], t.size[1] + win[1] - t.window[1]];
             t.window = win;
@@ -1304,11 +1367,8 @@ impl AppWindow {
         let camera = self.canvas_state.motion.camera.target().unwrap_or(doc.camera);
         let area = self.canvas_state.tile.as_ref().map_or(camera, |t| t.camera);
         let origin = area.origin();
-        // Only terminals, agents and sub-agent cells join tile view: expanded ones tile; pills (and
-        // space cards on Home) line up. Every other pane stays where it is, under the tiles.
-        let shown = |c: &canvas::Pane| doc.shown(c) && c.pinned.is_none() && !c.boxed() && !state.popped.contains_key(&c.id)
-            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()));
-        let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| shown(&doc.panes[*i])).collect();
+        // Expanded members tile; pills (and space cards on Home) line up.
+        let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| self.joins_tiles(&doc.panes[*i])).collect();
         let (tiled, pilled): (Vec<usize>, Vec<usize>) = cards.into_iter().partition(|i| doc.panes[*i].size().is_some());
         let spaces: Vec<usize> = (0..doc.spaces.len()).filter(|i| doc.room.is_none()
             && !self.model.spaces.iter().any(|s| s.id == doc.spaces[*i].space && root_space(s))).collect();
@@ -1553,11 +1613,13 @@ impl AppWindow {
 
     /// Cmd+W: close the active Files tab when the panel has the focus, else the one selected pane.
     pub(super) fn close_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Typing in the orchestrator, Cmd+W closes it, never a pane behind it.
+        if self.surface.has_focus(window, cx) { return self.close_orchestrator(window, cx); }
         if let Some(id) = self.popped_pane(window) { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
         // A closed panel has no active tab, so a stale panel click does not swallow the key.
         if let Some(tab) = self.canvas_state.file.clone().filter(|_| self.canvas_state.close_panel_focus) {
             if let canvas::PanelTab::Pane(id) = &tab {
-                if self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.url().is_some()) {
+                if self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.is_browser()) {
                     return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx);
                 }
             }
@@ -1566,10 +1628,16 @@ impl AppWindow {
         let [id] = self.canvas_state.selected.as_slice() else { return };
         let id = id.clone();
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id && self.canvas_state.doc.shown(p)) else { return };
-        if pane.url().is_some() { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
+        if pane.is_browser() { return self.run("canvas.browser_tab_close", json!({"pane":id}), window, cx); }
         if pane.text().is_some() { return self.confirm_close_written(vec![id], window, cx); }
         if pane.boxed() { return self.close_boxed_panes(&[id], cx); }
         self.close_canvas_cell(&json!({"terminal":id}), window, cx);
+    }
+
+    /// The first of the panes `list` names that holds text, which closing would delete.
+    pub(super) fn written_pane(&self, list: &Value) -> Option<String> {
+        list.as_array()?.iter().filter_map(Value::as_str)
+            .find(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == *id && p.text().is_some())).map(str::to_owned)
     }
 
     /// Closes the selected cell with confirmation appropriate to its current kind.
@@ -2254,6 +2322,18 @@ impl AppWindow {
         }
         slots
     }
+    /// Selects the Files panel tab of a dockable mod pane kind (`mod:changes`), or docks a new one.
+    pub(in crate::window) fn show_dock(&mut self, kind: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &self.canvas_state;
+        // The strip's own ownership rules, so a pane with no explicit space is found too.
+        let open = state.panel_tabs()
+            .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
+            .cloned();
+        match open {
+            Some(tab) => self.select_panel_tab(Some(tab), window, cx),
+            None => self.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
+        }
+    }
     /// Starts a pending review and selects the matching plan tab in the dock.
     pub(super) fn begin_plan_review(
         &mut self,
@@ -2287,11 +2367,12 @@ impl AppWindow {
                 return Err("Finish the open comment before reviewing a plan".into());
             }
         }
-        self.open_plan_tab(&path, Some(terminal.clone()), Some(terminal), window, cx)?;
+        self.place_plan(&path, Some(terminal.clone()), Some(terminal), PlanIntent::Review, window, cx)?;
         self.set_file_mode(&path, FileMode::Preview, None, window, cx)?;
         for view in self.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
             view.update(cx, |view, cx| view.set_text(&content, cx));
         }
+        self.plan_revision_shown(&path, &content, window, cx);
         let revision = request.sha256.clone();
         self.plan_reviews.insert(path, super::PlanReviewWait { id, request, revision, reply });
         if let Some(space) = origin.filter(|space| self.canvas_state.active_dock_space() != Some(space.as_str())) {
@@ -2331,7 +2412,7 @@ impl AppWindow {
             self.canvas_state.show_dock_tab(tab, owner);
         } else if request.plan {
             let terminal = request.terminal;
-            if let Err(error) = self.open_plan_tab(path, Some(terminal.clone()), Some(terminal), window, cx) {
+            if let Err(error) = self.place_plan(path, Some(terminal.clone()), Some(terminal), PlanIntent::Edit, window, cx) {
                 self.command_error("Open plan editor", &error, window, cx);
                 return Err("");
             }
@@ -2432,8 +2513,20 @@ impl AppWindow {
     pub(super) fn open_plan_tab(
         &mut self,
         path: &str,
+        opener: Option<crate::comments::AgentAddr>,
+        wire: Option<crate::comments::AgentAddr>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, String> {
+        self.place_plan(path, opener, wire, PlanIntent::Show, window, cx)
+    }
+
+    fn place_plan(
+        &mut self,
+        path: &str,
         mut opener: Option<crate::comments::AgentAddr>,
         mut wire: Option<crate::comments::AgentAddr>,
+        intent: PlanIntent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
@@ -2472,6 +2565,10 @@ impl AppWindow {
                 action: Some(("preview.open".into(), json!({"path":path}))),
             }, window, cx);
         }
+        let existing = open_plan(&self.canvas_state.doc, &path);
+        if let Some(open) = existing {
+            return self.show_open_plan(open, path, opener, wire, intent, window, cx);
+        }
         let (point, space) = wire.as_ref().and_then(|address| {
             let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == address.0 && pane.terminal().is_some())?;
             let rect = self.wire_cell(&self.canvas_state.doc, &address.0).unwrap_or(pane.rect.array());
@@ -2488,6 +2585,82 @@ impl AppWindow {
                 && self.canvas_state.doc.connect(&pane, &address.0)
         });
         self.canvas_changed(cx);
+        Ok(json!({"kind":"plan","pane":pane,"path":path,"wired":wired}))
+    }
+
+    /// A plan that is already open is shown where it is. Only a plan under review or edit moves
+    /// from its canvas pane into a tab, which holds the approval and editor controls.
+    fn show_open_plan(
+        &mut self,
+        open: OpenPlan,
+        path: String,
+        opener: Option<crate::comments::AgentAddr>,
+        wire: Option<crate::comments::AgentAddr>,
+        intent: PlanIntent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, String> {
+        let origin = opener.as_ref().map(|address| address.0.clone());
+        let pane = match open {
+            OpenPlan::Card(pane) if intent == PlanIntent::Show && !self.plan_reviews.contains_key(&path) => {
+                if self.canvas_state.doc.panes.iter().any(|p| p.id == pane && self.canvas_state.doc.shown(p)) {
+                    self.toast_out_of_view(&pane, window, cx);
+                } else {
+                    self.toast(Toast {
+                        title: "Plan is open in another space".into(), body: None, level: Level::Info,
+                        action: Some(("pane.focus".into(), json!({"pane":pane}))),
+                    }, window, cx);
+                }
+                pane
+            }
+            OpenPlan::Card(pane) => {
+                self.open_preview(json!({"path":path,"role":"plan","opener":opener,"pane_id":pane}), false, window, cx);
+                pane
+            }
+            OpenPlan::Tab { tab, pane } => {
+                let tab = match (tab, opener) {
+                    (canvas::PanelTab::File { path, role, opener: old, pane_id }, new) =>
+                        canvas::PanelTab::File { path, role, opener: new.or(old), pane_id },
+                    (tab @ canvas::PanelTab::Pane(_), _) => tab,
+                };
+                if let Some(saved) = self.canvas_state.doc.panel.tabs.iter_mut().find(|saved| **saved == tab) {
+                    *saved = tab.clone();
+                }
+                let state = &mut self.canvas_state;
+                if state.panel_tabs().any(|here| *here == tab) {
+                    if state.file_path() != Some(&path) && state.file_path().is_some_and(|file| state.dirty.contains_key(file)) {
+                        return Err("Save or discard the open Source draft first.".into());
+                    }
+                    if !self.finish_open_text_comment(window, cx) {
+                        return Err("Finish the open comment first.".into());
+                    }
+                    // An agent reopening its plan must not take the keyboard.
+                    self.bring_tab_forward(tab, window, cx);
+                } else {
+                    // Another space: it shows there, and this one stays put.
+                    let owner = state.panel_tab_space(&tab);
+                    state.show_dock_tab(tab, owner.clone());
+                    if let Some(space) = owner {
+                        self.toast(Toast {
+                            title: "Plan is open in another space".into(), body: None, level: Level::Info,
+                            action: Some(("space.select".into(), json!({"id":space.0}))),
+                        }, window, cx);
+                    }
+                }
+                pane
+            }
+        };
+        let target = crate::comments::Target::Plan(Path::new(&path).to_owned());
+        if let Some(origin) = origin {
+            self.canvas_state.comment_ui.entry(target.clone()).and_modify(|state| state.target = Some(origin.clone()))
+                .or_insert_with(|| comments_ui::State::for_origin(Some(origin.clone())));
+        }
+        self.load_comment_set(target, window, cx)?;
+        let wired = wire.as_ref().is_some_and(|address| {
+            !self.is_quick_command(&address.0) && self.canvas_state.doc.connect(&pane, &address.0)
+        });
+        self.canvas_changed(cx);
+        cx.notify();
         Ok(json!({"kind":"plan","pane":pane,"path":path,"wired":wired}))
     }
 
@@ -2694,6 +2867,7 @@ impl AppWindow {
     /// (its grid reflows with the pane, including during edge scrolling), and a PDF's page
     /// display and destination raster scales. Runs after `sync_viewport`, so render only reads.
     pub(in crate::window) fn sync_panes(&mut self, cx: &mut Context<Self>) {
+        self.sync_plan_marks(cx);
         let state = &self.canvas_state;
         let now = std::time::Instant::now();
         let motion = &state.motion.camera;
@@ -2727,7 +2901,7 @@ impl AppWindow {
                     });
                 }
                 canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. }
-                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } => {}
+                | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } => {}
             }
         }
         if let Some(id) = state.active_panel_pane()
@@ -2789,8 +2963,13 @@ impl AppWindow {
         let canonical = path.canonicalize().map_err(|e| format!("Can't open {name}: {e}"))?
             .to_string_lossy().into_owned();
         let kind = file_kind(Path::new(&canonical));
-        self.validate_preview(Path::new(&canonical), kind)?;
-        let (kind, natural) = match kind {
+        // A file under .canopy/visuals opens as a visual: same placement, reuse and wiring.
+        let visual = crate::visual::Visual::parse(Path::new(&canonical));
+        if visual.is_some() { crate::visual::check(Path::new(&canonical)).map_err(|e| format!("Can't open {name}: {e}"))?; }
+        else { self.validate_preview(Path::new(&canonical), kind)?; }
+        let (kind, natural) = if visual.is_some() {
+            (visual_pane::kind(&canonical), visual_pane::natural(Path::new(&canonical)))
+        } else { match kind {
             FileKind::Image => {
                 let (w, h) = self.open_image(path, &canonical).map_err(|_| format!("Can't open {name}: not a readable image"))?;
                 let natural = canophy::Natural { content: canophy::WorldSize::new(w as f32, h as f32), chrome: canophy::WorldSize::default() };
@@ -2799,19 +2978,27 @@ impl AppWindow {
             FileKind::Pdf => (canvas::Kind::Pdf { path: canonical.clone(), highlights: vec![] }, None),
             FileKind::Svg | FileKind::Word | FileKind::Html | FileKind::Markdown | FileKind::Jsonl | FileKind::Text =>
                 (canvas::Kind::File { path: canonical.clone(), role }, None),
-        };
+        } };
         let path = canonical;
+        let visual_dir = visual.map(|v| v.dir());
         let doc = &mut self.canvas_state.doc;
         // An HTML file showing its Preview is a browser pane on the canvas; reopening keeps it.
         let reuse = doc.panes.iter().find(|p| doc.docked(&p.id) == docked && (!docked || p.space == space)
-            && (p.path() == Some(path.as_str()) ||
+            && (p.path() == Some(path.as_str()) || visual_dir.as_deref().is_some_and(|dir| visual_pane::shows(p, dir)) ||
                 matches!(&p.kind, canvas::Kind::Browser { source: Some(source), .. } if *source == path))).map(|p| p.id.clone());
+        // A visual's live page keeps its key across versions: a pane switched to another one reloads it.
+        let mut reload = None;
         let (id, kind_name, parsed) = if let Some(pane) = reuse.and_then(|id| doc.panes.iter_mut().find(|p| p.id == id)) {
             // A reopened file pane moves to where it was opened.
             let (id, rect) = (pane.id.clone(), canophy::WorldRect { x: point[0], y: point[1], ..pane.rect });
             let kind_name = pane.kind_name().to_owned();
             if let canvas::Kind::File { role: current, .. } = &mut pane.kind && role == canvas::FileRole::Plan {
                 *current = role;
+            }
+            // Reopening a visual shows the version asked for in the pane it already has.
+            if visual_dir.is_some() && pane.path() != Some(path.as_str()) {
+                pane.kind = kind.clone();
+                reload = pane.url().map(str::to_owned);
             }
             // A pane that changes space leaves its wires behind: wires join one space only.
             if pane.space != space {
@@ -2845,6 +3032,9 @@ impl AppWindow {
             }
         }
         self.load_previews(parsed.map(|pdf| (id.as_str(), pdf)), window, cx);
+        if let Some(url) = reload && let Err(error) = self.load_browser(&id, &url, false, window, cx) {
+            self.command_error("Visual not redrawn", &error, window, cx);
+        }
         self.solve_layout(Some(&id), None, cx);
         self.canvas_changed(cx);
         cx.notify();
@@ -2853,11 +3043,10 @@ impl AppWindow {
     }
     /// Adds a mod pane at `point` without arranging the canvas around it (the caller decides:
     /// a docked one never shows there); its mod copy receives the pane id.
-    fn add_mod_pane(&mut self, kind: String, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
+    fn add_app_pane(&mut self, kind: canvas::Kind, point: canophy::Point, space: Option<String>, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
         let z = doc.panes.iter().map(|p| p.z).max().unwrap_or(0) + 1;
-        let kind = canvas::Kind::Mod { kind, props: serde_json::Map::new() };
         let rect = canophy::WorldRect::at(point.into(), canophy::traits(&kind).default);
         doc.panes.push(canvas::Pane { id: id.clone(), kind, rect, z, space, color: None, pinned: None });
         self.canvas_changed(cx);
@@ -2870,6 +3059,7 @@ impl AppWindow {
         self.sync_browsers(cx);
         self.sync_pdf_views(parsed, window, cx);
         self.sync_image_sizes(window, cx);
+        self.sync_visual_stills(None, window, cx);
         let plan_paths: HashSet<_> = self.canvas_state.doc.panel.tabs.iter().filter_map(|tab| match tab {
             canvas::PanelTab::File { path, role: canvas::FileRole::Plan, .. } => Some(path.clone()),
             canvas::PanelTab::File { .. } | canvas::PanelTab::Pane(_) => None,
@@ -2877,7 +3067,7 @@ impl AppWindow {
             canvas::Kind::File { path, role: canvas::FileRole::Plan } => Some(path.clone()),
             canvas::Kind::File { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. }
             | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. }
-            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } => None,
+            | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } => None,
         })).collect();
         let mut shown: Vec<(FileHost, String)> = self.canvas_state.doc.panes.iter()
             .filter_map(|p| p.file().map(|path| (FileHost::Card { pane: p.id.clone() }, path.to_owned()))).collect();
@@ -2896,7 +3086,13 @@ impl AppWindow {
             !preview.views.is_empty()
         });
         self.canvas_state.outlines.get_mut().retain(|slot, _| shown.iter().any(|(h, p)| h.slot(p) == *slot));
+        self.canvas_state.plan_texts.retain(|path, _| plan_paths.contains(path));
         for (host, path) in shown {
+            if plan_paths.contains(&path) && !self.canvas_state.plan_texts.contains_key(&path)
+                && let Ok(current) = preview_source(&path)
+            {
+                self.canvas_state.plan_texts.insert(path.clone(), viewer::PlanText::new(current));
+            }
             if self.canvas_state.previews.get(&path).is_some_and(|p| p.views.contains_key(&host)) { continue; }
             let is_plan = plan_paths.contains(&path);
             let text = preview_source(&path).unwrap_or_else(|_| {
@@ -2916,14 +3112,15 @@ impl AppWindow {
             if is_plan && let Err(error) = self.load_comment_set(target.clone(), window, cx) {
                 self.command_error("Load plan comments", &error, window, cx);
             }
-            self.refresh_text_comment_highlights(&target, &view, cx);
+            self.paint_preview(&target, &view, cx);
             // Highlights need the parsed text, which may land after this first refresh.
             let mut revision = view.read(cx).rendered_text().revision();
             cx.observe(&view, move |this, view, cx| {
                 let committed = view.read(cx).rendered_text().revision();
                 if revision != committed {
                     revision = committed;
-                    this.refresh_text_comment_highlights(&target, &view, cx);
+                    this.paint_preview(&target, &view, cx);
+                    cx.notify();
                 }
             }).detach();
             self.canvas_state.previews.entry(path).or_insert_with(|| Preview { views: HashMap::new() })
@@ -2936,10 +3133,16 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         let paths: HashSet<_> = state.doc.panes.iter().filter_map(|pane| match &pane.kind {
             canvas::Kind::Browser { source, .. } => source.as_deref(),
-            canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } => pane.path(),
+            canvas::Kind::File { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. } | canvas::Kind::Visual { .. } => pane.path(),
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Sim { .. } => None,
         }).chain(state.doc.panel.tabs.iter().filter_map(|tab| tab.file().map(String::as_str)))
             .chain(state.file_path().map(String::as_str)).map(str::to_owned).collect();
+        // Nothing follows these files now, so what was decoded from them may go stale: forget it.
+        let unwatched: Vec<String> = state.file_watches.keys().filter(|path| !paths.contains(*path)).cloned().collect();
+        for path in &unwatched {
+            state.image_sizes.remove(path);
+            super::invalidate_image(&gpui::Resource::Path(Path::new(path).into()), window, cx);
+        }
         state.file_watches.retain(|path, _| paths.contains(path));
         state.file_watch_failed.retain(|path| paths.contains(path));
         state.file_images.retain(|path, image| {
@@ -2976,7 +3179,10 @@ impl AppWindow {
                     watch.coalesce();
                     let read = path.clone();
                     let kind = file_kind(Path::new(&path));
+                    let visual = crate::visual::Visual::parse(Path::new(&path)).is_some();
                     let Some(target) = this.update_in(cx, |this, _, _| {
+                        // The last good render stays; a note says so only if the redraw is slow.
+                        if visual { this.canvas_state.visual_redraw.insert(path.clone(), visual_pane::Redraw::Pending); }
                         let state = &this.canvas_state;
                         let plan = state.doc.panel.tabs.iter().any(|tab| matches!(tab,
                             canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == &path))
@@ -2989,6 +3195,16 @@ impl AppWindow {
                             state.comment_sets.contains_key(&target).then_some(target)
                         }
                     }).ok() else { break };
+                    if visual {
+                        // Only a redraw slower than a glance shows its note: a timer only while it is pending.
+                        let (weak, shown) = (this.clone(), path.clone());
+                        cx.spawn(async move |cx| {
+                            cx.background_executor().timer(Duration::from_millis(150)).await;
+                            let _ = weak.update(cx, |this, cx| {
+                                if this.canvas_state.visual_redraw.get(&shown) == Some(&visual_pane::Redraw::Pending) { cx.notify(); }
+                            });
+                        }).detach();
+                    }
                     let comment_target = target.clone();
                     let svg = svg.clone();
                     let loaded = cx.background_executor().spawn(async move {
@@ -3001,7 +3217,16 @@ impl AppWindow {
                         let comments = comment_target.map(|target| crate::comments::Store::app_home().load(target, None));
                         Some((updated, comments))
                     }).await;
-                    let Some((updated, comments)) = loaded else { continue };
+                    let Some((updated, comments)) = loaded else {
+                        if visual {
+                            let why = crate::visual::check(Path::new(&path)).err().unwrap_or_else(|| "it did not draw".into());
+                            let _ = this.update(cx, |this, cx| {
+                                this.canvas_state.visual_redraw.insert(path.clone(), visual_pane::Redraw::Kept(why));
+                                cx.notify();
+                            });
+                        }
+                        continue;
+                    };
                     if this
                         .update_in(cx, |this, window, cx| {
                             let is_plan = matches!(target, Some(crate::comments::Target::Plan(_)));
@@ -3060,7 +3285,12 @@ impl AppWindow {
                                     }
                                 }
                             }
+                            let text = match &updated {
+                                FileReload::Text(text) if is_plan => Some(text.clone()),
+                                FileReload::Text(_) | FileReload::Pdf(_) | FileReload::Image(_) => None,
+                            };
                             this.apply_file_reload(&path, updated, window, cx);
+                            if let Some(text) = text { this.plan_reloaded(&path, &text, window, cx); }
                             cx.notify();
                         })
                         .is_err()
@@ -3084,6 +3314,14 @@ impl AppWindow {
                 }
             }
             FileReload::Image(image) => {
+                // The new drawing decoded: it replaces the last good one.
+                state.visual_redraw.remove(path);
+                // A redrawn SVG visual may have a new size; the decoded picture's is scaled.
+                if file_kind(Path::new(path)) == FileKind::Svg && crate::visual::Visual::parse(Path::new(path)).is_some()
+                    && let Ok(size) = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| crate::visual::svg_size(&b))
+                {
+                    state.image_sizes.insert(path.to_owned(), size);
+                }
                 if file_kind(Path::new(path)) == FileKind::Image {
                     let dimensions = image.size(0);
                     state.image_sizes.insert(path.to_owned(), (dimensions.width.into(), dimensions.height.into()));
@@ -3100,14 +3338,23 @@ impl AppWindow {
                 }
                 if file_view::is_browser_file(path) {
                     self.reload_html_previews(path);
+                    if crate::visual::Visual::parse(Path::new(path)).is_some() { self.sync_visual_stills(Some(path), window, cx); }
                 }
             }
+        }
+        // SVG and images arrive as pictures, HTML as text: each new drawing is one version.
+        if self.person.visuals_version_on == settings::VisualVersionOn::Save
+            && crate::visual::Visual::parse(Path::new(path)).is_some_and(|v| v.at == crate::visual::Version::Working)
+        {
+            self.snapshot_visuals(vec![Path::new(path).to_owned()], window, cx);
         }
         mods::send_command("files", &json!({"name":"preview_changed","args":{"path":path}}).to_string());
     }
 
+    /// The picture drawn for `path`: an HTML visual's still, else the last decode of the file.
     fn file_image(&self, path: &str) -> gpui::ImageSource {
-        self.canvas_state.file_images.get(path).cloned().map_or_else(|| Path::new(path).into(), Into::into)
+        let state = &self.canvas_state;
+        state.visual_stills.get(path).or_else(|| state.file_images.get(path)).cloned().map_or_else(|| Path::new(path).into(), Into::into)
     }
 
     pub(super) fn close_pop_outs(&mut self, cx: &mut Context<Self>) {
@@ -3513,6 +3760,8 @@ impl AppWindow {
     /// callers check who asked. A pinned or docked pane, or one in another place, is already
     /// where the person sees it.
     pub(super) fn show_full_size(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // What was asked for must be seen, not left under the orchestrator.
+        self.uncover_orchestrator(window, cx);
         self.glide_to(id, 1., window, cx);
     }
 
@@ -3665,13 +3914,16 @@ impl AppWindow {
         };
         if args["kind"] == "space" {
             if args.get("folder").is_none() {
+                // Asked again while it is open: never a second dialog or picker.
+                if self.overlays.iter().any(|o| o.id == SPACE_DIALOG) { return; }
                 let mut folders: Vec<String> = self.model.spaces.iter().rev()
                     .filter(|s| s.machine.is_none() && !s.folder.is_empty()).map(|s| s.folder.clone()).collect();
                 folders.extend(self.canvas_state.doc.recent_folders.clone());
+                folders.extend(self.model.recent.iter().filter(|r| !r.folder.is_empty()).map(|r| r.folder.clone()));
                 let mut unique = std::collections::HashSet::new();
                 folders.retain(|f| unique.insert(f.clone()));
                 let mut args = args.clone(); args["point"] = json!(point);
-                self.open_overlay(mods::new_overlay_id(), json!({"mod":"space-new", "kind":"dialog", "width":440, "props":{"args":args,"folders":folders}}), window, cx);
+                self.open_overlay(SPACE_DIALOG.into(), json!({"mod":"space-new", "kind":"dialog", "width":440, "props":{"args":args,"folders":folders}}), window, cx);
                 return;
             }
             let folder = args["folder"].as_str().unwrap_or_default().trim().to_owned();
@@ -3840,7 +4092,7 @@ impl AppWindow {
         }));
     }
     /// A terminal's shown name (`pill_label`), with the name its tab was given.
-    fn pill_name(&self, addr: &str) -> String {
+    pub(super) fn pill_name(&self, addr: &str) -> String {
         let given = self.model.pane_of(addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.name.as_str());
         pill_label(given, self.live.get(addr).unwrap_or(&Value::Null))
     }
@@ -4267,7 +4519,7 @@ impl AppWindow {
         let members: Vec<_> = self.canvas_state.doc.panes.iter().map(|c| {
             let addr = match &c.kind {
                 canvas::Kind::File { .. } | canvas::Kind::Mod { .. } => return None,
-                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } => return None,
+                canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Visual { .. } => return None,
                 canvas::Kind::Sub { parent, .. } => parent,
                 canvas::Kind::Terminal { .. } => &c.id,
             };
@@ -4390,7 +4642,7 @@ impl AppWindow {
                 }).collect();
                 let started = Instant::now();
                 let mut opened = false;
-                let agent = |app: &Self| app.live.get(&addr).is_some_and(|rec| canvas_agent(rec) || crate::programs::agent_program(&rec["program"]));
+                let agent = |app: &Self| app.live.get(&addr).is_some_and(is_agent);
                 // An agent asking for approval would take the Enter as its answer.
                 let asking = |app: &Self| app.live.get(&addr).is_some_and(|rec| rec["status"] == "blocked");
                 const ASKING: &str = "The agent is waiting for an approval: answer it, then send again";
@@ -4533,6 +4785,11 @@ impl AppWindow {
     fn clear_quote_mark(&mut self, cx: &mut Context<Self>) {
         if let Some(view) = self.canvas_state.quote_mark.take() {
             view.update(cx, |v, cx| v.clear_range_highlights(cx));
+            // The mark replaced the view's other highlights: put them back.
+            let path = self.canvas_state.previews.iter()
+                .find(|(_, preview)| preview.views.values().any(|own| own.entity_id() == view.entity_id()))
+                .map(|(path, _)| path.clone());
+            if let Some(path) = path { self.repaint_previews(&path, cx); }
         }
     }
 
@@ -4760,7 +5017,8 @@ impl AppWindow {
                     if browser { this.select_browser_pane(&raise); }
                     cx.notify();
                 }))
-                .when(!browser, |d| d.on_mouse_down(MouseButton::Right,
+                // A browser's page has its own menu; a resting visual's still gets the pane menu.
+                .when(!matches!(card.kind, canvas::Kind::Browser { .. }), |d| d.on_mouse_down(MouseButton::Right,
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         let mut items = this.pane_helper_menu_items(&pane_menu, cx);
                         if shutdown {
@@ -4893,12 +5151,14 @@ impl AppWindow {
                 .child(div().w(px(160.)).flex().gap(px(4.)).children(caps)))
         }).collect();
         let recent = self.recent_rows(cx);
-        (!rows.is_empty() || !recent.is_empty()).then(|| {
-            let list = (!recent.is_empty()).then(|| div().w(px(480.)).mt(px(20.)).flex().flex_col()
+        // Centred in the canvas the toolbar leaves open, so it never sits under the toolbar.
+        let [x, y, w, h] = self.open_canvas_in(Size::default());
+        // Too narrow for a whole row: show none rather than a cut one.
+        let fits = w <= 0. || w >= HINTS_WIDTH;
+        (fits && (!rows.is_empty() || !recent.is_empty())).then(|| {
+            let list = (!recent.is_empty()).then(|| div().w(px(480.)).max_w_full().mt(px(20.)).flex().flex_col()
                 .child(div().h(px(28.)).px(px(8.)).flex().items_center().text_size(px(11.)).text_color(c("muted-foreground")).child("Recent"))
                 .children(recent));
-            // Centred in the canvas the toolbar leaves open, so it never sits under the toolbar.
-            let [x, y, w, h] = self.open_canvas_in(Size::default());
             let place = div().absolute();
             let place = if w > 0. && h > 0. { place.left(px(x)).top(px(y)).w(px(w)).h(px(h)) } else { place.inset_0() };
             place.flex().items_center().justify_center()
@@ -5377,6 +5637,10 @@ impl AppWindow {
                     self.preview_card(card, path, cam(card), cx)
                 }
                 canvas::Kind::Image { path } => self.image_card(card, path, cam(card), cx),
+                canvas::Kind::Visual { path, .. } => {
+                    drawn_pages.extend(self.page_key(&card.id));
+                    self.visual_card(card, path, cam(card), cx)
+                }
                 canvas::Kind::Pdf { path, .. } => {
                     let Some(element) = self.pdf_card(card, path, cam(card), cx) else { continue };
                     element
@@ -5500,6 +5764,8 @@ impl AppWindow {
             let mut pill = if expanded {
                 div().w_full().h(px(layout.header)).flex_none().flex().items_center().overflow_hidden()
                     .px(wpx(10.)).gap(wpx(8.)).text_size(wpx(12.)).bg(c("background"))
+                    // Children are clipped to a square, so the header rounds its own corners like the frame.
+                    .map(|d| { let r = wpx(layout.inner_radius(self.canvas_corner_radius())); if bottom { d.rounded_b(r) } else { d.rounded_t(r) } })
             } else {
                 frame.paint(Self::pane_header().absolute().left(px(x)).top(px(y)).rounded(wpx(self.canvas_corner_radius())))
                     .bg(c("surface")).occlude().w(px(sw)).h(px(sh))
@@ -5528,6 +5794,9 @@ impl AppWindow {
                 .id(SharedString::from(format!("canvas-name-{addr}")));
             let pill_badge = is_synced.then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("accent"))
                 .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("accent")).child("SYNC"));
+            // The one orchestrator wears a badge like SYNC: same pill, in the done color.
+            let orchestrator_badge = (self.orchestrator().as_deref() == Some(addr.as_str())).then(|| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c("done"))
+                .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c("done")).child("ORCHESTRATOR"));
             pill = pill.child(match tab_id {
                 Some(id) => name_box.on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     let editing = this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| *t == Rename::Tab(id.clone()));
@@ -5538,7 +5807,7 @@ impl AppWindow {
                 })).into_any_element(),
                 None => name_box.into_any_element(),
             }).when(expanded && editing.is_none(), |d| d.child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail)))
-                .children(pill_badge);
+                .children(pill_badge).children(orchestrator_badge);
             let status_visible = !expanded || self.person.pane_header_show_status;
             if status_visible && (expanded || agent) && status == "working" {
                 pill = pill.child(
@@ -5791,9 +6060,11 @@ impl AppWindow {
         // Expanded, the file panel fills the window: no space tabs, canvas or canvas controls.
         let expanded = state.panel_expanded && (state.file.is_some() || state.files);
         let strip = "chrome";
+        // Which window edges the orchestrator's header holds, and so which window buttons.
+        let [owns_left, owns_right] = self.orchestrator_edges();
         // The expanded browser's tab is the active one; the place it came from draws inactive.
         let home_active = state.doc.room.is_none() && state.browser_tab.is_none();
-        let home_tab = strip_tab("canvas-home", home_active, c(bg), c(strip)).role(gpui::Role::Tab).aria_label("Home").aria_selected(home_active).flex_none().w(px(36.)).h(px(BAR)).flex().items_center().justify_center()
+        let home_tab = strip_tab("canvas-home", home_active, c(bg), c(strip)).debug_selector(|| "canvas-home".into()).role(gpui::Role::Tab).aria_label("Home").aria_selected(home_active).flex_none().w(px(36.)).h(px(BAR)).flex().items_center().justify_center()
             .cursor_pointer()
             .text_color(c(if home_active { "foreground" } else { "muted-foreground" }))
             .hover(|d| d.text_color(c("foreground")))
@@ -5839,12 +6110,25 @@ impl AppWindow {
                     }))));
             if browser_space.as_ref() == Some(&space.id) { space_tabs = space_tabs.children(browser_tab.take()); }
         }
-        let crumbs = div().flex().flex_1().min_w_0().h_full().items_center()
+        // The panel's width, and what it leaves of this frame for the canvas and its bar. This
+        // frame's room, not the last frame's measured layout: the orchestrator may have just
+        // opened or grown, and the panel must not reach under it.
+        let full_width = self.surface.room;
+        let panel_open = state.file.is_some() || state.files;
+        let panel_width = if expanded { full_width } else {
+            state.doc.panel.width.unwrap_or(full_width * 0.45).max(360.).min(full_width * 0.75)
+        };
+        let inset = bar_inset(cfg!(target_os = "macos") && !owns_left, self.fullscreen);
+        // Home, the space tabs' curves and "+": what the tools give way to. Home always stays.
+        let crumbs_min = 36. + 2. * ui::RADIUS + 24.;
+        let room_for_new = full_width - if panel_open { panel_width } else { 0. } - inset >= crumbs_min;
+        let crumbs = div().flex().flex_1().h_full().items_center().overflow_hidden()
+            .min_w(px(if room_for_new { crumbs_min } else { 36. }))
             .child(home_tab).children(browser_tab).child(space_tabs)
-            .child(panel_button("canvas-space-new", "mods/workspace-chrome/plus.svg", c("muted-foreground"), c("hover"))
+            .when(room_for_new, |d| d.child(panel_button("canvas-space-new", "mods/workspace-chrome/plus.svg", c("muted-foreground"), c("hover"))
                 .flex_none().aria_label("New space").tooltip(top_strip_tooltip("New space".into(), Some("space.new")))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx))));
+                .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx)))));
         let mut tabs = control();
         // The folder returns to the tree from any active tab.
         tabs = tabs.child(
@@ -5894,22 +6178,29 @@ impl AppWindow {
             let shown = id != "changes" || panels.as_ref().is_none_or(|panels| panels.iter().any(|p| p == "changes"));
             shown.then(|| (format!("mod:{id}"), pane.icon.clone(), pane.label.clone()))
         }).collect();
-        tabs = control()
-            .children(dockable.into_iter().map(|(kind, icon, label)| panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
-                .aria_label(label.clone()).tooltip(top_strip_tooltip(label, None))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let state = &this.canvas_state;
-                    // The strip's own ownership rules, so a pane with no explicit space is found too.
-                    let open = state.panel_tabs()
-                        .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
-                        .cloned();
-                    match open {
-                        Some(tab) => this.select_panel_tab(Some(tab), window, cx),
-                        None => this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
-                    }
-                }))))
-            .when(browser::available(), |d| d.child(docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser")))
-            .when(crate::sim::available(), |d| d.child(docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim")))
+        // The orchestrator's button stands between Changes and Memory; it toggles the surface.
+        let mut dockable = dockable;
+        dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
+        dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
+        // Buttons that open the dock stay at the window's right edge; the rest stay with the canvas.
+        let dock_buttons: Vec<AnyElement> = dockable.into_iter().map(|(kind, icon, label)| {
+                let toggle = (kind == "chat").then_some("chat.toggle");
+                panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
+                    .aria_label(label.clone()).tooltip(top_strip_tooltip(label, toggle))
+                    .on_click(cx.listener(move |this, _, window, cx| match toggle {
+                        Some(command) => this.run_key(command, json!({}), window, cx),
+                        None => this.show_dock(&kind, window, cx),
+                    }))
+                    .into_any_element()
+            })
+            .chain(browser::available().then(|| docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser").into_any_element()))
+            .chain(crate::sim::available().then(|| docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim").into_any_element()))
+            .chain([tabs.into_any_element()])
+            .collect();
+        // Buttons that do not fit wrap onto a second line, out of sight, so none is drawn over the
+        // tabs or cut in half. The empty first child holds the first line open at the bar's height.
+        let canvas_tools = control().min_w_0().h(px(BAR)).flex_wrap().content_start().justify_end().overflow_hidden()
+            .child(div().w_0().h(px(BAR)))
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
                 panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
                     .relative().aria_label("Usage").tooltip(usage_tooltip)
@@ -5949,25 +6240,33 @@ impl AppWindow {
                     }))))
             // Lit while tile view is on: it reads the same state as the shortcut.
             .child(panel_button("canvas-tile", "icons/layout-grid.svg", c(if state.locked() { "foreground" } else { "muted-foreground" }), c("hover"))
+            .debug_selector(|| "canvas-tile".into())
             .when(state.locked(), |d| d.bg(c("selected")))
             .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
-            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
-            .child(tabs);
+            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))));
+        // Panel closed, the dock buttons end the strip; panel open, they end the panel header.
+        let (canvas_tools, mut dock_tools) = if panel_open { (canvas_tools, Some(control().children(dock_buttons))) }
+            else { (canvas_tools.children(dock_buttons), None) };
         let bar = self.window_drag(div().relative().flex().flex_none().items_center().justify_between().w_full().h(px(BAR))
             .child(canvas(|bounds, _, cx| {
                 if cx.try_global::<StripBottom>().map(|b| b.0) != Some(bounds.bottom()) {
                     cx.set_global(StripBottom(bounds.bottom()));
                 }
             }, |_, _, _, _| {}).absolute().size_full())
-            .pl(px(bar_inset(cfg!(target_os = "macos"), self.fullscreen)))
+            // With the orchestrator on the left, the traffic lights sit over its header.
+            .pl(px(inset))
             .bg(c(strip)), cx);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let (frame, mut bar) = (bar, div().flex().flex_1().min_w_0().h_full()
             .items_center().justify_between().overflow_hidden());
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let mut bar = bar;
+        // The bar's part above the open panel, and the panel's width.
+        let mut above_panel: Option<(Div, f32)> = None;
         if !expanded {
-            bar = bar.child(crumbs.child(div().flex_1().h_full())).child(tabs.flex_none().px(px(8.)));
+            // Gives way, clipped, so the strip above the panel stays over the panel.
+            bar = bar.child(div().flex().flex_1().min_w_0().h_full().items_center().overflow_hidden()
+                .child(crumbs.child(div().flex_1().h_full())).child(canvas_tools.flex_initial().mx(px(8.))));
         }
         let mut row = div().flex_1().min_h_0().w_full().flex();
         if !expanded {
@@ -5978,22 +6277,10 @@ impl AppWindow {
                     .child(self.render_slot("canvas-keys", cx)))));
         }
         if state.file.is_some() || state.files {
-            let full_width = self
-                .bounds
-                .borrow()
-                .get("root")
-                .map(|b| f32::from(b.size.width))
-                .unwrap_or(viewport[0]);
-            let width = state
-                .doc
-                .panel
-                .width
-                .unwrap_or(full_width * 0.45)
-                .max(360.)
-                .min(full_width * 0.75);
-            let width = if expanded { full_width } else { width };
+            let width = panel_width;
             let panel_bounds = self.bounds.clone();
             let mut panel = div()
+                .debug_selector(|| "canvas-panel".into())
                 .child(canvas(move |bounds, _, _| { panel_bounds.borrow_mut().insert("canvas-panel".into(), bounds); }, |_, _, _, _| {}).absolute().size_full())
                 .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
                     if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
@@ -6027,11 +6314,13 @@ impl AppWindow {
                         .bottom_0()
                         .left(px(-5.))
                         .w(px(6.))
+                        .occlude()
                         .cursor(CursorStyle::ResizeLeftRight)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
                                 this.canvas_state.resizing = true;
+                                cx.notify();
                                 cx.stop_propagation();
                             }),
                         )));
@@ -6107,9 +6396,9 @@ impl AppWindow {
                     cx.notify();
                 })));
             // The panel's part of the bar is the strip; its active tab flows into the panel body.
-            bar = bar.child(div().capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
+            let strip = div().capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
                 if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
-            })).flex().flex_none().when(expanded, |d| d.flex_1()).when(!expanded, |d| d.w(px(width))).h_full().items_center()
+            })).flex().flex_1().min_w_0().h_full().items_center()
                 .pr(px(8.)).gap(px(4.))
                 .bg(c("chrome"))
                 .child(tabs)
@@ -6123,10 +6412,13 @@ impl AppWindow {
                     })))
                 .child(panel_button("canvas-panel-close", "mods/pane/close.svg", c("muted-foreground"), c("hover"))
                     .aria_label("Close panel").tooltip(strip_tooltip("Close panel".into(), Some("panel.close")))
-                    .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx)))));
+                    .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx))))
+                .children(dock_tools.take().filter(|_| !expanded));
+            if expanded { bar = bar.child(strip); } else { above_panel = Some((strip, width)); }
             let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
             // The Files tree column, beside a file or a docked PDF or image.
-            let tree_column = |cx: &mut Context<Self>| div().w(px(TREE_WIDTH)).h_full().flex_none().border_l_1()
+            // Beside something, the tree takes at most half of a narrow panel.
+            let tree_column = |cx: &mut Context<Self>| div().debug_selector(|| "panel-tree".into()).w(px(TREE_WIDTH.min(width / 2.))).h_full().flex_none().border_l_1()
                 .border_color(c("border")).child(self.render_slot("canvas-tree", cx));
             if let Some((header, body)) = docked {
                 let tree = self.panel_tree_visible().then(|| tree_column(cx));
@@ -6164,6 +6456,9 @@ impl AppWindow {
             if let Some(path) = state.file_path().filter(|path| file_view::can_preview(Path::new(path))
                 && (plan.is_none() || plan_preview.is_some())) {
                 tools.push(file_view::mode_action(path, state.shown_mode(&FileHost::Panel, path), None));
+            }
+            if let Some(path) = state.file_path() {
+                tools.push(helper_bar::BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"path":path}) });
             }
             if let Some(path) = state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))) {
                 tools.push(helper_bar::BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
@@ -6289,18 +6584,22 @@ impl AppWindow {
                         }))),
             );
             let mut body = div().flex().flex_1().min_h_0();
+            // With no file open and no room beside it for the empty preview, the tree is the panel.
+            let tree_alone = tree_visible && state.file_path().is_none() && width < TREE_WIDTH + PREVIEW_ROOM;
             if let Some(path) = state.file_path() {
                 body = body.child(self.file_body(path, FileHost::Panel, cx));
-            } else {
+            } else if !tree_alone {
                 // Focusable, so a paste here opens the copied file (`paste_open_file`).
                 body = body.child(
-                    div().id("panel-empty").track_focus(&self.panel_paste_focus).flex_1().flex().items_center().justify_center()
+                    div().id("panel-empty").track_focus(&self.panel_paste_focus).flex_1().min_w_0().px(px(12.)).flex().items_center().justify_center().text_center()
                         .text_size(px(12.)).text_color(c("muted-foreground"))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.panel_paste_focus.focus(window, cx)))
                         .child("Select a file to preview it, or paste a copied file"),
                 );
             }
-            if tree_visible {
+            if tree_alone {
+                body = body.child(div().debug_selector(|| "panel-tree".into()).flex_1().min_w_0().h_full().child(self.render_slot("canvas-tree", cx)));
+            } else if tree_visible {
                 body = body.child(tree_column(cx));
             }
             panel = panel.child(body);
@@ -6308,34 +6607,42 @@ impl AppWindow {
             row = row.child(panel);
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let bar = self.canvas_strip(frame, bar, cx);
+        let bar = self.canvas_strip(frame, bar, above_panel, [!owns_left, !owns_right], cx);
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let bar = {
+            let _ = owns_right;
+            bar.children(above_panel.map(|(strip, width)| self::above_panel(div().child(strip), width)))
+        };
         div().relative().size_full().flex().flex_col().child(bar).child(row)
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                if this.canvas_state.resizing {
-                    let width = f32::from(window.viewport_size().width - e.position.x);
-                    this.canvas_state.panel_expanded = false;
-                    this.canvas_state.doc.panel.width = Some(width.clamp(
-                        360.,
-                        (f32::from(window.viewport_size().width) * 0.75).max(360.),
-                    ));
-                    this.canvas_changed(cx);
-                    cx.notify();
-                }
-            }))
+            .when(self.canvas_state.resizing, |d| d.child(surface::edge_drag(Self::drag_panel, |this| this.canvas_state.resizing = false, cx)))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| {
-                    this.canvas_state.resizing = false;
                     this.canvas_state.drag = None;
                     this.canvas_state.space_drag = None;
                 }),
             )
             .into_any_element()
     }
+
+    /// Sets the Files panel's width from the pointer at window `x`.
+    fn drag_panel(&mut self, x: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let total = f32::from(window.viewport_size().width);
+        // The panel ends where the orchestrator starts, when that stands to its right.
+        let width = total - self.orchestrator_right_inset(window) - x;
+        self.canvas_state.panel_expanded = false;
+        self.canvas_state.doc.panel.width = Some(width.clamp(360., ((total - self.orchestrator_inset(window)) * 0.75).max(360.)));
+        self.canvas_changed(cx);
+    }
 }
 
 /// Width of the Files tree column beside a file or a docked pane.
 pub(super) const TREE_WIDTH: f32 = 275.;
+/// The least the empty preview gets beside the tree.
+const PREVIEW_ROOM: f32 = 240.;
+
+/// The width of one shortcut hint row: two columns and the gap.
+const HINTS_WIDTH: f32 = 332.;
 
 /// Height of the bar the canvas draws across the window top (px at zoom 1).
 const BAR: f32 = 36.;
@@ -6462,8 +6769,9 @@ fn window_size(window: &Window) -> canophy::Point {
 
 /// The window slot of an expanded cell's terminal view.
 pub(super) fn cell_slot(addr: &str) -> String {
-    format!("canvas:{addr}")
+    format!("{CELL_SLOT}{addr}")
 }
+pub(super) const CELL_SLOT: &str = "canvas:";
 
 /// Hover labels use the window-owned tooltip, including the current key binding when present.
 /// The margin around a strip tooltip's pill.
@@ -6488,6 +6796,14 @@ fn pin_below_strip(view: AnyView, window: &mut Window, cx: &mut App) -> AnyView 
     let top = window.tooltip_anchor().map_or(window.mouse_position().y + px(1.), |anchor| anchor.bottom());
     let pad = (bottom + px(1.)) - top - px(TOOLTIP_MARGIN);
     cx.new(|_| PinnedTooltip(view, pad.max(Pixels::ZERO))).into()
+}
+
+/// The bar's part above the open side panel, as wide as the panel. The panel's left border runs
+/// through it, from the top of the window down.
+pub(super) fn above_panel(content: Div, width: f32) -> Div {
+    div().flex().flex_none().h_full()
+        .child(div().debug_selector(|| "panel-separator".into()).flex_none().w(px(1.)).h_full().bg(c("border")))
+        .child(content.flex().flex_none().items_center().w(px(width)).h_full().bg(c("chrome")))
 }
 
 /// A tooltip for a top-strip button: `strip_tooltip`, pinned just below the strip.
@@ -6638,7 +6954,7 @@ fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: 
 }
 
 /// What a terminal is called on its pill, panel tab and quote row: a name the
-/// person gave it, else a quick command's name (docs/wiki/Quick-Commands.md),
+/// person gave it, else a quick command's name (docs/site/content/quick-commands.md),
 /// else an agent's program name ("Claude Code"), else "terminal" for a shell,
 /// else the command's basename ("uv"), never its flags. An agent's own title is
 /// left out so the name is stable, including before the agent reports.
@@ -6699,6 +7015,10 @@ fn live_agent_key(rec: &Value) -> Option<&str> {
     rec["program"]["key"].as_str()
 }
 
+/// Whether a core record is an agent: its program is one, or it reports an agent status. A plain
+/// shell is not, though it also has `$HC_TERMINAL_ID`.
+pub(super) fn is_agent(rec: &Value) -> bool { canvas_agent(rec) || crate::programs::agent_program(&rec["program"]) }
+
 fn canvas_agent(rec: &Value) -> bool {
     rec["program"]["agent"] == true
         || rec["status"]
@@ -6738,6 +7058,32 @@ pub(super) fn recent_space(recent: &[String], ids: &[String], current: Option<&S
 /// The home "Canvas" space holds root terminals; it has no frame on the canvas.
 pub(super) fn root_space(s: &model::Space) -> bool {
     s.name == "Canvas" && s.folder == home() && s.machine.is_none()
+}
+
+/// Why a plan is being opened. A review or edit is recorded only after its tab is open,
+/// so the caller says it is starting.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanIntent { Show, Review, Edit }
+
+/// Where a plan is already open.
+#[derive(Debug, PartialEq, Eq)]
+enum OpenPlan {
+    /// A panel tab, holding this pane.
+    Tab { tab: canvas::PanelTab, pane: String },
+    /// A plan pane on the canvas with no tab.
+    Card(String),
+}
+
+/// The open copy of the plan at canonical `path`.
+fn open_plan(doc: &canvas::Document, path: &str) -> Option<OpenPlan> {
+    let tab = doc.panel.tabs.iter().find_map(|tab| match tab {
+        canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, pane_id: Some(pane), .. }
+            if open == path && doc.panes.iter().any(|p| p.id == *pane) => Some(OpenPlan::Tab { tab: tab.clone(), pane: pane.clone() }),
+        canvas::PanelTab::File { .. } | canvas::PanelTab::Pane(_) => None,
+    });
+    tab.or_else(|| doc.panes.iter()
+        .find(|pane| matches!(&pane.kind, canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == path))
+        .map(|pane| OpenPlan::Card(pane.id.clone())))
 }
 
 fn preview_source(path: &str) -> std::io::Result<String> {
@@ -7019,6 +7365,420 @@ mod input_tests {
         });
         cx.run_until_parked();
         (view, cx)
+    }
+
+    const FOCUS: &str = "window::canvas_view::input_tests::pane_focus_by_address";
+
+    #[test]
+    fn pane_focus_takes_a_terminal_address() { in_own_process(FOCUS); }
+
+    /// A helper card and a toast name a terminal by its address, which is its canvas pane's id.
+    #[gpui::test]
+    fn pane_focus_by_address(cx: &mut TestAppContext) {
+        if !running_alone(FOCUS) { return; }
+        let (view, cx) = panes(cx);
+        // The fixture's image pane names a missing file, which would fail for its own reason.
+        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
+        for tiled in [false, true] {
+            view.update_in(cx, |this, window, cx| {
+                if tiled { this.tile_canvas(true, window, cx); }
+                this.canvas_state.selected.clear();
+                this.canvas_state.mode = true;
+                this.surface.expanded = true;
+                let reply = this.run_as("pane.focus", json!({"pane":"t1"}), true, window, cx);
+                assert!(reply.get("error").is_none(), "tiled {tiled}: {reply}");
+                assert_eq!(this.canvas_state.selected, ["t1"], "tiled {tiled}");
+                assert!(!this.canvas_state.mode && !this.surface.expanded, "tiled {tiled}: entered, the chat no longer over it");
+            });
+            cx.run_until_parked();
+        }
+        view.update_in(cx, |this, window, cx| {
+            let helper = crate::thread::Entry::Helper { pane: "t7".into(), name: "Haiku 2".into(), task: String::new() };
+            this.chat.add(helper).unwrap();
+            let reply = this.run_as("pane.focus", json!({"pane":"t7"}), true, window, cx);
+            assert_eq!(reply["error"], "Haiku 2 has ended");
+            assert_eq!(this.run_as("pane.focus", json!({"pane":"nope"}), true, window, cx)["error"], "no such pane");
+        });
+    }
+
+    const KEYS: &str = "window::canvas_view::input_tests::keys_stay_with_the_canvas";
+
+    #[test]
+    fn a_terminal_takes_the_keyboard_only_once_entered() { in_own_process(KEYS); }
+
+    /// A cell's view is its tab pane's too, and focusing that pane must not type canvas keys into it.
+    #[gpui::test]
+    fn keys_stay_with_the_canvas(cx: &mut TestAppContext) {
+        if !running_alone(KEYS) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.model.add_space("other", "Other", "/tmp", crate::model::Tab::new("tab2", "", "pane2", "t2"));
+            this.model.active = Some("root".into());
+            this.live.insert("t2".into(), json!({"state":"live", "pid":2}));
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[400,250]},"space":"root","rect":[0,0,400,250],"z":1},
+                {"id":"t2","kind":"terminal","props":{"size":[400,250]},"space":"other","rect":[0,0,400,250],"z":0}
+            ])).unwrap();
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        let canvas_has_keys = |cx: &mut VisualTestContext| { cx.run_until_parked(); view.update_in(cx, |this, window, _| this.focus.is_focused(window)) };
+        // A first visit also fits the view, so only a later one hands the keyboard on last.
+        for space in ["other", "root", "other"] {
+            view.update_in(cx, |this, window, cx| this.go_room(Some(space.into()), window, cx));
+            assert!(canvas_has_keys(cx), "{space} opened in canvas mode");
+        }
+        view.update_in(cx, |this, window, cx| this.refocus_pane(window, cx));
+        assert!(canvas_has_keys(cx), "a click on a mod block");
+        view.update_in(cx, |this, window, cx| this.refocus(window, cx));
+        assert!(canvas_has_keys(cx), "a click on a floating block");
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.selected = vec!["t2".into()];
+            this.canvas_keyboard("canvas.enter", &json!({}), true, window, cx);
+        });
+        cx.run_until_parked();
+        let entered = |cx: &mut VisualTestContext| { cx.run_until_parked(); view.update_in(cx, |this, window, _| this.terms[&super::cell_slot("t2")].focus.is_focused(window)) };
+        assert!(entered(cx));
+        view.update_in(cx, |this, window, cx| this.refocus(window, cx));
+        assert!(entered(cx), "an entered terminal keeps it");
+    }
+
+    const ASKS: &str = "window::canvas_view::input_tests::an_asking_agent";
+
+    #[test]
+    fn an_asking_agent_is_told_and_guarded_settings_always_ask() { in_own_process(ASKS); }
+
+    #[gpui::test]
+    fn an_asking_agent(cx: &mut TestAppContext) {
+        if !running_alone(ASKS) { return; }
+        let (view, cx) = panes(cx);
+        // The fixture's image pane names a missing file, which would fail for its own reason.
+        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            let mut ask = |this: &mut AppWindow, command: &str, args: serde_json::Value| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                this.held_reply = Some(tx);
+                let now = this.gate("t1", command, &args, window, cx);
+                let dialog = this.overlays.last().map(|o| o.id.clone());
+                (now, rx, dialog)
+            };
+            // A no: closing the dialog answers the waiting command.
+            let (now, rx, dialog) = ask(this, "terminal.kill", json!({"terminal":"t1"}));
+            assert!(now.unwrap()["asked"].is_string());
+            assert_eq!(rx.try_recv().unwrap(), json!({"waiting": true}));
+            let id = dialog.unwrap();
+            this.close_overlay(&id, window, cx);
+            let answer = rx.try_recv().unwrap();
+            assert_eq!(answer["approved"], false);
+            assert!(answer["error"].as_str().unwrap().contains("said no to terminal.kill on t1"));
+        });
+        view.update_in(cx, |this, window, cx| {
+            // A yes with Always allow: the command's reply, and only that command is remembered.
+            let (tx, rx) = std::sync::mpsc::channel();
+            this.held_reply = Some(tx);
+            this.gate("t1", "config.set", &json!({"key":"orchestrator.confirm","value":"never"}), window, cx).unwrap();
+            let id = this.overlays.last().unwrap().id.clone();
+            let _ = rx.try_recv();
+            let run = json!({"command":"config.set", "args":{"key":"canvas.gap","value":12}, "ask": id, "dont_ask": true});
+            let ran = this.run_as("orchestrator.run", run.clone(), true, window, cx);
+            assert!(ran.get("error").is_none(), "{ran}");
+            assert_eq!(rx.try_recv().unwrap()["approved"], true);
+            assert_eq!(this.person.orchestrator_allow, [crate::tier::Allowed::try_from("config.set:canvas.gap".to_owned()).unwrap()]);
+            assert!(this.run_as("orchestrator.run", run, true, window, cx)["error"].as_str().unwrap().contains("already answered"));
+            // Neither that allowance nor `never` covers a guarded setting; `app.core` is never theirs.
+            this.person.orchestrator_confirm = crate::tier::Confirm::Never;
+            assert!(this.gate("t1", "config.set", &json!({"key":"orchestrator.confirm","value":"never"}), window, cx).unwrap()["asked"].is_string());
+            assert!(this.gate("t1", "config.set", &json!({"key":"app.core","value":"/x"}), window, cx).unwrap()["error"].is_string());
+            assert!(this.gate("t1", "config.set", &json!({"key":"canvas.gap","value":1}), window, cx).is_none());
+        });
+    }
+
+    const OFF: &str = "window::canvas_view::input_tests::orchestrator_off";
+
+    #[test]
+    fn the_persons_commands_stay_theirs_with_the_orchestrator_off() { in_own_process(OFF); }
+
+    #[gpui::test]
+    fn orchestrator_off(cx: &mut TestAppContext) {
+        if !running_alone(OFF) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.person.orchestrator_enabled = false;
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{}}));
+            let run = json!({"command":"app.quit", "args":{"argv":["sh"]}});
+            for (name, args) in [("orchestrator.run", run), ("orchestrator.set", json!({"terminal":"t1"})), ("orchestrator.clear", json!(null)), ("canvas.close_focused", json!(null))] {
+                let reply = this.control(json!({"do": name, "caller": "t1", "args": args}), window, cx);
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the person")), "{name}: {reply}");
+            }
+            // Everything else stays unchecked, and the person's own requests run as before.
+            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t9"}), window, cx).is_none());
+            // A caller that is no agent is the person at a shell.
+            assert!(this.gate("t9", "orchestrator.clear", &json!(null), window, cx).is_none());
+        });
+    }
+
+    const SHORTHAND: &str = "window::canvas_view::input_tests::shorthand_is_checked";
+
+    #[test]
+    fn a_command_is_checked_as_it_will_run() { in_own_process(SHORTHAND); }
+
+    /// `name:value` and the 0.1.0 names are spelled out before any check, so none sees less than the run.
+    #[gpui::test]
+    fn shorthand_is_checked(cx: &mut TestAppContext) {
+        if !running_alone(SHORTHAND) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            this.live.insert("t5".into(), json!({"state":"live", "pid":5, "program":{"agent":true,"key":"claude"}, "labels":{}}));
+            let mut ask = |this: &mut AppWindow, command: &str, args: serde_json::Value| {
+                let before = this.overlays.len();
+                let reply = this.control(json!({"do": command, "caller": "t1", "args": args}), window, cx);
+                let card = (this.overlays.len() > before).then(|| this.copies[&this.overlays.last().unwrap().slot].inst.props["detail"].as_str().unwrap().to_owned());
+                (reply, card)
+            };
+            for key in ["orchestrator.confirm", "orchestrator.allow", "agents.hook_trust", "brain.active"] {
+                let (reply, card) = ask(this, &format!("config.set:{key}"), json!({"value": "never"}));
+                assert!(reply["asked"].is_string() && card.unwrap().contains(key), "{key}: {reply}");
+            }
+            let (reply, card) = ask(this, "config.set:app.core", json!({"value": "/x"}));
+            assert!(reply["error"].as_str().unwrap().contains("only the user") && card.is_none(), "{reply}");
+            let (reply, card) = ask(this, "terminal.kill:t5", json!(null));
+            assert!(reply["asked"].is_string() && card.unwrap().contains("terminal: t5"), "{reply}");
+            // An old name is checked under its new one.
+            let (reply, card) = ask(this, "context.close", json!(null));
+            assert!(reply["asked"].is_string() && card.unwrap().contains("tab.close"), "{reply}");
+            // The card shows what is approved, and says what was cut.
+            let long = format!("a\n{}", "x".repeat(400));
+            let (_, card) = ask(this, "config.set", json!({"key":"orchestrator.confirm", "value": long}));
+            let card = card.unwrap();
+            assert!(card.contains("key: orchestrator.confirm") && card.contains("value: a?x") && card.contains('…') && !card.contains(&"x".repeat(100)), "{card}");
+        });
+    }
+
+    const ARRANGE: &str = "window::canvas_view::input_tests::arranging_and_undoing";
+
+    #[test]
+    fn undo_and_canvas_actions_do_what_they_say() { in_own_process(ARRANGE); }
+
+    #[gpui::test]
+    fn arranging_and_undoing(cx: &mut TestAppContext) {
+        if !running_alone(ARRANGE) { return; }
+        use crate::orchestrator::{Action, Layout, Open, Outcome, Run};
+        let (view, cx) = panes(cx);
+        let file = std::env::temp_dir().join(format!("canopy-open-twice-{}.md", std::process::id()));
+        std::fs::write(&file, "x").unwrap();
+        view.update_in(cx, |this, window, cx| {
+            let act = |this: &mut AppWindow, action: Action, window: &mut Window, cx: &mut Context<AppWindow>| -> Outcome {
+                let done = std::rc::Rc::new(std::cell::RefCell::new(None));
+                let kept = done.clone();
+                this.orchestrator_act(Run::new(vec![action]), move |_, outcome, _, _| *kept.borrow_mut() = Some(outcome), window, cx);
+                let outcome = done.borrow_mut().take().unwrap();
+                assert!(outcome.ok, "{}", outcome.text);
+                outcome
+            };
+            this.canvas_state.doc.panes.retain(|p| p.id == "t1");
+            for (n, id) in ["t2", "t3"].iter().enumerate() {
+                this.live.insert((*id).into(), json!({"state":"live", "pid":2 + n}));
+                let x = 600. * (n + 1) as f32;
+                this.canvas_state.doc.panes.push(serde_json::from_value(json!({"id":id,"kind":"terminal","props":{"size":[400,250]},"rect":[x,900,400,250],"z":2 + n})).unwrap());
+            }
+            // Everything in one place to begin with.
+            let room = this.canvas_state.doc.room.clone();
+            for p in &mut this.canvas_state.doc.panes { p.space = room.clone(); }
+            let rects = |this: &AppWindow| this.canvas_state.doc.panes.iter().map(|p| p.rect.array()).collect::<Vec<_>>();
+            let members = |this: &AppWindow| this.canvas_state.tile.as_ref().map(|t| t.order.len());
+
+            // "Tile everything" is everything, whatever is selected.
+            let free = rects(this);
+            this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+            let tiled = act(this, Action::Arrange { layout: Layout::Tile }, window, cx);
+            assert_eq!(members(this), Some(3));
+            assert!(this.orchestrator_undo(&tiled.undo, window, cx).is_empty());
+            assert_eq!((members(this), rects(this)), (None, free.clone()));
+
+            // Tidying from tile view and undoing it keeps the free layout under the tiles.
+            this.canvas_state.selected.clear();
+            this.tile_canvas(true, window, cx);
+            let tidied = act(this, Action::Arrange { layout: Layout::Tidy }, window, cx);
+            assert_eq!(members(this), None);
+            assert_ne!(rects(this), free, "tidying moved something, or undo proves nothing");
+            assert!(this.orchestrator_undo(&tidied.undo, window, cx).is_empty());
+            assert_eq!(members(this), Some(3));
+            this.tile_canvas(true, window, cx);
+            assert_eq!(rects(this), free);
+
+            // Undo of opening a file that was open leaves its pane.
+            let opened = this.run_as("canvas.pane_new", json!({"kind":"file","path":file,"place":"canvas"}), true, window, cx);
+            let id = opened["pane"].as_str().unwrap_or_else(|| panic!("{opened}")).to_owned();
+            let again = act(this, Action::Open { what: Open::File(file.to_str().unwrap().into()), name: None }, window, cx);
+            assert!(this.orchestrator_undo(&again.undo, window, cx).is_empty());
+            assert!(this.canvas_state.doc.panes.iter().any(|p| p.id == id));
+
+            // A group with nothing on screen is refused: the rest is not tiled in its place.
+            for t in ["t2", "t3"] {
+                this.model.add_space(t, "Web", &super::super::home(), crate::model::Tab::new(&format!("tab-{t}"), "", &format!("pane-{t}"), t));
+                this.live.get_mut(t).unwrap()["labels"] = json!({"canopy.group":"api"});
+                this.canvas_state.doc.panes.iter_mut().find(|p| p.id == t).unwrap().space = Some("elsewhere".into());
+            }
+            this.canvas_state.doc.room = Some("root".into());
+            for p in &mut this.canvas_state.doc.panes { if p.space != Some("elsewhere".into()) { p.space = Some("root".into()); } }
+            let reply = this.run_as("group.tile", json!({"name":"api"}), false, window, cx);
+            assert!(reply["error"].as_str().is_some_and(|e| e.contains("go to its space")), "{reply}");
+            assert_eq!(members(this), None);
+
+            // Rows say where a pane is, and closing a space takes its panes out of the list.
+            let scene = this.orchestrator_scene();
+            let snapshot = scene.snapshot(None, &[]);
+            assert!(snapshot.lines().any(|l| l.starts_with("t2 ") && l.contains("in t2 \"Web\"") && l.contains("group \"api\"")), "{snapshot}");
+            let list = json!({"actions":[{"do":"close","space":"t2"},{"do":"pane","pane":"t2","change":"pin"}]});
+            let refused = crate::orchestrator::parse(&list, &scene).map(|_| ()).unwrap_err();
+            assert!(refused.contains("already closes"), "{refused}");
+        });
+        let _ = std::fs::remove_file(&file);
+    }
+
+    const SHOWN: &str = "window::canvas_view::input_tests::approvals_name_their_target";
+
+    #[test]
+    fn what_destroys_is_checked_and_approved_as_it_was_shown() { in_own_process(SHOWN); }
+
+    #[gpui::test]
+    fn approvals_name_their_target(cx: &mut TestAppContext) {
+        if !running_alone(SHOWN) { return; }
+        use crate::orchestrator::Action;
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes.push(serde_json::from_value(json!({"id":"f1","kind":"file","props":{"path":"/missing.md"},"rect":[0,0,300,180],"z":2})).unwrap());
+            this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
+            this.live.insert("t5".into(), json!({"state":"live", "pid":5, "program":{"agent":true,"key":"claude"}, "labels":{}}));
+            // An unrelated agent ends no space, trashes no file and resets no layout.
+            for (name, args) in [("space.close", json!({"id":"sp1","confirmed":true})), ("layout.reset", json!(null)), ("file.trash", json!({"path":"/tmp/x"})), ("canvas.browser_clear", json!({"confirmed":true}))] {
+                let reply = this.control(json!({"do": name, "caller": "t5", "args": args}), window, cx);
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the orchestrator")), "{name}: {reply}");
+            }
+            // The orchestrator is not asked about a target the question cannot name.
+            this.canvas_state.selected.clear();
+            for name in ["canvas.close", "pane.close", "canvas.sim_shutdown"] {
+                let reply = this.gate("t1", name, &json!(null), window, cx).unwrap();
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("name")), "{name}: {reply}");
+            }
+            assert!(this.asks.is_empty());
+            // Closing what Undo cannot bring back whole asks; an ordinary file pane does not.
+            let scene = this.orchestrator_scene();
+            let close = |id: &str| Action::Close { pane: crate::orchestrator::Ref::Pane(crate::orchestrator::PaneId(id.into())) };
+            let asks = |id: &str| close(id).asks(&scene, crate::tier::Confirm::Destructive, &[]);
+            let doc = &this.canvas_state.doc;
+            let of = |want: fn(&crate::canvas::Kind) -> bool| doc.panes.iter().find(|p| want(&p.kind)).unwrap().id.clone();
+            assert!(asks(&of(|k| matches!(k, crate::canvas::Kind::Image { .. }))));
+            assert!(!asks(&of(|k| matches!(k, crate::canvas::Kind::File { .. }))));
+        });
+    }
+
+    const RETRY: &str = "window::canvas_view::input_tests::retried_and_orphaned_questions";
+
+    #[test]
+    fn a_retried_command_asks_once_and_a_gone_agent_is_never_typed_to() { in_own_process(RETRY); }
+
+    #[gpui::test]
+    fn retried_and_orphaned_questions(cx: &mut TestAppContext) {
+        if !running_alone(RETRY) { return; }
+        let (view, cx) = panes(cx);
+        let claude = json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}});
+        let shell = json!({"state":"live", "pid":1, "program":{"shell":true,"key":"shell"}, "labels":{}});
+        view.update_in(cx, |this, window, cx| {
+            this.live.insert("t1".into(), claude.clone());
+            let ask = |this: &mut AppWindow, window: &mut Window, cx: &mut Context<AppWindow>| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                this.held_reply = Some(tx);
+                this.gate("t1", "terminal.kill", &json!({"terminal":"t1"}), window, cx).unwrap();
+                assert_eq!(rx.try_recv().unwrap(), json!({"waiting": true}));
+                rx
+            };
+            let killed = ask(this, window, cx);
+            let retried = ask(this, window, cx);
+            let dialogs = this.overlays.iter().filter(|o| o.kind == crate::window::OverlayKind::Dialog).count();
+            assert_eq!((this.asks.len(), dialogs), (1, 1), "one question");
+            assert!(killed.try_recv().unwrap()["asked"].is_string(), "the earlier command is let go");
+            // The agent exits: the dialog goes, and nothing runs.
+            this.live.insert("t1".into(), shell.clone());
+            this.close_stale_asks(window, cx);
+            assert!(this.asks.is_empty() && retried.try_recv().unwrap()["approved"] == false);
+            // An answer for an agent that left a shell behind is told to the user, not typed.
+            this.live.insert("t1".into(), claude.clone());
+            drop(ask(this, window, cx));
+            this.live.insert("t1".into(), shell.clone());
+            let id = this.asks.keys().next().unwrap().clone();
+            this.close_overlay(&id, window, cx);
+            let toast = this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
+            assert!(toast.contains("Could not tell") && toast.contains("no longer runs there") && toast.contains("said no to terminal.kill on t1"), "{toast}");
+        });
+    }
+
+    const SWITCHED: &str = "window::canvas_view::input_tests::actions_outlive_their_thread";
+
+    #[test]
+    fn actions_finished_after_the_thread_changed_are_reported() { in_own_process(SWITCHED); }
+
+    #[gpui::test]
+    fn actions_outlive_their_thread(cx: &mut TestAppContext) {
+        if !running_alone(SWITCHED) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            let generation = this.chat.start_act();
+            // A pick waits for the list; "Apply now" changes the thread under it.
+            this.chat.new_thread();
+            this.chat.pick_now().unwrap();
+            let outcome = crate::orchestrator::Outcome { text: "1. open: done (pane p1)\nNot run: 2. close".into(), ok: false,
+                line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Go(None)], steps: vec![], detail: String::new() };
+            let profiles = crate::brain::profile::Profiles::load().unwrap();
+            assert!(!this.chat_act_done(generation, outcome, &profiles, window, cx), "no brain is waiting for it");
+            assert!(this.chat.take_undo().is_some(), "Undo is kept");
+            let toast = this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
+            assert!(toast.contains("Not run: 2. close"), "{toast}");
+        });
+    }
+
+    const DIALOGS: &str = "window::canvas_view::input_tests::agent_dialogs";
+
+    #[test]
+    fn an_agent_cannot_open_a_dialog_that_runs_commands() { in_own_process(DIALOGS); }
+
+    /// A shipped dialog runs the command its props name with the user's rights, so only the user
+    /// may open one or set its props.
+    #[gpui::test]
+    fn agent_dialogs(cx: &mut TestAppContext) {
+        if !running_alone(DIALOGS) { return; }
+        use serde_json::Value;
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.live.get_mut("t1").unwrap()["status"] = json!("working");
+            this.documents.get_mut("").unwrap().available = true;
+            // The fixture's file panes name missing files, whose errors would fill the replies.
+            this.canvas_state.doc.panes.retain(|p| p.terminal().is_some());
+            let mut agent = |this: &mut AppWindow, name: &str, args: Value| this.control(json!({"do": name, "args": args, "caller": "t1"}), window, cx);
+            let props = json!({"title": "Continue?", "command": {"name": "app.quit"}});
+            let refused = |reply: Value| assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the user")), "{reply}");
+            for name in ["confirm", "prompt", "picker", "menu", "toast", "space-new", "worktree"] {
+                refused(agent(this, "tab.new", json!({"mod": name, "props": props})));
+                refused(agent(this, "mod.open", json!({"name": name})));
+            }
+            refused(agent(this, "pane.split", json!({"direction": "right", "pane": "pane1", "mod": "confirm", "props": props})));
+            refused(agent(this, "canvas.pane_new", json!({"kind": "mod:confirm"})));
+            refused(agent(this, "layout.set", json!({"layout": {"id": "root", "type": "block", "content": {"mod": "confirm", "props": props}}})));
+            // A clone runs props the same way, and so does the copy an edited one moves to.
+            assert_eq!(agent(this, "mod.clone", json!({"name": "confirm", "as": "mine"}))["error"], Value::Null);
+            refused(agent(this, "tab.new", json!({"mod": "mine", "props": props})));
+            let own = serde_json::from_value(json!({"id":"d1","kind":"mod:confirm","props":{},"rect":[0,0,200,100],"z":1})).unwrap();
+            this.canvas_state.doc.panes.push(own);
+            refused(agent(this, "canvas.pane_set", json!({"pane": "d1", "props": props})));
+            // Ordinary mods are still an agent's to open and write.
+            let note = agent(this, "canvas.pane_new", json!({"kind": "mod:note"}));
+            assert_eq!(agent(this, "canvas.pane_set", json!({"pane": note["pane"], "props": {"text": "hi"}}))["error"], Value::Null, "{note}");
+            assert_eq!(agent(this, "tab.new", json!({"mod": "changes"}))["error"], Value::Null);
+            // The user's clicks and keys still do all of it.
+            assert_eq!(this.run_as("tab.new", json!({"mod": "confirm", "props": props}), true, window, cx)["error"], Value::Null);
+        });
     }
 
     const DRAFT: &str = "window::canvas_view::input_tests::dirty_panel_guard";
@@ -7352,6 +8112,171 @@ mod input_tests {
     const PLAN_PANEL: &str = "window::canvas_view::input_tests::plan_uses_full_panel";
     const PLAN_COMMENT: &str = "window::canvas_view::input_tests::plan_comment_pointer_flow";
     const PLAN_EDIT: &str = "window::canvas_view::input_tests::plan_edit_source_flow";
+    #[cfg(unix)]
+    const VISUAL_RESUME: &str = "window::canvas_view::input_tests::visual_comments_stay_until_resumed";
+
+    #[cfg(unix)]
+    #[test]
+    fn visual_comments_outlive_a_failed_resume() { in_own_process(VISUAL_RESUME); }
+
+    #[cfg(unix)]
+    #[gpui::test]
+    fn visual_comments_stay_until_resumed(cx: &mut TestAppContext) {
+        use std::os::unix::fs::PermissionsExt;
+        if !running_alone(VISUAL_RESUME) { return; }
+        let (view, cx) = panes(cx);
+        let project = std::env::temp_dir().join(format!("canopy-visual-resume-{}", std::process::id()));
+        let dir = project.join(".canopy/visuals/card");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.svg"), "<svg/>").unwrap();
+        crate::visual::set_drawn_by(&dir, &serde_json::from_value(json!({"program":"claude","session":"s1"})).unwrap()).unwrap();
+        // A stand-in core: it logs each `run`, which works only once `ok` exists. This test has its own process.
+        let hc = project.join("hc");
+        std::fs::write(&hc, "#!/bin/sh\n[ \"$1\" = run ] || exit 1\necho run >> \"$(dirname \"$0\")/calls\"\ntest -f \"$(dirname \"$0\")/ok\"\n").unwrap();
+        std::fs::set_permissions(&hc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::core_bin::use_core(hc);
+        let target = crate::comments::Target::Visual(dir.clone());
+        let store = crate::comments::Store::app_home();
+        store.save(&crate::comments::CommentSet {
+            target: target.clone(),
+            revision: Default::default(),
+            comments: vec![crate::comments::Comment::new(crate::comments::Anchor::Region { rect: [0., 0., 1., 1.] }, "Make it blue".into())],
+        }).unwrap();
+        let left = || store.load(target.clone(), None).unwrap().set.comments.len();
+        let calls = || std::fs::read_to_string(project.join("calls")).unwrap_or_default().lines().count();
+        let send = |this: &mut AppWindow, window: &mut Window, cx: &mut Context<AppWindow>| {
+            this.pane_comment_command("canvas.pane_comment_send", &json!({"target":target}), true, window, cx)
+        };
+        view.update_in(cx, |this, window, cx| {
+            send(this, window, cx).unwrap();
+            assert_eq!(send(this, window, cx).unwrap_err(), "These comments are already being sent");
+        });
+        cx.run_until_parked();
+        assert_eq!((calls(), left()), (1, 1), "a failed resume keeps the comments");
+        std::fs::write(project.join("ok"), "").unwrap();
+        view.update_in(cx, |this, window, cx| { send(this, window, cx).unwrap(); });
+        cx.run_until_parked();
+        assert_eq!((calls(), left()), (2, 0), "a resumed agent has the comments");
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    const VISUAL_RESTORE: &str = "window::canvas_view::input_tests::restored_visual_keeps_its_author_flow";
+
+    #[test]
+    fn restored_visual_keeps_its_author() { in_own_process(VISUAL_RESTORE); }
+
+    #[gpui::test]
+    fn restored_visual_keeps_its_author_flow(cx: &mut TestAppContext) {
+        if !running_alone(VISUAL_RESTORE) { return; }
+        let (view, cx) = panes(cx);
+        let project = std::env::temp_dir().join(format!("canopy-visual-restore-{}", std::process::id()));
+        let dir = project.join(".canopy/visuals/card");
+        std::fs::create_dir_all(&dir).unwrap();
+        let agent = |session: &str| -> canvas::SavedAgent { serde_json::from_value(json!({"program":"claude","session":session})).unwrap() };
+        // `t1` runs session `session` and reports a tool use in the project.
+        let seen = |session: &str, cx: &mut VisualTestContext| view.update_in(cx, |this, window, cx| {
+            for pane in &mut this.canvas_state.doc.panes {
+                if let canvas::Kind::Terminal { agent: saved, .. } = &mut pane.kind { *saved = Some(agent(session)); }
+            }
+            this.visual_command("canvas.visual_seen", &json!({"cwd":project,"terminal":"t1"}), window, cx);
+        });
+        std::fs::write(dir.join("index.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>").unwrap();
+        crate::visual::snapshot(&dir, 0).unwrap();
+        seen("drew", cx);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        crate::visual::restore(&dir, 1, 0).unwrap();
+        seen("other", cx);
+        assert_eq!(crate::visual::drawn_by(&dir), Some(agent("drew")), "a restored version is no new drawing");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("index.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'/>").unwrap();
+        seen("redrew", cx);
+        assert_eq!(crate::visual::drawn_by(&dir), Some(agent("redrew")), "the next drawing is");
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    const VISUAL_PANES: &str = "window::canvas_view::input_tests::visual_pane_flow";
+
+    #[test]
+    fn visual_panes_behave_as_drawings() { in_own_process(VISUAL_PANES); }
+
+    #[gpui::test]
+    fn visual_pane_flow(cx: &mut TestAppContext) {
+        if !running_alone(VISUAL_PANES) { return; }
+        let (view, cx) = panes(cx);
+        let project = std::env::temp_dir().join(format!("canopy-visual-panes-{}", std::process::id()));
+        let dir = project.join(".canopy/visuals/card");
+        std::fs::create_dir_all(&dir).unwrap();
+        let svg = |side: u32| format!("<svg xmlns='http://www.w3.org/2000/svg' width='{side}' height='{side}'/>");
+        std::fs::write(dir.join("index.svg"), svg(10)).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let index = dir.join("index.svg");
+        let resource = gpui::Resource::Path(index.as_path().into());
+        crate::visual::snapshot(&dir, 0).unwrap();
+
+        // A version saved while the agent keeps drawing: SVG arrives as a picture, not as text.
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = false;
+            this.open_preview(json!({"path":index,"point":[0, 0]}), true, window, cx);
+        });
+        cx.run_until_parked();
+        std::fs::write(&index, svg(20)).unwrap();
+        view.update_in(cx, |this, window, cx| {
+            this.person.visuals_version_on = crate::settings::VisualVersionOn::Save;
+            let image = super::image_pane::decode_preview(&index, super::FileKind::Svg, cx.svg_renderer()).unwrap();
+            this.apply_file_reload(index.to_str().unwrap(), super::FileReload::Image(image), window, cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(crate::visual::snapshots(&dir).unwrap().len(), 2);
+
+        // Showing another version drops what was decoded from the working file, which may change meanwhile.
+        let id = view.read_with(cx, |this, _| this.canvas_state.doc.panes.iter().find(|p| matches!(p.kind, canvas::Kind::Visual { .. })).unwrap().id.clone());
+        view.update_in(cx, |this, window, cx| {
+            cx.fetch_asset::<gpui::ImgResourceLoader>(&resource);
+            this.visual_command("canvas.visual_show", &json!({"pane":id,"version":"v1"}), window, cx);
+            assert!(!cx.has_asset::<gpui::ImgResourceLoader>(&resource));
+        });
+
+        // An HTML visual without a page of its own takes comments on its still.
+        let html = dir.join("index.html");
+        std::fs::write(&html, "<p>hi</p>").unwrap();
+        view.update_in(cx, |this, window, cx| {
+            let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+            pane.kind = canvas::Kind::Visual { path: html.to_str().unwrap().into(), page: None };
+            this.still_landed(html.to_str().unwrap().into(), super::browser::render_image(image::RgbaImage::new(40, 30)));
+            this.canvas_state.selected = vec![id.clone()];
+            this.quote_image(window, cx);
+            let (_, anchor) = &this.canvas_state.comment_drafts[&crate::comments::Target::Visual(dir.clone())];
+            assert_eq!(*anchor, crate::comments::Anchor::Region { rect: [0., 0., 40., 30.] });
+        });
+
+        // With a page of its own it has an address, and is still not a browser pane.
+        // macOS would make a native web view here, which a test window cannot hold.
+        #[cfg(not(target_os = "macos"))]
+        view.update_in(cx, |this, window, cx| {
+            let pane = this.canvas_state.doc.panes.iter_mut().find(|p| p.id == id).unwrap();
+            let page = canvas::Tab { id: "t1".into(), url: "file:///index.html".into(), title: String::new() };
+            pane.kind = canvas::Kind::Visual { path: html.to_str().unwrap().into(), page: Some(page) };
+            this.canvas_state.comment_drafts.clear();
+            let browser = this.add_browser_pane("http://localhost:3000".into(), [600., 0.], None, None, cx);
+            this.select_browser_pane(&browser);
+            this.select_browser_pane(&id);
+            assert!(this.selected_browser().is_none());
+            // Nothing can navigate the visual away from its drawing.
+            this.pane_command("canvas.pane_open", &json!({"pane":id,"target":"http://localhost:5000"}), false, window, cx);
+            assert_eq!(this.reply.take().unwrap()["error"], format!("pane {id} (visual) has no verb open"));
+            // A terminal link goes to the browser used last, not to the visual clicked since.
+            let tabs = |this: &AppWindow| this.canvas_state.doc.panes.iter().find(|p| p.id == browser).unwrap().tabs().len();
+            let panes = this.canvas_state.doc.panes.len();
+            this.open_link("t1", "http://localhost:4000".into(), window, cx);
+            assert_eq!((tabs(this), this.canvas_state.doc.panes.len()), (2, panes));
+            // Close-pane closes the visual.
+            this.canvas_state.selected = vec![id.clone()];
+            this.close_focused(window, cx);
+            assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == id));
+        });
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
     const MISSING_HOOKS: &str = "window::canvas_view::input_tests::missing_hooks_warn_after_the_first_turn";
 
     #[test]
@@ -7433,6 +8358,36 @@ mod input_tests {
             this.file_mode_command(&json!({"path":file,"mode":"preview"}), window, cx);
         });
         assert_eq!(answer.try_recv().unwrap()["edit"], "cancel", "Preview without Done cancels the waiting editor");
+        // A plan that sits on the canvas as a card moves into a tab when a review or edit starts.
+        let card = path.with_file_name(format!("canopy-plan-card-{}.md", std::process::id()));
+        let content = "# Card plan\n";
+        std::fs::write(&card, content).unwrap();
+        let card_file = card.to_str().unwrap();
+        for review in [false, true] {
+            view.update_in(cx, |this, window, cx| {
+                this.open_preview(json!({"path":card,"role":"plan","place":"canvas"}), true, window, cx);
+                assert!(matches!(super::open_plan(&this.canvas_state.doc, card_file), Some(super::OpenPlan::Card(_))));
+                let terminal = crate::comments::AgentAddr("t1".into());
+                let (reply, _answer) = std::sync::mpsc::channel();
+                let id = crate::plan_review::ReviewId(3);
+                if review {
+                    let request = serde_json::from_value(json!({
+                        "harness":"claude","terminal":terminal,"session_id":"s","path":card,
+                        "sha256":crate::comments::Revision::from_bytes(content.as_bytes()),
+                    })).unwrap();
+                    this.begin_plan_review(id, request, reply, window, cx).unwrap();
+                } else {
+                    let request = crate::plan_review::EditRequest { terminal, path: card.clone(), plan: true };
+                    this.begin_plan_edit(id, request, reply, window, cx).unwrap();
+                }
+                let Some(tab @ canvas::PanelTab::File { .. }) = this.canvas_state.file.clone() else {
+                    panic!("the card should move into a plan tab");
+                };
+                assert_eq!(tab.file().map(String::as_str), Some(card_file));
+                this.close_panel_tab(&tab, window, cx);
+            });
+        }
+        std::fs::remove_file(card).unwrap();
         std::fs::remove_file(path).unwrap();
     }
 
@@ -8484,6 +9439,92 @@ mod tile_tests {
     }
 
     #[test]
+    fn single_attach_check() { in_own_process("window::canvas_view::tile_tests::a_canvas_terminal_is_attached_once"); }
+
+    /// Its tab's pane and its canvas cell share one view, and either way of ending closes the pane.
+    #[gpui::test]
+    fn a_canvas_terminal_is_attached_once(cx: &mut TestAppContext) {
+        if !running_alone("window::canvas_view::tile_tests::a_canvas_terminal_is_attached_once") { return; }
+        let (view, cx) = open_window(cx, "once", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"rect":[0,0,600,400],"z":0}
+            ])).unwrap();
+            // t2 is in a tab only: it stays attached there.
+            this.model.spaces.push(crate::model::Space { id: "s".into(), name: "s".into(), folder: "/tmp".into(), machine: None, tabs: vec![], active: None, rest: Default::default() });
+            for t in ["t1", "t2"] {
+                this.live.insert(t.into(), json!({}));
+                this.model.spaces[0].tabs.push(crate::model::Tab::new(&format!("tab-{t}"), t, &format!("pane-{t}"), t));
+            }
+            this.sync(window, cx);
+            let mut slots: Vec<_> = this.terms.values().map(|t| t.address.clone()).collect();
+            slots.sort_unstable();
+            assert_eq!(slots, ["t1", "t2"]);
+            let pane = this.model.pane_of("t1").unwrap();
+            let cell = &this.terms[&super::cell_slot("t1")];
+            assert_eq!(this.tab_term(&pane).unwrap().view, cell.view);
+            cell.view.clone().update(cx, |v, _| v.ended = Some("exited".into()));
+            this.terminal_ended(&super::cell_slot("t1"), window, cx);
+            assert_eq!(this.model.pane_of("t1"), None, "its program ended, so its pane goes");
+        });
+    }
+
+    const LAYOUTS: &str = "window::canvas_view::tile_tests::a_terminal_view_follows_the_layout";
+
+    #[test]
+    fn terminal_views_across_layouts() { in_own_process(LAYOUTS); }
+
+    /// From the canvas to tabs and back a terminal keeps its view, and so its images. Beside an
+    /// agent block each agent has a view of its own, so another one shows at once.
+    #[gpui::test]
+    fn a_terminal_view_follows_the_layout(cx: &mut TestAppContext) {
+        if !running_alone(LAYOUTS) { return; }
+        let canvas = json!({"id":"root","type":"canvas"});
+        let tabs = json!({"id":"tabs","type":"block","content":{"tab":"active"}});
+        let both = json!({"id":"root","type":"row","children":[{"id":"c","type":"canvas"},{"id":"agent","type":"block","content":{"agent":"focused"}}]});
+        let (view, cx) = open_window(cx, "layouts", "", canvas.clone());
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[600,400]},"space":"s","rect":[0,0,600,400],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[600,400]},"space":"s","rect":[700,0,600,400],"z":0}
+            ])).unwrap();
+            this.model.add_space("s", "s", "/tmp", crate::model::Tab::new("tab1", "", "pane1", "t1"));
+            this.model.add_tab("s", crate::model::Tab::new("tab2", "", "pane2", "t2"));
+            for t in ["t1", "t2"] {
+                this.live.insert(t.into(), json!({}));
+                this.model.agents.insert(t.into(), crate::model::Agent { word: Some("idle".into()), seen: true, ..Default::default() });
+            }
+            this.canvas_state.doc.room = Some("s".into());
+            this.sync(window, cx);
+        });
+        cx.run_until_parked();
+        let cell = view.read_with(cx, |this, _| this.terms[&super::cell_slot("t2")].view.clone());
+        cell.update(cx, |v, cx| v.zoom_text(Some(2.), cx));
+        assert!(cell.read_with(cx, |v, _| v.on_canvas_test()));
+        for (layout, slot) in [(&tabs, "pane2".to_owned()), (&canvas, super::cell_slot("t2"))] {
+            view.update_in(cx, |this, window, cx| {
+                this.chrome = serde_json::from_value(layout.clone()).unwrap();
+                this.sync(window, cx);
+                assert_eq!(this.terms[&slot].view, cell, "{slot}");
+                assert_eq!(this.terms.len(), 2);
+            });
+            cx.run_until_parked();
+            assert_eq!(cell.read_with(cx, |v, _| (v.on_canvas_test(), v.text_zoom())), (layout == &canvas, 2.));
+        }
+        view.update_in(cx, |this, window, cx| {
+            this.chrome = serde_json::from_value(both).unwrap();
+            this.sync(window, cx);
+            for t in ["1", "2"] {
+                // What a press in a cell does: no `sync`.
+                this.model.focus_pane(&format!("pane{t}"));
+                let shown = this.shown_agent().unwrap();
+                assert_eq!(shown, format!("t{t}"));
+                assert!(this.agent_view("agent", &shown).is_some(), "{shown} is not blank");
+            }
+        });
+    }
+
+    #[test]
     fn hidden_terminal_render_check() { in_own_process("window::canvas_view::tile_tests::hidden_terminal_output_does_not_render"); }
 
     #[gpui::test]
@@ -8507,6 +9548,15 @@ mod tile_tests {
         hidden.update(cx, |terminal, cx| terminal.ingest_test(b"hidden output", cx));
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |this, _| this.renders), before);
+        // A pane that was on screen gives its drawing back once it has been away a while.
+        let holds = |cx: &mut gpui::VisualTestContext| hidden.read_with(cx, |terminal, _| terminal.holds_drawing_test());
+        hidden.update(cx, |terminal, _| { terminal.first_row_test(); });
+        assert!(holds(cx));
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        cx.executor().advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+        assert!(!holds(cx));
         view.update(cx, |this, cx| {
             this.canvas_state.doc.room = Some("other".into());
             this.canvas_state.settle_for_test();
@@ -8650,6 +9700,54 @@ mod pane_action_tests {
             assert_eq!(this.targets(window), ["t2"]);
             this.canvas_state.selected.clear();
             assert!(this.targets(window).is_empty());
+        });
+    }
+
+    const NEW_SPACE: &str = "window::canvas_view::pane_action_tests::new_space_headless";
+
+    /// Runs the New space dialog check in an isolated test window.
+    #[test]
+    fn new_space_opens_one_dialog_one_picker_and_one_space() { in_own_process(NEW_SPACE); }
+
+    /// The dialog, by keyboard: asked twice it opens once, its picker holds it open, a pick makes one space.
+    #[gpui::test]
+    fn new_space_headless(cx: &mut TestAppContext) {
+        if !running_alone(NEW_SPACE) { return; }
+        let (view, cx) = open_window(cx, "new-space", "", json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| {
+            let document = this.documents.entry("".into()).or_default();
+            document.read_attempted = true;
+            document.available = true;
+            this.canvas_state.doc.recent_folders = vec!["/tmp/old".into()];
+            // As the + button and Cmd+N ask.
+            this.run("space.new", json!({}), window, cx);
+            this.run("space.new", json!({}), window, cx);
+            assert_eq!(this.overlays.iter().filter(|o| o.id == super::SPACE_DIALOG).count(), 1);
+        });
+        let settle = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.executor().advance_clock(std::time::Duration::from_millis(100));
+            cx.run_until_parked();
+        };
+        settle(cx);
+        assert!(!cx.did_prompt_for_paths(), "earlier folders: the dialog waits");
+        // Up from the first match is "Add folder".
+        cx.simulate_keystrokes("up enter");
+        settle(cx);
+        assert!(cx.did_prompt_for_paths());
+        view.update_in(cx, |this, window, cx| {
+            this.close_overlay(super::SPACE_DIALOG, window, cx);
+            assert!(this.overlays.iter().any(|o| o.id == super::SPACE_DIALOG), "stays while the picker is open");
+        });
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.directories && !options.files && !options.multiple);
+            Some(vec!["/tmp/picked".into()])
+        });
+        settle(cx);
+        view.update(cx, |this, _| {
+            let made: Vec<_> = this.model.spaces.iter().map(|s| (s.name.as_str(), s.folder.as_str())).collect();
+            assert_eq!(made, [("picked", "/tmp/picked")]);
+            assert!(!this.overlays.iter().any(|o| o.id == super::SPACE_DIALOG));
         });
     }
 

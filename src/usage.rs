@@ -315,6 +315,7 @@ fn canopy_status_line(settings: &Map<String, Value>) -> bool {
 
 /// Point Claude's user status line at Canopy so every Claude session reports its plan limits.
 /// Runs at startup. An isolated app home (tests, the dev window) leaves the person's Claude settings alone.
+#[cfg_attr(test, allow(dead_code))] // only the app build uses it
 pub fn track_claude_limits() -> anyhow::Result<()> {
     let claude = crate::programs::usage_programs()
         .iter()
@@ -488,6 +489,21 @@ fn forward_status(
     Ok(saved?)
 }
 
+impl Reading {
+    /// Whether the 5-hour or the weekly limit is used up and has not reset yet (a reading keeps
+    /// its last value after the reset, so a past reset says nothing).
+    pub fn exhausted(&self, now: SystemTime) -> bool {
+        [&self.five_hour, &self.week].into_iter().flatten().any(|l| l.used_percent >= 100. && l.resets_at > now)
+    }
+}
+
+/// Whether `agent`'s plan limit is used up, from what its CLI left on disk. Reads files: call it
+/// off the UI thread, and only when a turn ends, never on a timer.
+pub fn agent_exhausted(agent: &str) -> bool {
+    let now = SystemTime::now();
+    readings().iter().any(|r| r.agent == agent && r.exhausted(now))
+}
+
 /// One limit as both usage surfaces show it: `5-hour limit`, `Resets 3h`, `33%`.
 pub struct LimitRow {
     pub title: &'static str,
@@ -559,6 +575,19 @@ mod tests {
             codex_line(&mut reading, line.as_bytes());
         }
         reading
+    }
+
+    #[test]
+    fn a_limit_is_used_up_only_until_it_resets() {
+        let now = SystemTime::now();
+        let hour = Duration::from_secs(3600);
+        let limit = |used_percent, resets_at| Some(Limit { used_percent, resets_at });
+        let reading = |five_hour, week| Reading { agent: "claude".into(), name: "Claude".into(), five_hour, week, as_of: None };
+        assert!(reading(limit(100., now + hour), None).exhausted(now));
+        assert!(reading(limit(40., now + hour), limit(120., now + hour)).exhausted(now));
+        assert!(!reading(limit(99., now + hour), None).exhausted(now));
+        assert!(!reading(limit(100., now - hour), None).exhausted(now), "the reset has passed");
+        assert!(!reading(None, None).exhausted(now));
     }
 
     #[test]

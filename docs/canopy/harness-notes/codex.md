@@ -128,3 +128,17 @@ fixture: it selects only the proposal after the matching `task_started` event,
 writes a mode-0600 Markdown snapshot under the app home, and skips an identical
 proposal on a repeated Stop event. No live Codex TUI, trust prompt, or review
 window was started for this source change.
+
+## No per-command allow flag, 2026-12-21 (codex-cli 0.177.3)
+
+`codex --help` and `codex exec --help` list `--sandbox`, an automatic-review approval switch, a
+full approval bypass and `--ignore-rules`, but no flag that pre-allows one command such as
+`canopy pane`. Per-command rules live in the user's execpolicy `.rules` files, which Canopy never
+writes. Canopy therefore pre-allows nothing for Codex helpers; a Codex helper may ask the person
+before a `canopy pane` or `canopy verify` command. Checked against `--help` only.
+
+## Model of an interactive session, 2026-12-24 (codex-cli 0.177.3)
+
+`codex --help` documents `-m, --model <MODEL>`. `programs.json` gives codex the `model` entry
+`--model {model}`, which `delegate` and `canopy spawn` add to a helper's command line. Checked
+against `--help` only; no session was started.

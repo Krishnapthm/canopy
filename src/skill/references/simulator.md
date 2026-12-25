@@ -45,7 +45,8 @@ supersedes yours, Canopy reports cancellation.
   `file:` URL is refused: the device cannot read the Mac's disk. Serve the folder
   on loopback (`hc run --bg --cwd "$PWD" -- python3 -m http.server 8000 -b 127.0.0.1`) and open its address.
   `127.0.0.1` on the simulator is the Mac.
-- `canopy pane new sim` reuses a wired simulator pane when possible.
+- `canopy pane new sim` reuses a wired simulator pane when possible, never one
+  another agent holds.
   `booted` uses the device assigned to the wired pane first. A specific UDID
   reuses a pane showing that device or an empty wired picker. Use `--fresh`
   when you need a separate wired pane.
@@ -67,12 +68,19 @@ its `points` attribute. Tap and type only when a URL or app link cannot do the
 job. Install and launch apps with Xcode's tools (`xcodebuild`,
 `xcrun simctl install booted <App.app>`, `xcrun simctl launch booted <bundle id>`).
 
+## Leases
+
+A simulator may be leased to one agent (`canopy pane lease p4`, `canopy pane release p4`). While it is, tap, swipe, type, press
+and open are refused for every other agent, and the error names the holder; read and shot still work.
+Drive a device only through `canopy pane`, never `xcrun simctl` (it skips the lease), and see
+[verify.md](verify.md) for `--device` helpers and `canopy verify report`.
+
 ## Stop it
 
 - `canopy pane close p4` removes the pane and leaves the device running.
 - `canopy do canvas.sim_shutdown '{"pane":"p4"}'` turns the device off (only when
   asked) and shows the picker; add `"close":true` to remove the pane too. The
-  reply waits for Xcode and says `shutdown` or why it failed.
+  reply waits for Xcode and says `shutdown` or why it failed. It needs `pane`, wired to you.
 If the person shuts the device down in Xcode, the pane shows it as shut down with
 a Boot button; `canopy pane read` then reports `state: shutdown`.
 

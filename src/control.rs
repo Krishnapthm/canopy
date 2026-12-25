@@ -5,6 +5,7 @@
 
 use crate::mods::{self, Request};
 use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 #[cfg(unix)]
@@ -13,6 +14,42 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use uds_windows::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
+
+/// This build: the version and the commit it was built from (empty without git). The CLI and the
+/// window each send theirs, so a mismatch is told.
+pub fn build() -> &'static str {
+    // Optional: a target folder shared between worktrees can hand over the output of a build
+    // script that predates the variable.
+    static BUILD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| format!("{} {}", env!("CARGO_PKG_VERSION"), option_env!("CANOPY_COMMIT").unwrap_or_default()));
+    &BUILD
+}
+
+/// A build as people read it: `0.1.0 (abc123)`, or the version alone without a commit.
+pub fn shown_build(build: &str) -> String {
+    match build.trim().split_once(' ') {
+        Some((version, commit)) => format!("{version} ({commit})"),
+        None => build.trim().to_owned(),
+    }
+}
+
+/// What to say when the other side's build is not this one. `None` for theirs: it predates this.
+pub fn other_build(theirs: Option<&str>) -> Option<String> {
+    (theirs != Some(build())).then(|| theirs.map_or_else(|| "an older build".into(), shown_build))
+}
+
+/// Takes the window's build off a reply and returns the warning the CLI prints for it.
+fn take_build(reply: &mut Value) -> Option<String> {
+    let map = reply.as_object_mut()?;
+    let theirs = map.remove("app_build");
+    let other = other_build(theirs.as_ref().and_then(Value::as_str))?;
+    Some(format!("the running Canopy window is {other} and this command is {}: restart or reinstall so both match", shown_build(build())))
+}
+
+/// One reply line, naming this window's build.
+fn reply_line(mut reply: Value) -> String {
+    if let Some(map) = reply.as_object_mut() { map.insert("app_build".into(), json!(build())); }
+    format!("{reply}\n")
+}
 
 fn socket() -> PathBuf {
     mods::app_dir().join("canopy.sock")
@@ -25,6 +62,15 @@ fn running_socket() -> PathBuf {
     let new = socket();
     let old = mods::app_dir().join("herdr-app.sock");
     if UnixStream::connect(&new).is_err() && UnixStream::connect(&old).is_ok() { old } else { new }
+}
+
+/// Whether no window is listening at all: there is no socket, or nothing answers it. A window that
+/// is there and refuses or hangs up is not this.
+pub fn no_window() -> bool { nobody_listens(&running_socket()) }
+
+fn nobody_listens(path: &std::path::Path) -> bool {
+    use std::io::ErrorKind::{ConnectionRefused, NotFound};
+    UnixStream::connect(path).is_err_and(|e| matches!(e.kind(), NotFound | ConnectionRefused))
 }
 
 /// Serves the socket for this window. A live socket means another window owns this home.
@@ -51,6 +97,61 @@ pub fn listen(tx: async_channel::Sender<Request>) {
 const MAX_REQUEST: u64 = 8 << 20;
 /// How long a client has in total to finish sending its request line.
 const REQUEST_TIME: Duration = Duration::from_secs(5);
+
+/// The longest `orchestrator.ask_wait` may hold a request open for the user's answer.
+pub const MAX_ASK_WAIT: u64 = 600;
+
+/// Waits for the window's reply. `{"waiting": true}` first means the user is being asked: the
+/// window then sends the answer, or says when it stops holding the request.
+fn await_reply(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow: bool) -> Value {
+    use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+    match reply.recv_timeout(timeout) {
+        Ok(first) if first["waiting"] == true => reply.recv_timeout(Duration::from_secs(MAX_ASK_WAIT + 5))
+            .unwrap_or_else(|_| json!({ "error": "the Canopy window closed before the user answered; nothing was run" })),
+        Ok(answer) => answer,
+        Err(Timeout) if slow => json!({ "error": format!("no answer within {} s: a page or simulator may still be loading; canopy pane read shows where it is", timeout.as_secs()) }),
+        Err(Timeout | Disconnected) => json!({ "error": "the window did not answer" }),
+    }
+}
+
+/// The agent that asked, as its terminal held it then. An answer typed later reaches this one
+/// or nobody: a shell left behind would run the text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asker {
+    pub terminal: String,
+    created_ms: Option<u64>,
+    pid: Option<u64>,
+    /// The process in the foreground, and what it is.
+    foreground: Option<u64>,
+    program: Option<String>,
+}
+
+impl Asker {
+    pub fn of(terminal: &str, record: &Value) -> Self {
+        Self { terminal: terminal.to_owned(), created_ms: record["created_ms"].as_u64(), pid: record["pid"].as_u64(),
+            foreground: record["foreground"]["pid"].as_u64(), program: record["program"]["key"].as_str().map(str::to_owned) }
+    }
+
+    /// Whether `record`, the terminal now, still runs that process and it has not finished.
+    pub fn still_in(&self, record: &Value) -> bool {
+        record["state"] != "finished" && Self::of(&self.terminal, record) == *self
+    }
+}
+
+/// The line that gives an asker the user's answer. Canopy's own words and checked ids only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tell {
+    pub asker: Asker,
+    pub text: String,
+}
+
+/// Writes the reply. `tell` in it is the user's answer to a question: when the command that
+/// asked is no longer there to read it, `send` hands it to the window, which types it.
+fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(Tell)) {
+    let tell = reply.as_object_mut().and_then(|map| map.remove("tell"));
+    if stream.write_all(reply_line(reply).as_bytes()).is_ok() { return; }
+    if let Some(tell) = tell.and_then(|tell| serde_json::from_value(tell).ok()) { send(tell); }
+}
 
 /// Reads one request line: at most `max` bytes, and `time` in total from the first read, however
 /// slowly the client sends (a byte at a time does not extend it). A client that stalls, drips or
@@ -85,7 +186,7 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
     let line = match read_request(&stream, MAX_REQUEST, REQUEST_TIME) {
         Ok(line) => line,
         Err(e) => {
-            let _ = (&stream).write_all(format!("{}\n", json!({ "error": e })).as_bytes());
+            let _ = (&stream).write_all(reply_line(json!({ "error": e })).as_bytes());
             return;
         }
     };
@@ -95,18 +196,17 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         }
         Ok(cmd) => {
             // A shot, a page loading, or a simulator booting or listing can take a while.
-            let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "canvas.sim_shutdown" | "canvas.sim_devices"));
+            let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "canvas.sim_shutdown" | "canvas.sim_devices"));
             let timeout = Duration::from_secs(if slow { 30 } else { 5 });
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();
             let _ = tx.send_blocking(Request::Control { cmd, reply: reply_tx });
-            reply_rx.recv_timeout(timeout).unwrap_or_else(|e| match e {
-                std::sync::mpsc::RecvTimeoutError::Timeout if slow => json!({ "error": format!("no answer within {} s: a page or simulator may still be loading; canopy pane read shows where it is", timeout.as_secs()) }),
-                std::sync::mpsc::RecvTimeoutError::Timeout | std::sync::mpsc::RecvTimeoutError::Disconnected => json!({ "error": "the window did not answer" }),
-            })
+            await_reply(&reply_rx, timeout, slow)
         }
         Err(e) => json!({ "error": format!("bad request: {e}") }),
     };
-    let _ = (&stream).write_all(format!("{reply}\n").as_bytes());
+    write_reply(&stream, reply, |tell| {
+        if tx.send_blocking(Request::Tell(tell)).is_err() { tracing::warn!("the window closed before the answer was typed"); }
+    });
 }
 
 /// A held request ends when the person answers, the hook disconnects, or the deadline expires.
@@ -155,29 +255,75 @@ fn raise_running_at(path: &std::path::Path) -> bool {
     true
 }
 
-/// Sends one command to the window and reads its reply.
+/// Sends one command to the window and reads its reply. A `do` whose inherited terminal id cannot
+/// be proven is refused here: sent without a caller, it would run as the user.
 pub fn call(cmd: &Value) -> Result<Value, String> {
-    call_timeout(cmd, Duration::from_secs(35))
+    let claimed = std::env::var_os("HC_TERMINAL_ID").is_some_and(|id| !id.is_empty());
+    let caller = if claimed && cmd.get("do").is_some() { Some(crate::caller::current()?.id.as_str()) } else { None };
+    let (reply, mismatch) = exchange(&with_caller(cmd, caller), Duration::from_secs(MAX_ASK_WAIT + 35))?;
+    if let Some(warning) = mismatch { eprintln!("canopy: {warning}"); }
+    Ok(reply)
 }
 
+/// A `do` request from a Canopy terminal says which one, so the window can check its tier. No
+/// terminal (a script, the person's shell outside Canopy) sends none and is the person.
+pub(crate) fn with_caller(cmd: &Value, caller: Option<&str>) -> Value {
+    let mut cmd = cmd.clone();
+    if let (Some(caller), Some(map)) = (caller.filter(|c| !c.is_empty()), cmd.as_object_mut())
+        && map.contains_key("do")
+    {
+        map.insert("caller".into(), json!(caller));
+    }
+    cmd
+}
+
+/// As [`call`], without the build warning: hooks must print nothing of their own.
 pub(crate) fn call_timeout(cmd: &Value, timeout: Duration) -> Result<Value, String> {
+    exchange(cmd, timeout).map(|(reply, _)| reply)
+}
+
+/// The reply, and the warning when the window is another build.
+fn exchange(cmd: &Value, timeout: Duration) -> Result<(Value, Option<String>), String> {
+    let mut cmd = cmd.clone();
+    if let Some(map) = cmd.as_object_mut() { map.insert("build".into(), json!(build())); }
     let path = running_socket();
     let mut stream = UnixStream::connect(&path).map_err(|e| format!("no Canopy window at {}: {e}", path.display()))?;
     let _ = stream.set_read_timeout(Some(timeout));
     let mut line = String::new();
-    if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || BufReader::new(&stream).read_line(&mut line).is_err() {
-        return Err("the window hung up".into());
+    if stream.write_all(format!("{cmd}\n").as_bytes()).is_err() || !BufReader::new(&stream).read_line(&mut line).is_ok_and(|n| n > 0) {
+        return Err("the window hung up before it answered".into());
     }
-    Ok(serde_json::from_str(&line).unwrap_or(Value::Null))
+    let mut reply: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+    let mismatch = take_build(&mut reply);
+    Ok((reply, mismatch))
+}
+
+/// `canopy ping`: Ok when the window shows the caller's terminal, else why not. `caller` is
+/// the proven terminal id, or why there is none.
+fn ping(caller: Result<&str, &str>, ask: impl FnOnce(&str) -> Result<Value, String>) -> Result<(), String> {
+    let id = caller.map_err(str::to_owned)?;
+    let reply = ask(id)?;
+    if reply["live"] == true { return Ok(()); }
+    Err(reply["error"].as_str().map_or_else(|| format!("the Canopy window does not show terminal {id}"), str::to_owned))
 }
 
 /// The client side; returns the process exit code.
 pub fn client(args: &[String]) -> i32 {
     if args == ["ping"] {
-        return if std::env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty())
-            .and_then(|id| call(&json!({ "ping": id })).ok())
-            .is_some_and(|reply| reply["live"] == true)
-        { 0 } else { 3 };
+        let caller = crate::caller::current().map(|c| c.id.as_str());
+        return match ping(caller, |id| call(&json!({ "ping": id }))) {
+            Ok(()) => 0,
+            Err(why) => {
+                eprintln!("canopy: {why}");
+                3
+            }
+        };
+    }
+    // The orchestrator's tools, for scripts/orchestrator-eval.ts.
+    if args == ["commands", "--tools"] {
+        let tools: Vec<Value> = crate::orchestrator::definitions_with_ask().into_iter().map(|t| json!({"name": t.name, "description": t.description, "schema": t.schema})).collect();
+        println!("{}", serde_json::to_string_pretty(&tools).unwrap());
+        return 0;
     }
     if args == ["commands"] {
         println!("{}", serde_json::to_string_pretty(&crate::commands::listing()).unwrap());
@@ -279,6 +425,76 @@ fn fail(message: &str) -> i32 {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_from_a_terminal_name_their_caller() {
+        let cmd = json!({"do":"agent.stop","args":{"terminal":"t3"}});
+        assert_eq!(with_caller(&cmd, Some("t1"))["caller"], "t1");
+        assert!(with_caller(&cmd, None).get("caller").is_none() && with_caller(&cmd, Some("")).get("caller").is_none());
+        assert!(with_caller(&json!({"ls":true}), Some("t1")).get("caller").is_none());
+    }
+
+    #[test]
+    fn another_build_is_told_and_never_reaches_the_reply() {
+        let line = reply_line(json!({"ok": true}));
+        let mut same: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(take_build(&mut same), None);
+        assert_eq!(same, json!({"ok": true}));
+        let mut other = json!({"ok": true, "app_build": "0.0.1 abc"});
+        assert!(take_build(&mut other).unwrap().contains("0.0.1 (abc)"));
+        assert_eq!(other, json!({"ok": true}));
+        // A window that predates this names no build.
+        assert!(take_build(&mut json!({"ok": true})).unwrap().contains("older"));
+        assert_eq!(shown_build("1.2.3 "), "1.2.3");
+    }
+
+    #[test]
+    fn ping_says_which_step_failed() {
+        let live = |_: &str| Ok(json!({"live": true}));
+        assert_eq!(ping(Ok("t1"), live), Ok(()));
+        assert_eq!(ping(Err("run this inside a Canopy terminal"), live).unwrap_err(), "run this inside a Canopy terminal");
+        assert_eq!(ping(Ok("t1"), |_| Err("no Canopy window at x".into())).unwrap_err(), "no Canopy window at x");
+        assert_eq!(ping(Ok("t1"), |_| Ok(json!({"live": false}))).unwrap_err(), "the Canopy window does not show terminal t1");
+    }
+
+    /// Only the same live process is typed into: not a shell it left behind, a new one, or a finished terminal.
+    #[test]
+    fn an_answer_reaches_only_the_process_that_asked() {
+        let then = json!({"created_ms":1,"pid":10,"foreground":{"pid":11},"program":{"key":"claude"},"state":"live","status":"working"});
+        let asker = Asker::of("t1", &then);
+        let mut now = then.clone();
+        now["status"] = json!("idle");
+        assert!(asker.still_in(&now));
+        for (key, value) in [("state", json!("finished")), ("pid", json!(12)), ("created_ms", json!(2)), ("foreground", json!({"pid":10})), ("program", json!({"key":"shell"}))] {
+            let mut now = then.clone();
+            now[key] = value;
+            assert!(!asker.still_in(&now), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_question_holds_the_request_and_a_gone_command_gets_the_answer_typed() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(json!({"waiting": true})).unwrap();
+        tx.send(json!({"ok": true, "approved": true})).unwrap();
+        assert_eq!(await_reply(&rx, Duration::from_millis(1), false)["approved"], true);
+        tx.send(json!({"waiting": true})).unwrap();
+        drop(tx);
+        assert!(await_reply(&rx, Duration::from_millis(1), false)["error"].as_str().unwrap().contains("closed before the user answered"));
+        let tell = Tell { asker: Asker::of("t1", &json!({"pid": 1})), text: "Canopy: yes".into() };
+        let reply = json!({"approved": true, "tell": tell.clone()});
+        let (here, there) = UnixStream::pair().unwrap();
+        write_reply(&here, reply.clone(), |_| panic!("the command read it"));
+        let mut line = String::new();
+        BufReader::new(&there).read_line(&mut line).unwrap();
+        assert!(!line.contains("tell"), "{line}");
+        // Also shut our own side: a dropped peer can stay open in another test's child until it execs.
+        drop(there);
+        let _ = here.shutdown(std::net::Shutdown::Write); // errors when the peer is already gone
+        let mut told = None;
+        write_reply(&here, reply, |t| told = Some(t));
+        assert_eq!(told, Some(tell));
+    }
 
     #[test]
     fn a_second_launch_raises_the_running_window() {

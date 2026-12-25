@@ -700,6 +700,14 @@ proptest! {
 }
 
 #[test]
+fn apart_allows_float_rounding_far_out_but_no_real_overlap() {
+    let far = 20_000f32;
+    let below = |gap: f32| [[0., far, 240., 120.], [0., far + 120. + gap, 240., 120.]];
+    assert!(check::apart(&below(24. - 0.002), 24.).is_ok(), "one rounding step at this distance");
+    assert!(check::apart(&below(24. - 0.1), 24.).is_err());
+}
+
+#[test]
 fn a_viewport_change_keeps_a_pinned_pane_inside_the_window() {
     let (mut doc, view) = world(&[[0., 0., 300., 200.]], [1200., 800.]);
     step(&mut doc, Intent::Pin { id: "p0".into(), screen: Some([1000., 16., 180., 300.]) }, &view);

@@ -59,7 +59,8 @@ pub struct InstanceBufferPool {
 impl Default for InstanceBufferPool {
     fn default() -> Self {
         Self {
-            buffer_size: 2 * 1024 * 1024,
+            // HERDR: a frame that needs more doubles it (`InstanceBufferWriter::grow`).
+            buffer_size: 256 * 1024,
             buffers: Vec::new(),
         }
     }
@@ -444,6 +445,23 @@ impl MetalRenderer {
             layer.set_drawable_size(CGSize::new(size.width.0 as f64, size.height.0 as f64));
         }
         // HERDR: path textures follow the frame's path batches (`ensure_path_textures`).
+    }
+
+    /// HERDR: frees the drawables not on screen, a window's worth of pixels (16 MB for a full
+    /// Retina window). For a window with nothing to draw: the next frame makes a new one.
+    /// `removeBackBuffers` is what CAMetalLayer calls itself when it goes off screen; it is not
+    /// public, so a system without it just keeps the buffer.
+    pub fn release_back_buffers(&self) {
+        let Some(layer) = &self.layer else { return };
+        // SAFETY: the pointer is this renderer's live CAMetalLayer, and the selector is checked first.
+        unsafe {
+            let layer: &AnyObject = &*layer.as_ptr().cast();
+            let remove = objc2::sel!(removeBackBuffers);
+            let known: bool = objc2::msg_send![layer, respondsToSelector: remove];
+            if known {
+                let _: () = objc2::msg_send![layer, removeBackBuffers];
+            }
+        }
     }
 
     fn update_path_intermediate_textures(&mut self, size: Size<DevicePixels>) {

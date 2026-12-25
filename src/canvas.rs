@@ -345,6 +345,27 @@ pub enum Kind {
     Browser { tabs: Vec<Tab>, active: usize, home: String, viewport: Option<[f32; 2]>, source: Option<String> },
     /// An iOS Simulator's screen. udid: the simulator; empty until the person picks one.
     Sim { udid: String },
+    /// A visual (src/visual.rs): `path` is the version shown, `.canopy/visuals/<name>/index.<ext>`
+    /// or `v<n>.<ext>`. `page` is the web page an HTML visual goes live in; None for SVG and images,
+    /// and where the platform has no embedded web view.
+    Visual { path: String, page: Option<Tab> },
+}
+
+/// The kind old documents gave the chat pane ("chat" loads as this too).
+const OLD_CHAT: &str = "mod:chat";
+
+/// The orchestrator's surface at the window's edge: whether it shows, and the width its edge
+/// was dragged to (None: `orchestrator.width`). One per window, not per space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OrchestratorDock {
+    #[serde(default)]
+    pub open: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+}
+
+impl OrchestratorDock {
+    fn is_default(&self) -> bool { *self == Self::default() }
 }
 
 /// Whether a terminal pane shows its grid or only its pill.
@@ -419,6 +440,11 @@ enum Builtin {
         highlights: Vec<PdfMark>,
     },
     Sim { #[serde(default)] udid: String },
+    Visual {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<Tab>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -431,6 +457,8 @@ struct RawKind {
 impl TryFrom<RawKind> for Kind {
     type Error = String;
     fn try_from(RawKind { kind, props }: RawKind) -> Result<Self, String> {
+        // The chat was a pane once; `Document::lift_chat` takes saved ones off the canvas.
+        let kind = if kind == "chat" { OLD_CHAT.into() } else { kind };
         if let Some(name) = kind.strip_prefix("mod:") {
             if !crate::mods::valid_name(name) { return Err(format!("invalid mod pane kind {kind}")); }
             let props = match props {
@@ -465,6 +493,12 @@ impl TryFrom<RawKind> for Kind {
             Builtin::Image { path } => Self::Image { path },
             Builtin::Pdf { path, highlights } => Self::Pdf { path, highlights },
             Builtin::Sim { udid } => Self::Sim { udid },
+            Builtin::Visual { path, page } => {
+                if page.is_some() && crate::visual::Format::of(Path::new(&path)) != Some(crate::visual::Format::Html) {
+                    return Err("only an HTML visual has a page".into());
+                }
+                Self::Visual { path, page }
+            }
         })
     }
 }
@@ -484,6 +518,7 @@ impl From<Kind> for RawKind {
             Kind::Image { path } => Builtin::Image { path },
             Kind::Pdf { path, highlights } => Builtin::Pdf { path, highlights },
             Kind::Sim { udid } => Builtin::Sim { udid },
+            Kind::Visual { path, page } => Builtin::Visual { path, page },
         };
         let mut value = serde_json::to_value(builtin).unwrap();
         Self { kind: value["kind"].as_str().unwrap().to_owned(), props: value["props"].take() }
@@ -494,10 +529,13 @@ impl From<Kind> for RawKind {
 /// `canvas.pane_new` creates image and pdf panes through kind `file`, by extension.
 pub const PANE_KINDS: &[(&str, &[&str])] = &[
     ("file", &["read", "shot", "close"]),
+    // The orchestrator opens with `canvas.pane_new` but is its own surface, so no pane verbs.
+    ("chat", &[]),
     ("browser", &["read", "shot", "open", "close"]),
     ("image", &["read", "shot", "close"]),
     ("pdf", &["read", "shot", "close"]),
     ("sim", &["read", "shot", "open", "tap", "swipe", "type", "press", "close"]),
+    ("visual", &["read", "shot", "close"]),
 ];
 
 /// One classification for file panes and Files tabs. Text is validated when read.
@@ -571,12 +609,12 @@ pub fn envelope(id: &str, kind: &str, attrs: &[(&str, &str)], text: &str) -> Str
 
 impl Pane {
     /// The kind's name as canvas.json saves it.
-    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::Sub { .. } => "sub", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser" } }
+    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::Sub { .. } => "sub", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser", Kind::Visual { .. } => "visual" } }
     /// The `canopy pane` verbs this pane answers (none for terminals and sub-agent cells).
     pub fn verbs(&self) -> &'static [&'static str] { if matches!(self.kind, Kind::Mod { .. }) { return MOD_VERBS; } PANE_KINDS.iter().find(|(k, _)| *k == self.kind_name()).map_or(&[], |(_, v)| v) }
 
     /// Drawn at its own saved rect: every kind but terminals and sub-agent cells.
-    pub fn boxed(&self) -> bool { matches!(self.kind, Kind::File { .. } | Kind::Mod { .. } | Kind::Image { .. } | Kind::Pdf { .. } | Kind::Sim { .. } | Kind::Browser { .. }) }
+    pub fn boxed(&self) -> bool { matches!(self.kind, Kind::File { .. } | Kind::Mod { .. } | Kind::Image { .. } | Kind::Pdf { .. } | Kind::Sim { .. } | Kind::Browser { .. } | Kind::Visual { .. }) }
     /// A mod pane's non-blank saved text (props.text): what closing it would delete.
     pub fn text(&self) -> Option<&str> {
         if let Kind::Mod { props, .. } = &self.kind { props.get("text")?.as_str().filter(|t| !t.trim().is_empty()) } else { None }
@@ -593,7 +631,7 @@ impl Pane {
     /// The source path for a text, image or PDF pane.
     pub fn path(&self) -> Option<&str> {
         match &self.kind {
-            Kind::File { path, .. } | Kind::Image { path } | Kind::Pdf { path, .. } => Some(path),
+            Kind::File { path, .. } | Kind::Image { path } | Kind::Pdf { path, .. } | Kind::Visual { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -602,15 +640,40 @@ impl Pane {
     pub fn file(&self) -> Option<&str> {
         if let Kind::File { path, .. } = &self.kind { Some(path) } else { None }
     }
-    /// The tab a browser pane shows.
+    /// The web pages a pane holds: a browser pane's tabs, or an HTML visual's one page.
+    /// Browser machinery (live views, stills, annotation) addresses pages through this.
+    pub fn tabs(&self) -> &[Tab] {
+        match &self.kind {
+            Kind::Browser { tabs, .. } => tabs,
+            Kind::Visual { page, .. } => page.as_slice(),
+            _ => &[],
+        }
+    }
+    /// Mutable [`Pane::tabs`], for titles a page reports.
+    pub fn tabs_mut(&mut self) -> &mut [Tab] {
+        match &mut self.kind {
+            Kind::Browser { tabs, .. } => tabs,
+            Kind::Visual { page, .. } => page.as_mut_slice(),
+            _ => &mut [],
+        }
+    }
+    /// The page a browser pane or HTML visual shows.
     pub fn active_tab(&self) -> Option<&Tab> {
-        let Kind::Browser { tabs, active, .. } = &self.kind else { return None };
-        Some(&tabs[(*active).min(tabs.len() - 1)])
+        match &self.kind {
+            Kind::Browser { tabs, active, .. } => Some(&tabs[(*active).min(tabs.len() - 1)]),
+            Kind::Visual { page, .. } => page.as_ref(),
+            _ => None,
+        }
     }
 
     /// The address a browser pane shows.
     pub fn url(&self) -> Option<&str> {
         self.active_tab().map(|tab| tab.url.as_str())
+    }
+
+    /// Whether this is a browser pane. An HTML visual has a page and an address but is not one.
+    pub fn is_browser(&self) -> bool {
+        matches!(self.kind, Kind::Browser { .. })
     }
 
     /// Saves the active browser tab's address.
@@ -868,6 +931,12 @@ pub struct Document {
     /// Each place's last camera while another is shown: a space id, or "" for Home.
     #[serde(default)]
     pub cameras: std::collections::HashMap<String, Camera>,
+    /// Orchestrator groups of panes that have no core terminal (files, browsers, mods), by pane id.
+    /// A terminal's group is its core label `canopy.group` instead, so every client sees it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub groups: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "OrchestratorDock::is_default")]
+    pub orchestrator: OrchestratorDock,
 }
 impl Default for Document {
     fn default() -> Self {
@@ -887,6 +956,8 @@ impl Default for Document {
             wires: vec![],
             room: None,
             cameras: Default::default(),
+            groups: Default::default(),
+            orchestrator: OrchestratorDock::default(),
         }
     }
 }
@@ -1149,12 +1220,27 @@ impl Document {
         }
         if doc.version == 1 { doc.into_rooms(); }
         if doc.version == 2 { doc.into_panes(); }
+        doc.lift_chat();
         let valid = doc.camera.is_finite()
             && doc.panes.iter().all(|c| valid_rect(c.rect.array()) && c.saved_size().is_none_or(|s| valid_rect([0., 0., s[0], s[1]])))
             && doc.spaces.iter().all(|s| valid_rect(s.rect))
-            && doc.panel.width.is_none_or(|w| w.is_finite() && w > 0.);
+            && [doc.panel.width, doc.orchestrator.width].iter().all(|w| w.is_none_or(|w| w.is_finite() && w > 0.));
         doc.camera = doc.camera.clamped();
         Ok(valid.then_some(doc))
+    }
+    /// The chat used to be a canvas pane or a Files panel tab; it has its own surface now. Takes
+    /// those off, and opens the surface if one was showing. Threads live elsewhere (thread.rs).
+    fn lift_chat(&mut self) {
+        let old: Vec<String> = self.panes.iter().filter(|p| matches!(&p.kind, Kind::Mod { kind, .. } if kind == OLD_CHAT))
+            .map(|p| p.id.clone()).collect();
+        if old.is_empty() { return; }
+        self.orchestrator.open |= self.panes.iter().any(|p| old.contains(&p.id) && (self.docked(&p.id) || self.shown(p)));
+        // A removed pane's id is never handed out again.
+        self.file_ids = old.iter().filter_map(|id| id.strip_prefix('p')?.parse().ok()).fold(self.file_ids, u64::max);
+        self.panes.retain(|p| !old.contains(&p.id));
+        self.panel.tabs.retain(|t| t.pane_id().is_none_or(|id| !old.iter().any(|o| o == id)));
+        self.groups.retain(|id, _| !old.contains(id));
+        self.prune_wires();
     }
     /// Version 1 to 2: a cell belonged to the space frame holding its center; now it says so,
     /// and a space is a fixed-size card on Home at its old top left.
@@ -1315,6 +1401,40 @@ mod tests {
         saved["props"]["url"] = "http://b".into();
         assert_eq!(serde_json::to_value(&pane).unwrap(), saved);
         assert_eq!(serde_json::from_value::<Pane>(saved).unwrap().kind, pane.kind);
+    }
+
+    /// A canvas saved while the chat was a pane: the tab and the panes go, the surface opens only
+    /// when one of them was showing.
+    #[test]
+    fn a_saved_chat_pane_or_tab_becomes_the_surface() {
+        let pane = |id: &str, kind: &str, space: Option<&str>| {
+            let mut p = serde_json::json!({"id":id,"kind":kind,"props":{},"rect":[0.,0.,460.,680.],"z":1});
+            if let Some(space) = space { p["space"] = space.into(); }
+            p
+        };
+        let load = |panes: Vec<serde_json::Value>, tabs: serde_json::Value| {
+            let saved = serde_json::json!({"version":3,"camera":{"x":0.,"y":0.,"zoom":1.},"view":"all","spaces":[],
+                "panes":panes,"panel":{"tabs":tabs,"width":500.},"file_ids":1,
+                "wires":[{"a":"t1","b":"p7"}],"groups":{"p7":"g"}});
+            Document::parse(&serde_json::to_vec(&saved).unwrap()).unwrap().unwrap()
+        };
+        let terminal = serde_json::json!({"id":"t1","kind":"terminal","props":{},"rect":[0.,0.,800.,500.],"z":0});
+        for (kind, tabs, space, open) in [
+            ("chat", serde_json::json!([]), None, true),
+            ("mod:chat", serde_json::json!([{"pane":"p7"}]), Some("other"), true),
+            ("chat", serde_json::json!([]), Some("other"), false),
+        ] {
+            let tabs = if tabs.as_array().unwrap().is_empty() { tabs } else {
+                serde_json::to_value([PanelTab::Pane("p7".into())]).unwrap() };
+            let doc = load(vec![terminal.clone(), pane("p7", kind, space)], tabs);
+            assert_eq!(doc.orchestrator.open, open, "{kind} in {space:?}");
+            assert_eq!(doc.panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["t1"]);
+            assert!(doc.panel.tabs.is_empty() && doc.wires.is_empty() && doc.groups.is_empty());
+            assert_eq!((doc.file_ids, doc.panel.width), (7, Some(500.)));
+        }
+        let doc = load(vec![terminal], serde_json::json!([]));
+        assert!(!doc.orchestrator.open);
+        assert!(serde_json::to_value(&doc).unwrap().get("orchestrator").is_none(), "unused, the format is as before");
     }
 
     #[test]

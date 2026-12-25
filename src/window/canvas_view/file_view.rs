@@ -304,6 +304,7 @@ impl AppWindow {
                 }
             }
         }
+        if self.canvas_state.find.as_ref().is_some_and(|find| find.path == path) { self.close_find(window, cx); }
         self.canvas_state.modes.insert((host, path.into()), mode);
         self.load_previews(None, window, cx);
         self.sync(window, cx);
@@ -311,8 +312,27 @@ impl AppWindow {
         Ok(())
     }
 
-    /// The body of an open file, the same in the Files panel and on a canvas file card.
+    /// The body of an open file, the same in the Files panel and on a canvas file card,
+    /// with the find bar over it while open.
     pub(super) fn file_body(
+        &self,
+        path: &str,
+        host: FileHost,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // A panel tab that holds a pane is measured, so `canvas.pane_shot` can crop it.
+        let shot = (host == FileHost::Panel).then(|| self.canvas_state.file.as_ref()?.pane_id()).flatten().map(|id| {
+            let (bounds, key) = (self.bounds.clone(), format!("panel-body:{id}"));
+            canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+        });
+        div().relative().flex().flex_1().min_w_0().min_h_0().h_full()
+            .child(self.file_content(path, host.clone(), cx))
+            .children(shot)
+            .children(self.find_bar(&host, path, cx))
+            .into_any_element()
+    }
+
+    fn file_content(
         &self,
         path: &str,
         host: FileHost,

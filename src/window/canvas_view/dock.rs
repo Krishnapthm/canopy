@@ -1,4 +1,4 @@
-//! Browser, simulator and dockable mod panes docked in the Files panel. docs/wiki/Files-Panel.md explains them.
+//! Browser, simulator and dockable mod panes docked in the Files panel. docs/site/content/files.md explains them.
 //!
 //! A pane is docked exactly when a `PanelTab::Pane` names it (`Document::docked`). A docked pane
 //! keeps its rect for the trip back to the canvas but is skipped by drawing, layout and wires. The
@@ -214,9 +214,11 @@ impl AppWindow {
         Some((canophy::Layout::docked([f32::from(body.size.width), f32::from(body.size.height)]), body))
     }
 
-    /// The measured body of the panel's active pane.
+    /// The measured body of the panel's active tab, when it is pane `id` or the file
+    /// tab that holds it.
     pub(super) fn docked_bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
-        if !self.has_canvas() || self.canvas_state.active_panel_pane() != Some(id) { return None; }
+        let active = self.canvas_state.file.as_ref().and_then(PanelTab::pane_id);
+        if !self.has_canvas() || active.is_none_or(|active| active != id) { return None; }
         self.bounds.borrow().get(&format!("panel-body:{id}")).copied()
             .filter(|b| b.size.width > px(0.) && b.size.height > px(0.))
     }
@@ -350,6 +352,8 @@ impl AppWindow {
             },
             canvas::Kind::Pdf { path, .. } | canvas::Kind::Image { path } =>
                 ("icons/file-text.svg".into(), file_name(path)),
+            canvas::Kind::Visual { path, .. } => ("icons/layers.svg".into(),
+                crate::visual::Visual::parse(Path::new(path)).map_or_else(|| file_name(path), |v| v.name.as_str().to_owned())),
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => {
                 return ("icons/x.svg".into(), id.to_owned(), None);
             }
@@ -383,7 +387,11 @@ impl AppWindow {
                 comments = Some(crate::comments::Target::Pdf(Path::new(path).to_owned()));
                 (None, self.pdf_body(id, path, cx)?, file_name(path))
             }
-            canvas::Kind::Image { path } => (None, self.image_body(pane, path, cx), file_name(path)),
+            canvas::Kind::Image { path } => (None, self.image_body(pane, path, crate::comments::Target::Image(Path::new(path).to_owned()), cx), file_name(path)),
+            canvas::Kind::Visual { path, .. } => {
+                comments = visual_pane::target(path);
+                (None, self.visual_body(pane, path, layout, cx), file_name(path))
+            }
             canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => return None,
         };
         let wired = self.wired_agent(id);

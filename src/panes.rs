@@ -5,12 +5,12 @@
 //! from a Canopy terminal is wired to it unless `--no-wire` is passed. Browser and
 //! sim panes opened here land on the canvas unless `--place` says otherwise, and their replies
 //! wait for the page or simulator, so the printed line says how it turned out.
-//! docs/wiki/Panes.md explains them.
+//! docs/site/content/panes.md explains them.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: canopy pane new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
+const USAGE: &str = "usage: canopy pane list [--group <name>] [--lines <n>] | new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new chat [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
 
 /// The app command and its arguments for `canopy pane <args>`; `caller` is
 /// `$HC_TERMINAL_ID`, which identifies the terminal to wire to by default.
@@ -54,7 +54,7 @@ fn plain_request(words: &[&str]) -> Result<(&'static str, Value), String> {
         if target.starts_with("./") || target.starts_with("../") { absolute(target) } else { Ok(target.to_owned()) }
     };
     match words {
-        ["new", kind] if kind.starts_with("mod:") => {
+        ["new", kind] if *kind == "chat" || kind.starts_with("mod:") => {
             Ok(("canvas.pane_new", json!({"kind":kind})))
         }
         ["new", "sim", rest @ ..] if matches!(rest, [] | [_]) => {
@@ -68,6 +68,7 @@ fn plain_request(words: &[&str]) -> Result<(&'static str, Value), String> {
             Ok(("canvas.pane_new", a))
         }
         ["devices"] => Ok(("canvas.sim_devices", json!({}))),
+        ["list", rest @ ..] => Ok(("canvas.pane_list", crate::orch_cli::pane_list_request(rest)?)),
         ["read", pane] => Ok(("canvas.pane_read", json!({"pane":pane}))),
         ["shot", pane] => Ok(("canvas.pane_shot", json!({"pane":pane}))),
         ["shot", pane, file] => {
@@ -135,6 +136,7 @@ fn answer(name: &str, args: &Value, reply: &Value) -> String {
             let wired = wired(reply["wired"] == true);
             format!("{pane}: {path}{wired}. Read it with canopy pane read {pane}")
         }
+        "canvas.pane_list" => crate::orch_cli::pane_list(reply),
         "canvas.pane_read" => reply["text"].as_str().unwrap_or_default().to_owned(),
         "canvas.pane_shot" => reply["path"].as_str().unwrap_or_default().to_owned(),
         "canvas.close" => format!("closed {}", args["pane"].as_str().unwrap_or_default()),
@@ -147,7 +149,7 @@ fn answer(name: &str, args: &Value, reply: &Value) -> String {
 /// window refused, 0 after printing the answer.
 pub fn cli(args: &[String]) -> i32 {
     let fail = |message: &str, code| { eprintln!("canopy pane: {message}"); code };
-    let caller = std::env::var("HC_TERMINAL_ID").ok();
+    let caller = crate::caller::trusted().map(|caller| caller.id.clone());
     let (name, a) = match request(args, caller.as_deref()) { Ok(r) => r, Err(e) => return fail(&e, 2) };
     let reply = match crate::control::call(&json!({"do":name,"args":a})) { Ok(r) => r, Err(e) => return fail(&e, 2) };
     if let Some(e) = reply["error"].as_str() { return fail(e, 1); }

@@ -1,6 +1,6 @@
 //! iOS Simulator access for sim panes through Xcode's public `xcrun simctl`:
 //! device lists, boot, shutdown and screenshots. Blocking calls; run them off the UI
-//! thread. See docs/wiki/Simulator-Devices.md and docs/canopy/harness-notes/xcode-simctl.md.
+//! thread. See docs/site/content/simulator.md and docs/canopy/harness-notes/xcode-simctl.md.
 use std::process::{Command, Stdio};
 
 /// One simulator from `simctl list -j devices available`.
@@ -117,6 +117,7 @@ pub fn available() -> bool {
 
 /// Asks xcrun about Xcode on a background thread, so the first menu or render that needs
 /// `available` or `xcode_version` reads the answer instead of waiting for the processes.
+#[cfg_attr(test, allow(dead_code))] // only the app build uses it
 pub fn warm() {
     if cfg!(target_os = "macos") {
         let _ = std::thread::Builder::new().name("canopy-xcode-probe".into()).spawn(|| {

@@ -1,5 +1,5 @@
 //! Wire on the canvas: drawing, selecting and removing edges. The edge model is
-//! `crate::wire`; docs/wiki/Wiring.md describes both.
+//! `crate::wire`; docs/site/content/wiring.md describes both.
 use super::*;
 use crate::menu::MenuTab;
 use crate::wire;
@@ -74,7 +74,7 @@ impl AppWindow {
                 && state.subs.get(parent).is_some_and(|subs| subs.iter().any(|item| &item.id == sub)))
                 .then_some(card.rect.array()),
             canvas::Kind::Image { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. }
-            | canvas::Kind::Mod { .. } => return Some(card.rect.array()),
+            | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => return Some(card.rect.array()),
             canvas::Kind::Terminal { .. } => {}
         }
         if !canvas::view_allows(&state.doc.view, self.live.get(&card.id).is_some_and(canvas_agent)) { return None; }

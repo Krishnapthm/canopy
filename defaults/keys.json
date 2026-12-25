@@ -57,7 +57,9 @@
     "ctrl-=": "app.zoom_in",
     "ctrl-+": "app.zoom_in",
     "ctrl--": "app.zoom_out",
-    "ctrl-0": "app.zoom_reset"
+    "ctrl-0": "app.zoom_reset",
+    "ctrl-f": "file.find",
+    "ctrl-alt-o": "chat.toggle"
   },
   "terminal": {
     "ctrl-backspace": "send:\u0017",

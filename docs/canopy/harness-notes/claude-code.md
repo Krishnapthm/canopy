@@ -129,3 +129,35 @@ output at turn completion or a permission prompt still needs a session.
 ## Auto mode, 2026-11-28
 
 Claude Code 2.1.332 lists `auto` as a `--permission-mode` choice in CLI help.
+
+## Background daemon environment, 2026-12-21 (2.1.353)
+
+Observed on a live machine with `ps eww`. `claude daemon run` takes the
+environment of the `claude` process that starts it (`--spawned-by` names that
+pid), and its spare processes and every hosted background session inherit it.
+The requesting client forwarded `CLAUDE_CODE_PLUGIN_DIRS` but not `HC_*`,
+`CANOPY_*`, `XDG_*` or `TMPDIR`. A `claude` left running in a closed dev window
+started the daemon, so later background sessions carried that window's
+`HC_TERMINAL_ID`, `HC_SOCKET`, `CANOPY_HOME` and `XDG_CONFIG_HOME` (which hid
+`gh`'s login). The dev core was still answering for that terminal. Canopy
+therefore proves a caller by process ancestry (`src/caller.rs`), not by
+variables.
+
+## Pre-allowed commands for helpers, 2026-12-21 (2.1.353)
+
+`claude --help` documents `--settings <file-or-json>` and `--allowedTools, --allowed-tools <tools...>`.
+`--allowedTools` is variadic, so a prompt placed after it would be read as a tool name. Every
+Canopy-started session gets only `Bash(canopy wire:*)`, through the `--settings` JSON
+(`launch_settings.permissions.allow`). A helper started with `canopy spawn --device` also gets the
+entry's `device_flags`: `--allowedTools "Bash(canopy pane:*)" "Bash(canopy verify:*)"`, placed
+right after `claude` so the options Canopy adds after it (`--settings`) end the list before the
+prompt. Sessions the user starts keep asking for pane and verify commands. Checked against
+`claude --help` only; no session was started, so the flags taking effect live are unverified here.
+
+## Model of an interactive session, 2026-12-24 (claude 2.1.357)
+
+`claude --help` documents `--model <model>`: the model for the current session, as an alias
+(`sonnet`, `opus`, `fable`) or a full name. It is the `model` entry in `programs.json`, which
+`delegate` and `canopy spawn` add to a helper's command line. The `/model` command typed into a
+session also rewrites the user's default for new sessions, so Canopy never picks a model that way.
+Checked against `--help` only; no session was started.

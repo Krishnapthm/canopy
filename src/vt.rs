@@ -147,6 +147,8 @@ impl Default for SearchProgress {
 /// Holds what the terminal's callbacks write into; boxed so its address is stable.
 struct Shared {
     state: GhosttyRenderState,
+    /// Whether `state` follows the screen: until `forget_drawing`, and again from the next frame.
+    drawing: bool,
     size: GhosttySizeReportSize,
     held_since: Option<Instant>,
     title_changed: bool,
@@ -517,6 +519,8 @@ pub struct Vt {
     seen: HashMap<[u64; 2], (Rc<Vec<Cell>>, Option<(u16, u16)>)>,
     /// The width and colors they were read with: a change reads every row.
     seen_with: (u16, u64),
+    /// Ghostty's activity count when the history was last packed whole, until something reads it.
+    packed: std::cell::Cell<Option<u64>>,
     placements_cache: RefCell<Option<Vec<Placement>>>,
     /// Whether the program wants win32 key events (Ghostty doesn't track it).
     pub win32: crate::win32_keys::Win32Input,
@@ -631,7 +635,9 @@ unsafe extern "C" fn on_render_hold(_t: GhosttyTerminal, userdata: *mut c_void, 
     let shared = unsafe { &mut *(userdata as *mut Shared) };
     if held {
         // Capture the finished frame the program wants on screen before it redraws.
-        unsafe { ghostty_render_state_update(shared.state, _t) };
+        if shared.drawing {
+            unsafe { ghostty_render_state_update(shared.state, _t) };
+        }
         shared.held_since = Some(Instant::now());
     } else {
         shared.held_since = None;
@@ -686,7 +692,7 @@ impl Vt {
             ok(ghostty_mouse_event_new(std::ptr::null(), &mut mouse_event), "mouse_event_new");
 
             install_png_decoder();
-            let mut shared = Box::new(Shared { state, size: GhosttySizeReportSize { rows: rows.max(1), columns: cols.max(1), cell_width: 0, cell_height: 0 }, held_since: None, title_changed: false, replies: Vec::new(), color_scheme: GHOSTTY_COLOR_SCHEME_DARK, clipboard_write: true, clipboard: [None, None] });
+            let mut shared = Box::new(Shared { state, drawing: true, size: GhosttySizeReportSize { rows: rows.max(1), columns: cols.max(1), cell_width: 0, cell_height: 0 }, held_since: None, title_changed: false, replies: Vec::new(), color_scheme: GHOSTTY_COLOR_SCHEME_DARK, clipboard_write: true, clipboard: [None, None] });
             let ud = &mut *shared as *mut Shared as *const c_void;
             ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_USERDATA, ud);
             let hold: GhosttyTerminalRenderHoldFn = Some(on_render_hold);
@@ -707,9 +713,9 @@ impl Vt {
             let images: u64 = 128 << 20;
             ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &images as *const _ as *const c_void);
 
-            ghostty_render_state_update(state, term);
-            let mut colors = GhosttyRenderStateColors { size: std::mem::size_of::<GhosttyRenderStateColors>(), ..Default::default() };
-            ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLORS, &mut colors as *mut _ as *mut c_void);
+            // Asked of the terminal, not a render state: that would hold every cell before anything is drawn.
+            let mut base_palette = [GhosttyColorRgb::default(); 256];
+            ok(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, &mut base_palette as *mut _ as *mut c_void), "default palette");
 
             ok(ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &SCROLLBACK_MAX_BYTES as *const _ as *const c_void), "scrollback_max_bytes");
             ok(ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &SCROLLBACK_MAX_LINES as *const _ as *const c_void), "scrollback_max_lines");
@@ -743,7 +749,7 @@ impl Vt {
                 cols,
                 rows,
                 theme: theme(),
-                base_palette: colors.palette,
+                base_palette,
                 gesture,
                 press,
                 drag,
@@ -751,6 +757,7 @@ impl Vt {
                 drawn: Default::default(),
                 seen: HashMap::new(),
                 seen_with: (0, 0),
+                packed: Default::default(),
                 placements_cache: RefCell::new(None),
                 win32: Default::default(),
             };
@@ -1047,6 +1054,7 @@ impl Vt {
 
     /// The selected text, if anything is selected.
     pub fn selection_text(&self, trim: bool) -> Option<String> {
+        self.packed.set(None);
         unsafe {
             let opts = GhosttyTerminalSelectionFormatOptions {
                 size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(),
@@ -1352,6 +1360,7 @@ impl Vt {
     }
 
     pub fn scroll_viewport(&mut self, delta: isize) {
+        self.packed.set(None);
         self.placements_cache.get_mut().take();
         let mut s = GhosttyTerminalScrollViewport { tag: GHOSTTY_SCROLL_VIEWPORT_DELTA, ..Default::default() };
         s.value.delta = delta;
@@ -1361,6 +1370,7 @@ impl Vt {
 
     /// Scrolls so `row` (from the scrollback's top) is the first visible row.
     pub fn scroll_to_row(&mut self, row: usize) {
+        self.packed.set(None);
         self.placements_cache.get_mut().take();
         let mut s = GhosttyTerminalScrollViewport { tag: GHOSTTY_SCROLL_VIEWPORT_ROW, ..Default::default() };
         s.value.row = row;
@@ -1399,6 +1409,7 @@ impl Vt {
     }
 
     pub fn set_search_needle(&mut self, needle: &str) {
+        self.packed.set(None);
         let Some(search) = self.search else { return };
         self.search_active = !needle.is_empty();
         let value = GhosttyString { ptr: needle.as_ptr(), len: needle.len() };
@@ -1542,6 +1553,7 @@ impl Vt {
     }
 
     pub fn scroll_to_top(&mut self) {
+        self.packed.set(None);
         self.placements_cache.get_mut().take();
         let s = GhosttyTerminalScrollViewport { tag: GHOSTTY_SCROLL_VIEWPORT_TOP, ..Default::default() };
         unsafe { ghostty_terminal_scroll_viewport(self.term, s) };
@@ -1560,6 +1572,53 @@ impl Vt {
         }
     }
 
+    /// Ghostty's count of changes that can leave history to pack.
+    fn activity(&self) -> u64 {
+        let mut n = 0u64;
+        unsafe { ghostty_terminal_compression_activity(self.term, &mut n) };
+        n
+    }
+
+    /// Whether history may have grown, or been read back, since it was last packed.
+    /// A search reads all of it over and over, so it waits.
+    pub fn wants_packing(&self) -> bool {
+        !self.search_active && self.packed.get() != Some(self.activity())
+    }
+
+    /// Packs scrollback out of view (Ghostty's LZ4 pages, a small fraction of the memory), for a
+    /// millisecond or so at a time: true while some is left. Reading packed history (a scroll, a
+    /// selection, a search) restores what it touches, so nothing else needs to know.
+    pub fn pack_some(&mut self) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(1) {
+            let mut result = GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE;
+            let done = unsafe { ghostty_terminal_compress(self.term, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &mut result) } != GHOSTTY_SUCCESS
+                || result != GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING;
+            if done {
+                self.packed.set(Some(self.activity()));
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether it may hold a copy of the screen for drawing.
+    pub fn holds_drawing(&self) -> bool {
+        self.shared.drawing
+    }
+
+    /// Lets go of what only drawing needs, a megabyte or so for a big pane: the next `frame`
+    /// reads the whole screen again.
+    pub fn forget_drawing(&mut self) {
+        let mut fresh = std::ptr::null_mut();
+        if unsafe { ghostty_render_state_new(std::ptr::null(), &mut fresh) } != GHOSTTY_SUCCESS {
+            return;
+        }
+        unsafe { ghostty_render_state_free(std::mem::replace(&mut self.shared.state, fresh)) };
+        self.shared.drawing = false;
+        self.seen = HashMap::new();
+    }
+
     /// Whether output since the last frame changed what's on screen: a title,
     /// or a cursor parked where it was, needs no frame.
     pub fn shows_change(&mut self) -> bool {
@@ -1569,6 +1628,7 @@ impl Vt {
         unsafe {
             let state = self.shared.state;
             ghostty_render_state_update(state, self.term);
+            self.shared.drawing = true;
             let mut dirty: GhosttyRenderStateDirty = GHOSTTY_RENDER_STATE_DIRTY_FULL;
             ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &mut dirty as *mut _ as *mut c_void);
             dirty != GHOSTTY_RENDER_STATE_DIRTY_FALSE || self.drawable() != self.drawn
@@ -1614,8 +1674,10 @@ impl Vt {
                 self.shared.held_since = None;
             }
             let state = self.shared.state;
-            if self.shared.held_since.is_none() {
+            // Forgotten and shown again mid-redraw: no finished frame was kept, so read what's there.
+            if self.shared.held_since.is_none() || !self.shared.drawing {
                 ghostty_render_state_update(state, self.term);
+                self.shared.drawing = true;
             }
 
             let mut colors = GhosttyRenderStateColors { size: std::mem::size_of::<GhosttyRenderStateColors>(), ..Default::default() };
@@ -2073,6 +2135,35 @@ mod tests {
         assert_eq!(spans(6, "abcd日", "日"), vec![(0, 4, 5)], "in the last two columns");
         assert_eq!(spans(5, "abcd日", "d日"), vec![(0, 3, 4), (1, 0, 1)], "wrapped to the next row");
         assert_eq!(spans(20, "日本語 ab", "語 a"), vec![(0, 4, 7)], "a narrow end keeps its own cell");
+    }
+
+    /// Bytes of physical memory the screen and history take, compressed copies included.
+    fn page_bytes(vt: &Vt) -> u64 {
+        let mut usage = GhosttyTerminalMemoryUsage { size: std::mem::size_of::<GhosttyTerminalMemoryUsage>(), ..Default::default() };
+        unsafe { ok(ghostty_terminal_get(vt.term, GHOSTTY_TERMINAL_DATA_MEMORY_USAGE, &mut usage as *mut _ as *mut c_void), "memory usage") };
+        usage.primary_resident_bytes
+    }
+
+    #[test]
+    fn packed_history_shrinks_and_reads_back_the_same() {
+        let mut vt = Vt::new(120, 25);
+        for line in 1..=5000 {
+            vt.write(format!("\x1b[3{}m{line:04}\x1b[0m the agent read the diff and wrote a careful patch\r\n", line % 8).as_bytes());
+        }
+        let before = page_bytes(&vt);
+        assert!(vt.wants_packing());
+        while vt.pack_some() {}
+        assert!(!vt.wants_packing(), "nothing left to do");
+        assert!(page_bytes(&vt) < before / 4, "{before} -> {}", page_bytes(&vt));
+
+        vt.frame();
+        vt.forget_drawing();
+        vt.scroll_to_top();
+        assert!(vt.wants_packing(), "reading history back asks for another pass");
+        let frame = vt.frame();
+        let text: String = frame.rows[0].iter().map(|c| c.text.as_str()).collect();
+        assert!(text.starts_with("0001 the agent"), "{text:?}");
+        assert_eq!(frame.rows[0][0].fg, { let mut fresh = Vt::new(120, 25); fresh.write(b"\x1b[31mx"); fresh.frame().rows[0][0].fg }, "colors survive");
     }
 
     #[test]

@@ -354,16 +354,18 @@ impl AppWindow {
     }
 
     /// Gives the keyboard back to what the layout shows (a press on a mod takes it).
-    fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.overlays.iter().any(|o| o.kind.modal_keys()) {
             return;
         }
-        let term = match self.agent_block() {
-            Some(block) => self.shown_agent().and_then(|a| self.agent_view(&block, &a)),
-            None => self.focused_pane.as_ref().and_then(|p| self.terms.get(p)),
+        let focus = match self.agent_block() {
+            Some(block) => self.shown_agent().and_then(|a| self.agent_view(&block, &a)).map(|t| t.focus.clone()),
+            // The entered cell, or the canvas itself.
+            None if self.has_canvas() => return self.restore_focus(window, cx),
+            None => self.focused_pane.as_ref().and_then(|p| self.terms.get(p)).map(|t| t.focus.clone()),
         };
-        if let Some(t) = term {
-            t.focus.focus(window, cx);
+        if let Some(f) = focus {
+            f.focus(window, cx);
         }
     }
 

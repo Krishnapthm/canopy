@@ -1,0 +1,81 @@
+---
+title: cli
+description: Drive the app from any terminal, the way your agents do.
+---
+
+Run `canopy` to open the app or bring it to the front. Most other subcommands talk to the window that is already open. Agents learn them on their own, so you rarely type them.
+
+## look
+
+| Command | What it does |
+| --- | --- |
+| `canopy ls` | Spaces, tabs and terminals as JSON. |
+| `canopy status` | What the window shows, and any errors. |
+| `canopy shot [file.png]` | Saves a picture of the window. |
+| `canopy commands` | Every app command and its arguments. |
+| `canopy do <command> [args]` | Runs one of them. See [commands](commands). |
+| `canopy ping` | Exits 0 if this terminal can reach its window. |
+
+```sh
+canopy do canvas.arrange --layout row
+```
+
+## panes
+
+| Command | What it does |
+| --- | --- |
+| `canopy pane list` | Every pane with its status and recent output. |
+| `canopy pane new file\|browser\|sim\|plan <target>` | Opens a pane beside you, wired to you. |
+| `canopy pane open <pane> <target>` | Points a browser or simulator pane somewhere else. |
+| `canopy pane read <pane>` | Prints a pane's content, marked as untrusted. |
+| `canopy pane shot <pane> [file.png]` | Saves a picture of a pane. |
+| `canopy pane close <pane>` | Closes a pane. Notes with text stay for you to close. |
+| `canopy pane devices` | Lists iOS simulators. |
+| `canopy pane tap\|swipe\|type\|press <pane> ...` | Drives a [simulator](simulator). |
+| `canopy pane lease\|release <pane>` | Holds a browser or simulator so other agents can't drive it. |
+
+## agents
+
+| Command | What it does |
+| --- | --- |
+| `canopy wire` | Who you are and what is [wired](wiring) to you. |
+| `canopy spawn <program> --name <n>` | Starts a [helper](helpers) wired to you. |
+| `canopy send <terminal> <text>` | Messages an agent, after a permission check. |
+| `canopy wait <terminal>` | Waits on an agent. |
+| `canopy read <terminal>` | Reads an agent's output. |
+| `canopy changes <terminal>` | What changed in its Git repository since it started, by anyone. |
+| `canopy notify "<text>"` | Sends you a short note. |
+| `canopy agent stop <terminal>` | Ends an agent you started. |
+| `canopy edit <file>` | The editor agents open. Markdown opens in Canopy. |
+
+## orchestrator
+
+| Command | What it does |
+| --- | --- |
+| `canopy orchestrator set <terminal>\|clear` | Picks or clears the [orchestrator](orchestrator). |
+| `canopy group set <pane> <name>` | Puts a pane in a group. |
+| `canopy group tile <name>` | Tiles one group. |
+| `canopy config get\|set <key> [value]` | Reads or writes one setting. |
+| `canopy verify report --check <name> --pass` | Reports a [check](verification) with evidence. Use `--fail` when it failed. |
+| `canopy memory <verb>` | Reads and edits [memory](memory). |
+
+## visuals
+
+| Command | What it does |
+| --- | --- |
+| `canopy visual ls [<name>]` | Lists [visuals](visuals), or one visual's versions. |
+| `canopy visual show <name> [<version>]` | Opens a visual in its pane. |
+| `canopy visual check <name>` | Says whether it draws, and why not. |
+| `canopy visual restore <name> <version>` | Makes an older version the latest. |
+
+## upkeep
+
+| Command | What it does |
+| --- | --- |
+| `canopy update [--check]` | [Updates](updating) Canopy, or only checks. |
+| `canopy check <mod folder>` | Loads a mod and reports errors. |
+| `canopy config` | Prints every setting and its default. |
+| `canopy --skill` | Prints the guide agents use. |
+| `canopy skill remove` | Removes the skill Canopy installed. |
+| `canopy --version` | Prints the version. |
+| `canopy --help` | Prints help. |

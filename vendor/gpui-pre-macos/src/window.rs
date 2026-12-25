@@ -671,6 +671,9 @@ struct MacWindowState {
     woken: bool,
     idle_frames: u32,
     parked: bool,
+    // HERDR: a `release_when_still` is waiting, and whether a frame was drawn meanwhile.
+    releasing: bool,
+    drew: bool,
     renderer: renderer::Renderer,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
@@ -1108,6 +1111,8 @@ impl MacWindow {
                 woken: false,
                 idle_frames: 0,
                 parked: false,
+                releasing: false,
+                drew: false,
                 renderer: renderer::new_renderer(
                     renderer_context,
                     native_window as *mut _,
@@ -2136,6 +2141,7 @@ impl PlatformWindow for MacWindow {
 
     fn draw(&self, scene: &gpui::Scene) {
         let mut this = self.0.lock();
+        this.drew = true;
         this.renderer.draw(scene);
     }
 
@@ -3015,6 +3021,8 @@ extern "C" fn window_did_change_occlusion_state(this: &Object, _: Sel, _: id) {
         }
     }
     drop(lock);
+    // HERDR: nothing is drawn while covered.
+    release_when_still(&window_state);
     // The only visibility source: AppKit posts this for covering, minimizing,
     // hiding, Space switches, and display sleep alike.
     report_visibility(&window_state);
@@ -3362,9 +3370,40 @@ extern "C" fn step(view: *mut c_void) {
             if lock.idle_frames >= 3 && lock.frame_source.as_ref().is_some_and(|f| f.is_running()) {
                 lock.stop_display_link();
                 lock.parked = true;
+                drop(lock);
+                release_when_still(&window_state);
             }
         }
     }
+}
+
+// HERDR: once the window has gone a second without a frame, gives back the drawable that is not
+// on screen. The wait keeps a slow spinner or typing from making a new one every frame, and the
+// timer only exists after a frame was drawn: a still window has none.
+fn release_when_still(window_state: &Arc<Mutex<MacWindowState>>) {
+    let (foreground, background) = {
+        let mut lock = window_state.lock();
+        if std::mem::replace(&mut lock.releasing, true) {
+            return;
+        }
+        lock.drew = false;
+        (lock.foreground_executor.clone(), lock.background_executor.clone())
+    };
+    let window_state = Arc::downgrade(window_state);
+    foreground
+        .spawn(async move {
+            loop {
+                background.timer(Duration::from_secs(1)).await;
+                let Some(window_state) = window_state.upgrade() else { return };
+                let mut lock = window_state.lock();
+                if !std::mem::take(&mut lock.drew) {
+                    lock.renderer.release_back_buffers();
+                    lock.releasing = false;
+                    return;
+                }
+            }
+        })
+        .detach();
 }
 
 // HERDR: the window needs frames again.

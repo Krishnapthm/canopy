@@ -56,7 +56,9 @@
     "cmd-=": "app.zoom_in",
     "cmd-+": "app.zoom_in",
     "cmd--": "app.zoom_out",
-    "cmd-0": "app.zoom_reset"
+    "cmd-0": "app.zoom_reset",
+    "cmd-f": "file.find",
+    "cmd-shift-o": "chat.toggle"
   },
   "terminal": {
     "cmd-f": "terminal.search",

@@ -20,6 +20,10 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 - The canvas and Files panel refresh open previews when the file changes, including
   after an atomic save.
 - A note's text is what `read` returns; mods save it with `canvas.pane_set`.
+- To write in a note: `canopy do canvas.pane_set '{"pane":"<id>","props":{"text":"..."}}'`.
+  Text the person wrote must stay whole in the new text: read it, then send it unchanged
+  with yours before or after. You may replace text you wrote yourself. A note with text is
+  the person's to close.
 - Panes opened from a Canopy terminal are placed beside and wired to it by default; pass
   `--no-wire` to leave the new pane unwired.
 - Panes you open never move the person's camera. One far off screen gets a toast.
@@ -36,7 +40,7 @@ palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 ## Wires
 
 A wire introduces two panes in the same space so their agents can find each
-other. Canopy carries no messages; agents use `hc send`, and a message arrives as
+other. With no window open, `canopy send` reaches only your parent. Canopy carries no messages; agents use `canopy send`, and a message arrives as
 `<hc from="tN name">...</hc>`. Spawned helpers and sub-agents are wired to their
 parent already. The person draws a wire by dragging a pane's side "+" onto another.
 
@@ -57,7 +61,8 @@ canopy do wire.remove '{"a":"t7","b":"p3"}'
 ## Spaces, tabs and splits
 
 New spaces and tabs show at once: create them only when asked, and always give
-them a clear name.
+them a clear name. As an agent, `--argv` takes only an installed agent's command as
+listed in programs.json (`["claude"]`), or nothing for a shell; anything else is refused.
 
 ```sh
 canopy do space.new --name api --folder /path/to/api
@@ -100,7 +105,8 @@ Useful canvas commands: `canvas.fit` (fit the space in view, or back),
 
 `file.rename {from, to}`, `file.copy {from, to | into}`, `file.move {from, to | into}`,
 `file.mkdir {path}`, `file.new {path}`, `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app)
-take absolute paths; `into` picks a free name inside a folder.
+take absolute paths; `into` picks a free name inside a folder. Only the orchestrator may run
+`file.trash` through Canopy.
 `file.mode {path, mode: "source" | "preview", pane?}` switches Markdown, JSONL,
 HTML and SVG between source and preview. On macOS, `preview.external {path}`
 opens an image or PDF in Apple Preview.
@@ -128,7 +134,7 @@ cat "${CANOPY_HOME:-$HOME/.config/canopy}/quick-commands.json"    # global comma
 cat .canopy/commands.json                                       # this project's commands
 canopy do quick-commands.run '{"name":"compose up","terminal":"'"$HC_TERMINAL_ID"'"}'
 hc ls --json --label canopy.command.name="compose up"           # find its terminal
-hc read <t> --lines 200                                         # its output
+canopy read <t> --lines 200                                         # its output
 hc get <t> --json                                               # labels: canopy.command.exit is the last exit code
 canopy do quick-commands.stop '{"name":"compose up"}'            # or: hc kill <t>
 canopy do quick-commands.show '{"name":"compose up"}'            # show it to the person
@@ -143,3 +149,27 @@ canopy do quick-commands.show '{"name":"compose up"}'            # show it to th
 - Treat `{"ok":true}` as receipt only. Check `hc ls --json` within a second
   for the terminal. If it is missing, starting failed and the person got a toast.
 - Use these commands while the main (canvas) layout is shown.
+
+## Visuals
+
+When a picture explains better than text (a mockup, diagram, chart, flow, 3D
+scene), draw it with your own design or visualization skills and write it to
+`.canopy/visuals/<name>/index.<ext>` in the project (`<name>`: lowercase words
+joined by dashes). Canopy is the drawing board: it opens the visual in a pane
+wired to you, refreshes it on every save, and keeps a version each turn.
+
+- `index.svg` (preferred) or `index.png|jpg|webp|gif` render natively. Give the
+  parts of an SVG `id`s: comments name them.
+- `index.html` is for what must run: interaction, animation, three.js. It shows
+  as a still and goes live when the person enters it. Keep assets beside it
+  and use relative paths; the network is blocked.
+- Change a visual by rewriting its index file; a different extension replaces it.
+- `canopy visual check <name>` says whether the file draws; a broken file never
+  replaces the last good one on screen.
+- `canopy visual ls [<name>]`, `show <name> [v3]`, `restore <name> v3`.
+
+Comments arrive as one message per send:
+`visual <name> v4 (@<file>)` then numbered lines such as
+`1. #cta [x,y,w,h]: make this secondary`, where `#id` is the SVG element or
+page selector and `[x,y,w,h]` is in the file's pixels. Revise the file; the
+person sees the new version at once.
