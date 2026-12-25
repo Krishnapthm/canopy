@@ -41,3 +41,16 @@ To stop other agents from steering it, one agent can run `canopy pane lease p2`.
 - Cookies are cleared when you quit. Change **Keep cookies** to **Forever** in the **⋯** menu to stay signed in (macOS 14 or later).
 - Local files open too. If styles or images are missing, choose **⋯** > **Allow folder assets…**.
 - `Cmd+Option+I` opens Web Inspector.
+
+## config
+
+`[browser]` in `config.toml`:
+
+<!-- settings: browser -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `keep_cookies` | unset | Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever. |
+| `open_links` | unset | Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser). |
+
+<!-- /settings -->

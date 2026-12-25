@@ -37,3 +37,21 @@ While a helper holds a device, other agents cannot drive it or reuse it with `ca
 A booted simulator uses over a gigabyte, so Canopy warns you when memory runs low. To reuse free simulators instead of opening new ones, set `verify.devices = "shared"`.
 
 Codex helpers may ask permission before driving the device.
+
+## how it works
+
+The agent that wrote the code is a poor judge of it. A second one opens the real app and brings back a screenshot, which is harder to get wrong than a promise.
+
+## config
+
+`[verify]` in `config.toml`:
+
+<!-- settings: verify -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `devices` | `"per-helper"` | How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one). |
+| `lease_timeout` | `300` | Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400). |
+| `memory_warning` | `true` | Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused. |
+
+<!-- /settings -->

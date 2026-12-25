@@ -32,3 +32,23 @@ An agent can add a short note of up to 15 words. Ask for it: "Notify me when the
 ```sh
 canopy notify "Login fix done, tests pass"
 ```
+
+## config
+
+`[notify]` in `config.toml`:
+
+<!-- settings: notify -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `templated` | `true` | Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens. |
+| `written` | `true` | Show the short notes agents send with canopy notify. |
+| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
+| `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
+| `question` | `true` | Notify when an agent has a question for you, or sits idle waiting for you. |
+| `permission` | `true` | Notify when an agent asks for your permission. |
+| `finished` | `true` | Notify when an agent finishes a turn while you are elsewhere. |
+| `usage` | `true` | Notify when an agent hits its usage limit. |
+| `failed` | `true` | Notify when an agent stops with an error. |
+
+<!-- /settings -->

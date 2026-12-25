@@ -40,3 +40,7 @@ plan_approve = "manual"   # ask before each edit; or "accept_edits" or "auto"
 ```
 
 Closing a review tab hands the decision back to the agent's terminal. If you hide the panel instead, the review waits: four days for Claude, five minutes for Codex. Claude shows its own chooser in the terminal the whole time, and approving there ends the review here.
+
+## how it works
+
+A mistake is cheapest to fix before any code exists. Canopy catches the plan with a hook, a small command the agent runs at set moments, and sends your answer back the same way.

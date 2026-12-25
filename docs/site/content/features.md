@@ -57,7 +57,8 @@ Skim this to find the thing you want.
 ## reference
 
 - [CLI](cli) and [commands](commands): drive Canopy from a terminal or an agent.
-- [Config reference](config-reference) and [files](files-and-folders): every setting and where things live.
+- [Config reference](config-reference) and [files](files-and-folders): where each setting is explained and where things live.
+- [Tech stack](tech-stack): what Canopy is built with.
 - [Performance](performance): what Canopy costs to run.
 - [Updating](updating): you are told about new versions, and choose when to install.
 - [Security and privacy](security-and-privacy): no telemetry, and what mods can do.

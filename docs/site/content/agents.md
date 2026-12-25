@@ -39,3 +39,20 @@ The strip at the bottom of the window shows one chip per agent in the current sp
 If a pane comes back paused after a restart, click **Resume**. Claude Code and Codex pick up their saved session.
 
 Next, let Canopy [tell you](notifications) when an agent needs you.
+
+## how it works
+
+The CLI does the thinking and the tool calls. Canopy gives it a terminal and watches its status. Nothing you send to the model changes.
+
+## config
+
+`[status]` in `config.toml`, the strip at the bottom of the window:
+
+<!-- settings: status -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `background` | `"fade"` | Status strip background on the free canvas: fade or opaque. |
+| `tile_background` | `"opaque"` | Status strip background in tile view: fade or opaque. |
+
+<!-- /settings -->

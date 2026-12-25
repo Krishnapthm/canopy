@@ -47,3 +47,7 @@ With no Canopy window open, `canopy send` still works for one case: a helper can
 Right-click the wire and click **Remove**, or select it and press `Delete`. Closing a pane removes its wires. Closing a terminal that has wires always asks first.
 
 The wires from an agent to its [helpers](helpers) draw themselves and cannot be removed.
+
+## how it works
+
+A wire is only an introduction. Canopy tells each agent who its neighbors are, and the agents do the talking: `canopy send` types the message into the other terminal and presses `Enter`.

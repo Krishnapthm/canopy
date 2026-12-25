@@ -34,3 +34,28 @@ Leave as many open as you like. Two seconds after one goes quiet, Canopy compres
 ## restart
 
 Your terminals are still there. Plain shells come back with a fresh prompt and no old output, and other programs are as you left them.
+
+## config
+
+`[terminal]` in `config.toml`:
+
+<!-- settings: terminal -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `confirm_close` | unset | Ask before closing a plain terminal cell. |
+| `copy_on_select` | `true` | Copy the selection when you finish dragging over text. |
+| `select_modifier` | `"shift"` | Select in a mouse-reporting program with shift, alt or none (no modifier required). |
+| `cursor_color` | `"cursor"` | Caret color as a theme token or #rrggbb[aa]. "cursor" follows the theme. |
+| `trim_trailing_spaces` | `true` | Trim trailing spaces from copied terminal text. |
+| `size` | `[100, 30]` | New expanded terminal columns and rows (20..500, 5..200). |
+| `font` | unset | Terminal font where the layout leaves it unset. |
+| `font_size` | unset | Terminal font size where the layout leaves it unset. |
+| `font_ligatures` | `false` | Enable programming ligatures. |
+| `line_height` | `1.0` | Terminal row height multiplier (0.8..2). |
+| `scroll_speed` | `1.0` | Terminal scroll multiplier (0.1..5). |
+| `clipboard_write` | unset | Allow terminal programs to copy text locally. |
+| `scrollbars` | unset | Show terminal scrollback thumbs. |
+| `minimum_contrast` | `1.0` | Terminal text contrast threshold (1..21). |
+
+<!-- /settings -->

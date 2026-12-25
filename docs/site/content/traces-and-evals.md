@@ -48,3 +48,17 @@ bun scripts/orchestrator-eval.ts --real claude:sonnet,claude:haiku --runs 3
 ```
 
 Writing your own tasks and comparing runs is covered in [the full guide](https://github.com/Krishnapthm/canopy/blob/main/docs/canopy/traces-and-evals.md).
+
+## config
+
+`[trace]` in `config.toml`:
+
+<!-- settings: trace -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `false` | Write a local trace file of each orchestrator turn: its model calls and tool calls with their time, tokens and errors. Canopy never sends it anywhere. |
+| `content` | `false` | Also save the text of messages and tool calls in the trace files. |
+| `keep_days` | `14` | Days a trace file is kept (1..365). |
+
+<!-- /settings -->
