@@ -69,7 +69,7 @@ pub use pane::{FadeIn, PORT, PORT_OUT, PaneFrame, PaneHeader, pane_action, wire_
 pub use panel::{Panel, Resizer, Side, panel_transition};
 pub use prompt_input::{Mic, MicState, PromptEvent, PromptInput, Placement, PromptStatus, mic_button};
 pub use reasoning::Reasoning;
-pub use scroll::ScrollFade;
+pub use scroll::{ScrollFade, edge_fades};
 pub use shimmer::Shimmer;
 pub use status::{NumberBadge, Status, StatusDot};
 pub use suggestion::{Suggestion, Suggestions};

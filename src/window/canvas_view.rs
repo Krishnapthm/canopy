@@ -6,7 +6,7 @@ use crate::canvas::{self, Document, PILL_WIDTH};
 use canvas::SpaceId;
 use gpui::AnimationExt as _;
 use std::path::Path;
-use ai_elements::{NumberBadge, PORT, PORT_OUT, PaneFrame, PaneHeader, PaneState, Status, StatusDot, Tokens, pane_action, wire_port};
+use ai_elements::{NumberBadge, PORT, PORT_OUT, PaneFrame, PaneHeader, PaneState, edge_fades, Status, StatusDot, Tokens, pane_action, wire_port};
 
 #[cfg(test)]
 mod chat_pictures;
@@ -5747,7 +5747,12 @@ impl AppWindow {
                 canvas::Kind::Mod { .. } => {
                     let name = card.mod_name().unwrap();
                     let (icon, title, body) = if let Some(hint) = self.folders.get(name).and_then(|f| f.hint.pane.as_ref()) {
-                        (SharedString::from(hint.icon.clone()), hint.label.clone(), div().size_full().text_size(px(settings::ui_font_size())).child(self.render_slot(&format!("pane:{}", card.id), cx)).into_any_element())
+                        let slot = format!("pane:{}", card.id);
+                        let view = self.render_slot(&slot, cx);
+                        // An editor scrolls itself; its edges fade like any scrolling pane's.
+                        let fades = self.slot_editor(&slot, cx).map(|editor| edge_fades(Tokens::of(cx).surfaces.pane.background,
+                            move |cx| { let editor = editor.read(cx); (-editor.scroll_offset().y, editor.max_scroll()) }));
+                        (SharedString::from(hint.icon.clone()), hint.label.clone(), div().relative().size_full().text_size(px(settings::ui_font_size())).child(view).children(fades).into_any_element())
                     } else {
                         ("icons/x.svg".into(), card.kind_name().to_owned(), div().p(wpx(12.)).text_color(c("muted-foreground")).child(format!("Mod {name} is not installed")).into_any_element())
                     };

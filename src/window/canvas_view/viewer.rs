@@ -57,7 +57,7 @@ fn searchable(path: &str, mode: FileMode) -> bool {
 
 impl AppWindow {
     /// The code editor of a mod slot's view, if it shows one.
-    fn slot_editor(&self, slot: &str, cx: &App) -> Option<Entity<EditorState>> {
+    pub(super) fn slot_editor(&self, slot: &str, cx: &App) -> Option<Entity<EditorState>> {
         let root = self.copies.get(slot)?.root.as_ref()?;
         self.runtime.as_ref()?.view_editor(root.read(cx).content().entity_id())
     }

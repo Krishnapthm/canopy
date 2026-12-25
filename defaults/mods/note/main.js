@@ -10,7 +10,7 @@ export default class Note extends View {
     this.seen = this.saved();
     // What this editor saved and the pane list has not shown back yet: the list lags the typing.
     this.mine = [];
-    this.code = EditorState.new({ language: "markdown", value: this.seen, font_family: settings().font_family,
+    this.code = EditorState.new({ language: "markdown", value: this.seen, font_family: settings().ui_font_family,
       font_size: 13, line_numbers: false, folding: false, soft_wrap: true });
     // Each edit saves into the pane; the app debounces the canvas.json write.
     this.code.on("change", () => {
@@ -34,6 +34,7 @@ export default class Note extends View {
   render() {
     this.follow();
     const t = theme();
-    return div().size_full().min_h(0).p(8).text_color(t.foreground).child(Editor.new(this.code).size_full());
+    return div().size_full().min_h(0).pt(4).px(16).text_color(t.foreground)
+      .child(Editor.new(this.code).size_full().line_height(1.6));
   }
 }
