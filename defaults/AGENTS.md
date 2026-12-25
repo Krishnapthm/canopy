@@ -813,7 +813,6 @@ successful reload.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
 - `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
-- `tile.above_status`: stop splits above the status strip (default true).
 - `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). `tile.focus_border_color` is the tile view's: unset by default, so the active cell is only raised.
 - `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
 - `tile.animate_drop`: slide the drag preview between targets (default true).
@@ -827,7 +826,6 @@ successful reload.
 - `tile.new_pane_cwd`: start a split terminal in the source's directory (`"follow"`, default) or `"home"`.
 - `tile.resize_step`: keyboard resize distance in px (default 40, range 1..1024).
 - `tile.focus_follows_mouse`: focus a tiled pane when the pointer enters it (default false).
-- `status.background` and `status.tile_background`: `"fade"` or `"opaque"` (defaults `"fade"` and `"opaque"`).
 - `canvas.zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
 - `canvas.push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
 - `app.run_in_background` is off by default, so Quit ends the app and leaves only the core running. on macOS, turning it on keeps a Dock tile after Quit while terminals run. the menu bar icon shows whenever Canopy is open, whatever this setting says. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
@@ -1091,7 +1089,7 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   (tinted with the text color). Saving an asset under `mods/` updates every
   mod showing it, including images that were missing or invalid on first load.
 - The defaults are mods too, read them as examples: `toolbar`,
-  `workspace-status`, `files`, `changes` (a mod pane that opens as a
+  `files`, `changes` (a mod pane that opens as a
   tab: `"dock": true` in its mod.json `pane`), `menu`, `prompt`, `confirm`,
   `help`, `toast`, `picker`, `peek`, and `pane` (an
   example pane header, not used by the default layouts), and `worktree`
@@ -1401,7 +1399,7 @@ world `point` also places a card. Open file and Finder drops keep placing cards.
 Clicking a pill expands it in place. The tab row holds the canvas, files, sub-agent transcripts,
 and docked browser and simulator panes. `panel.close` goes back to the canvas and keeps the tabs. Returning to a space restores the
 tab it showed. The file tree stands left of the canvas (`panel.tree` toggles it, for every space) and
-follows the active space. The column's segment is shared `"files.segment"` (`files`, `changes`, `comments`) the files mod sets shared `"files.viewing"` while a file is on show, and draws the branch row under the Changes list. A mod can draw a long name that fades and slides on hover with `import { Name } from "canopy-ui"`: `Name(text, selected)`. **Move to canvas** in a file tab's **More** menu places a canvas card.
+follows the active space. The column's segment is shared `"files.segment"` (`files`, `changes`, `comments`) the files mod sets shared `"files.viewing"` while a file is on show, and draws the branch row under the Changes list. A mod can draw the app's own parts from `"canopy-ui"`: `Name(text, selected)` (a long name that fades and slides on hover), `Button(id, label, "outline"|"solid"|"ghost")`, `Segments(id, selected, labels, onPick(index))`, `ListRow(id, label, selected, icon, font)`, `ChoiceCard(id, label, selected)` with children, `Card()`, `Field()` around an input, and `ScrollFade(id)`, a scroll area that fades at its edges (on a dialog or menu). Button, ListRow and ChoiceCard take `.on_click(...)`; Tab reaches them all. **Move to canvas** in a file tab's **More** menu places a canvas card.
 The Files mod supplies the bounded lazy tree and
 highlighted code editor. Markdown uses the inert document renderer when read-only.
 A file tab's **More** menu offers Edit here and installed external editors (local files only).

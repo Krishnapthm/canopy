@@ -148,7 +148,7 @@ canopy do quick-commands.show '{"name":"compose up"}'            # show it to th
   the last run failed; the person got an error toast.
 - Treat `{"ok":true}` as receipt only. Check `hc ls --json` within a second
   for the terminal. If it is missing, starting failed and the person got a toast.
-- Use these commands while the main (canvas) layout is shown.
+- Use these commands while a canvas layout is shown.
 
 ## Visuals
 

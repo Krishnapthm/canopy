@@ -1346,7 +1346,7 @@ impl AppWindow {
             if oy + h < size[1] { bottom = bottom.min(oy + h - gap); }
             bottom = bottom.min(size[1] - regions.under_bar - gap);
         }
-        if self.person.tile_above_status { bottom = bottom.min(size[1] - f32::from(super::bottom_overlay(&self.chrome))); }
+        bottom = bottom.min(size[1] - f32::from(super::bottom_overlay(&self.chrome)));
         let scale = window.scale_factor();
         let snap = |v: f32| (v * scale).round() / scale;
         let (x, y) = (snap(x), snap(y));

@@ -24,7 +24,7 @@ list a new page in `docs/site/content/meta.json`.
 | browser | browser panes and annotating | `canvas_view/browser.rs` |
 | simulator | iOS simulator panes | `src/sim.rs`, `canvas_view/sim.rs` |
 | visuals | agent drawings, versions, `[visuals]` | `src/visual.rs`, `canvas_view/visual_pane.rs` |
-| agents | starting agents, states, supported CLIs | `defaults/programs.json`, `defaults/mods/workspace-status` |
+| agents | starting agents, states, supported CLIs | `defaults/programs.json` |
 | notifications | hook notifications, `canopy notify`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |
 | wiring | wires, messaging, writer and reviewer pairs | `src/wire.rs`, `wire_view.rs` |
 | helpers | `canopy spawn`, sub-agents | `src/wire.rs`, `src/subs.rs` |
