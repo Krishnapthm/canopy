@@ -226,12 +226,13 @@ fn tab(section: &str) -> Result<String, String> {
     match section {
         "global" => Ok("Canopy".into()),
         "terminal" => Ok("Terminal".into()),
+        "canvas" => Ok("CanvasWindow".into()),
         "canvas-mode" => Ok("CanvasMode".into()),
         s => match (s.strip_prefix("mod:"), s.strip_prefix("layout:")) {
             (Some(p), _) if !p.is_empty() => Ok(format!("mod == {p}")),
             // While layouts/<name>.json is shown (the window's tab says which).
             (_, Some(l)) if !l.is_empty() => Ok(format!("layout == {l}")),
-            _ => Err(format!("unknown section {s:?}: use \"global\", \"terminal\", \"canvas-mode\", \"layout:<name>\" or \"mod:<name>\"")),
+            _ => Err(format!("unknown section {s:?}: use \"global\", \"terminal\", \"canvas\", \"canvas-mode\", \"layout:<name>\" or \"mod:<name>\"")),
         },
     }
 }
@@ -281,7 +282,10 @@ pub fn parse(text: &str) -> Result<Vec<KeyBinding>, String> {
     let sections: Sections = serde_json::from_str(text).map_err(|e| crate::settings::json_error("config.toml [keys]", e))?;
     let mut out = Vec::new();
     let mut problems = Vec::new();
-    for (section, keys) in &sections {
+    // At the same depth the later binding wins, and every other section is more specific than `global`.
+    let mut ordered: Vec<_> = sections.iter().collect();
+    ordered.sort_by_key(|(section, _)| *section != "global");
+    for (section, keys) in ordered {
         let ctx = match tab(section) {
             Ok(c) => c,
             Err(e) => {

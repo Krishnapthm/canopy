@@ -10,7 +10,7 @@ pub(super) struct BarAction {
 }
 
 /// The helper bar buttons for a pane, left to right. Expanded terminals split, zoom and
-/// close from their header. Sim panes also pin and dock in the Files panel before Connect.
+/// close from their header. Sim panes also pin and dock as a tab before Connect.
 /// Docked, the bar is the panel header's: it offers Move to canvas, and leaves out Expand and
 /// Close (the tab closes the pane).
 pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, docked: bool, mode: Option<FileMode>) -> Vec<BarAction> {
@@ -311,7 +311,7 @@ impl AppWindow {
             let target = id.to_owned();
             let group = SharedString::from(format!("bar-{id}-{command}-{label}"));
             let hint = state.actions.as_ref().and_then(|keys| keys.iter()
-                .find(|(section, _, action)| (section == "canvas-mode" || section == "layout:main") && action == &command)
+                .find(|(section, _, action)| (section == "canvas-mode" || section == "canvas") && action == &command)
                 .map(|(_, key, _)| key.clone())).unwrap_or_default();
             bar = bar.child(div().id(group.clone()).group(group.clone()).role(gpui::Role::Button).aria_label(label.clone())
                 .flex_none().h(px(24. * s)).min_w(px(24. * s)).when(hint.is_empty(), |d| d.w(px(24. * s)))

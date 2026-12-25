@@ -7,7 +7,7 @@ const source = (await readFile(new URL("../defaults/mods/toolbar/main.js", impor
 test("toolbar keys use host labels and match serialized object bindings", () => {
   const bindings = [
     { section: "global", keys: "cmd-t", action: "canvas.new", label: "⌘T" },
-    { section: "layout:main", keys: "cmd-n", action: "canvas.new", label: "⌘N" },
+    { section: "canvas", keys: "cmd-n", action: "canvas.new", label: "⌘N" },
     { section: "canvas-mode", keys: "n", action: "canvas.new", label: "N" },
     { section: "canvas-mode", keys: "v", action: '{"args":{"on":false},"command":"canvas.hand"}', label: "V" },
     { section: "canvas-mode", keys: "t", action: '{"args":{"kind":"mod:note"},"command":"canvas.pane_new"}', label: "T" },

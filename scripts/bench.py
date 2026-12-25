@@ -545,7 +545,7 @@ def main():
         json.dump(dict(vars(a), bin=bin, python=sys.executable, platform=sys.platform, session=SESSION, display=display()), f, indent=1)
     os.makedirs(f"{ROOT}/home")
     with open(f"{ROOT}/home/shared.json", "w") as f:
-        json.dump({"frame.welcomed": True, "layout": "main"}, f)
+        json.dump({"frame.welcomed": True, "layout": "docked"}, f)
     with open(f"{ROOT}/home/config.toml", "w") as f:
         f.write(f"[app]\nzoom = {a.zoom}\n")
     # A home whose last session ended cleanly, as on most starts: the browser store
@@ -684,7 +684,7 @@ def main():
             return
         do(bin, "space.new", {"name": "bench", "folder": ROOT})
         rows.append(measure("idle-shell", app.pid, a.seconds, a.sample))
-        for layout in ("terminals", "main"):
+        for layout in ("terminals", "docked"):
             do(bin, "layout.switch", {"name": layout})
             rows.append(measure(f"idle-{layout}", app.pid, a.seconds, a.sample))
         do(bin, "tab.new", {"name": "agent", "argv": agent})

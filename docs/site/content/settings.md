@@ -58,6 +58,7 @@ The Canopy icon in the menu bar shows how much of each plan limit your agents ha
 | `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
 | `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
+| `layout` | `"docked"` | The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/. |
 | `core` | unset | Core binary override, read at startup. |
 | `ui_font` | unset | Panel font where the layout leaves it unset. |
 | `option_as_alt` | unset | macOS Option behavior: auto, off, on, left, right. |

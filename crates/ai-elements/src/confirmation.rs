@@ -99,8 +99,8 @@ impl RenderOnce for Confirmation {
                     .child(label))
             }))
         });
-        div().id(self.id).role(Role::Alert).w_full().min_w_0().flex().flex_col().gap(u(8.)).px(u(16.)).py(u(12.))
-            .rounded(u(RADIUS_LG)).border_1().border_color(t.border).bg(t.popover).text_size(u(14.)).line_height(u(20.))
+        div().id(self.id).role(Role::Alert).w_full().min_w_0().flex().flex_col().gap(u(8.)).p(u(12.))
+            .rounded(u(RADIUS_LG)).border_1().border_color(t.border).bg(t.surfaces.raised.background).text_size(u(13.)).line_height(u(19.))
             .children(message.map(|m| div().min_w_0().text_color(t.muted_foreground).child(m)))
             .children(self.children)
             .children(buttons)

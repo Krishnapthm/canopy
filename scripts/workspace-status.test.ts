@@ -31,7 +31,7 @@ test("agent dots use effective pane colors, falling back to status", () => {
     return element;
   } });
   const node = () => element;
-  const Status = new Function("View", "div", "svg", "h_flex", "theme", "spaces", "agents", "panes", "ui", "window", "keys", `${source}; return WorkspaceStatus;`)(
+  const Status = new Function("View", "div", "svg", "h_flex", "theme", "spaces", "agents", "panes", "ui", "window", "keys", "props", `${source}; return WorkspaceStatus;`)(
     class {}, node, node, node,
     () => ({ "tint-blue": "#abc", "tint-teal": "#def", blocked: "#123" }),
     () => [{ id: "s1", active: true, color: "blue" }],
@@ -45,7 +45,7 @@ test("agent dots use effective pane colors, falling back to status", () => {
       { pane: "p1", color: "teal" }, { pane: "p2", color: "blue" },
       { pane: "p3", color: "#aabbcc" }, { pane: "p4", color: null },
     ],
-    { size: { radiusSm: 4 } }, () => ({}), () => [],
+    { size: { radiusSm: 4 } }, () => ({}), () => [], () => ({ canvas: true }),
   );
   new Status().render();
   expect(colors.filter(color => JSON.stringify(color) === JSON.stringify(["bg", "#abc"]))).toHaveLength(1);

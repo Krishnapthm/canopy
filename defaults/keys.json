@@ -73,7 +73,7 @@
     "ctrl-insert": "terminal.copy",
     "shift-insert": "terminal.paste"
   },
-  "layout:main": {
+  "canvas": {
     "ctrl-alt-shift-left": "pane.resize:left",
     "ctrl-alt-shift-right": "pane.resize:right",
     "ctrl-alt-shift-up": "pane.resize:up",

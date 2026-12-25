@@ -130,6 +130,8 @@ impl AppWindow {
             .map(|o| format!("cover:overlay:{}", o.id)).collect();
         // An open popup takes every click from the page, so the click reaches its backdrop and closes it.
         let popup_open = self.overlays.iter().any(|o| o.kind == crate::window::OverlayKind::Popup);
+        // Pages on the canvas are out of sight behind an open tab.
+        let behind = self.canvas_behind();
         let controls = state.chrome.clone();
         let last = state.browsers.last_masks.clone();
         let this = cx.entity().downgrade();
@@ -152,7 +154,7 @@ impl AppWindow {
                         let host = if docked && !expanded {
                             bounds.get(&format!("panel-body:{id}")).copied()
                         } else {
-                            canvas
+                            canvas.filter(|_| expanded || !behind)
                         };
                         let clip = host.map(|host| {
                             bounds.get(&format!("web-body:{id}")).map_or(host, |body| host.intersect(body))

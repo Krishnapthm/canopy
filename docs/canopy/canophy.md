@@ -27,8 +27,8 @@ height applies in world pixels, and layout takes it out of the terminal grid are
 **2. A pane the person opens eases the camera to 100%.** Panes an agent creates never move
 the camera. When one lands out of view, a toast with a jump action says so.
 
-**3. The Files panel shrinks the canvas.** The canvas keeps its left edge and reveals the
-entered pane when the panel covers it.
+**3. Panels beside the canvas shrink it.** The canvas reveals the entered pane when one covers
+it. A panel that floats over the canvas takes no room, and fitting keeps clear of it.
 
 **4. Zoom and collapse never change a terminal's grid.** Resizing reflows it during the drag.
 Collapsing hides the grid but keeps its last open size for expansion.
@@ -51,12 +51,12 @@ prototype still resizes its page. PDFs keep their bitmaps while the camera moves
 refresh their raster scale after it settles.
 
 **9. Closing the last browser tab closes its pane.** This applies on the canvas, in the
-Files panel and in a pop-out.
+tab and in a pop-out.
 
 **10. Plain scroll moves the content you're working in.** A pane that scrolls gets the wheel
 when entered on the canvas (double-click), docked or popped out, even at its edge, so the
 canvas never pans under it. Over any other pane, plain scroll pans the canvas, and
-Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, the Files panel tab) keeps its
+Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, its tab) keeps its
 own scroll.
 
 **11. A press moves a pane until you enter it.** On a terminal, file or PDF pane you have not

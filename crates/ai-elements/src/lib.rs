@@ -1,5 +1,6 @@
-//! The chat components of [AI Elements](https://elements.ai-sdk.dev) (shadcn/ui, new-york style)
-//! as native GPUI elements: same sizes, colors, states and motion as the React originals.
+//! Canopy's component library: every part the app draws more than once, as native GPUI elements.
+//! It began as the chat components of [AI Elements](https://elements.ai-sdk.dev) (shadcn/ui); the
+//! sizes, colors, states and motion are now the ones of Canopy's own design.
 //!
 //! The crate knows nothing of Canopy. The app sets [`Tokens`] once per theme, draws the elements
 //! with its own data and gets the person's actions through callbacks.
@@ -22,17 +23,24 @@ mod context;
 mod conversation;
 mod icon;
 mod inline;
+mod label;
 mod markdown;
 mod menu;
 mod message;
 mod model_picker;
 mod model_selector;
+mod panel;
 mod prompt_input;
 mod reasoning;
 mod rich_text;
+mod scroll;
 mod shimmer;
+mod status;
 mod suggestion;
+pub mod surface;
+mod tabs;
 mod task;
+mod text_field;
 pub mod theme;
 mod tool;
 mod tooltip;
@@ -40,6 +48,7 @@ mod trace;
 
 pub use attachments::{Attachment, AttachmentKind, Attachments, Preview, Previews};
 pub use badge::Badge;
+pub use tooltip::Tooltip;
 pub use trace::{Activity, Question, Questions, StepState, Trace, TraceStep};
 pub use button::{Button, ButtonSize, Variant};
 pub use checkpoint::Checkpoint;
@@ -50,16 +59,23 @@ pub use context::{ContextUsage, Costs, Usage};
 pub use conversation::{Conversation, ConversationEmptyState, ConversationState};
 pub use icon::{Icon, Logo, Spinner};
 pub use inline::Sentence;
+pub use label::Label;
 pub use menu::{Menu, MenuBadge, MenuEvent, MenuItem};
 pub use message::{Message, MessageAction, MessageActions, MessageContent, MessageResponse, Role, markdown};
 pub use model_picker::{ModelPicker, ModelPickerEvent};
 pub use model_selector::{GroupNote, Model, ModelGroup, ModelSelector, ModelSelectorEvent, ModelTrigger};
+pub use panel::{Panel, Resizer, Side, panel_transition};
 pub use prompt_input::{Mic, MicState, PromptEvent, PromptInput, Placement, PromptStatus, mic_button};
 pub use reasoning::Reasoning;
+pub use scroll::ScrollFade;
 pub use shimmer::Shimmer;
+pub use status::{NumberBadge, Status, StatusDot};
 pub use suggestion::{Suggestion, Suggestions};
+pub use surface::{Elevation, OnSurface, PaneState, Surface, Surfaces, pane_glow};
+pub use tabs::{Segments, Tab, TabStrip};
 pub use task::{Task, TaskItem, TaskItemFile};
-pub use theme::{Tokens, Width, color_transition, css_transition, ring, shadow_lg, shadow_md, shadow_xs, u};
+pub use text_field::{NameField, Renamed};
+pub use theme::{REM, Tokens, Width, color_transition, css_transition, ring, shadow_lg, shadow_md, shadow_xs, u};
 pub use tool::{Tool, ToolSection, ToolState};
 
 /// What the interaction tests share: a window that draws one element, and real key presses.

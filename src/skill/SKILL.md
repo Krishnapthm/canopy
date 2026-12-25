@@ -91,7 +91,7 @@ More: [references/browser.md](references/browser.md),
 
 ## Plans and comments
 
-Canopy opens a Claude Code or Codex proposal in the Files panel of the originating
+Canopy opens a Claude Code or Codex proposal in a tab of the originating
 terminal's space. Review comments go to the agent that wrote the plan. To open
 an existing Markdown plan in a rendered pane, run:
 

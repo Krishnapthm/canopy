@@ -226,7 +226,7 @@ impl AppWindow {
                 self.uncover_orchestrator(window, cx);
                 self.show_dock("mod:memory", window, cx)
             } else {
-                self.chat_toast("Memory opens in the Canvas layout", "The Memory tab lives in the Files panel of the canvas.".into(), Level::Info, None, window, cx)
+                self.chat_toast("Memory opens beside the canvas", "Its tab needs a layout with the canvas.".into(), Level::Info, None, window, cx)
             },
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };

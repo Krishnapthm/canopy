@@ -1,0 +1,561 @@
+//! The shell: where each region of the window goes, and the frame each one is drawn in. Both
+//! layouts are the same regions; only the layout document's `shell` values differ, and nothing here
+//! or in a region asks for the layout's name. With a gap around its panels (`Shell::floats`) the
+//! regions float over a canvas as large as the window, without one they stand side by side.
+//!
+//! The orchestrator wraps the whole layout tree, so its place is in surface.rs.
+//! docs/site/content/layouts-and-mods.md explains it.
+use super::*;
+use crate::layout::Shell;
+use ai_elements::{Button as IconButton, Label, OnSurface, Resizer, ScrollFade, Side, Status, StatusDot, Tab, TabStrip, Tokens, u};
+
+/// The spaces strip, closed and open. All lengths here are px at 100%.
+const STRIP: [f32; 2] = [76., 208.];
+/// The file column until the user drags it, and how far they can.
+const FILES: f32 = 256.;
+const FILES_RANGE: [f32; 2] = [200., 620.];
+/// The file column gives way in a window narrower than this, or when it leaves the center less than that.
+const MIN_WINDOW: f32 = 820.;
+const MIN_CENTER: f32 = 360.;
+/// What floats beside the window buttons starts after them.
+const LIGHTS: f32 = 76.;
+
+/// A region's edges, from the edges of the canvas node. What is `None` follows from the rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::window) struct Place {
+    pub left: Option<f32>,
+    pub top: Option<f32>,
+    pub right: Option<f32>,
+    pub bottom: Option<f32>,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+}
+
+impl Place {
+    fn on(self, el: Div) -> Div {
+        el.absolute()
+            .when_some(self.left, |d, n| d.left(px(n))).when_some(self.right, |d, n| d.right(px(n)))
+            .when_some(self.top, |d, n| d.top(px(n))).when_some(self.bottom, |d, n| d.bottom(px(n)))
+            .when_some(self.width, |d, n| d.w(px(n))).when_some(self.height, |d, n| d.h(px(n)))
+    }
+
+    #[cfg(test)]
+    fn rect(self, [w, h]: [f32; 2]) -> [f32; 4] {
+        let axis = |start: Option<f32>, end: Option<f32>, len: Option<f32>, room: f32| match (start, end, len) {
+            (Some(a), Some(b), None) => (a, room - a - b),
+            (Some(a), None, Some(len)) => (a, len),
+            (None, Some(b), Some(len)) => (room - b - len, len),
+            other => panic!("not placed: {other:?}"),
+        };
+        let ((x, w), (y, h)) = (axis(self.left, self.right, self.width, w), axis(self.top, self.bottom, self.height, h));
+        [x, y, w, h]
+    }
+}
+
+/// What the regions follow from. Widths are window px, `scale` is the UI's zoom.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Room {
+    pub scale: f32,
+    /// The window buttons stand in the corner.
+    pub lights: bool,
+    pub strip_open: bool,
+    /// The file column's width while it shows.
+    pub files: Option<f32>,
+    /// The orchestrator's width while it shows beside the center.
+    pub orchestrator: Option<f32>,
+}
+
+/// Where everything goes. A `None` region is not drawn on its own in this layout or state.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::window) struct Regions {
+    /// The surface behind the window buttons.
+    pub lights: Option<Place>,
+    /// The space's name, apart from the file column it heads.
+    pub head: Option<Place>,
+    /// The surface that holds the strip and the file column.
+    pub left: Option<Place>,
+    pub strip: Option<Place>,
+    pub files: Option<Place>,
+    pub tabs: Place,
+    pub canvas: Place,
+    /// An open tab's content.
+    pub page: Place,
+    /// Its width follows its content when it floats.
+    pub bar: Place,
+    /// What brings the hidden left side and the hidden orchestrator back.
+    pub nubs: [Option<Place>; 2],
+    /// What the canvas keeps clear on each side (left, top, right, bottom) for what floats over it.
+    pub free: [f32; 4],
+    /// The part of its bottom the floating bar takes.
+    pub under_bar: f32,
+    /// What the orchestrator takes of the window's right edge, its line included. The places above
+    /// are in what is left.
+    pub beside: f32,
+}
+
+impl Regions {
+    pub(super) fn new(shell: &Shell, room: Room) -> Self {
+        let z = |n: f32| n * room.scale;
+        let strip = z(STRIP[usize::from(room.strip_open)]);
+        let (top, bottom) = (z(shell.top), z(shell.bottom));
+        if !shell.floats() {
+            // One pixel between the file column and the center: the line that resizes it.
+            let mid = strip + room.files.map_or(0., |files| files + 1.);
+            let canvas = Place { left: Some(mid), top: Some(top), right: Some(0.), bottom: Some(bottom), ..Place::default() };
+            return Self {
+                strip: Some(Place { left: Some(0.), top: Some(0.), bottom: Some(0.), width: Some(strip), ..Place::default() }),
+                files: Some(Place { left: Some(strip), top: Some(0.), bottom: Some(0.), width: room.files, ..Place::default() }),
+                tabs: Place { left: Some(mid), top: Some(0.), right: Some(0.), height: Some(top), ..Place::default() },
+                bar: Place { left: Some(mid), bottom: Some(0.), right: Some(0.), height: Some(bottom), ..Place::default() },
+                canvas, page: canvas,
+                beside: room.orchestrator.map_or(0., |width| width + 1.),
+                ..Self::default()
+            };
+        }
+        let gap = z(shell.panel.gap);
+        let row = Place { top: Some(gap), height: Some(top), ..Place::default() };
+        let after_lights = if room.lights { gap + z(LIGHTS) + gap } else { gap };
+        let below = Place { top: Some(gap + top + gap), bottom: Some(gap), ..Place::default() };
+        let nub = Place { width: Some(top), ..row };
+        let left = room.files.map(|files| gap + strip + files);
+        let right = room.orchestrator.map_or(gap, |width| gap + width + gap);
+        let start = left.map_or(gap, |edge| edge + gap);
+        let clear = gap + bottom + gap;
+        Self {
+            lights: room.lights.then_some(Place { left: Some(gap), width: Some(z(LIGHTS)), ..row }),
+            head: left.map(|edge| Place { left: Some(after_lights), width: Some(edge - after_lights), ..row }),
+            left: left.map(|edge| Place { left: Some(gap), width: Some(edge - gap), ..below }),
+            strip: left.map(|_| Place { left: Some(gap), width: Some(strip), ..below }),
+            files: room.files.map(|files| Place { left: Some(gap + strip), width: Some(files), ..below }),
+            tabs: Place {
+                left: Some(if left.is_some() { start } else { after_lights + top + gap }),
+                right: Some(if room.orchestrator.is_some() { right } else { gap + top + gap }), ..row
+            },
+            canvas: Place { left: Some(0.), top: Some(0.), right: Some(0.), bottom: Some(0.), ..Place::default() },
+            page: Place { left: Some(start), top: Some(gap + top + gap), right: Some(right), bottom: Some(clear), ..Place::default() },
+            bar: Place { left: Some(start), bottom: Some(gap), height: Some(bottom), ..Place::default() },
+            nubs: [left.is_none().then_some(Place { left: Some(after_lights), ..nub }), room.orchestrator.is_none().then_some(Place { right: Some(gap), ..nub })],
+            free: [start - gap, gap + top, right - gap, 0.],
+            under_bar: gap + bottom,
+            beside: 0.,
+        }
+    }
+
+    /// The window width the panels take from the canvas: none while they float over it.
+    pub(super) fn beside_canvas(&self) -> f32 { self.canvas.left.unwrap_or(0.) + self.beside }
+
+    /// How far the canvas is from each side of the window (left, top, right, bottom).
+    fn around_canvas(&self) -> [f32; 4] {
+        let Place { left, top, right, bottom, .. } = self.canvas;
+        [left, top, right.map(|n| n + self.beside), bottom].map(|n| n.unwrap_or(0.))
+    }
+}
+
+/// Whether a file column `files` wide leaves enough of a window for the center.
+fn fits(window: f32, strip: f32, files: f32, orchestrator: f32, scale: f32) -> bool {
+    window >= MIN_WINDOW * scale && window - strip - files - orchestrator >= MIN_CENTER * scale
+}
+
+/// The UI's zoom, as the shared parts have it.
+pub(in crate::window) fn scale() -> f32 { settings::ui_font_size() / ai_elements::REM }
+
+/// The first two letters of a space's name.
+fn monogram(name: &str) -> String {
+    let mut letters = name.chars().filter(|c| c.is_alphanumeric());
+    letters.next().into_iter().flat_map(char::to_uppercase).chain(letters.next()).collect()
+}
+
+impl AppWindow {
+    fn files_width(&self) -> f32 {
+        let [min, max] = FILES_RANGE.map(|n| n * scale());
+        self.canvas_state.doc.panel.tree_width.unwrap_or(FILES * scale()).clamp(min, max)
+    }
+
+    /// Whether the window has room for the file column now.
+    pub(in crate::window) fn files_fit(&self, window: &Window) -> bool {
+        let strip = STRIP[usize::from(self.canvas_state.doc.panel.strip_open)] * scale();
+        fits(window.viewport_size().width.into(), strip, self.files_width(), self.orchestrator_width(window).unwrap_or(0.), scale())
+    }
+
+    /// Where the regions go in this window now.
+    pub(super) fn regions(&self, window: &Window) -> Regions {
+        let settings = settings::get();
+        let shell = &settings.shell;
+        let open = !self.canvas_state.doc.panel.tree_hidden && self.files_fit(window);
+        Regions::new(shell, Room {
+            scale: scale(),
+            lights: cfg!(target_os = "macos") && !window.is_fullscreen() && self.titlebar() == crate::layout::Titlebar::Layout,
+            strip_open: self.canvas_state.doc.panel.strip_open,
+            files: open.then(|| self.files_width()),
+            orchestrator: self.orchestrator_width(window),
+        })
+    }
+
+    /// Before a frame: what everything in it reads.
+    pub(in crate::window) fn place_shell(&mut self, window: &Window) {
+        self.place_orchestrator(window);
+        let shell = self.regions(window);
+        if shell == self.shell || !self.has_canvas() { self.shell = shell; return; }
+        // The canvas is measured as it paints. Moved here with the panels, the camera, tiles and
+        // the toolbar use its new place in this frame, not in whichever comes next.
+        let mut bounds = self.bounds.borrow_mut();
+        let [left, top, right, bottom] = match bounds.contains_key("canopy-canvas") {
+            true => { let (old, new) = (self.shell.around_canvas(), shell.around_canvas()); std::array::from_fn(|i| new[i] - old[i]) }
+            false => shell.around_canvas(),
+        }.map(px);
+        let canvas = bounds.entry("canopy-canvas".into()).or_insert_with(|| Bounds::new(Point::default(), window.viewport_size()));
+        canvas.origin += point(left, top);
+        canvas.size = size((canvas.size.width - left - right).max(px(1.)), (canvas.size.height - top - bottom).max(px(1.)));
+        drop(bounds);
+        self.shell = shell;
+    }
+
+    /// Whether the file column shows this frame.
+    pub(super) fn files_shown(&self) -> bool {
+        self.shell.files.is_some_and(|files| files.width.is_some())
+    }
+
+    /// Brings the canvas in front of an open tab, for something the user asked to see on it. A tab
+    /// with unsaved text asks first.
+    pub(in crate::window) fn show_canvas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.collapse_browser(window, cx);
+        if self.canvas_state.file.is_some() { self.canvas_command("panel.close", window, cx); }
+    }
+
+    /// Whether an open tab stands in front of the canvas, and so what is on it takes no input.
+    pub(super) fn canvas_behind(&self) -> bool {
+        self.canvas_state.file.is_some() || self.canvas_state.browser_tab.is_some()
+    }
+
+    /// The whole shell around the canvas `area`. `over` draws on the canvas but above an open tab's
+    /// veil: the toolbar. The canvas is not built while a tab fills its place.
+    pub(super) fn render_shell(&self, area: impl FnOnce(&Self, &mut Context<Self>) -> [AnyElement; 2], over: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        let (surfaces, border) = { let t = Tokens::of(cx); (t.surfaces, t.border) };
+        let r = self.shell;
+        let rem = px(settings::ui_font_size());
+        let floats = surfaces.panel.gap > 0.;
+        // Behind an open tab a floating canvas stays, dimmed.
+        let behind = self.canvas_behind();
+        let canvas_color = c(self.person.canvas_color.as_deref().unwrap_or("canvas"));
+        let page = if self.canvas_state.file.is_some() { Some(self.file_page(cx)) } else { self.expanded_browser(canvas_color) };
+        let behind = behind && page.is_some();
+        let mut center = r.canvas.on(div()).flex().overflow_hidden().bg(canvas_color);
+        if behind {
+            if floats {
+                let [area, _] = area(self, cx);
+                center = center.child(area).child(div().absolute().inset_0().occlude().bg(canvas_color.opacity(0.6))).children(over);
+            } else {
+                // Not drawn, it still has a size: tiles and the camera follow the window.
+                let bounds = self.bounds.clone();
+                center = center.child(canvas(move |b, _, _| { bounds.borrow_mut().insert("canopy-canvas".into(), b); }, |_, _, _, _| {}).size_full());
+            }
+        } else {
+            let [area, controls] = area(self, cx);
+            center = center.child(area).children(over).child(controls);
+        }
+
+        let mut root = div().relative().size_full().child(center);
+        if let Some(page) = page {
+            root = root.child(r.page.on(div()).occlude().overflow_hidden()
+                .map(|d| if floats { d.surface(&surfaces.panel, rem) } else { d.bg(c("page")) }).child(page));
+        }
+        let bar = |el: Div| if floats { el.surface(&surfaces.bar, rem) } else { el.bg(surfaces.bar.background) };
+
+        // The left side. Side by side, its panel slides; its neighbors take their new places at
+        // once, so the canvas lays out one time.
+        let strip = r.strip.map(|at| self.region("strip", at.on(div())).flex().flex_col()
+            .when(!floats, |d| d.bg(surfaces.panel.background))
+            .border_r_1().border_color(border).child(self.spaces_strip(floats, cx)));
+        let files = r.files.map(|at| {
+            let width = at.width.unwrap_or_else(|| self.files_width());
+            let column = |cx: &mut Context<Self>| div().id("files-column").debug_selector(|| "panel-tree".into()).track_focus(&self.panel_paste_focus)
+                .size_full().flex().flex_col()
+                .when(!floats, |d| d.child(self.space_head(cx).h(u(settings::get().shell.top)).px(u(8.))))
+                .when(floats, |d| d.pt(u(8.)))
+                .child(div().flex_1().min_h_0().child(self.render_slot("canvas-tree", cx)));
+            let shown = Place { width: None, ..at }.on(div());
+            if floats { self.region("files", shown.w(px(width)).child(column(cx))) } else {
+                self.region("files", shown.child(ai_elements::Panel::new("files-panel", Side::Left, width, at.width.is_some())
+                    .child(div().size_full().bg(surfaces.panel.background).child(column(cx)))))
+            }
+        });
+        let resizer = r.files.and_then(|at| at.width.map(|width| {
+            let range = FILES_RANGE.map(|n| n * scale());
+            let edge = Place { left: Some(at.left.unwrap_or(0.) + width), width: None, ..at };
+            edge.on(div()).when(floats, |d| d.py(u(16.))).child(Resizer::new("files-resize", Side::Left, width, range[0]..=range[1])
+                .on_resize(self.act(cx, move |this, width: f32, window, cx| {
+                    // The center keeps its room: the drag stops instead of closing the column under the pointer.
+                    let spare = f32::from(window.viewport_size().width) - this.shell.strip.and_then(|s| s.width).unwrap_or(0.)
+                        - this.orchestrator_width(window).unwrap_or(0.) - MIN_CENTER * scale();
+                    this.canvas_state.doc.panel.tree_width = Some(width.min(spare).max(range[0]));
+                    this.canvas_changed(cx);
+                    cx.notify();
+                })))
+        }));
+        if floats {
+            root = root.children(r.left.map(|at| self.region("left", at.on(div()).surface(&surfaces.panel, rem))));
+        }
+        root = root.children(files).children(strip).children(resizer)
+            .children(r.lights.map(|at| self.window_drag(bar(self.region("lights", at.on(div()))), cx)))
+            .children(r.head.map(|at| bar(self.region("head", at.on(div()))).child(self.space_head(cx).size_full().pl(u(7.)).pr(u(5.)))))
+            .child(bar(self.region("tabs", r.tabs.on(div()))).when(!floats, |d| d.border_b_1().border_color(border)).child(self.tab_row(floats, cx)));
+        if let Some(status) = self.bar_content(cx) {
+            root = root.child(bar(self.region("bar", r.bar.on(div()))).flex().items_center().overflow_hidden()
+                .map(|d| if floats { d.px(u(5.)) } else { d.px(u(8.)).border_t_1().border_color(border) }).child(status));
+        } else if !floats {
+            root = root.child(bar(r.bar.on(div())).border_t_1().border_color(border));
+        }
+        let needs_user = self.model.spaces.iter().any(|s| self.space_status(s) == Status::NeedsUser);
+        let nub = |at: Place, name: &'static str, button: IconButton| bar(self.region(name, at.on(div()))).flex().items_center().justify_center().child(button);
+        let show = self.act(cx, |this, (): (), window, cx| this.run("panel.tree", json!({"on":true}), window, cx));
+        root = root.children(r.nubs[0].map(|at| nub(at, "nub-left", IconButton::icon("show-left", "mods/workspace-chrome/panel-left.svg", "Open spaces and files")
+                .tooltip("Open spaces and files").on_click(move |_, window, cx| show((), window, cx)))
+            .when(needs_user, |d| d.child(need_dot(surfaces.bar.background).top(u(8.)).right(u(8.))))));
+        let show = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
+        root = root.children(r.nubs[1].map(|at| nub(at, "nub-right", IconButton::icon("show-right", "icons/panel-right.svg", "Open orchestrator")
+                .tooltip("Open orchestrator").on_click(move |_, window, cx| show((), window, cx)))));
+        root.on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
+            this.canvas_state.drag = None;
+            this.canvas_state.space_drag = None;
+        })).into_any_element()
+    }
+
+    /// A callback for a part that takes plain functions.
+    pub(super) fn act<E>(&self, cx: &mut Context<Self>, f: impl Fn(&mut Self, E, &mut Window, &mut Context<Self>) + 'static) -> impl Fn(E, &mut Window, &mut App) + 'static {
+        let view = cx.weak_entity();
+        move |e, window, cx| { let _ = view.update(cx, |this, cx| f(this, e, window, cx)); }
+    }
+
+    /// Measures a region over the canvas: it takes the input there, and native web views end at it.
+    fn region(&self, name: &'static str, el: Div) -> Div {
+        let bounds = self.bounds.clone();
+        el.debug_selector(move || format!("region-{name}")).occlude()
+            .child(canvas(move |b, _, _| {
+                bounds.borrow_mut().insert(format!("cover:canvas-float:region-{name}"), b);
+            }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+    }
+
+    fn space_status(&self, space: &model::Space) -> Status {
+        match self.model.rollup(&space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).collect::<Vec<_>>()) {
+            Some("blocked") => Status::NeedsUser,
+            Some("working") => Status::Working,
+            _ => Status::Idle,
+        }
+    }
+
+    /// The spaces, one below the other, with Home first and New last.
+    fn spaces_strip(&self, floats: bool, cx: &mut Context<Self>) -> Div {
+        let (surfaces, selected, muted, faint) = { let t = Tokens::of(cx); (t.surfaces, t.selected, t.muted_foreground, t.faint) };
+        let open = self.canvas_state.doc.panel.strip_open;
+        let panel = surfaces.panel.background;
+        let item = |id: SharedString, mark: AnyElement, name: String, on: bool, needs: bool, active: usize| {
+            let behind = if on { panel.blend(selected) } else { panel };
+            let selector = id.to_string();
+            let mono = div().relative().flex().flex_none().items_center().justify_center().size(u(28.)).rounded(u(8.))
+                .bg(c("foreground").opacity(0.08)).font_weight(FontWeight::MEDIUM).text_size(u(13.)).child(mark)
+                .when(needs, |d| d.child(need_dot(behind).top(u(-2.)).right(u(-2.))));
+            div().id(id.clone()).debug_selector(move || selector).role(gpui::Role::Tab).aria_selected(on).aria_label(name.clone())
+                .relative().flex().flex_none().items_center().mx(u(6.)).mb(u(2.)).rounded(u(9.)).cursor_pointer()
+                .text_color(if on { c("foreground") } else { muted })
+                .map(|d| if on { d.bg(selected) } else { d.hover(|d| d.text_color(c("foreground"))) })
+                .map(|d| if open { d.gap(u(10.)).px(u(6.)).py(u(5.)) } else { d.flex_col().gap(u(3.)).px(u(2.)).pt(u(7.)).pb(u(5.)) })
+                .child(mono)
+                .child(Label::new((ElementId::from(id), "name"), name, behind)
+                    .map(|l| if open { l.flex_1().text_size(u(13.)).line_height(u(18.)) } else { l.max_w_full().px(u(5.)).text_size(u(12.)).line_height(u(17.4)) }))
+                .when(open && active > 0, |d| d.child(div().flex_none().text_size(u(13.)).text_color(faint).child(format!("{active} active"))))
+        };
+        let state = &self.canvas_state;
+        let icon = |path: &'static str| svg().path(path).size(u(16.)).text_color(c("foreground")).into_any_element();
+        let mut list = ScrollFade::new("canvas-spaces", panel).flex_1().min_h_0()
+            .child(item("canvas-home".into(), icon("icons/house.svg"), "Home".into(), state.doc.room.is_none(), false, 0)
+                .tooltip(strip_tooltip("Home".into(), Some("canvas.home")))
+                .on_click(cx.listener(|this, _, window, cx| this.go_room(None, window, cx))));
+        for space in self.model.spaces.iter().filter(|s| !root_space(s)) {
+            let (id, menu) = (space.id.clone(), space.id.clone());
+            let name = self.model.space_name(space, &home());
+            let active = space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root))
+                .filter(|a| matches!(self.model.status(a), Some("working" | "blocked"))).count();
+            let on = state.doc.room.as_ref() == Some(&space.id);
+            list = list.child(item(format!("space-tab-{id}").into(), monogram(&name).into_any_element(), name.clone(), on,
+                    self.space_status(space) == Status::NeedsUser, active)
+                .tooltip(path_tooltip(name, &space.folder))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    this.open_menu(MenuTab::CanvasSpace, json!({"id":menu}), Some(e.position), window, cx);
+                    cx.stop_propagation();
+                }))
+                .on_click(cx.listener(move |this, _, window, cx| this.go_room(Some(id.clone()), window, cx))));
+        }
+        list = list.child(item("canvas-space-new".into(), icon("icons/plus.svg"), "New".into(), false, false, 0)
+            .tooltip(strip_tooltip("New space".into(), Some("space.new")))
+            .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx))));
+        let expand = self.act(cx, |this, (): (), _, cx| {
+            this.canvas_state.doc.panel.strip_open ^= true;
+            this.canvas_changed(cx);
+            cx.notify();
+        });
+        let head = if floats { div().flex_none().h(u(7.)) } else { self.window_drag(div().flex_none().h(u(settings::get().shell.top)), cx) };
+        div().size_full().flex().flex_col().child(head).child(list)
+            .child(div().flex().flex_none().items_center().h(u(32.)).px(u(8.)).when(!open, |d| d.justify_center())
+                .child(IconButton::icon("canvas-spaces-expand", "mods/workspace-chrome/panel-left.svg", "Expand or collapse spaces")
+                    .tooltip("Expand or collapse spaces").on_click(move |_, window, cx| expand((), window, cx))))
+    }
+
+    /// The row above the files: the space's name, and hiding this side.
+    fn space_head(&self, cx: &mut Context<Self>) -> Div {
+        let muted = Tokens::of(cx).muted_foreground;
+        let name = self.panel_space().map_or_else(|| "Home".to_owned(), |space| self.model.space_name(space, &home()));
+        let button = |id: &'static str, icon: &'static str, label: &'static str, command: &'static str, cx: &mut Context<Self>| {
+            let run = self.act(cx, move |this, (): (), window, cx| this.run(command, json!({}), window, cx));
+            div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(IconButton::icon(id, icon, label).tooltip(label).on_click(move |_, window, cx| run((), window, cx)))
+        };
+        let collapse = button("files-collapse", "icons/chevrons-down-up.svg", "Collapse folders", "files.collapse_all", cx);
+        let hide = button("files-hide", "mods/workspace-chrome/panel-left.svg", "Hide files", "panel.tree", cx);
+        self.window_drag(div().flex().flex_none().items_center().gap(u(2.)), cx)
+            .child(div().flex_1().min_w_0().px(u(6.)).truncate().font_weight(FontWeight::MEDIUM).text_size(u(13.)).text_color(muted).child(name))
+            .child(collapse).child(hide)
+    }
+
+    /// The open tabs, then what opens another one.
+    fn tab_row(&self, floats: bool, cx: &mut Context<Self>) -> Div {
+        let state = &self.canvas_state;
+        let mut tabs = vec![Tab::new("tab-canvas", "Canvas").icon("icons/layout-grid.svg").on_click({
+            let show = self.act(cx, |this, (): (), window, cx| this.show_canvas(window, cx));
+            move |window, cx| show((), window, cx)
+        })];
+        let mut selected = 0;
+        if let Some(pane) = state.browser_tab.as_ref().and_then(|id| state.doc.panes.iter().find(|p| &p.id == id)) {
+            if state.file.is_none() { selected = tabs.len(); }
+            let close = self.act(cx, |this, (): (), window, cx| this.collapse_browser(window, cx));
+            tabs.push(Tab::new("browser-tab", self.browser_title(pane).0).icon("icons/globe.svg").on_close(move |window, cx| close((), window, cx)));
+        }
+        for tab in state.panel_tabs() {
+            if state.file.as_ref() == Some(tab) { selected = tabs.len(); }
+            // A file shows its name and folder on hover; a pane without a file, its title.
+            let (key, icon, label, path) = match tab {
+                canvas::PanelTab::File { path, role, .. } => {
+                    let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
+                    (path.clone(), "mods/files/file.svg".into(), label, (*role != canvas::FileRole::Plan).then(|| path.clone()))
+                }
+                canvas::PanelTab::Pane(id) => {
+                    let (icon, label, _) = self.docked_tab(id, cx);
+                    let path = state.doc.panes.iter().find(|pane| pane.id == *id).and_then(|pane| pane.path().map(str::to_owned));
+                    (format!("pane:{id}"), icon, label, path)
+                }
+            };
+            let tooltip: Rc<dyn Fn(&mut Window, &mut App) -> AnyView> = match &path {
+                Some(path) => Rc::new(top_strip_path_tooltip(label.clone(), path)),
+                None => Rc::new(top_strip_tooltip(label.clone(), None)),
+            };
+            let (open, close) = (tab.clone(), tab.clone());
+            let open = self.act(cx, move |this, (): (), window, cx| this.select_panel_tab(open.clone(), window, cx));
+            let close = self.act(cx, move |this, (): (), window, cx| this.close_panel_tab(&close, window, cx));
+            tabs.push(Tab::new(format!("panel-tab-{key}"), label).icon(icon)
+                .dirty(tab.file().is_some_and(|path| state.dirty.contains_key(path)))
+                .tooltip(move |window, cx| tooltip(window, cx))
+                .on_click(move |window, cx| open((), window, cx)).on_close(move |window, cx| close((), window, cx)));
+        }
+        let files_hidden = !floats && !self.files_shown();
+        let show = self.act(cx, |this, (): (), window, cx| this.run("panel.tree", json!({"on":true}), window, cx));
+        let row = self.window_drag(div().size_full().flex().items_center().gap(u(2.)), cx)
+            .map(|d| if floats { d.px(u(5.)) } else { d.pl(u(if files_hidden { 16. } else { 8. })).pr(u(8.)) })
+            .child(canvas(|bounds, _, cx| {
+                if cx.try_global::<StripBottom>().map(|b| b.0) != Some(bounds.bottom()) { cx.set_global(StripBottom(bounds.bottom())); }
+            }, |_, _, _, _| {}).absolute().size_full());
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let row = row.child(self.window_controls(true, cx));
+        let row = row.when(files_hidden, |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(IconButton::icon("files-show", "mods/workspace-chrome/panel-left.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
+            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).flex_1().min_w(u(100.)))
+            .child(self.tab_tools(cx));
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let row = row.when(!self.orchestrator_edges()[1], |d| d.child(self.window_controls(false, cx)));
+        row
+    }
+
+    /// What the bottom bar shows: a one-line hint while a wire is drawn, else the space's agents.
+    /// `None` when there is nothing to say.
+    fn bar_content(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.connect_hint() { return Some(div().h_full().child(self.render_slot("canvas-keys", cx)).into_any_element()); }
+        (self.status_in_bar() && self.live.values().any(|live| live["space"].as_str() == self.canvas_state.active_dock_space()))
+            .then(|| div().h_full().child(self.render_slot("canvas-status", cx)).into_any_element())
+    }
+
+    /// Whether the bar holds the status mod: not when the user's own layout already has it.
+    pub(super) fn status_in_bar(&self) -> bool {
+        self.folders.contains_key("workspace-status") && !self.chrome.walk().iter()
+            .any(|node| matches!(node.content(), Some(crate::layout::Content::Mod { name, .. }) if name == "workspace-status"))
+    }
+}
+
+/// The amber dot of something that needs the user, ringed in the color behind it.
+fn need_dot(behind: Hsla) -> Div {
+    div().absolute().p(u(2.)).m(u(-2.)).rounded_full().bg(behind).child(StatusDot::new(Status::NeedsUser))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FILES, Place, Regions, Room, Shell, fits, monogram};
+
+    const WINDOW: [f32; 2] = [1440., 900.];
+    const ROOM: Room = Room { scale: 1., lights: true, strip_open: false, files: Some(FILES), orchestrator: None };
+
+    fn shell(layout: &str) -> Shell { serde_json::from_str::<crate::layout::Node>(layout).unwrap().look.shell.unwrap() }
+
+    /// The numbers are the design's own, measured at 1440 x 900. The orchestrator takes 357 of it.
+    #[test]
+    fn side_by_side_the_regions_fill_the_window() {
+        let shell = shell(include_str!("../../../defaults/layouts/docked.json"));
+        let window = [1083., 900.];
+        let r = Regions::new(&shell, ROOM);
+        assert_eq!(r.strip.unwrap().rect(window), [0., 0., 76., 900.]);
+        assert_eq!(r.files.unwrap().rect(window), [76., 0., 256., 900.]);
+        assert_eq!(r.tabs.rect(window), [333., 0., 750., 44.]);
+        assert_eq!(r.canvas.rect(window), [333., 44., 750., 824.]);
+        assert_eq!((r.page, r.beside_canvas()), (r.canvas, 333.));
+        assert_eq!(r.bar.rect(window), [333., 868., 750., 32.]);
+        assert_eq!(Regions::new(&shell, Room { orchestrator: Some(356.), ..ROOM }).beside_canvas(), 333. + 357.);
+        assert_eq!((r.lights, r.head, r.left, r.nubs, r.free, r.under_bar), (None, None, None, [None; 2], [0.; 4], 0.));
+        let shut = Regions::new(&shell, Room { files: None, ..ROOM });
+        assert_eq!((shut.strip, shut.tabs.rect(WINDOW)), (r.strip, [76., 0., 1364., 44.]), "the strip stays");
+        assert_eq!(Regions::new(&shell, Room { strip_open: true, ..ROOM }).files.unwrap().rect(window), [208., 0., 256., 900.]);
+    }
+
+    #[test]
+    fn floating_the_regions_keep_the_gap() {
+        let shell = shell(include_str!("../../../defaults/layouts/islands.json"));
+        let r = Regions::new(&shell, Room { orchestrator: Some(356.), ..ROOM });
+        let rect = |place: Option<Place>| place.unwrap().rect(WINDOW);
+        assert_eq!(rect(r.lights), [10., 10., 76., 40.]);
+        assert_eq!(rect(r.head), [96., 10., 246., 40.]);
+        assert_eq!(rect(r.left), [10., 60., 332., 830.]);
+        assert_eq!((rect(r.strip)[0], rect(r.strip)[2]), (10., 76.));
+        assert_eq!((rect(r.files)[0], rect(r.files)[2]), (86., 256.));
+        assert_eq!(r.tabs.rect(WINDOW), [352., 10., 712., 40.]);
+        assert_eq!(r.canvas.rect(WINDOW), [0., 0., 1440., 900.]);
+        assert_eq!(r.page.rect(WINDOW), [352., 60., 712., 778.]);
+        assert_eq!((r.bar.left, r.bar.bottom, r.bar.height), (Some(352.), Some(10.), Some(42.)));
+        assert_eq!((r.free, r.under_bar, r.nubs, r.beside_canvas()), ([342., 50., 366., 0.], 52., [None; 2], 0.));
+        let wide = Regions::new(&shell, Room { strip_open: true, orchestrator: Some(356.), ..ROOM });
+        assert_eq!((rect(wide.head)[2], wide.tabs.rect(WINDOW)), (378., [484., 10., 580., 40.]));
+
+        let bare = Regions::new(&shell, Room { files: None, ..ROOM });
+        assert_eq!((bare.left, bare.strip, bare.files, bare.head), (None, None, None, None), "the whole side goes");
+        assert_eq!(bare.nubs.map(rect), [[96., 10., 40., 40.], [1390., 10., 40., 40.]]);
+        assert_eq!((bare.tabs.rect(WINDOW), bare.bar.left), ([146., 10., 1234., 40.], Some(10.)));
+        assert_eq!(Regions::new(&shell, Room { lights: false, ..ROOM }).head.unwrap().left, Some(10.), "no window buttons to clear");
+    }
+
+    #[test]
+    fn the_file_column_gives_way_to_the_center() {
+        assert!(fits(1440., 76., 256., 357., 1.));
+        assert!(!fits(819., 76., 256., 0., 1.));
+        assert!(fits(900., 76., 256., 0., 1.) && !fits(900., 76., 256., 320., 1.));
+        assert!(!fits(1440., 76., 256., 357., 2.));
+    }
+
+    #[test]
+    fn a_space_is_known_by_two_letters() {
+        assert_eq!(["canopy", "my-app", "x", "-", "éclair"].map(monogram), ["Ca", "My", "X", "", "Éc"]);
+    }
+}

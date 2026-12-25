@@ -7,7 +7,7 @@ import { run, theme, ui, paneKinds, openMenu, spaces, window, keys, placement } 
 function key(action, args) {
   const object = JSON.stringify({ args, command: action });
   const rows = keys().filter(b => b.action === action || b.action === object);
-  const rank = section => ({ "canvas-mode": 0, "layout:main": 1, global: 2 }[section] ?? 3);
+  const rank = section => ({ "canvas-mode": 0, "canvas": 1, global: 2 }[section] ?? 3);
   rows.sort((a, b) => rank(a.section) - rank(b.section));
   return rows[0]?.label ?? "";
 }
@@ -16,7 +16,7 @@ export default class Toolbar extends View {
   init() {
     // paneKinds() scans the mods folder: read it once, not every render.
     const kinds = paneKinds();
-    // Browser, simulator and dockable mod panes (Changes) open from the canvas's top strip.
+    // Browser, simulator and dockable mod panes (Changes) open from the tab row.
     this.kinds = kinds.filter(p => p.kind.startsWith("mod:") && !p.dock);
   }
   render(cx) {

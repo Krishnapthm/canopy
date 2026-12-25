@@ -14,7 +14,7 @@ Panes move, select, wire and close the same way. The kinds are [terminal](termin
 
 ![The toolbar with tools, Terminal, Agent, Open file and Connect](shots/toolbar)
 
-**Browser** and **Simulator** are at the top right and open in the [files panel](files). Use **Move to canvas** to pull one out.
+**Browser** and **Simulator** are in the tab row and open as tabs. Use **Move to canvas** to pull one out.
 
 ## header
 

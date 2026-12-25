@@ -28,7 +28,7 @@ impl FileMode {
     }
 }
 
-/// One editor instance of a file: the Files panel, or a canvas file pane. Each keeps its own
+/// One editor instance of a file: its tab, or a canvas file pane. Each keeps its own
 /// mode and draft, so a panel tab and a card of the same file never change each other.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum FileHost {
@@ -312,7 +312,7 @@ impl AppWindow {
         Ok(())
     }
 
-    /// The body of an open file, the same in the Files panel and on a canvas file card,
+    /// The body of an open file, the same in a tab and on a canvas file card,
     /// with the find bar over it while open.
     pub(super) fn file_body(
         &self,

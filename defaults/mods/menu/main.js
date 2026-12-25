@@ -159,7 +159,7 @@ function rule(list, i) {
 function shortcut(name, args) {
   // `pane.split:right` binds pane.split with { direction: "right" }.
   const value = args && Object.values(args)[0];
-  const k = keys().find((b) => (b.section === "global" || (name === "canvas.note_new" && b.section === "layout:main")) && (b.action === name || b.action === `${name}:${value}`));
+  const k = keys().find((b) => (b.section === "global" || (name === "canvas.note_new" && b.section === "canvas")) && (b.action === name || b.action === `${name}:${value}`));
   return k?.label ?? "";
 }
 

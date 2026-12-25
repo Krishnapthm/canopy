@@ -145,7 +145,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("props".into(), props),
         ("machines".into(), json!([{ "name": null, "layout": "ready" }])),
         ("spaces".into(), json!([])), ("agents".into(), json!([])), ("terminals".into(), json!([])), ("panes".into(), json!([])), ("canvasPanes".into(), json!([])), ("paneComments".into(), json!([])), ("paneKinds".into(), json!([{"kind":"file","verbs":["read","shot","close"]},{"kind":"image","verbs":["read","shot","close"]},{"kind":"pdf","verbs":["read","shot","close"]}])), ("focused".into(), Value::Null),
-        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap()),
+        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/docked.json")).unwrap()),
         ("layouts".into(), json!(crate::window::shipped_layouts())),
         ("theme".into(), serde_json::to_value(&*crate::settings::theme()).unwrap()),
         ("settings".into(), serde_json::to_value(crate::settings::Settings::default()).unwrap()),
@@ -254,7 +254,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "exec" if first == "sh" && a.get(1).map(from_host) == Some(json!(["-c", "printf %s \"${SHELL:-/bin/sh}\""])) => {
                     Some(json!({"code":0,"stdout":"/bin/zsh","stderr":""}))
                 }
-                // The files panel lists a folder with sh: kind and name pairs.
+                // The file tree lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))
                 }
@@ -262,6 +262,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                     if first == "git"
                         && [
                             json!(["rev-parse", "--show-toplevel"]),
+                            json!(["rev-parse", "--show-toplevel", "--absolute-git-dir"]),
                             json!(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
                             json!(["status", "--porcelain=v2", "--branch"]),
                             json!(["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch"]),
@@ -698,14 +699,14 @@ fn layout_previews_stay_inside_their_cards(cx: &mut TestAppContext) {
     let mut p = props();
     p["section"] = json!("look");
     let mut values = fixture(true, p);
-    values.insert("layouts".into(), json!(["main"]));
+    values.insert("layouts".into(), json!(["docked", "islands"]));
     let tree = describe_with_values(
         cx, &staged, "frame/settings", values,
-        Some("this.previews = { main: 'layouts/portrait.png' }; this.previewsOf = 'main';"),
+        Some("this.previews = { docked: 'layouts/portrait.png' }; this.previewsOf = 'docked\\nislands';"),
     ).unwrap();
     let lines: Vec<&str> = tree.lines().collect();
     let image = lines.iter().position(|l| l.contains("layouts/portrait.png")).unwrap();
-    assert!(lines[image].contains(".h[Number(62.0)]"), "a preview keeps the card's height: {}", lines[image]);
+    assert!(lines[image].contains(".h[Number(125.0)]"), "a preview keeps the card's height: {}", lines[image]);
     assert!(lines[image - 1].contains(".overflow_hidden"), "a preview cannot spill out of its card: {}", lines[image - 1]);
 }
 

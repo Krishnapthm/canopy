@@ -205,6 +205,24 @@ fn sync_defaults(mods: &Path, installed_path: &Path, shipped_mods: &[(&str, &[u8
     write_if_changed(installed_path, serde_json::to_string_pretty(&installed).unwrap() + "\n")
 }
 
+/// Takes a home from the retired `main` layout to `docked`, once: what the user arranged on it (the
+/// theme, moved floats) comes along. Returns the layout of their own they had chosen, if any
+/// (`chosen` is how homes stored it before `app.layout`). Runs before [`sync_layouts`], which then
+/// removes main.json unless it was edited.
+pub fn leave_main(home: &Path, chosen: Option<&str>) -> Option<String> {
+    let installed: Installed = serde_json::from_str(&std::fs::read_to_string(home.join("installed.json")).unwrap_or_default()).unwrap_or_default();
+    if installed.contains_key("layout:docked") { return None; }
+    let dir = home.join("layouts");
+    if dir.join(".state/main.json").exists() && let Err(error) = copy_layout_state(home, "main", "docked") {
+        tracing::warn!("cannot carry the main layout's state over: {error}");
+    }
+    let main = std::fs::read_to_string(dir.join("main.json")).ok();
+    if let (Some(text), Some(was)) = (main, installed.get("layout:main").and_then(|f| f.get("json"))) && layout_fingerprint(&text) != *was {
+        edited_note("main");
+    }
+    chosen.filter(|name| *name != "main" && valid_name(name) && dir.join(format!("{name}.json")).exists()).map(str::to_owned)
+}
+
 pub fn sync_layouts(home: &Path, layouts: &[(&str, &str)]) -> std::io::Result<()> {
     let record = home.join("installed.json");
     let mut installed: Installed = serde_json::from_str(&std::fs::read_to_string(&record).unwrap_or_default()).unwrap_or_default();
@@ -428,7 +446,7 @@ pub struct PaneHint {
 }
 
 /// A mod pane's standard header, its opening and minimum sizes in world px, and whether it opens
-/// docked in the Files panel (and can move between panel and canvas), and whether its body
+/// docked as a tab (and can move between it and the canvas), and whether its body
 /// scrolls (the wheel follows the pane once entered instead of panning the canvas).
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
@@ -1471,9 +1489,26 @@ fn chat_tokens() -> ai_elements::Tokens {
         dark: s.dark, background: c("background"), foreground: c("foreground"), popover: c("popover"), popover_foreground: c("foreground"),
         primary: c("solid"), primary_foreground: c("solid_foreground"), secondary: c("raised"), secondary_foreground: c("foreground"),
         muted: c("raised"), muted_foreground: c("muted"), accent: c("hover"), accent_foreground: c("foreground"),
-        destructive: c("blocked"), warning: c("working"), info: c("blue"), border: c("border"), input: c("input"), ring: c("ring"), selection: c("selection"),
+        destructive: c("blocked"), warning: c("attention"), info: c("blue"), border: c("border"), input: c("input"), ring: c("ring"), selection: c("selection"),
+        selected: c("selected"), faint: c("dim"), surfaces: surfaces(&s.shell),
         font_sans: s.ui_font_family.clone().into(), font_mono: s.font_family.clone().into(),
     }
+}
+
+/// The layout's surface values in the theme's colors.
+fn surfaces(shell: &crate::layout::Shell) -> ai_elements::Surfaces {
+    use crate::layout::Shadow;
+    let c = crate::settings::color_or_literal;
+    let surface = |s: &crate::layout::Surface| ai_elements::Surface {
+        background: c(&s.background), radius: s.radius, border: s.border.as_deref().map(c), gap: s.gap,
+        elevation: match s.shadow {
+            Shadow::None => ai_elements::Elevation::Flat,
+            Shadow::Raised => ai_elements::Elevation::Raised,
+            Shadow::Island => ai_elements::Elevation::Island,
+            Shadow::Glow => ai_elements::Elevation::Glow,
+        },
+    };
+    ai_elements::Surfaces { canvas: surface(&shell.canvas), panel: surface(&shell.panel), bar: surface(&shell.bar), pane: surface(&shell.pane), raised: surface(&shell.raised) }
 }
 
 fn capabilities() -> Capabilities {
@@ -1896,6 +1931,41 @@ mod tests {
         clicks.forget_since_saved(&rescued);
         clicks.apply(&mut rescued);
         assert_eq!(rescued.size, Some(Size::Px { px: 500.0 }));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_home_on_main_opens_in_docked_and_keeps_what_the_user_made() {
+        const MAIN: &str = include_str!("../tests/fixtures/layout-main.json");
+        const DOCKED: &str = include_str!("../defaults/layouts/docked.json");
+        let shipped = [("docked", DOCKED), ("islands", "{}")];
+        let clicks = r#"{"theme":"moss"}"#;
+        let root = std::env::temp_dir().join(format!("canopy-leave-main-{}", std::process::id()));
+        let dir = root.join("layouts");
+        // Their own layout beside it, chosen or not; main.json as shipped or edited.
+        for (chosen, main, kept) in [("main", MAIN.to_owned(), false), ("mine", MAIN.to_owned(), false), ("main", MAIN.replace("[\n    7,", "[\n    9,"), true)] {
+            let _ = std::fs::remove_dir_all(&root);
+            sync_layouts(&root, &[("main", MAIN)]).unwrap();
+            std::fs::create_dir_all(dir.join(".state")).unwrap();
+            std::fs::write(dir.join(".state/main.json"), clicks).unwrap();
+            std::fs::write(dir.join("main.json"), &main).unwrap();
+            std::fs::write(dir.join("mine.json"), "mine").unwrap();
+            std::fs::write(root.join("canvas.json"), "spaces and panes").unwrap();
+            take_sync_notes();
+            assert_eq!(leave_main(&root, Some(chosen)).as_deref(), (chosen == "mine").then_some("mine"));
+            assert_eq!(take_sync_notes().len(), usize::from(kept), "an edited main is pointed out");
+            sync_layouts(&root, &shipped).unwrap();
+            let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+            assert_eq!(read("docked.json").as_deref(), Some(DOCKED));
+            assert_eq!(read(".state/docked.json").as_deref(), Some(clicks), "the picked theme comes along");
+            assert_eq!(read("main.json"), kept.then(|| main.clone()));
+            assert_eq!(read("mine.json").as_deref(), Some("mine"));
+            assert_eq!(std::fs::read_to_string(root.join("canvas.json")).unwrap(), "spaces and panes");
+            // Once: later starts leave the choice in config.toml alone.
+            std::fs::write(dir.join(".state/docked.json"), "newer").unwrap();
+            assert_eq!(leave_main(&root, Some("mine")), None);
+            assert_eq!(read(".state/docked.json").as_deref(), Some("newer"));
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

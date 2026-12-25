@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::layout::{Align, Edge, Float, snap};
+use ai_elements::OnSurface as _;
 
 /// Space between a floating block and its node's edge, in px at zoom 1.
 const MARGIN: f32 = 12.0;
@@ -18,7 +19,7 @@ const DRAG_START: f32 = 4.0;
 const SNAP_MS: f32 = 360.0;
 
 /// Inset between a floating frame's border and its content, on every side.
-const FRAME_PAD: f32 = 4.0;
+const FRAME_PAD: f32 = 6.0;
 /// How long a drawer takes to slide open or shut.
 const REVEAL_MS: f32 = 220.0;
 /// How long the pointer may be away before a floating block counts as not hovered.
@@ -76,8 +77,7 @@ fn spring(t: f32) -> f32 {
 }
 
 /// Where a block of `size` sits in `owner` at a placement (top-left corner).
-fn home(owner: Bounds<Pixels>, size: Size<Pixels>, (edge, align): (Edge, Align)) -> Point<Pixels> {
-    let m = settings::z(MARGIN);
+fn home(owner: Bounds<Pixels>, m: Pixels, size: Size<Pixels>, (edge, align): (Edge, Align)) -> Point<Pixels> {
     let along = |start: Pixels, room: Pixels, len: Pixels| match align {
         Align::Start => start + m,
         Align::Center => start + (room - len) / 2.0,
@@ -96,18 +96,26 @@ fn home(owner: Bounds<Pixels>, size: Size<Pixels>, (edge, align): (Edge, Align))
     point(x, y)
 }
 
-/// How much of an owner's bottom edge a floating block must stay clear of (the canvas's status bar).
-fn float_inset(chrome: &Node, owner_bounds: &str) -> Pixels {
-    if owner_bounds == "canopy-canvas" { super::bottom_overlay(chrome) } else { px(0.0) }
-}
-
-/// The part of an owner a floating block can sit in; rendering and dropping both use it.
-fn float_area(chrome: &Node, owner_bounds: &str, mut ob: Bounds<Pixels>) -> Bounds<Pixels> {
-    ob.size.height -= float_inset(chrome, owner_bounds);
-    ob
-}
-
 impl AppWindow {
+    /// How far a floating block stays from each side of its owner (left, top, right, bottom): on the
+    /// canvas, clear of the panels over it and of a layout's status bar.
+    fn float_clear(&self, owner_bounds: &str) -> [Pixels; 4] {
+        if owner_bounds != "canopy-canvas" { return [px(0.); 4]; }
+        let [left, top, right, bottom] = self.shell.free.map(px);
+        [left, top, right, bottom + super::bottom_overlay(&self.chrome)]
+    }
+
+    /// Its margin inside that part.
+    fn float_margin(&self, owner_bounds: &str) -> Pixels {
+        if owner_bounds == "canopy-canvas" { px(settings::get().shell.raised.gap * canvas_view::scale()) } else { settings::z(MARGIN) }
+    }
+
+    /// The part of an owner a floating block can sit in; rendering and dropping both use it.
+    fn float_area(&self, owner_bounds: &str, owner: Bounds<Pixels>) -> Bounds<Pixels> {
+        let [left, top, right, bottom] = self.float_clear(owner_bounds);
+        Bounds::new(owner.origin + point(left, top), size((owner.size.width - left - right).max(px(0.)), (owner.size.height - top - bottom).max(px(0.))))
+    }
+
     /// What `placement()` tells each floating mod (a dragged one: where it would land).
     pub(super) fn float_placements(&self) -> Value {
         let mut out = serde_json::Map::new();
@@ -197,6 +205,7 @@ impl AppWindow {
         // slim panel; the mod draws only what's inside, edge to edge.
         let pad = settings::z(FRAME_PAD);
         let border = px(1.0);
+        let raised = ai_elements::Tokens::of(cx).surfaces.raised;
         let empty = natural.is_some_and(|n| n.width < px(1.0) || n.height < px(1.0));
         let mut inner = div().child(content_measure).child(content);
         if let (Some(c), Some(n)) = (cut, natural) {
@@ -212,12 +221,8 @@ impl AppWindow {
             .relative()
             .when(!empty, |b| {
                 b.p(pad)
-                    .bg(c("popover"))
-                    .border_1()
-                    .border_color(c(if drag.is_some() { "accent" } else { "border" }))
-                    // The button radius plus the inset.
-                    .rounded(settings::z(ui::RADIUS_LG))
-                    .shadow_lg()
+                    .surface(&raised, px(settings::ui_font_size()))
+                    .when(drag.is_some(), |b| b.border_color(c("accent")))
             })
             .when_some(cut.zip(natural), |b, (c, n)| {
                 b.w(c.width + border * 2.0).h(n.height + pad * 2.0 + border * 2.0).overflow_hidden()
@@ -255,23 +260,22 @@ impl AppWindow {
             let y = d.pointer.y - ob.origin.y - size.height * d.grab.1;
             return div().absolute().inset_0().child(outer.absolute().left(x).top(y).opacity(0.92)).into_any_element();
         }
-        let margin = settings::z(MARGIN);
-        // The canvas runs under a status bar overlay: keep floats (the toolbar) above it.
-        let inset = float_inset(&self.chrome, owner_bounds);
-        let mut layer = div().absolute().inset_0().p(margin).pb(margin + inset).flex();
+        let margin = self.float_margin(owner_bounds);
+        let [left, top, right, bottom] = self.float_clear(owner_bounds);
+        let mut layer = div().absolute().left(left).top(top).right(right).bottom(bottom).p(margin).flex();
         layer = if f.edge.vertical() { layer.flex_row() } else { layer.flex_col() };
         // Longer than its owner along its edge: it scrolls in a lane across the owner instead
         // of clipping its ends. The lane's padding keeps the frame's shadow.
         let frame = (pad + border) * 2.0;
-        let overflow = natural.zip(bounds.get(owner_bounds)).is_some_and(|(n, ob)| if f.edge.vertical() {
-            n.height + frame > ob.size.height - margin * 2.0 - inset
+        let overflow = natural.zip(bounds.get(owner_bounds)).map(|(n, ob)| (n, self.float_area(owner_bounds, *ob))).is_some_and(|(n, area)| if f.edge.vertical() {
+            n.height + frame > area.size.height - margin * 2.0
         } else {
-            n.width + frame > ob.size.width - margin * 2.0
+            n.width + frame > area.size.width - margin * 2.0
         });
         let outer = if overflow {
             let lane = div().id(SharedString::from(format!("float-lane:{}", f.id))).flex().p(margin);
             let lane = if f.edge.vertical() { lane.h_full().flex_col().overflow_y_scroll() } else { lane.w_full().overflow_x_scroll() };
-            layer = layer.p(px(0.0)).pb(inset);
+            layer = layer.p(px(0.0));
             lane.child(outer).into_any_element()
         } else { outer.into_any_element() };
         layer = match f.edge {
@@ -307,14 +311,16 @@ impl AppWindow {
             return;
         }
         d.moving = true;
+        let d = self.float_drag.as_ref().unwrap();
         let bounds = self.bounds.borrow();
-        if let (Some(ob), Some(b)) = (bounds.get(&d.owner), bounds.get(&slot(&d.id))) {
-            let cx_ = at.x - b.size.width * d.grab.0 + b.size.width / 2.0 - ob.origin.x;
-            let cy_ = at.y - b.size.height * d.grab.1 + b.size.height / 2.0 - ob.origin.y;
-            let area = float_area(&self.chrome, &d.owner, *ob).size;
-            d.target = snap(f32::from(cx_), f32::from(cy_), f32::from(area.width), f32::from(area.height));
-        }
+        let target = bounds.get(&d.owner).zip(bounds.get(&slot(&d.id))).map(|(ob, b)| {
+            let area = self.float_area(&d.owner, *ob);
+            let cx_ = at.x - b.size.width * d.grab.0 + b.size.width / 2.0 - area.origin.x;
+            let cy_ = at.y - b.size.height * d.grab.1 + b.size.height / 2.0 - area.origin.y;
+            snap(f32::from(cx_), f32::from(cy_), f32::from(area.size.width), f32::from(area.size.height))
+        });
         drop(bounds);
+        if let (Some(target), Some(d)) = (target, &mut self.float_drag) { d.target = target; }
         if mods::publish_floats(self.float_placements()) {
             self.refresh_mods(cx);
         }
@@ -333,7 +339,7 @@ impl AppWindow {
         let anim = match (bounds.get(&d.owner), bounds.get(&slot(&d.id))) {
             (Some(ob), Some(b)) => {
                 let from = point(at.x - b.size.width * d.grab.0, at.y - b.size.height * d.grab.1);
-                let to = home(float_area(&self.chrome, &d.owner, *ob), b.size, d.target);
+                let to = home(self.float_area(&d.owner, *ob), self.float_margin(&d.owner), b.size, d.target);
                 Some(FloatAnim { from: point(from.x - to.x, from.y - to.y), start: Instant::now() })
             }
             _ => None,
@@ -450,7 +456,7 @@ impl AppWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{Align, Edge, home, spring};
+    use super::{Align, Edge, MARGIN, home, spring};
     use gpui::{Bounds, point, px, size};
 
     #[test]
@@ -464,8 +470,8 @@ mod tests {
     fn home_respects_edges_and_thirds() {
         let owner = Bounds::new(point(px(0.0), px(0.0)), size(px(1000.0), px(600.0)));
         let s = size(px(40.0), px(200.0));
-        assert_eq!(home(owner, s, (Edge::Left, Align::Center)), point(px(12.0), px(200.0)));
-        assert_eq!(home(owner, s, (Edge::Right, Align::End)), point(px(948.0), px(388.0)));
-        assert_eq!(home(owner, s, (Edge::Top, Align::Start)), point(px(12.0), px(12.0)));
+        assert_eq!(home(owner, px(MARGIN), s, (Edge::Left, Align::Center)), point(px(12.0), px(200.0)));
+        assert_eq!(home(owner, px(MARGIN), s, (Edge::Right, Align::End)), point(px(948.0), px(388.0)));
+        assert_eq!(home(owner, px(MARGIN), s, (Edge::Top, Align::Start)), point(px(12.0), px(12.0)));
     }
 }

@@ -1067,23 +1067,6 @@ impl AppWindow {
             .into_any_element())
     }
 
-    /// The expanded browser's tab for the top strip (None when none is expanded): globe, the
-    /// page title, and a close button that collapses it.
-    pub(super) fn browser_tab_strip(&self, fill: Hsla, strip: Hsla, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = self.canvas_state.browser_tab.as_ref().and_then(|id| self.canvas_state.doc.panes.iter().find(|p| &p.id == id))?;
-        let (title, _) = self.browser_title(pane);
-        Some(strip_tab("browser-tab", true, fill, strip).role(gpui::Role::Tab).aria_selected(true).aria_label(title.clone())
-            .flex().items_center().h_full().w(px(180.)).min_w(px(96.)).gap(px(6.)).px(px(12.))
-            .text_size(px(12.)).text_color(c("foreground"))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(svg().path("icons/globe.svg").flex_none().size(px(14.)).text_color(c("foreground")))
-            .child(div().flex_1().min_w_0().truncate().child(title))
-            .child(panel_button("browser-tab-close", "mods/pane/close.svg", c("muted-foreground"), c("hover")).aria_label("Collapse")
-                .tooltip(strip_tooltip("Collapse".into(), Some("canvas.browser_expand")))
-                .on_click(cx.listener(|this, _, window, cx| this.collapse_browser(window, cx))))
-            .into_any_element())
-    }
-
     fn expanded_webview(&self, id: &str, page: &Page) -> Option<Div> {
         #[cfg(target_os = "macos")]
         { Some(self.measured_webview(self.page_key(id)?, &page.native.as_ref()?.view, None)) }
@@ -1091,19 +1074,14 @@ impl AppWindow {
         { let _ = (id, page); None }
     }
 
-    /// Shows the expanded live page over the measured canvas area.
-    pub(super) fn expanded_browser(&self, bg: Hsla) -> Option<AnyElement> {
+    /// Shows the expanded live page.
+    pub(super) fn expanded_browser(&self, bg: Hsla) -> Option<Div> {
         let id = self.canvas_state.browser_tab.as_ref()?;
         let page = self.active_page(id)?;
         let bounds = self.bounds.clone();
-        Some(div().id("canopy-browser-tab").relative().flex_1().h_full().overflow_hidden().bg(bg)
-            .child(canvas(move |b, _, _| {
-                let mut bounds = bounds.borrow_mut();
-                bounds.insert("canopy-canvas".into(), b);
-                #[cfg(target_os = "macos")]
-                bounds.insert("browser-canvas".into(), b);
-            }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-            .children(self.expanded_webview(id, page)).into_any_element())
+        Some(div().relative().size_full().overflow_hidden().bg(bg)
+            .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("browser-canvas".into(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .children(self.expanded_webview(id, page)))
     }
 
     /// Answers page events from the web views.
@@ -2185,12 +2163,12 @@ impl AppWindow {
         Ok(())
     }
 
-    /// Expands a page into the top strip's tab: live over the whole canvas area, at zoom 1. The
+    /// Expands a page into a tab: live over the whole canvas area, at zoom 1. The
     /// canvas then draws nothing else (`render_canvas`). Refuses a popped page, or one in
     /// another space.
     fn expand_browser(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).cloned().ok_or_else(|| format!("no pane {id}"))?;
-        if self.canvas_state.doc.docked(id) { return Err("Use Expand panel for a browser in the Files panel".into()); }
+        if self.canvas_state.doc.docked(id) { return Err("This browser already fills its tab".into()); }
         if !self.canvas_state.doc.shows(pane.space.as_ref()) { return Err(format!("pane {id} is in another space: go there first")); }
         if self.browser_popped(id) { return Err(format!("pane {id} is popped out: bring it back first")); }
         self.require_browser_url(id)?;

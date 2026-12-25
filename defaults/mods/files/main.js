@@ -364,19 +364,36 @@ export default class Files extends View {
     });
     this.saved = new Map();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
+    this.timer = cx.timer;
     this.refresh(cx);
-    // Canvas viewers get file events from their host. The tree refreshes its Git state.
-    if (props()?.canvas !== "viewer") cx.timer.every(10000, cx => this.refresh(cx));
   }
 
-  watch(root, cx) {
-    if (this.on || this.watched === root) return;
-    this.watched = root;
-    const context = this.context;
-    cx.spawn(async cx => {
-      try { while (this.context === context) { await watchFolder(root); if (this.current(context)) { this.refresh(cx); if (this.file && !props()?.editing) this.show(this.file, cx); } } }
-      catch { if (this.context === context) this.watched = null; }
+  // Refreshes on every change under the folder, and under its Git directory when that is elsewhere
+  // (a worktree's), so a quiet folder costs nothing. At most one refresh a second while files keep changing.
+  watch(root, gitDir, cx) {
+    if (this.on || this.watched?.root === root) return;
+    const watched = this.watched = { root }, context = this.context;
+    for (const folder of gitDir && !gitDir.startsWith(`${root}/`) ? [root, gitDir] : [root]) cx.spawn(async cx => {
+      try {
+        while (this.watched === watched) {
+          await watchFolder(folder);
+          if (this.watched !== watched) return;
+          if (this.current(context)) {
+            this.refreshAfterBranch = this.loading;
+            this.refresh(cx);
+            if (this.file && !props()?.editing) this.show(this.file, cx);
+          }
+          await new Promise(done => this.timer.after(1000, () => done()));
+        }
+      } catch { if (this.watched === watched) { this.watched = null; this.retry(); } }
     });
+  }
+
+  // Nothing tells of changes on another machine or in a folder that cannot be watched: look again
+  // in a while.
+  retry() {
+    if (this.watched || this.retrying) return;
+    this.retrying = this.timer.after(10000, cx => { this.retrying = null; this.refresh(cx); });
   }
 
   current(context) {
@@ -416,8 +433,8 @@ export default class Files extends View {
     this.limited = false;
     cx.spawn(async cx => {
       try {
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
-        const repo = top?.code === 0 ? top.stdout.replace(/\r?\n$/, "") : null;
+        const top = await exec("git", ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { cwd, on }).catch(() => null);
+        const [repo = null, gitDir = null] = top?.code === 0 ? top.stdout.trimEnd().split(/\r?\n/) : [];
         const ref = repo && !on ? await exec("git", ["symbolic-ref", "--quiet", "HEAD"], { cwd }).catch(() => null) : null;
         if (!this.current(context)) return;
         this.repo = on ? null : repo;
@@ -454,12 +471,12 @@ export default class Files extends View {
         if (!this.current(context)) return;
         this.all = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : null;
         this.dirs = this.all && foldersOf(this.all); this.ranked = null;
-        this.marks = marks; this.error = null; this.watch(cwd, cx);
-
+        this.marks = marks; this.error = null; this.watch(cwd, gitDir, cx);
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
         if (this.context === context) {
           this.loading = false;
+          this.retry();
           if (this.refreshAfterBranch) { this.refreshAfterBranch = false; this.refresh(cx); }
         }
         cx.notify();

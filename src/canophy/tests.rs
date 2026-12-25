@@ -253,7 +253,7 @@ fn focus_fit_centres_in_visible_canvas_and_returns_to_exact_camera() {
     let mut camera = original;
     let mut previous = None;
     let space = [500., 200., 900., 600.];
-    let visible = [0., 0., 800., 700.]; // A 1200 px window with a 400 px file panel.
+    let visible = [0., 0., 800., 700.]; // A 1200 px window with a 400 px column beside it.
     focus_fit(&mut camera, &mut previous, &[space], visible);
     assert_eq!(previous.map(|p| p.0), Some(original));
     let center = camera.to_screen([space[0] + space[2] / 2., space[1] + space[3] / 2.]);

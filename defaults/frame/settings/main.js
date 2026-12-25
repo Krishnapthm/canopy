@@ -23,7 +23,8 @@ const ENGINES = [
   { id: "local", name: "Local server", about: "Your own OpenAI compatible API URL." },
 ];
 
-const LOOKS = { main: "Canopy", terminals: "Terminals" };
+// The shipped layouts in order, with what each does.
+const LAYOUTS = { docked: ["Docked", "Panels beside the canvas"], islands: ["Islands", "Panels float over the canvas"] };
 const APPEARANCES = [
   ["system", "System"],
   ["light", "Light"],
@@ -363,86 +364,53 @@ export default class Settings extends View {
 
   // Look -----------------------------------------------------------------
 
-  // A small drawing of each layout, in the theme's colors (as the welcome draws them).
-  preview(t, name) {
-    const row = () => div().flex().flex_row();
-    const col = () => div().flex().flex_col();
-    const term = (bg = t.background, edge = t.border) => div().flex_1().rounded(2).bg(bg).border_1().border_color(edge);
-    const line = (w, c = t.dim) => div().h(3).w(w).flex_none().rounded(2).bg(c);
-    const lines = (n, c) => col().gap(4).p(5).children([...Array(n)].map((_, i) => line(i % 2 ? 22 : 32, c)));
-    const frame = (el) => el.size_full().rounded(6).overflow_hidden().border_1().border_color(t.border).bg(t.surface);
-    if (name === "main")
-      return frame(row())
-        .child(col().w(42).border_r(1).border_color(t.border).child(lines(4)))
-        .child(
-          col()
-            .flex_1()
-            .child(row().h(11).gap(2).p(2).border_b(1).border_color(t.border).child(div().w(20).rounded(2).bg(t.accent)).child(div().w(16).rounded(2).bg(t.raised)).child(div().w(16).rounded(2).bg(t.raised)))
-            .child(row().flex_1().p(4).gap(3).child(term()).child(term())),
-        );
-    if (name === "terminals") {
-      const card = () => col().flex_1().rounded(4).border_1().border_color("#2c2f34").bg("#17191c").child(row().h(7).px(3).items_center().border_b(1).border_color("#25282c").child(line(14, "#5d6168")));
-      return frame(col())
-        .bg("#131619")
-        .p(4)
-        .gap(4)
-        .child(row().h(10).gap(3).p(1).rounded(4).bg("#1d1f22").child(div().w(30).rounded(3).bg("#34373c").border_1().border_color("#4a4d53")).child(div().w(30)))
-        .child(row().flex_1().gap(4).child(card()).child(card()));
-    }
-    // A layout of the person's own: a plain frame.
-    return frame(col()).child(row().h(11).border_b(1).border_color(t.border)).child(row().flex_1().p(4).child(term()));
-  }
-
+  // A card for each layout: Canopy's two, then the user's own as their files appear.
   layoutPicker(t, cx) {
-    const current = shared("layout") ?? "main";
-    // Shipped looks in the welcome's order, then the person's own; new files show up by themselves.
-    const shipped = Object.keys(LOOKS);
-    const rank = (n) => (shipped.includes(n) ? shipped.indexOf(n) : shipped.length);
-    const names = [...layouts()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    const current = shared("layout");
+    const names = layouts();
     if (names.join("\n") !== this.previewsOf) this.loadPreviews(names, cx);
     return h_flex()
       .w_full()
       .flex_wrap()
-      .gap(8)
+      .gap(12)
       .children(
         names.map((name) => {
           const on = name === current;
+          const [title, detail] = LAYOUTS[name] ?? [name, "Your layout"];
           const preview = this.previews[name];
-          const picture = name === "main" && preview === "layouts/main.svg" && !settings().dark
-            ? "layouts/main-light.svg"
-            : preview;
+          const picture = LAYOUTS[name] && preview && !settings().dark ? preview.replace(".svg", "-light.svg") : preview;
           return v_flex()
             .id(`st-l-${name}`)
-            .w(124)
-            .gap(6)
+            .w(212)
+            .gap(8)
             .p(6)
-            .rounded(10)
-            .border_2()
-            .border_color(on ? t.accent : "#00000000")
-            .bg(on ? t.raised : "#00000000")
+            .rounded(12)
+            .border_1()
+            .border_color(on ? t.foreground : t.border)
+            .bg(on ? t.selected : "#00000000")
             .cursor_pointer()
-            .hover((s) => s.bg(t.raised))
+            .hover((s) => s.bg(t.selected))
             .on_click((_e, cx) => {
               run("layout.switch", { name });
               cx.notify();
             })
             .child(
               div()
-                .h(62)
+                .h(125)
                 .w_full()
+                .rounded(8)
                 .overflow_hidden()
-                .child(
-                  picture
-                    ? image(picture).w_full().h(62).rounded(6).border_1().border_color(t.border)
-                    : this.preview(t, name),
-                ),
+                .border_1()
+                .border_color(t.border)
+                .bg(t.canvas)
+                .when(Boolean(picture), (el) => el.child(image(picture).w_full().h(125).rounded(7))),
             )
             .child(
-              h_flex()
-                .gap(5)
-                .items_center()
-                .child(div().text_size(12.5).text_color(on ? t.foreground : t.muted).child(LOOKS[name] ?? name))
-                .when(on, (el) => el.child(svg(I("check")).size(12).text_color(t.accent))),
+              v_flex()
+                .px(4)
+                .pb(2)
+                .child(div().text_size(13).text_color(t.foreground).child(title))
+                .child(div().text_size(12).text_color(t.muted).child(detail)),
             );
         }),
       );
@@ -493,7 +461,7 @@ export default class Settings extends View {
           .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)))
           .map(({ name, colors: c }) => {
           const on = name === current || (current === "herdr-dark" && name === "graphite") || (current === "herdr-light" && name === "paper");
-          const label = ["canopy-vivid-dark", "canopy-vivid-light", "canopy-dark", "canopy-light"].includes(name)
+          const label = ["canopy-dark", "canopy-light", "canopy-vivid-dark", "canopy-vivid-light"].includes(name)
             ? name.split("-").map(word => word[0].toUpperCase() + word.slice(1)).join(" ")
             : name.replace(/-/g, " ");
           const dot = (color) => div().w(8).h(8).rounded(4).bg(color);
@@ -661,7 +629,7 @@ export default class Settings extends View {
       .child(this.row(t, "Push neighbours", "Cells nudge each other apart. Off lets them overlap. For drop-on-release, set push = \"drop\" under [canvas] in config.toml.", this.toggle(t, "st-canvas-push", this.person.canvas_push !== "off", (_e, cx) => this.change((q) => { if (q.canvas_push === "off") delete q.canvas_push; else q.canvas_push = "off"; }, cx))))
       .child(this.row(t, "Focused tile grows", "In tile view the selected tile takes more room. Off keeps every tile the same size.", this.toggle(t, "st-tile-grows", this.person.tile_focus_grows === true, (_e, cx) => this.change((q) => { if (q.tile_focus_grows) delete q.tile_focus_grows; else q.tile_focus_grows = true; }, cx))))
       .child(this.row(t, "Zoom on pane entry", "Zoom to 100% when you enter a pane, then restore your previous view when you leave.", this.toggle(t, "st-zoom-on-enter", this.person.zoom_on_enter !== false, (_e, cx) => this.change((q) => { if (q.zoom_on_enter === false) delete q.zoom_on_enter; else q.zoom_on_enter = false; }, cx))))
-      .child(this.row(t, "Open plans in Canopy", "Show plans from supported agents in the right panel.", this.toggle(t, "st-open-plans", this.person.open_plans_in_canopy !== false, (_e, cx) => this.change((q) => { if (q.open_plans_in_canopy === false) delete q.open_plans_in_canopy; else q.open_plans_in_canopy = false; }, cx))))
+      .child(this.row(t, "Open plans in Canopy", "Show plans from supported agents in a tab.", this.toggle(t, "st-open-plans", this.person.open_plans_in_canopy !== false, (_e, cx) => this.change((q) => { if (q.open_plans_in_canopy === false) delete q.open_plans_in_canopy; else q.open_plans_in_canopy = false; }, cx))))
       .child(this.heading(t, "Browser"))
       .child(this.row(t, "Keep cookies", "Until quit deletes cookies and site data when Canopy quits. Kept between runs on macOS 14 or later.", this.settingPicker(t, "browser_keep_cookies", [["until_quit", "Until quit"], ["forever", "Forever"]])))
       .child(this.row(t, "Open links", "Open web links clicked in terminals in a new browser tab or in the system browser.", this.settingPicker(t, "browser_open_links", [["built_in", "Built-in browser"], ["default", "Default browser"]])))
@@ -700,7 +668,7 @@ export default class Settings extends View {
       .child(this.configFile(t));
   }
 
-  // Edit config.toml by hand: in the Files panel, the system's default app or its folder.
+  // Edit config.toml by hand: in a tab, the system's default app or its folder.
   configFile(t) {
     const path = this.file();
     return this.row(
