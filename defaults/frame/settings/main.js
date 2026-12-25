@@ -403,7 +403,7 @@ export default class Settings extends View {
                 .border_1()
                 .border_color(t.border)
                 .bg(t.canvas)
-                .when(Boolean(picture), (el) => el.child(image(picture).w_full().h(125))),
+                .when(Boolean(picture), (el) => el.child(image(picture).w_full().h(125).rounded(7))),
             )
             .child(
               v_flex()

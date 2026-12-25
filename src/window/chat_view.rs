@@ -1150,7 +1150,7 @@ impl Render for ChatPane {
             })
             .joined(move |ix, cx| joins.upgrade().is_some_and(|this| this.read(cx).transcript.joined(ix)))
             .empty(self.empty());
-        div().size_full().min_h_0().relative().flex().flex_col().bg(t.background).text_color(t.foreground).font_family(t.font_sans.clone())
+        div().size_full().min_h_0().relative().flex().flex_col().text_color(t.foreground).font_family(t.font_sans.clone())
             // `[keys."mod:chat"]` bindings from when the chat was a mod keep working.
             .key_context("Mod mod = chat")
             .child(gpui_base::TextSelectionLayer)
