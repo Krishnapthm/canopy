@@ -7,9 +7,9 @@ Voice in Canopy is dictation: you speak, and your words appear as text while you
 
 ## set up
 
-On macOS 26 or later there is nothing to set up. Canopy uses Apple's on-device speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
+Apple's on-device speech recognition is the default. It works only on macOS 26 or later, is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
 
-To use another provider, open **Settings**, then **Voice**:
+On an older macOS, or to use another provider, open **Settings**, then **Voice**:
 
 - **OpenAI** and **ElevenLabs** need an API key and charge for the time you speak. An OpenAI key also adds its chat models to the [model menu](models).
 - **Local server** takes any OpenAI compatible URL, on your Mac or elsewhere. Give its address and model, and a key if it asks for one. An address outside your Mac must start with `https`.
