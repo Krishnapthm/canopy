@@ -279,13 +279,14 @@ fn same(a: &Snapshot, b: &Snapshot) -> bool {
     a.root == b.root && a.files == b.files && a.total == b.total && (a.add, a.del) == (b.add, b.del) && a.against == b.against && a.off == b.off
 }
 
-/// One file's diff with the whole file as context, and whether it was too large to read whole.
-pub fn patch(source: &Source, snapshot: &Snapshot, file: &Change) -> Result<(String, bool), String> {
+/// One file's diff, with the `whole` file as context or three lines, and whether it was too
+/// large to read whole.
+pub fn patch(source: &Source, snapshot: &Snapshot, file: &Change, whole: bool) -> Result<(String, bool), String> {
     let mut args: Vec<&str> = READ.to_vec();
     args.extend(snapshot.off.iter().map(String::as_str));
     args.push("diff");
     args.extend(DIFF);
-    args.push("-U1000000");
+    if whole { args.push("-U1000000"); }
     // A new file has nothing to compare with; a link shows as its target, never followed.
     if file.untracked || (snapshot.against.is_none() && file.state == State::Added) {
         args.extend(["--no-index", "--", "/dev/null", &file.path]);
@@ -453,7 +454,7 @@ mod tests {
         };
         let (unborn, files) = read(&source);
         assert_eq!((unborn.against.as_deref(), files), (None, vec![("staged".into(), "A", 2, 0)]));
-        assert!(patch(&source, &unborn, &unborn.files[0]).unwrap().0.contains("+b"));
+        assert!(patch(&source, &unborn, &unborn.files[0], true).unwrap().0.contains("+b"));
         std::fs::write(dir.join("gone"), "x\n").unwrap();
         std::fs::write(dir.join("binary"), [0u8, 1, 2]).unwrap();
         run(&["add", "."]);
@@ -467,7 +468,7 @@ mod tests {
         assert_eq!(files, vec![("binary".into(), "M", 0, 0), ("empty".into(), "A", 0, 0), ("gone".into(), "D", 0, 1), ("new file".into(), "A", 2, 0), ("staged".into(), "M", 1, 1)]);
         assert_eq!((now.add, now.del, now.total), (3, 2, 5));
         for (file, holds) in now.files.iter().zip(["Binary files", "new file", "-x", "+two", "+c"]) {
-            let (patch, cut) = patch(&source, &now, file).unwrap();
+            let (patch, cut) = patch(&source, &now, file, true).unwrap();
             assert!(patch.contains(holds) && !cut, "{}: {patch}", file.path);
         }
         assert!(Arc::ptr_eq(&now, &snapshot(&source).unwrap()), "the same answer is the same read");
@@ -521,7 +522,7 @@ mod tests {
         assert!(report.contains("+two"), "{report}");
         let source = Source { folder: dir.to_string_lossy().into_owned(), on: None, base: None };
         let read = snapshot(&source).unwrap();
-        for file in &read.files { patch(&source, &read, file).unwrap(); }
+        for file in &read.files { patch(&source, &read, file, true).unwrap(); }
         assert!(!marker("clean").exists() && !marker("process").exists(), "a filter ran");
         let _ = std::fs::remove_dir_all(&dir);
     }

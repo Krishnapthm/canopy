@@ -343,6 +343,8 @@ struct Copy {
     root: Option<Entity<ShellRoot>>,
     _watch: Option<Watcher>,
     error: Option<String>,
+    /// The `changes` mod's pane, drawn by the app.
+    changes: Option<Entity<canvas_view::ChangesView>>,
 }
 
 /// A notification (defaults/mods/toast): see AGENTS.md "Toasts" for when to raise one.
@@ -541,6 +543,10 @@ pub struct AppWindow {
     notification_focus: Option<String>,
     /// Live folders by address (from the shell process).
     cwds: HashMap<String, String>,
+    /// What the Changes list and panes read (changes_view.rs).
+    changes_column: canvas_view::ChangesColumn,
+    /// The file a press in the Changes list asks the Changes tab to show.
+    changes_reveal: Option<String>,
     /// When each terminal's repo and branch were last read, and what it was doing.
     folders_checked: HashMap<String, FolderCheck>,
     /// When Canopy started each terminal: a listing already in flight can't know them yet.
@@ -698,6 +704,8 @@ impl AppWindow {
             #[cfg(target_os = "macos")]
             notification_focus: None,
             cwds: HashMap::new(),
+            changes_column: Default::default(),
+            changes_reveal: None,
             folders_checked: HashMap::new(),
             born: RefCell::new(HashMap::new()),
             spawn_size: None,
@@ -2057,9 +2065,13 @@ impl AppWindow {
     }
 
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
-        let mut copy = Copy { inst, id: 0, root: None, _watch: None, error: None };
-        // The app draws the chat itself (`render_slot`).
+        let mut copy = Copy { inst, id: 0, root: None, _watch: None, error: None, changes: None };
+        // The app draws the chat and the Changes pane itself (`render_slot`).
         if copy.inst.name == "chat" { return copy; }
+        if copy.inst.name == "changes" {
+            copy.changes = Some(self.new_changes_view(copy.inst.props.clone(), cx));
+            return copy;
+        }
         let (Some(runtime), Some(folder)) = (&self.runtime, self.folders.get(&copy.inst.name)) else {
             copy.error = Some(format!("no mod folder ~/.config/canopy/mods/{}", copy.inst.name));
             return copy;
@@ -5364,6 +5376,7 @@ impl AppWindow {
         match self.copies.get(slot) {
             // A layout block from when the chat was a mod; empty while the surface has the view.
             Some(Copy { inst, .. }) if inst.name == "chat" && !self.canvas_state.doc.orchestrator.open => self.chat_body(),
+            Some(Copy { changes: Some(view), .. }) => div().id(SharedString::from(format!("changes-{slot}"))).size_full().child(view.clone()).into_any_element(),
             Some(Copy { inst, .. }) if inst.name == "chat" => div().into_any_element(),
             Some(Copy { root: Some(root), inst, .. }) => div()
                 .size_full()

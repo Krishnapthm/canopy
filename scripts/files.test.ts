@@ -385,12 +385,12 @@ test("branch refresh removes expanded folders that disappeared and publishes the
     code: 0, stdout: args[0] === "rev-parse" ? "/repo\n" : args[0] === "symbolic-ref" ? "refs/heads/topic\n" : "", stderr: "",
   });
   const context = { key: "current", cwd: "/repo", on: null };
-  const files = new Function("location", "key", "props", "exec", `return ({ ${refresh} });`)(
-    () => context, () => context.key, () => ({ canvas: "tree" }), exec,
+  const files = new Function("location", "key", "props", "exec", "setShared", "gitChanges", `return ({ ${refresh} });`)(
+    () => context, () => context.key, () => ({ canvas: "tree" }), exec, () => {}, async () => ({ root: "/repo", add: 0, del: 0, files: [] }),
   );
   const loaded: string[] = [];
   Object.assign(files, {
-    context, branch: "main", folders: new Set(["old", "old/nested"]), entries: new Map([["old", [{ dir: true, name: "nested" }]]]),
+    context, viewing: () => null, branch: "main", folders: new Set(["old", "old/nested"]), entries: new Map([["old", [{ dir: true, name: "nested" }]]]),
     current: () => true, watch() {}, retry() {}, async loadFolder(path: string) {
       loaded.push(path);
       expect(path).toEqual("");
@@ -444,14 +444,6 @@ test("search lists folders as well as files, the closest name first", () => {
   expect(rankPaths(files, dirs, "  ", 10)).toEqual([]);
 });
 
-const shared = (text: string) => text.slice(text.indexOf("// Shared with the files and changes mods"), text.indexOf("// End of the shared block."));
-
-test("Files and Changes turn git filters off the same way", async () => {
-  const changes = await readFile(new URL("../defaults/mods/changes/main.js", import.meta.url), "utf8");
-  expect(shared(source)).toContain("filtersOff");
-  expect(shared(source)).toBe(shared(changes));
-});
-
 test("Files runs no filter or monitor of the repository to mark a file", async () => {
   const dir = await mkdtemp(join(tmpdir(), "canopy-files-filters-"));
   const exec = async (command: string, args: string[], { cwd }: { cwd: string }) => {
@@ -486,9 +478,4 @@ test("each tree row gets an icon that ships", async () => {
   for (const name of [...names.map(name => icon({ name })), "folder", "folder-open", "json", "md", "css", "sh", "svg", "img", "pdf", "js"]) {
     expect(await Bun.file(new URL(`../defaults/mods/files/${name}.svg`, import.meta.url)).exists()).toBe(true);
   }
-});
-
-test("line counts come from numstat, a binary file counting none", () => {
-  const lineCounts = new Function(`${source.match(/export function lineCounts[\s\S]*?\n}\n/)![0].replace("export ", "")}; return lineCounts;`)();
-  expect([...lineCounts("3\t1\ta.rs\0-\t-\tlogo.png\0")]).toEqual([["a.rs", { add: 3, del: 1 }], ["logo.png", { add: 0, del: 0 }]]);
 });

@@ -18,6 +18,8 @@ mod tile;
 mod terminal_header;
 mod helper_bar;
 mod comments_ui;
+mod changes_view;
+pub(super) use changes_view::{ChangesView, Column as ChangesColumn};
 mod file_column;
 pub(in crate::window) use file_column::Fields;
 mod dictate;

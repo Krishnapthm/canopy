@@ -6,7 +6,7 @@ use std::{collections::HashSet, ops::Range, rc::Rc};
 
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, Font, HighlightStyle, Hsla, MouseButton, MouseDownEvent, Pixels, Point, SharedString,
-    Stateful, TextRun, Window, div, font, prelude::*,
+    Stateful, TextRun, Window, div, font, linear_color_stop, linear_gradient, prelude::*,
 };
 
 use crate::code_block::runs;
@@ -407,6 +407,33 @@ pub fn diff_pair(id: impl Into<ElementId>, old: Option<&DiffLine>, new: Option<&
     };
     let (old, new) = (half(DiffSide::Old, old), half(DiffSide::New, new));
     row(id, &t).min_h(u(ROW)).child(old).child(new)
+}
+
+/// A changed file in a list: its icon, name, folder and line counts (or `mark`, when it has no
+/// lines to count). The host adds the clicks.
+pub fn change_row(id: impl Into<ElementId>, path: &str, icon: impl Into<SharedString>, added: u32, removed: u32, mark: &'static str,
+    colors: DiffColors, selected: bool, cx: &App,
+) -> Stateful<Div> {
+    let t = Tokens::of(cx);
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let panel = t.surfaces.panel.background;
+    let (rest, hover) = (if selected { panel.blend(t.selected) } else { panel }, panel.blend(if selected { t.selected } else { t.accent }));
+    let id = id.into();
+    let group: SharedString = format!("{id:?}").into();
+    let fade = |color: Hsla| linear_gradient(90., linear_color_stop(color.opacity(0.), 0.), linear_color_stop(color, 1.));
+    let tone = if selected { t.foreground } else { t.muted_foreground };
+    div().id(id).group(group.clone()).w_full().h(u(30.)).flex().items_center().gap(u(7.)).px(u(8.)).rounded(u(8.)).cursor_pointer()
+        .text_size(u(13.)).line_height(u(18.)).text_color(tone).bg(rest).hover(|d| d.bg(hover))
+        .child(Icon::new(icon).color(tone))
+        .child(div().relative().flex_1().min_w_0().h(u(18.)).overflow_hidden().flex().gap(u(4.)).whitespace_nowrap()
+            .child(div().flex_none().child(name.to_owned()))
+            .child(div().flex_none().text_color(t.faint).child(folder.to_owned()))
+            // Text that runs under the counts fades into the row.
+            .child(div().absolute().top_0().bottom_0().right_0().w(u(14.)).bg(fade(rest)).group_hover(group, |d| d.bg(fade(hover)))))
+        .child(div().flex_none().flex().gap(u(3.)).text_color(t.faint).map(|d| if added + removed == 0 { d.child(mark) } else {
+            d.child(div().text_color(colors.added).child(format!("+{added}")))
+                .child(div().text_color(colors.removed).child(format!("-{removed}")))
+        }))
 }
 
 #[cfg(test)]
