@@ -490,7 +490,8 @@ impl AppWindow {
         let card_width = (width - 16.).clamp(0., 300.);
         let left = at[0].clamp(8., (width - card_width - 8.).max(8.));
         let top = (at[1] + 8.).clamp(8., (height - 104.).max(8.));
-        let active = self.canvas_state.text_comment_editor.as_ref().filter(|(open, _)| open == target).cloned();
+        // A diff line's card is drawn by the Changes tab, never here as well: one input, one place.
+        let active = self.canvas_state.text_comment_editor.as_ref().filter(|(open, id)| open == target && !self.diff_comments().iter().any(|c| &c.3 == id)).cloned();
         Some(div().absolute().top_0().left_0().size_full()
             .when_some(header, |layer, header| layer.child(div().absolute().top(px(6.)).right(px(8.))
                 .rounded(px(ui::RADIUS_SM)).border_1().border_color(c("border")).bg(c("popover")).child(header)))
