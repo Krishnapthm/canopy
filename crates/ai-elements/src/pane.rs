@@ -1,0 +1,180 @@
+//! What every pane on the canvas shares: its light or line, the header and the wire dots. The app
+//! owns the frame's box and its listeners; these style and fill it.
+
+use std::time::{Duration, Instant};
+
+use gpui::{AnyElement, App, BoxShadow, Context, Div, ElementId, Hsla, IntoElement, Pixels, Render, SharedString, Stateful, Styled, Window, div,
+    linear_color_stop, linear_gradient, point, prelude::*, px, svg, hsla};
+
+use crate::surface::{Elevation, PaneState, Surface, pane_glow};
+use crate::{Icon, NumberBadge, Tokens, u};
+
+/// How a pane looks right now. `color` is the pane's own (or whatever stands in for it, such as
+/// the accent while input is synced); `target` marks the pane a wire would be dropped on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneFrame { pub state: PaneState, pub color: Option<Hsla>, pub target: bool }
+
+/// The line around a pane on a flat surface: its color, and the width of the ring outside the line.
+/// A colored pane is 55% at rest and full from selected; entering adds a 1 px ring.
+fn pane_line(frame: PaneFrame, surface: &Surface, t: &Tokens) -> (Hsla, f32) {
+    let rest = surface.border.unwrap_or(t.border);
+    if frame.target { return (frame.color.unwrap_or(t.foreground), 0.); }
+    match (frame.color, frame.state) {
+        (Some(color), PaneState::Rest) => (color.opacity(0.55), 0.),
+        (Some(color), PaneState::Selected) => (color, 0.),
+        (Some(color), PaneState::Entered) => (color, 1.),
+        (None, PaneState::Rest) => (rest, 0.),
+        (None, PaneState::Selected) => (t.foreground.opacity(0.42), 0.),
+        (None, PaneState::Entered) => (t.foreground.opacity(0.7), 0.),
+    }
+}
+
+impl PaneFrame {
+    /// Background and a 1 px line, plus what sets the pane apart on its surface: a ring in its color
+    /// where panes are flat, or light in its color (and never a colored line) where they glow.
+    /// `rem` is the pane's own, since shadows take px.
+    pub fn paint<E: Styled>(self, el: E, surface: &Surface, t: &Tokens, rem: Pixels) -> E {
+        let el = el.bg(surface.background).border_1();
+        let z = |n: f32| px(n / crate::REM * f32::from(rem));
+        let shadow = |y: f32, blur: f32, color: Hsla, inset: bool| BoxShadow {
+            color, offset: point(px(0.), z(y)), blur_radius: z(blur), spread_radius: px(0.), inset,
+        };
+        match surface.elevation {
+            Elevation::Glow => {
+                let state = if self.target { PaneState::Entered } else { self.state };
+                let mut shadows = vec![shadow(1., 0., hsla(0., 0., 1., 0.05), true), shadow(2., 6., gpui::black().opacity(0.16), false)];
+                shadows.extend(pane_glow(self.color, state, t.dark, rem));
+                el.border_color(surface.border.unwrap_or(t.border)).shadow(shadows)
+            }
+            Elevation::Flat | Elevation::Raised | Elevation::Island => {
+                let (color, ring) = pane_line(self, surface, t);
+                let el = el.border_color(color);
+                if ring == 0. { return el; }
+                el.shadow(vec![BoxShadow { spread_radius: z(ring), ..shadow(0., 0., color, false) }])
+            }
+        }
+    }
+}
+
+/// The 40 px header: number, icon, name, path, whatever else the pane says and its status. The
+/// actions lie over the end of the path, never over the name, so nothing moves when they show.
+#[derive(Default)]
+pub struct PaneHeader {
+    pub number: Option<usize>,
+    pub icon: Option<AnyElement>,
+    pub title: Option<AnyElement>,
+    pub detail: SharedString,
+    pub trailing: Vec<AnyElement>,
+    pub status: Option<AnyElement>,
+    pub actions: Vec<AnyElement>,
+    /// Lies over the actions while they fade in.
+    pub fade: Option<AnyElement>,
+}
+
+impl PaneHeader {
+    /// A row to add height and listeners to. `background` is the pane's.
+    pub fn build(self, background: Hsla, cx: &App) -> Div {
+        let t = Tokens::of(cx);
+        let actions = (!self.actions.is_empty()).then(|| {
+            div().absolute().top_0().bottom_0().right_0().flex().items_center()
+                .child(div().w(u(18.)).h(u(28.)).bg(linear_gradient(90., linear_color_stop(background.opacity(0.), 0.), linear_color_stop(background, 0.9))))
+                .child(div().relative().flex().items_center().bg(background).children(self.actions).children(self.fade))
+        });
+        // The path's slot holds the buttons; it keeps room for two on a narrow pane.
+        let detail = div().relative().flex().flex_1().min_w(u(56.)).self_stretch().items_center().overflow_hidden()
+            .child(div().flex_1().min_w_0().pr(u(10.)).truncate().text_color(t.faint).child(self.detail))
+            .children(actions);
+        div().flex().flex_none().items_center().pl(u(8.)).pr(u(12.)).gap(u(8.)).overflow_hidden()
+            .text_size(u(13.)).line_height(u(18.)).text_color(t.foreground)
+            .children(self.number.map(|n| NumberBadge::new(n)))
+            .children(self.icon)
+            .children(self.title)
+            .child(detail)
+            .children(self.trailing)
+            .children(self.status)
+    }
+}
+
+/// One 28 px header button. `icon` is a path; `label` names it and groups its hover.
+pub fn pane_action(id: impl Into<ElementId>, group: impl Into<SharedString>, icon: impl Into<SharedString>, label: impl Into<SharedString>, on: bool, cx: &App) -> Stateful<Div> {
+    let t = Tokens::of(cx);
+    let (group, icon): (SharedString, SharedString) = (group.into(), icon.into());
+    let half = t.selected.opacity(t.selected.a * 0.5);
+    div().id(id.into()).group(group.clone()).role(gpui::Role::Button).aria_label(label.into())
+        .size(u(28.)).flex_none().flex().items_center().justify_center().rounded(u(7.)).cursor_pointer()
+        .when(on, |d| d.bg(t.selected)).hover(|d| d.bg(if on { t.selected } else { half }))
+        .child(svg().path(icon).size(u(16.)).flex_none().text_color(if on { t.foreground } else { t.muted_foreground })
+            .group_hover(group, |s| s.text_color(t.foreground)))
+}
+
+/// The box a wire dot is drawn in, and how far outside the pane's edge its middle sits, px.
+/// The box only touches the pane, so canvas chrome never overlaps what it serves.
+pub const PORT: f32 = 16.;
+pub const PORT_OUT: f32 = 8.;
+
+/// A "+" dot to draw a wire from. Overlay chrome: it keeps its screen size at every zoom.
+pub fn wire_port(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
+    let t = Tokens::of(cx);
+    let group = SharedString::from("wire-port");
+    let id = id.into();
+    div().id(id).group(group.clone()).relative().size(px(PORT)).flex().items_center().justify_center().rounded_full().cursor_crosshair()
+        .child(div().absolute().top(px(1.)).left(px(1.)).size(px(14.)).rounded_full().bg(t.surfaces.raised.background)
+            .border_1().border_color(t.foreground.opacity(0.45)).group_hover(group, |s| s.border_color(t.foreground)))
+        .child(div().relative().child(Icon::new("plus").size(9.).color(t.foreground)))
+}
+
+/// A 120 ms fade-in: a cover in the pane's color that thins to nothing over what it lies on. It is
+/// a view so that a step redraws only the pane that watches it, and it asks for frames only while
+/// it fades.
+pub struct FadeIn { since: Option<Instant>, color: Hsla }
+
+const FADE: Duration = Duration::from_millis(120);
+
+impl FadeIn {
+    pub fn new() -> Self { Self { since: None, color: gpui::transparent_black() } }
+    pub fn restart(&mut self, color: Hsla, cx: &mut Context<Self>) {
+        self.since = (!cx.reduce_motion()).then(|| cx.background_executor().now());
+        self.color = color;
+    }
+}
+
+impl Default for FadeIn { fn default() -> Self { Self::new() } }
+
+impl Render for FadeIn {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let done = self.since.map(|since| cx.background_executor().now().duration_since(since).as_secs_f32() / FADE.as_secs_f32()).filter(|p| *p < 1.);
+        match done {
+            Some(p) => {
+                window.request_animation_frame();
+                div().absolute().inset_0().bg(self.color.opacity(1. - p))
+            }
+            None => { self.since = None; div() }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_panes_take_a_ring_and_glowing_panes_never_do() {
+        let t = Tokens::light();
+        let color = gpui::red();
+        for (color, state, want) in [
+            (Some(color), PaneState::Rest, (color.opacity(0.55), 0.)),
+            (Some(color), PaneState::Selected, (color, 0.)),
+            (Some(color), PaneState::Entered, (color, 1.)),
+            (None, PaneState::Selected, (t.foreground.opacity(0.42), 0.)),
+            (None, PaneState::Entered, (t.foreground.opacity(0.7), 0.)),
+        ] {
+            let frame = PaneFrame { state, color, target: false };
+            assert_eq!(pane_line(frame, &t.surfaces.pane, &t), want);
+            let glow = Surface { elevation: Elevation::Glow, ..t.surfaces.pane };
+            let mut el = frame.paint(div(), &glow, &t, px(13.));
+            let style = el.style().clone();
+            assert_eq!(style.border_color, Some(glow.border.unwrap_or(t.border)), "no colored line");
+            assert!(style.box_shadow.unwrap().iter().all(|s| s.spread_radius <= px(0.)), "no ring");
+        }
+    }
+}

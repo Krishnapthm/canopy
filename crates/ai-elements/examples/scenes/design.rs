@@ -47,6 +47,28 @@ fn side(cx: &App, open: bool) -> Div {
         .child(Resizer::new("edge", Side::Left, 200., 160. ..=320.).on_resize(|_, _, _| {}))
 }
 
+/// A flat pane (ring) beside a glowing one (light), in one state. `colored` scenes and the rest
+/// share the panes: the first is colored.
+fn panes(window: &mut Window, cx: &mut App, state: PaneState, actions: bool, connect: bool) -> Div {
+    let t = Tokens::of(cx);
+    let rem = window.rem_size();
+    let flat = Surface { elevation: Elevation::Flat, radius: 12., ..t.surfaces.pane };
+    let glow = Surface { elevation: Elevation::Glow, radius: 16., ..t.surfaces.pane };
+    let mut row = div().size_full().p(u(24.)).flex().gap(u(24.)).bg(t.surfaces.canvas.background);
+    for (surface, color) in [(flat, Some(t.info)), (glow, Some(t.info))] {
+        let header = PaneHeader {
+            number: Some(1), title: Some(div().child("Claude Code").into_any_element()), detail: "~/canopy".into(),
+            icon: Some(Icon::new("bot").into_any_element()), status: Some(StatusDot::new(Status::NeedsUser).into_any_element()),
+            actions: if actions { vec![pane_action("close", "close", "icons/x.svg", "Close pane", false, cx).into_any_element()] } else { vec![] },
+            ..Default::default()
+        }.build(surface.background, cx).h(u(40.));
+        let body = PaneFrame { state, color, target: false }.paint(div().relative().w(u(270.)).h(u(120.)).rounded(u(surface.radius)), &surface, &t, rem).child(header);
+        let ports = connect.then(|| wire_port(("port", surface.radius as usize), cx).absolute().top(u(-19.)).left(u(127.)));
+        row = row.child(div().relative().child(body).children(ports));
+    }
+    row
+}
+
 pub fn scenes() -> Vec<Scene> {
     let scene = |name, size, build| Scene { name, size, act: None, build };
     vec![
@@ -93,6 +115,12 @@ pub fn scenes() -> Vec<Scene> {
             let bubble = cx.new(|_| Tooltip("New terminal".into()));
             still(cx, move |_, cx| panel(cx).flex().child(bubble.clone()))
         }),
+        scene("pane-rest", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, false, false))),
+        scene("pane-hover", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, true, false))),
+        scene("pane-selected", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Selected, false, false))),
+        scene("pane-entered", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Entered, false, false))),
+        scene("pane-colored", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, false, false))),
+        scene("pane-connect", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, false, true))),
         scene("surfaces", (560., 180.), |_, cx| still(cx, |window, cx| {
             let t = Tokens::of(cx);
             let s = t.surfaces;
