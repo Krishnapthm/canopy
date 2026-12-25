@@ -19,6 +19,8 @@ use std::time::{Duration, SystemTime};
 include!(concat!(env!("OUT_DIR"), "/default_mods.rs"));
 include!(concat!(env!("OUT_DIR"), "/frame_mods.rs"));
 
+mod components;
+pub(crate) use components::components;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
@@ -1547,48 +1549,6 @@ pub fn install_check_policy() {
 /// The module mods import the app's API from.
 pub const MODULE: &str = "canopy";
 
-/// `Name(text, selected)` from `canopy-ui`: the shared fading, sliding label, for the names in the
-/// file column. A mod cannot measure text, so it cannot draw one itself.
-struct Name;
-
-struct NameArgs { text: String, selected: bool }
-
-impl gpui_shell::ComponentMaterializer for Name {
-    fn materialize(&self, mut request: gpui_shell::MaterializeRequest<'_>) -> anyhow::Result<gpui::AnyElement> {
-        use gpui::{IntoElement as _, Refineable as _, Styled as _};
-        let args = request.payload().downcast_ref::<NameArgs>().ok_or_else(|| anyhow::anyhow!("Name takes its text"))?;
-        let (text, selected) = (args.text.clone(), args.selected);
-        let (id, style) = (request.element_id().clone(), request.take_style());
-        request.with_window_app(|_, cx| {
-            let t = ai_elements::Tokens::of(cx);
-            let panel = t.surfaces.panel.background;
-            let mut label = ai_elements::Label::new(id, text, if selected { panel.blend(t.selected) } else { panel });
-            label.style().refine(&style);
-            Ok(label.into_any_element())
-        })
-    }
-}
-
-/// What mods can draw beyond the runtime's own elements.
-pub(crate) fn components() -> gpui_shell::FrozenComponentRegistry {
-    use gpui_shell::{ArgumentDescriptor, ArgumentSchema, ComponentArgument, ComponentPayload, ComponentRegistry, ConstructorDescriptor};
-    let constructor = ConstructorDescriptor::new("Name", vec![
-        ArgumentDescriptor::new("text", ArgumentSchema::String),
-        ArgumentDescriptor::new("selected", ArgumentSchema::Optional(Box::new(ArgumentSchema::Boolean))),
-    ], |args| match args {
-        [ComponentArgument::String(text), rest @ ..] => Ok(ComponentPayload::new(NameArgs {
-            text: text.clone(),
-            selected: matches!(rest, [ComponentArgument::Optional(Some(value))] if **value == ComponentArgument::Boolean(true)),
-        })),
-        _ => Err("Name takes its text".into()),
-    });
-    let mut registry = ComponentRegistry::new(gpui_shell::COMPONENT_REGISTRY_API_VERSION, "canopy-ui").expect("the module name is free");
-    registry.register(gpui_shell::ComponentDescriptor::new("Name", std::sync::Arc::new(Name))
-        .with_documentation("A name on the panel's color that fades where it is cut off and slides under the pointer.")
-        .with_constructors(vec![constructor])).expect("Name registers");
-    registry.freeze().expect("the catalog is consistent")
-}
-
 /// Grants `module` as `canopy` and as `herdr`, the name mods written before the rename import.
 /// Both answer from the same functions and state.
 pub(crate) fn with_api(policy: gpui_shell::policy::Policy, module: HostModule) -> Result<gpui_shell::policy::Policy, HostError> {
@@ -2008,7 +1968,11 @@ mod tests {
             std::fs::write(dir.join(".state/main.json"), clicks).unwrap();
             std::fs::write(dir.join("main.json"), &main).unwrap();
             std::fs::write(dir.join("mine.json"), "mine").unwrap();
-            std::fs::write(root.join("canvas.json"), "spaces and panes").unwrap();
+            // Spaces and panes as main saved them, and a config.toml with keys that are gone.
+            const CANVAS: &str = include_str!("canophy/canvas.fixture.json");
+            const CONFIG: &str = "[app]\nzoom = 1.1\n[canvas]\ngap = 6\n[tile]\nabove_status = false\nhide_toolbar = true\ncorner_radius = 4\n[status]\nbackground = \"solid\"\ntile_background = \"none\"\n[orchestrator]\nside = \"left\"\n";
+            std::fs::write(root.join("canvas.json"), CANVAS).unwrap();
+            std::fs::write(root.join("config.toml"), CONFIG).unwrap();
             take_sync_notes();
             assert_eq!(leave_main(&root, Some(chosen)).as_deref(), (chosen == "mine").then_some("mine"));
             assert_eq!(take_sync_notes().len(), usize::from(kept), "an edited main is pointed out");
@@ -2018,7 +1982,12 @@ mod tests {
             assert_eq!(read(".state/docked.json").as_deref(), Some(clicks), "the picked theme comes along");
             assert_eq!(read("main.json"), kept.then(|| main.clone()));
             assert_eq!(read("mine.json").as_deref(), Some("mine"));
-            assert_eq!(std::fs::read_to_string(root.join("canvas.json")).unwrap(), "spaces and panes");
+            assert_eq!(std::fs::read_to_string(root.join("canvas.json")).unwrap(), CANVAS);
+            assert!(crate::canvas::Document::parse(CANVAS.as_bytes()).unwrap().is_some_and(|doc| !doc.spaces.is_empty() && !doc.panes.is_empty()));
+            assert_eq!(std::fs::read_to_string(root.join("config.toml")).unwrap(), CONFIG);
+            assert_eq!(crate::settings::unknown_keys(CONFIG), None, "a removed key is no mistake");
+            let kept_settings = crate::config::settings(&crate::config::parse(CONFIG).unwrap());
+            assert_eq!((kept_settings["zoom"].as_f64(), kept_settings["canvas_gap"].as_f64()), (Some(1.1), Some(6.0)));
             // Once: later starts leave the choice in config.toml alone.
             std::fs::write(dir.join(".state/docked.json"), "newer").unwrap();
             assert_eq!(leave_main(&root, Some("mine")), None);

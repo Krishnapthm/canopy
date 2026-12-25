@@ -586,7 +586,7 @@ fn font_pickers_contain_scroll_on_the_wrapper(cx: &mut TestAppContext) {
             Some(&format!("this.picking = '{which}';")),
         ).unwrap();
         let scroll = tree.lines().find(|line| line.contains(&format!("st-fl-{which}"))).unwrap();
-        assert!(scroll.contains("overflow_y_scrollbar"), "{tree}");
+        assert!(scroll.trim_start().starts_with("ScrollFade"), "{tree}");
         assert!(!scroll.contains("on_scroll_wheel"), "the native scroller must receive the event: {tree}");
         assert_eq!(tree.matches("on_scroll_wheel").count(), 1, "the wrapper must stop scroll chaining: {tree}");
     }
@@ -775,7 +775,7 @@ fn desktop_notification_controls_are_only_shown_on_macos(cx: &mut TestAppContext
         let mut values = fixture(true, p);
         values.insert("window".into(), json!({"platform":platform}));
         let tree = describe_with_values(cx, &staged, "frame/settings", values, None).unwrap();
-        assert_eq!(tree.contains("st-desktop-notifications"), platform == "macos", "{tree}");
+        assert_eq!(tree.contains("st-desktop_notifications"), platform == "macos", "{tree}");
         assert_eq!(tree.contains("st-notification-style"), platform == "macos", "{tree}");
         assert!(tree.contains("st-sounds"), "{tree}");
     }
@@ -803,6 +803,22 @@ fn the_voice_page_shows_what_the_provider_needs(cx: &mut TestAppContext) {
     has(&page(cx, "openai", "ready", false), &["OpenAI", "ElevenLabs", "Get a key from OpenAI", "st-voice-key", "gpt-live-transcribe-2", "st-voice_delay"], &["st-voice-remove"]);
     has(&page(cx, "elevenlabs", "none", true), &["st-voice-replace", "st-voice-remove", "scribe_v3_live"], &["st-voice-apple", "st-voice_delay"]);
     has(&page(cx, "local", "ready", false), &["Server address"], &["Get a key"]);
+}
+
+#[gpui::test]
+fn each_agreed_setting_has_its_control(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    for (section, ids) in [
+        ("look", &["st-l-docked", "st-l-islands", "st-canvas_dots"][..]),
+        ("canvas", &["st-pane_header_show_number", "st-canvas_new_browser", "st-canvas_fit_padding-plus", "st-tile_toolbar"]),
+        ("general", &["st-changes_view"]),
+    ] {
+        let mut p = props();
+        p["section"] = json!(section);
+        let tree = describe(cx, &staged, "frame/settings", true, p, None).unwrap();
+        for id in ids { assert!(tree.contains(id), "{section} lacks {id}: {tree}"); }
+    }
 }
 
 #[gpui::test]

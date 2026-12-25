@@ -5,7 +5,21 @@ description: Change how Canopy looks, sounds and behaves.
 
 Press `Cmd+,` to open **Settings**. Your changes save as you make them.
 
+`Tab` moves between controls and `Esc` closes.
+
 ![The Settings window with the Look section open](shots/settings)
+
+## pages
+
+| Page | What it changes |
+| --- | --- |
+| **Look** | the layout, themes, canvas color and dots, zoom and fonts |
+| **Canvas** | pane numbers, where browsers open, fit and grid behavior |
+| **General** | diff view, plans, the browser, running in the background, the config file |
+| **Keyboard** | what the Option key does |
+| **Shortcuts** | [keys](keys) |
+| **Voice** | [dictation](voice) |
+| **Alerts** | [notifications and sounds](notifications) |
 
 ## themes
 
@@ -30,7 +44,7 @@ check = false
 
 Save the file and Canopy applies it. `app.core` is the exception: it applies at the next start.
 
-To open the file from the app, go to the **Config file** row at the end of **Look** and click **Open in Canopy**. Each feature's page lists its own settings, the [config reference](config-reference) says which page, and `canopy config` prints them all.
+To open the file from the app, go to **Config file** under **General** and click **Open in Canopy**. Each feature's page lists its own settings, the [config reference](config-reference) says which page, and `canopy config` prints them all.
 
 ## errors
 
@@ -38,7 +52,7 @@ A broken file keeps your last good settings and shows a toast with the line and 
 
 ## background
 
-Your terminals and agents keep running when you quit. To see them in the Dock too, turn on **Run in Background** under **Look** > **App**. The tile shows how many are running.
+Your terminals and agents keep running when you quit. To see them in the Dock too, turn on **Run in Background** under **General**. The tile shows how many are running.
 
 > **Careful:** **Quit Completely** in that tile's menu stops the core, along with every terminal and agent in it.
 

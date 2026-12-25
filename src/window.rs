@@ -5,6 +5,7 @@
 //! terminal is a mod. Commands (commands.rs) are the one way to change
 //! anything: keys, mods, menus and agents all run them.
 
+use gpui_base::FocusTrapElement as _;
 use crate::{canophy, canvas, hc::Core, notice};
 mod floats;
 mod chat_pane;
@@ -1098,7 +1099,7 @@ impl AppWindow {
         let name = if matches!(what, "settings" | "keys") { crate::config::FILE.to_owned() } else { format!("{what}.json") };
         tracing::warn!("{name} not applied: {message}");
         self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":format!("{name} was not applied"), "body":message, "level":"error", "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
-        let _ = std::fs::write(file(&format!("{what}.error")), format!("{name} was not applied: {message}\n"));
+        let _ = std::fs::write(file(&format!("{what}.error")), format!("{name} was not applied: {}\n", message.strip_prefix(&format!("{name}: ")).unwrap_or(&message)));
     }
 
     /// Says what is wrong with programs.json, as a toast and in `programs.error`, or clears that.
@@ -1197,6 +1198,8 @@ impl AppWindow {
             }
             self.watched.settings = mtime(&settings::path());
             self.apply_look(window, cx);
+            // An open Settings page reads the file again, and why the app refused it.
+            mods::send_command("frame-settings", "config");
             if old_layout.is_some_and(|old| old != self.person.layout) {
                 let name = self.person.layout.clone();
                 if layout_path(&name).exists() { self.show_layout(&name, window, cx); } else { self.no_layout(&name, window, cx); }
@@ -5251,11 +5254,9 @@ impl AppWindow {
         el = el.child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         let canvas_color = self.person.canvas_color.as_deref().filter(|_| n.overlay);
         el = apply_look(el, n, focused.contains(&n.id), canvas_color);
-        if n.overlay && n.id == "status" && self.has_canvas() {
-            let background = if self.canvas_state.locked() { self.person.status_tile_background } else { self.person.status_background };
-            if background == settings::StatusBackground::Opaque {
-                el = el.bg(c(canvas_color.unwrap_or("canvas")));
-            }
+        // A layout's own bottom strip must not let tiles show through it.
+        if n.overlay && n.id == "status" && self.has_canvas() && self.canvas_state.locked() {
+            el = el.bg(c(canvas_color.unwrap_or("canvas")));
         }
         if n.window_drag {
             el = self.window_drag(el, cx);
@@ -5596,7 +5597,8 @@ impl AppWindow {
                 .when(o.layout.is_none() && o.kind.modal_keys(), |d| d.key_context("Overlay"))
                 .when(sized(o.size.width), |d| d.w(w))
                 .when(sized(o.size.height), |d| if o.fit { d.max_h(h) } else { d.h(h) })
-                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg())
+                // Settings is a page of cards: it takes the corners of the raised surface.
+                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(if o.id == "settings" { settings::get().shell.raised.radius } else { 8.0 })).shadow_lg())
                 .overflow_hidden()
                 // A menu taller than the window scrolls instead of being cut off.
                 .when(o.kind == OverlayKind::Popup, |d| d.overflow_y_scroll())
@@ -5618,7 +5620,8 @@ impl AppWindow {
                         .items_center()
                         .justify_center()
                         .when(!o.modal, |d| d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, w, cx| this.close_overlay(&id, w, cx))))
-                        .child(body)
+                        // Tab and Shift+Tab go round the dialog's controls and stay in it.
+                        .child(body.focus_trap(SharedString::from(format!("trap-{}", o.id)), &o.focus))
                         .into_any_element(),
                 ),
                 OverlayKind::Popup => {
@@ -7756,14 +7759,14 @@ export default class Probe extends View {
     }
 
     #[test]
-    fn an_approved_classic_pane_close_keeps_its_target() {
-        in_own_process("classic_pane_close_is_pinned");
+    fn an_approved_tab_pane_close_keeps_its_target() {
+        in_own_process("tab_pane_close_is_pinned");
     }
 
     #[gpui::test]
-    fn classic_pane_close_is_pinned(cx: &mut gpui::TestAppContext) {
+    fn tab_pane_close_is_pinned(cx: &mut gpui::TestAppContext) {
         use serde_json::json;
-        if !running_alone("classic_pane_close_is_pinned") {
+        if !running_alone("tab_pane_close_is_pinned") {
             return;
         }
         let (view, cx) = open_window(cx, "unused", "", json!({
@@ -8430,6 +8433,38 @@ export default class SystemToast extends View {
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |this, _| this.layout_name.clone()), "docked");
         assert!(canvas(cx).left() > px(0.), "docked puts the panels beside it");
+    }
+
+    #[test]
+    fn the_agreed_settings_apply_without_a_restart() { in_own_process("agreed_settings"); }
+
+    /// From config.toml as Settings writes it (`withSettings`, by the page's own key names) and as a user types it.
+    #[gpui::test]
+    fn agreed_settings(cx: &mut TestAppContext) {
+        use crate::settings::{NewBrowser, TileToolbar};
+        use serde_json::json;
+        if !running_alone("agreed_settings") { return; }
+        let (view, cx) = open_window(cx, "unused", "", json!({"id":"root","type":"canvas"}));
+        let apply = |cx: &mut gpui::VisualTestContext, config: String| {
+            std::fs::write(crate::settings::path(), config).unwrap();
+            view.update_in(cx, |this, window, cx| { this.watched.settings = Some(std::time::UNIX_EPOCH); this.reload_config(window, cx); });
+            cx.run_until_parked();
+            view.read_with(cx, |this, _| {
+                let p = &this.person;
+                (p.canvas_new_browser, serde_json::to_value(p.changes_view).unwrap(), p.canvas_fit_padding, p.tile_toolbar, p.pane_header_show_number, p.canvas_dots)
+            })
+        };
+        let base = "[app]\nlayout = \"test\"\n";
+        let changed = (NewBrowser::Canvas, json!("split"), 8.0, TileToolbar::Shown, false, false);
+        let typed = format!("{base}[canvas]\nnew_browser = \"canvas\"\nfit_padding = 8\ndots = false\n[changes]\nview = \"split\"\n[tile]\ntoolbar = \"shown\"\n[pane.header]\nshow_number = false\n");
+        assert_eq!(apply(cx, typed), changed);
+        assert_eq!(apply(cx, base.into()), (NewBrowser::Tab, json!("unified"), 64.0, TileToolbar::Tucked, true, true));
+        let page = json!({"canvas_new_browser":"canvas", "changes_view":"split", "canvas_fit_padding":8, "tile_toolbar":"shown", "pane_header_show_number":false, "canvas_dots":false});
+        assert_eq!(apply(cx, crate::config::with_settings(base, page.as_object().unwrap()).unwrap()), changed);
+        // A value it rejects keeps what was there and says why, where the Settings page reads it.
+        assert_eq!(apply(cx, format!("{base}[canvas]\nfit_padding = 999\n")), changed);
+        let why = std::fs::read_to_string(crate::mods::app_dir().join("settings.error")).unwrap();
+        assert!(why.contains("canvas.fit_padding must be in 0..256"), "{why}");
     }
 
     #[test]
