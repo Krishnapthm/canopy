@@ -6023,7 +6023,7 @@ impl Render for AppWindow {
         self.release_pdf_drops(window, cx);
         self.place_shell(window);
         self.sync_fields(window, cx);
-        self.sync_viewport(window);
+        self.sync_viewport(window, cx);
         // Window size and toolbar or status coverage determine the area the split tree fills.
         if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);

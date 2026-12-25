@@ -67,6 +67,8 @@ pub struct Traits {
     /// What entering it gives it (see `input::wheel_owner`).
     pub enter: Enter,
     pub content: Content,
+    /// How wide it gets when fitted (law 13).
+    pub fit_width: f32,
 }
 
 /// The standard minimum resize size.
@@ -86,7 +88,7 @@ pub const SIM: WorldSize = WorldSize::new(340., 700.);
 
 /// The declared behavior of a pane of `kind`.
 pub fn traits(kind: &Kind) -> Traits {
-    let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, enter: Enter::Content, content: Content::Text };
+    let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, enter: Enter::Content, content: Content::Text, fit_width: super::open::FIT_WIDTH };
     match kind {
         // An expanded terminal keeps at least a 1.5-pill-wide, three-header-tall body.
         Kind::Terminal { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), min: WorldSize::new(PILL_WIDTH * 1.5, HEADER * 3.), enter: Enter::Program, content: Content::Grid, ..base },
@@ -107,6 +109,6 @@ pub fn traits(kind: &Kind) -> Traits {
             Some(crate::visual::Format::Html) => Traits { default: BROWSER, dockable: true, content: Content::Picture, ..base },
             _ => Traits { fit: Fit::Natural, dockable: true, content: Content::Picture, ..base },
         },
-        Kind::Sim { .. } => Traits { default: SIM, dockable: true, content: Content::Device, ..base },
+        Kind::Sim { .. } => Traits { default: SIM, dockable: true, content: Content::Device, fit_width: super::open::FIT_PHONE, ..base },
     }
 }

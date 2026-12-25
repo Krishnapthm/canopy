@@ -78,6 +78,14 @@ before entry clamped to 0.5..1, drawn through each terminal's `tile_zoom`
 override), so tiles read alike whatever their canvas text zoom. Leaving tile view
 restores the previous camera, the saved pane positions and each terminal's own text zoom.
 
+**13. A fitted pane sits between the sides.** Fitting one pane puts it at 100%, centered in the
+room between the canvas's sides, at most 860 px wide (a simulator 420) with side padding of 6% of
+that room and at most 64 px (`open::smart_fit`, `Traits.fit_width`). It follows the sides in the
+same frame, so the padding stays equal while one opens, closes or is dragged. The fit is a view,
+held by the window and never saved: a pan, a zoom, another pane, or anything that places the fitted
+pane ends it and puts the saved place and size back. A terminal's program hears of a new size once
+the sides rest, not on every frame of a drag.
+
 ## The pieces
 
 | Piece | File | What it is |

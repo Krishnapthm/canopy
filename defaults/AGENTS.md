@@ -621,7 +621,7 @@ The main ones:
   `verify.report {check, pass, shots?, steps?}` (a helper's check, with the absolute paths of saved screenshots as
   evidence, appended to the chat thread). `canvas.pane_new` takes `device: "<helper name>"` for `canopy spawn --device`, which holds the pane until that helper starts. CLI:
   `canopy pane lease|release <pane>`, `canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps "<repro>"]`.
-- Orchestrator control (see `docs/site/content/orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with
+- Orchestrator control (see `docs/site/content/orchestrator.md`): `canvas.pane_list {group?, lines?}` (every pane with its number as its header shows it,
   id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
   `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
   group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view

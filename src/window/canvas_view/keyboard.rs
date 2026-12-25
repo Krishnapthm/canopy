@@ -152,7 +152,10 @@ impl AppWindow {
                 if !self.canvas_state.synced.borrow().is_empty() {
                     self.canvas_state.synced.borrow_mut().clear();
                 } else if self.canvas_state.connecting.take().is_none() {
-                    if !self.canvas_state.selected.is_empty() || self.canvas_state.wire.selected.is_some() {
+                    if self.fitted().is_some() {
+                        self.leave_fit(window, cx);
+                        self.canvas_state.selected.clear();
+                    } else if !self.canvas_state.selected.is_empty() || self.canvas_state.wire.selected.is_some() {
                         self.canvas_state.selected.clear();
                         self.canvas_state.wire.selected = None;
                     } else if self.canvas_state.doc.room.is_some() {
