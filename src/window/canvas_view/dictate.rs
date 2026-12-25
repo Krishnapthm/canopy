@@ -62,7 +62,7 @@ pub(in crate::window) fn mic(dictation: Option<&Dictation>, cx: &App) -> Option<
         State::Phrases => (MicState::Listening, "Stop dictation. This server has no live transcription: words arrive at each pause".to_owned()),
         State::Finishing => (MicState::Connecting, "Adding the last words".to_owned()),
     };
-    Some(Mic { state, tooltip: tooltip.into(), menu: true })
+    Some(Mic { state, tooltip: tooltip.into() })
 }
 
 fn recording(state: State) -> bool { matches!(state, State::Connecting | State::Listening | State::Phrases) }
@@ -218,7 +218,7 @@ impl AppWindow {
         self.run("app.settings", json!({ "section": "voice" }), window, cx);
     }
 
-    /// The microphones and the way to Settings, from the arrow beside the button. They are looked
+    /// The microphones and the way to Settings, from a right-click on the button. They are looked
     /// up now, so nothing watches for devices.
     pub(in crate::window) fn voice_mic_menu(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(prompt) = self.chat_view.as_ref().map(|slot| slot.view.read(cx).prompt.clone()) else { return };

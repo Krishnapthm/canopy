@@ -43,8 +43,6 @@ pub struct Mic {
     pub state: MicState,
     /// Its name and shortcut, or what a press does.
     pub tooltip: SharedString,
-    /// Whether the composer shows the arrow beside it, which asks the host for a menu.
-    pub menu: bool,
 }
 
 /// The dictation button of the composer and of a host's other text boxes. Pressing it leaves the
@@ -52,7 +50,8 @@ pub struct Mic {
 pub fn mic_button(id: impl Into<ElementId>, mic: &Mic, on_click: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
     let icon = match mic.state {
         MicState::Muted => Icon::new("mic-off").size(GLYPH).into_any_element(),
-        MicState::Ready | MicState::Listening => Icon::new("mic").size(GLYPH).into_any_element(),
+        MicState::Ready => Icon::new("mic").size(GLYPH).into_any_element(),
+        MicState::Listening => Icon::new("square").size(GLYPH).into_any_element(),
         MicState::Connecting => Spinner::new().size(GLYPH).into_any_element(),
     };
     // Filled while it records, so that is never missed.
@@ -84,7 +83,7 @@ pub enum PromptEvent {
     Stop,
     /// The microphone button was pressed.
     Mic,
-    /// The arrow beside the microphone was pressed, with the keyboard or not: answer with
+    /// The microphone was right-clicked, or Down pressed on it (`keyboard`): answer with
     /// [`PromptInput::open_mic_menu`].
     MicMenu { keyboard: bool },
     /// A row of the microphone's menu was picked.
@@ -321,7 +320,7 @@ impl PromptInput {
         self.show_menu(self.items.clone(), false, keyboard, window, cx);
     }
 
-    /// Opens `items` from the arrow beside the microphone. A pick is [`PromptEvent::MicPick`].
+    /// Opens `items` from the microphone. A pick is [`PromptEvent::MicPick`].
     pub fn open_mic_menu(&mut self, items: Vec<MenuItem>, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.show_menu(items, true, keyboard, window, cx);
     }
@@ -503,19 +502,23 @@ impl Render for PromptInput {
             let this = cx.entity().downgrade();
             let button = mic_button("prompt-mic", mic, move |_, cx| { this.update(cx, |_, cx| cx.emit(PromptEvent::Mic)).ok(); });
             let geometry = self.geometry.clone();
-            let arrow = mic.menu.then(|| Button::new("prompt-mic-menu").variant(Variant::Ghost).size(ButtonSize::IconXs)
-                .label("Choose a microphone").tooltip("Choose a microphone")
-                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                    if this.menu_open() { this.close_menu(window, cx) } else { cx.emit(PromptEvent::MicMenu { keyboard: event.is_keyboard() }) }
-                }))
-                .child(Icon::new("chevron-down").size(GLYPH)));
             div().relative().flex().flex_none().items_center().debug_selector(|| "prompt-mic-group".into())
+                .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| {
+                    if this.menu_open() { this.close_menu(window, cx) } else { cx.emit(PromptEvent::MicMenu { keyboard: false }) }
+                    cx.stop_propagation();
+                }))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "down" && !this.menu_open() {
+                        cx.emit(PromptEvent::MicMenu { keyboard: true });
+                        cx.stop_propagation();
+                    }
+                }))
                 .child(canvas(move |bounds, _, _| {
                     let mut g = geometry.get();
                     g.mic = bounds;
                     geometry.set(g);
                 }, |_, _, _, _| {}).absolute().inset_0())
-                .child(button).children(arrow)
+                .child(button)
         });
         let send = div().flex().flex_none().items_center().gap(u(4.)).children(mic).child(submit);
         let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
@@ -947,6 +950,17 @@ mod tests {
             assert!(!picker.read_with(cx, |picker, _| picker.is_open()));
             assert!(textarea_focused(&input, cx), "focus goes back where it was");
         }
+    }
+
+    #[gpui::test]
+    fn a_right_click_on_the_microphone_asks_for_its_menu_and_does_not_dictate(cx: &mut TestAppContext) {
+        let (input, events, cx) = open(cx);
+        input.update(cx, |input, cx| input.set_mic(Some(Mic { state: MicState::Ready, tooltip: "Dictate".into() }), cx));
+        cx.run_until_parked();
+        let at = cx.debug_bounds("prompt-mic-group").unwrap().center();
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+        assert!(matches!(events.borrow().as_slice(), [PromptEvent::MicMenu { keyboard: false }]));
     }
 }
 
