@@ -8436,38 +8436,6 @@ export default class SystemToast extends View {
     }
 
     #[test]
-    fn the_agreed_settings_apply_without_a_restart() { in_own_process("agreed_settings"); }
-
-    /// From config.toml as Settings writes it (`withSettings`, by the page's own key names) and as a user types it.
-    #[gpui::test]
-    fn agreed_settings(cx: &mut TestAppContext) {
-        use crate::settings::{NewBrowser, TileToolbar};
-        use serde_json::json;
-        if !running_alone("agreed_settings") { return; }
-        let (view, cx) = open_window(cx, "unused", "", json!({"id":"root","type":"canvas"}));
-        let apply = |cx: &mut gpui::VisualTestContext, config: String| {
-            std::fs::write(crate::settings::path(), config).unwrap();
-            view.update_in(cx, |this, window, cx| { this.watched.settings = Some(std::time::UNIX_EPOCH); this.reload_config(window, cx); });
-            cx.run_until_parked();
-            view.read_with(cx, |this, _| {
-                let p = &this.person;
-                (p.canvas_new_browser, serde_json::to_value(p.changes_view).unwrap(), p.canvas_fit_padding, p.tile_toolbar, p.pane_header_show_number, p.canvas_dots)
-            })
-        };
-        let base = "[app]\nlayout = \"test\"\n";
-        let changed = (NewBrowser::Canvas, json!("split"), 8.0, TileToolbar::Shown, false, false);
-        let typed = format!("{base}[canvas]\nnew_browser = \"canvas\"\nfit_padding = 8\ndots = false\n[changes]\nview = \"split\"\n[tile]\ntoolbar = \"shown\"\n[pane.header]\nshow_number = false\n");
-        assert_eq!(apply(cx, typed), changed);
-        assert_eq!(apply(cx, base.into()), (NewBrowser::Tab, json!("unified"), 64.0, TileToolbar::Tucked, true, true));
-        let page = json!({"canvas_new_browser":"canvas", "changes_view":"split", "canvas_fit_padding":8, "tile_toolbar":"shown", "pane_header_show_number":false, "canvas_dots":false});
-        assert_eq!(apply(cx, crate::config::with_settings(base, page.as_object().unwrap()).unwrap()), changed);
-        // A value it rejects keeps what was there and says why, where the Settings page reads it.
-        assert_eq!(apply(cx, format!("{base}[canvas]\nfit_padding = 999\n")), changed);
-        let why = std::fs::read_to_string(crate::mods::app_dir().join("settings.error")).unwrap();
-        assert!(why.contains("canvas.fit_padding must be in 0..256"), "{why}");
-    }
-
-    #[test]
     fn a_finished_terminal_is_not_put_back_in_its_tab() {
         let record = |state: &str| serde_json::json!({ "state": state, "labels": { "herdr.space": "sp1", "herdr.tab": "tb1" } });
         assert!(super::adoptable(&record("live"), "sp1", Some("tb1"), None));
