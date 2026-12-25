@@ -14,9 +14,23 @@ The canvas has no fixed grid. Put panes where they make sense, zoom out to see e
 
 Inside a terminal, scrolling moves its output. Pinch still zooms the canvas.
 
+## bottom bar
+
+Every pane has a number that stays while it is open. The list at the bottom shows the numbers, and pressing one fits that pane. In the docked layout, a pane open as a tab comes to the front.
+
+The toolbar in the middle follows what you are doing. With two or more panes selected it offers **Grid** and **Connect**. The arrows beside it step through the panes.
+
+## fit a pane
+
+Select one pane and press `Cmd+Shift+F`. It sits in the middle of the room between the sides, and stays there as you open or resize them. Pan, zoom or press another pane to put it back.
+
+## switch
+
+Hold `Ctrl` and press `Tab` to see your panes as cards. Press `Tab` again to move, add `Shift` to go back, and let go to pick. `Escape` leaves things as they were.
+
 ## select
 
-Click a pane to select it, and `Shift`+click to add more. Drag empty canvas to draw a selection box.
+Click a pane to select it, and `Shift`+click or click another pane's number to add more. Drag empty canvas to draw a selection box.
 
 Drag a pane to move it, and its neighbors step aside. A pane drags from anywhere until you [double-click into it](panes#enter-and-leave). Drag an edge or corner to resize.
 
@@ -53,6 +67,8 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `color` | unset | Canvas background; unset follows the theme. |
+| `dots` | `true` | Show the dot grid on the canvas. |
+| `fit_padding` | `64.0` | Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
 | `new_browser` | `"tab"` | Where a new browser or simulator opens when nothing says where: tab, or canvas. |
 | `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |

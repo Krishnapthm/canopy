@@ -86,6 +86,8 @@ pub(in crate::window) struct Regions {
     pub page: Place,
     /// Its width follows its content when it floats.
     pub bar: Place,
+    /// The zoom's own island at the right, when the bar floats.
+    pub zoom: Option<Place>,
     /// What brings the hidden left side and the hidden orchestrator back.
     pub nubs: [Option<Place>; 2],
     /// What the canvas keeps clear on each side (left, top, right, bottom) for what floats over it.
@@ -138,11 +140,19 @@ impl Regions {
             canvas: Place { left: Some(0.), top: Some(0.), right: Some(0.), bottom: Some(0.), ..Place::default() },
             page: Place { left: Some(start), top: Some(gap + top + gap), right: Some(right), bottom: Some(clear), ..Place::default() },
             bar: Place { left: Some(start), bottom: Some(gap), height: Some(bottom), ..Place::default() },
+            zoom: Some(Place { right: Some(right), bottom: Some(gap), height: Some(bottom), ..Place::default() }),
             nubs: [left.is_none().then_some(Place { left: Some(after_lights), ..nub }), room.orchestrator.is_none().then_some(Place { right: Some(gap), ..nub })],
             free: [start - gap, gap + top, right - gap, 0.],
             under_bar: gap + bottom,
             beside: 0.,
         }
+    }
+
+    /// What the sides take of the canvas, gaps included (left, top, right, bottom): a fitted pane
+    /// and the switcher are centered in the rest.
+    pub(super) fn sides(&self) -> [f32; 4] {
+        let inset = |page: Option<f32>, canvas: Option<f32>| page.unwrap_or(0.) - canvas.unwrap_or(0.);
+        [inset(self.page.left, self.canvas.left), self.free[1], inset(self.page.right, self.canvas.right), 0.]
     }
 
     /// The window width the panels take from the canvas: none while they float over it.
@@ -303,11 +313,17 @@ impl AppWindow {
             .children(r.lights.map(|at| self.window_drag(bar(self.region("lights", at.on(div()))), cx)))
             .children(r.head.map(|at| bar(self.region("head", at.on(div()))).child(self.space_head(cx).size_full().pl(u(7.)).pr(u(5.)))))
             .child(bar(self.region("tabs", r.tabs.on(div()))).when(!floats, |d| d.border_b_1().border_color(border)).child(self.tab_row(floats, cx)));
-        if let Some(status) = self.bar_content(cx) {
-            root = root.child(bar(self.region("bar", r.bar.on(div()))).flex().items_center().overflow_hidden()
-                .map(|d| if floats { d.px(u(5.)) } else { d.px(u(8.)).border_t_1().border_color(border) }).child(status));
-        } else if !floats {
-            root = root.child(bar(r.bar.on(div())).border_t_1().border_color(border));
+        // While a wire is drawn one line says what to do, in the pane list's place.
+        let list = if self.connect_hint() { Some(div().h_full().child(self.render_slot("canvas-keys", cx)).into_any_element()) }
+            else { self.pane_list_view(floats, cx) };
+        let zoom = self.zoom_view(floats, cx);
+        if floats {
+            // Two islands: the canvas between them takes the pointer.
+            root = root.children(list.map(|list| bar(self.region("bar", r.bar.on(div()))).flex().items_center().overflow_hidden().px(u(5.)).child(list)))
+                .children(r.zoom.zip(zoom).map(|(at, zoom)| bar(self.region("zoom", at.on(div()))).flex().items_center().px(u(11.)).child(zoom)));
+        } else {
+            root = root.child(bar(self.region("bar", r.bar.on(div()))).flex().items_center().gap(u(12.)).px(u(8.)).border_t_1().border_color(border)
+                .child(div().flex().flex_1().min_w_0().items_center().h_full().children(list)).children(zoom));
         }
         let needs_user = self.model.spaces.iter().any(|s| self.space_status(s) == Status::NeedsUser);
         let nub = |at: Place, name: &'static str, button: IconButton| bar(self.region(name, at.on(div()))).flex().items_center().justify_center().child(button);
@@ -318,6 +334,7 @@ impl AppWindow {
         let show = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
         root = root.children(r.nubs[1].map(|at| nub(at, "nub-right", IconButton::icon("show-right", "icons/panel-right.svg", "Open orchestrator")
                 .tooltip("Open orchestrator").on_click(move |_, window, cx| show((), window, cx)))));
+        let root = root.children(self.switcher_view(cx));
         root.on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
             this.canvas_state.drag = None;
             this.canvas_state.space_drag = None;
@@ -514,6 +531,7 @@ impl AppWindow {
         let mut items = vec![
             item("Terminal", "canvas.new", json!({}), "icons/square-terminal.svg"),
             item("Agent", "canvas.agents", json!({}), "icons/bot.svg"),
+            item("Open file", "preview.open", json!({"place":"canvas"}), "icons/file-plus.svg"),
         ];
         if browser::available() { items.push(pane("Browser", "browser", "icons/globe.svg")); }
         if crate::sim::available() { items.push(pane("Simulator", "sim", "icons/smartphone.svg")); }
@@ -566,20 +584,6 @@ impl AppWindow {
         let at = self.bounds.borrow().get("tab-menu").map(|b| point(b.right() - settings::z(width), b.bottom() + px(4.)))
             .unwrap_or_else(|| window.mouse_position());
         if popup == USAGE_POPUP { self.open_usage_popup(at, window, cx); } else { self.open_quick_popup(at, window, cx); }
-    }
-
-    /// What the bottom bar shows: a one-line hint while a wire is drawn, else the space's agents.
-    /// `None` when there is nothing to say.
-    fn bar_content(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.connect_hint() { return Some(div().h_full().child(self.render_slot("canvas-keys", cx)).into_any_element()); }
-        (self.status_in_bar() && self.live.values().any(|live| live["space"].as_str() == self.canvas_state.active_dock_space()))
-            .then(|| div().h_full().child(self.render_slot("canvas-status", cx)).into_any_element())
-    }
-
-    /// Whether the bar holds the status mod: not when the user's own layout already has it.
-    pub(super) fn status_in_bar(&self) -> bool {
-        self.folders.contains_key("workspace-status") && !self.chrome.walk().iter()
-            .any(|node| matches!(node.content(), Some(crate::layout::Content::Mod { name, .. }) if name == "workspace-status"))
     }
 }
 

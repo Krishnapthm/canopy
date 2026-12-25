@@ -252,6 +252,7 @@ fn take(scene: &Scene, theme: &str, out: &Path) {
         match step {
             Step::Run(name, args) => window.update(&mut cx, |this, window, cx| {
                 this.run(name, args.clone(), window, cx);
+                this.canvas_state.finish_camera_for_test();
                 this.canvas_state.settle_for_test();
             }).unwrap(),
             Step::Overlay(spec) => window.update(&mut cx, |this, window, cx| this.open_overlay(crate::mods::new_overlay_id(), spec.clone(), window, cx)).unwrap(),

@@ -33,7 +33,7 @@ The branch button at the foot of the column shows how files look on another bran
 
 ## place
 
-Click **Open file** on the toolbar, press `Cmd+O` in [canvas mode](canvas), or drag a file in. The preview updates as your agent edits the file.
+Choose **Open file** in the tab row's **+** menu, press `Cmd+O` in [canvas mode](canvas), or drag a file in. The preview updates as your agent edits the file.
 
 For your own words, click **Note** on the toolbar or press `Option+Cmd+N`. Closing a note deletes its text, so Canopy asks first. An agent cannot close a note with text, or its space, or remove what you wrote in it. It can fill an empty note and add to yours.
 

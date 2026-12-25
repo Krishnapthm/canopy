@@ -11,6 +11,7 @@ mod chat_pane;
 mod chat_previews;
 mod chat_view;
 mod canvas_view;
+pub(crate) use canvas_view::browser::available as browser_available;
 pub(crate) use canvas_view::browser::forget_browser_data_if_until_quit;
 mod ui;
 mod updates;
@@ -3641,7 +3642,7 @@ impl AppWindow {
                 return self.fail("Save or discard the open Source draft first.");
             }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
-            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
+            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
@@ -6036,7 +6037,7 @@ impl Render for AppWindow {
         self.release_pdf_drops(window, cx);
         self.place_shell(window);
         self.sync_fields(window, cx);
-        self.sync_viewport(window);
+        self.sync_viewport(window, cx);
         // Window size and toolbar or status coverage determine the area the split tree fills.
         if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);
@@ -6115,10 +6116,12 @@ impl Render for AppWindow {
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
                 if !e.modifiers.modified() { this.voice_release(cx); }
+                this.switch_modifiers(e.modifiers, window, cx);
                 this.canvas_modifiers(e.modifiers, window, cx)
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.hide_key_hints(window, cx);
+                if ev.keystroke.key == "escape" && this.end_switch(None, window, cx) { return cx.stop_propagation(); }
                 if this.pdf_selection_key(&ev.keystroke, window, cx) { cx.stop_propagation(); }
             }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {

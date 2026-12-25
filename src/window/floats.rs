@@ -151,6 +151,9 @@ impl AppWindow {
 
     fn render_float(&self, owner: &Node, f: &Float, cx: &mut Context<Self>) -> AnyElement {
         let slot = slot(&f.id);
+        // The canvas's toolbar holds other things than tools at times, between two arrows.
+        let toolbar = f.id == "toolbar" && matches!(owner.kind, Kind::Canvas);
+        let situation = toolbar.then(|| self.toolbar_content(f.edge.vertical(), cx)).flatten();
         let content = match (&f.content, self.copies.get(&slot), self.terms.get(&slot)) {
             (Content::Terminal { .. }, _, Some(t)) => {
                 div().w(settings::z(560.0)).h(settings::z(320.0)).rounded(settings::z(ui::RADIUS_LG)).overflow_hidden().child(super::shown_terminal(&t.view, cx)).into_any_element()
@@ -169,6 +172,7 @@ impl AppWindow {
                 .into_any_element(),
             _ => div().into_any_element(),
         };
+        let content = situation.unwrap_or(content);
         let measure = |key: String| {
             let bounds_map = self.bounds.clone();
             canvas(move |b, _, _| { bounds_map.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
@@ -251,6 +255,9 @@ impl AppWindow {
         if natural.is_none() {
             // Measured once before it shows, so it never flashes open.
             outer = outer.opacity(0.0);
+        }
+        if toolbar && natural.is_some() && !empty {
+            outer = div().flex_none().child(self.with_arrows(outer.into_any_element(), f.edge.vertical(), cx));
         }
 
         let bounds = self.bounds.borrow();
