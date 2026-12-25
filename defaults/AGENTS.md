@@ -618,7 +618,7 @@ The main ones:
   id, kind, name, project, group, status, role, parent, wired peers, lease and each terminal's last lines in a
   `<pane-content>` envelope; any agent may run it), `group.set {pane, name?}` (empty name clears; a terminal's
   group is the core label `canopy.group`, another pane's is kept in canvas.json), `group.tile {name}` (tile view
-  of one group), `orchestrator.set {terminal}` and `orchestrator.clear` (only the person), `orchestrator.run
+  of one group; refused unless two or more of its terminals are on the canvas in front), `orchestrator.set {terminal}` and `orchestrator.clear` (only the person), `orchestrator.run
   {command, args?, dont_ask?, ask?}` (what the confirm dialog runs; only the person), `agent.changes {terminal}`
   (everything changed, by anyone, in the git repository the terminal was started in since it started, read only; for yourself,
   agents you spawned and wired panes, or any as the orchestrator; CLI `canopy changes <terminal>`), `config.get {key}` and

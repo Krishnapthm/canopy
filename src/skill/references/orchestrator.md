@@ -4,7 +4,7 @@
 canopy pane list                      # every pane: kind, name, project, group, status, wired peers
 canopy pane list --group api --lines 5  # one group, 5 lines of output per terminal
 canopy group set t2 api               # put a pane in a group ("" name clears)
-canopy group tile api                 # tile view of that group
+canopy group tile api                 # tile view of that group (from its space)
 canopy agent stop t4                  # end an agent you spawned (the orchestrator: any)
 canopy changes t4                     # all changed in its repository since it started, by anyone
 ```

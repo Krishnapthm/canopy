@@ -503,6 +503,11 @@ impl State {
     /// what the person does by hand; hover cursors and presses ask it too).
     pub(super) fn locked(&self) -> bool { self.tile.is_some() }
 
+    /// What tile view holds (empty: everything); `None`: it is off.
+    pub(super) fn tiled(&self) -> Option<Vec<String>> {
+        self.tile.as_ref().map(|t| if t.all { vec![] } else { t.order.clone() })
+    }
+
     /// Turns tile view off, putting back the camera and geometry from before it. A cell expanded or
     /// collapsed while tiled keeps that and only goes back to its spot; their keys are
     /// returned so the caller can make room for their new size. Call before leaving a place.
@@ -1268,6 +1273,14 @@ impl AppWindow {
         })
     }
 
+    /// Whether tile view would hold this pane now. Only terminals, agents and sub-agent cells
+    /// join; every other pane stays where it is, under the tiles.
+    pub(super) fn joins_tiles(&self, c: &canvas::Pane) -> bool {
+        let doc = &self.canvas_state.doc;
+        doc.shown(c) && c.pinned.is_none() && !c.boxed() && !self.canvas_state.popped.contains_key(&c.id)
+            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()))
+    }
+
     /// The window less what the orchestrator takes beside the canvas: tiles keep to this size.
     fn tile_window(&self, window: &Window) -> canophy::Point {
         let [w, h] = window_size(window);
@@ -1350,11 +1363,8 @@ impl AppWindow {
         let camera = self.canvas_state.motion.camera.target().unwrap_or(doc.camera);
         let area = self.canvas_state.tile.as_ref().map_or(camera, |t| t.camera);
         let origin = area.origin();
-        // Only terminals, agents and sub-agent cells join tile view: expanded ones tile; pills (and
-        // space cards on Home) line up. Every other pane stays where it is, under the tiles.
-        let shown = |c: &canvas::Pane| doc.shown(c) && c.pinned.is_none() && !c.boxed() && !state.popped.contains_key(&c.id)
-            && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()));
-        let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| shown(&doc.panes[*i])).collect();
+        // Expanded members tile; pills (and space cards on Home) line up.
+        let cards: Vec<usize> = (0..doc.panes.len()).filter(|i| self.joins_tiles(&doc.panes[*i])).collect();
         let (tiled, pilled): (Vec<usize>, Vec<usize>) = cards.into_iter().partition(|i| doc.panes[*i].size().is_some());
         let spaces: Vec<usize> = (0..doc.spaces.len()).filter(|i| doc.room.is_none()
             && !self.model.spaces.iter().any(|s| s.id == doc.spaces[*i].space && root_space(s))).collect();
@@ -7499,6 +7509,88 @@ mod input_tests {
             let card = card.unwrap();
             assert!(card.contains("key: orchestrator.confirm") && card.contains("value: a?x") && card.contains('…') && !card.contains(&"x".repeat(100)), "{card}");
         });
+    }
+
+    const ARRANGE: &str = "window::canvas_view::input_tests::arranging_and_undoing";
+
+    #[test]
+    fn undo_and_canvas_actions_do_what_they_say() { in_own_process(ARRANGE); }
+
+    #[gpui::test]
+    fn arranging_and_undoing(cx: &mut TestAppContext) {
+        if !running_alone(ARRANGE) { return; }
+        use crate::orchestrator::{Action, Layout, Open, Outcome, Run};
+        let (view, cx) = panes(cx);
+        let file = std::env::temp_dir().join(format!("canopy-open-twice-{}.md", std::process::id()));
+        std::fs::write(&file, "x").unwrap();
+        view.update_in(cx, |this, window, cx| {
+            let act = |this: &mut AppWindow, action: Action, window: &mut Window, cx: &mut Context<AppWindow>| -> Outcome {
+                let done = std::rc::Rc::new(std::cell::RefCell::new(None));
+                let kept = done.clone();
+                this.orchestrator_act(Run::new(vec![action]), move |_, outcome, _, _| *kept.borrow_mut() = Some(outcome), window, cx);
+                let outcome = done.borrow_mut().take().unwrap();
+                assert!(outcome.ok, "{}", outcome.text);
+                outcome
+            };
+            this.canvas_state.doc.panes.retain(|p| p.id == "t1");
+            for (n, id) in ["t2", "t3"].iter().enumerate() {
+                this.live.insert((*id).into(), json!({"state":"live", "pid":2 + n}));
+                let x = 600. * (n + 1) as f32;
+                this.canvas_state.doc.panes.push(serde_json::from_value(json!({"id":id,"kind":"terminal","props":{"size":[400,250]},"rect":[x,900,400,250],"z":2 + n})).unwrap());
+            }
+            // Everything in one place to begin with.
+            let room = this.canvas_state.doc.room.clone();
+            for p in &mut this.canvas_state.doc.panes { p.space = room.clone(); }
+            let rects = |this: &AppWindow| this.canvas_state.doc.panes.iter().map(|p| p.rect.array()).collect::<Vec<_>>();
+            let members = |this: &AppWindow| this.canvas_state.tile.as_ref().map(|t| t.order.len());
+
+            // "Tile everything" is everything, whatever is selected.
+            let free = rects(this);
+            this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+            let tiled = act(this, Action::Arrange { layout: Layout::Tile }, window, cx);
+            assert_eq!(members(this), Some(3));
+            assert!(this.orchestrator_undo(&tiled.undo, window, cx).is_empty());
+            assert_eq!((members(this), rects(this)), (None, free.clone()));
+
+            // Tidying from tile view and undoing it keeps the free layout under the tiles.
+            this.canvas_state.selected.clear();
+            this.tile_canvas(true, window, cx);
+            let tidied = act(this, Action::Arrange { layout: Layout::Tidy }, window, cx);
+            assert_eq!(members(this), None);
+            assert_ne!(rects(this), free, "tidying moved something, or undo proves nothing");
+            assert!(this.orchestrator_undo(&tidied.undo, window, cx).is_empty());
+            assert_eq!(members(this), Some(3));
+            this.tile_canvas(true, window, cx);
+            assert_eq!(rects(this), free);
+
+            // Undo of opening a file that was open leaves its pane.
+            let opened = this.run_as("canvas.pane_new", json!({"kind":"file","path":file,"place":"canvas"}), true, window, cx);
+            let id = opened["pane"].as_str().unwrap_or_else(|| panic!("{opened}")).to_owned();
+            let again = act(this, Action::Open { what: Open::File(file.to_str().unwrap().into()), name: None }, window, cx);
+            assert!(this.orchestrator_undo(&again.undo, window, cx).is_empty());
+            assert!(this.canvas_state.doc.panes.iter().any(|p| p.id == id));
+
+            // A group with nothing on screen is refused: the rest is not tiled in its place.
+            for t in ["t2", "t3"] {
+                this.model.add_space(t, "Web", &super::super::home(), crate::model::Tab::new(&format!("tab-{t}"), "", &format!("pane-{t}"), t));
+                this.live.get_mut(t).unwrap()["labels"] = json!({"canopy.group":"api"});
+                this.canvas_state.doc.panes.iter_mut().find(|p| p.id == t).unwrap().space = Some("elsewhere".into());
+            }
+            this.canvas_state.doc.room = Some("root".into());
+            for p in &mut this.canvas_state.doc.panes { if p.space != Some("elsewhere".into()) { p.space = Some("root".into()); } }
+            let reply = this.run_as("group.tile", json!({"name":"api"}), false, window, cx);
+            assert!(reply["error"].as_str().is_some_and(|e| e.contains("go to its space")), "{reply}");
+            assert_eq!(members(this), None);
+
+            // Rows say where a pane is, and closing a space takes its panes out of the list.
+            let scene = this.orchestrator_scene();
+            let snapshot = scene.snapshot(None, &[]);
+            assert!(snapshot.lines().any(|l| l.starts_with("t2 ") && l.contains("in t2 \"Web\"") && l.contains("group \"api\"")), "{snapshot}");
+            let list = json!({"actions":[{"do":"close","space":"t2"},{"do":"pane","pane":"t2","change":"pin"}]});
+            let refused = crate::orchestrator::parse(&list, &scene).map(|_| ()).unwrap_err();
+            assert!(refused.contains("already closes"), "{refused}");
+        });
+        let _ = std::fs::remove_file(&file);
     }
 
     const SHOWN: &str = "window::canvas_view::input_tests::approvals_name_their_target";

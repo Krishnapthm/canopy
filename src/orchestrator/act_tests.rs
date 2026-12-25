@@ -30,7 +30,11 @@ impl Fake {
 }
 
 impl Canvas for Fake {
-    fn open(&mut self, what: &Open, _: Option<&str>) -> Result<PaneId, String> { self.does(format!("open {what:?}"))?; Ok(self.make()) }
+    fn open(&mut self, what: &Open, _: Option<&str>) -> Result<(PaneId, bool), String> {
+        self.does(format!("open {what:?}"))?;
+        // `/a.md` is open already, in f1.
+        Ok(if *what == Open::File("/a.md".into()) { (PaneId("f1".into()), true) } else { (self.make(), false) })
+    }
     fn open_sim(&mut self, device: &crate::sim::Device) -> Result<PaneId, String> { self.does(format!("open_sim {}", device.udid))?; Ok(self.make()) }
     fn boot(&mut self, p: &PaneId, udid: &str, ours: bool) -> Result<(), String> { self.does(format!("boot {} {udid} ours={ours}", p.0)) }
     fn change(&mut self, p: &PaneId, change: Change) -> Result<Option<Change>, String> {
@@ -46,7 +50,7 @@ impl Canvas for Fake {
         self.panes.retain(|i| *i != p.0);
         Ok((p.0 == "f1").then(|| Open::File("/a.md".into())))
     }
-    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> { self.does(format!("arrange {layout:?}"))?; Ok(Geometry { rest: Default::default(), tiled: false }) }
+    fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String> { self.does(format!("arrange {layout:?}"))?; Ok(Some(Geometry { rest: Default::default(), tiled: None })) }
     fn restore(&mut self, _: &Geometry) -> Result<(), String> { self.does("restore".into()) }
     fn group(&mut self, p: &PaneId, name: &str) -> Result<String, String> { self.does(format!("group {} {name}", p.0))?; Ok("old".into()) }
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> { self.does(format!("wire {} {}", a.0, b.0))?; Ok(true) }
@@ -85,7 +89,7 @@ fn run(actions: &[Action], fake: &mut Fake) -> Outcome {
 }
 
 fn scene() -> Scene {
-    let row = |id: &str, kind, status: &str| Row { id: id.into(), kind, name: id.into(), status: Some(status.into()) };
+    let row = |id: &str, kind, status: &str| Row { id: id.into(), kind, name: id.into(), status: Some(status.into()), space: None, group: None };
     Scene {
         rows: vec![
             row("t1", PaneKind::Terminal, "idle"),
@@ -452,7 +456,7 @@ fn a_simulator_is_picked_by_name_udid_or_booted() {
 fn more() -> Scene {
     let mut scene = spaced();
     scene.simulators = true;
-    scene.rows.push(Row { id: "s1".into(), kind: PaneKind::Other("sim".into()), name: "simulator".into(), status: None });
+    scene.rows.push(Row { id: "s1".into(), kind: PaneKind::Other("sim".into()), name: "simulator".into(), status: None, space: None, group: None });
     scene.mods = vec!["changes".into()];
     scene.instructions = vec!["review".into()];
     scene

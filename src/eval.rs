@@ -164,6 +164,8 @@ impl World {
             },
             name: p.name.clone(),
             status: (!p.status.is_empty()).then(|| p.status.clone()),
+            space: None,
+            group: None,
         }).collect();
         let held = |id: &String| self.own.contains(id);
         let spaces = self.spaces.iter().map(|(id, name, folder)| SpaceRow { id: id.clone(), name: name.clone(), folder: folder.display().to_string(), shown: *id == self.shown, blocked: self.blocked[id].as_str().map(str::to_owned) }).collect();
@@ -238,9 +240,9 @@ impl World {
 }
 
 impl Canvas for World {
-    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
+    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<(PaneId, bool), String> {
         self.check("open")?;
-        Ok(match what {
+        Ok((match what {
             Open::Terminal(_) => self.add("terminal", "", name.unwrap_or("shell")),
             Open::File(path) => {
                 if !self.files.iter().any(|f| path.ends_with(f.as_str())) { return Err(format!("no file {path}")); }
@@ -256,7 +258,7 @@ impl Canvas for World {
                 self.pane_mut(&id.0)?.udid = udid;
                 id
             }
-        })
+        }, false))
     }
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
         self.check("close")?;
@@ -265,13 +267,13 @@ impl Canvas for World {
         self.panes.retain(|p| p.id != pane.0);
         Ok(again)
     }
-    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> {
+    fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String> {
         self.check("arrange")?;
-        let before = Geometry { rest: Default::default(), tiled: self.tiled };
+        let before = Geometry { rest: Default::default(), tiled: self.tiled.then(Vec::new) };
         self.tiled = layout == Layout::Tile;
-        Ok(before)
+        Ok(Some(before))
     }
-    fn restore(&mut self, geometry: &Geometry) -> Result<(), String> { self.tiled = geometry.tiled; Ok(()) }
+    fn restore(&mut self, geometry: &Geometry) -> Result<(), String> { self.tiled = geometry.tiled.is_some(); Ok(()) }
     fn group(&mut self, _: &PaneId, _: &str) -> Result<String, String> { self.check("group")?; Ok(String::new()) }
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> {
         self.check("wire")?;
@@ -282,7 +284,7 @@ impl Canvas for World {
         self.check("open")?;
         let udid = device.udid.clone();
         if let Some(d) = self.devices.iter_mut().find(|d| d.udid == udid) { d.booted = true; }
-        self.open(&Open::Sim(Some(udid)), None)
+        Ok(self.open(&Open::Sim(Some(udid)), None)?.0)
     }
     fn boot(&mut self, pane: &PaneId, udid: &str, _: bool) -> Result<(), String> {
         self.devices.iter_mut().find(|d| d.udid == udid).ok_or("no such simulator")?.booted = true;

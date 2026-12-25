@@ -1203,6 +1203,8 @@ impl Chat {
     /// Returns the thread's generation: a run that ends in another one records nothing.
     pub fn start_act(&mut self) -> u64 { (self.acting, self.act_stopped) = (true, false); self.generation }
     pub fn finish_act(&mut self, generation: u64) -> bool { self.acting = false; self.generation == generation }
+    /// The run ends without finishing: nothing is running any more.
+    pub fn drop_act_run(&mut self) { self.acting = false; }
 
     /// Holds an `act` until the user answers. Returns the card to show.
     pub fn ask_act(&mut self, call: ToolCallId, list: orchestrator::Call, said: String, detail: String) -> Value {
@@ -2011,7 +2013,7 @@ mod tests {
     #[test]
     fn a_message_carries_the_canvas_and_the_thread_keeps_the_users_words() {
         let (mut chat, dir, generation) = live_chat("scene");
-        let row = |id: &str| crate::orchestrator::Row { id: id.into(), kind: crate::orchestrator::PaneKind::Terminal, name: "shell".into(), status: None };
+        let row = |id: &str| crate::orchestrator::Row { id: id.into(), kind: crate::orchestrator::PaneKind::Terminal, name: "shell".into(), status: None, space: None, group: None };
         let (command, _) = chat.send("hi", "claude", Scene { rows: vec![row("t1")], ..Default::default() });
         let BrainCommand::SendUser(sent) = command else { panic!("{command:?}") };
         assert!(sent.starts_with("<canvas") && sent.contains("t1 terminal \"shell\"") && sent.ends_with("\n\nhi"), "{sent}");

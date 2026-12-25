@@ -17,6 +17,16 @@ const LOOK_BYTES: usize = 6000;
 pub(crate) const ROLE: &str = "canopy.role";
 /// The core label holding a terminal's group.
 pub(crate) const GROUP: &str = "canopy.group";
+/// The longest one step of an `act` may take off the UI thread, as `canopy pane` waits for the
+/// same simulator commands. A step that stalls must not hold every later list.
+const ACT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `waited`'s answer, or an error once `limit` passes.
+async fn within(limit: std::time::Duration, waited: gpui::Task<Result<Answer, String>>, executor: gpui::BackgroundExecutor) -> Result<Answer, String> {
+    use gpui::FutureExt as _;
+    waited.with_timeout(limit, &executor).await
+        .unwrap_or_else(|_| Err(format!("no answer after {} s: check the canvas before trying again", limit.as_secs())))
+}
 /// The value of [`ROLE`] for the orchestrator.
 pub(crate) const ORCHESTRATOR: &str = "orchestrator";
 
@@ -494,6 +504,12 @@ impl AppWindow {
         let members: Vec<String> = doc.panes.iter().filter(|p| matches!(p.kind, canvas::Kind::Terminal { .. }) && self.label_of(&p.id, GROUP) == Some(name)).map(|p| p.id.clone()).collect();
         if members.is_empty() { return Err(format!("no terminal is in group {name:?}: put one there with group.set")); }
         if members.len() < 2 { return Err(format!("group {name:?} has one terminal: tile view needs two or more")); }
+        // Tile view holds only what is on screen, and with nothing of the group there it would
+        // tile everything else.
+        let (members, away): (Vec<String>, Vec<String>) = members.into_iter().partition(|id| doc.panes.iter().any(|p| &p.id == id && self.joins_tiles(p)));
+        if members.len() < 2 {
+            return Err(format!("group {name:?} is not on the canvas in front ({} elsewhere or hidden): go to its space first", away.join(", ")));
+        }
         // Tile view tiles the selection when two or more are selected, so leave it, select, enter.
         if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
         self.canvas_state.selected = members.clone();
@@ -586,7 +602,7 @@ impl AppWindow {
     /// The canvas as the orchestrator sees it now.
     pub(in crate::window) fn orchestrator_scene(&self) -> Scene {
         let doc = &self.canvas_state.doc;
-        let rows = doc.panes.iter().map(|pane| {
+        let rows = doc.panes.iter().zip(self.canvas_members()).map(|(pane, space)| {
             let terminal = matches!(pane.kind, canvas::Kind::Terminal { .. });
             let kind = if terminal {
                 match self.live.get(&pane.id).filter(|r| is_agent(r)) {
@@ -602,6 +618,8 @@ impl AppWindow {
                 id: pane.id.clone(), kind,
                 name: if terminal { self.pill_name(&pane.id) } else { self.sim_name(pane).unwrap_or_else(|| pane_title(pane)) },
                 status: if terminal { self.model.status(&pane.id).map(str::to_owned) } else { None },
+                space,
+                group: if terminal { self.label_of(&pane.id, GROUP).map(str::to_owned) } else { doc.groups.get(&pane.id).cloned() }.filter(|g| !g.is_empty()),
             }
         }).collect();
         let installed = self.chat.listing.as_ref().map(|l| l.installed.as_slice()).unwrap_or_default();
@@ -677,14 +695,17 @@ impl AppWindow {
                 })
             }
         };
+        let waited = within(ACT_WAIT, waited, cx.background_executor().clone());
         cx.spawn_in(window, async move |this, cx| {
             let result = waited.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let ran = this.update_in(cx, |this, window, cx| {
                 let stopped = this.chat.act_stopped();
                 if !(stopped && lookup) { run.answered(&mut Hands { app: this, window, cx }, result); }
                 if stopped { run.stop(); }
                 this.orchestrator_act(run, done, window, cx);
             });
+            // The window went away and the run with it: the next list must not wait for it.
+            if ran.is_err() { let _ = this.update(cx, |this, _| this.chat.drop_act_run()); }
         }).detach();
     }
 
@@ -863,9 +884,9 @@ impl Hands<'_, '_> {
 }
 
 impl Canvas for Hands<'_, '_> {
-    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<PaneId, String> {
+    fn open(&mut self, what: &Open, name: Option<&str>) -> Result<(PaneId, bool), String> {
         let args = match what {
-            Open::Terminal(folder) => return self.new_terminal(json!({"name": name.unwrap_or_default(), "folder": folder})),
+            Open::Terminal(folder) => return Ok((self.new_terminal(json!({"name": name.unwrap_or_default(), "folder": folder}))?, false)),
             Open::File(path) => {
                 let path = std::path::Path::new(path);
                 let full = match self.folder() { Some(folder) if path.is_relative() => folder.join(path), _ => path.to_owned() };
@@ -877,8 +898,11 @@ impl Canvas for Hands<'_, '_> {
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
         };
+        let before: Vec<String> = self.app.canvas_state.doc.panes.iter().map(|p| p.id.clone()).collect();
         let reply = self.command("canvas.pane_new", args)?;
-        reply["pane"].as_str().map(|p| PaneId(p.to_owned())).ok_or_else(|| "the pane did not open".into())
+        let pane = reply["pane"].as_str().ok_or("the pane did not open")?.to_owned();
+        let was_open = before.contains(&pane);
+        Ok((PaneId(pane), was_open))
     }
 
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
@@ -894,7 +918,7 @@ impl Canvas for Hands<'_, '_> {
     }
 
     fn open_sim(&mut self, device: &crate::sim::Device) -> Result<PaneId, String> {
-        let pane = self.open(&Open::Sim(Some(device.udid.clone())), None)?;
+        let (pane, _) = self.open(&Open::Sim(Some(device.udid.clone())), None)?;
         if !device.booted { self.app.canvas_state.booted_sims.insert(device.udid.clone()); }
         Ok(pane)
     }
@@ -969,27 +993,36 @@ impl Canvas for Hands<'_, '_> {
         Instructions::of(self.app.person.orchestrator_instructions).body(name).map(str::to_owned)
     }
 
-    fn arrange(&mut self, layout: Layout) -> Result<Geometry, String> {
+    fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String> {
         if !self.app.has_canvas() { return Err("arrange needs the canvas layout".into()); }
-        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled: self.app.canvas_state.locked() };
+        let tiled = self.app.canvas_state.tiled();
         let tile = layout == Layout::Tile;
-        if tile != before.tiled { self.app.tile_canvas(true, self.window, self.cx); }
+        if tile && tiled.as_ref().is_some_and(Vec::is_empty) { return Ok(None); }
+        // Out of tile view first: the layout to come back to is the free one, not the tiles.
+        if tiled.is_some() {
+            self.app.tile_canvas(true, self.window, self.cx);
+            if self.app.canvas_state.locked() { return Err("tile view is busy: try again".into()); }
+        }
+        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled };
+        // The whole space, not what the user has selected.
+        self.app.canvas_state.selected.clear();
         if tile {
+            self.app.tile_canvas(true, self.window, self.cx);
             if !self.app.canvas_state.locked() { return Err("tile view needs a terminal on the canvas".into()); }
         } else {
-            // The whole space, not what the user has selected.
-            self.app.canvas_state.selected.clear();
             let layout = match layout { Layout::Tidy => "tidy", Layout::Row => "row", Layout::Column => "column", Layout::Tile => "tidy" };
             self.app.arrange_canvas(&json!({"layout": layout}), self.window, self.cx);
         }
-        Ok(before)
+        Ok(Some(before))
     }
 
     fn restore(&mut self, geometry: &Geometry) -> Result<(), String> {
-        if geometry.tiled != self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
-        if !geometry.tiled {
-            self.app.canvas_state.undo = Some(geometry.rest.clone());
-            self.app.undo_canvas(self.window, self.cx);
+        if self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
+        self.app.canvas_state.undo = Some(geometry.rest.clone());
+        self.app.undo_canvas(self.window, self.cx);
+        if let Some(members) = &geometry.tiled {
+            self.app.canvas_state.selected = members.clone();
+            self.app.tile_canvas(true, self.window, self.cx);
         }
         Ok(())
     }
@@ -1118,5 +1151,14 @@ mod tests {
             assert!(refused(json!({"argv": argv})).is_some(), "{argv}");
         }
         assert!(refused(json!({"argv": ["claude"], "task": "--settings=/tmp/x"})).unwrap().contains("flag"));
+    }
+
+    #[gpui::test]
+    async fn a_step_that_never_answers_ends(cx: &mut gpui::TestAppContext) {
+        let executor = cx.executor();
+        let stalled = executor.spawn(std::future::pending::<Result<crate::orchestrator::Answer, String>>());
+        let step = executor.spawn(super::within(super::ACT_WAIT, stalled, executor.clone()));
+        executor.advance_clock(super::ACT_WAIT);
+        assert!(matches!(step.await, Err(e) if e.contains("30 s")));
     }
 }
