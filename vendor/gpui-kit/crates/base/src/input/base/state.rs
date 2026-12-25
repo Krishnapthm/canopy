@@ -527,6 +527,7 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) gutter_range: Option<(usize, usize)>,
     pub(super) mark_colors: Option<[gpui::Hsla; 3]>,
     pub(super) line_marks: std::collections::HashMap<usize, LineMark>,
+    pub(super) blocks: super::blocks::Blocks,
     pub(super) editor_style: InputEditorStyle,
     /// What a consumer projected, kept verbatim so that resolution never
     /// consumes its own output: resolving in place would fill the unset
@@ -896,6 +897,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             gutter_range: None,
             mark_colors: None,
             line_marks: Default::default(),
+            blocks: Default::default(),
             editor_style: InputEditorStyle::default(),
             projected_editor_style: InputEditorStyle::default(),
             diagnostic_popover: None,
@@ -999,6 +1001,13 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub fn set_mark_colors(&mut self, colors: Option<[gpui::Hsla; 3]>) {
         self.mark_colors = colors;
+    }
+
+    /// Replaces the blocks drawn under lines (see [`super::LineBlock`]).
+    pub fn set_blocks(&mut self, blocks: Vec<super::LineBlock>, cx: &mut Context<Self>) {
+        if self.blocks.set(blocks) {
+            cx.notify();
+        }
     }
 
     /// Replaces the marks, ignoring lines outside the current buffer.
@@ -2737,7 +2746,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         let display_pos = self
             .display_map
             .buffer_pos_to_display_pos(crate::input::BufferPoint::new(row, point.column));
-        let row_offset_y = line_height * display_pos.row;
+        let row_offset_y = line_height * display_pos.row + self.blocks.before(row);
 
         // For Right alignment use 0 margin: the cursor indicator is clamped inside bounds
         // in layout_cursors, so shifting the text here would cause a first-click visual jump.

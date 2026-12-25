@@ -15,6 +15,8 @@ mod auto_close;
 mod base;
 #[path = "base/blink_cursor.rs"]
 pub(crate) mod blink_cursor;
+#[path = "base/blocks.rs"]
+mod blocks;
 #[path = "base/change.rs"]
 mod change;
 #[path = "base/cursor.rs"]
@@ -37,6 +39,7 @@ mod inline_tokens;
 mod input;
 #[path = "base/token_presentation.rs"]
 mod token_presentation;
+pub use blocks::LineBlock;
 pub use inline_tokens::{InlineToken, InlineTokenError, InlineTokenSpan, InputContent};
 pub(crate) use token_presentation::InlineTokenPresentation;
 pub use token_presentation::{
