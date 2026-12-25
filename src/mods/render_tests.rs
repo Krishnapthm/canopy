@@ -319,7 +319,7 @@ export default class Panel extends View {
             .async_function("next", |_| Ok(std::future::ready(Ok(HostValue::Null))))
         ).unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     let (first, mut second) = window.update(cx, |_, window, cx| {
         let mut first = DescriptionSession::load(runtime.clone(), &root, policy("A"), window, cx).unwrap();
@@ -366,7 +366,7 @@ export default class Panel extends View { render() { return div().child('version
             marks.set(marks.get() + 1); Ok(HostValue::Null)
         })).unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     window.update(cx, |_, window, cx| {
         let mut old = DescriptionSession::load(runtime.clone(), &root, policy(), window, cx).unwrap();
@@ -409,7 +409,7 @@ export default class Panel extends View {
   render() { return div().child('kind:' + this.kind); }
 }
 "#).unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     window.update(cx, |_, window, cx| {
         let sync = HostModule::new("copy").function("value", |_| Ok(HostValue::Number(1.0)));
@@ -469,7 +469,7 @@ fn drive(
         .with_storage_path(staged.0.join(format!("store-{}.json", NEXT_STORE.fetch_add(1, Ordering::Relaxed))))
         .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]));
     let policy = crate::mods::with_api(policy, module(values, calls.clone()))?;
-    let runtime = ShellRuntime::new_isolated()?;
+    let runtime = ShellRuntime::new_isolated_with_components(super::components())?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);
     let mut session = window.update(cx, |_, window, cx| {
@@ -544,6 +544,30 @@ fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
         if mode == "tree" { assert!(tree.contains("canvas-files-tree"), "{tree}"); }
         // Auto save is on by default: a status, no Save button, and the Source/Preview toggle replaced Done.
         if mode == "editing" { assert!(tree.contains("Saved") && !tree.contains("Done"), "{tree}"); }
+    }
+}
+
+/// The file column's mod under each segment: the tree, the changed files with their counts, and
+/// under Comments (which the app draws) only the branch row.
+#[gpui::test]
+fn the_file_column_shows_each_segment(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let setup = "this.context = { key: JSON.stringify({cwd:'/fixture',on:null}), cwd:'/fixture' }; this.root = this.repo = '/fixture'; this.branch = 'feat/names'; \
+        this.entries = new Map([['', [{name:'src', dir:true}, {name:'a.rs', dir:false}]]]); this.marks = {'/fixture/a.rs':'M'}; \
+        this.changes = [{path:'src/b.rs', mark:'M', add:16, del:6}, {path:'gone.md', mark:'D', add:0, del:0}]; this.loading = false; this.refresh = () => {};";
+    // A `Name` does not print its text, so rows and the branch go by their ids.
+    for (segment, shows, hides) in [
+        ("files", vec!["canvas-files-tree", "file-a.rs", "files-branch", "+16", "-6"], vec!["canvas-changes"]),
+        ("changes", vec!["canvas-changes", "change-src/b.rs", "change-gone.md", "files-branch", "+16"], vec!["canvas-files-tree"]),
+        ("comments", vec!["files-branch", "+16"], vec!["canvas-files-tree", "canvas-changes"]),
+    ] {
+        let mut calls = Calls::default();
+        calls.shared.insert("files.segment".into(), json!(segment));
+        let props = json!({"canvas":"tree","root":"/fixture"});
+        let (tree, _) = drive(cx, &staged, "mods/files", fixture(true, props), Some(setup), calls).unwrap();
+        for text in shows { assert!(tree.contains(text), "{segment} lacks {text}: {tree}"); }
+        for text in hides { assert!(!tree.contains(text), "{segment} shows {text}: {tree}"); }
     }
 }
 
@@ -725,7 +749,7 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
         std::fs::write(staged.0.join("main.js"), format!(
             "import {{ View, div }} from 'gpui-kit'; import {{ v_flex, v_virtual_list }} from 'gpui-base'; export default class Demo extends View {{ render() {{ return {body}; }} }}"
         )).unwrap();
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
         let window = cx.add_window(|_, _| Empty);
         let description = window.update(cx, |_, window, cx| runtime.check(&staged.0, window, cx)).unwrap().unwrap();
         assert!(!description.is_empty(), "{body}");
@@ -840,7 +864,7 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
     cx.update(|cx| cx.set_http_client(client));
     let staged = Staged::new();
     for explicit in [false, true] {
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
         let url = format!("https://images.example/animation-{explicit}.gif");
         let source = format!("import {{ View, image }} from 'gpui-kit'; export default class Demo extends View {{ render() {{ return image('{url}'){}.size(20); }} }}", if explicit { ".id('clip')" } else { "" });
         std::fs::write(staged.0.join("main.js"), source).unwrap();

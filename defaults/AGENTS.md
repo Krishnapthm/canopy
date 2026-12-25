@@ -179,7 +179,7 @@ through them, `layout.switch {name}` picks one; `shared("layout")` is the
 shown one's name. `app.layout` in config.toml is the user's choice. Canopy ships
 two, `docked` (default: panels edge to edge beside the canvas) and `islands`
 (the same panels as rounded cards over a canvas as large as the window). In both, the spaces
-strip and the file tree are on the left, the orchestrator on the right, and one
+strip and the file column (Files, Changes and Comments) are on the left, the orchestrator on the right, and one
 row of tabs in the middle: the canvas first, then open files and docked panes.
 A bar at the bottom holds what the canvas shows (canvas, agents, terminals), a
 chip per agent (`workspace-status`) and the zoom; the `toolbar` floats on the canvas. The
@@ -1381,7 +1381,7 @@ world `point` also places a card. Open file and Finder drops keep placing cards.
 Clicking a pill expands it in place. The tab row holds the canvas, files, sub-agent transcripts,
 and docked browser and simulator panes. `panel.close` goes back to the canvas and keeps the tabs. Returning to a space restores the
 tab it showed. The file tree stands left of the canvas (`panel.tree` toggles it, for every space) and
-follows the active space. File tabs have a pin button to place a canvas card.
+follows the active space. The column's segment is shared `"files.segment"` (`files`, `changes`, `comments`) and the files mod sets shared `"files.changed"`. A mod can draw a long name that fades and slides on hover with `import { Name } from "canopy-ui"`: `Name(text, selected)`. File tabs have a pin button to place a canvas card.
 The Files mod supplies the bounded lazy tree and
 highlighted code editor. Markdown uses the inert document renderer when read-only.
 File tabs have an editor split button: the main button repeats the last choice,

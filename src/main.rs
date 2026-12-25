@@ -214,7 +214,7 @@ fn main() {
     // `canopy check <mod>` / `canopy types <mod>`: gpui-shell's own checker, with Canopy's module installed.
     if matches!(args.get(1).map(String::as_str), Some("check" | "types")) {
         mods::install_check_policy();
-        gpui_shell::host::main_with_components(gpui_shell::FrozenComponentRegistry::default());
+        gpui_shell::host::main_with_components(mods::components());
         return;
     }
     if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "shot" | "ping")) {

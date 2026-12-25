@@ -592,6 +592,7 @@ pub struct AppWindow {
     surface: canvas_view::Surface,
     /// Where the shell's regions go this frame.
     shell: canvas_view::Regions,
+    fields: canvas_view::Fields,
     /// The window just came to front: repos are looked at again once (`track_folders`).
     folders_stale: bool,
     /// Wakes housekeeping on every redraw request (anything that changed what shows).
@@ -622,7 +623,7 @@ struct PlanEditWait {
 
 impl AppWindow {
     pub fn new(core: Arc<Core>, requests: async_channel::Receiver<Request>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let runtime = ShellRuntime::new(cx).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
+        let runtime = ShellRuntime::new_with_components(cx, mods::components()).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
         let (wake_tx, wake_rx) = async_channel::bounded(1);
         let file_events = crate::files::watch(&mods::app_dir(), #[cfg(test)] cx.background_executor().clone());
         if let (Some(runtime), Some(events)) = (&runtime, &file_events) {
@@ -730,6 +731,7 @@ impl AppWindow {
             chat_view: None,
             surface: canvas_view::Surface::new(cx),
             shell: Default::default(),
+            fields: Default::default(),
             folders_stale: false,
             _wake_on_notify: None,
             focus: cx.focus_handle(),
@@ -6003,6 +6005,7 @@ impl Render for AppWindow {
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.place_shell(window);
+        self.sync_fields(window, cx);
         self.sync_viewport(window);
         // Window size and toolbar or status coverage determine the area the split tree fills.
         if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }

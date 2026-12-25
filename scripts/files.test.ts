@@ -487,3 +487,8 @@ test("each tree row gets an icon that ships", async () => {
     expect(await Bun.file(new URL(`../defaults/mods/files/${name}.svg`, import.meta.url)).exists()).toBe(true);
   }
 });
+
+test("line counts come from numstat, a binary file counting none", () => {
+  const lineCounts = new Function(`${source.match(/export function lineCounts[\s\S]*?\n}\n/)![0].replace("export ", "")}; return lineCounts;`)();
+  expect([...lineCounts("3\t1\ta.rs\0-\t-\tlogo.png\0")]).toEqual([["a.rs", { add: 3, del: 1 }], ["logo.png", { add: 0, del: 0 }]]);
+});
