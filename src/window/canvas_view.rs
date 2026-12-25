@@ -83,6 +83,9 @@ struct DraftPrompt {
     change: PanelChange,
 }
 
+/// A press on a pane's number, until its release: the selection from before it, and where it was.
+struct NumberPress { id: String, before: Vec<String>, at: gpui::Point<Pixels> }
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum PlanReviewAction {
@@ -121,6 +124,7 @@ pub(super) struct State {
     fit: Option<fit::Fit>,
     /// The pane switcher while its key is held.
     switching: Option<bar::Switching>,
+    number_press: Option<NumberPress>,
     pub subs: HashMap<String, Vec<crate::subs::Sub>>,
     sub_watches: HashMap<String, Task<()>>,
     /// Rendered Markdown and JSONL files by path.
@@ -406,6 +410,7 @@ impl State {
             selected: vec![],
             fit: None,
             switching: None,
+            number_press: None,
             subs: HashMap::new(),
             sub_watches: HashMap::new(),
             previews: HashMap::new(),
@@ -500,14 +505,17 @@ impl State {
     pub(super) fn motion_target_for_test(&self) -> canophy::Camera {
         self.motion.camera.target().unwrap()
     }
-    /// Finish a layout ease at once: test windows draw no frames, so it would never end.
+    /// Put a camera ease where it was going: a test window draws no frames of its own.
     #[cfg(test)]
-    pub(super) fn settle_for_test(&mut self) {
-        // No frames tick on their own in a test, so an ease is put where it was going.
+    pub(super) fn finish_camera_for_test(&mut self) {
         if let Some(to) = self.motion.camera.target() {
             self.doc.camera = to;
             self.motion.camera = canophy::Motion::Rested;
         }
+    }
+    /// Finish a layout ease at once: test windows draw no frames, so it would never end.
+    #[cfg(test)]
+    pub(super) fn settle_for_test(&mut self) {
         self.layout_motion = None;
         self.shown = None;
     }
@@ -5039,18 +5047,23 @@ impl AppWindow {
         let number = self.pane_number(id).filter(|_| self.person.pane_header_show_number)?;
         let selected = &self.canvas_state.selected;
         let badge = ai_elements::NumberBadge::new(number).selected(selected.len() > 1 && selected.iter().any(|s| s == id));
-        // As it was before the press: the card's own handler selects the pane alone first.
+        // Only noted here: the press goes on to drag the pane, and the release decides.
         let (before, id) = (selected.clone(), id.to_owned());
         Some(div().flex_none().debug_selector(|| "pane-number".into()).child(badge)
-            .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                if e.button != MouseButton::Left { return; }
-                cx.stop_propagation();
-                let mut next = before.clone();
-                if next.contains(&id) { next.retain(|s| s != &id); } else { next.push(id.clone()); }
-                this.canvas_state.selected = next;
-                cx.notify();
+            .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                if e.button != MouseButton::Left || e.click_count != 1 { return; }
+                this.canvas_state.number_press = Some(NumberPress { id: id.clone(), before: before.clone(), at: e.position });
             }))
             .into_any_element())
+    }
+
+    /// The release of a press on a pane's number: a pick, unless it dragged the pane.
+    fn release_number(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(NumberPress { id, mut before, at: from }) = self.canvas_state.number_press.take() else { return };
+        if (at - from).magnitude() > 3. { return; }
+        if before.contains(&id) { before.retain(|s| s != &id); } else { before.push(id); }
+        self.canvas_state.selected = before;
+        cx.notify();
     }
 
     /// Whether a header shows its buttons now (`pane.header.buttons`).
@@ -5439,6 +5452,7 @@ impl AppWindow {
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                             if phase != DispatchPhase::Capture || e.button != MouseButton::Left { return; }
                             up.update(cx, |this, cx| {
+                                this.release_number(e.position, cx);
                                 if this.end_tile_swap(e.position, window, cx) || this.end_tile_drag(cx) {
                                     cx.stop_propagation();
                                 } else if this.wire_release(e.position, window, cx) {
