@@ -57,7 +57,7 @@ pub struct Traits {
     pub header: Option<f32>,
     /// Whether it pushes and is pushed by neighbours (see `rules::solve`).
     pub pushable: bool,
-    /// Whether it opens in the Files panel by default (`canvas.pane_new` without a place) and can
+    /// Whether it opens as a tab by default (`canvas.pane_new` without a place) and can
     /// move between the panel and the canvas.
     pub dockable: bool,
     /// Whether the content handles pinch when the person is working in it.

@@ -97,7 +97,7 @@ Usage:
   canopy wire                   who you are, and the peers and panes wired to you
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
   canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  reuse wired panes; --fresh or --place panel|canvas|pinned opens a separate pane
-  canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in the Files panel
+  canopy pane new plan <path> [--no-wire]  open a rendered Markdown plan in a tab
   canopy pane list [--group <name>] [--lines <n>]  every pane: kind, name, project, group, status, wired peers, recent output
   canopy group set <pane> <name> | group tile <name>  put a pane in a group (empty name clears); tile one group
   canopy orchestrator set <terminal> | clear  the person picks the one orchestrator agent
@@ -113,7 +113,7 @@ Usage:
   canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
   canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]|browser[:<url>]] [-- <message>]  start an agent beside this one, wired to it (--device: and leasing it a device)
   canopy visual ls [<name>] | show <name> [<version>] | check <name> | restore <name> <version>  list, open, check or bring back what agents drew in .canopy/visuals
-  canopy edit <file>            the editor agents open ($VISUAL): Markdown in the Files panel, else your editor
+  canopy edit <file>            the editor agents open ($VISUAL): Markdown in a tab, else your editor
   canopy check <mod folder>     load a mod once and report what's wrong
   canopy memory list|search|read|edit|forget|remember|review|promote|boot  the local memory files (remember and boot take --project <name>; forget deletes only with --yes)
   canopy config                 Settings defaults and explanations

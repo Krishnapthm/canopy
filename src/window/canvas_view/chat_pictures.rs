@@ -6,7 +6,6 @@ use crate::window::AppWindow;
 use crate::window::chat_pane::ChatSlot;
 use crate::window::chat_view::ChatPane;
 use crate::programs::{Note, Tone};
-use crate::settings::Side;
 use crate::window::tests::{in_own_process, running_alone, write_test_home};
 use crate::brain::{TokenUsage, catalog::{Access, Kind, Model, ModelGroup}};
 use crate::chat::{BrainInfo, BrainKind, ChatState, ThreadRow};
@@ -186,13 +185,11 @@ const MENUS: [(&str, Listed, &str); 4] = [
     ("menu-signed-out", Listed::SignedOut, ""),
 ];
 
-/// The window with the Files dock open beside the surface: name, window and surface widths, side.
-const DOCKS: [(&str, f32, f32, Side); 5] = [
-    ("dock-1600", 1600., 600., Side::Right),
-    ("dock-1200-600", 1200., 600., Side::Right),
-    ("dock-1200-left", 1200., 600., Side::Left),
-    ("dock-860", 860., 420., Side::Right),
-    ("dock-860-left", 860., 420., Side::Left),
+/// The window with the file column open beside the surface: name, window and surface widths.
+const DOCKS: [(&str, f32, f32); 3] = [
+    ("dock-1600", 1600., 600.),
+    ("dock-1200-600", 1200., 600.),
+    ("dock-860", 860., 420.),
 ];
 
 #[test]
@@ -233,9 +230,9 @@ fn chat_pictures_headless() {
         let entries: fn() -> Vec<Value> = Vec::new;
         (format!("{name}-{w}"), [w, 640.], entries, false, false, Some((listed, keys)), None, 0, None)
     }));
-    let docks = DOCKS.iter().map(|&(name, window, surface, side)| {
+    let docks = DOCKS.iter().map(|&(name, window, surface)| {
         let entries: fn() -> Vec<Value> = thread;
-        (name.to_owned(), [surface, 700.], entries, false, false, None, Some((window, side)), 0, None)
+        (name.to_owned(), [surface, 700.], entries, false, false, None, Some(window), 0, None)
     });
     for (name, size, entries, running, open, menu, dock, files, pointer) in plain.chain(menus).chain(docks).chain(drafts) {
         let chat = cx.update_window(window.into(), |root, window, cx| {
@@ -244,8 +241,7 @@ fn chat_pictures_headless() {
                 let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
                 this.chat_view = Some(ChatSlot { view: chat.clone(), stale: false });
                 this.canvas_state.doc.orchestrator.width = Some(size[0]);
-                this.canvas_state.files = dock.is_some();
-                this.person.orchestrator_side = dock.map_or(Side::Right, |d| d.1);
+                this.canvas_state.doc.panel.tree_hidden = dock.is_none();
                 this.open_orchestrator(true, window, cx);
                 chat.update(cx, |chat, cx| {
                     let mut person = crate::settings::Person::default();
@@ -261,7 +257,7 @@ fn chat_pictures_headless() {
         }).unwrap();
         // The window's height, so each picture has the height asked for.
         cx.update_window(window.into(), |_, window, cx| {
-            window.resize(gpui::size(px(dock.map_or(1400., |d| d.0)), px(size[1])));
+            window.resize(gpui::size(px(dock.unwrap_or(1400.)), px(size[1])));
             window.bounds_changed(cx);
         }).unwrap();
         let settle = |cx: &mut HeadlessAppContext| for _ in 0..8 {

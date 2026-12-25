@@ -11,7 +11,7 @@ When someone asks for something ("a sidebar
 of my PRs", "give ctrl+1 back to the shell", "make it warmer", "move the
 agents list to the right"), you do it by editing these files or writing a
 mod. Nothing in the default interface is special: the toolbar, the status
-strip, the Files panel, menus, dialogs and notifications are built from the
+strip, the file tree, menus, dialogs and notifications are built from the
 same parts you have.
 
 ## Two programs
@@ -66,7 +66,7 @@ commands. They're rewritten on every start to match this version.
   async states. Never call a mod done without a passing check; also try it
   in the app.
 - **Escape hatch:** `ctrl-alt-shift-escape` always works: it sets the shown
-  layout aside (`*.reset-<time>`) and goes back to the default `main` layout.
+  layout aside (`*.reset-<time>`) and goes back to the default `docked` layout.
   Nothing can rebind it. Use **Settings** > **Shortcuts** to reset shortcuts.
 
 ## Seeing the window
@@ -84,7 +84,7 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 
 | File | What it decides | Applied |
 |---|---|---|
-| `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`main`, `terminals`, any you add) | live |
+| `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`docked`, `islands`, any you add) | live |
 | `config.toml` | preferences and shortcut overrides | live (except `app.core`) |
 | `mods/<name>/` | panels: small JavaScript programs | live (hot reload) |
 | `programs.json` | how programs show (name, icon, tile), on top of the built-in table | live |
@@ -176,28 +176,31 @@ machine first, then machines by name; `space.move` stays inside its machine's bl
 
 Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
 through them, `layout.switch {name}` picks one; `shared("layout")` is the
-shown one's name. Canopy ships one layout, `main` ("Canopy": the canvas
-with the floating `toolbar`, and a status strip, `workspace-status`: the
-branch, a chip per agent that jumps to it). The canvas's top strip holds the
-space tabs and the Files panel, whose tabs are files and docked panes; the
-Changes button there docks a `mod:changes` pane (hidden when shared
+shown one's name. `app.layout` in config.toml is the user's choice. Canopy ships
+two, `docked` (default: panels edge to edge beside the canvas) and `islands`
+(the same panels as rounded cards over a canvas as large as the window). In both, the spaces
+strip and the file tree are on the left, the orchestrator on the right, and one
+row of tabs in the middle: the canvas first, then open files and docked panes.
+A bar at the bottom holds what the canvas shows (canvas, agents, terminals), a
+chip per agent (`workspace-status`) and the zoom; the `toolbar` floats on the canvas. The
+Changes button in the tab row opens a `mod:changes` tab (hidden when shared
 `"workspace.panels"`, set by the welcome, leaves out `"changes"`). The Changes header shows totals, and clicking a file
-expands its diff in place. Layouts Canopy used to ship (`classic`, `terminals`) are removed on start unless
-edited, and a saved choice of one opens `main`. Add a layout by writing a
-new file. The Files panel supports Windows folder paths with spaces,
+expands its diff in place. Layouts Canopy used to ship (`main`, `classic`, `terminals`) are removed on start unless
+edited, and a saved choice of one opens `docked`. Add a layout by writing a
+new file. The file tree supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
 (including Chinese). Directory links expand as folders; their contents load
 only when expanded.
 
 **Canopy's own layouts and mods are read-only.** They are replaced whole
 on every start. Use `config.toml` for look (fonts, sizes, theme, colors,
-sounds), where the layout leaves them unset. Canopy (main) has no look of
-its own, so your settings decide it; a layout you write may bring its own
+sounds), where the layout leaves them unset. The shipped two set only how panels sit and
+which theme colors they use, so your settings decide the rest; a layout you write may bring its own
 look. The theme picker overrides any layout. To change a shipped layout's
 look beyond that, or its structure/code, clone it and edit the clone:
 
 ```sh
-canopy do layout.clone '{"name":"main","as":"my-layout"}'
+canopy do layout.clone '{"name":"docked","as":"my-layout"}'
 canopy do mod.clone '{"name":"files","as":"my-files"}'
 ```
 
@@ -245,7 +248,7 @@ Properties any node can have:
 - `padding`: space inside the node's edge, px: `16` or `[vertical, horizontal]`.
 - `overlay: true` (a row/column child): drawn over its siblings at its edge (the
   end edge when last, else the start), full width or height; the siblings fill
-  the whole node under it. The main layout's status bar uses it with
+  the whole node under it. A status bar can use it with
   `"background": { "gradient": ["transparent", "canvas"], "angle": 180 }`, so
   content fades into the bar. A gradient end of `"transparent"` is the other
   end's color at zero opacity. On an overlay, `"canvas"` follows the configured
@@ -269,8 +272,8 @@ Properties any node can have:
   buttons over the layout at `"traffic_lights": [x, y]` (px); leave them
   room. Where the system draws no buttons (`window().buttons`, Linux and
   Windows), the bar draws them with `window.minimize`, `window.maximize`, `window.close`.
-  The shipped `main` layout (a canvas) uses `"none"` on macOS and draws its own
-  40 px bar; other platforms keep the system bar for canvas layouts.
+  The shipped layouts use `"none"` on macOS and draw their own
+  top row; other platforms keep the system bar for canvas layouts.
   Windows' system strip uses vector window icons, with a restore icon when
   maximized, rather than font glyphs.
 - Root only: `"preview": "layouts/<name>.svg"` (or png): the picture the
@@ -328,18 +331,22 @@ on any node, and the nearest node up the tree wins, so the root sets the
 layout's look and a block can differ:
 
 ```json
-{ "id": "root", "type": "row", "theme": "canopy-vivid-dark", "colors": { "accent": "#74aefa" },
+{ "id": "root", "type": "row", "theme": "canopy-dark", "colors": { "accent": "#74aefa" },
   "font": "Geist Mono", "font_size": 15, "ui_font": "Geist",
   "terminal_padding": [5, 3], "terminal_opacity": 1, ... }
 ```
 
-- `theme`: `canopy-vivid-dark`, `canopy-dark`, `graphite`, `ink`, `moss` (dark),
-  `canopy-vivid-light`, `canopy-light`, `paper` (light), or the name
+- `shell` (root only, for a layout with a canvas): how the panels around it sit. `top` and `bottom` are the heights of
+  the tab row and the bottom bar; `canvas`, `panel`, `bar`, `pane` and `raised` each take `background` (a color name),
+  `radius`, `border` (a color name), `shadow` (`none`, `raised`, `island`, `glow`) and `gap`. A `panel` with a gap floats
+  over the canvas. Unset, it is `docked`'s; read `layouts/islands.json` for the other.
+- `theme`: `canopy-dark`, `canopy-vivid-dark`, `graphite`, `ink`, `moss` (dark),
+  `canopy-light`, `canopy-vivid-light`, `paper` (light), or the name
   of a file in `themes/`; or one for each appearance:
-  `"theme": { "light": "canopy-vivid-light", "dark": "canopy-vivid-dark" }` follows the system's
+  `"theme": { "light": "canopy-light", "dark": "canopy-dark" }` follows the system's
   light or dark mode (or `theme.appearance`). `app.theme {name}`
   sets the half of the name's lightness. A layout without a theme shows
-  `theme.name` in config.toml, else Canopy Vivid Dark or Canopy Vivid Light.
+  `theme.name` in config.toml, else Canopy Dark or Canopy Light.
   `herdr-dark` and `herdr-light` still select graphite and paper. `colors` overrides any theme color by name (see
   `theme()` below), for terminals and panels alike: overrides apply in
   both appearances, so name theme colors (`chrome`, `canvas`) rather than
@@ -407,7 +414,7 @@ The tab block says how each pane of the shown tab is wrapped:
 "floating": [ { "id": "board", "content": { "mod": "board" }, "edge": "left", "align": "center", "peek": 52 } ]
 ```
 
-The main canvas layout floats the `toolbar` mod at bottom-centre for tools and new panes. Its `quick-commands` block draws nothing: it only hosts the mod's commands and its "finished", "failed" and "restarted" toasts, and the zap button in the top bar opens the saved commands.
+The shipped layouts float the `toolbar` mod at bottom-centre for tools and new panes. Its `quick-commands` block draws nothing: it only hosts the mod's commands and its "finished", "failed" and "restarted" toasts, and the zap button in the tab row opens the saved commands.
 
 Quick commands are global (`quick-commands.json` in the app home, run in the home folder, the
 only ones the macOS menu bar lists) or a space's own (`<space folder>/.canopy/commands.json`, run
@@ -543,7 +550,7 @@ tables in config.toml override them. Set a key to `""` to unbind it.
 ```
 
 - Sections: `canvas-mode` (first while the canvas has the keyboard; unbound plain keys swallowed),
-  `global`, `layout:<name>` (while `layouts/<name>.json` shows),
+  `canvas` (any layout with the canvas shows; older files call it `layout:main`), `global`, `layout:<name>` (while `layouts/<name>.json` shows),
   `terminal` (a terminal has focus), `mod:<name>`. The more specific section
   wins: `layout:terminals` over `global`, `terminal` over both.
 - An action is a command (`name`, or `name:value`: the value fills the
@@ -643,11 +650,11 @@ The main ones:
   `chat.apply_now` stops it and applies the waiting change), `chat.project {slug, thread? | follow: true}`,
   `chat.new_thread` (these two wait for the turn too, never ending it), `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
   orchestrator `rules.md`, creating it and an example first), `chat.memory`
-  (selects the Memory tab of the Files panel), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
+  (selects the Memory tab), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of
   the api brain `name`, default the current one, in the system keychain; without `key` it opens a masked prompt)
-  and `chat.api_key_remove {name?}`. The chat has its own full-height surface at the window's edge, not a pane or a
-  panel tab: one per window, shown by `canopy pane new chat` (`mod:chat` too). It cannot be wired, read or shot. The brain's events are the
+  and `chat.api_key_remove {name?}`. The chat has its own full-height surface at the window's right edge, not a pane or a
+  tab: one per window, shown by `canopy pane new chat` (`mod:chat` too). It cannot be wired, read or shot. The brain's events are the
   thread's record. The Memory tab is the dockable mod `mod:memory`: it asks the app for its list with
   `memory.refresh` (answered through its `nextCommand` as `{name: "index", args}`), forgets a file with
   `memory.forget {file}` and answers a review item with `memory.review {action, n}`; all three are the person's
@@ -783,13 +790,14 @@ successful reload.
 - `terminal.select_modifier`: `"shift"` (default), `"alt"`, or `"none"` to select through program mouse reporting without a modifier.
 - `terminal.trim_trailing_spaces`: trim trailing spaces on each copied line (default true).
 
+- `app.layout`: `docked` (default), `islands`, or the name of a file in `layouts/`. A change shows at once.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
 - `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
 - `tile.focus_grows`: off by default. Give the selected pane more room when entering the grid.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
-- `tile.close_dock`: hide the Files panel on entry (default true).
-- `tile.restore_dock`: reopen the Files panel tab hidden on entry (default true).
+- `tile.close_dock`: hide the file tree and go back from an open tab on entry (default true).
+- `tile.restore_dock`: bring both back on leaving (default true).
 - `tile.hide_toolbar`: hide the floating toolbar (default true).
 - `tile.above_status`: stop splits above the status strip (default true).
 - `canvas.focus_border_color`: border of the selected or entered pane on the free canvas, a theme token or hex color (default `"tint-gray"`). `tile.focus_border_color` is the tile view's.
@@ -816,7 +824,7 @@ successful reload.
 - `visuals.gitignore`: true (default) writes `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.
 - `visuals.open_live`: where an HTML visual goes live on double-click: "pane" (default) inside its pane, where the platform embeds a web view (macOS; Linux uses the system browser), or "external" for the system browser.
 - `visuals.new_version_toast`: toast a visual's new version: "away" (default) only when its pane is off screen, "always" or "off".
-- `agents.open_plans`: true opens supported plan reviews in the right panel. Set false to use the agent's terminal chooser.
+- `agents.open_plans`: true opens supported plan reviews in a tab. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve or Approve with comments in a Canopy plan review: `auto` (default), `accept_edits` or `manual`. Codex keeps its own chooser.
 - `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
@@ -859,7 +867,7 @@ sounds = { enabled = true }
   "Quick commands" submenu above that; `section`, `submenu` or `off` force one. The menu only runs,
   stops and shows status. `quick_commands.pulse` (default `true`) slowly pulses a running command's
   dot, and `quick_commands.finish_toast` (default `true`) controls the "finished" toast.
-  `quick_commands.running_dot` (default `both`) puts a small dot on the top bar's zap button and
+  `quick_commands.running_dot` (default `both`) puts a small dot on the tab row's zap button and
   the macOS menu bar icon while any command runs: `both`, `top_bar`, `menu_bar` or `off`. A red dot
   shows on both while any run has failed, whatever this is set to.
 - `orchestrator.enabled` (default `true`): the orchestrator role, the pane list and the permission tiers. Off: agents run commands unchecked, except the person-only ones, and no one can be made orchestrator.
@@ -874,7 +882,7 @@ sounds = { enabled = true }
 - `orchestrator.warm`: `chat` (default: the agent process starts when the chat opens and stops five minutes after it closes), `app` (as long as Canopy runs) or `message` (with the first message). No tokens are used before the user writes.
 - `orchestrator.helper_mode`: permissions of helpers the chat's orchestrator starts: `auto` (default), `ask` or `bypass`, through the agent's `helper_mode` arguments in programs.json.
 - `orchestrator.follow_space` (default `true`): the orchestrator chat follows the space you are in, showing that space's project thread (the general thread at Home). A turn that runs while the person switches spaces goes on, and the chat moves once it ends. Off keeps the project picked in the chat.
-- `orchestrator.side` (default `right`, or `left`) and `orchestrator.width` (default 420, 320..900): the edge the orchestrator stands at and how wide it starts. Dragging its edge saves a width of its own. It leaves the canvas 480 px, and covers a window too narrow for that and 320 px.
+- `orchestrator.width` (default 356, 320..900): how wide the orchestrator starts, at the window's right edge. Dragging its edge saves a width of its own. It leaves the canvas 480 px, and covers a window too narrow for that and 320 px.
 - `orchestrator.notify`: `away` (default: only while the person is not looking at the chat), `always` or `never`; covers a finished turn, a question, an approval and an error. A system notification says only which of these happened, never the reply, command or error text.
 - `orchestrator.inherit`: `none` (default: only Canopy's own tools), `project` (the project's instructions and settings too) or `all` (the person's MCP servers, plugins and skills too, which costs tokens on every step).
 - `trace.enabled` (default `false`) writes a local trace file per orchestrator turn: model calls and tool calls with time, tokens and errors. `trace.content` (default `false`) adds message text, arguments, results and, for a question, its choices and answer; `trace.keep_days` (default 14, 1..365) is how long files stay. Canopy never sends them.
@@ -1036,9 +1044,9 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   and Close in the shared helper bar. `header` (true), `size` ([320, 240]) and `min`
   ([240, 120]) declare the pane's standard header, opening size and smallest resize, in
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
-  `"dock": true` opens the pane as a tab in the Files panel and gives its helper bar
+  `"dock": true` opens the pane as a tab in front of the canvas and gives its helper bar
   Move to canvas and Open in panel (`canvas.pane_dock`); its copy runs while it is the
-  panel's active tab. The note mod sets `"header": false`; `changes` sets `"dock": true` and `"scroll": true` (the wheel scrolls the pane once entered). See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
+  active tab. The note mod sets `"header": false`; `changes` sets `"dock": true` and `"scroll": true` (the wheel scrolls the pane once entered). See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
@@ -1069,8 +1077,8 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   (tinted with the text color). Saving an asset under `mods/` updates every
   mod showing it, including images that were missing or invalid on first load.
 - The defaults are mods too, read them as examples: `toolbar`,
-  `workspace-status`, `files`, `changes` (a mod pane that docks in the Files
-  panel: `"dock": true` in its mod.json `pane`), `menu`, `prompt`, `confirm`,
+  `workspace-status`, `files`, `changes` (a mod pane that opens as a
+  tab: `"dock": true` in its mod.json `pane`), `menu`, `prompt`, `confirm`,
   `help`, `toast`, `picker`, `peek`, and `pane` (an
   example pane header, not used by the default layouts), and `worktree`
   (git worktrees as spaces: a space's menu (right-click its tab in the top
@@ -1211,7 +1219,7 @@ All of it is in `canopy.d.ts`. In short:
   (every core terminal), `canvasPanes()` (every canvas pane: id, kind, props, rect, z, space),
   `paneKinds()` (pane kinds and their verbs), `focused()`, `layout()`, `theme()` (every color by
   name: background (the terminals', cards), canvas (behind cards), page
-  (the Files panel and its tabs, the lighter of canvas and surface unless a theme sets it), chrome
+  (an open tab, the lighter of canvas and surface unless a theme sets it), chrome
   (sidebars, bars), surface, popover, raised, hover, selected, border,
   input (a stronger border), foreground, muted, dim, accent,
   accent_foreground, solid and solid_foreground (a primary button),
@@ -1336,7 +1344,7 @@ The terminal grid refits during a resize. A moved pane or space card that touche
 Wheel or two-finger scroll pans over the canvas and unentered panes, while an entered terminal
 keeps plain scroll. Pinch and Cmd+scroll (Ctrl+scroll elsewhere) zoom the canvas. `canvas.expand {terminal?}` toggles
 the named or last selected cell; `panel.open {terminal}` only expands. An expanded cell keeps its size at every
-zoom; below 0.5 zoom it shows a flat stand-in instead of live text. The side panel shows files and sub-agent transcripts only.
+zoom; below 0.5 zoom it shows a flat stand-in instead of live text. Tabs hold files, sub-agent transcripts and docked panes, never terminals.
 
 Spaces are rooms. Home (`canvas.json` `room` null) shows each space as a fixed-size card plus the cells
 outside any space; double-click a card, or select it and press Enter, to go inside. Inside, only that
@@ -1367,28 +1375,27 @@ Cmd+Shift+1/2/3 on macOS and Ctrl+Shift+1/2/3 elsewhere. Hidden cards are desele
 takes `terminal`. Pop-outs last only for the current run and keep the terminal alive.
 
 Canvas file previews: `preview.open {path?, point?, place?}` opens an absolute local
-path in a read-only panel tab by default. Reopening activates the tab. Omit path for
+path in a read-only tab by default. Reopening activates the tab. Omit path for
 the native picker, which places a canvas card. `place: "canvas"` or an explicit
 world `point` also places a card. Open file and Finder drops keep placing cards.
-Clicking a pill expands it in place. The Files panel holds files, sub-agent transcripts,
-and docked browser and simulator panes. Its tree uses the same active space as the
-bottom strip. Hiding it keeps its tabs. Returning to a space restores its own last tree or
-tab, even after hiding the panel there. The header shows a breadcrumb and a folder button
-toggles the file tree. File tabs have a pin button to place a canvas card.
+Clicking a pill expands it in place. The tab row holds the canvas, files, sub-agent transcripts,
+and docked browser and simulator panes. `panel.close` goes back to the canvas and keeps the tabs. Returning to a space restores the
+tab it showed. The file tree stands left of the canvas (`panel.tree` toggles it, for every space) and
+follows the active space. File tabs have a pin button to place a canvas card.
 The Files mod supplies the bounded lazy tree and
 highlighted code editor. Markdown uses the inert document renderer when read-only.
-File panel headers have an editor split button: the main button repeats the last choice,
+File tabs have an editor split button: the main button repeats the last choice,
 and its menu offers Open here and installed external editors (local files only).
 The choice is saved as `panel.editor` in canvas.json; initially it uses the first installed
 editor, or Open here. Editors come from programs.json `open` argv and macOS `app`.
 Open here edits in place, including markdown source, with highlighting. Save or cmd+s
 saves and keeps editing; Done saves pending edits and returns to the read-only view.
-Unsaved marks a draft, also shown as a dot in its top-strip file tab (X on hover).
+Unsaved marks a draft, also shown as a dot in its tab (X on hover).
 The Files editor reports `panel.editor {path, pane?, dirty: boolean}` on saved/unsaved
 transitions (`pane`: a file pane, with its own mode and draft). Switching or closing a tab
 with a draft asks first. Saves use `writeTextFile(path, text, expected)`; a conflict shows
 inline, keeps the draft and pauses Auto save until a manual save or reload.
-Markdown, JSONL, HTML and SVG have **Source** and **Preview** in the panel header and the file
+Markdown, JSONL, HTML and SVG have **Source** and **Preview** in the tab's header and the file
 pane's helper bar: `file.mode {path, mode: "source" | "preview", pane?}` (absolute path; pane
 for a canvas file pane, none for a panel tab). JSONL source is read-only. HTML opens in a
 local browser pane on macOS (page scripts off, network loads blocked). On Linux

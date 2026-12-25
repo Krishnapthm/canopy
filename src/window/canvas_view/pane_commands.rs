@@ -298,7 +298,7 @@ impl AppWindow {
         Ok(reply)
     }
 
-    /// Docks a dockable pane (`Traits::dockable`) in the Files panel, or (`dock` false) puts it
+    /// Docks a dockable pane (`Traits::dockable`) as a tab, or (`dock` false) puts it
     /// back on the canvas; None toggles. Returns whether it is docked.
     pub(super) fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
@@ -417,7 +417,7 @@ impl AppWindow {
         let doc = &self.canvas_state.doc;
         let pane = doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         let (bounds, [x, y, w, h]) = if doc.docked(id) {
-            let bounds = self.docked_bounds(id).ok_or_else(|| format!("pane {id} is in a background Files panel tab: bring its tab forward first"))?;
+            let bounds = self.docked_bounds(id).ok_or_else(|| format!("pane {id} is in a background tab: bring its tab forward first"))?;
             (bounds, [0., 0., f32::from(bounds.size.width), f32::from(bounds.size.height)])
         } else {
             if !doc.shows(pane.space.as_ref()) { return Err(format!("pane {id} is in another space: go there first")); }

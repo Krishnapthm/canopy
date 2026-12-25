@@ -31,7 +31,7 @@ fn request(args: &[String], caller: Option<&str>) -> Result<(&'static str, Value
     let no_wire = words.first() == Some(&"new") && words.contains(&"--no-wire");
     if words.first() == Some(&"new") { words.retain(|word| *word != "--no-wire" && *word != "--wire"); }
     let (name, mut a) = plain_request(&words)?;
-    if a["kind"] == "plan" && place.is_some() { return Err("plans always open in the Files panel".into()); }
+    if a["kind"] == "plan" && place.is_some() { return Err("plans always open as a tab".into()); }
     if name == "canvas.pane_new" && let Some(caller) = caller.filter(|s| !s.is_empty()) {
         if a["kind"] == "plan" { a["opener"] = json!(caller); }
         if !no_wire { a["wire"] = json!(caller); }

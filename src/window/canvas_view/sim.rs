@@ -769,7 +769,7 @@ impl AppWindow {
         actions
     }
 
-    /// The shared controls below the phone in the canvas or Files panel.
+    /// The shared controls below the phone on the canvas or in a tab.
     #[cfg(target_os = "macos")]
     pub(super) fn sim_bottom_bar(&self, pane: &canvas::Pane, layout: &canophy::Layout, cx: &mut Context<Self>) -> Option<Div> {
         let state = &self.canvas_state;

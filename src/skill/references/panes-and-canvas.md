@@ -17,7 +17,7 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 
 - `read` on a PDF gives its page text. On an image it gives the path and pixel
   size, and on a DOCX it gives the body text.
-- The canvas and Files panel refresh open previews when the file changes, including
+- The canvas and open tabs refresh open previews when the file changes, including
   after an atomic save.
 - A note's text is what `read` returns; mods save it with `canvas.pane_set`.
 - To write in a note: `canopy do canvas.pane_set '{"pane":"<id>","props":{"text":"..."}}'`.
@@ -30,8 +30,8 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 
 ## Where a pane goes
 
-`--place canvas` (the default for `canopy pane new`), `--place panel` (a tab in the
-Files panel: browsers, sims and dockable mod panes such as `mod:changes`) or `--place pinned` (the screen's top right,
+`--place canvas` (the default for `canopy pane new`), `--place panel` (a tab in front of
+the canvas: browsers, sims and dockable mod panes such as `mod:changes`) or `--place pinned` (the screen's top right,
 fixed while the canvas moves). Later: `canvas.pane_pin {pane, pinned?}`,
 `canvas.pane_dock {pane, docked?}`. `canvas.pane_color {pane, color}` takes a
 palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,

@@ -31,7 +31,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// A pane docked in the Files panel: its body fills the panel body (`size`, screen px) at
+    /// A pane docked as a tab: its body fills the tab (`size`, screen px) at
     /// scale 1, with the panel drawing the header.
     pub fn docked(size: Point) -> Self {
         let body = [0., 0., size[0], size[1]];

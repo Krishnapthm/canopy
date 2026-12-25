@@ -309,14 +309,14 @@ export interface ModPaneManifest {
   size?: [number, number];
   /** Minimum resize width and height in world px. Defaults to [240, 120]. */
   min?: [number, number];
-  /** Open in the Files panel as a tab that can move to the canvas. Defaults to false. */
+  /** Open as a tab that can move to the canvas. Defaults to false. */
   dock?: boolean;
   /** The body scrolls, so the wheel follows the pane once entered. Defaults to false. */
   scroll?: boolean;
 }
 
 /** Pane kinds and the `canopy pane` verbs they answer. Open image and pdf through kind file.
- *  Mod kinds carry their label and icon, and `dock` when they open in the Files panel. */
+ *  Mod kinds carry their label and icon, and `dock` when they open as a tab. */
 export function paneKinds(): { kind: string; verbs: string[]; label?: string; icon?: string; dock?: boolean }[];
 
 /** Sets agent.next / agent.prev order to match the list a mod displays.
@@ -350,7 +350,7 @@ export function focused(): { space: string; tab: string; pane: string | null; te
  *  Opens a pointer popup with mod.json overlay width/height (default 220×260) and frame. */
 export function layout(): unknown;
 
-/** The names of every layout in layouts/ (main first). */
+/** The names of every layout in layouts/ (docked and islands first). */
 export function layouts(): string[];
 
 /** Every command the app runs: its name, arguments and what it does (as `canopy commands`).
@@ -385,7 +385,7 @@ export function placement(): {
 } | null;
 
 /** Every theme color by name: background (the terminals'), surface, canvas (behind cards),
- *  page (the Files panel and its tabs: the lighter of canvas and surface unless a theme sets it),
+ *  page (an open tab: the lighter of canvas and surface unless a theme sets it),
  *  chrome (sidebars and bars), popover, raised, hover, selected, border, input, foreground,
  *  muted, dim, accent, accent_foreground, solid and solid_foreground (a primary button: ink on
  *  paper, paper on ink), selection, working, blocked, done, idle, unknown, ansi0..ansi15,
@@ -518,7 +518,7 @@ export function nextCommand(): Promise<string>;
  * Idle watches may be reclaimed to make room; reload when starting a watch.
  * Call cancel() on the returned promise when you stop showing the folder.
  * It resolves with [] and releases this call; other callers keep watching.
- * Closing a mod copy cancels its pending calls. Files also refreshes on its 10-second timer.
+ * Closing a mod copy cancels its pending calls. Files falls back to a 10-second timer only where it cannot watch.
  *   cx.spawn(async (cx) => { for (;;) { await watchFolder(dir); this.reload(); cx.notify(); } });
  * Watch what you show, not a whole home folder (node_modules is a lot of events).
  */

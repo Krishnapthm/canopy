@@ -3,6 +3,15 @@ use super::*;
 use crate::canophy::{Direction, Split};
 use crate::layout::Axis;
 
+/// What tile view took out of the way when it began, for leaving it to bring back.
+#[derive(Default)]
+pub(super) struct Dock {
+    /// The tab that was in front of the canvas.
+    pub tab: Option<canvas::PanelTab>,
+    /// The file column was showing.
+    pub files: bool,
+}
+
 impl Tile {
     /// The tiles' first text zoom: the size the canvas showed at entry, so text keeps its size
     /// instead of jumping to 100%, kept between half and full size to stay readable.

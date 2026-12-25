@@ -15,7 +15,7 @@ impl AppWindow {
     /// the reset key), and the canvas holds the focus, so no terminal sees them.
     pub(in crate::window) fn canvas_key(&mut self, key: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.canvas_state.mode || !self.has_canvas() || self.overlays.iter().any(|o| o.kind.modal_keys()) { return false; }
-        // Something else on the canvas has the keyboard (a rename, the thread input, the files panel).
+        // Something else on the canvas has the keyboard (a rename, the thread input, the file column).
         if !self.focus.is_focused(window) { return false; }
         if key.key == "escape" && self.wire_cancel(window, cx) { return true; }
         if key.key == "escape" && self.canvas_state.browser_tab.is_some() { self.collapse_browser(window, cx); return true; }
@@ -158,7 +158,7 @@ impl AppWindow {
                 if let Some((key, _)) = next.and_then(|i| cells.get(i)) { self.keyboard_select(key.clone(), window, cx); }
             }
             "canvas.space" => {
-                // In top strip tab order: next / prev step, a number goes into that space,
+                // In the spaces strip's order: next / prev step, a number goes into that space,
                 // recent / oldest walk the spaces by when they were last entered.
                 let ids = super::strip_spaces(&self.model);
                 let n = ids.len();

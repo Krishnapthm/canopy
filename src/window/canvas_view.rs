@@ -27,8 +27,10 @@ mod chrome;
 mod dock;
 mod orchestrator;
 pub(super) use orchestrator::Ask;
+mod shell;
 mod surface;
 pub(in crate::window) use surface::Surface;
+pub(in crate::window) use shell::{Regions, scale};
 pub(in crate::window) use pdf::has_pdf_header;
 mod verify;
 mod pane_commands;
@@ -50,7 +52,7 @@ pub(in crate::window) use scaled::{Picture, Replay, ScaledPane, Spinner, wpx};
 mod sim_screen;
 
 /// What an inline name edit renames: a space (by id), the tab of a cell (by tab id) or the
-/// Files panel's open file (by path).
+/// open tab's file (by path).
 #[derive(Clone, PartialEq)]
 pub(super) enum Rename {
     Space(String),
@@ -59,7 +61,7 @@ pub(super) enum Rename {
 }
 
 pub(super) enum PanelChange {
-    Select(Option<canvas::PanelTab>),
+    Select(canvas::PanelTab),
     SelectInSpace { space: String, path: String },
     Open(Value),
     Hide,
@@ -163,15 +165,11 @@ pub(super) struct State {
     /// Bumps each time the draft turns dirty, so a discard dialog for older text cannot confirm.
     pub(super) dirty_generation: u64,
     draft_prompt: Option<DraftPrompt>,
-    /// The mouse last went down in the Files panel, so the panel owns Cmd+W (WebKit and terminals take key focus without telling GPUI).
+    /// The mouse last went down in an open tab, so the tab owns Cmd+W (WebKit and terminals take key focus without telling GPUI).
     close_panel_focus: bool,
-    /// The file panel fills the window (like Claude's expanded side panel); not saved.
-    panel_expanded: bool,
     editors: Vec<crate::programs::Editor>,
     /// Space ids, most recently entered first, for ctrl-tab (memory only).
     recent: Vec<String>,
-    /// The folder button opened the panel for the file tree, with no tab needed.
-    pub files: bool,
     pub popped: HashMap<String, WindowHandle<PopOut>>,
     /// Devices (udid) the orchestrator booted: it may shut these down unasked.
     // shortcut: one the user shut down and booted again elsewhere still counts until the app restarts.
@@ -179,7 +177,6 @@ pub(super) struct State {
     save: canvas::SaveSchedule,
     pub space_down: bool,
     pub hand: bool,
-    resizing: bool,
     writable: bool,
     save_task: Option<Task<()>>,
     write_result: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
@@ -198,8 +195,6 @@ pub(super) struct State {
     /// A finished selection waiting behind a small quote icon: the quote (with its
     /// window `point`) and the TextView it came from, None for the Files code viewer.
     quote_chip: Option<(Value, Option<Entity<gpui_base::TextViewState>>)>,
-    /// What the panel showed before it was closed in this space.
-    closed: Option<dock::Content>,
     /// Per expanded cell: the layout before it grew, and what growing moved. Collapse puts those back.
     moves: HashMap<String, (canvas::Rest, canvas::Rest)>,
     /// The expanded cell's corner being dragged, and the pointer where it was last seen.
@@ -235,7 +230,7 @@ pub(super) struct State {
     last_browser: Option<String>,
     annotations: HashMap<String, annotate::Annotate>,
     annotation_starts: HashMap<String, Rc<()>>,
-    /// The browser pane expanded into a tab of the top strip, filling the canvas area (not saved).
+    /// The browser pane expanded into a tab, filling the canvas area (not saved).
     pub(super) browser_tab: Option<String>,
     /// An image region drag: pane id, start and current window points.
     region: Option<(String, Point<Pixels>, Point<Pixels>)>,
@@ -265,9 +260,8 @@ pub(super) struct Tile {
     /// The text zoom every tiled terminal shares (1 = the app's font size): it starts at the
     /// size the canvas showed (`Tile::text_start`) and the zoom keys change it.
     pub(super) text: f32,
-    /// The canvas size the tiles fill: the Files panel opening or closing resizes the canvas but
-    /// never re-tiles. A window resize moves it by the same amount (`window` is the window size
-    /// it was last measured at) and re-tiles.
+    /// The canvas size the tiles fill, and the window size it was last measured at. Either one
+    /// changing re-tiles: the window resizing, or a panel beside the canvas opening or closing.
     size: canophy::Point,
     window: canophy::Point,
     before: Vec<(String, canophy::Rect, Option<canophy::Point>)>,
@@ -280,7 +274,7 @@ pub(super) struct Tile {
     zoomed: Option<String>,
     area: canophy::Rect,
     screen: canophy::Rect,
-    dock: Option<dock::Content>,
+    dock: tile::Dock,
     divider_drag: Option<TileDrag>,
     swap_drag: Option<String>,
     /// While a header grip is dragged over another tile: where it would land.
@@ -328,18 +322,6 @@ struct WheelZoom {
     anchor: canophy::Point,
     timeout: Option<Task<()>>,
 }
-/// Files cycles from a tab to the tree to closed, and restores only a file tab.
-fn files_button(
-    open: bool,
-    file: Option<&canvas::PanelTab>,
-    closed: Option<&canvas::PanelTab>,
-) -> (bool, Option<canvas::PanelTab>) {
-    if open {
-        return (file.is_some(), None);
-    }
-    (true, closed.filter(|tab| tab.file().is_some()).cloned())
-}
-
 /// An empty-canvas drag and the existing selection it adds to when Shift is held.
 struct Marquee {
     start: Point<Pixels>,
@@ -449,16 +431,13 @@ impl State {
             dirty_generation: 0,
             draft_prompt: None,
             close_panel_focus: false,
-            panel_expanded: false,
             editors: Vec::new(),
             recent: Vec::new(),
-            files: false,
             popped: HashMap::new(),
             booted_sims: Default::default(),
             save: canvas::SaveSchedule::default(),
             space_down: false,
             hand: false,
-            resizing: false,
             writable,
             save_task: None,
             write_result: None,
@@ -472,7 +451,6 @@ impl State {
             rename: None,
             quote_mark: None,
             quote_chip: None,
-            closed: None,
             moves: HashMap::new(),
             cell_resize: None,
             resize_zone: (1, 1),
@@ -531,15 +509,9 @@ impl State {
     /// returned so the caller can make room for their new size. Call before leaving a place.
     pub(super) fn untile(&mut self, restore_dock: bool, gap: f32) -> Vec<String> {
         let Some(tile) = self.tile.take() else { return vec![] };
-        if restore_dock && self.dock_content().is_none() && tile.dock.is_some() && self.closed == tile.dock {
-            match self.closed.take().unwrap() {
-                dock::Content::Tree => self.files = true,
-                dock::Content::Tab { tab, return_to_tree } => {
-                    self.files = return_to_tree;
-                    let exists = self.panel_tabs().any(|saved| saved == &tab);
-                    self.file = exists.then_some(tab);
-                }
-            }
+        if restore_dock && self.file.is_none() {
+            if tile.dock.files { self.doc.panel.tree_hidden = false; }
+            self.file = tile.dock.tab.clone().filter(|tab| self.panel_tabs().any(|saved| saved == tab));
         }
         self.step(canophy::Intent::Camera(tile.camera));
         self.motion = Motion::default();
@@ -641,7 +613,6 @@ impl State {
         self.drag = None;
         self.group.clear();
         self.space_drag = None;
-        self.resizing = false;
         changed
     }
     fn document_to_save(&self) -> Document {
@@ -926,7 +897,7 @@ impl AppWindow {
     }
 
     /// Whether something drawn over the canvas takes input at `position`: an overlay, canvas
-    /// chrome, or the open Files panel (its text scrolls and pinches as itself).
+    /// chrome, or an open tab (its text scrolls and pinches as itself).
     fn canvas_input_covered(&self, position: Point<Pixels>) -> bool {
         self.canvas_overlay_at(position)
             || self.orchestrator_at(position)
@@ -936,8 +907,7 @@ impl AppWindow {
     }
 
     fn files_panel_at(&self, position: Point<Pixels>) -> bool {
-        (self.canvas_state.file.is_some() || self.canvas_state.files)
-            && self.bounds.borrow().get("canvas-panel").is_some_and(|b| b.contains(&position))
+        self.canvas_state.file.is_some() && self.bounds.borrow().get("canopy-canvas").is_some_and(|b| b.contains(&position))
     }
 
     /// The current host of a pane. Browser pop-outs keep their own window handles.
@@ -1299,23 +1269,25 @@ impl AppWindow {
             && (matches!(c.kind, canvas::Kind::Sub { .. }) || canvas::view_allows(&doc.view, self.live.get(&c.id).is_some_and(canvas_agent) || self.paused_agent(c).is_some()))
     }
 
-    /// The window less what the orchestrator takes beside the canvas: tiles keep to this size.
+    /// The window less what the sides take beside the canvas: tiles keep to this size.
     fn tile_window(&self, window: &Window) -> canophy::Point {
         let [w, h] = window_size(window);
-        [w - self.orchestrator_inset(window), h]
+        [w - self.regions(window).beside_canvas(), h]
     }
 
     /// Canvas-local screen area the splits share before reserving space for pills.
     fn tile_screen(&self, size: canophy::Point, window: &Window) -> canophy::Rect {
+        let regions = self.regions(window);
         let [x, y, width, height] = if self.person.tile_hide_toolbar {
-            [0., 0., size[0], size[1]]
+            let [left, top, right, bottom] = regions.free;
+            [left, top, size[0] - left - right, size[1] - top - bottom]
         } else {
             let [x, y, w, h] = self.open_canvas(window);
-            let viewport = self.canvas_state.viewport.size;
-            [x, y, w + size[0] - viewport[0], h + size[1] - viewport[1]]
+            let measured = self.canvas_bounds().map_or(size, |b| [f32::from(b.size.width), f32::from(b.size.height)]);
+            [x, y, w + size[0] - measured[0], h + size[1] - measured[1]]
         };
         let bottom = if self.person.tile_above_status {
-            (size[1] - f32::from(super::bottom_overlay(&self.chrome))).min(y + height)
+            (size[1] - regions.under_bar - f32::from(super::bottom_overlay(&self.chrome))).min(y + height)
         } else { y + height };
         [x, y, width.max(1.), (bottom - y).max(1.)]
     }
@@ -1330,6 +1302,10 @@ impl AppWindow {
             let state = &mut self.canvas_state;
             let (before, from) = (state.doc.clone(), state.doc.camera);
             let flipped = state.untile(self.person.tile_restore_dock, self.person.tile_gap);
+            // The file column this may bring back changes the canvas, but the view returns as it was.
+            self.place_shell(window);
+            self.set_viewport(None, window);
+            let state = &mut self.canvas_state;
             // Clicking a tile entered it; outside tile view nothing is entered until a double-click.
             state.mode = true;
             state.shown = Some(before);
@@ -1351,12 +1327,19 @@ impl AppWindow {
             self.end_canvas_drag(cx);
             self.collapse_browser(window, cx);
         }
-        let dock = if started && self.person.tile_close_dock { self.canvas_state.dock_content() } else { None };
-        let expanded = self.canvas_state.panel_expanded;
-        if dock.is_some() {
-            self.canvas_command("panel.close", window, cx);
-            if self.canvas_state.dock_content().is_some() { return; }
+        let mut dock = tile::Dock::default();
+        if started {
+            // The tiles are on the canvas, so its tab comes forward.
+            dock.tab = self.canvas_state.file.clone();
+            self.show_canvas(window, cx);
+            if self.canvas_state.file.is_some() { return; }
+            if self.person.tile_close_dock && self.files_shown() {
+                dock.files = true;
+                self.canvas_state.doc.panel.tree_hidden = true;
+            }
         }
+        let was = self.shell;
+        self.place_shell(window);
         let win = self.tile_window(window);
         let state = &mut self.canvas_state;
         if let Some(t) = &mut state.tile {
@@ -1365,17 +1348,10 @@ impl AppWindow {
         }
         let state = &self.canvas_state;
         if state.drag.is_some() || state.cell_resize.is_some() || state.preview_drag.is_some() || state.space_drag.is_some() { return; }
-        let full = self.chrome.walk().into_iter().find(|node| matches!(node.kind, Kind::Canvas))
-            .and_then(|node| self.bounds.borrow().get(&node.id).map(|b| [f32::from(b.size.width), f32::from(b.size.height)]));
+        // The canvas was measured beside the file column this may just have hidden.
         let visible = state.tile.as_ref().map_or_else(|| {
-            if dock.is_some() {
-                if let Some(full) = full {
-                    return [full[0], if expanded { (full[1] - BAR).max(1.) } else { state.viewport.size[1] }];
-                }
-                let width = self.bounds.borrow().get("canvas-panel").map(|b| f32::from(b.size.width));
-                if let Some(width) = width { return [state.viewport.size[0] + width + super::HANDLE, state.viewport.size[1]]; }
-            }
-            state.viewport.size
+            let [w, h] = state.viewport.size;
+            [w + was.beside_canvas() - self.shell.beside_canvas(), h]
         }, |t| t.size);
         let doc = &self.canvas_state.doc;
         let camera = self.canvas_state.motion.camera.target().unwrap_or(doc.camera);
@@ -1855,8 +1831,8 @@ impl AppWindow {
 
     /// Moves the panel's open file tab onto the canvas as a pane, keeping its role and opener.
     pub(super) fn panel_to_canvas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.canvas_state.file.clone() else { return self.fail("Open a file in the Files panel first") };
-        let Some(path) = tab.file().cloned() else { return self.fail("Open a file in the Files panel first") };
+        let Some(tab) = self.canvas_state.file.clone() else { return self.fail("Open a file in a tab first") };
+        let Some(path) = tab.file().cloned() else { return self.fail("Open a file in a tab first") };
         let mut args = json!({"path":path,"place":"canvas"});
         if let canvas::PanelTab::File { role, opener, pane_id, .. } = tab {
             args["role"] = json!(role);
@@ -1893,7 +1869,7 @@ impl AppWindow {
             PanelChange::SelectInSpace { space, path } => {
                 self.go_room(Some(space), window, cx);
                 let tab = self.canvas_state.panel_tabs().find(|tab| tab.file() == Some(&path)).cloned();
-                if let Some(tab) = tab { self.select_panel_tab(Some(tab), window, cx); }
+                if let Some(tab) = tab { self.select_panel_tab(tab, window, cx); }
             }
             PanelChange::Open(args) => self.open_preview(args, true, window, cx),
             PanelChange::Hide => self.canvas_command("panel.close", window, cx),
@@ -1906,7 +1882,7 @@ impl AppWindow {
         let DraftPrompt { path, generation, space, change, .. } = state.draft_prompt.take().unwrap();
         if state.active_dock_space() != space.as_deref() || state.file_path() != Some(&path)
             || state.dirty.get(&path) != Some(&generation)
-            || matches!(&change, PanelChange::Select(Some(tab)) if !state.panel_tabs().any(|saved| saved == tab))
+            || matches!(&change, PanelChange::Select(tab) if !state.panel_tabs().any(|saved| saved == tab))
         { return; }
         if !self.finish_open_text_comment(window, cx) { return; }
         let state = &mut self.canvas_state;
@@ -1916,27 +1892,22 @@ impl AppWindow {
     }
 
     /// Selects a Files tab, keeping the active editor until the person discards its draft.
-    pub(super) fn select_panel_tab(&mut self, tab: Option<canvas::PanelTab>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_panel_tab(&mut self, tab: canvas::PanelTab, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
-        if state.file == tab || tab.as_ref().is_some_and(|tab| !state.panel_tabs().any(|saved| saved == tab)) { return; }
+        if state.file.as_ref() == Some(&tab) || !state.panel_tabs().any(|saved| *saved == tab) { return; }
         if state.file_path().is_some_and(|path| state.dirty.contains_key(path)) {
             self.change_panel(PanelChange::Select(tab), window, cx);
             return;
         }
         if !self.finish_open_text_comment(window, cx) { return; }
-        if let Some(path) = tab.as_ref().and_then(canvas::PanelTab::file)
+        if let Some(path) = tab.file()
             && file_kind(Path::new(path)).uses_pane_in_dock()
         {
             self.open_preview(json!({"path":path}), true, window, cx);
             return;
         }
         let state = &mut self.canvas_state;
-        if tab.is_none() {
-            state.files = true;
-            state.doc.panel.tree_hidden = false;
-        }
-        state.file = tab;
-        state.closed = None;
+        state.file = Some(tab);
         self.load_previews(None, window, cx);
         self.focus.focus(window, cx);
         self.sync(window, cx);
@@ -2324,9 +2295,11 @@ impl AppWindow {
         {
             slots.push((format!("pane:{}", pane.id), Instance { name: name.into(), props: json!({"pane":pane.id}) }));
         }
-        if self.canvas_state.file.is_none() && !self.canvas_state.files { return slots; }
+        if self.status_in_bar() {
+            slots.push(("canvas-status".into(), Instance { name: "workspace-status".into(), props: json!({"canvas":true}) }));
+        }
         let space = self.panel_space();
-        if self.panel_tree_visible() {
+        if self.files_shown() {
             slots.push((
                 "canvas-tree".into(),
                 Instance {
@@ -2340,7 +2313,7 @@ impl AppWindow {
         }
         slots
     }
-    /// Selects the Files panel tab of a dockable mod pane kind (`mod:changes`), or docks a new one.
+    /// Selects the tab of a dockable mod pane kind (`mod:changes`), or docks a new one.
     pub(in crate::window) fn show_dock(&mut self, kind: &str, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
         // The strip's own ownership rules, so a pane with no explicit space is found too.
@@ -2348,7 +2321,7 @@ impl AppWindow {
             .find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| &p.id == id && p.kind_name() == kind)))
             .cloned();
         match open {
-            Some(tab) => self.select_panel_tab(Some(tab), window, cx),
+            Some(tab) => self.select_panel_tab(tab, window, cx),
             None => self.run_key("canvas.pane_new", json!({"kind":kind}), window, cx),
         }
     }
@@ -2431,7 +2404,7 @@ impl AppWindow {
         // A terminal this window does not show, or a path it cannot name, quietly keeps the terminal editor.
         let Some(path) = request.path.to_str() else { return Err(""); };
         if !self.live.contains_key(&request.terminal.0) { return Err(""); }
-        if !self.has_canvas() { return Err("Open a space first: plans open in its Files panel."); }
+        if !self.has_canvas() { return Err("Open a space first: a plan opens as one of its tabs."); }
         if self.canvas_state.dirty.contains_key(path) { return Err("The plan has unsaved changes in Canopy. Save or discard them, then edit again."); }
         if self.plan_editors.contains_key(path) { return Err("The plan is already open for editing in Canopy."); }
         if self.plan_reviews.get(path).is_some_and(|review|
@@ -2556,16 +2529,6 @@ impl AppWindow {
         }
     }
 
-    /// The tree sits beside files and the PDF and image viewers, never beside plans or other docked panes.
-    fn panel_tree_visible(&self) -> bool {
-        let state = &self.canvas_state;
-        !state.doc.panel.tree_hidden && match &state.file {
-            None => true,
-            Some(canvas::PanelTab::File { role, .. }) => *role != canvas::FileRole::Plan,
-            Some(canvas::PanelTab::Pane(id)) => state.doc.panes.iter().any(|pane| pane.id == *id
-                && matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. })),
-        }
-    }
     /// Opens a Markdown plan as a panel tab and remembers the calling terminal as its first target.
     pub(super) fn open_plan_tab(
         &mut self,
@@ -2827,7 +2790,7 @@ impl AppWindow {
                 return self.fail("plan pane_id must name the plan's file pane");
             }
             if let Some(tab) = self.html_panel_tab(&path) {
-                self.select_panel_tab(Some(tab), window, cx);
+                self.select_panel_tab(tab, window, cx);
                 return;
             }
             let was_plan = self.canvas_state.doc.panel.tabs.iter().any(|tab| matches!(tab,
@@ -2980,12 +2943,17 @@ impl AppWindow {
 
     /// Measures the uncovered canvas and re-derives pinned panes when it changes.
     pub(in crate::window) fn sync_viewport(&mut self, window: &Window) {
+        // A locked canvas never moves its camera to follow the panels.
+        let reveal = self.canvas_state.selected.last().filter(|_| !self.canvas_state.locked()).cloned();
+        self.set_viewport(reveal, window);
+    }
+
+    /// Takes the canvas's measured place. When that changed, pane `reveal` comes into view.
+    fn set_viewport(&mut self, reveal: Option<String>, window: &Window) {
         let size = self.bounds.borrow().get("canopy-canvas").map(|b| b.size).unwrap_or(window.viewport_size());
         let view = canophy::Viewport { size: [f32::from(size.width), f32::from(size.height)], open: self.open_canvas_in(window.viewport_size()) };
         if view != self.canvas_state.viewport {
             self.canvas_state.viewport = view;
-            // A locked canvas never moves its camera to follow the Files panel.
-            let reveal = self.canvas_state.selected.last().filter(|_| !self.canvas_state.locked()).cloned();
             self.canvas_state.step(canophy::Intent::ViewportChanged { reveal });
         }
     }
@@ -3717,7 +3685,7 @@ impl AppWindow {
         self.canvas_state.rename = Some((target, input, sub));
         cx.notify();
     }
-    /// A paste on the Files panel's empty file area: opens a file copied in Finder (or a file
+    /// A paste on the file column: opens a file copied in Finder (or a file
     /// manager), or a path copied as text, absolute or relative to the panel's folder.
     pub(super) fn paste_open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let item = cx.read_from_clipboard();
@@ -3820,8 +3788,9 @@ impl AppWindow {
     /// callers check who asked. A pinned or docked pane, or one in another place, is already
     /// where the person sees it.
     pub(super) fn show_full_size(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // What was asked for must be seen, not left under the orchestrator.
+        // What was asked for must be seen, not left under the orchestrator or behind a tab.
         self.uncover_orchestrator(window, cx);
+        if !self.canvas_state.doc.docked(id) { self.show_canvas(window, cx); }
         self.glide_to(id, 1., window, cx);
     }
 
@@ -4945,10 +4914,7 @@ impl AppWindow {
             }
             "panel.close" => {
                 // The tabs stay, including any docked panes.
-                state.closed = state.dock_content().or(state.closed.take());
                 state.file = None;
-                state.files = false;
-                state.panel_expanded = false;
                 self.focus.focus(window, cx);
             }
             "canvas.zoom_reset" => to.zoom_at(1f32.clamp(range[0], range[1]), anchor),
@@ -5250,7 +5216,17 @@ impl AppWindow {
             }).collect()
     }
 
+    /// The canvas node: its panes, what floats over them, and the shell around them.
     pub(super) fn render_canvas(&self, owner: &Node, cx: &mut Context<Self>) -> AnyElement {
+        self.canvas_state.chrome.borrow_mut().clear();
+        self.canvas_state.marquee_cells.borrow_mut().clear();
+        self.bounds.borrow_mut().retain(|key, _| !key.starts_with("cover:canvas-float:"));
+        let over = self.render_floats(owner, cx);
+        self.render_shell(Self::canvas_area, over, cx)
+    }
+
+    /// The canvas itself and, apart, the controls that find room between its panes and the toolbar.
+    fn canvas_area(&self, cx: &mut Context<Self>) -> [AnyElement; 2] {
         let state = &self.canvas_state;
         // A pane that leaves the selection leaves sync input; under two, sync ends.
         let synced = {
@@ -5271,10 +5247,7 @@ impl AppWindow {
             Picture::new(scale, shift, element).into_any_element()
         };
         let mut marquee_cells = state.marquee_cells.borrow_mut();
-        marquee_cells.clear();
         let bounds = self.canvas_bounds();
-        state.chrome.borrow_mut().clear();
-        self.bounds.borrow_mut().retain(|key, _| !key.starts_with("cover:canvas-float:"));
         let viewport = bounds
             .map(|b| [f32::from(b.size.width), f32::from(b.size.height)])
             .unwrap_or([1200., 800.]);
@@ -6096,120 +6069,15 @@ impl AppWindow {
         let controls = self.wire_handles(cx);
         let panes = shown_doc.panes.iter().filter(|pane| shown_doc.shown(pane))
             .filter_map(|pane| self.pane_screen_bounds(pane)).collect();
-        let expanded_page = self.expanded_browser(c(bg));
-        let area = if let Some(page) = expanded_page {
-            marquee_cells.clear();
-            div().relative().flex().flex_1().min_w_0().min_h_0().overflow_hidden()
-                .child(page).children(self.render_floats(owner, cx)).into_any_element()
-        } else {
-            area.children(self.render_floats(owner, cx))
-                .child(chrome::Layer { controls, panes, placed: state.chrome.clone(), bounds: self.bounds.clone() })
-                .into_any_element()
-        };
-        // The bar's controls opt out of window dragging.
+        [area.into_any_element(), chrome::Layer { controls, panes, placed: state.chrome.clone(), bounds: self.bounds.clone() }.into_any_element()]
+    }
+
+    /// What opens tabs and tools, at the end of the tab row.
+    fn tab_tools(&self, cx: &mut Context<Self>) -> Div {
+        let state = &self.canvas_state;
         let control = || div().flex().items_center().gap(px(4.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        // Expanded, the file panel fills the window: no space tabs, canvas or canvas controls.
-        let expanded = state.panel_expanded && (state.file.is_some() || state.files);
-        let strip = "chrome";
-        // Which window edges the orchestrator's header holds, and so which window buttons.
-        let [owns_left, owns_right] = self.orchestrator_edges();
-        // The expanded browser's tab is the active one; the place it came from draws inactive.
-        let home_active = state.doc.room.is_none() && state.browser_tab.is_none();
-        let home_tab = strip_tab("canvas-home", home_active, c(bg), c(strip)).debug_selector(|| "canvas-home".into()).role(gpui::Role::Tab).aria_label("Home").aria_selected(home_active).flex_none().w(px(36.)).h(px(BAR)).flex().items_center().justify_center()
-            .cursor_pointer()
-            .text_color(c(if home_active { "foreground" } else { "muted-foreground" }))
-            .hover(|d| d.text_color(c("foreground")))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .tooltip(top_strip_tooltip("Home".into(), Some("canvas.home")))
-            .child(svg().path("icons/house.svg").size(px(14.)).text_color(c(if home_active { "foreground" } else { "muted-foreground" })).group_hover("canvas-home", |s| s.text_color(c("foreground"))))
-            .on_click(cx.listener(|this, _, window, cx| this.go_room(None, window, cx)));
-        // The expanded browser's tab sits right after its pane's space tab, else after Home.
-        let browser_space = state.browser_tab.as_ref().and_then(|id| state.doc.panes.iter().find(|p| &p.id == id)).and_then(|p| p.space.clone())
-            .filter(|id| self.model.spaces.iter().any(|s| s.id == *id && !root_space(s)));
-        let mut browser_tab = self.browser_tab_strip(c(bg), c(strip), cx);
-        // Room at the ends for the active tab's outward curves, which the scroll clip would cut.
-        let mut space_tabs = div().id("canvas-space-tabs").role(gpui::Role::TabList).flex().min_w_0().h_full().overflow_x_scroll().px(px(ui::RADIUS));
-        for space in self.model.spaces.iter().filter(|s| !root_space(s)) {
-            let active = state.doc.room.as_ref() == Some(&space.id) && state.browser_tab.is_none();
-            let id = space.id.clone();
-            let close = id.clone();
-            let menu = id.clone();
-            let group = SharedString::from(format!("space-tab-{id}"));
-            let status = self.model.rollup(&space.tabs.iter().flat_map(|t| crate::model::addresses(&t.root)).collect::<Vec<_>>());
-            let name = self.model.space_name(space, &home());
-            space_tabs = space_tabs.child(strip_tab(group.clone(), active, c(bg), c(strip))
-                .debug_selector(|| group.to_string())
-                .role(gpui::Role::Tab).aria_selected(active).aria_label(name.clone()).flex().items_center()
-                .h_full().w(px(180.)).min_w(px(96.)).gap(px(6.)).px(px(12.))
-                .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
-                .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
-                .tooltip(top_strip_path_tooltip(name.clone(), &space.folder))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    this.open_menu(MenuTab::CanvasSpace, json!({"id":menu}), Some(e.position), window, cx);
-                    cx.stop_propagation();
-                }))
-                .on_click(cx.listener(move |this, _, window, cx| this.go_room(Some(id.clone()), window, cx)))
-                .child(svg().path("mods/files/folder.svg").flex_none().size(px(14.)).text_color(c(if active { "foreground" } else { "muted-foreground" })).group_hover(group.clone(), |s| s.text_color(c("foreground"))))
-                .child(div().flex_1().min_w_0().truncate().child(name))
-                .when(matches!(status, Some("working" | "blocked")), |d| d.child(div().flex_none().size(px(6.)).rounded_full().bg(c("accent"))))
-                .child(panel_button("space-tab-close", "mods/pane/close.svg", c("muted-foreground"), c("hover"))
-                    .flex_none().aria_label("Close space").when(!active, |d| d.opacity(0.).group_hover(group, |d| d.opacity(1.)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.run_key("space.close", json!({"id":close}), window, cx);
-                    }))));
-            if browser_space.as_ref() == Some(&space.id) { space_tabs = space_tabs.children(browser_tab.take()); }
-        }
-        // The panel's width, and what it leaves of this frame for the canvas and its bar. This
-        // frame's room, not the last frame's measured layout: the orchestrator may have just
-        // opened or grown, and the panel must not reach under it.
-        let full_width = self.surface.room;
-        let panel_open = state.file.is_some() || state.files;
-        let panel_width = if expanded { full_width } else {
-            state.doc.panel.width.unwrap_or(full_width * 0.45).max(360.).min(full_width * 0.75)
-        };
-        let inset = bar_inset(cfg!(target_os = "macos") && !owns_left, self.fullscreen);
-        // Home, the space tabs' curves and "+": what the tools give way to. Home always stays.
-        let crumbs_min = 36. + 2. * ui::RADIUS + 24.;
-        let room_for_new = full_width - if panel_open { panel_width } else { 0. } - inset >= crumbs_min;
-        let crumbs = div().flex().flex_1().h_full().items_center().overflow_hidden()
-            .min_w(px(if room_for_new { crumbs_min } else { 36. }))
-            .child(home_tab).children(browser_tab).child(space_tabs)
-            .when(room_for_new, |d| d.child(panel_button("canvas-space-new", "mods/workspace-chrome/plus.svg", c("muted-foreground"), c("hover"))
-                .flex_none().aria_label("New space").tooltip(top_strip_tooltip("New space".into(), Some("space.new")))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx)))));
-        let mut tabs = control();
-        // The folder returns to the tree from any active tab.
-        tabs = tabs.child(
-            panel_button("canvas-files", "mods/files/folder.svg", c("muted-foreground"), c("hover"))
-                .aria_label("Files").tooltip(top_strip_tooltip("Files".into(), None))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let state = &mut this.canvas_state;
-                    let open = state.file.is_some() || state.files;
-                    let closed = match &state.closed {
-                        Some(dock::Content::Tab { tab, .. }) if state.panel_tabs().any(|saved| saved == tab) => Some(tab),
-                        _ => None,
-                    };
-                    let (show, tab) = files_button(open, state.file.as_ref(), closed);
-                    if !show {
-                        this.canvas_command("panel.close", window, cx);
-                    } else if open {
-                        this.select_panel_tab(tab, window, cx);
-                    } else {
-                        state.files = true;
-                        state.doc.panel.tree_hidden = false;
-                        state.file = tab;
-                        state.closed = None;
-                        this.load_previews(None, window, cx);
-                        this.sync(window, cx);
-                        cx.notify();
-                    }
-                })),
-        );
-        // Browser and simulator open docked in the Files
-        // panel; their controls move them onto the canvas.
+        let height = 28. * shell::scale();
+        // Browser and simulator open in a tab; their controls move them onto the canvas.
         let docked_new = |id: &'static str, icon: &'static str, label: &'static str, kind: &'static str| panel_button(id, icon, c("muted-foreground"), c("hover"))
             .aria_label(label).tooltip(top_strip_tooltip(label.into(), None))
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_new", json!({"kind":kind}), window, cx)));
@@ -6233,7 +6101,6 @@ impl AppWindow {
         let mut dockable = dockable;
         dockable.push(("chat".to_owned(), "icons/chat.svg".to_owned(), "Orchestrator".to_owned()));
         dockable.sort_by(|a, b| a.0.trim_start_matches("mod:").cmp(b.0.trim_start_matches("mod:")));
-        // Buttons that open the dock stay at the window's right edge; the rest stay with the canvas.
         let dock_buttons: Vec<AnyElement> = dockable.into_iter().map(|(kind, icon, label)| {
                 let toggle = (kind == "chat").then_some("chat.toggle");
                 panel_button(format!("canvas-{kind}"), icon, c("muted-foreground"), c("hover"))
@@ -6246,12 +6113,11 @@ impl AppWindow {
             })
             .chain(browser::available().then(|| docked_new("canvas-browser", "icons/globe.svg", "Browser", "browser").into_any_element()))
             .chain(crate::sim::available().then(|| docked_new("canvas-sim", "icons/smartphone.svg", "Simulator", "sim").into_any_element()))
-            .chain([tabs.into_any_element()])
             .collect();
         // Buttons that do not fit wrap onto a second line, out of sight, so none is drawn over the
-        // tabs or cut in half. The empty first child holds the first line open at the bar's height.
-        let canvas_tools = control().min_w_0().h(px(BAR)).flex_wrap().content_start().justify_end().overflow_hidden()
-            .child(div().w_0().h(px(BAR)))
+        // tabs or cut in half. The empty first child holds the first line open at the row's height.
+        control().min_w_0().h(px(height)).flex_wrap().content_start().justify_end().overflow_hidden()
+            .child(div().w_0().h(px(height)))
             .when(!crate::programs::usage_programs().is_empty(), |d| d.child(
                 panel_button("canvas-usage", "icons/gauge.svg", c("muted-foreground"), c("hover"))
                     .relative().aria_label("Usage").tooltip(usage_tooltip)
@@ -6294,408 +6160,189 @@ impl AppWindow {
             .debug_selector(|| "canvas-tile".into())
             .when(state.locked(), |d| d.bg(c("selected")))
             .aria_label("Tile view").tooltip(top_strip_tooltip("Tile view".into(), Some("canvas.tile")))
-            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))));
-        // Panel closed, the dock buttons end the strip; panel open, they end the panel header.
-        let (canvas_tools, mut dock_tools) = if panel_open { (canvas_tools, Some(control().children(dock_buttons))) }
-            else { (canvas_tools.children(dock_buttons), None) };
-        let bar = self.window_drag(div().relative().flex().flex_none().items_center().justify_between().w_full().h(px(BAR))
-            .child(canvas(|bounds, _, cx| {
-                if cx.try_global::<StripBottom>().map(|b| b.0) != Some(bounds.bottom()) {
-                    cx.set_global(StripBottom(bounds.bottom()));
-                }
-            }, |_, _, _, _| {}).absolute().size_full())
-            // With the orchestrator on the left, the traffic lights sit over its header.
-            .pl(px(inset))
-            .bg(c(strip)), cx);
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let (frame, mut bar) = (bar, div().flex().flex_1().min_w_0().h_full()
-            .items_center().justify_between().overflow_hidden());
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-        let mut bar = bar;
-        // The bar's part above the open panel, and the panel's width.
-        let mut above_panel: Option<(Div, f32)> = None;
-        if !expanded {
-            // Gives way, clipped, so the strip above the panel stays over the panel.
-            bar = bar.child(div().flex().flex_1().min_w_0().h_full().items_center().overflow_hidden()
-                .child(crumbs.child(div().flex_1().h_full())).child(canvas_tools.flex_initial().mx(px(8.))));
-        }
-        let mut row = div().flex_1().min_h_0().w_full().flex();
-        if !expanded {
-            row = row.child(div().flex().flex_col().flex_1().min_w_0().min_h_0().overflow_hidden().bg(c(bg))
-                .child(div().flex().flex_1().min_w_0().min_h_0().child(area))
-                .when(self.connect_hint(), |d| d.child(div().h(px(32.)).mb(super::bottom_overlay(&self.chrome)).flex_none().w_full().overflow_hidden()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(self.render_slot("canvas-keys", cx)))));
-        }
-        if state.file.is_some() || state.files {
-            let width = panel_width;
-            let panel_bounds = self.bounds.clone();
-            let mut panel = div()
-                .debug_selector(|| "canvas-panel".into())
-                .child(canvas(move |bounds, _, _| { panel_bounds.borrow_mut().insert("canvas-panel".into(), bounds); }, |_, _, _, _| {}).absolute().size_full())
-                .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
-                    if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
-                }))
-                .relative()
-                .overflow_hidden()
-                .w(px(width))
-                .h_full()
-                .flex_none()
-                .flex()
-                .flex_col()
-                // The panel's color runs under a status bar overlay; its content stops above it.
-                .pb(super::bottom_overlay(&self.chrome))
-                .bg(c("page"));
-            // The panel's left border is a 1 px line; its grab area lies invisibly over the canvas
-            // edge (painted after the canvas, so it takes the pointer there) and adds no strip.
-            if !expanded {
-                row = row.child(div()
-                    .group("canvas-panel-resize")
-                    .relative()
-                    .flex_none()
-                    .h_full()
-                    .w(px(1.))
-                    .bg(c("border"))
-                    .group_hover("canvas-panel-resize", |d| d.bg(c("ring")))
-                    .when(state.resizing, |d| d.bg(c("ring")))
-                    .child(div()
-                        .id("canvas-panel-resize")
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(px(-5.))
-                        .w(px(6.))
-                        .occlude()
-                        .cursor(CursorStyle::ResizeLeftRight)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.canvas_state.resizing = true;
-                                cx.notify();
-                                cx.stop_propagation();
-                            }),
-                        )));
-            }
-            let mut browser_actions = None;
-            let mut tabs = div().id("canvas-tabs").role(gpui::Role::TabList).flex().flex_1().min_w_0().h_full().items_center().overflow_x_scroll()
-                .pr(px(ui::RADIUS)).when(!expanded, |d| d.pl(px(TAB_INSET)));
-            for tab in state.panel_tabs() {
-                let tab = tab.clone();
-                let active = state.file.as_ref() == Some(&tab);
-                if active && let Some(id) = tab.pane()
-                    && let Some(browser_tabs) = self.browser_tabs(id, browser::Host::Pane, cx)
-                {
-                    tabs = tabs.child(browser_tabs);
-                    browser_actions = Some(div().flex().flex_none().items_center().gap(px(4.))
-                        .child(self.browser_tab_add(id, cx))
-                        .child(self.browser_tab_actions(id, browser::Host::Pane, cx)));
-                    continue;
-                }
-                let dirty = tab.file().is_some_and(|path| state.dirty.contains_key(path));
-                // A pane tab: its kind's icon, its title, and a dot while it is wired.
-                let (icon, label, tint, tip) = match &tab {
-                    canvas::PanelTab::File { path, role, .. } => {
-                        let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
-                        let tip = (*role != canvas::FileRole::Plan).then(|| path.clone());
-                        ("mods/files/file.svg".into(), label, None, tip)
-                    }
-                    canvas::PanelTab::Pane(id) => {
-                        let (icon, title, tint) = self.docked_tab(id, cx);
-                        let tip = self.canvas_state.doc.panes.iter().find(|pane| pane.id == *id)
-                            .and_then(|pane| pane.path().map(str::to_owned));
-                        (icon, title, tint, tip)
-                    }
-                };
-                // A file shows its name and folder on hover; a pane without a file, its title.
-                let tip_tooltip: std::rc::Rc<dyn Fn(&mut Window, &mut App) -> AnyView> = match &tip {
-                    Some(path) => std::rc::Rc::new(path_tooltip(label.clone(), path)),
-                    None => std::rc::Rc::new(strip_tooltip(label.clone(), None)),
-                };
-                let key = match &tab { canvas::PanelTab::File { path, .. } => path.clone(), canvas::PanelTab::Pane(id) => format!("pane:{id}") };
-                let activate = tab.clone();
-                let close = tab.clone();
-                let group = SharedString::from(format!("panel-tab-{key}"));
-                // A panel tab joins the panel below it, as a space tab joins the canvas.
-                tabs = tabs.child(strip_tab(group.clone(), active, c("page"), c("chrome")).role(gpui::Role::Tab).aria_selected(active).aria_label(label.clone()).flex().items_center().h_full()
-                    .w(px(180.)).min_w(px(96.)).px(px(12.)).gap(px(6.))
-                    .text_size(px(12.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
-                    .hover(|d| d.text_color(c("foreground"))).cursor_pointer()
-                    .tooltip(move |window, cx| tip_tooltip(window, cx))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.select_panel_tab(Some(activate.clone()), window, cx);
-                    }))
-                    .child(svg().path(icon).flex_none().size(px(14.)).text_color(c(if active { "foreground" } else { "muted-foreground" })).group_hover(group.clone(), |s| s.text_color(c("foreground"))))
-                    .child(div().flex_1().min_w_0().truncate().child(label))
-                    .when_some(tint, |d, tint| d.child(div().flex_none().size(px(6.)).rounded_full().bg(c(&tint))))
-                    .child(div().relative().flex_none().size(px(24.)).flex().items_center().justify_center()
-                        .when(dirty, |d| d.child(div().absolute().size(px(6.)).rounded_full().bg(c("foreground"))
-                            .group_hover(group.clone(), |d| d.opacity(0.))))
-                        .child(panel_button("tab-close", "mods/pane/close.svg", c("muted-foreground"), c("hover"))
-                            .aria_label("Close tab").when(dirty || !active, |d| d.opacity(0.).group_hover(group, |d| d.opacity(1.)))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.close_panel_tab(&close, window, cx);
-                            })))));
-            }
-            // After the last tab, as "+" ends the space tabs: back to the file tree with no file open.
-            tabs = tabs.child(panel_button("panel-tab-files", "mods/files/file.svg", c("muted-foreground"), c("hover"))
-                .ml(px(4.)).aria_label("File tree").tooltip(strip_tooltip("File tree".into(), None))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.canvas_state.doc.panel.tree_hidden = false;
-                    this.select_panel_tab(None, window, cx);
-                    cx.notify();
-                })));
-            // The panel's part of the bar is the strip; its active tab flows into the panel body.
-            let strip = div().capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
-                if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
-            })).flex().flex_1().min_w_0().h_full().items_center()
-                .pr(px(8.)).gap(px(4.))
-                .bg(c("chrome"))
-                .child(tabs)
-                .children(browser_actions)
-                .child(panel_button("panel-expand", if expanded { "mods/pane/unzoom.svg" } else { "mods/pane/zoom.svg" }, c("muted-foreground"), c("hover"))
-                    .aria_label("Expand or restore panel").tooltip(strip_tooltip(if expanded { "Restore panel" } else { "Expand panel" }.into(), None))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.canvas_state.panel_expanded = !this.canvas_state.panel_expanded;
-                        this.sync(window, cx);
-                        cx.notify();
-                    })))
-                .child(panel_button("canvas-panel-close", "mods/pane/close.svg", c("muted-foreground"), c("hover"))
-                    .aria_label("Close panel").tooltip(strip_tooltip("Close panel".into(), Some("panel.close")))
-                    .on_click(cx.listener(|this, _, window, cx| this.canvas_command("panel.close", window, cx))))
-                .children(dock_tools.take().filter(|_| !expanded));
-            if expanded { bar = bar.child(strip); } else { above_panel = Some((strip, width)); }
-            let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
-            // The Files tree column, beside a file or a docked PDF or image.
-            // Beside something, the tree takes at most half of a narrow panel.
-            let tree_column = |cx: &mut Context<Self>| div().debug_selector(|| "panel-tree".into()).w(px(TREE_WIDTH.min(width / 2.))).h_full().flex_none().border_l_1()
-                .border_color(c("border")).child(self.render_slot("canvas-tree", cx));
-            if let Some((header, body)) = docked {
-                let tree = self.panel_tree_visible().then(|| tree_column(cx));
-                panel = panel.child(header).child(div().flex().flex_1().min_h_0()
-                    .child(div().flex().flex_col().flex_1().min_w_0().h_full().child(body))
-                    .children(tree));
-            } else {
-            let plan = match state.file.as_ref() {
-                Some(canvas::PanelTab::File { path, role: canvas::FileRole::Plan, .. }) => Some(path),
-                _ => None,
-            };
-            let plan_preview = plan.filter(|path| state.shown_mode(&FileHost::Panel, path) == FileMode::Preview);
-
-            let tree_visible = self.panel_tree_visible();
-            let root = self.panel_space().map(|s| s.folder.clone());
-            let path = state.file_path().map(String::as_str).or(root.as_deref()).unwrap_or("");
-            let header = if plan.is_some() {
-                String::new()
-            } else {
-                match (crate::subs::transcript_title(path), file_view::file_access(Path::new(path))) {
-                    (Some(_), _) => "Sub-agent · read-only".to_owned(),
-                    (None, file_view::FileAccess::ReadOnly(file_view::ReadOnly::Branch { branch, rel })) =>
-                        format!("{branch} · read-only · {}", rel.replace('/', " / ")),
-                    (None, file_view::FileAccess::Editable | file_view::FileAccess::ReadOnly(file_view::ReadOnly::Transcript)) =>
-                        canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home()))),
-                }
-            };
-            // The header's icon tools, left to right. A narrow panel folds them into More, each a
-            // row with its icon, so the file's path and the Open button keep their room.
-            let mut tools: Vec<helper_bar::BarAction> = Vec::new();
-            if let Some(path) = state.file_path().filter(|path| file_view::can_preview(Path::new(path))
-                && (plan.is_none() || plan_preview.is_some())) {
-                let mut action = file_view::mode_action(path, state.shown_mode(&FileHost::Panel, path), None);
-                if plan.is_some() { (action.icon, action.label) = ("mods/workspace-chrome/square-pen.svg".into(), "Edit plan".into()); }
-                tools.push(action);
-            }
-            if let Some(path) = state.file_path() {
-                tools.push(helper_bar::BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"path":path}) });
-            }
-            if let Some(path) = state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))) {
-                tools.push(helper_bar::BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
-            }
-            if tree_visible {
-                tools.push(helper_bar::BarAction { icon: "icons/chevrons-down-up.svg".into(), label: "Collapse folders".into(), command: "files.collapse_all".into(), args: json!({}) });
-            }
-            if state.file_path().is_some() {
-                tools.push(helper_bar::BarAction { icon: "mods/workspace-chrome/pin.svg".into(), label: "Move to canvas".into(), command: "panel.to_canvas".into(), args: json!({}) });
-            }
-            if plan.is_none() {
-                let label = if state.doc.panel.tree_hidden { "Show file tree" } else { "Hide file tree" };
-                tools.push(helper_bar::BarAction { icon: "mods/workspace-chrome/panel-right.svg".into(), label: label.into(), command: "panel.tree".into(), args: json!({}) });
-            }
-            // A plan's header keeps its room for the decision and Send all.
-            let folded = if width < 520. || plan.is_some() { std::mem::take(&mut tools) } else { Vec::new() };
-            // A local file tab's name is a ghost field: a hover tint, a border once clicked.
-            let renamable = state.file.as_ref().filter(|tab| matches!(tab, canvas::PanelTab::File { role: canvas::FileRole::Doc, .. }))
-                .and_then(canvas::PanelTab::file).filter(|path| crate::subs::transcript_title(path).is_none()
-                    && file_view::file_access(Path::new(path.as_str())) == file_view::FileAccess::Editable
-                    && self.panel_space().is_none_or(|space| space.machine.is_none()))
-                .cloned();
-            let header = match &renamable {
-                Some(_) => header.rsplit_once(" / ").map_or(String::new(), |(parent, _)| format!("{parent} /")),
-                None => header,
-            };
-            let name_field = renamable.map(|path| self.file_name_field(path, cx));
-            let name_field_absent = name_field.is_none();
-            // Who gets the comments, and Send all. A plan under review shows its decision buttons instead.
-            let comment_bar = state.file_path().filter(|path| state.shown_mode(&FileHost::Panel, path) == FileMode::Preview)
-                .map(|path| if plan.is_some() { crate::comments::Target::Plan(path.into()) } else { crate::comments::Target::File(path.into()) })
-                .filter(|target| state.has_comments(target))
-                .and_then(|target| self.comment_header(&target, cx));
-            let one_line = plan.is_none() && comment_bar.is_none();
-            panel = panel.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .px(px(12.))
-                    .when(one_line, |d| d.h(px(36.)))
-                    .when(!one_line, |d| d.min_h(px(36.)).py(px(4.)).flex_wrap())
-                    .flex_none()
-                    .border_b_1()
-                    .border_color(c("border"))
-                    .when(!name_field_absent, |d| d.child(div().flex_none().max_w(px(240.)).truncate().text_size(px(12.))
-                        .text_color(c("muted-foreground")).child(header.clone())))
-                    .children(name_field)
-                    .when(name_field_absent, |d| d.child(div().id("panel-file-hint").flex_1().min_w_0().text_ellipsis().text_size(px(12.))
-                        .text_color(c("muted-foreground"))
-                        .child(header)))
-                    .when(!name_field_absent, |d| d.child(div().flex_1()))
-                    .when_some(plan_preview
-                        .and_then(|path| self.plan_reviews.get(path).map(|review| (path, review))), |d, (path, review)| {
-                        let codex = review.request.harness == crate::plan_review::Harness::Codex;
-                        let commented = state.has_comments(&crate::comments::Target::Plan(review.request.path.clone()));
-                        let mut actions = plan_actions(codex, commented, review.revision != review.request.sha256).into_iter();
-                        let Some((label, action)) = actions.next() else { return d };
-                        let rest: Vec<_> = actions.collect();
-                        let review = review.id.0;
-                        let args = json!({"path":path,"review":review,"action":action});
-                        let path = path.clone();
-                        d.child(div().flex().flex_none().items_center().h(px(24.)).rounded(px(ui::RADIUS_SM)).overflow_hidden().bg(c("hover"))
-                            .child(div().id("plan-decide").flex().items_center().px(px(8.)).h_full().cursor_pointer()
-                                .role(gpui::Role::Button).aria_label(label).text_size(px(12.)).text_color(c("foreground"))
-                                .hover(|s| s.bg(c("border")))
-                                .on_click(cx.listener(move |this, _, window, cx| this.run("plan.decide", args.clone(), window, cx)))
-                                .child(label))
-                            .when(!rest.is_empty(), |d| d.child(div().id("plan-decide-menu").flex().items_center().justify_center().w(px(22.)).h_full()
-                                .role(gpui::Role::Button).aria_label("More plan actions").tooltip(strip_tooltip("More plan actions".into(), None))
-                                .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("border")))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let items = rest.iter().map(|(label, action)| Item::new(*label, "plan.decide", json!({"path":path,"review":review,"action":action}))).collect();
-                                    this.open_list_menu(items, None, window, cx);
-                                }))
-                                .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground"))))))
-                    })
-                    .children(comment_bar)
-                    .children(tools.into_iter().map(|action| {
-                        let (command, args) = (action.command.clone(), action.args.clone());
-                        panel_button(SharedString::from(format!("panel-tool-{}", action.command)), action.icon, c("muted-foreground"), c("hover"))
-                            .aria_label(action.label.clone())
-                            .tooltip(strip_tooltip(action.label.to_string(), Some(&action.command)))
-                            .on_click(cx.listener(move |this, _, window, cx| this.run(&command, args.clone(), window, cx)))
-                    }))
-                    // An agent transcript is read, not edited.
-                    .when(state.file_path().is_some_and(|f| file_kind(Path::new(f)) != FileKind::Word
-                        && file_view::file_access(Path::new(f)) == file_view::FileAccess::Editable), |d| {
-                        let editors = self.panel_editors();
-                        let choice = state.doc.panel.editor.as_deref()
-                            .filter(|key| *key == "here" || editors.iter().any(|e| e.key == *key))
-                            .unwrap_or_else(|| editors.first().map(|e| e.key.as_str()).unwrap_or("here"));
-                        let editor = editors.iter().find(|e| e.key == choice);
-                        // The editor's own icon names it; its full name is the tooltip.
-                        let (label, tip) = editor.map_or(("Edit", "Edit here".to_owned()), |e| ("Open", format!("Open in {}", e.name)));
-                        let icon = editor.map(|e| e.icon.clone()).unwrap_or_else(|| "mods/workspace-chrome/square-pen.svg".into());
-                        let tint = editor.is_none_or(|e| e.tint);
-                        let choice = choice.to_owned();
-                        let path = state.file_path().cloned().unwrap();
-                        let menu_path = path.clone();
-                        d.child(div().flex().flex_none().items_center().h(px(24.)).border_1().border_color(c("border")).rounded(px(ui::RADIUS_SM)).overflow_hidden()
-                            .child(div().id("panel-editor").flex().items_center().gap(px(6.)).px(px(8.)).h_full().cursor_pointer()
-                                .role(gpui::Role::Button).aria_label(tip.clone()).tooltip(strip_tooltip(tip, None))
-                                .text_size(px(12.)).text_color(c("foreground")).hover(|s| s.bg(c("hover")))
-                                .on_click(cx.listener(move |this, _, window, cx| this.panel_editor(&json!({"choice":choice,"path":path}), window, cx)))
-                                .child(icon_element(&icon, tint, px(14.), c("foreground"))).child(label))
-                            .child(div().id("panel-editor-menu").flex().items_center().justify_center().w(px(22.)).h_full()
-                                .role(gpui::Role::Button).aria_label("Choose editor").tooltip(strip_tooltip("Choose editor".into(), None))
-                                .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("hover")))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let editors: Vec<Value> = this.panel_editors().iter().map(|e| json!({"key":e.key,"name":e.name,"icon":e.icon,"tint":e.tint})).collect();
-                                    this.open_menu(MenuTab::CanvasEditors, json!({"path":menu_path,"editors":editors}), None, window, cx);
-                                    this.check_editors(window, cx);
-                                }))
-                                .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground")))))
-                    })
-                    .child(panel_button("panel-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover"))
-                        .aria_label("More")
-                        .tooltip(strip_tooltip("More".into(), None))
-                        .debug_selector(|| "panel-more".into())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
-                            let mut items: Vec<Item> = folded.iter().map(|a| Item::new(a.label.to_string(), &a.command, a.args.clone()).icon(a.icon.to_string(), true)).collect();
-                            if !items.is_empty() { items.push(Item::heading("")); }
-                            if let Some(path) = this.canvas_state.file_path() {
-                                items.push(Item::new("Copy path", "file.copy_path", json!({"path": path})).icon("icons/copy.svg", true));
-                            }
-                            items.push(Item::new("Auto save", "files.auto_save", json!({"on": !on})).checked(on));
-                            this.open_list_menu(items, None, window, cx);
-                        }))),
-            );
-            let mut body = div().flex().flex_1().min_h_0();
-            // With no file open and no room beside it for the empty preview, the tree is the panel.
-            let tree_alone = tree_visible && state.file_path().is_none() && width < TREE_WIDTH + PREVIEW_ROOM;
-            if let Some(path) = state.file_path() {
-                body = body.child(self.file_body(path, FileHost::Panel, cx));
-            } else if !tree_alone {
-                // Focusable, so a paste here opens the copied file (`paste_open_file`).
-                body = body.child(
-                    div().id("panel-empty").track_focus(&self.panel_paste_focus).flex_1().min_w_0().px(px(12.)).flex().items_center().justify_center().text_center()
-                        .text_size(px(12.)).text_color(c("muted-foreground"))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.panel_paste_focus.focus(window, cx)))
-                        .child("Select a file to preview it, or paste a copied file"),
-                );
-            }
-            if tree_alone {
-                body = body.child(div().debug_selector(|| "panel-tree".into()).flex_1().min_w_0().h_full().child(self.render_slot("canvas-tree", cx)));
-            } else if tree_visible {
-                body = body.child(tree_column(cx));
-            }
-            panel = panel.child(body);
-            }
-            row = row.child(panel);
-        }
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let bar = self.canvas_strip(frame, bar, above_panel, [!owns_left, !owns_right], cx);
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-        let bar = {
-            let _ = owns_right;
-            bar.children(above_panel.map(|(strip, width)| self::above_panel(div().child(strip), width)))
-        };
-        div().relative().size_full().flex().flex_col().child(bar).child(row)
-            .when(self.canvas_state.resizing, |d| d.child(surface::edge_drag(Self::drag_panel, |this| this.canvas_state.resizing = false, cx)))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    this.canvas_state.drag = None;
-                    this.canvas_state.space_drag = None;
-                }),
-            )
-            .into_any_element()
+            .on_click(cx.listener(|this, _, window, cx| this.tile_canvas(true, window, cx))))
+            .children(dock_buttons)
     }
 
-    /// Sets the Files panel's width from the pointer at window `x`.
-    fn drag_panel(&mut self, x: f32, window: &mut Window, cx: &mut Context<Self>) {
-        let total = f32::from(window.viewport_size().width);
-        // The panel ends where the orchestrator starts, when that stands to its right.
-        let width = total - self.orchestrator_right_inset(window) - x;
-        self.canvas_state.panel_expanded = false;
-        self.canvas_state.doc.panel.width = Some(width.clamp(360., ((total - self.orchestrator_inset(window)) * 0.75).max(360.)));
-        self.canvas_changed(cx);
+    /// An open tab: a file under its header, or a docked pane under its own.
+    fn file_page(&self, cx: &mut Context<Self>) -> Div {
+        let state = &self.canvas_state;
+        let bounds = self.bounds.clone();
+        let width = bounds.borrow().get("canvas-panel").map_or(800., |b| f32::from(b.size.width));
+        let mut panel = div().debug_selector(|| "canvas-panel".into())
+            .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("canvas-panel".into(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
+                if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
+            }))
+            .relative().size_full().overflow_hidden().flex().flex_col();
+        // An open page's own tabs, until one strip holds them all (#259).
+        if let Some(id) = state.active_panel_pane() && let Some(tabs) = self.browser_tabs(id, browser::Host::Pane, cx) {
+            panel = panel.child(div().flex().flex_none().items_center().h(px(BAR)).px(px(TAB_INSET)).gap(px(4.)).bg(c("chrome"))
+                .child(div().flex().flex_1().min_w_0().h_full().items_center().overflow_hidden().child(tabs))
+                .child(self.browser_tab_add(id, cx))
+                .child(self.browser_tab_actions(id, browser::Host::Pane, cx)));
+        }
+        let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
+        if let Some((header, body)) = docked {
+            return panel.child(header).child(div().flex().flex_col().flex_1().min_h_0().w_full().child(body));
+        }
+        let plan = match state.file.as_ref() {
+            Some(canvas::PanelTab::File { path, role: canvas::FileRole::Plan, .. }) => Some(path),
+            _ => None,
+        };
+        let plan_preview = plan.filter(|path| state.shown_mode(&FileHost::Panel, path) == FileMode::Preview);
+
+        let root = self.panel_space().map(|s| s.folder.clone());
+        let path = state.file_path().map(String::as_str).or(root.as_deref()).unwrap_or("");
+        let header = if plan.is_some() {
+            String::new()
+        } else {
+            match (crate::subs::transcript_title(path), file_view::file_access(Path::new(path))) {
+                (Some(_), _) => "Sub-agent · read-only".to_owned(),
+                (None, file_view::FileAccess::ReadOnly(file_view::ReadOnly::Branch { branch, rel })) =>
+                    format!("{branch} · read-only · {}", rel.replace('/', " / ")),
+                (None, file_view::FileAccess::Editable | file_view::FileAccess::ReadOnly(file_view::ReadOnly::Transcript)) =>
+                    canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home()))),
+            }
+        };
+        // The header's icon tools, left to right. A narrow panel folds them into More, each a
+        // row with its icon, so the file's path and the Open button keep their room.
+        let mut tools: Vec<helper_bar::BarAction> = Vec::new();
+        if let Some(path) = state.file_path().filter(|path| file_view::can_preview(Path::new(path))
+            && (plan.is_none() || plan_preview.is_some())) {
+            let mut action = file_view::mode_action(path, state.shown_mode(&FileHost::Panel, path), None);
+            if plan.is_some() { (action.icon, action.label) = ("mods/workspace-chrome/square-pen.svg".into(), "Edit plan".into()); }
+            tools.push(action);
+        }
+        if let Some(path) = state.file_path() {
+            tools.push(helper_bar::BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"path":path}) });
+        }
+        if let Some(path) = state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))) {
+            tools.push(helper_bar::BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
+        }
+        if state.file_path().is_some() {
+            tools.push(helper_bar::BarAction { icon: "mods/workspace-chrome/pin.svg".into(), label: "Move to canvas".into(), command: "panel.to_canvas".into(), args: json!({}) });
+        }
+        // A plan's header keeps its room for the decision and Send all.
+        let folded = if width < 520. || plan.is_some() { std::mem::take(&mut tools) } else { Vec::new() };
+        // A local file tab's name is a ghost field: a hover tint, a border once clicked.
+        let renamable = state.file.as_ref().filter(|tab| matches!(tab, canvas::PanelTab::File { role: canvas::FileRole::Doc, .. }))
+            .and_then(canvas::PanelTab::file).filter(|path| crate::subs::transcript_title(path).is_none()
+                && file_view::file_access(Path::new(path.as_str())) == file_view::FileAccess::Editable
+                && self.panel_space().is_none_or(|space| space.machine.is_none()))
+            .cloned();
+        let header = match &renamable {
+            Some(_) => header.rsplit_once(" / ").map_or(String::new(), |(parent, _)| format!("{parent} /")),
+            None => header,
+        };
+        let name_field = renamable.map(|path| self.file_name_field(path, cx));
+        let name_field_absent = name_field.is_none();
+        // Who gets the comments, and Send all. A plan under review shows its decision buttons instead.
+        let comment_bar = state.file_path().filter(|path| state.shown_mode(&FileHost::Panel, path) == FileMode::Preview)
+            .map(|path| if plan.is_some() { crate::comments::Target::Plan(path.into()) } else { crate::comments::Target::File(path.into()) })
+            .filter(|target| state.has_comments(target))
+            .and_then(|target| self.comment_header(&target, cx));
+        let one_line = plan.is_none() && comment_bar.is_none();
+        let panel = panel.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(12.))
+                .when(one_line, |d| d.h(px(36.)))
+                .when(!one_line, |d| d.min_h(px(36.)).py(px(4.)).flex_wrap())
+                .flex_none()
+                .border_b_1()
+                .border_color(c("border"))
+                .when(!name_field_absent, |d| d.child(div().flex_none().max_w(px(240.)).truncate().text_size(px(12.))
+                    .text_color(c("muted-foreground")).child(header.clone())))
+                .children(name_field)
+                .when(name_field_absent, |d| d.child(div().id("panel-file-hint").flex_1().min_w_0().text_ellipsis().text_size(px(12.))
+                    .text_color(c("muted-foreground"))
+                    .child(header)))
+                .when(!name_field_absent, |d| d.child(div().flex_1()))
+                .when_some(plan_preview
+                    .and_then(|path| self.plan_reviews.get(path).map(|review| (path, review))), |d, (path, review)| {
+                    let codex = review.request.harness == crate::plan_review::Harness::Codex;
+                    let commented = state.has_comments(&crate::comments::Target::Plan(review.request.path.clone()));
+                    let mut actions = plan_actions(codex, commented, review.revision != review.request.sha256).into_iter();
+                    let Some((label, action)) = actions.next() else { return d };
+                    let rest: Vec<_> = actions.collect();
+                    let review = review.id.0;
+                    let args = json!({"path":path,"review":review,"action":action});
+                    let path = path.clone();
+                    d.child(div().flex().flex_none().items_center().h(px(24.)).rounded(px(ui::RADIUS_SM)).overflow_hidden().bg(c("hover"))
+                        .child(div().id("plan-decide").flex().items_center().px(px(8.)).h_full().cursor_pointer()
+                            .role(gpui::Role::Button).aria_label(label).text_size(px(12.)).text_color(c("foreground"))
+                            .hover(|s| s.bg(c("border")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.run("plan.decide", args.clone(), window, cx)))
+                            .child(label))
+                        .when(!rest.is_empty(), |d| d.child(div().id("plan-decide-menu").flex().items_center().justify_center().w(px(22.)).h_full()
+                            .role(gpui::Role::Button).aria_label("More plan actions").tooltip(strip_tooltip("More plan actions".into(), None))
+                            .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("border")))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let items = rest.iter().map(|(label, action)| Item::new(*label, "plan.decide", json!({"path":path,"review":review,"action":action}))).collect();
+                                this.open_list_menu(items, None, window, cx);
+                            }))
+                            .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground"))))))
+                })
+                .children(comment_bar)
+                .children(tools.into_iter().map(|action| {
+                    let (command, args) = (action.command.clone(), action.args.clone());
+                    panel_button(SharedString::from(format!("panel-tool-{}", action.command)), action.icon, c("muted-foreground"), c("hover"))
+                        .aria_label(action.label.clone())
+                        .tooltip(strip_tooltip(action.label.to_string(), Some(&action.command)))
+                        .on_click(cx.listener(move |this, _, window, cx| this.run(&command, args.clone(), window, cx)))
+                }))
+                // An agent transcript is read, not edited.
+                .when(state.file_path().is_some_and(|f| file_kind(Path::new(f)) != FileKind::Word
+                    && file_view::file_access(Path::new(f)) == file_view::FileAccess::Editable), |d| {
+                    let editors = self.panel_editors();
+                    let choice = state.doc.panel.editor.as_deref()
+                        .filter(|key| *key == "here" || editors.iter().any(|e| e.key == *key))
+                        .unwrap_or_else(|| editors.first().map(|e| e.key.as_str()).unwrap_or("here"));
+                    let editor = editors.iter().find(|e| e.key == choice);
+                    // The editor's own icon names it; its full name is the tooltip.
+                    let (label, tip) = editor.map_or(("Edit", "Edit here".to_owned()), |e| ("Open", format!("Open in {}", e.name)));
+                    let icon = editor.map(|e| e.icon.clone()).unwrap_or_else(|| "mods/workspace-chrome/square-pen.svg".into());
+                    let tint = editor.is_none_or(|e| e.tint);
+                    let choice = choice.to_owned();
+                    let path = state.file_path().cloned().unwrap();
+                    let menu_path = path.clone();
+                    d.child(div().flex().flex_none().items_center().h(px(24.)).border_1().border_color(c("border")).rounded(px(ui::RADIUS_SM)).overflow_hidden()
+                        .child(div().id("panel-editor").flex().items_center().gap(px(6.)).px(px(8.)).h_full().cursor_pointer()
+                            .role(gpui::Role::Button).aria_label(tip.clone()).tooltip(strip_tooltip(tip, None))
+                            .text_size(px(12.)).text_color(c("foreground")).hover(|s| s.bg(c("hover")))
+                            .on_click(cx.listener(move |this, _, window, cx| this.panel_editor(&json!({"choice":choice,"path":path}), window, cx)))
+                            .child(icon_element(&icon, tint, px(14.), c("foreground"))).child(label))
+                        .child(div().id("panel-editor-menu").flex().items_center().justify_center().w(px(22.)).h_full()
+                            .role(gpui::Role::Button).aria_label("Choose editor").tooltip(strip_tooltip("Choose editor".into(), None))
+                            .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("hover")))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let editors: Vec<Value> = this.panel_editors().iter().map(|e| json!({"key":e.key,"name":e.name,"icon":e.icon,"tint":e.tint})).collect();
+                                this.open_menu(MenuTab::CanvasEditors, json!({"path":menu_path,"editors":editors}), None, window, cx);
+                                this.check_editors(window, cx);
+                            }))
+                            .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground")))))
+                })
+                .child(panel_button("panel-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover"))
+                    .aria_label("More")
+                    .tooltip(strip_tooltip("More".into(), None))
+                    .debug_selector(|| "panel-more".into())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let mut items: Vec<Item> = folded.iter().map(|a| Item::new(a.label.to_string(), &a.command, a.args.clone()).icon(a.icon.to_string(), true)).collect();
+                        if !items.is_empty() { items.push(Item::heading("")); }
+                        if let Some(path) = this.canvas_state.file_path() {
+                            items.push(Item::new("Copy path", "file.copy_path", json!({"path": path})).icon("icons/copy.svg", true));
+                        }
+                        items.push(Item::new("Auto save", "files.auto_save", json!({"on": !on})).checked(on));
+                        this.open_list_menu(items, None, window, cx);
+                    }))),
+        );
+        panel.children(state.file_path().map(|path| div().flex().flex_1().min_h_0().child(self.file_body(path, FileHost::Panel, cx))))
     }
 }
-
-/// Width of the Files tree column beside a file or a docked pane.
-pub(super) const TREE_WIDTH: f32 = 275.;
-/// The least the empty preview gets beside the tree.
-const PREVIEW_ROOM: f32 = 240.;
 
 /// The width of one shortcut hint row: two columns and the gap.
 const HINTS_WIDTH: f32 = 332.;
@@ -6833,11 +6480,11 @@ pub(super) const CELL_SLOT: &str = "canvas:";
 /// The margin around a strip tooltip's pill.
 const TOOLTIP_MARGIN: f32 = 4.;
 
-/// The top strip's bottom edge in window coordinates, measured as it paints.
+/// The tab row's bottom edge in window coordinates, measured as it paints.
 struct StripBottom(Pixels);
 impl Global for StripBottom {}
 
-/// Hangs a tooltip 1 px below the top strip, whether its button is a full-height tab or a
+/// Hangs a tooltip 1 px below the tab row, whether its button is a full-height tab or a
 /// smaller icon. GPUI places a tooltip right under the element it belongs to (its anchor), so
 /// the pill is padded down by the difference.
 struct PinnedTooltip(AnyView, Pixels);
@@ -6854,15 +6501,7 @@ fn pin_below_strip(view: AnyView, window: &mut Window, cx: &mut App) -> AnyView 
     cx.new(|_| PinnedTooltip(view, pad.max(Pixels::ZERO))).into()
 }
 
-/// The bar's part above the open side panel, as wide as the panel. The panel's left border runs
-/// through it, from the top of the window down.
-pub(super) fn above_panel(content: Div, width: f32) -> Div {
-    div().flex().flex_none().h_full()
-        .child(div().debug_selector(|| "panel-separator".into()).flex_none().w(px(1.)).h_full().bg(c("border")))
-        .child(content.flex().flex_none().items_center().w(px(width)).h_full().bg(c("chrome")))
-}
-
-/// A tooltip for a top-strip button: `strip_tooltip`, pinned just below the strip.
+/// A tooltip for a tab row button: `strip_tooltip`, pinned just below the row.
 pub(super) fn top_strip_tooltip(label: String, command: Option<&str>) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> {
     let tooltip = strip_tooltip(label, command);
     move |window, cx| {
@@ -6921,7 +6560,7 @@ pub(super) fn path_tooltip(label: String, path: &str) -> impl Fn(&mut Window, &m
     move |_, cx| cx.new(|_| StripTooltip(label.clone().into(), None, path.clone())).into()
 }
 
-/// `path_tooltip`, pinned just below the top strip like `top_strip_tooltip`.
+/// `path_tooltip`, pinned just below the tab row like `top_strip_tooltip`.
 pub(super) fn top_strip_path_tooltip(label: String, path: &str) -> impl Fn(&mut Window, &mut App) -> AnyView + use<> {
     let tooltip = path_tooltip(label, path);
     move |window, cx| {
@@ -6957,7 +6596,7 @@ fn action_binding(keys: &[(String, String, String)], command: &str) -> Option<St
         } else {
             name == command && args.is_empty()
         }
-    }).min_by_key(|(section, _, _)| match section.as_str() { "canvas-mode" => 0, "layout:main" => 1, "global" => 2, _ => 3 })
+    }).min_by_key(|(section, _, _)| match section.as_str() { "canvas-mode" => 0, "canvas" => 1, "global" => 2, _ => 3 })
         .map(|(_, key, _)| key.clone())
 }
 
@@ -7106,7 +6745,7 @@ fn folder_space<'a>(model: &'a model::Model, folder: &Path, current: Option<&str
         .max_by_key(|space| (Path::new(&space.folder).components().count(), Some(space.id.as_str()) == current))
 }
 
-/// The spaces shown as top strip tabs, in tab order (⌘1..9 count these).
+/// The spaces shown in the spaces strip, in order (⌘1..9 count these).
 pub(super) fn strip_spaces(model: &model::Model) -> Vec<String> {
     model.spaces.iter().filter(|s| !root_space(s)).map(|s| s.id.clone()).collect()
 }
@@ -7213,24 +6852,6 @@ impl Ring {
         let el = el.border_1().border_color(self.color);
         if self.width <= 1. { return el; }
         el.shadow(vec![gpui::BoxShadow { color: self.color, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(self.width - 1.), inset: false }])
-    }
-}
-
-#[cfg(test)]
-mod files_button_tests {
-    #[test]
-    fn files_button_restores_file_tabs_and_cycles_through_the_tree() {
-        use super::files_button;
-        use crate::canvas::PanelTab::{self, Pane};
-
-        let file = PanelTab::doc("/tmp/example.txt");
-        let browser = Pane("browser".into());
-        assert_eq!(files_button(false, None, None), (true, None));
-        assert_eq!(files_button(false, None, Some(&browser)), (true, None));
-        assert_eq!(files_button(false, None, Some(&file)), (true, Some(file.clone())));
-        assert_eq!(files_button(true, Some(&browser), None), (true, None));
-        assert_eq!(files_button(true, Some(&file), None), (true, None));
-        assert_eq!(files_button(true, None, None), (false, None));
     }
 }
 
@@ -7891,7 +7512,7 @@ mod input_tests {
                 if hide {
                     this.canvas_command("panel.close", window, cx);
                 } else {
-                    this.select_panel_tab(Some(canvas::PanelTab::doc(next)), window, cx);
+                    this.select_panel_tab(canvas::PanelTab::doc(next), window, cx);
                 }
                 let overlay = this.overlays.last().unwrap();
                 let copy = &this.copies[&overlay.slot];
@@ -7916,7 +7537,7 @@ mod input_tests {
                 assert_eq!(this.canvas_state.file_path().map(String::as_str), selected);
                 assert!(!this.canvas_state.dirty.contains_key(path));
                 if !hide {
-                    this.select_panel_tab(Some(canvas::PanelTab::doc(path)), window, cx);
+                    this.select_panel_tab(canvas::PanelTab::doc(path), window, cx);
                     this.set_file_mode(path, FileMode::Source, None, window, cx).unwrap();
                     this.panel_editor(&json!({"path":path,"dirty":true}), window, cx);
                 }
@@ -8821,14 +8442,14 @@ mod input_tests {
             this.open_preview(json!({"path":plan_path,"role":"plan"}), true, window, cx);
         });
         cx.run_until_parked();
-        assert!(view.read_with(cx, |this, _| this.panel_mods().iter().all(|(slot, _)| slot != "canvas-tree")));
+        assert!(view.read_with(cx, |this, _| this.panel_mods().iter().any(|(slot, _)| slot == "canvas-tree")), "the files stay beside a plan");
         view.update_in(cx, |this, window, cx| {
-            this.select_panel_tab(Some(crate::canvas::PanelTab::doc(doc_path.clone())), window, cx);
+            this.select_panel_tab(crate::canvas::PanelTab::doc(doc_path.clone()), window, cx);
         });
         cx.run_until_parked();
         assert!(view.read_with(cx, |this, _| this.panel_mods().iter().any(|(slot, _)| slot == "canvas-tree")));
         view.update_in(cx, |this, window, cx| {
-            this.select_panel_tab(Some(crate::canvas::PanelTab::plan(plan_path.clone(), None, None)), window, cx);
+            this.select_panel_tab(crate::canvas::PanelTab::plan(plan_path.clone(), None, None), window, cx);
         });
         cx.run_until_parked();
         assert!(!view.read_with(cx, |this, _| this.canvas_state.doc.panel.tree_hidden));
@@ -9206,6 +8827,8 @@ mod tile_tests {
             ])).unwrap();
             for t in ["t1", "t2", "t3"] { this.live.insert(t.into(), json!({})); }
             this.canvas_state.selected = vec!["t1".into(), "t2".into(), "t3".into()];
+            // The file column stays: sliding shut, it would cover the left tile for a moment.
+            this.person.tile_close_dock = false;
             this.tile_canvas(true, window, cx);
             this.canvas_state.settle_for_test();
             cx.notify();
@@ -9349,18 +8972,22 @@ mod tile_tests {
         cx.run_until_parked();
         assert_eq!(state(cx), (true, tiled_camera, tiled.clone()));
 
-        // Resizing the window re-tiles to the new size (checked after the panel, which must not).
-        // The Files panel resizes the canvas but never re-tiles.
+        // The file column makes the canvas narrower, and the tiles follow it there and back.
         let before = view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"].size.width);
-        view.update_in(cx, |this, window, cx| { this.canvas_state.files = true; this.sync(window, cx); cx.notify(); });
-        cx.run_until_parked();
-        view.update_in(cx, |_, _, cx| cx.notify());
-        cx.run_until_parked();
-        assert!(view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"].size.width) < before, "the panel narrowed the canvas");
-        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()), "opening the panel keeps every tile as it was");
-        view.update_in(cx, |this, window, cx| { this.canvas_state.files = false; this.sync(window, cx); cx.notify(); });
-        cx.run_until_parked();
-        assert_eq!(state(cx), (true, tiled_camera, tiled.clone()));
+        for hidden in [false, true] {
+            view.update_in(cx, |this, window, cx| { this.canvas_state.doc.panel.tree_hidden = hidden; this.sync(window, cx); cx.notify(); });
+            cx.run_until_parked();
+            view.update_in(cx, |_, _, cx| cx.notify());
+            cx.run_until_parked();
+            let width = view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"].size.width);
+            if hidden {
+                assert_eq!((width, state(cx)), (before, (true, tiled_camera, tiled.clone())), "and back");
+            } else {
+                assert!(width < before, "the files narrowed the canvas");
+                assert!(state(cx).0 && state(cx).2 != tiled, "the tiles keep to it");
+            }
+        }
+        // Resizing the window re-tiles to the new size.
         cx.simulate_resize(gpui::size(px(900.), px(600.)));
         cx.run_until_parked();
         view.update_in(cx, |_, _, cx| cx.notify());
@@ -9429,6 +9056,11 @@ mod tile_tests {
         assert_eq!(delta, 1);
     }
 
+    /// The file tree and the status bar are mods: each redraws the window once when it first shows.
+    fn settle_mods(cx: &mut gpui::VisualTestContext) {
+        for _ in 0..10 { cx.executor().advance_clock(std::time::Duration::from_millis(500)); cx.run_until_parked(); }
+    }
+
     #[test]
     #[cfg_attr(windows, ignore = "fails on Windows CI, see issue #142")]
     fn pane_replay_check() { in_own_process("window::canvas_view::tile_tests::panes_repaint_only_when_changed"); }
@@ -9450,6 +9082,7 @@ mod tile_tests {
             cx.notify();
         });
         cx.run_until_parked();
+        settle_mods(cx);
         let terminals = view.read_with(cx, |this, _| (1..=5).map(|i| this.terms[&super::cell_slot(&format!("t{i}"))].view.clone()).collect::<Vec<_>>());
         let painted = || crate::bench::PANE_PAINTS.load(std::sync::atomic::Ordering::Relaxed);
         // Panes painted while `act` runs and the window settles (a test window may draw inside `act`).
@@ -9489,8 +9122,8 @@ mod tile_tests {
             for t in ["t2", "t3"] { this.live.insert(t.into(), json!({"status":"idle"})); }
             cx.notify();
         });
-        cx.executor().advance_clock(std::time::Duration::from_millis(100));
-        cx.run_until_parked();
+        // Settles like the start did: the headers follow the next status sync.
+        for _ in 0..20 { panes_painted(cx, &step); }
         assert_eq!(panes_painted(cx, &step), 0, "nobody works: nothing turns");
     }
 
@@ -9509,10 +9142,13 @@ mod tile_tests {
             this.live.insert("t1".into(), json!({}));
             this.sync(window, cx);
             this.canvas_state.settle_for_test();
-            let space = this.model.spaces[0].id.clone();
+            this.model.add_space("sp1", "one", "/tmp", crate::model::Tab::new("tab-1", "", "pane-1", "t9"));
+            this.sync(window, cx);
+            let space = "sp1".to_owned();
             this.rename_canvas(super::Rename::Space(space), window, cx);
         });
         cx.run_until_parked();
+        settle_mods(cx);
         let input = view.read_with(cx, |this, _| this.canvas_state.rename.as_ref().unwrap().1.clone());
         let before = crate::bench::PANE_PAINTS.load(std::sync::atomic::Ordering::Relaxed);
         input.update_in(cx, |input, window, cx| input.set_value("typed", window, cx));
@@ -9539,6 +9175,7 @@ mod tile_tests {
             cx.notify();
         });
         cx.run_until_parked();
+        settle_mods(cx);
         let before = view.read_with(cx, |this, _| this.renders);
         assert!(before > 0, "the canvas must have rendered before the idle check");
         cx.executor().advance_clock(std::time::Duration::from_secs(2));
@@ -10161,7 +9798,7 @@ mod hint_tests {
 
     #[test]
     fn tooltip_keys_prefer_canvas_then_layout_then_global() {
-        let mut rows: Vec<_> = [("mod:test", "q"), ("global", "cmd-x"), ("layout:main", "cmd-w"), ("canvas-mode", "x")]
+        let mut rows: Vec<_> = [("mod:test", "q"), ("global", "cmd-x"), ("canvas", "cmd-w"), ("canvas-mode", "x")]
             .into_iter().map(|(section, key)| (section.into(), key.into(), "canvas.close".into())).collect();
         for expected in ["x", "cmd-w", "cmd-x", "q"] {
             assert_eq!(super::action_key(&rows, "canvas.close"), Some(crate::keys::pretty(expected)));

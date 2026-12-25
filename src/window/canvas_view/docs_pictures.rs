@@ -192,7 +192,7 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
 }
 
 fn take(scene: &Scene, theme: &str, out: &Path) {
-    write_test_home("unused", "", serde_json::from_str(include_str!("../../../defaults/layouts/main.json")).unwrap());
+    write_test_home("unused", "", serde_json::from_str(include_str!("../../../defaults/layouts/docked.json")).unwrap());
     let home = crate::mods::app_dir();
     // Paths under it read as ~/harbor. This process is the scene's own.
     unsafe { std::env::set_var("HOME", person_home()) };

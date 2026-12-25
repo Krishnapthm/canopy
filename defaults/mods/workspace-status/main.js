@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, ui, run, openOverlay } from "canopy";
+import { spaces, agents, panes, props, theme, ui, run, openOverlay } from "canopy";
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 
@@ -23,8 +23,8 @@ export default class WorkspaceStatus extends View {
     const colorDot = (color, status) => div().size(6).rounded(3).flex_none().bg(color)
       .when(status in BLINK, el => el.loop("opacity", { from: 1, to: 0.25, period: BLINK[status] }));
     const chip = (id) => h_flex().id(id).gap(6).items_center().px(6).h(18).rounded(ui.size.radiusSm).cursor_pointer().hover(s => s.bg(t.hover));
-    // No fill or rule of its own: the layout fades the content above into the bar.
-    return h_flex().size_full().px(12).gap(12).items_center().text_size(11.8).text_color(t.muted)
+    // In the canvas's bottom bar (`canvas` prop) the chips stand between other controls; as a block they fill it.
+    return h_flex().when(!props()?.canvas, el => el.size_full().px(12)).gap(12).items_center().text_size(11.8).text_color(t.muted)
       .children(shown.map(a => {
         const paneTint = tint(allPanes.find(p => p.pane === a.pane)?.color);
         return chip(`agent-${a.address}`)

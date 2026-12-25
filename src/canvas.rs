@@ -712,7 +712,7 @@ impl Pane {
     }
 }
 
-/// A tab in the Files panel: a file, or a pane docked there. Ordinary files keep their legacy
+/// A tab beside the canvas's own: a file, or a pane docked there. Ordinary files keep their legacy
 /// absolute-path string; plan files save their role, opener, and hidden pane id.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -805,17 +805,25 @@ pub struct Panel {
     /// Spaces where an unlinked file tab was opened. Pane tabs use their pane's space.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub file_spaces: std::collections::BTreeMap<String, Vec<Option<SpaceId>>>,
+    /// The file column is hidden, in every space.
     #[serde(default)]
     pub tree_hidden: bool,
+    /// Its width, once dragged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_width: Option<f32>,
+    /// The spaces strip shows whole names.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_open: bool,
     #[serde(default)]
     pub editor: Option<String>,
     /// The previous format's last file-tree space, used to place legacy file tabs.
     #[serde(default)]
     pub space: Option<String>,
+    /// The width of the panel files used to open in. Unused; kept so an older Canopy finds it.
     pub width: Option<f32>,
 }
 
-/// The model's space identifier as stored by the Files panel.
+/// The model's space identifier as stored with its tabs.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SpaceId(pub String);
@@ -1058,7 +1066,7 @@ impl Document {
         let id = self.panes.iter().find(|c| c.id == key)?.space.as_ref()?;
         self.spaces.iter().find(|s| &s.space == id)
     }
-    /// Whether a pane is docked in the Files panel (it has no place on the canvas).
+    /// Whether a pane is docked as a tab (it has no place on the canvas).
     pub fn docked(&self, id: &str) -> bool {
         self.panel.tabs.iter().any(|t| t.pane_id().is_some_and(|p| p == id))
     }
@@ -1224,11 +1232,11 @@ impl Document {
         let valid = doc.camera.is_finite()
             && doc.panes.iter().all(|c| valid_rect(c.rect.array()) && c.saved_size().is_none_or(|s| valid_rect([0., 0., s[0], s[1]])))
             && doc.spaces.iter().all(|s| valid_rect(s.rect))
-            && [doc.panel.width, doc.orchestrator.width].iter().all(|w| w.is_none_or(|w| w.is_finite() && w > 0.));
+            && [doc.panel.width, doc.panel.tree_width, doc.orchestrator.width].iter().all(|w| w.is_none_or(|w| w.is_finite() && w > 0.));
         doc.camera = doc.camera.clamped();
         Ok(valid.then_some(doc))
     }
-    /// The chat used to be a canvas pane or a Files panel tab; it has its own surface now. Takes
+    /// The chat used to be a canvas pane or a tab; it has its own surface now. Takes
     /// those off, and opens the surface if one was showing. Threads live elsewhere (thread.rs).
     fn lift_chat(&mut self) {
         let old: Vec<String> = self.panes.iter().filter(|p| matches!(&p.kind, Kind::Mod { kind, .. } if kind == OLD_CHAT))
