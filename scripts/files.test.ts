@@ -391,7 +391,7 @@ test("branch refresh removes expanded folders that disappeared and publishes the
   const loaded: string[] = [];
   Object.assign(files, {
     context, branch: "main", folders: new Set(["old", "old/nested"]), entries: new Map([["old", [{ dir: true, name: "nested" }]]]),
-    current: () => true, watch() {}, async loadFolder(path: string) {
+    current: () => true, watch() {}, retry() {}, async loadFolder(path: string) {
       loaded.push(path);
       expect(path).toEqual("");
       files.entries.set("", []);
@@ -405,6 +405,31 @@ test("branch refresh removes expanded folders that disappeared and publishes the
   expect(loaded).toEqual([""]);
   expect([...files.folders]).toEqual([]);
   expect([...files.entries.keys()]).toEqual([""]);
+});
+
+test("the file tree waits for changes and has a timer only where it cannot watch", async () => {
+  const body = source.slice(source.indexOf("  watch(root, gitDir, cx) {"), source.indexOf("\n  current(context) {"));
+  const waiting: { folder: string, done: Function, fail: Function }[] = [], timers: { ms: number, run: Function }[] = [];
+  const watchFolder = (folder: string) => new Promise((done, fail) => waiting.push({ folder, done, fail }));
+  const cx = { spawn: (fn: Function) => { fn(cx); } };
+  const make = (on: string | null) => {
+    const files = new Function("watchFolder", "props", `return new (class { ${body} })();`)(watchFolder, () => ({}));
+    return Object.assign(files, { on, context: {}, current: () => true, refreshes: 0, refresh() { this.refreshes++; }, timer: { after: (ms: number, run: Function) => { timers.push({ ms, run }); return {}; } } });
+  };
+  const tick = () => new Promise(done => setTimeout(done, 0));
+  const files = make(null);
+  files.watch("/repo", "/main/.git/worktrees/repo", cx); files.retry();
+  expect(waiting.map(w => w.folder)).toEqual(["/repo", "/main/.git/worktrees/repo"]);
+  expect(timers).toEqual([]);
+  waiting[1].done([]); await tick();
+  expect([files.refreshes, timers.map(t => t.ms)]).toEqual([1, [1000]]);
+  waiting[0].fail(new Error("too many folders")); await tick();
+  expect([files.watched, timers.map(t => t.ms)]).toEqual([null, [1000, 10000]]);
+  timers[1].run(cx);
+  expect(files.refreshes).toBe(2);
+  const remote = make("devbox");
+  remote.watch("/repo", null, cx); remote.retry(); remote.retry();
+  expect([waiting.length, timers.length]).toEqual([2, 3]);
 });
 
 test("search lists folders as well as files, the closest name first", () => {
