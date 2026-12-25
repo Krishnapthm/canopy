@@ -304,7 +304,7 @@ var d=null!=c&&c.hydratedSources||null,e=!1,f="",g=aj;null!==c&&void 0!==c&&(!0=
 function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmountComponentAtNode=function(a){if(!Vd(a))throw Error(m(40));return a._reactRootContainer?(yb(function(){Wd(null,null,a,!1,function(){a._reactRootContainer=null;a[Ja]=null})}),!0):!1};Q.unstable_batchedUpdates=Tf;Q.unstable_renderSubtreeIntoContainer=function(a,b,c,d){if(!Vd(c))throw Error(m(200));if(null==a||void 0===a._reactInternals)throw Error(m(38));return Wd(a,b,c,!1,d)};Q.version="18.3.1-next-f1338f8080-20240426"});
 })();
 </script>
-<script>(()=>{const E={onclick:'onClick',onchange:'onChange',onkeydown:'onKeyDown',onkeyup:'onKeyUp',onmouseenter:'onMouseEnter',onmouseup:'onMouseUp',ondoubleclick:'onDoubleClick',onpointerdown:'onPointerDown',onscroll:'onScroll',tabindex:'tabIndex',class:'className',for:'htmlFor'};
+<script>(()=>{const E={onclick:'onClick',onfocus:'onFocus',onblur:'onBlur',onwheel:'onWheel',onpointermove:'onPointerMove',onpointerup:'onPointerUp',readonly:'readOnly',spellcheck:'spellCheck',onchange:'onChange',onkeydown:'onKeyDown',onkeyup:'onKeyUp',onmouseenter:'onMouseEnter',onmouseup:'onMouseUp',ondoubleclick:'onDoubleClick',onpointerdown:'onPointerDown',onscroll:'onScroll',tabindex:'tabIndex',class:'className',for:'htmlFor'};
 const cam=s=>s.replace(/-(\w)/g,(_,c)=>c.toUpperCase());
 const css=s=>{const o={};s.split(';').forEach(d=>{const i=d.indexOf(':');if(i<0)return;const k=d.slice(0,i).trim();o[k.startsWith('--')?k:cam(k)]=d.slice(i+1).replace('!important','').trim()});return o};
 const get=(p,c)=>p==='true'?true:p==='false'?false:p.split('.').reduce((o,k)=>o==null?o:o[k],c);
@@ -384,6 +384,64 @@ body{margin:0}
 .stepped .strip,.compact .strip{background:linear-gradient(var(--line),var(--line)) 100% var(--h)/1px 100% no-repeat,linear-gradient(var(--side) var(--h),var(--strip) var(--h))}
 .app .sw{flex:0 1 118px;padding:0 8px!important}.sw>span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis}.stepped:not(.tight) .cm{max-width:none}
 .bl{display:flex;overflow:hidden}.bl .branch{max-width:100%}
+.ed{display:contents}.bar{display:flex}.bl:empty{display:none}.bl{flex:0 1 auto}.chips{flex:none}.br{margin-left:auto}
+.dock.peek{bottom:0;height:20px;align-items:flex-start;pointer-events:auto;width:max-content;margin:0 auto;padding:0 40px}.dock.peek>*{transform:translateY(15px);transition:transform .22s cubic-bezier(.32,.72,0,1)}.dock.peek:hover,.dock.peek:has(:focus-visible),.showdock .dock.peek{height:56px}.dock.peek:hover>*,.dock.peek:has(:focus-visible)>*,.showdock .dock.peek>*{transform:none}
+/* round 3 */
+.app .sname{field-sizing:content;height:28px;min-width:40px;max-width:100%;flex:0 1 auto;padding:0 8px;margin-left:-2px;border-radius:7px;font-weight:500;color:var(--t2);text-overflow:ellipsis;cursor:default;transition:background .12s,color .12s}.app .sname:hover{background:var(--hov);color:var(--t1)}.app .sname:focus{background:var(--sel);color:var(--t1);cursor:text}
+.add{color:var(--add)}.del{color:var(--del)}.app .tot{height:24px;padding:0 6px;border-radius:7px;white-space:nowrap}.app .tot:hover{background:var(--hov)}
+.dv{padding:4px 12px 40px;-webkit-mask:linear-gradient(#000 calc(100% - var(--b)),#0000);mask:linear-gradient(#000 calc(100% - var(--b)),#0000);font:400 12.5px/1.65 "Geist Mono",ui-monospace,monospace}
+.df{border:1px solid var(--line);border-radius:12px;overflow:clip;margin-bottom:12px;background:var(--term)}.df>header{position:sticky;top:-4px;z-index:2;display:flex;align-items:center;gap:8px;height:40px;padding:0 6px 0 10px;background:var(--raised);font:400 var(--fs)/1.45 Geist,-apple-system,system-ui,sans-serif}.app .dn{display:flex;align-items:center;gap:8px;flex:0 1 auto;height:28px;white-space:nowrap;overflow:hidden}.dn .chev{width:12px;color:var(--t3);transition:transform .16s}.dl{padding:6px 0;border-top:1px solid var(--line)}
+.gap{padding:4px 16px 6px 24px;color:var(--t3);font:400 12px/1.5 Geist,system-ui,sans-serif}
+.du{padding-right:0}.du .nn{width:44px;padding-right:10px}.du .nn:first-of-type{margin-left:14px;width:36px}.sg{width:18px;flex:none;color:var(--t3);user-select:none}.du .tx1{flex:1 1 calc(100% - 130px);padding-right:14px}.app .dv .plus{left:4px}
+.ln.add,.dh.add{background:color-mix(in oklab,var(--add) 11%,transparent);color:inherit}.ln.del,.dh.del{background:color-mix(in oklab,var(--del) 11%,transparent);color:inherit}.add>.sg{color:var(--add)}.del>.sg{color:var(--del)}.em{border-radius:4px;padding:1px 0}.add>.tx1 .em{background:color-mix(in oklab,var(--add) 28%,transparent)}.del>.tx1 .em{background:color-mix(in oklab,var(--del) 28%,transparent)}
+.ds{padding-right:0}.dh{display:flex;flex:1 1 0;width:50%}.dh+.dh{border-left:1px solid var(--line)}.dh .nn{width:42px;padding-right:10px}.dh .tx1{flex:1;padding-right:10px}.dh.none{background:rgb(var(--f)/.025)}.ds .cm{margin-left:28px}
+.stepped:not(.tight) .dv .cm{position:static;width:calc(100% - 84px);margin:6px 0 10px 68px;box-shadow:none}.stepped:not(.tight) .dv .tx1{padding-right:14px}
+.pane header{position:relative}.app .acts{position:absolute;right:28px;top:6px;padding-left:18px;background:linear-gradient(90deg,transparent,var(--term) 16px);pointer-events:none}.pane:hover .acts,.app .acts:focus-within{pointer-events:auto}.pane.sq.on .acts{background:linear-gradient(90deg,transparent,var(--raised) 16px)}.swt{display:block;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--t2);background:var(--pc)}.ib{display:grid;place-items:center}
+/* every body scrolls the same way: locked until the pane is entered, always live in the grid */
+.pb{overflow:hidden!important;overscroll-behavior:contain}.pane.ent .pb,.pane.sq .pb{overflow:auto!important}.term.pb,.note.pb{--a:0px;--b:0px;-webkit-mask:linear-gradient(#0000,#000 var(--a),#000 calc(100% - var(--b)),#0000);mask:linear-gradient(#0000,#000 var(--a),#000 calc(100% - var(--b)),#0000)}
+.term.pb{white-space:normal;min-height:0}.term.pb>div{white-space:pre-wrap}.app .note.pb{display:block;flex:1;min-height:0;width:100%;resize:none;padding:4px 16px 16px;line-height:1.6;color:var(--t2);cursor:default}.pane.ent .note{color:var(--t1)!important;cursor:text!important}.pane:not(.ent) .note{pointer-events:none}
+.pane.hue{border-color:color-mix(in oklab,var(--pc) 55%,transparent)}.pane.hue.on{border-color:var(--pc)}.pane.ent{border-color:rgb(var(--f)/.7)}.pane.hue.ent{border-color:var(--pc);box-shadow:0 0 0 1px var(--pc)}.pane.sq.hue{border-color:transparent}
+.wires{stroke:none;fill:none}.wires path{stroke:var(--w);stroke-width:1.5}.wires circle{fill:var(--w)}.wires.top{z-index:3;pointer-events:none}
+.ports{position:absolute;pointer-events:none;z-index:2}.app .port{position:absolute;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;opacity:0;pointer-events:none;color:var(--t1);cursor:crosshair;transition:opacity .12s}.port::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--raised);border:1px solid rgb(var(--f)/.45)}.port .i{position:relative;width:9px;height:9px;stroke-width:2.2}.app .port:hover::before{border-color:var(--t1)}
+.port.n{left:calc(50% - 11px);top:-19px}.port.s{left:calc(50% - 11px);bottom:-19px}.port.e{top:calc(50% - 11px);right:-19px}.port.w{top:calc(50% - 11px);left:-19px}
+.pane:hover+.ports .port,.ports:hover .port,.link .port,.app .port:focus-visible{opacity:1;pointer-events:auto}.noports .ports{display:none}.link .pane:hover{border-color:var(--t1)}
+.showacts .pane.on .acts{opacity:1}
+.tab.on{flex:0 0 auto;max-width:220px}
+.islands{--e:1px solid rgb(var(--f)/.09);--sh:0 1px 0 rgb(255 255 255/.05) inset,0 12px 32px -12px rgb(0 0 0/.5),0 2px 6px rgb(0 0 0/.16)}
+.islands .mid{position:absolute;inset:0;height:auto}.islands .canvas{position:absolute;inset:0;background:radial-gradient(rgb(var(--f)/.09) 1px,#0000 1px) 0 0/22px 22px}
+.isle,.islands .lights,.islands .treehd,.islands .tabs,.islands .orch,.islands .ed,.islands .chips,.islands .br{background:var(--side);border:var(--e);box-shadow:var(--sh);border-radius:16px}
+.islands .lights{left:10px;top:10px;width:76px;height:40px;justify-content:center;border-radius:13px}
+.isle{position:absolute;z-index:5;left:10px;top:60px;bottom:10px;width:calc(var(--S) + var(--tw));transition:width .22s cubic-bezier(.32,.72,0,1)}
+.islands .strip,.islands .tree{position:absolute;top:61px;bottom:11px;height:auto;background:none;z-index:6}.islands .strip{left:10px;padding-top:7px}.islands .strip>.hd{display:none}.islands .tree{left:calc(10px + var(--S));padding-top:8px;border:0}
+.islands .treehd{position:absolute;top:-51px;left:calc(86px - var(--S));right:0;height:40px;padding:0 5px 0 7px;border-radius:13px}
+.islands .tabs{position:absolute;z-index:6;top:10px;left:var(--TL);right:var(--TR);height:40px;padding-right:5px;border-radius:13px}.islands .tab{height:28px}.islands .tabrow{flex:1}
+.islands .orch{position:absolute;z-index:6;top:10px;right:10px;bottom:10px;height:auto;overflow:hidden}
+.islands .rz{position:absolute;z-index:8;top:76px;bottom:26px;margin:0;background:none}.islands .tree+.rz{left:calc(5px + var(--S) + var(--tw))}.islands .mid+.rz{right:calc(5px + var(--ow))}.islands .rz:hover{background:linear-gradient(rgb(var(--f)/.35),rgb(var(--f)/.35)) center/2px 48px no-repeat}
+.islands .ed{position:absolute;z-index:4;display:flex;flex-direction:column;top:60px;left:var(--L);right:var(--R);bottom:62px;overflow:hidden}.islands .crumb{height:44px;padding:0 10px 0 18px}.doc .pane,.doc .wires{opacity:.4}
+.islands .pane{border-radius:16px;box-shadow:var(--sh)}.islands .dock{left:var(--L);right:var(--R);bottom:10px}.islands .tb,.islands .arrow{background:var(--side);border:var(--e);box-shadow:var(--sh);height:42px}
+.islands .bar{display:contents}.islands .bl{display:none}.islands .chips,.islands .br{position:absolute;z-index:6;bottom:10px;height:42px;border-radius:13px;display:flex;align-items:center;padding:0 6px;transition:transform .22s cubic-bezier(.32,.72,0,1)}.islands .chips{left:var(--L);gap:0;padding:0 5px}.islands .br{right:var(--R);padding:0 11px}.islands .br:has(span:empty){display:none}
+.islands .chip{position:relative;height:28px;min-width:22px;padding:0 3px!important;justify-content:center;border-radius:9px}.islands .chip .num{color:inherit}.islands .chip .cn{display:none}.islands .chip .st{display:none}.islands .chip .st.need{display:block;position:absolute;right:1px;top:2px;width:6px;height:6px}.islands .chip .st.work{display:block;position:absolute;left:50%;top:auto;bottom:2px;width:10px;height:2px;margin-left:-5px;border:0;border-radius:2px;background:var(--t1);animation:br 1.6s ease-in-out infinite alternate}@keyframes br{from{opacity:.25}}
+.islands.roomy .chip{min-width:28px}.islands.roomy .chip.on{padding:0 10px!important}.islands.roomy .chip.on .cn{display:block}
+.islands .dock.peek{width:auto;margin:0;padding:0;bottom:0;height:16px}.islands .dock.peek>*{transform:translateY(10px)}.gridm .chips,.gridm .br{transform:translateY(46px)}.islands .dock.peek:hover,.islands.showdock .dock.peek{height:52px}.islands .dock.peek:hover>*,.islands.showdock .dock.peek>*{transform:none}.mid:has(.dock.peek:hover) :is(.chips,.br),.gridm :is(.chips,.br):hover,.showdock :is(.chips,.br){transform:none}
+.islands .toast{right:var(--R);bottom:64px}.islands .switch{left:calc((100% + var(--L) - var(--R))/2);max-width:calc(100% - var(--L) - var(--R));border-radius:20px}.islands.narrow .tree{background:var(--side);border-radius:0 16px 16px 0}
+/* collapse: every island shrinks into the corner it came from */
+.isle,.islands .strip,.islands .tree,.islands .orch{transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .18s ease,visibility 0s,width .22s cubic-bezier(.32,.72,0,1)}.drag .isle{transition:none}
+.isle,.islands .strip{transform-origin:106px -30px}.islands .tree{transform-origin:calc(106px - var(--S)) -31px}.islands .orch{transform-origin:calc(100% - 20px) 20px}
+.notree .isle,.notree .strip,.notree .tree,.noorch .orch{transform:scale(.08);opacity:0;visibility:hidden;transition:transform .26s cubic-bezier(.32,.72,0,1),opacity .2s ease .06s,visibility 0s .26s}
+.notree .tree+.rz,.noorch .mid+.rz{display:none}
+.app .nub{position:absolute;z-index:7;top:10px;width:40px;height:40px;display:grid;place-items:center;border-radius:13px;background:var(--side);border:var(--e);box-shadow:var(--sh);color:var(--t2);opacity:0;visibility:hidden;transform:scale(.7);transition:transform .24s cubic-bezier(.32,.72,0,1),opacity .16s ease,visibility 0s .2s}.app .nub:hover{color:var(--t1)}.nl{left:96px}.nr{right:10px}.nub .need{right:7px;top:7px;box-shadow:0 0 0 2px var(--side)}
+.app.notree .nl,.app.noorch .nr{opacity:1;visibility:visible;transform:none;transition:transform .3s cubic-bezier(.32,.72,0,1) .1s,opacity .2s ease .1s,visibility 0s}
+.islands .tabs,.islands .chips,.islands .br{transition:transform .26s cubic-bezier(.32,.72,0,1),opacity .18s ease,left .26s cubic-bezier(.32,.72,0,1),right .26s cubic-bezier(.32,.72,0,1)}.drag .tabs{transition:none}.bare .chips,.bare .br{opacity:0;visibility:hidden;transform:translateY(56px)}
+.islands .arrow{width:38px}
+.islands.snug .br{display:none}.islands.snug .dock{left:calc(var(--L) + 150px);justify-content:flex-end}.islands.tiny .chips{display:none}.islands.tiny .dock{left:var(--L);justify-content:center}
+.islands .pane.sq{box-shadow:0 0 0 .5px var(--line)}.gridm .canvas::after{content:'';position:absolute;z-index:3;left:var(--L);right:var(--R);top:60px;bottom:10px;border:var(--e);border-radius:16px;box-shadow:0 12px 32px -12px rgb(0 0 0/.5);pointer-events:none}
+.doc .ports{display:none}
+/* no rings: a pane's color, and being selected or entered, show in its shadow */
+.islands .pane,.islands .pane.on,.islands .pane.hue,.islands .pane.hue.on,.islands .pane.ent{border-color:rgb(var(--f)/.09)}
+.islands .pane{--glow:var(--pc);--ga:26%;box-shadow:0 1px 0 rgb(255 255 255/.05) inset,0 2px 6px rgb(0 0 0/.16),0 14px 44px -10px color-mix(in oklab,var(--glow) var(--ga),transparent),0 0 22px -4px color-mix(in oklab,var(--glow) calc(var(--ga)*.7),transparent);transition-property:left,top,width,height,transform,box-shadow}
+.islands .pane:not(.hue){--glow:#000;--ga:50%}.islands .pane.on{--ga:52%}.islands .pane.ent{--ga:78%}.islands .pane.on:not(.hue){--glow:rgb(var(--f));--ga:24%}.islands .pane.ent:not(.hue){--ga:38%}
+.islands .pane.sq{border-color:transparent;box-shadow:0 0 0 .5px var(--line),inset 0 -40px 60px -50px color-mix(in oklab,var(--pc) 60%,transparent)}.islands.link .pane:hover{--ga:60%}
+@media (prefers-reduced-motion:reduce){.app *{animation:none!important;transition:none!important}}
 </style>
 </helmet>
 <div class="app {{variant}}" style="{{vars}}" ref="{{rootRef}}" tabIndex="-1" onKeyDown="{{onKey}}" onKeyUp="{{onKeyUp}}" onClick="{{closeMenu}}">
@@ -438,11 +496,17 @@ body{margin:0}
 <symbol id="f-img" viewBox="0 0 16 16"><rect x="2" y="2.500" width="12" height="11" rx="2.500"></rect><circle cx="5.700" cy="6" r="1.100"></circle><path d="m2.500 11.500 3.300-3 2.200 2 2.700-3 3 3"></path></symbol>
 <symbol id="f-pdf" viewBox="0 0 16 16"><path d="M9.300 1.800H4.800c-.9 0-1.600.7-1.600 1.600v9.200c0 .9.700 1.600 1.600 1.600h6.400c.9 0 1.600-.7 1.600-1.600V5.300z"></path><path d="M5.500 11.500c2-1 2.800-3 2.500-4.500-.2-.9-1.200-.6-.9.4.500 1.700 2 2.700 3.600 2.600.900-.1.600-1.100-.5-1.100-1.700 0-3.700.9-4.700 2.600z" stroke-width="1"></path></symbol>
 <symbol id="f-txt" viewBox="0 0 16 16"><path d="M9.300 1.800H4.800c-.9 0-1.600.7-1.600 1.600v9.200c0 .9.700 1.600 1.600 1.600h6.400c.9 0 1.600-.7 1.600-1.600V5.300zM5.800 8h4.400M5.800 10.700h3"></path></symbol>
+<symbol id="i-diff" viewBox="0 0 16 16"><rect x="2.500" y="2" width="11" height="12" rx="2.500"></rect><path d="M8 4.800v4M6 6.800h4M6 11.300h4"></path></symbol>
+<symbol id="i-fold" viewBox="0 0 16 16"><path d="M8 1.800v3.700M6 3.800l2 2 2-2M8 14.200v-3.700M6 12.200l2-2 2 2M3 8h10"></path></symbol>
+<symbol id="i-dot" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.500" fill="currentColor" stroke="none"></circle></symbol>
 <symbol id="i-claude" viewBox="0 0 24 24"><path d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="currentColor" stroke="none" fill-rule="evenodd"></path></symbol>
 <symbol id="i-codex" viewBox="0 0 24 24"><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="currentColor" stroke="none" fill-rule="evenodd"></path></symbol>
 </svg>
 <div class="lights" aria-hidden="true"><b style="background:#ff5f57"></b><b style="background:#febc2e"></b><b style="background:#28c840"></b></div>
 
+<sc-if value="{{isl}}" hint-placeholder-val="{{false}}"><div class="isle" aria-hidden="true"></div>
+<button class="nub nl" onClick="{{toggleTree}}" aria-label="Open spaces and files" title="Open spaces and files"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><sc-if value="{{waiting}}" hint-placeholder-val="{{true}}"><i class="need"></i></sc-if></button>
+<button class="nub nr" onClick="{{toggleOrch}}" aria-label="Open orchestrator" title="Open orchestrator"><svg class="i" aria-hidden="true"><use href="#i-chat"></use></svg></button></sc-if>
 <nav class="strip" style="width:{{stripW}}px" aria-label="Spaces">
   <div class="hd"></div>
   <sc-if value="{{spaceSearch}}" hint-placeholder-val="{{false}}">
@@ -464,7 +528,7 @@ body{margin:0}
 <sc-if value="{{tree}}" hint-placeholder-val="{{true}}">
 <aside class="tree" style="width:{{treeW}}px" aria-label="Files">
   <div class="hd treehd">
-    <button class="proj" onMouseEnter="{{mq}}"><span class="mq"><span>{{spaceName}}</span></span><svg class="i" aria-hidden="true"><use href="#i-updown"></use></svg></button>
+    <input class="sname" aria-label="Space name" title="Rename space" spellCheck="false" value="{{spaceDraft}}" onFocus="{{nameFocus}}" onChange="{{nameSet}}" onBlur="{{nameSave}}" onKeyDown="{{nameKey}}">
     <span class="grow"></span>
     <button class="ib" aria-label="Search files" title="Search files"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button>
     <button class="ib" onClick="{{toggleTree}}" aria-label="Hide file tree" title="Hide file tree"><svg class="i" aria-hidden="true"><use href="#i-panel"></use></svg></button>
@@ -484,7 +548,7 @@ body{margin:0}
     </sc-if>
     <sc-if value="{{sideChanges}}" hint-placeholder-val="{{false}}">
       <sc-for list="{{changes}}" as="r" hint-placeholder-count="3">
-        <button class="row" onClick="{{r.go}}" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="{{r.icon}}"></use></svg><span class="mq"><span>{{r.name}} <span class="t3">{{r.dir}}</span></span></span><span class="ct">{{r.git}}</span></button>
+        <button class="row {{r.cls}}" onClick="{{r.go}}" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="{{r.icon}}"></use></svg><span class="mq"><span>{{r.name}} <span class="t3">{{r.dir}}</span></span></span><span class="ct"><span class="add">{{r.add}}</span> <span class="del">{{r.del}}</span></span></button>
       </sc-for>
     </sc-if>
     <sc-if value="{{sideComments}}" hint-placeholder-val="{{false}}">
@@ -495,7 +559,7 @@ body{margin:0}
       <sc-if value="{{noComments}}" hint-placeholder-val="{{false}}"><p class="t2" style="padding:8px;margin:0">Highlight text in a file, or press + beside a line, to leave a comment.</p></sc-if>
     </sc-if>
   </div>
-  <div class="ft"><button class="branch" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="#i-branch"></use></svg><span class="mq"><span>feat/canvas-smart-fit-between-panels</span></span></button><span class="t3 num">+48 -12</span></div>
+  <div class="ft"><button class="branch" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="#i-branch"></use></svg><span class="mq"><span>feat/canvas-smart-fit-between-panels</span></span></button><button class="tot num" onClick="{{openDiff}}" title="Show changes"><span class="add">{{diffTotal.add}}</span> <span class="del">{{diffTotal.del}}</span></button></div>
 </aside>
 <div class="rz" onPointerDown="{{dragTree}}" title="Drag to resize"></div>
 </sc-if>
@@ -517,35 +581,36 @@ body{margin:0}
   </div>
 
   <sc-if value="{{isCanvas}}" hint-placeholder-val="{{true}}">
-  <div class="canvas" ref="{{canvasRef}}" onDoubleClick="{{overview}}">
-    <svg class="wires" aria-hidden="true"><sc-for list="{{wires}}" as="w" hint-placeholder-count="2"><path d="{{w.d}}"></path></sc-for></svg>
+  <div class="canvas {{linkCls}}" ref="{{canvasRef}}" onDoubleClick="{{overview}}" onWheel="{{wheel}}" onPointerMove="{{wireMove}}" onPointerUp="{{wireUp}}">
+    <svg class="wires {{wireTop}}" aria-hidden="true"><sc-for list="{{wires}}" as="w" hint-placeholder-count="2"><g style="{{w.style}}"><path d="{{w.d}}"></path><circle cx="{{w.x1}}" cy="{{w.y1}}" r="3"></circle><circle cx="{{w.x2}}" cy="{{w.y2}}" r="3"></circle></g></sc-for></svg>
     <sc-for list="{{panes}}" as="p" hint-placeholder-count="4">
-      <section class="pane {{p.cls}}" style="{{p.style}}" onClick="{{p.pick}}" onDoubleClick="{{p.focus}}" aria-label="{{p.title}}">
+      <section class="pane {{p.cls}}" style="{{p.style}}" data-n="{{p.n}}" onClick="{{p.pick}}" onDoubleClick="{{p.enter}}" aria-label="{{p.title}}">
         <header>
           <button class="no" onClick="{{p.toggle}}" title="Select for grid" aria-label="Select pane for grid">{{p.n}}</button>
           <svg class="i" aria-hidden="true"><use href="{{p.icon}}"></use></svg><span>{{p.title}}</span><span class="mq t3"><span>{{p.sub}}</span></span>
           <span class="grow"></span>
-          <span class="acts"><button class="ib" onClick="{{p.asTab}}" aria-label="Open as tab" title="Open as tab"><svg class="i" aria-hidden="true"><use href="#i-tab"></use></svg></button><button class="ib" onClick="{{p.focus}}" aria-label="Fit pane" title="Fit pane"><svg class="i" aria-hidden="true"><use href="#i-fit"></use></svg></button></span>
+          <span class="acts"><button class="ib" onClick="{{p.colorMenu}}" aria-label="Pane color" title="Pane color"><i class="swt"></i></button><button class="ib" onClick="{{p.asTab}}" aria-label="Open as tab" title="Open as tab"><svg class="i" aria-hidden="true"><use href="#i-tab"></use></svg></button><button class="ib" onClick="{{p.focus}}" aria-label="Fit pane" title="Fit pane"><svg class="i" aria-hidden="true"><use href="#i-fit"></use></svg></button><button class="ib" onClick="{{p.shut}}" aria-label="Close pane" title="Close pane"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></span>
           <span class="st {{p.st}}"></span>
         </header>
         <sc-if value="{{p.term}}" hint-placeholder-val="{{true}}">
-          <div class="term"><sc-for list="{{p.lines}}" as="l" hint-placeholder-count="8"><div class="{{l.c}}">{{l.t}}</div></sc-for>
+          <div class="term pb" data-fade="1" data-end="1" onScroll="{{fade}}"><sc-for list="{{p.lines}}" as="l" hint-placeholder-count="8"><div class="{{l.c}}">{{l.t}}</div></sc-for>
             <sc-if value="{{p.ask}}" hint-placeholder-val="{{false}}"><div class="askrow"><button class="btn solid" onClick="{{p.allow}}">Allow</button><button class="btn" onClick="{{p.allow}}">Not now</button></div></sc-if>
           </div>
         </sc-if>
-        <sc-if value="{{p.note}}" hint-placeholder-val="{{false}}"><div class="note"><p>Before the next release</p><p class="t2">Panes fit between the file tree and the orchestrator.</p><p class="t2">Spaces switch from the left strip only.</p><p class="t2">New screenshots for every docs page.</p></div></sc-if>
-        <sc-if value="{{p.web}}" hint-placeholder-val="{{false}}"><div class="web"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></sc-if>
-        <sc-if value="{{p.phone}}" hint-placeholder-val="{{false}}"><div class="phonewrap"><div class="phone"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></div></sc-if>
+        <sc-if value="{{p.note}}" hint-placeholder-val="{{false}}"><textarea class="note pb" data-fade="1" onScroll="{{fade}}" aria-label="Note" spellCheck="false" readOnly="{{p.locked}}" value="{{noteText}}" onChange="{{setNote}}"></textarea></sc-if>
+        <sc-if value="{{p.web}}" hint-placeholder-val="{{false}}"><div class="web pb"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></sc-if>
+        <sc-if value="{{p.phone}}" hint-placeholder-val="{{false}}"><div class="phonewrap"><div class="phone pb"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></div></sc-if>
       </section>
+      <div class="ports" style="{{p.portStyle}}"><button class="port n" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the top"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><button class="port e" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the right"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><button class="port s" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the bottom"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><button class="port w" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the left"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button></div>
     </sc-for>
 
-    <div class="dock">
+    <div class="dock {{peek}}">
       <sc-if value="{{many}}" hint-placeholder-val="{{true}}"><button class="arrow" onClick="{{prev}}" aria-label="Previous pane" title="Previous pane, Option+Shift+Tab"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button></sc-if>
       <div class="tb">
         <sc-if value="{{normalBar}}" hint-placeholder-val="{{true}}">
           <button class="ib on" aria-label="Select" title="Select"><svg class="i" aria-hidden="true"><use href="#i-cursor"></use></svg></button><button class="ib" aria-label="Pan" title="Pan"><svg class="i" aria-hidden="true"><use href="#i-hand"></use></svg></button><hr>
           <button class="ib" onClick="{{addTerm}}" aria-label="Terminal" title="Terminal"><svg class="i" aria-hidden="true"><use href="#i-term"></use></svg></button><button class="ib" onClick="{{addAgent}}" aria-label="Agent" title="Agent"><svg class="i" aria-hidden="true"><use href="#i-bot"></use></svg></button><button class="ib" onClick="{{addWeb}}" aria-label="Browser" title="Browser"><svg class="i" aria-hidden="true"><use href="#i-globe"></use></svg></button><button class="ib" onClick="{{addPhone}}" aria-label="Simulator" title="Simulator"><svg class="i" aria-hidden="true"><use href="#i-phone"></use></svg></button><button class="ib" aria-label="Note" title="Note"><svg class="i" aria-hidden="true"><use href="#i-note"></use></svg></button><hr>
-          <button class="ib" aria-label="Connect" title="Connect"><svg class="i" aria-hidden="true"><use href="#i-link"></use></svg></button><button class="ib {{gridOn}}" onClick="{{gridAll}}" aria-label="Grid" title="Grid"><svg class="i" aria-hidden="true"><use href="#i-grid"></use></svg></button>
+          <button class="ib {{linkOn}}" onClick="{{toggleLink}}" aria-label="Connect" title="Connect"><svg class="i" aria-hidden="true"><use href="#i-link"></use></svg></button><button class="ib {{gridOn}}" onClick="{{gridAll}}" aria-label="Grid" title="Grid"><svg class="i" aria-hidden="true"><use href="#i-grid"></use></svg></button>
         </sc-if>
         <sc-if value="{{selBar}}" hint-placeholder-val="{{false}}">
           <span class="lbl">{{selLabel}}</span><button class="btn solid" onClick="{{gridSel}}"><svg class="i" aria-hidden="true"><use href="#i-grid"></use></svg>Grid</button><button class="btn"><svg class="i" aria-hidden="true"><use href="#i-link"></use></svg>Connect</button><button class="ib" onClick="{{clearSel}}" aria-label="Clear selection" title="Clear selection"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
@@ -562,6 +627,7 @@ body{margin:0}
   </div>
   </sc-if>
 
+  <sc-if value="{{isDoc}}" hint-placeholder-val="{{false}}"><div class="ed">
   <sc-if value="{{isCode}}" hint-placeholder-val="{{false}}">
   <div class="crumb"><span class="t3">src</span><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg><span class="t3">canophy</span><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg><span>camera.rs</span><span class="grow"></span><button class="btn ghost"><svg class="i" aria-hidden="true"><use href="#i-quote"></use></svg>Ask about file</button><button class="ib" aria-label="Find" title="Find"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button><button class="ib" aria-label="More" title="More"><svg class="i" aria-hidden="true"><use href="#i-dots"></use></svg></button></div>
   <div class="scroll code" data-fade="1" onScroll="{{fade}}" onMouseUp="{{onSelect}}">
@@ -570,6 +636,27 @@ body{margin:0}
         <sc-if value="{{l.comment}}" hint-placeholder-val="{{false}}"><div class="card cm"><p>{{l.comment}}</p><div class="cf"><span class="t3">Waiting to send</span><span class="grow"></span><button class="btn ghost" onClick="{{l.del}}">Delete</button><button class="btn solid" onClick="{{sendAll}}">Send to Claude Code</button></div></div></sc-if>
         <sc-if value="{{l.draft}}" hint-placeholder-val="{{false}}"><div class="card cm"><label class="sr" for="draft">Comment</label><textarea id="draft" placeholder="Tell the agent what to change" value="{{draftText}}" onChange="{{setDraft}}"></textarea><div class="cf"><span class="t3">{{l.range}}</span><span class="grow"></span><button class="btn ghost" onClick="{{cancelDraft}}">Cancel</button><button class="btn solid" onClick="{{saveDraft}}">Add comment</button></div></div></sc-if>
       </div>
+    </sc-for>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isDiff}}" hint-placeholder-val="{{false}}">
+  <div class="crumb"><span>{{diffTotal.files}}</span><span class="add num">{{diffTotal.add}}</span><span class="del num">{{diffTotal.del}}</span><span class="t3">since the last commit</span><span class="grow"></span><div class="seg"><button class="{{diffTotal.uni}}" onClick="{{setUnified}}">Unified</button><button class="{{diffTotal.spl}}" onClick="{{setSplit}}">Split</button></div><button class="ib" onClick="{{foldAll}}" aria-label="Collapse or expand all files" title="Collapse or expand all files"><svg class="i" aria-hidden="true"><use href="#i-fold"></use></svg></button><button class="ib" aria-label="More" title="More"><svg class="i" aria-hidden="true"><use href="#i-dots"></use></svg></button></div>
+  <div class="scroll dv" data-fade="1" onScroll="{{fade}}">
+    <sc-for list="{{diffs}}" as="d" hint-placeholder-count="3">
+      <section class="df" id="{{d.id}}" aria-label="{{d.name}}">
+        <header><button class="dn" onClick="{{d.fold}}"><svg class="i chev" aria-hidden="true" style="{{d.chev}}"><use href="#i-right"></use></svg><svg class="i" aria-hidden="true"><use href="{{d.icon}}"></use></svg><span>{{d.name}}</span><span class="t3">{{d.dir}}</span></button><span class="grow"></span><span class="add num">{{d.add}}</span><span class="del num">{{d.del}}</span><button class="btn ghost" onClick="{{d.go}}">Open file</button></header>
+        <sc-if value="{{d.open}}" hint-placeholder-val="{{true}}"><div class="dl">
+        <sc-for list="{{d.lines}}" as="l" hint-placeholder-count="12">
+          <sc-if value="{{l.gap}}" hint-placeholder-val="{{false}}"><div class="gap"><span>{{l.gap}}</span></div></sc-if>
+          <sc-if value="{{l.uni}}" hint-placeholder-val="{{true}}"><div class="ln du {{l.k}} {{l.cls}}"><button class="plus" onClick="{{l.cmt}}" aria-label="Comment on this line"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><span class="nn">{{l.a}}</span><span class="nn">{{l.b}}</span><span class="sg">{{l.s}}</span><span class="tx1"><sc-for list="{{l.runs}}" as="r" hint-placeholder-count="4"><span class="{{r.c}}">{{r.t}}</span></sc-for></span>
+          <sc-if value="{{l.comment}}" hint-placeholder-val="{{false}}"><div class="card cm"><p>{{l.comment}}</p><div class="cf"><span class="t3">Waiting to send</span><span class="grow"></span><button class="btn ghost" onClick="{{l.del}}">Delete</button><button class="btn solid" onClick="{{sendAll}}">Send to Claude Code</button></div></div></sc-if>
+          <sc-if value="{{l.draft}}" hint-placeholder-val="{{false}}"><div class="card cm"><label class="sr" for="ddraft">Comment</label><textarea id="ddraft" placeholder="Tell the agent what to change" value="{{draftText}}" onChange="{{setDraft}}"></textarea><div class="cf"><span class="t3">{{l.range}}</span><span class="grow"></span><button class="btn ghost" onClick="{{cancelDraft}}">Cancel</button><button class="btn solid" onClick="{{saveDraft}}">Add comment</button></div></div></sc-if></div></sc-if>
+          <sc-if value="{{l.two}}" hint-placeholder-val="{{false}}"><div class="ln ds {{l.cls}}"><button class="plus" onClick="{{l.cmt}}" aria-label="Comment on this line"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><div class="dh {{l.L.k}}"><span class="nn">{{l.L.n}}</span><span class="sg">{{l.L.s}}</span><span class="tx1"><sc-for list="{{l.L.runs}}" as="r" hint-placeholder-count="3"><span class="{{r.c}}">{{r.t}}</span></sc-for></span></div><div class="dh {{l.R.k}}"><span class="nn">{{l.R.n}}</span><span class="sg">{{l.R.s}}</span><span class="tx1"><sc-for list="{{l.R.runs}}" as="r" hint-placeholder-count="3"><span class="{{r.c}}">{{r.t}}</span></sc-for></span></div>
+          <sc-if value="{{l.comment}}" hint-placeholder-val="{{false}}"><div class="card cm"><p>{{l.comment}}</p><div class="cf"><span class="t3">Waiting to send</span><span class="grow"></span><button class="btn ghost" onClick="{{l.del}}">Delete</button><button class="btn solid" onClick="{{sendAll}}">Send to Claude Code</button></div></div></sc-if>
+          <sc-if value="{{l.draft}}" hint-placeholder-val="{{false}}"><div class="card cm"><label class="sr" for="ddraft">Comment</label><textarea id="ddraft" placeholder="Tell the agent what to change" value="{{draftText}}" onChange="{{setDraft}}"></textarea><div class="cf"><span class="t3">{{l.range}}</span><span class="grow"></span><button class="btn ghost" onClick="{{cancelDraft}}">Cancel</button><button class="btn solid" onClick="{{saveDraft}}">Add comment</button></div></div></sc-if></div></sc-if>
+        </sc-for></div></sc-if>
+      </section>
     </sc-for>
   </div>
   </sc-if>
@@ -596,6 +683,8 @@ canopy wire --list</pre>
   <sc-if value="{{dev.phone}}" hint-placeholder-val="{{true}}"><div class="phonewrap"><div class="phone"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></div></sc-if>
   <sc-if value="{{dev.web}}" hint-placeholder-val="{{false}}"><div class="web flat"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></sc-if>
   </sc-if>
+
+  </div></sc-if>
 
   <div class="ft bar {{lineFt}}">
     <div class="bl"><sc-if value="{{noTree}}" hint-placeholder-val="{{false}}"><button class="branch" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="#i-branch"></use></svg><span class="mq"><span>feat/canvas-smart-fit-between-panels</span></span></button></sc-if></div>
@@ -626,13 +715,13 @@ canopy wire --list</pre>
 </sc-if>
 
 <sc-if value="{{pill}}" hint-placeholder-val="{{false}}"><div class="pill" style="{{pillStyle}}"><button class="btn" onClick="{{pillComment}}"><svg class="i" aria-hidden="true"><use href="#i-comment"></use></svg>Comment</button><button class="btn" onClick="{{pillQuote}}"><svg class="i" aria-hidden="true"><use href="#i-quote"></use></svg>Ask</button></div></sc-if>
-<sc-if value="{{menu}}" hint-placeholder-val="{{false}}"><div class="menu" style="{{menuStyle}}"><sc-for list="{{menuItems}}" as="m" hint-placeholder-count="5"><button onClick="{{m.go}}"><svg class="i" aria-hidden="true"><use href="{{m.icon}}"></use></svg><span>{{m.label}}</span><span class="ct">{{m.k}}</span></button></sc-for></div></sc-if>
+<sc-if value="{{menu}}" hint-placeholder-val="{{false}}"><div class="menu" style="{{menuStyle}}"><sc-for list="{{menuItems}}" as="m" hint-placeholder-count="5"><button onClick="{{m.go}}"><svg class="i" aria-hidden="true" style="{{m.style}}"><use href="{{m.icon}}"></use></svg><span>{{m.label}}</span><span class="ct">{{m.k}}</span></button></sc-for></div></sc-if>
 <sc-if value="{{toast}}" hint-placeholder-val="{{false}}"><div class="toast" role="status"><svg class="i" aria-hidden="true"><use href="#i-check"></use></svg><span>{{toast}}</span><button class="btn" onClick="{{toastGo}}">Show pane</button></div></sc-if>
 </div>
 
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"variant": {"editor": "enum", "options": ["level", "stepped", "compact"], "default": "level"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark"}, "$preview": {"width": 1440, "height": 900}}'>
-const SCENE = 'all', BASE = 'level', THEME = 'dark';
+<script type="text/x-dc" data-dc-script data-props='{"$preview": {"width": 1440, "height": 900}}'>
+const SCENE = (new URLSearchParams(location.search).get('scene') || 'all'), BASE = (new URLSearchParams(location.search).get('layout') === 'islands' ? 'islands' : 'level'), THEME = (new URLSearchParams(location.search).get('theme') || 'dark');
 const CODE = `//! The camera: where the canvas is looked at from, and how far in.
 use super::units::{Point, Rect, intersects, union};
 
@@ -672,12 +761,97 @@ impl Camera {
     }
 }`.split('\n');
 const GHOST = 'self.y -= d[1] / self.zoom;';
+// A diff: ' ' kept, '-' removed, '+' added, '@' starts a hunk at old line, new line.
+const DIFFS = [
+  { name: 'camera.rs', dir: 'src/canophy', k: 'rs', text: `@18,18
+     pub fn to_screen(self, p: Point) -> Point {
+         [(p[0] - self.x) * self.zoom, (p[1] - self.y) * self.zoom]
+     }
+ 
+-    pub fn pan(&mut self, dx: f32, dy: f32) {
+-        self.x -= dx / self.zoom;
+-        self.y -= dy / self.zoom;
++    pub fn pan(&mut self, d: Point) {
++        self.x -= d[0] / self.zoom;
++        self.y -= d[1] / self.zoom;
+     }
+ 
+     pub fn fit(&mut self, rects: &[Rect], viewport: Point) {` },
+  { name: 'layout.rs', dir: 'src/canophy', k: 'rs', text: `@112,112
+ /// The width a pane opens at.
+-pub fn fit_width(viewport: Point) -> f32 {
+-    viewport[0] - 2. * FIT_PAD
++pub fn fit_width(viewport: Point, left: f32, right: f32) -> f32 {
++    let free = viewport[0] - left - right;
++    let pad = (free * 0.06).min(64.);
++    (free - 2. * pad).min(MAX_WIDTH)
+ }
++
++/// Fits the active pane again when a panel opens, closes or is dragged.
++pub fn refit(camera: &mut Camera, panels: &Panels) {
++    camera.fit(&[panels.active], panels.free());
++}
+ 
+ /// Panes snap to their neighbours when this close.
+ const SNAP: f32 = 8.;` },
+  { name: 'wiring.md', dir: 'docs', k: 'md', text: `@5,5
+ ## Connect two panes
+ 
+-Click the link button, then click both panes.
++Pick **Connect** in the toolbar, then click the first pane and the second.
++From a terminal, use the command line.
++
++    canopy wire 1 5
+ 
+ ## What a wire allows` },
+].map((f) => { let a = 0, b = 0, was = 0; const rows = []; f.text.split('\n').forEach((l) => { if (l[0] === '@') { [a, b] = l.slice(1).split(',').map(Number); rows.push({ gap: (a - was - 1) + ' unchanged lines' }); return; } const k = l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : ''; rows.push({ k, a: k === 'add' ? '' : a++, b: k === 'del' ? '' : b++, t: l.slice(1) }); was = a - 1; });
+  // Pair removed lines with the added lines after them, and mark the part that differs.
+  const two = []; for (let i = 0; i < rows.length;) { if (rows[i].gap || !rows[i].k) { two.push(rows[i].gap ? rows[i] : [rows[i], rows[i]]); i++; continue; } const d = [], p = []; while (rows[i] && rows[i].k === 'del') d.push(rows[i++]); while (rows[i] && rows[i].k === 'add') p.push(rows[i++]); for (let j = 0; j < Math.max(d.length, p.length); j++) { const x = d[j], y = p[j]; two.push([x, y]); if (x && y) { let s = 0, e = 0; while (s < x.t.length && x.t[s] === y.t[s]) s++; while (e < Math.min(x.t.length, y.t.length) - s && x.t[x.t.length - 1 - e] === y.t[y.t.length - 1 - e]) e++; if (s + e > x.t.length * .3) { x.em = [s, x.t.length - e]; y.em = [s, y.t.length - e]; } } } }
+  return { ...f, rows, two, add: rows.filter((r) => r.k === 'add').length, del: rows.filter((r) => r.k === 'del').length }; });
+const HUES = { blue: ['#74aefa', '#1556a5'], green: ['#43d284', '#087138'], purple: ['#da84c9', '#93176d'], orange: ['#ff934b', '#a5440d'] };
+const NOTE = `Before the next release
+
+Panes fit between the file tree and the orchestrator.
+Spaces switch from the left strip only.
+New screenshots for every docs page.
+
+Check by hand
+
+1. Open and close both sides with a pane fitted. The padding stays equal.
+2. Enter a long note and scroll. Only the note moves.
+3. Leave it and scroll again. The canvas pans.
+4. Connect two panes from any of the four dots.
+5. Rename the space. The strip and the chat follow.
+
+Ask Codex
+
+Does the grid hold with nine panes on a laptop screen?
+Can a simulator sit beside a browser in one row?
+
+Later
+
+Tab completion in files.
+Short videos for the docs.
+Quick commands in the new tab menu.
+
+Sizes to try
+
+13 inch laptop, both sides open.
+13 inch laptop, only the canvas.
+27 inch display, nine panes in a grid.
+Window at half the screen, files closed.
+
+Said in review
+
+The grid should read as one sheet.
+Color belongs to the pane, not to the icon.
+A note is a pane like any other.`;
 const TREE = [[0,'.github','d'],[0,'assets','d'],[0,'crates','d'],[0,'defaults','d',1],[1,'mods','d'],[1,'themes','d',1],[2,'canopy-dark.json','json'],[2,'canopy-light.json','json'],[1,'keys.json','json'],[0,'docs','d',1],[1,'canvas.md','md'],[1,'wiring.md','md','','M'],[1,'design-review-checklist-for-the-next-release.pdf','pdf'],[0,'scripts','d',1],[1,'dev','sh'],[0,'site','d',1],[1,'page.tsx','ts'],[1,'site.css','css'],[1,'index.html','html'],[0,'src','d',1],[1,'canophy','d',1],[2,'camera.rs','rs','','M'],[2,'layout.rs','rs','','M'],[2,'motion.rs','rs'],[2,'units.rs','rs'],[1,'main.rs','rs'],[1,'window.rs','rs'],[0,'.gitignore','git'],[0,'AGENTS.md','md'],[0,'Cargo.lock','lock'],[0,'Cargo.toml','toml'],[0,'canopy.svg','svg'],[0,'hero.png','img'],[0,'LICENSE','txt'],[0,'README.md','md']].map((r, i) => ({ i, d: r[0], name: r[1], k: r[2], open: !!r[3], git: r[4] || '' }));
 const L = (s) => s.split('\n').map((x) => ({ t: x.replace(/^[>#~] /, '') || ' ', c: x[0] === '>' ? 'p' : x[0] === '#' ? 'd' : '' }));
 const PANES = [
-  { n: 1, kind: 'agent', title: 'Claude Code', sub: '~/canopy', icon: 'claude', st: 'work', x: 0, y: 0, w: 460, h: 470, lines: L('> the canvas jumps when the file tree opens, fix it\n\nRead src/canophy/camera.rs\n# 118 lines\nUpdate src/canophy/layout.rs\n# Added 9 lines, removed 2\nRun just test canophy\n# 41 passed\n\n~ Checking the fit at three widths\n# 12s, esc to interrupt') },
+  { n: 1, kind: 'agent', title: 'Claude Code', sub: '~/canopy', icon: 'claude', st: 'work', x: 0, y: 0, w: 460, h: 470, lines: L('> read the canvas rules, then look at the jump\n\nRead docs/canopy/canophy.md\n# 212 lines\nRead src/canophy/rules.rs\n# 164 lines\nRan git log on src/canophy\n# 12 commits\n\n~ The camera fits the window, not the space\n~ between the panels. Opening the file tree\n~ moves the middle, so the pane jumps.\n\n> the canvas jumps when the file tree opens, fix it\n\nRead src/canophy/camera.rs\n# 118 lines\nUpdate src/canophy/layout.rs\n# Added 9 lines, removed 2\nRun just test canophy\n# 41 passed\n\n~ Checking the fit at three widths\n# 12s, esc to interrupt') },
   { n: 2, kind: 'agent', title: 'Codex', sub: '~/canopy', icon: 'codex', st: 'need', x: 510, y: 0, w: 460, h: 370, ask: true, lines: L('> write tests for grid mode with 2 to 9 panes\n\nExplored src/canophy/split.rs\nAdded 6 cases to tests.rs\n\n~ Run just test canophy?') },
-  { n: 3, kind: 'term', title: 'zsh', sub: 'just test', icon: 'term', st: '', x: 510, y: 420, w: 460, h: 400, lines: L('> just test canophy\n\nfits_between_both_panels\nkeeps_padding_when_narrow\nrestores_width_when_closed\n\n# 41 passed, 0 failed') },
+  { n: 3, kind: 'term', title: 'zsh', sub: 'just test', icon: 'term', st: '', x: 510, y: 420, w: 460, h: 400, lines: L('> just test canophy\n\nenters_on_double_click\nescape_leaves_the_pane\nwheel_stays_inside_an_entered_pane\nwheel_pans_over_other_panes\nwheel_scrolls_a_grid_cell\nfit_centers_the_active_pane\nnext_pane_wraps_around\nfour_ports_on_hover\nwire_ends_on_the_nearest_side\ngrid_of_two_is_side_by_side\ngrid_fills_the_height\nfits_between_both_panels\nkeeps_padding_when_narrow\nrestores_width_when_closed\n\n# 41 passed, 0 failed') },
   { n: 4, kind: 'note', title: 'Note', sub: '', icon: 'note', st: '', x: 0, y: 520, w: 460, h: 300 },
   { n: 5, kind: 'web', title: 'localhost:3000', sub: 'docs site', icon: 'globe', st: '', x: 1020, y: 0, w: 560, h: 420, tab: true },
   { n: 6, kind: 'phone', title: 'iPhone 17 Pro', sub: 'iOS simulator', icon: 'phone', st: '', x: 1020, y: 0, w: 380, h: 630, tab: true },
@@ -685,10 +859,12 @@ const PANES = [
 const SP = [['canopy', 2, 1], ['harbor', 3], ['docs-site', 1], ['orchestrator-connectors', 1], ['mod-kit', 0], ['field-notes', 0], ['playground', 0], ['release-tools', 0]];
 const MORE = [['ios-shell', 2], ['theme-lab', 0], ['simulator', 0], ['wire-protocol', 1], ['bench', 0], ['website', 0], ['voice', 0], ['templates', 0], ['icons', 0], ['sandbox', 0], ['archive', 0]];
 const VARS = {
-  dark: { level: ['#1b1b1b', '#1b1b1b', '#1b1b1b', '#1b1b1b', '#121212', '#252525'], stepped: ['#111111', '#171717', '#202020', '#171717', '#151515', '#292929'], compact: ['#131313', '#131313', '#131313', '#131313', '#0c0c0c', '#1d1d1d'] },
-  light: { level: ['#fbfbfb', '#fbfbfb', '#fbfbfb', '#fbfbfb', '#ffffff', '#ffffff'], stepped: ['#e9e9e9', '#f2f2f2', '#fcfcfc', '#f2f2f2', '#ffffff', '#ffffff'], compact: ['#f6f6f6', '#f6f6f6', '#f6f6f6', '#f6f6f6', '#ffffff', '#ffffff'] },
+  dark: { level: ['#1b1b1b', '#1b1b1b', '#1b1b1b', '#1b1b1b', '#121212', '#252525'], stepped: ['#111111', '#171717', '#202020', '#171717', '#151515', '#292929'], compact: ['#131313', '#131313', '#131313', '#131313', '#0c0c0c', '#1d1d1d'], islands: ['#1c1c1c', '#1c1c1c', '#0d0d0d', '#1c1c1c', '#151515', '#282828'] },
+  light: { level: ['#fbfbfb', '#fbfbfb', '#fbfbfb', '#fbfbfb', '#ffffff', '#ffffff'], stepped: ['#e9e9e9', '#f2f2f2', '#fcfcfc', '#f2f2f2', '#ffffff', '#ffffff'], compact: ['#f6f6f6', '#f6f6f6', '#f6f6f6', '#f6f6f6', '#ffffff', '#ffffff'], islands: ['#ffffff', '#ffffff', '#e8e8e8', '#ffffff', '#fafafa', '#ffffff'] },
 };
 const TOK = /(\/\/.*$|#\[.*\]$)|("[^"]*"|\b\d[\d.]*)|\b(pub|const|fn|struct|impl|use|let|else|return|self|Self|mut|super)\b|\b([A-Z]\w+|f32)\b/g;
+// Splits highlighted runs at [from, to] and marks the middle.
+const mark = (rs, em) => { if (!em) return rs; const o = []; let p = 0; rs.forEach((r) => { [[0, em[0], ''], [em[0], em[1], ' em'], [em[1], 1e9, '']].forEach(([a, b, c]) => { const t = r.t.slice(Math.max(0, a - p), Math.max(0, b - p)); if (t) o.push({ t, c: r.c + c }); }); p += r.t.length; }); return o; };
 const runs = (s) => { const o = []; let p = 0; s.replace(TOK, (m, c, st, k, y, at) => { if (at > p) o.push({ t: s.slice(p, at), c: '' }); o.push({ t: m, c: c ? 'c' : st ? 's' : k ? 'k' : 'y' }); p = at + m.length; return m; }); o.push({ t: s.slice(p) || ' ', c: '' }); return o; };
 const FILES = { 'camera.rs': ['code', 'rs'], 'wiring.md': ['md', 'md'] };
 
@@ -697,13 +873,15 @@ class Component extends DCLogic {
     super(props);
     const sc = SCENE;
     this.state = {
-      space: 'canopy', spaces: sc === 'spaces' ? SP.concat(MORE) : SP, spaceQ: '', stripOpen: sc === 'spaces', tree: null, orch: null, treeW: 256, orchW: 356,
-      side: sc === 'comment' ? 'Comments' : 'Files', folds: {}, files: ['camera.rs', 'wiring.md'], tab: { comment: 'camera.rs', md: 'wiring.md', device: 'p6' }[sc] || 'canvas',
-      panes: PANES, sel: sc === 'select' ? [1, 2, 3] : [], active: 1, mode: { focus: 'focus', grid: 'grid' }[sc] || 'all', gridIds: [1, 2, 3, 5], cw: 800, ch: 800, W: 1440,
+      space: SP[0], nameDraft: null, note: NOTE, entered: sc === 'enter' ? 4 : null, link: sc === 'wire', wire: sc === 'wire' ? { from: 4, side: 'e' } : null, wp: null, wiresOn: [[1, 2], [1, 3], [2, 5]], px: 0, py: 0, split: sc === 'split', shutDiff: {}, spaces: sc === 'spaces' ? SP.concat(MORE) : SP, spaceQ: '', stripOpen: sc === 'spaces', tree: sc === 'zen' ? false : null, orch: sc === 'zen' ? false : null, treeW: 256, orchW: 356,
+      side: sc === 'comment' ? 'Comments' : sc === 'diff' || sc === 'split' ? 'Changes' : 'Files', folds: {}, files: ['camera.rs', 'wiring.md'], tab: { diff: 'changes', split: 'changes', comment: 'camera.rs', md: 'wiring.md', device: 'p6' }[sc] || 'canvas',
+      panes: PANES, sel: sc === 'select' ? [1, 2, 3] : [], active: { enter: 4, wire: 4 }[sc] || 1, mode: { enter: 'focus', focus: 'focus', zen: 'focus', grid: 'grid', gridbar: 'grid' }[sc] || 'all', gridIds: [1, 2, 3, 5], cw: 800, ch: 800, W: 1440,
       comments: [{ f: 'camera.rs', a: 5, b: 5, text: 'Use the space between the two panels here, not a fixed number.' }], draft: sc === 'comment' ? { f: 'camera.rs', a: 18, b: 19 } : null, draftText: '', ghost: true,
       msgs: [{ user: 'Fix the canvas jump, get Codex on the tests, and wire them up.' }, { step: 'Started Codex, wired 1 to 2' }, { text: 'Claude Code is on the fix and Codex is writing the grid tests. The simulator and the docs page are open as tabs, so I left them off the canvas.' }, { ask: true }], ask: '', menu: null, toast: '', pill: null, sw: false, drag: false,
     };
-    if (sc === 'grid') this.state.panes = PANES.map((p) => (p.n === 5 ? { ...p, tab: false } : p));
+    if (this.state.tab === 'changes') this.state.files = ['changes', 'camera.rs', 'wiring.md'];
+    if ((this.props.variant ?? BASE) === 'islands' || sc === 'color') this.state.panes = PANES.map((p) => ({ ...p, hue: { 1: 'blue', 3: 'green', 5: 'purple' }[p.n] }));
+    if (sc.startsWith('grid')) this.state.panes = this.state.panes.map((p) => (p.n === 5 ? { ...p, tab: false } : p));
     this.rootRef = (el) => { this.root = el; this.watch('ro1', el, () => this.setState({ W: el.clientWidth })); };
     this.canvasRef = (el) => { this.cv = el; this.watch('ro2', el, () => this.setState({ cw: el.clientWidth, ch: el.clientHeight })); };
     this.spacesRef = (el) => { this.sl = el; };
@@ -720,10 +898,12 @@ class Component extends DCLogic {
   componentDidMount() { this.componentDidUpdate(); }
   componentDidUpdate() {
     if (!this.root) return;
+    this.root.querySelectorAll('[data-end]').forEach((e) => { if (e._n !== e.childElementCount + '' + e.clientHeight) { e._n = e.childElementCount + '' + e.clientHeight; e.scrollTop = 1e6; } });
     this.root.querySelectorAll('[data-fade]').forEach((e) => this.fadeEl(e));
     if (this.cv && (this.cv.clientWidth !== this.state.cw || this.cv.clientHeight !== this.state.ch)) this.setState({ cw: this.cv.clientWidth, ch: this.cv.clientHeight });
     const over = !!this.sl && this.sl.scrollHeight > this.sl.clientHeight + 1;
     if (over && !this.state.over) this.setState({ over: true });
+    if (SCENE === 'enter' && !this.sc0 && this.root.querySelector('.ent .note')) { this.sc0 = true; setTimeout(() => { const n = this.root.querySelector('.ent .note'); if (n) n.scrollTop = 64; }, 60); }
     if (this.chat && this.mc !== this.state.msgs.length) { this.mc = this.state.msgs.length; this.chat.scrollTop = 1e6; }
   }
   componentWillUnmount() { this.watch('ro1'); this.watch('ro2'); clearTimeout(this.tt); }
@@ -736,12 +916,15 @@ class Component extends DCLogic {
   toast(t) { clearTimeout(this.tt); this.setState({ toast: t }); this.tt = setTimeout(() => this.setState({ toast: '' }), 4000); }
   say(step) { return { msgs: this.state.msgs.concat({ step }) }; }
   onCanvas() { return this.state.panes.filter((p) => !p.tab); }
-  goPane(n) { const p = this.state.panes.find((q) => q.n === n); if (!p) return; if (p.tab) this.setState({ tab: 'p' + n }); else this.setState((s) => ({ tab: 'canvas', active: n, sel: [], mode: s.mode === 'grid' && s.gridIds.includes(n) ? 'grid' : 'focus' })); }
+  goPane(n) { const p = this.state.panes.find((q) => q.n === n); if (!p) return; if (p.tab) this.setState({ tab: 'p' + n }); else this.setState((s) => ({ tab: 'canvas', active: n, sel: [], entered: null, mode: s.mode === 'grid' && s.gridIds.includes(n) ? 'grid' : 'focus' })); }
   step(d) { const s = this.state, ids = this.onCanvas().map((p) => p.n).filter((n) => s.mode !== 'grid' || s.gridIds.includes(n)); if (ids.length) this.goPane(ids[(ids.indexOf(s.active) + d + ids.length) % ids.length]); }
   toCanvas(n) { this.setState((s) => { const right = Math.max(0, ...s.panes.filter((p) => !p.tab).map((p) => p.x + p.w + 50)); return { panes: s.panes.map((p) => (p.n === n ? { ...p, tab: false, x: right, y: 0 } : p)), tab: 'canvas', active: n, mode: 'all', msgs: s.msgs.concat({ step: 'Pane ' + n + ' moved to the canvas' }) }; }); }
   toTab(n) { this.setState((s) => ({ panes: s.panes.map((p) => (p.n === n ? { ...p, tab: true } : p)), tab: 'p' + n, mode: 'all' })); }
-  add(kind) { this.setState((s) => { const n = Math.max(0, ...s.panes.map((p) => p.n)) + 1, t = { term: ['zsh', 'term'], agent: ['Claude Code', 'claude'], web: ['localhost:3000', 'globe'], phone: ['iPhone 17 Pro', 'phone'] }[kind], dev = kind === 'web' || kind === 'phone', right = Math.max(0, ...s.panes.filter((p) => !p.tab).map((p) => p.x + p.w + 50)); return { panes: s.panes.concat({ n, kind, title: t[0], sub: '~/' + s.space, icon: t[1], st: '', x: right, y: 0, w: 560, h: 380, tab: dev, lines: L(kind === 'agent' ? '# Ready. Type a task.' : '# ~/' + s.space) }), tab: dev ? 'p' + n : 'canvas', active: n, mode: dev ? s.mode : 'focus', menu: null }; }); }
-  grid(ids) { this.setState({ mode: 'grid', gridIds: ids, sel: [], active: ids[0], tab: 'canvas' }); }
+  add(kind) { this.setState((s) => { const n = Math.max(0, ...s.panes.map((p) => p.n)) + 1, t = { term: ['zsh', 'term'], agent: ['Claude Code', 'claude'], web: ['localhost:3000', 'globe'], phone: ['iPhone 17 Pro', 'phone'] }[kind], dev = kind === 'web' || kind === 'phone', right = Math.max(0, ...s.panes.filter((p) => !p.tab).map((p) => p.x + p.w + 50)); return { panes: s.panes.concat({ n, kind, title: t[0], sub: '~/' + s.space[0], icon: t[1], st: '', x: right, y: 0, w: 560, h: 380, tab: dev, lines: L(kind === 'agent' ? '# Ready. Type a task.' : '# ~/' + s.space[0]) }), tab: dev ? 'p' + n : 'canvas', active: n, mode: dev ? s.mode : 'focus', menu: null }; }); }
+  // Ends a wire on the pane under the pointer; a plain click keeps the wire following it.
+  endWire(e) { const s = this.state; if (!s.wire) return; const el = document.elementFromPoint(e.clientX, e.clientY), at = el && el.closest('[data-n]'), n = at ? +at.dataset.n : 0; if (n === s.wire.from) return; const from = s.wire.from; this.setState({ wire: null, wp: null, link: false, wiresOn: n && !s.wiresOn.some(([a, b]) => (a === from && b === n) || (a === n && b === from)) ? s.wiresOn.concat([[from, n]]) : s.wiresOn }); }
+  openDiff(name) { this.setState((s) => ({ files: s.files.includes('changes') ? s.files : ['changes'].concat(s.files), tab: 'changes', side: 'Changes', at: name || s.at, shutDiff: name ? { ...s.shutDiff, [name]: false } : s.shutDiff }), () => { const el = name && this.root.querySelector('#d-' + name.replace('.', '-')); if (el) el.parentElement.scrollTop = el.offsetTop - el.parentElement.offsetTop - 4; }); }
+  grid(ids) { this.setState({ entered: null, mode: 'grid', gridIds: ids, sel: [], active: ids[0], tab: 'canvas' }); }
   sendAll() { const k = this.state.comments.length; this.setState((s) => ({ comments: [], panes: s.panes.map((p) => (p.n === 1 ? { ...p, lines: p.lines.concat(L('\n> ' + k + ' comments on camera.rs')) } : p)) })); this.toast(k + (k === 1 ? ' comment' : ' comments') + ' sent to Claude Code'); }
   command() {
     const q = this.state.ask.trim(); if (!q) return; const l = q.toLowerCase(), dev = this.state.panes.find((p) => p.tab && (/sim|phone/.test(l) ? p.kind === 'phone' : p.kind === 'web'));
@@ -752,9 +935,16 @@ class Component extends DCLogic {
       else this.setState((s) => ({ msgs: s.msgs.concat({ text: 'Two agents are open. Codex in pane 2 is waiting for you.' }) }));
     });
   }
-  layout() {
-    const s = this.state, ps = this.onCanvas(), W = s.cw, H = s.ch, out = {}; if (!ps.length) return out;
-    if (s.mode === 'grid') { const ids = s.gridIds.filter((n) => ps.some((p) => p.n === n)), cols = Math.max(1, Math.min(Math.ceil(Math.sqrt(ids.length)), Math.floor(W / 300))), rows = Math.ceil(ids.length / cols), GH = H - 74; ids.forEach((n, i) => { const last = Math.floor(i / cols) === rows - 1 ? ids.length - cols * (rows - 1) : cols; out[n] = [(i % cols) * W / last, Math.floor(i / cols) * GH / rows, W / last, GH / rows, 1]; }); return out; }
+  // Space the floating islands take from each edge; zero when the panels are docked.
+  insets() {
+    const s = this.state; if ((this.props.variant ?? BASE) !== 'islands') return { l: 0, r: 0, t: 0, b: 0 };
+    const narrow = s.W < 820, tree = (s.tree ?? !narrow) && !narrow, orch = (s.orch ?? s.W >= 1080) && !narrow;
+    return { l: tree ? 20 + (s.stripOpen ? 208 : 76) + s.treeW : 10, r: 10 + (orch ? s.orchW + 10 : 0), t: s.mode === 'grid' ? 60 : 46, b: s.mode === 'grid' ? 10 : 0 };
+  }
+  layout() { const I = this.insets(), o = this.place(this.state.cw - I.l - I.r, this.state.ch - I.t - I.b); Object.values(o).forEach((q) => { q[0] += I.l; q[1] += I.t; if (this.state.mode === 'all') { q[0] += this.state.px; q[1] += this.state.py; } }); return o; }
+  place(W, H) {
+    const s = this.state, ps = this.onCanvas(), out = {}; if (!ps.length) return out;
+    if (s.mode === 'grid') { const ids = s.gridIds.filter((n) => ps.some((p) => p.n === n)), cols = Math.max(1, Math.min(Math.ceil(Math.sqrt(ids.length)), Math.floor(W / 300))), rows = Math.ceil(ids.length / cols); ids.forEach((n, i) => { const last = Math.floor(i / cols) === rows - 1 ? ids.length - cols * (rows - 1) : cols; out[n] = [(i % cols) * W / last, Math.floor(i / cols) * H / rows, W / last, H / rows, 1]; }); return out; }
     if (s.mode === 'focus') { const pad = Math.min(64, W * .06), w = Math.min(860, W - 2 * pad), h = H - 24 - 78, k = ps.findIndex((p) => p.n === s.active); ps.forEach((p, i) => { const pw = p.kind === 'phone' ? Math.min(420, w) : w; out[p.n] = [(W - pw) / 2 + (i - k) * (w + 32), 24, pw, h, 1]; }); return out; }
     const x0 = Math.min(...ps.map((p) => p.x)), y0 = Math.min(...ps.map((p) => p.y)), bw = Math.max(...ps.map((p) => p.x + p.w)) - x0, bh = Math.max(...ps.map((p) => p.y + p.h)) - y0;
     const z = Math.min(1, (W - 64) / bw, (H - 32 - 90) / bh), ox = (W - bw * z) / 2, oy = 32 + (H - 32 - 90 - bh * z) / 2; ps.forEach((p) => { out[p.n] = [ox + (p.x - x0) * z, oy + (p.y - y0) * z, p.w, p.h, z]; }); return out;
@@ -762,44 +952,58 @@ class Component extends DCLogic {
   renderVals() {
     const s = this.state, set = (o) => () => this.setState(o), variant = this.props.variant ?? BASE, theme = this.props.theme ?? THEME, dark = theme === 'dark';
     const c = VARS[theme][variant], f = dark ? '255 255 255' : '0 0 0', compact = variant === 'compact';
-    const vars = { '--f': f, '--strip': c[0], '--side': c[1], '--mid': c[2], '--orch': c[3], '--term': c[4], '--raised': c[5], '--t1': `rgb(${f}/.92)`, '--t2': `rgb(${f}/${dark ? .64 : .66})`, '--t3': `rgb(${f}/${dark ? .5 : .57})`, '--line': `rgb(${f}/${dark ? .1 : .11})`, '--sel': `rgb(${f}/${dark ? .1 : .07})`, '--hov': `rgb(${f}/${dark ? .05 : .04})`, '--solid': dark ? '#ededed' : '#1c1c1c', '--on': dark ? '#171717' : '#fafafa', '--amber': dark ? '#e3a94f' : '#b87400', '--sk': dark ? 'oklch(.8 .055 300)' : 'oklch(.46 .09 300)', '--ss': dark ? 'oklch(.8 .055 150)' : 'oklch(.46 .09 150)', '--sy': dark ? 'oklch(.8 .055 240)' : 'oklch(.46 .09 240)', '--h': compact ? '38px' : '44px', '--row': compact ? '25px' : '30px', '--fs': '13px', colorScheme: theme };
-    const narrow = s.W < 820, tree = s.tree ?? s.W >= 820, orch = s.orch ?? s.W >= 1080, shutW = { level: 76, stepped: 52, compact: 46 }[variant], stripW = s.stripOpen ? 208 : shutW;
-    const midW = s.W - stripW - (narrow ? 0 : (tree ? s.treeW : 0) + (orch ? s.orchW : 0)), rect = this.layout(), cps = this.onCanvas(), isCanvas = s.tab === 'canvas';
+    const narrow = s.W < 820, tree = s.tree ?? s.W >= 820, orch = s.orch ?? s.W >= 1080;
+    const isl = variant === 'islands', I = this.insets(), isGrid = s.mode === 'grid';
+    const vars = { '--L': I.l + 'px', '--R': I.r + 'px', '--TL': (tree || !isl ? I.l : 146) + 'px', '--TR': (orch || !isl ? I.r : 60) + 'px', '--S': (s.stripOpen ? 208 : 76) + 'px', '--tw': s.treeW + 'px', '--ow': s.orchW + 'px', '--f': f, '--strip': c[0], '--side': c[1], '--mid': c[2], '--orch': c[3], '--term': c[4], '--raised': c[5], '--t1': `rgb(${f}/.92)`, '--t2': `rgb(${f}/${dark ? .64 : .66})`, '--t3': `rgb(${f}/${dark ? .5 : .57})`, '--line': `rgb(${f}/${dark ? .1 : .11})`, '--sel': `rgb(${f}/${dark ? .1 : .07})`, '--hov': `rgb(${f}/${dark ? .05 : .04})`, '--solid': dark ? '#ededed' : '#1c1c1c', '--on': dark ? '#171717' : '#fafafa', '--amber': dark ? '#e3a94f' : '#b87400', '--sk': dark ? 'oklch(.8 .055 300)' : 'oklch(.46 .09 300)', '--ss': dark ? 'oklch(.8 .055 150)' : 'oklch(.46 .09 150)', '--sy': dark ? 'oklch(.8 .055 240)' : 'oklch(.46 .09 240)', '--add': dark ? 'oklch(.8 .1 152)' : 'oklch(.48 .11 152)', '--del': dark ? 'oklch(.76 .11 22)' : 'oklch(.52 .15 25)', '--h': compact ? '38px' : '44px', '--row': compact ? '25px' : '30px', '--fs': '13px', colorScheme: theme };
+    const shutW = { level: 76, stepped: 52, compact: 46, islands: 76 }[variant], stripW = s.stripOpen ? 208 : shutW;
+    const midW = isl ? s.W - I.l - I.r : s.W - stripW - (narrow ? 0 : (tree ? s.treeW : 0) + (orch ? s.orchW : 0)), rect = this.layout(), cps = this.onCanvas(), isCanvas = s.tab === 'canvas';
     const fileOf = (k) => '#f-' + k, openFile = (name) => this.setState((q) => ({ files: q.files.includes(name) ? q.files : q.files.concat(name), tab: name, ...(narrow ? { tree: false } : {}) }));
     let hide = 99; const rows = []; TREE.forEach((r) => { if (r.d > hide) return; hide = 99; const open = r.k === 'd' && (s.folds[r.i] ?? r.open); if (r.k === 'd' && !open) hide = r.d; rows.push({ name: r.name, git: r.git, cls: (s.tab === r.name ? 'on ' : '') + (r.git ? 'm' : ''), pad: 8 + r.d * 14, chev: { visibility: r.k === 'd' ? 'visible' : 'hidden', transform: open ? 'rotate(90deg)' : 'none' }, icon: r.k === 'd' ? (open ? '#i-folderopen' : '#i-folder') : fileOf(r.k), go: r.k === 'd' ? set({ folds: { ...s.folds, [r.i]: !open } }) : () => openFile(FILES[r.name] ? r.name : r.k === 'md' ? 'wiring.md' : 'camera.rs') }); });
-    const kind = (n) => (FILES[n] || ['code', 'rs']), tabs = [{ id: 'canvas', name: 'Canvas', icon: '#i-canvas' }].concat(s.files.map((n) => ({ id: n, name: n, icon: fileOf(kind(n)[1]), x: 1 })), s.panes.filter((p) => p.tab).map((p) => ({ id: 'p' + p.n, name: p.title, icon: '#i-' + p.icon, x: 1 })))
+    const kind = (n) => (n === 'changes' ? ['diff', ''] : FILES[n] || ['code', 'rs']), tabs = [{ id: 'canvas', name: 'Canvas', icon: '#i-canvas' }].concat(s.files.map((n) => ({ id: n, name: n === 'changes' ? 'Changes' : n, icon: n === 'changes' ? '#i-diff' : fileOf(kind(n)[1]), x: 1 })), s.panes.filter((p) => p.tab).map((p) => ({ id: 'p' + p.n, name: p.title, icon: '#i-' + p.icon, x: 1 })))
       .map((t) => ({ ...t, cls: s.tab === t.id ? 'on' : '', go: set({ tab: t.id }), close: t.x ? () => this.setState((q) => ({ files: q.files.filter((n) => n !== t.id), panes: q.panes.filter((p) => !(p.tab && 'p' + p.n === t.id)), tab: q.tab === t.id ? 'canvas' : q.tab })) : null }));
-    const cs = s.comments, dr = s.draft, draftAt = (a, b, fl) => this.setState({ draft: { f: fl, a, b }, draftText: '', pill: null, tab: 'camera.rs' });
-    const code = CODE.map((t, i) => { const n = i + 1, m = cs.find((q) => q.b === n), ghostLine = !t.trim() && t.length === 8; return { n, runs: ghostLine ? [{ t: t + (s.ghost ? '' : GHOST), c: '' }] : runs(t), ghost: ghostLine && s.ghost, cls: ((m || (dr && n >= dr.a && n <= dr.b)) ? 'hl ' : '') + (dr && dr.b === n ? 'pl ' : '') + (ghostLine ? 'cur ' : '') + (n >= 22 && n <= 25 ? 'chg' : ''), comment: m && m.text, del: set({ comments: cs.filter((q) => q !== m) }), draft: !!dr && dr.b === n, range: dr ? (dr.a === dr.b ? 'Line ' + dr.a : 'Lines ' + dr.a + ' to ' + dr.b) : '', add: () => draftAt(n, n, 'camera.rs') }; });
-    const mid = (n, side) => { const r = rect[n]; return r && [r[0] + (side ? r[2] * r[4] : 0), r[1] + 60 * r[4]]; };
-    const wires = s.mode === 'grid' ? [] : [[1, 2], [1, 3], [2, 5]].map(([a, b]) => { const p = mid(a, 1), q = mid(b, 0); if (!p || !q) return null; const d = Math.max(16, (q[0] - p[0]) / 2); return { d: `M${p[0]},${p[1]} C${p[0] + d},${p[1]} ${q[0] - d},${q[1]} ${q[0]},${q[1]}` }; }).filter(Boolean);
+    const cs = s.comments, dd = s.draft && s.draft.diff ? s.draft : null, dr = dd ? null : s.draft, draftAt = (a, b, fl) => this.setState({ draft: { f: fl, a, b }, draftText: '', pill: null, tab: 'camera.rs' });
+    const code = CODE.map((t, i) => { const n = i + 1, m = cs.find((q) => q.f === 'camera.rs' && q.b === n && !q.old), ghostLine = !t.trim() && t.length === 8; return { n, runs: ghostLine ? [{ t: t + (s.ghost ? '' : GHOST), c: '' }] : runs(t), ghost: ghostLine && s.ghost, cls: ((m || (dr && n >= dr.a && n <= dr.b)) ? 'hl ' : '') + (dr && dr.b === n ? 'pl ' : '') + (ghostLine ? 'cur ' : '') + (n >= 22 && n <= 25 ? 'chg' : ''), comment: m && m.text, del: set({ comments: cs.filter((q) => q !== m) }), draft: !!dr && dr.b === n, range: dr ? (dr.a === dr.b ? 'Line ' + dr.a : 'Lines ' + dr.a + ' to ' + dr.b) : '', add: () => draftAt(n, n, 'camera.rs') }; });
+    const tint = (n) => { const h = (s.panes.find((p) => p.n === n) || {}).hue; return h ? HUES[h][dark ? 0 : 1] : null; };
+    const mid = (n, side) => { const r = rect[n]; return r && [r[0] + (side ? r[2] * r[4] : 0), r[1] + r[3] * r[4] / 2]; };
+    const wires = s.mode === 'grid' ? [] : s.wiresOn.concat(s.wire ? [[s.wire.from, 0]] : []).map(([a, b]) => { const p = mid(a, 1), r3 = rect[3], q = b ? mid(b, 0) : s.wp || (SCENE === 'wire' && r3 && [r3[0] + 120, r3[1] + r3[3] * r3[4] * .8]); if (!p || !q) return null; const d = Math.max(16, (q[0] - p[0]) / 2); return { d: `M${p[0]},${p[1]} C${p[0] + d},${p[1]} ${q[0] - d},${q[1]} ${q[0]},${q[1]}`, x1: p[0], y1: p[1], x2: q[0], y2: q[1], style: { '--w': tint(a) || (b ? 'rgb(var(--f)/.42)' : 'var(--t1)') } }; }).filter(Boolean);
     const stop = (fn) => (e) => { e.stopPropagation(); fn(e); }, tog = (n) => this.setState((q) => ({ sel: q.sel.includes(n) ? q.sel.filter((m) => m !== n) : q.sel.concat(n) }));
-    const panes = cps.filter((p) => rect[p.n]).map((p) => { const r = rect[p.n], on = s.active === p.n; return { ...p, icon: '#i-' + p.icon, cls: (on ? 'on ' : '') + (s.sel.includes(p.n) ? 'sel on ' : '') + (s.mode === 'grid' ? 'sq' : ''), style: { left: r[0], top: r[1], width: r[2], height: r[3], transform: `scale(${r[4]})` }, term: p.kind === 'agent' || p.kind === 'term', note: p.kind === 'note', web: p.kind === 'web', phone: p.kind === 'phone', pick: (e) => (e.shiftKey ? tog(p.n) : s.mode === 'focus' && !on ? this.goPane(p.n) : this.setState({ active: p.n })), toggle: stop(() => tog(p.n)), focus: stop(() => this.setState({ active: p.n, mode: 'focus', sel: [] })), asTab: stop(() => this.toTab(p.n)), allow: stop(() => this.setState((q) => ({ panes: q.panes.map((o) => (o.n === p.n ? { ...o, ask: false, st: 'work', lines: o.lines.concat(L('# Running just test canophy')) } : o)) }))) }; });
+    const panes = cps.filter((p) => rect[p.n]).map((p) => { const r = rect[p.n], on = s.active === p.n; return { ...p, icon: '#i-' + p.icon, cls: (on ? 'on ' : '') + (s.entered === p.n ? 'ent ' : '') + (p.hue ? 'hue ' : '') + (s.sel.includes(p.n) ? 'sel on ' : '') + (isGrid ? 'sq' : ''), style: { left: r[0], top: r[1], width: r[2], height: r[3], '--pc': tint(p.n) || 'transparent', transform: `scale(${r[4]})`, borderRadius: isl && isGrid ? [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => (Math.abs(x ? r[0] + r[2] - s.cw + I.r : r[0] - I.l) < 1 && Math.abs(y ? r[1] + r[3] - s.ch + I.b : r[1] - I.t) < 1 ? 16 : 0) + 'px').join(' ') : undefined }, portStyle: { left: r[0], top: r[1], width: r[2] * r[4], height: r[3] * r[4] }, locked: s.entered !== p.n, enter: stop(() => this.setState({ active: p.n, entered: p.n, sel: [], wire: null, mode: s.mode === 'grid' ? 'grid' : 'focus' })), shut: stop(() => this.setState((q) => ({ panes: q.panes.filter((o) => o.n !== p.n), mode: q.mode === 'focus' ? 'all' : q.mode, entered: null }))), wire: (e) => { e.preventDefault(); e.stopPropagation(); this.setState({ wire: { from: p.n }, wp: null, active: p.n }); }, colorMenu: (e) => menu(Object.keys(HUES).map((h) => ({ label: h[0].toUpperCase() + h.slice(1), icon: '#i-dot', k: p.hue === h ? 'On' : '', style: { color: HUES[h][dark ? 0 : 1] }, go: () => this.setState((q) => ({ menu: null, panes: q.panes.map((o) => (o.n === p.n ? { ...o, hue: h } : o)) })) })).concat({ label: 'No color', icon: '#i-x', k: p.hue ? '' : 'On', go: () => this.setState((q) => ({ menu: null, panes: q.panes.map((o) => (o.n === p.n ? { ...o, hue: null } : o)) })) }))(e), term: p.kind === 'agent' || p.kind === 'term', note: p.kind === 'note', web: p.kind === 'web', phone: p.kind === 'phone', pick: (e) => (e.shiftKey ? tog(p.n) : s.mode === 'focus' && !on ? this.goPane(p.n) : this.setState({ active: p.n, entered: s.entered === p.n ? p.n : null })), toggle: stop(() => tog(p.n)), focus: stop(() => this.setState({ active: p.n, entered: null, mode: 'focus', sel: [] })), asTab: stop(() => this.toTab(p.n)), allow: stop(() => this.setState((q) => ({ panes: q.panes.map((o) => (o.n === p.n ? { ...o, ask: false, st: 'work', lines: o.lines.concat(L('# Running just test canophy')) } : o)) }))) }; });
     const chips = s.panes.map((p) => ({ n: p.n, name: p.title, icon: '#i-' + p.icon, st: p.st, cls: (p.tab ? s.tab === 'p' + p.n : isCanvas && s.active === p.n) ? 'on' : '', go: () => this.goPane(p.n) }));
     const dp = s.panes.find((p) => 'p' + p.n === s.tab), dev = dp ? { ...dp, icon: '#i-' + dp.icon, phone: dp.kind === 'phone', web: dp.kind !== 'phone', toCanvas: () => this.toCanvas(dp.n) } : {};
     const nTab = s.panes.length - cps.length, rel = (el) => { const a = el.getBoundingClientRect(), b = this.root.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, h: a.height, w: a.width }; };
     const menu = (items) => (e) => { e.stopPropagation(); const r = rel(e.currentTarget); this.setState({ menu: { x: Math.max(8, Math.min(r.x, s.W - 232)), y: r.y + r.h + 4, items } }); };
-    const isCode = !isCanvas && !dp && kind(s.tab)[0] === 'code', isMd = !isCanvas && !dp && !isCode, allIds = cps.map((p) => p.n), pos = allIds.indexOf(s.active) + 1;
+    const isDiff = s.tab === 'changes', isCode = !isCanvas && !dp && kind(s.tab)[0] === 'code', isMd = !isCanvas && !dp && !isCode && !isDiff, allIds = cps.map((p) => p.n), pos = allIds.indexOf(s.active) + 1;
+    const col = (r, f) => mark(f.k === 'rs' ? runs(r.t) : [{ t: r.t || ' ', c: '' }], r.em), half = (r, f, side) => (r ? { k: r.k, n: r[side], s: r.k === 'add' ? '+' : r.k === 'del' ? '-' : '', runs: col(r, f) } : { k: 'none', n: '', s: '', runs: [{ t: ' ', c: '' }] });
+    const diffs = DIFFS.map((f) => { const open = !s.shutDiff[f.name], base = (key, line, old) => { const c = cs.find((q) => q.f === f.name && q.b === line && !q.old === !old), d = !!dd && dd.key === f.name + key; return { cls: (c || d ? 'hl ' : '') + (d ? 'pl' : ''), comment: c && c.text, del: set({ comments: cs.filter((q) => q !== c) }), draft: d, range: f.name + ', line ' + line, cmt: () => this.setState({ draft: { diff: true, key: f.name + key, f: f.name, a: line, b: line, old }, draftText: '' }) }; };
+      return { id: 'd-' + f.name.replace('.', '-'), name: f.name, dir: f.dir, icon: fileOf(f.k), add: '+' + f.add, del: '-' + f.del, open, chev: { transform: open ? 'rotate(90deg)' : 'none' }, fold: () => this.setState({ shutDiff: { ...s.shutDiff, [f.name]: open } }), go: () => openFile(FILES[f.name] ? f.name : 'camera.rs'),
+        lines: s.split ? f.two.map((r, i) => (r.gap ? r : { two: true, ...base('s' + i, (r[1] || r[0])[r[1] ? 'b' : 'a'], !r[1]), L: half(r[0], f, 'a'), R: half(r[1], f, 'b') })) : f.rows.map((r, i) => (r.gap ? r : { uni: true, ...base('u' + i, r.b || r.a, !r.b), k: r.k, a: r.a, b: r.b, s: r.k === 'add' ? '+' : r.k === 'del' ? '-' : '', runs: col(r, f) })) }; });
+    const sum = (k) => DIFFS.reduce((n, f) => n + f[k], 0), rename = () => { const v = (s.nameDraft || '').trim(), old = s.space; if (!v || v === old[0]) return this.setState({ nameDraft: null }); const next = [v].concat(old.slice(1)); this.setState((q) => ({ nameDraft: null, space: next, spaces: q.spaces.map((x) => (x === old ? next : x)) })); };
     return {
-      variant: variant + (s.stripOpen ? '' : ' shut') + (narrow ? ' narrow' : '') + (midW < 760 ? ' tight' : '') + (s.drag ? ' drag' : ''), vars, stripW, tree, noTree: !tree, orch, noOrch: !orch, treeW: s.treeW, orchW: s.orchW,
+      spaceDraft: s.nameDraft ?? s.space[0], nameFocus: (e) => { e.target.select(); this.setState({ nameDraft: s.space[0] }); }, nameSet: (e) => this.setState({ nameDraft: e.target.value }), nameSave: rename, nameKey: (e) => { if (e.key === 'Enter') e.target.blur(); else if (e.key === 'Escape') { const t = e.target; e.stopPropagation(); this.setState({ nameDraft: null }, () => t.blur()); } },
+      isDiff, diffs, diffTotal: { files: DIFFS.length + ' files changed', add: '+' + sum('add'), del: '-' + sum('del'), uni: s.split ? '' : 'on', spl: s.split ? 'on' : '' }, setUnified: set({ split: false }), setSplit: set({ split: true }), openDiff: () => this.openDiff(), foldAll: () => this.setState({ shutDiff: Object.values(s.shutDiff).some(Boolean) ? {} : Object.fromEntries(DIFFS.map((f) => [f.name, true])) }),
+      noteText: s.note, setNote: (e) => this.setState({ note: e.target.value }), linkOn: s.link ? 'on' : '', linkCls: (s.link || s.wire ? 'link' : '') + (isGrid || s.entered ? ' noports' : ''), wireTop: s.wire ? 'top' : '', toggleLink: () => this.setState({ link: !s.link, wire: null }),
+      wireMove: (e) => { if (s.wire && !(SCENE === 'wire' && !e.movementX && !e.movementY)) { const b = this.cv.getBoundingClientRect(); this.setState({ wp: [e.clientX - b.left, e.clientY - b.top] }); } }, wireUp: (e) => this.endWire(e),
+      // The wheel scrolls the entered pane (or a grid cell) and pans the canvas everywhere else.
+      wheel: (e) => { if (s.mode !== 'all' || e.target.closest('.dock')) return; const x = e.deltaX, y = e.deltaY; this.setState((q) => ({ px: Math.max(-900, Math.min(900, q.px - x)), py: Math.max(-700, Math.min(700, q.py - y)), drag: true })); clearTimeout(this.wt); this.wt = setTimeout(() => this.setState({ drag: false }), 120); },
+      variant: (isl ? 'islands level' + (isCanvas ? '' : ' doc') + (tree ? '' : ' notree') + (orch ? '' : ' noorch') + (!tree && !orch && isCanvas ? ' bare' : '') + (isGrid && isCanvas ? ' gridm' : '') + (midW > 900 ? ' roomy' : midW < 500 ? ' snug tiny' : midW < 700 ? ' snug' : '') : variant) + (SCENE === 'gridbar' ? ' showdock' : SCENE === 'color' ? ' showacts' : '') + (s.stripOpen ? '' : ' shut') + (narrow ? ' narrow' : '') + (midW < 760 ? ' tight' : '') + (s.drag ? ' drag' : ''), vars, stripW, tree: tree || isl, noTree: !tree && !isl, orch: orch || isl, noOrch: !orch && !isl, waiting: s.panes.some((p) => p.st === 'need'), treeW: s.treeW, orchW: s.orchW,
       rootRef: this.rootRef, canvasRef: this.canvasRef, spacesRef: this.spacesRef, chatRef: this.chatRef, fade: this.fade, mq: this.mq,
-      tabPad: !tree && stripW < 84 ? 92 - stripW : 8, lineHd: isCanvas || variant === 'stepped' ? 'line' : '', lineHd2: variant === 'stepped' ? 'line' : '', lineFt: isCanvas ? 'line' : '',
-      spaces: s.spaces.filter((q) => q[0].includes(s.spaceQ.toLowerCase())).map((q) => ({ name: q[0], mono: q[0].slice(0, 2).replace(/^./, (x) => x.toUpperCase()), count: q[1] ? q[1] + ' active' : '', needs: !!q[2], cls: q[0] === s.space ? 'on' : '', go: set({ space: q[0] }) })), spaceSearch: s.stripOpen && !!s.over, spaceQ: s.spaceQ, setSpaceQ: (e) => this.setState({ spaceQ: e.target.value }),
-      addSpace: () => this.setState((q) => ({ spaces: q.spaces.concat([['space-' + (q.spaces.length + 1), 0]]) })), toggleStrip: () => this.setState((q) => ({ stripOpen: !q.stripOpen })), toggleTree: set({ tree: !tree }), toggleOrch: set({ orch: !orch }), dragTree: this.drag('treeW', 1), dragOrch: this.drag('orchW', -1), spaceName: s.space,
-      sideTabs: [['Files', ''], ['Changes', 3], ['Comments', cs.length || '']].map(([label, n]) => ({ label, n, cls: s.side === label ? 'on' : '', go: set({ side: label }) })), sideFiles: s.side === 'Files', sideChanges: s.side === 'Changes', sideComments: s.side === 'Comments', rows,
-      changes: [['camera.rs', 'src/canophy', 'rs', '+9 -2'], ['layout.rs', 'src/canophy', 'rs', '+31 -8'], ['wiring.md', 'docs', 'md', '+8 -2']].map((r) => ({ name: r[0], dir: r[1], icon: fileOf(r[2]), git: r[3], go: () => openFile(FILES[r[0]] ? r[0] : 'camera.rs') })),
+      isl, peek: isGrid && isCanvas ? 'peek' : '', isDoc: !isCanvas, tabPad: isl ? 5 : !tree && stripW < 84 ? 92 - stripW : 8, lineHd: 'line', lineHd2: variant === 'stepped' ? 'line' : '', lineFt: isCanvas && !isGrid ? 'line' : '',
+      spaces: s.spaces.filter((q) => q[0].includes(s.spaceQ.toLowerCase())).map((q) => ({ name: q[0], mono: q[0].slice(0, 2).replace(/^./, (x) => x.toUpperCase()), count: q[1] ? q[1] + ' active' : '', needs: !!q[2], cls: q === s.space ? 'on' : '', go: set({ space: q, nameDraft: null }) })), spaceSearch: s.stripOpen && !!s.over, spaceQ: s.spaceQ, setSpaceQ: (e) => this.setState({ spaceQ: e.target.value }),
+      addSpace: () => this.setState((q) => ({ spaces: q.spaces.concat([['space-' + (q.spaces.length + 1), 0]]) })), toggleStrip: () => this.setState((q) => ({ stripOpen: !q.stripOpen })), toggleTree: set({ tree: !tree }), toggleOrch: set({ orch: !orch }), dragTree: this.drag('treeW', 1), dragOrch: this.drag('orchW', -1), spaceName: s.space[0],
+      sideTabs: [['Files', ''], ['Changes', DIFFS.length], ['Comments', cs.length || '']].map(([label, n]) => ({ label, n, cls: s.side === label ? 'on' : '', go: set({ side: label }) })), sideFiles: s.side === 'Files', sideChanges: s.side === 'Changes', sideComments: s.side === 'Comments', rows,
+      changes: DIFFS.map((f) => ({ name: f.name, dir: f.dir, icon: fileOf(f.k), add: '+' + f.add, del: '-' + f.del, cls: isDiff && (s.at || DIFFS[0].name) === f.name ? 'on' : '', go: () => this.openDiff(f.name) })),
       comments: cs.map((q) => ({ where: q.f + ', line ' + q.b, text: q.text, go: set({ tab: q.f }) })), hasComments: cs.length > 0, noComments: !cs.length, sendAll: () => this.sendAll(),
       tabs, addMenu: menu([['Terminal', 'term', 'term'], ['Agent', 'bot', 'agent'], ['Browser', 'globe', 'web'], ['Simulator', 'phone', 'phone']].map((m) => ({ label: m[0], icon: '#i-' + m[1], k: '', go: () => this.add(m[2]) }))), tabMenu: menu(tabs.map((t) => ({ label: t.name, icon: t.icon, k: '', go: set({ tab: t.id, menu: null }) }))),
       menu: !!s.menu, menuItems: s.menu ? s.menu.items : [], menuStyle: s.menu ? { left: s.menu.x, top: s.menu.y } : {}, closeMenu: () => s.menu && this.setState({ menu: null }),
-      isCanvas, isCode, isMd, isDevice: !!dp, dev, panes, wires, chips, many: cps.length > 1, prev: () => this.step(-1), next: () => this.step(1), overview: set({ mode: 'all', sel: [] }),
+      isCanvas: isCanvas || isl, isCode, isMd, isDevice: !!dp, dev, panes, wires, chips, many: cps.length > 1, prev: () => this.step(-1), next: () => this.step(1), overview: set({ mode: 'all', sel: [], entered: null, px: 0, py: 0 }),
       selBar: s.sel.length > 0, focusBar: !s.sel.length && s.mode === 'focus', normalBar: !s.sel.length && s.mode !== 'focus', selLabel: s.sel.length + ' selected', focusLabel: pos + ' of ' + allIds.length, gridOn: s.mode === 'grid' ? 'on' : '', gridAll: () => (s.mode === 'grid' ? this.setState({ mode: 'all' }) : this.grid(allIds)), gridSel: () => this.grid(s.sel), clearSel: set({ sel: [] }),
       addTerm: () => this.add('term'), addAgent: () => this.add('agent'), addWeb: () => this.add('web'), addPhone: () => this.add('phone'), switcher: s.sw || SCENE === 'switch' && s.sw !== null,
-      code, ghostText: GHOST, draftText: s.draftText, setDraft: (e) => this.setState({ draftText: e.target.value }), cancelDraft: set({ draft: null }), saveDraft: () => s.draftText.trim() && this.setState({ comments: cs.concat({ f: 'camera.rs', a: dr.a, b: dr.b, text: s.draftText.trim() }), draft: null }),
+      code, ghostText: GHOST, draftText: s.draftText, setDraft: (e) => this.setState({ draftText: e.target.value }), cancelDraft: set({ draft: null }), saveDraft: () => s.draftText.trim() && this.setState({ comments: cs.concat({ f: s.draft.f, a: s.draft.a, b: s.draft.b, old: s.draft.old, text: s.draftText.trim() }), draft: null }),
       onSelect: () => setTimeout(() => { const g = window.getSelection(); if (!g || g.isCollapsed || !g.toString().trim()) return this.state.pill && this.setState({ pill: null }); const up = (nd) => { const el = (nd.nodeType === 1 ? nd : nd.parentElement).closest('[data-ln]'); return el ? +el.dataset.ln : 0; }, a = up(g.anchorNode), b = up(g.focusNode), r = rel(g.getRangeAt(0)); this.setState({ pill: { x: r.x, y: Math.max(50, r.y - 42), a: Math.min(a, b), b: Math.max(a, b), q: g.toString().trim().slice(0, 80) } }); }, 0),
       pill: !!s.pill, pillStyle: s.pill ? { left: s.pill.x, top: s.pill.y } : {}, pillComment: () => (s.pill.a ? draftAt(s.pill.a, s.pill.b, 'camera.rs') : this.setState({ comments: cs.concat({ f: 'wiring.md', a: 0, b: 'quoted', text: s.pill.q }), pill: null, side: 'Comments' })), pillQuote: () => this.setState({ ask: 'About "' + s.pill.q + '": ', pill: null, orch: true }),
       status: isCanvas ? (s.mode === 'grid' ? 'Grid' : Math.round((Object.values(rect)[0] || [0, 0, 0, 0, 1])[4] * 100) + '%') : isCode ? 'Ln 24, Col 9' : '', msgs: s.msgs.map((m, i) => ({ ...m, undo: set({ msgs: s.msgs.filter((q) => q !== m) }), yes: () => this.setState((q) => ({ panes: q.panes.filter((p) => p.n !== 3), msgs: q.msgs.map((o, j) => (j === i ? { step: 'Closed pane 3' } : o)) })), no: set({ msgs: s.msgs.filter((q) => q !== m) }) })),
       ask: s.ask, setAsk: (e) => this.setState({ ask: e.target.value }), sendAsk: () => this.command(), askKey: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.command(); } }, sees: cps.length + ' on canvas, ' + nTab + ' in tabs', toast: s.toast, toastGo: () => { this.setState({ toast: '' }); this.goPane(1); },
-      onKey: (e) => { const typing = /INPUT|TEXTAREA/.test(e.target.tagName); if (e.key === 'Tab' && e.altKey) { e.preventDefault(); this.setState({ sw: true }); this.step(e.shiftKey ? -1 : 1); } else if (e.key === 'Tab' && isCode && s.ghost && !typing && e.target === this.root) { e.preventDefault(); this.setState({ ghost: false }); } else if (e.key === 'Escape') this.setState({ menu: null, pill: null, draft: null, sel: [], mode: isCanvas ? 'all' : s.mode }); else if (e.metaKey && e.key === 'b') { e.preventDefault(); this.setState({ tree: !tree }); } }, onKeyUp: (e) => { if (e.key === 'Alt' && s.sw) this.setState({ sw: false }); },
+      onKey: (e) => { const typing = /INPUT|TEXTAREA/.test(e.target.tagName); if (e.key === 'Tab' && e.altKey) { e.preventDefault(); this.setState({ sw: true }); this.step(e.shiftKey ? -1 : 1); } else if (e.key === 'Tab' && isCode && s.ghost && !typing && e.target === this.root) { e.preventDefault(); this.setState({ ghost: false }); } else if (e.key === 'Escape') this.setState({ menu: null, pill: null, draft: null, sel: [], wire: null, link: false, entered: null, mode: isCanvas && s.mode === 'focus' ? 'all' : s.mode }); else if (e.metaKey && e.key === 'b') { e.preventDefault(); this.setState({ tree: !tree }); } }, onKeyUp: (e) => { if (e.key === 'Alt' && s.sw) this.setState({ sw: false }); },
     };
   }
 }
