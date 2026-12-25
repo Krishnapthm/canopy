@@ -325,13 +325,13 @@ fn traits_keep_the_sizes_the_app_used() {
     let unknown = Kind::Mod { kind: "mod:unknown-traits-test".into(), props: Default::default() };
     let file = Kind::File { path: "/a.md".into(), role: crate::canvas::FileRole::Doc };
     let terminal = Kind::Terminal { size: [400., 250.], view: crate::canvas::TermView::Open, agent: None };
-    assert_eq!(<[f32; 2]>::from(traits(&terminal).min), [330., 108.]);
+    assert_eq!(<[f32; 2]>::from(traits(&terminal).min), [330., 120.]);
     assert_eq!(<[f32; 2]>::from(traits(&file).min), [240., 120.]);
     assert_eq!(<[f32; 2]>::from(traits(&browser).default), [960., 680.]);
     assert_eq!(<[f32; 2]>::from(traits(&Kind::Sim { udid: String::new() }).default), [340., 700.]);
     assert_eq!(<[f32; 2]>::from(traits(&Kind::Pdf { path: String::new(), highlights: vec![] }).default), [560., 720.]);
     assert_eq!(<[f32; 2]>::from(traits(&unknown).default), [320., 240.]);
-    assert_eq!((header_height(&browser), header_height(&unknown), header_height(&file)), (66., 36., 36.));
+    assert_eq!((header_height(&browser), header_height(&unknown), header_height(&file)), (66., 40., 40.));
     assert_eq!((traits(&terminal).content, traits(&browser).dockable, traits(&file).dockable), (Content::Grid, true, false));
 }
 

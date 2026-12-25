@@ -22,15 +22,17 @@ pub enum Content {
     Mod,
 }
 
-/// How the person enters a pane on the canvas to work in it (laws 10 and 11).
+/// What entering a pane gives it, and so what leaves it (laws 10 and 11). Every pane is entered
+/// the same way, by a double-click (or Enter in canvas mode); until then a press moves it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Enter {
-    /// A double-click (or Enter): until then a press on the body moves the pane.
-    DoubleClick,
-    /// A click on its content enters it at once (a browser page).
-    Click,
-    /// Its body takes presses as they come (an image draws a comment region, a mod its own UI).
-    Never,
+    /// A program that needs Escape for itself (a terminal, a web page) takes the keyboard, presses
+    /// and wheel. The leave key, or a press outside, leaves it.
+    Program,
+    /// The content takes the keyboard, presses and wheel. Escape leaves it too.
+    Content,
+    /// Nothing inside to work in: entering opens what the pane stands for (a sub-agent's transcript).
+    Opens,
 }
 
 /// How a new pane gets its size.
@@ -62,9 +64,7 @@ pub struct Traits {
     pub dockable: bool,
     /// Whether the content handles pinch when the person is working in it.
     pub zooms: bool,
-    /// Whether the content scrolls with the wheel when the person is working in it.
-    pub scrolls: bool,
-    /// How the person enters it (see `input::press_owner`).
+    /// What entering it gives it (see `input::wheel_owner`).
     pub enter: Enter,
     pub content: Content,
 }
@@ -86,21 +86,21 @@ pub const SIM: WorldSize = WorldSize::new(340., 700.);
 
 /// The declared behavior of a pane of `kind`.
 pub fn traits(kind: &Kind) -> Traits {
-    let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, scrolls: false, enter: Enter::Never, content: Content::Text };
+    let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, enter: Enter::Content, content: Content::Text };
     match kind {
         // An expanded terminal keeps at least a 1.5-pill-wide, three-header-tall body.
-        Kind::Terminal { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), min: WorldSize::new(PILL_WIDTH * 1.5, HEADER * 3.), scrolls: true, enter: Enter::DoubleClick, content: Content::Grid, ..base },
-        Kind::Sub { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), ..base },
-        Kind::File { .. } => Traits { fit: Fit::Column, scrolls: true, enter: Enter::DoubleClick, ..base },
+        Kind::Terminal { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), min: WorldSize::new(PILL_WIDTH * 1.5, HEADER * 3.), enter: Enter::Program, content: Content::Grid, ..base },
+        Kind::Sub { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), enter: Enter::Opens, ..base },
+        Kind::File { .. } => Traits { fit: Fit::Column, ..base },
         Kind::Image { .. } => Traits { fit: Fit::Natural, content: Content::Picture, ..base },
-        Kind::Pdf { .. } => Traits { default: WorldSize::new(560., 720.), fit: Fit::Natural, scrolls: true, enter: Enter::DoubleClick, content: Content::Document, ..base },
+        Kind::Pdf { .. } => Traits { default: WorldSize::new(560., 720.), fit: Fit::Natural, content: Content::Document, ..base },
         Kind::Mod { kind, .. } => {
             let shape = crate::mods::pane_shape(kind).unwrap_or_default();
-            Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), dockable: shape.dock, scrolls: shape.scroll, content: Content::Mod, ..base }
+            Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), dockable: shape.dock, content: Content::Mod, ..base }
         }
-        Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, scrolls: true, enter: Enter::Click, content: Content::Page, ..base },
-        // An HTML visual rests as a still and goes live on double-click, like a page after that.
-        Kind::Visual { page: Some(_), .. } => Traits { default: BROWSER, dockable: true, zooms: true, scrolls: true, enter: Enter::DoubleClick, content: Content::Page, ..base },
+        Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, enter: Enter::Program, content: Content::Page, ..base },
+        // An HTML visual rests as a still and goes live once entered, like a page after that.
+        Kind::Visual { page: Some(_), .. } => Traits { default: BROWSER, dockable: true, zooms: true, enter: Enter::Program, content: Content::Page, ..base },
         // SVG and images draw like an image (the body takes region drags); an HTML visual's still
         // where pages go live outside Canopy too, at page size.
         Kind::Visual { path, page: None } => match crate::visual::Format::of(std::path::Path::new(path)) {

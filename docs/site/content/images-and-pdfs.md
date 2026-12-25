@@ -9,7 +9,7 @@ Click **Open file** on the toolbar, press `Cmd+O` in [canvas mode](canvas), or d
 
 ## images
 
-Drag a box over the part you mean and type your note. To comment on the whole picture, click **Comment on image** in the helper bar. Then [send it to an agent](quotes-and-comments).
+Double-click the image to enter it, drag a box over the part you mean and type your note. To comment on the whole picture, right-click the pane and choose **Comment on image**. Then [send it to an agent](quotes-and-comments).
 
 <!-- gap: confirm in the app whether dragging an image opens the comment card directly (code) or shows a quote icon first (wiki) -->
 
@@ -17,7 +17,7 @@ The agent gets the file path and the region, along with your words.
 
 ## PDFs
 
-Double-click the PDF to enter it, then scroll. Click outside to leave.
+Double-click the PDF to enter it, then scroll. Press `Esc` or click outside to leave.
 
 ![A PDF pane with a highlighted passage, wired to an agent](shots/pdf)
 

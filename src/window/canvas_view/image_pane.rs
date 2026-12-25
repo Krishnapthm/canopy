@@ -199,7 +199,7 @@ impl AppWindow {
             self.canvas_state.doc.camera.zoom()
         };
         // Children are clipped to a square, so on the canvas the image rounds its own corners like the frame.
-        let corner = wpx(if self.canvas_state.doc.docked(&id) { 0. } else { (self.canvas_corner_radius() - canophy::layout::BORDER).max(0.) });
+        let corner = wpx(if self.canvas_state.doc.docked(&id) { 0. } else { (self.canvas_corner_radius(cx) - canophy::layout::BORDER).max(0.) });
         let selection = self
             .canvas_state
             .region

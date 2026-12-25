@@ -65,8 +65,9 @@ impl AppWindow {
         self.canvas_state.locked() && self.person.tile_hide_toolbar
     }
 
-    pub(super) fn canvas_corner_radius(&self) -> f32 {
-        if self.canvas_state.locked() { self.person.tile_corner_radius } else { self.person.canvas_corner_radius }
+    pub(super) fn canvas_corner_radius(&self, cx: &App) -> f32 {
+        if self.canvas_state.locked() { self.person.tile_corner_radius }
+        else { self.person.canvas_corner_radius.unwrap_or_else(|| ai_elements::Tokens::of(cx).surfaces.pane.radius) }
     }
 
     pub(in crate::window) fn canvas_pane_command(&mut self, name: &str, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -323,14 +324,14 @@ impl AppWindow {
     }
 
     /// The blue shape a grip drag would make, easing from the last one to the next.
-    pub(super) fn tile_drop_preview(&self) -> Option<AnyElement> {
+    pub(super) fn tile_drop_preview(&self, cx: &App) -> Option<AnyElement> {
         let drop = self.canvas_state.tile.as_ref()?.drop.as_ref()?;
         let color = settings::color_or_literal(&self.person.tile_drop_color);
         let to = drop.rect;
         let from = if self.person.tile_animate_drop { drop.from } else { to };
         let key = SharedString::from(format!("tile-drop-{}-{:?}", drop.target, drop.zone));
         Some(div().absolute()
-            .rounded(wpx(self.canvas_corner_radius().max(6.)))
+            .rounded(wpx(self.canvas_corner_radius(cx).max(6.)))
             .border_2().border_color(color.opacity(0.9)).bg(color.opacity(0.2))
             .with_animation(key, Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()), move |d, t| {
                 let [x, y, w, h] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);

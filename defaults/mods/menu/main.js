@@ -86,6 +86,11 @@ function items(p, git, agents) {
       ["Color", "sub:canvas-colors", { pane: tg.terminal }],
       [tg.popped ? "Bring back" : "Pop out", tg.popped ? "panel.bring_back" : "panel.pop_out", { terminal: tg.terminal }],
       ...(!tg.popped ? [[tg.expanded ? "Collapse" : "Expand", "canvas.expand", { terminal: tg.terminal }]] : []),
+      ...(!tg.popped && tg.expanded ? [
+        ["Split right", "pane.split", { direction: "right", pane: tg.terminal }],
+        ["Split down", "pane.split", { direction: "down", pane: tg.terminal }],
+        ["Zoom", "pane.zoom", { pane: tg.terminal }],
+      ] : []),
       ...(tg.finished ? [["Clear finished", "canvas.clear_finished", { terminal: tg.terminal }]] : []),
       ["Show changes", "agent.changes", { terminal: tg.terminal }, { tooltip: "Everything changed in this repository since the helper started, by anyone" }],
       ["Bring to front", "canvas.front", { terminal: tg.terminal }],

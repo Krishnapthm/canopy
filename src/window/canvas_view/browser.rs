@@ -877,7 +877,7 @@ impl AppWindow {
         Ok(())
     }
 
-    fn browser_url(&self, id: &str) -> Result<&str, String> {
+    pub(super) fn browser_url(&self, id: &str) -> Result<&str, String> {
         self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| p.url())
             .ok_or_else(|| format!("no browser pane {id}"))
     }

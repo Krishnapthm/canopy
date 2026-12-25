@@ -9,7 +9,7 @@ A browser pane keeps web pages right next to your agents. Put your dev server on
 
 Click **Browser** in the tab row, type `localhost:3000` and press `Enter`. The page opens as a tab. Choose **Move to canvas** from the **⋯** menu to place it with your other panes.
 
-Click the page to use it. Click outside to rest it as a snapshot, which keeps the canvas fast. `Cmd`-click a link in a terminal to open it here.
+Double-click the page to use it. Click outside, or press `Cmd+Esc`, to rest it as a snapshot, which keeps the canvas fast. `Cmd`-click a link in a terminal to open it here.
 
 ## annotate
 

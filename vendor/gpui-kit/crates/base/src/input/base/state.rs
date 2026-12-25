@@ -3175,6 +3175,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.scroll_handle.offset()
     }
 
+    /// HERDR: how far down the viewport can scroll, as of the last layout.
+    pub fn max_scroll(&self) -> gpui::Pixels {
+        (self.scroll_size.height - self.input_bounds.size.height).max(gpui::px(0.))
+    }
+
     /// Set scroll offset of the editor viewport.
     ///
     /// The offset will be clamped to the valid range, and applied after the next layout.

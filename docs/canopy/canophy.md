@@ -53,16 +53,19 @@ refresh their raster scale after it settles.
 **9. Closing the last browser tab closes its pane.** This applies on the canvas, in the
 tab and in a pop-out.
 
-**10. Plain scroll moves the content you're working in.** A pane that scrolls gets the wheel
-when entered on the canvas (double-click), docked or popped out, even at its edge, so the
-canvas never pans under it. Over any other pane, plain scroll pans the canvas, and
-Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, its tab) keeps its
-own scroll.
+**10. Plain scroll moves the content you're working in.** A pane gets the wheel when entered on
+the canvas (double-click), docked or popped out, even at the ends of its content, so the canvas
+never pans under it. Only a sub-agent pill has nothing to scroll. Over any other pane, plain
+scroll pans the canvas, and Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, its
+tab) keeps its own scroll.
 
-**11. A press moves a pane until you enter it.** On a terminal, file or PDF pane you have not
-entered (double-click), pressing anywhere selects the pane and dragging moves it; its content
-never sees the press. A browser page enters on a click, and an image or mod pane's body always
-takes the press. `Traits.enter` declares which, and `press_owner` decides.
+**11. A press moves a pane until you enter it.** On any pane you have not entered, pressing
+anywhere selects it and dragging moves it; its content never sees the press (`press_owner`).
+A double-click enters every kind the same way (`enter_pane`), and a pane being annotated takes
+its marks without it. `Traits.enter` says what entering gives: a `Program` (terminal, web page,
+live visual) keeps Escape and leaves by the leave key or a press outside; `Content` (file,
+image, PDF, note and mod, simulator) also leaves by Escape (`escape_leaves`); a sub-agent pill
+`Opens` its transcript.
 
 **12. Tile view locks the canvas camera and free placement.** `State::step` drops hand
 intents for pan, zoom, move and pane edge resize. `glide_to` leaves the camera alone.
