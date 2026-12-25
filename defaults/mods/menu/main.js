@@ -43,8 +43,6 @@ function items(p, git, agents) {
   const { machine: _, ...at } = tg;
   switch (p.tab) {
     case "primary": return tg.items ?? [];
-    case "canvas-editors": return [["Open here", "panel.editor", { choice: "here", path: tg.path }, { icon: "mods/workspace-chrome/square-pen.svg", tint: true }],
-      ...(tg.editors ?? []).map(e => [`Open in ${e.name}`, "panel.editor", { choice: e.key, path: tg.path }, e])];
     case "canvas-agents": return agentItems(agents, at);
     case "canvas-empty": return [
       ["New terminal", "canvas.create", at],

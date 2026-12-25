@@ -475,6 +475,7 @@ person_settings! {
     terminal_select_modifier: SelectModifier = SelectModifier::Shift, "terminal" => "Select in a mouse-reporting program with shift, alt or none (no modifier required).";
     terminal_cursor_color: String = "cursor".into(), "terminal" => "Caret color as a theme token or #rrggbb[aa]. \"cursor\" follows the theme.";
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
+    changes_view: DiffView = DiffView::Unified, "changes" => "How the Changes tab draws a diff: unified (one column) or split (old left, new right). The tab's own Unified and Split write it.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
@@ -889,6 +890,15 @@ pub enum SelectModifier {
     Shift,
     Alt,
     None,
+}
+
+/// How the Changes tab draws a diff (`[changes] view`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffView {
+    #[default]
+    Unified,
+    Split,
 }
 
 /// When neighbours move while a canvas cell is manipulated.

@@ -18,6 +18,8 @@ mod tile;
 mod terminal_header;
 mod helper_bar;
 mod comments_ui;
+mod changes_view;
+pub(super) use changes_view::{ChangesView, Column as ChangesColumn};
 mod file_column;
 pub(in crate::window) use file_column::Fields;
 mod dictate;
@@ -6167,8 +6169,9 @@ impl AppWindow {
                     canvas::breadcrumb(path, root.as_deref().filter(|r| Path::new(path).starts_with(r)).or(Some(&home()))),
             }
         };
-        // The header's icon tools, left to right. A narrow panel folds them into More, each a
-        // row with its icon, so the file's path and the Open button keep their room.
+        // The header's icon tools, left to right: what the design shows. A narrow panel folds them
+        // into More, so the file's path keeps its room. Every other action is a More row only.
+        let mut menu_only: Vec<helper_bar::BarAction> = Vec::new();
         let mut tools: Vec<helper_bar::BarAction> = Vec::new();
         if let Some(path) = state.file_path().filter(|path| file_view::can_preview(Path::new(path))
             && (plan.is_none() || plan_preview.is_some())) {
@@ -6180,10 +6183,10 @@ impl AppWindow {
             tools.push(helper_bar::BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"path":path}) });
         }
         if let Some(path) = state.file_path().filter(|path| cfg!(target_os = "macos") && preview_external_path(Path::new(path))) {
-            tools.push(helper_bar::BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
+            menu_only.push(helper_bar::BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
         }
         if state.file_path().is_some() {
-            tools.push(helper_bar::BarAction { icon: "mods/workspace-chrome/pin.svg".into(), label: "Move to canvas".into(), command: "panel.to_canvas".into(), args: json!({}) });
+            menu_only.push(helper_bar::BarAction { icon: "mods/workspace-chrome/pin.svg".into(), label: "Move to canvas".into(), command: "panel.to_canvas".into(), args: json!({}) });
         }
         // A plan's header keeps its room for the decision and Send all.
         let folded = if width < 520. || plan.is_some() { std::mem::take(&mut tools) } else { Vec::new() };
@@ -6256,48 +6259,26 @@ impl AppWindow {
                         .tooltip(strip_tooltip(action.label.to_string(), Some(&action.command)))
                         .on_click(cx.listener(move |this, _, window, cx| this.run(&command, args.clone(), window, cx)))
                 }))
-                // An agent transcript is read, not edited.
-                .when(state.file_path().is_some_and(|f| file_kind(Path::new(f)) != FileKind::Word
-                    && file_view::file_access(Path::new(f)) == file_view::FileAccess::Editable), |d| {
-                    let editors = self.panel_editors();
-                    let choice = state.doc.panel.editor.as_deref()
-                        .filter(|key| *key == "here" || editors.iter().any(|e| e.key == *key))
-                        .unwrap_or_else(|| editors.first().map(|e| e.key.as_str()).unwrap_or("here"));
-                    let editor = editors.iter().find(|e| e.key == choice);
-                    // The editor's own icon names it; its full name is the tooltip.
-                    let (label, tip) = editor.map_or(("Edit", "Edit here".to_owned()), |e| ("Open", format!("Open in {}", e.name)));
-                    let icon = editor.map(|e| e.icon.clone()).unwrap_or_else(|| "mods/workspace-chrome/square-pen.svg".into());
-                    let tint = editor.is_none_or(|e| e.tint);
-                    let choice = choice.to_owned();
-                    let path = state.file_path().cloned().unwrap();
-                    let menu_path = path.clone();
-                    d.child(div().flex().flex_none().items_center().h(px(24.)).border_1().border_color(c("border")).rounded(px(ui::RADIUS_SM)).overflow_hidden()
-                        .child(div().id("panel-editor").flex().items_center().gap(px(6.)).px(px(8.)).h_full().cursor_pointer()
-                            .role(gpui::Role::Button).aria_label(tip.clone()).tooltip(strip_tooltip(tip, None))
-                            .text_size(px(12.)).text_color(c("foreground")).hover(|s| s.bg(c("hover")))
-                            .on_click(cx.listener(move |this, _, window, cx| this.panel_editor(&json!({"choice":choice,"path":path}), window, cx)))
-                            .child(icon_element(&icon, tint, px(14.), c("foreground"))).child(label))
-                        .child(div().id("panel-editor-menu").flex().items_center().justify_center().w(px(22.)).h_full()
-                            .role(gpui::Role::Button).aria_label("Choose editor").tooltip(strip_tooltip("Choose editor".into(), None))
-                            .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("hover")))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let editors: Vec<Value> = this.panel_editors().iter().map(|e| json!({"key":e.key,"name":e.name,"icon":e.icon,"tint":e.tint})).collect();
-                                this.open_menu(MenuTab::CanvasEditors, json!({"path":menu_path,"editors":editors}), None, window, cx);
-                                this.check_editors(window, cx);
-                            }))
-                            .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground")))))
-                })
                 .child(panel_button("panel-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover"))
                     .aria_label("More")
                     .tooltip(strip_tooltip("More".into(), None))
                     .debug_selector(|| "panel-more".into())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let on = mods::shared("files.auto_save").and_then(|v| v.as_bool()).unwrap_or(true);
-                        let mut items: Vec<Item> = folded.iter().map(|a| Item::new(a.label.to_string(), &a.command, a.args.clone()).icon(a.icon.to_string(), true)).collect();
+                        let mut items: Vec<Item> = folded.iter().chain(&menu_only).map(|a| Item::new(a.label.to_string(), &a.command, a.args.clone()).icon(a.icon.to_string(), true)).collect();
                         if !items.is_empty() { items.push(Item::heading("")); }
-                        if let Some(path) = this.canvas_state.file_path() {
+                        if let Some(path) = this.canvas_state.file_path().cloned() {
+                            // An agent transcript is read, not edited.
+                            if file_kind(Path::new(&path)) != FileKind::Word && file_view::file_access(Path::new(&path)) == file_view::FileAccess::Editable {
+                                items.push(Item::new("Edit here", "panel.editor", json!({"choice":"here","path":path})).icon("mods/workspace-chrome/square-pen.svg", true));
+                                items.extend(this.panel_editors().into_iter().map(|e|
+                                    Item::new(format!("Open in {}", e.name), "panel.editor", json!({"choice":e.key,"path":path})).icon(e.icon, e.tint)));
+                            }
                             items.push(Item::new("Copy path", "file.copy_path", json!({"path": path})).icon("icons/copy.svg", true));
+                            items.push(Item::new("Reveal in Finder", "file.reveal", json!({"path": path})));
                         }
+                        // The list of installed editors is read again for the next time.
+                        this.check_editors(window, cx);
                         items.push(Item::new("Auto save", "files.auto_save", json!({"on": !on})).checked(on));
                         this.open_list_menu(items, None, window, cx);
                     }))),

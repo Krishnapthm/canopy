@@ -31,6 +31,7 @@ Each section is explained on the page of the feature it changes.
 | `[pane.helper]` | [panes](panes#config) |
 | `[pane.title]` | [panes](panes#config) |
 | `[canvas]` | [canvas](canvas#config) |
+| `[changes]` | [files](files#config) |
 | `[tile]` | [canvas](canvas#config) |
 | `[status]` | [agents](agents#config) |
 | `[browser]` | [browser](browser#config) |

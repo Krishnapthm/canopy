@@ -39,6 +39,22 @@ Wire a file or note to an agent with **Connect**, and the agent can read it.
 
 ## review
 
-Choose **Changes** from the **+** menu in the tab row to see every uncommitted file in the repository. Click a file to open its diff.
+Choose **Changes** from the **+** menu in the tab row to read every uncommitted file in one place. A file in the **Changes** list of the column opens the tab at that file.
+
+Pick **Unified** or **Split**, and click a file's header to fold it. **Open file** opens it.
+
+Point at a line and click **+** to comment on it. Right-click a file in the list for **Copy path**, **Reveal in Finder** and your editor. A file page keeps those under **⋯**.
 
 Under **Comments**, click a comment to go to it, or **Send all** to hand them to an agent.
+
+## config
+
+`[changes]` in `config.toml`:
+
+<!-- settings: changes -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `view` | `"unified"` | How the Changes tab draws a diff: unified (one column) or split (old left, new right). The tab's own Unified and Split write it. |
+
+<!-- /settings -->

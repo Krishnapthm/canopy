@@ -103,7 +103,7 @@ fn view_marks(comments: &[crate::comments::Comment], legacy: &[canvas::PdfMark])
                     h: rect[3],
                 }),
             ),
-            Anchor::Text { .. } | Anchor::Region { .. } | Anchor::Element { .. } => continue,
+            Anchor::Text { .. } | Anchor::Region { .. } | Anchor::Element { .. } | Anchor::Line { .. } => continue,
         };
         let Some(page) = page else { continue };
         marks.push(Highlight {

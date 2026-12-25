@@ -15,6 +15,8 @@ description: Point at the thing instead of describing it.
 
 In the file editor, you can also click the **+** beside a line number, or drag it to cover a range.
 
+In [Changes](files#review), click the **+** beside a line of the diff. A comment on a removed line says so when you send it.
+
 Selecting text in a terminal copies it instead.
 
 ## send
@@ -36,4 +38,4 @@ Images arrive with their region, PDFs with their page number, and web pages with
 
 ## changes
 
-Comments follow their quoted text as a file is edited, and drop away if that text is gone. Plans are stricter: any change to a plan clears its comments.
+Comments follow their quoted text as a file is edited, and drop away if that text is gone. Comments on a diff stay. Plans are stricter: any change to a plan clears its comments.

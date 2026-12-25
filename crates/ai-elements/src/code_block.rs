@@ -78,7 +78,7 @@ pub(crate) fn scroller(id: ElementId, axis: Axis, max_height: Option<f32>, conte
     div().relative().w_full().min_w_0().child(frame.child(content)).child(ScrollableMask::new(axis, &handle).id((id, "mask"))).into_any_element()
 }
 
-fn runs(code: &str, spans: Vec<(Range<usize>, HighlightStyle)>, mono: Font, t: &Tokens) -> Vec<TextRun> {
+pub(crate) fn runs(code: &str, spans: Vec<(Range<usize>, HighlightStyle)>, mono: Font, t: &Tokens) -> Vec<TextRun> {
     let run = |len: usize, style: HighlightStyle| {
         let mut font = mono.clone();
         font.weight = style.font_weight.unwrap_or(font.weight);

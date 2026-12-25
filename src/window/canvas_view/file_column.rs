@@ -1,6 +1,6 @@
 //! The file column and the space name that heads it: the name as a field, the Files, Changes and
-//! Comments segments, and what each shows. Files and changes are the files mod's (it already runs
-//! git and watches the folder); comments are the ones the window holds.
+//! Comments segments, and what each shows. The tree and the branch row are the files mod's; the
+//! changed files are the app's (changes_view.rs) and comments are the ones the window holds.
 //! docs/site/content/files.md explains it.
 use super::*;
 use crate::comments::{Anchor, Comment, Target};
@@ -91,11 +91,13 @@ impl AppWindow {
         cx.notify();
     }
 
-    /// The segments, then the files mod: the tree or the changes, with the branch row at its foot.
-    /// The comments stand above that row, which the mod then draws alone.
+    /// The segments, then the files mod's tree with the branch row at its foot. The changes and
+    /// the comments stand above that row, which the mod then draws alone.
     pub(super) fn file_column(&self, cx: &mut Context<Self>) -> Div {
         let shown = Segment::current();
-        let changed = mods::shared("files.changed").and_then(|n| n.as_u64()).unwrap_or(0) as usize;
+        let read = self.column_changes(cx);
+        let viewing = mods::shared("files.viewing").is_some_and(|v| v == json!(true));
+        let changed = read.as_ref().and_then(|r| r.as_ref().ok()).filter(|_| !viewing).map_or(0, |r| r.total);
         let comments = self.space_comments();
         let mut segments = Segments::new("files-segments", Segment::ALL.iter().position(|s| *s == shown).unwrap_or(0));
         for segment in Segment::ALL {
@@ -106,7 +108,8 @@ impl AppWindow {
         let segments = segments.on_pick(pick).flex_none().mx(u(10.)).mt(u(2.)).mb(u(8.));
         let body = div().child(self.render_slot("canvas-tree", cx));
         div().flex_1().min_h_0().flex().flex_col().child(segments).map(|d| match shown {
-            Segment::Files | Segment::Changes => d.child(body.flex_1().min_h_0()),
+            Segment::Files => d.child(body.flex_1().min_h_0()),
+            Segment::Changes => d.child(self.changes_list(read, cx).flex_1().min_h_0()).child(body.flex_none().h(u(32.))),
             Segment::Comments => d.child(self.comment_list(comments, cx)).child(body.flex_none().h(u(32.))),
         })
     }
@@ -201,6 +204,10 @@ fn comment_place(target: &Target) -> String {
 fn comment_where(target: &Target, anchor: &Anchor) -> String {
     match anchor {
         Anchor::Page { page, .. } | Anchor::PageQuote { page, .. } => format!("{}, page {page}", comment_place(target)),
+        Anchor::Line { side, line, .. } => {
+            let old = if *side == crate::comments::LineSide::Old { " (old)" } else { "" };
+            format!("{}, line {line}{old}", comment_place(target))
+        }
         Anchor::Text { .. } | Anchor::Region { .. } | Anchor::Element { .. } => comment_place(target),
     }
 }
