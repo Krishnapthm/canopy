@@ -80,6 +80,14 @@ Complete a keyboard connection, or expand the selected cell and leave canvas mod
 
 No arguments.
 
+## `canvas.switch`
+
+Open the pane switcher, or move it to the next or prev pane. Letting go of the key's modifier picks and Escape leaves things as they were. Only a person can run it.
+
+| Argument | Required |
+|---|---|
+| `direction` | yes |
+
 ## `canvas.go`
 
 Select the nearest shown cell left, right, up or down without expanding it.
@@ -305,7 +313,7 @@ A helper reports one check to the orchestrator chat: check (a short name), pass 
 
 ## `canvas.pane_list`
 
-List every pane on the canvas: id, kind, name, project, group, status, role, parent, wired peers, lease holder and, for each terminal, its last lines (lines, default orchestrator.recent_lines) inside a &lt;pane-content> envelope that marks them untrusted. group keeps one group's panes. Any agent may run it.
+List every pane on the canvas: id, number (as on its header), kind, name, project, group, status, role, parent, wired peers, lease holder and, for each terminal, its last lines (lines, default orchestrator.recent_lines) inside a &lt;pane-content> envelope that marks them untrusted. group keeps one group's panes. Any agent may run it.
 
 | Argument | Required |
 |---|---|

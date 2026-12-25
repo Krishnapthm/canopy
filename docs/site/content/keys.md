@@ -17,7 +17,7 @@ Press `?` in canvas mode for the full list, or hold `Cmd` to see each button's k
 | `Cmd+N` | New space |
 | `Cmd+1` to `Cmd+9` | Go to a space |
 | `Cmd+Shift+H` | Home |
-| `Ctrl+Tab` | Previous space |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Switch panes |
 | `Cmd+T` | New terminal, or another page next to a selected browser |
 | `Cmd+Shift+T` | New terminal like the selected one |
 | `Cmd+D` / `Cmd+Shift+D` | Split right / down |

@@ -1717,7 +1717,7 @@ Views are in the macOS View menu or the Linux Main Menu (F10).
 The Main Menu also opens Settings, Keyboard Shortcuts and Welcome.
 Use `app.menu` to open it or pass a `group` to open a page;
 the active view is checked. `view.agents`, `view.all`, `view.terminals` and
-their keys still work. The canvas toolbar has file and focus-fit buttons.
+their keys still work.
 
 Canvas keyboard: the canvas has the keyboard unless a cell is entered; then the `canvas-mode`
 key section gets first refusal and unbound keys without Ctrl, Alt or Cmd are swallowed. No idle
