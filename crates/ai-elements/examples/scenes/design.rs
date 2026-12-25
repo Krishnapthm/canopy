@@ -69,6 +69,13 @@ fn panes(window: &mut Window, cx: &mut App, state: PaneState, actions: bool, con
     row
 }
 
+const NAMES: [(&str, &str, Status); 3] = [("Claude Code", "bot", Status::Working), ("Codex", "bot", Status::NeedsUser), ("zsh", "file-code", Status::Idle)];
+
+fn pane_list(cx: &App, compact: bool) -> Div {
+    let chips = NAMES.iter().enumerate().map(|(i, &(name, _, status))| PaneChip { number: i + 1, name: name.into(), status, current: i == 0 }).collect();
+    bar(cx).child(PaneList::new(chips).compact(compact).names(if compact { ChipNames::None } else { ChipNames::All }))
+}
+
 pub fn scenes() -> Vec<Scene> {
     let scene = |name, size, build| Scene { name, size, act: None, build };
     vec![
@@ -134,6 +141,13 @@ pub fn scenes() -> Vec<Scene> {
                 row = row.child(div().size(u(100.)).surface(&Surface { radius: 16., ..s.pane }, window.rem_size()).shadow(pane_glow(Some(blue), state, t.dark, rem)));
             }
             row
+        })),
+        scene("pane-list", (360., 60.), |_, cx| still(cx, |_, cx| pane_list(cx, false))),
+        scene("pane-list-compact", (200., 60.), |_, cx| still(cx, |_, cx| pane_list(cx, true))),
+        scene("pane-switcher", (420., 140.), |_, cx| still(cx, |_, cx| {
+            let cards = NAMES.iter().enumerate()
+                .map(|(i, &(name, icon, _))| PaneCard { number: i + 1, name: name.into(), icon: Logo::new(format!("icons/{icon}.svg"), true), current: i == 0 }).collect();
+            panel(cx).child(PaneSwitcher::new(cards))
         })),
     ]
 }
