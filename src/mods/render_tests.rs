@@ -219,6 +219,9 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     }
     module = module.async_function("exec", |_| Ok(async { Ok(to_host(&json!({"code": 0, "stdout": "", "stderr": ""}))) }));
     module = module.async_function("knownAgents", |_| Ok(async { Ok(HostValue::Array(vec![])) }));
+    module = module.async_function("gitChanges", |_| {
+        Ok(async { Ok(to_host(&json!({"root": "/fixture", "gitdir": "/fixture/.git", "total": 0, "add": 0, "del": 0, "files": []}))) })
+    });
     let picks = calls.clone();
     module = module.async_function("pickFolder", move |_| {
         picks.borrow_mut().effects.push(("pickFolder".into(), vec![]));
@@ -547,20 +550,20 @@ fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
     }
 }
 
-/// The file column's mod under each segment: the tree, the changed files with their counts, and
-/// under Comments (which the app draws) only the branch row.
+/// The file column's mod under each segment: the tree, and under Changes and Comments (which the
+/// app draws) only the branch row with the totals.
 #[gpui::test]
 fn the_file_column_shows_each_segment(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();
     let setup = "this.context = { key: JSON.stringify({cwd:'/fixture',on:null}), cwd:'/fixture' }; this.root = this.repo = '/fixture'; this.branch = 'feat/names'; \
         this.entries = new Map([['', [{name:'src', dir:true}, {name:'a.rs', dir:false}]]]); this.marks = {'/fixture/a.rs':'M'}; \
-        this.changes = [{path:'src/b.rs', mark:'M', add:16, del:6}, {path:'gone.md', mark:'D', add:0, del:0}]; this.loading = false; this.refresh = () => {};";
+        this.totals = {add:16, del:6}; this.loading = false; this.refresh = () => {};";
     // A `Name` does not print its text, so rows and the branch go by their ids.
     for (segment, shows, hides) in [
-        ("files", vec!["canvas-files-tree", "file-a.rs", "files-branch", "+16", "-6"], vec!["canvas-changes"]),
-        ("changes", vec!["canvas-changes", "change-src/b.rs", "change-gone.md", "files-branch", "+16"], vec!["canvas-files-tree"]),
-        ("comments", vec!["files-branch", "+16"], vec!["canvas-files-tree", "canvas-changes"]),
+        ("files", vec!["canvas-files-tree", "file-a.rs", "files-branch", "+16", "-6"], vec![]),
+        ("changes", vec!["files-branch", "+16"], vec!["canvas-files-tree"]),
+        ("comments", vec!["files-branch", "+16"], vec!["canvas-files-tree"]),
     ] {
         let mut calls = Calls::default();
         calls.shared.insert("files.segment".into(), json!(segment));
@@ -959,7 +962,6 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         ("mods/menu", json!({"tab":"tab","target":{"id":"tab1","space":"s1"}})),
         ("mods/menu", json!({"tab":"space","target":{"id":"s1"}})),
         ("mods/menu", json!({"tab":"canvas-space","target":{"id":"s1"}})),
-        ("mods/changes", json!({"pane":"p1"})),
         ("mods/prompt", json!({"machines":true})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":["/tmp/project"]})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":[]})),

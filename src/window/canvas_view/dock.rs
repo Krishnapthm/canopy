@@ -393,7 +393,7 @@ impl AppWindow {
         }
         #[cfg(target_os = "macos")]
         let (actions, shown) = (self.sim_relabel(id, actions, cx), self.sim_relabel(id, shown, cx));
-        let label = if pane.mod_name() == Some("changes") { String::new() } else { title };
+        let label = title;
         let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.pill_name(agent)));
         let wired_icon = wired.as_ref().map(|agent| program_icon(self.live.get(agent).unwrap_or(&Value::Null)));
         // Below `fold_controls`' room every action is a menu row with its icon.
@@ -448,7 +448,8 @@ impl AppWindow {
                 .border_b_1().border_color(c("border")).child(strip));
         let header = div().flex().flex_col().flex_none().min_w_0().overflow_hidden()
             .children(chrome)
-            .when(!browser && (has_actions || has_name || device), |d| d.child(toolbar))
+            // The Changes tab draws its own row, with these actions in its More menu.
+            .when(!browser && (has_actions || has_name || device) && pane.mod_name() != Some("changes"), |d| d.child(toolbar))
             .children(comments)
             .into_any_element();
         let bounds = self.bounds.clone();
@@ -468,6 +469,15 @@ impl AppWindow {
             .child(div().size_full().child(body))
             .into_any_element();
         Some((header, body))
+    }
+}
+
+impl AppWindow {
+    /// A docked pane's header actions as menu rows.
+    pub(super) fn pane_items(&self, id: &str) -> Vec<crate::menu::Item> {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return vec![] };
+        helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None).into_iter()
+            .map(|a| crate::menu::Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true)).collect()
     }
 }
 

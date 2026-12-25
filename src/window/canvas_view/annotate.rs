@@ -420,7 +420,7 @@ impl AppWindow {
         let pins: Vec<_> = set.comments.iter().filter_map(|comment| {
             let rect = match &comment.anchor {
                 crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => *rect,
-                crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => return None,
+                crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } | crate::comments::Anchor::Line { .. } => return None,
             };
             Some(annotation.pin_position(rect))
         }).collect();
@@ -1082,29 +1082,75 @@ impl AppWindow {
             {
                 continue;
             }
-            let Some(input) = self.canvas_state.comment_inputs.get(&comment.id) else { continue };
-            let target_for_delete = target.clone();
-            let id_for_delete = comment.id.clone();
-            let target_for_send = target.clone();
-            let id_for_send = comment.id.clone();
-            let id_for_voice = comment.id.clone();
-            let voice = self.canvas_state.comment_voice.as_ref().filter(|v| v.holds(&comment.id)).map(|v| v.dictation.clone());
-            cards.push(comments_ui::card(
-                &comment,
-                input,
-                voice,
-                move |this, window, cx| this.voice_press_comment(id_for_voice.clone(), window, cx),
-                move |this, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx),
-                move |this, window, cx| {
-                    this.voice_end_comment(&id_for_send, cx);
-                    if let Err(error) = this.send_comments(&target_for_send, None, Some(id_for_send.clone()), window, cx) {
-                        this.fail(error);
-                    }
-                },
-                cx,
-            ));
+            cards.extend(self.comment_card(target, &comment, cx));
         }
         cards
+    }
+
+    /// The shared card for one comment: dictate, delete and send. None before it has an input.
+    fn comment_card(&self, target: &crate::comments::Target, comment: &crate::comments::Comment, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let input = self.canvas_state.comment_inputs.get(&comment.id)?;
+        let target_for_delete = target.clone();
+        let id_for_delete = comment.id.clone();
+        let target_for_send = target.clone();
+        let id_for_send = comment.id.clone();
+        let id_for_voice = comment.id.clone();
+        let voice = self.canvas_state.comment_voice.as_ref().filter(|v| v.holds(&comment.id)).map(|v| v.dictation.clone());
+        Some(comments_ui::card(
+            comment,
+            input,
+            voice,
+            move |this, window, cx| this.voice_press_comment(id_for_voice.clone(), window, cx),
+            move |this, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx),
+            move |this, window, cx| {
+                this.voice_end_comment(&id_for_send, cx);
+                if let Err(error) = this.send_comments(&target_for_send, None, Some(id_for_send.clone()), window, cx) {
+                    this.fail(error);
+                }
+            },
+            cx,
+        ))
+    }
+
+    /// The comments on diff lines, saved and being written: where each sits.
+    pub(in crate::window) fn diff_comments(&self) -> Vec<(std::path::PathBuf, crate::comments::LineSide, u32, crate::comments::CommentId)> {
+        use crate::comments::{Anchor, Target};
+        let saved = self.canvas_state.comment_sets.iter().flat_map(|(target, set)| set.comments.iter().map(move |c| (target, &c.anchor, &c.id)));
+        let drafts = self.canvas_state.comment_drafts.iter().map(|(target, (id, anchor))| (target, anchor, id));
+        saved.chain(drafts).filter_map(|(target, anchor, id)| match (target, anchor) {
+            (Target::File(path), Anchor::Line { side, line, .. }) => Some((path.clone(), *side, *line, id.clone())),
+            _ => None,
+        }).collect()
+    }
+
+    /// The card under a diff line. A press elsewhere saves what was being written.
+    pub(in crate::window) fn diff_comment_card(&self, path: &std::path::Path, id: &crate::comments::CommentId, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::comments::{Anchor, Comment, Target};
+        let target = Target::File(path.to_owned());
+        let comment = self.canvas_state.comment_sets.get(&target).and_then(|set| set.comments.iter().find(|c| &c.id == id)).cloned()
+            .or_else(|| self.canvas_state.comment_drafts.get(&target).filter(|(draft, _)| draft == id).map(|(id, anchor): &(_, Anchor)| Comment {
+                id: id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None,
+            }))?;
+        let card = self.comment_card(&target, &comment, cx)?;
+        let id = id.clone();
+        Some(div().child(card).on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            if !this.finish_text_comment(&target, &id, window, cx) { cx.stop_propagation(); }
+        })).into_any_element())
+    }
+
+    /// The `+` beside a diff line: its comment, or a new one.
+    pub(in crate::window) fn comment_on_line(&mut self, path: std::path::PathBuf, side: crate::comments::LineSide, line: u32, quote: String,
+        at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        let target = crate::comments::Target::File(path.clone());
+        if let Err(error) = self.load_comment_set(target.clone(), window, cx) { return self.command_error("Comment", &error, window, cx); }
+        if let Some((.., id)) = self.diff_comments().into_iter().find(|c| c.0 == path && c.1 == side && c.2 == line) {
+            return self.open_text_comment(&target, &id, at, window, cx);
+        }
+        let anchor = crate::comments::Anchor::Line { side, line, quote };
+        if let Err(error) = self.add_comment_draft(target, anchor, String::new(), [f32::from(at.x), f32::from(at.y)], window, cx) {
+            self.command_error("Comment", &error, window, cx);
+        }
     }
 
     fn send_comments(
@@ -1946,7 +1992,7 @@ impl AppWindow {
             return div().relative().size_full().child(native).children(comments.iter().zip(cards).filter_map(|(comment, card)| {
                 let rect = match &comment.anchor {
                     crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => Some(*rect),
-                    crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
+                    crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } | crate::comments::Anchor::Line { .. } => None,
                 };
                 rect.map(|[x, y, ..]| div().absolute().left(px((ox + x * scale + 12.).clamp(4., (w - 300.).max(0.))))
                     .top(px((oy + y * scale + 12.).clamp(4., (h - 70.).max(0.)))).max_w(px(288.)).child(card))
@@ -2153,7 +2199,7 @@ impl AppWindow {
                 for (comment, card) in comments.iter().zip(cards) {
                     let rect = match &comment.anchor {
                         crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => Some(*rect),
-                        crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
+                        crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } | crate::comments::Anchor::Line { .. } => None,
                     };
                     let point = rect.map(|[x, y, ..]| [comment_ox + x * comment_scale, comment_oy + y * comment_scale])
                         .or_else(|| self.canvas_state.comment_points.get(&target).map(|point| {

@@ -244,6 +244,8 @@ fn mod_file_counts(rest: std::path::Components) -> bool {
 struct Folder {
     _watcher: std::sync::mpsc::Sender<()>,
     generation: Arc<()>,
+    /// When the folder last changed, or when watching it began.
+    changed: std::time::Instant,
     waiters: Vec<async_channel::Sender<Vec<String>>>,
     pending: HashSet<String>,
 }
@@ -266,6 +268,12 @@ fn folders() -> std::sync::MutexGuard<'static, std::collections::HashMap<PathBuf
     })
 }
 
+/// When `path` last changed, or None while nobody watches it and nothing would tell.
+pub fn last_change(path: &str) -> Option<std::time::Instant> {
+    let root = Path::new(path).canonicalize().ok()?;
+    folders().get(&root).map(|folder| folder.changed)
+}
+
 /// The next changes under `path` (recursive), as absolute paths: at once if
 /// some came since the last call, else when the next batch lands.
 pub async fn next_change(path: String) -> Result<Vec<String>, String> {
@@ -280,7 +288,7 @@ pub async fn next_change(path: String) -> Result<Vec<String>, String> {
                 return Err(format!("already watching {MAX_FOLDERS} folders"));
             }
             let generation = Arc::new(());
-            all.insert(root.clone(), Folder { _watcher: start_folder(&root, generation.clone())?, generation, waiters: Vec::new(), pending: HashSet::new() });
+            all.insert(root.clone(), Folder { _watcher: start_folder(&root, generation.clone())?, generation, changed: std::time::Instant::now(), waiters: Vec::new(), pending: HashSet::new() });
         }
         let f = all.get_mut(&root).unwrap();
         if !f.pending.is_empty() {
@@ -556,6 +564,7 @@ fn deliver_pending(root: &Path, generation: &Arc<()>, pending: HashSet<String>) 
         return false;
     }
     add_pending(&mut f.pending, root, pending.into_iter().map(PathBuf::from));
+    f.changed = std::time::Instant::now();
     f.waiters.retain(|w| !w.is_closed());
     if !f.waiters.is_empty() {
         let batch: Vec<_> = f.pending.drain().collect();
@@ -833,7 +842,7 @@ mod tests {
         let generation = Arc::new(());
         folders().insert(root.to_owned(), Folder {
             _watcher: start_folder(root, generation.clone()).unwrap(),
-            generation, waiters: Vec::new(), pending: HashSet::new(),
+            generation, changed: std::time::Instant::now(), waiters: Vec::new(), pending: HashSet::new(),
         });
     }
 
@@ -994,14 +1003,14 @@ mod tests {
                 tx.try_send(vec!["changed".into()]).unwrap();
                 drop(tx); // The batch was delivered; nothing awaits more changes.
                 all.insert(PathBuf::from(i.to_string()), Folder {
-                    _watcher: stop, generation: Arc::new(()), waiters: Vec::new(),
+                    _watcher: stop, generation: Arc::new(()), changed: std::time::Instant::now(), waiters: Vec::new(),
                     pending: HashSet::from(["another change".into()]),
                 });
                 workers.push(stopped);
                 continue;
             }
             all.insert(PathBuf::from(i.to_string()), Folder {
-                _watcher: stop, generation: Arc::new(()), waiters: vec![tx], pending: HashSet::new(),
+                _watcher: stop, generation: Arc::new(()), changed: std::time::Instant::now(), waiters: vec![tx], pending: HashSet::new(),
             });
             workers.push(stopped);
         }
@@ -1030,7 +1039,7 @@ mod tests {
         let (stop, _stopped) = std::sync::mpsc::channel();
         let (tx, rx) = async_channel::bounded(1);
         folders().insert(root.clone(), Folder {
-            _watcher: stop, generation: generation.clone(), waiters: vec![tx], pending: HashSet::new(),
+            _watcher: stop, generation: generation.clone(), changed: std::time::Instant::now(), waiters: vec![tx], pending: HashSet::new(),
         });
         remove_folder(&root, &retired);
         assert!(!deliver_pending(&root, &retired, HashSet::from(["stale".into()])));

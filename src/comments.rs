@@ -67,7 +67,18 @@ pub(crate) enum Anchor {
         quote: String,
         occurrence: usize,
     },
+    /// A line of a diff: its number in the old version or the new one, and what it read.
+    Line {
+        side: LineSide,
+        line: u32,
+        quote: String,
+    },
 }
+
+/// Which version of a file a diff line's number counts in.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LineSide { Old, New }
 
 /// One unsent note attached to a pane target.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -180,7 +191,15 @@ impl Store {
         };
         let disk_content = match (content, target.file_path()) {
             (Some(_), _) | (None, None) => None,
-            (None, Some(path)) => Some(std::fs::read(path)?),
+            (None, Some(path)) => match std::fs::read(path) {
+                Ok(bytes) => Some(bytes),
+                // A deleted file's diff still takes comments, and keeps the ones it had.
+                Err(error) if error.kind() == io::ErrorKind::NotFound && matches!(target, Target::File(_)) => {
+                    let set = stored.filter(|set| set.target == target).unwrap_or_else(|| CommentSet::empty(target.clone(), Revision::default()));
+                    return Ok(Load { set, plan_changed: false });
+                }
+                Err(error) => return Err(error),
+            },
         };
         let bytes = content.or(disk_content.as_deref());
         let revision = bytes.map(Revision::from_bytes).unwrap_or_default();
@@ -216,6 +235,11 @@ impl Store {
             }
         }
         Ok(Load { set, plan_changed })
+    }
+
+    /// Whether anything was ever stored for `target`, without reading it.
+    pub(crate) fn has(&self, target: &Target) -> bool {
+        self.target_path(target).is_file()
     }
 
     /// Persists a complete set with atomic replacement.
@@ -302,6 +326,10 @@ pub(crate) fn format(set: &CommentSet) -> String {
                 (Target::Pdf(path), Anchor::PageQuote { page, quote, .. }) => {
                     format!("@{} page {page}\n> {}", path.display(), quote.lines().collect::<Vec<_>>().join("\n> "))
                 }
+                (_, Anchor::Line { side, line, quote }) => {
+                    let old = if *side == LineSide::Old { " (removed)" } else { "" };
+                    format!("@{source} line {line}{old}\n> {quote}")
+                }
                 (_, Anchor::PageQuote { page, quote, .. }) => {
                     format!("@{source} page {page}\n> {}", quote.lines().collect::<Vec<_>>().join("\n> "))
                 }
@@ -337,7 +365,7 @@ fn format_visual(dir: &Path, comments: &[Comment]) -> String {
             let at = match &comment.anchor {
                 Anchor::Element { selector, rect: r } => format!("{selector} {}", rect(*r)),
                 Anchor::Region { rect: r } | Anchor::Page { rect: r, .. } => rect(*r),
-                Anchor::Text { quote, .. } | Anchor::PageQuote { quote, .. } => format!("\"{}\"", quote.lines().next().unwrap_or_default()),
+                Anchor::Text { quote, .. } | Anchor::PageQuote { quote, .. } | Anchor::Line { quote, .. } => format!("\"{}\"", quote.lines().next().unwrap_or_default()),
             };
             block.push_str(&format!("\n{number}. {at}: {}", comment.text.trim().replace('\n', " ")));
         }
@@ -375,6 +403,16 @@ pub(crate) fn recipient(
 }
 
 fn reanchor(anchor: &mut Anchor, content: &[u8]) -> bool {
+    // A diff comment follows its line in the new version and is never dropped: the line it
+    // quotes may be one the change removed.
+    if let Anchor::Line { side, line, quote } = anchor {
+        if *side == LineSide::New && !quote.trim().is_empty() {
+            let text = String::from_utf8_lossy(content);
+            let same = text.lines().enumerate().filter(|(_, l)| l.trim() == quote.trim()).map(|(i, _)| i as u32 + 1);
+            if let Some(found) = same.min_by_key(|at| at.abs_diff(*line)) { *line = found; }
+        }
+        return true;
+    }
     let Anchor::Text { start, end, quote } = anchor else {
         return true;
     };
@@ -420,6 +458,21 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ))
+    }
+
+    #[test]
+    fn a_diff_comment_follows_its_line_and_outlives_the_file() {
+        let mut anchor = Anchor::Line { side: LineSide::New, line: 2, quote: "b".into() };
+        assert!(reanchor(&mut anchor, b"a\nx\nb\n") && matches!(anchor, Anchor::Line { line: 3, .. }));
+        assert!(reanchor(&mut anchor, b"gone\n") && matches!(anchor, Anchor::Line { line: 3, .. }), "kept");
+        let store = Store::at(temp_root());
+        let target = Target::File(temp_root().join("deleted"));
+        let mut set = store.load(target.clone(), None).unwrap().set;
+        set.comments.push(comment(Anchor::Line { side: LineSide::Old, line: 4, quote: "gone".into() }, "why"));
+        store.save(&set).unwrap();
+        assert!(store.has(&target));
+        assert_eq!(store.load(target, None).unwrap().set.comments, set.comments);
+        assert!(format(&set).contains("line 4 (removed)\n> gone\n\nwhy"), "{}", format(&set));
     }
 
     #[test]

@@ -1190,6 +1190,21 @@ fn exec_future(command: String, args: Vec<String>, cwd: Option<String>, on: Opti
     }
 }
 
+/// `gitChanges`: [`crate::changes::snapshot`] for a mod, off the window thread.
+fn changes_future(source: crate::changes::Source) -> impl std::future::Future<Output = Result<HostValue, HostError>> + Send {
+    let (tx, rx) = async_channel::bounded(1);
+    let run = move || { let _ = tx.send_blocking(crate::changes::snapshot(&source)); };
+    #[cfg(not(test))]
+    std::thread::spawn(run);
+    #[cfg(test)]
+    run();
+    async move {
+        let read = rx.recv().await.map_err(|_| HostError::new("the read was lost"))?.map_err(HostError::new)?;
+        let files: Vec<Value> = read.files.iter().map(|f| json!({"path": f.path, "mark": f.state.mark(), "untracked": f.untracked, "add": f.add, "del": f.del})).collect();
+        Ok(to_host(&json!({"root": read.root, "gitdir": read.gitdir, "files": files, "total": read.total, "add": read.add, "del": read.del})))
+    }
+}
+
 /// Stop explicit machine operations through the mod's core CLI shortcut.
 fn remote_hc(args: &[String]) -> bool {
     let mut args = args.iter().filter(|a| !matches!(a.as_str(), "--json" | "--text"));
@@ -1230,6 +1245,9 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .async_function("exec", |a| {
             let command = a.string(0)?.to_owned();
             Ok(exec_future(command, strings(a.get(1)), opt_str(a.get(2), "cwd"), opt_str(a.get(2), "on"), exec_limit(a.get(2))?))
+        })
+        .async_function("gitChanges", |a| {
+            Ok(changes_future(crate::changes::Source { folder: a.string(0)?.to_owned(), on: opt_str(a.get(1), "on"), base: None }))
         })
         .async_function("readTextFile", |a| {
             let path = a.string(0)?.to_owned();

@@ -3,7 +3,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle, Scrollbar } from "gpui-base";
 import { Name } from "canopy-ui";
-import { appHome, spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "canopy";
+import { appHome, spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, gitChanges, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "canopy";
 
 const autoSave = () => shared("files.auto_save") !== false;
 
@@ -18,7 +18,7 @@ export function lineMarks(diff) {
   return marks;
 }
 
-// Shared with the files and changes mods (a mod is one file): keep the two copies identical.
+// For the editor's line marks. The changed files and their counts come from the app (gitChanges).
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
@@ -37,7 +37,6 @@ async function filtersOff(cwd, on) {
 }
 // A submodule's work tree has filters of its own config: it is not looked into.
 const IGNORE = "--ignore-submodules=dirty";
-// End of the shared block.
 
 async function fileMarks(file, text, options) {
   try {
@@ -66,16 +65,6 @@ function location() {
 const key = () => JSON.stringify(location());
 const LANG = { md: "markdown", mdx: "markdown", ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 const PER_FOLDER = 500, TOTAL = 5000, HITS = 200;
-
-// Added and removed lines by path, from `git diff --numstat -z`. A binary file counts none.
-export function lineCounts(numstat) {
-  const counts = new Map();
-  for (const entry of numstat.split("\0")) {
-    const [add, del, ...path] = entry.split("\t");
-    if (path.length) counts.set(path.join("\t"), { add: Number(add) || 0, del: Number(del) || 0 });
-  }
-  return counts;
-}
 
 // Every folder that holds one of `files` (relative paths), parents included.
 export function foldersOf(files) {
@@ -437,12 +426,12 @@ export default class Files extends View {
       if (this.context) this.saved.set(this.context.key, { folders: this.folders, file: this.file });
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.marks = {}; this.changes = []; this.all = null; this.show(null); this.watched = null; this.error = null; this.limited = false;
+      this.pending = new Set(); this.marks = {}; this.totals = null; this.all = null; this.show(null); this.watched = null; this.error = null; this.limited = false;
       this.loading = false; this.refreshAfterBranch = false; this.repo = null; this.branch = null; this.viewBranch = null; this.dirs = null;
       if (props()?.file || saved?.file) this.show(props()?.file || saved.file, cx);
     }
-    // The column's Changes segment shows this count.
-    if (!cwd && props()?.canvas === "tree") setShared("files.changed", 0);
+    // The column's Changes list is the app's; it has no changes to show for another branch.
+    if (props()?.canvas === "tree") setShared("files.viewing", Boolean(this.viewing()));
     if (!cwd || this.loading || props()?.canvas === "viewer") {
       return;
     }
@@ -471,27 +460,11 @@ export default class Files extends View {
           }
           await this.loadFolder(path, context);
         }
-        const marks = {}, changes = [], viewing = this.viewing();
-        if (repo && !viewing) {
-          // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
-          // Status runs the repository's filters unless they are off: without that, no marks.
-          const off = await filtersOff(cwd, on).catch(() => null);
-          const status = off && await exec("git", [...READ, ...off, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", IGNORE], { cwd, on }).catch(() => null);
-          // Line counts for the column's Changes list and totals. A repository without a commit has
-          // no HEAD to compare with, only its index. Untracked files have no count here.
-          let numstat = null;
-          if (status?.code === 0 && status.stdout && props()?.canvas === "tree") for (const against of ["HEAD", "--cached"]) {
-            numstat = await exec("git", [...READ, ...off, "diff", against, "--numstat", "-z", "--no-renames", IGNORE], { cwd, on }).catch(() => null);
-            if (numstat?.code === 0) break;
-          }
-          const lines = lineCounts(numstat?.code === 0 ? numstat.stdout : "");
-          if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
-            const xy = entry.slice(0, 2), path = entry.slice(3);
-            const mark = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
-            marks[`${repo}/${path}`] = mark;
-            changes.push({ path, mark, ...(lines.get(path) ?? { add: 0, del: 0 }) });
-          }
-        }
+        const marks = {}, viewing = this.viewing();
+        // The same read as the column's list and the Changes tab. It fails when the repository's
+        // filters cannot be turned off: then there are no marks, and the list says why.
+        const read = repo && !viewing ? await gitChanges(cwd, { on }).catch(() => null) : null;
+        for (const { path, mark } of read?.files ?? []) marks[`${read.root}/${path}`] = mark;
         // Search covers every file, not just loaded folders; git lists them fast and honors .gitignore.
         const listed = top?.code !== 0 ? null : viewing
           ? await exec("git", ["ls-tree", "-r", "-z", "--name-only", `refs/heads/${viewing}`, "--", "."], { cwd }).catch(() => null)
@@ -499,8 +472,7 @@ export default class Files extends View {
         if (!this.current(context)) return;
         this.all = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : null;
         this.dirs = this.all && foldersOf(this.all); this.ranked = null;
-        this.marks = marks; this.changes = changes; this.error = null; this.watch(cwd, gitDir, cx);
-        if (props()?.canvas === "tree") setShared("files.changed", changes.length);
+        this.marks = marks; this.totals = read && { add: read.add, del: read.del }; this.error = null; this.watch(cwd, gitDir, cx);
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
         if (this.context === context) {
@@ -854,39 +826,16 @@ export default class Files extends View {
       .when(Boolean(mark), el => el.child(div().flex_none().text_color(t.dim).child(mark)));
   }
 
-  // One row of the Changes segment. A file that is gone cannot be opened.
-  changeRow({ path, mark, add, del }, t) {
-    const cut = path.lastIndexOf("/"), name = path.slice(cut + 1), filePath = `${this.repo}/${path}`;
-    const on = this.selected === filePath;
-    return h_flex().id(`change-${path}`).h(30).mb(1).flex_none().px(8).gap(7).items_center().rounded(8)
-      .text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected))
-      .when(mark !== "D", el => el.cursor_pointer().when(!on, r => r.hover(s => s.bg(t.hover)))
-        .on_click((_e, cx) => { this.selected = filePath; run("preview.open", { path: filePath }); cx.notify(); }))
-      .child(svg(`mods/files/${icon({ name }, false)}.svg`).size(16).flex_none().text_color(on ? t.foreground : t.muted))
-      .child(Name(name, on).min_w(0))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(cut < 0 ? "" : path.slice(0, cut)))
-      .child(add || del ? this.counts(add, del, t) : div().flex_none().text_color(t.dim).child(mark));
-  }
-
   counts(add, del, t) {
     return h_flex().flex_none().gap(3)
       .child(div().text_color(t.added).child(`+${add}`))
       .child(div().text_color(t.removed).child(`-${del}`));
   }
 
-  changeList(t) {
-    const none = this.error || (this.loading && !this.changes?.length ? "Loading changes" : !this.repo ? "Not a git repository" : "No uncommitted changes");
-    return v_flex().id("canvas-changes").flex_1().min_h(0).overflow_y_scrollbar().px(8).pb(12)
-      .children((this.changes ?? []).slice(0, 1000).map(change => this.changeRow(change, t)))
-      .when(!this.changes?.length, el => el.child(div().p(8).text_color(t.dim).child(none)))
-      .when(this.changes?.length > 1000, el => el.child(div().p(8).text_color(t.dim).child("Showing the first 1,000 changed files")));
-  }
-
   // The column's last row: the branch, which opens the branch picker, and the line totals, which
   // open Changes.
   branchRow(t) {
-    const changes = this.changes ?? [];
-    const add = changes.reduce((n, c) => n + c.add, 0), del = changes.reduce((n, c) => n + c.del, 0);
+    const { add = 0, del = 0 } = this.totals ?? {};
     const branch = this.viewing() ?? this.branch ?? "Detached HEAD";
     return h_flex().h(32).flex_none().px(8).gap(4).items_center()
       .child(h_flex().id("files-branch").h(24).min_w(0).px(6).gap(6).items_center().rounded(7).cursor_pointer().text_color(t.muted)
@@ -944,12 +893,12 @@ export default class Files extends View {
                 .bg(t.hover).cursor_pointer().on_click(dismissTip).child("Got it"))))));
     }
     if (props()?.canvas === "tree") {
-      // The column's segments; under Comments the app draws the list and this is the branch row alone.
+      // The column's segments; under Changes and Comments the app draws the list and this is the
+      // branch row alone.
       const segment = shared("files.segment") ?? "files";
       const root = v_flex().size_full().min_h(0).text_size(13).text_color(t.muted);
       const foot = () => root.when(Boolean(this.repo), el => el.child(this.branchRow(t)));
-      if (segment === "comments") return foot();
-      if (segment === "changes") { root.child(this.changeList(t)); return foot(); }
+      if (segment !== "files") return foot();
       if (this.filter.kind === "content" && this.searchContext !== this.context) this.search(cx);
       if (this.on && this.file) return v_flex().size_full().min_h(0)
         .child(div().id("files-remote-back").p(8).cursor_pointer().hover(s => s.bg(t.hover))
