@@ -1915,6 +1915,14 @@ mod tests {
     }
 
     #[test]
+    fn tile_settings_that_are_gone_still_load() {
+        let old = "[tile]\nhide_toolbar = false\ncorner_radius = 8\n";
+        assert_eq!(unknown_keys(old), None);
+        assert_eq!(parse_person(old).unwrap().tile_toolbar, TileToolbar::Tucked);
+        assert_eq!(parse_person("[tile]\ntoolbar = \"shown\"").unwrap().tile_toolbar, TileToolbar::Shown);
+    }
+
+    #[test]
     fn browser_preferences_validate_and_omit_defaults() {
         let defaults = parse_person("").unwrap();
         assert_eq!(defaults.browser_keep_cookies, KeepCookies::UntilQuit);

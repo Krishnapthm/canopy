@@ -34,8 +34,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 
 ## Arrange splits on the canvas
 
-When the user asks to arrange their panes in tile view, `canvas.tile` toggles the view.
-It takes the selected panes when two or more are selected, else every pane on the canvas.
+`canvas.tile` toggles tile view: a grid of the selected panes (two or more), else of all.
 The `pane.split`, `pane.close`, `pane.zoom`, `pane.go`, and `pane.swap` actions use canvas
 pane IDs when the canvas layout is shown. Resize a selected tiled pane with
 `canopy do pane.resize --direction right --px 40`. Use `canopy do pane.equalize` to
