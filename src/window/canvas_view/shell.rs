@@ -328,7 +328,9 @@ impl AppWindow {
             root = root.children(list.map(|list| tuck("bar", 1, r.bar, bar(self.region("bar", r.bar.on(div()))).flex().items_center().overflow_hidden().px(u(5.)).child(list))))
                 .children(r.zoom.zip(zoom).map(|(at, zoom)| tuck("zoom", 2, at, bar(self.region("zoom", at.on(div()))).flex().items_center().px(u(11.)).child(zoom))));
         } else {
-            root = root.child(bar(self.region("bar", r.bar.on(div()))).flex().items_center().gap(u(12.)).px(u(8.)).border_t_1().border_color(border)
+            root = root.child(bar(self.region("bar", r.bar.on(div()))).flex().items_center().gap(u(12.)).px(u(8.))
+                // Under a grid the sheet's lines already part it from the canvas.
+                .when(!self.canvas_state.locked(), |d| d.border_t_1().border_color(border))
                 .child(div().flex().flex_1().min_w_0().items_center().h_full().children(list)).children(zoom));
         }
         let needs_user = self.model.spaces.iter().any(|s| self.space_status(s) == Status::NeedsUser);

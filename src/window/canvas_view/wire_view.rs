@@ -107,6 +107,8 @@ impl AppWindow {
 
     /// Every edge between shown cells: drawn wires, and born ones (sub-agents, `hc run` children).
     pub(super) fn wire_edges(&self) -> Vec<Edge> {
+        // A grid draws no wires.
+        if self.canvas_state.locked() { return vec![]; }
         let doc = self.canvas_state.shown.as_ref().unwrap_or(&self.canvas_state.doc);
         let mut out: Vec<Edge> = vec![];
         let all = wire::all(doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
@@ -335,7 +337,7 @@ impl AppWindow {
     pub(super) fn wire_handles(&self, cx: &mut Context<Self>) -> Vec<chrome::Control> {
         let state = &self.canvas_state;
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
-        if self.bars_hidden() { return vec![]; }
+        if self.bars_hidden() || state.locked() { return vec![]; }
         let one = state.wire.drag.as_ref().map(|d| &d.0).or(state.wire.hover.as_ref());
         let connecting = state.wire.sticky || state.connecting.is_some();
         let panes: Vec<_> = doc.panes.iter()

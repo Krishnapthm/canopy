@@ -902,7 +902,6 @@ pub enum DiffView {
     Split,
 }
 
-/// When neighbours move while a canvas cell is manipulated.
 /// Where the canvas toolbar is in tile view (`[tile] toolbar`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -960,6 +959,7 @@ impl RunningDot {
     }
 }
 
+/// When neighbours move while a canvas cell is manipulated (`[canvas] push`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CanvasPush {
