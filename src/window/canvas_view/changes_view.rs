@@ -589,9 +589,11 @@ fn color(path: &str, diff: &mut FileDiff, paint: Paint) {
         }).collect();
         if text.len() > COLORED { continue; }
         let mut names = gpui_shell::highlight_names(language, &text);
-        // Capitalized words are types and `self` is a keyword, as the design colors them.
+        // Capitalized words are types and `self` is a keyword, as the design colors them. Code
+        // only: in prose a capital is not a type.
+        let code = matches!(language, "rs" | "js" | "swift" | "go" | "java" | "kt" | "cs" | "c" | "h" | "cpp" | "hpp" | "py");
         let mut word = None;
-        for (at, ch) in text.char_indices() {
+        for (at, ch) in text.char_indices().filter(|_| code) {
             let part = ch.is_alphanumeric() || ch == '_';
             if part { word.get_or_insert(at); continue; }
             if let Some(start) = word.take() {
@@ -781,7 +783,7 @@ impl AppWindow {
         self.changes_reveal = Some(path);
         let state = &self.canvas_state;
         let open = state.panel_tabs().find(|t| t.pane_id().is_some_and(|id| state.doc.panes.iter().any(|p| {
-            &p.id == id && p.kind_name() == "mod:changes" && matches!(&p.kind, canvas::Kind::Mod { props, .. } if props["folder"].is_null())
+            &p.id == id && p.kind_name() == "mod:changes" && matches!(&p.kind, canvas::Kind::Mod { props, .. } if props.get("folder").is_none_or(Value::is_null))
         }))).cloned();
         match open {
             Some(tab) => self.select_panel_tab(tab, window, cx),

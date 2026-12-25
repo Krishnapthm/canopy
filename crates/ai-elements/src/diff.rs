@@ -178,7 +178,7 @@ pub fn changed_ranges(old: &str, new: &str) -> (Vec<Range<usize>>, Vec<Range<usi
     }
     kept.retain(|k| !k.0.is_empty());
     let shared = head.saturating_sub(indent) + tail + kept.iter().map(|(a, _)| a.len()).sum::<usize>();
-    if shared * 4 < old.trim().len().max(new.trim().len()) { return (vec![], vec![]); }
+    if shared * 2 < old.trim().len().max(new.trim().len()) { return (vec![], vec![]); }
     // The gaps between shared words; a shared scrap under three bytes joins its neighbours.
     let gaps = |len: usize, kept: &mut dyn Iterator<Item = Range<usize>>| {
         let mut out: Vec<Range<usize>> = vec![];
@@ -466,6 +466,7 @@ mod tests {
             ("fit(viewport: Point) -> f32", "fit(viewport: Point, left: f32) -> f32", vec![], vec![", left: f32"]),
             ("alpha(one) + beta", "gamma(one) + delta", vec!["alpha", "be"], vec!["gamma", "del"]),
             ("completely different", "nothing alike here", vec![], vec![]),
+            ("    viewport[0] - 2. * FIT_PAD", "    let free = viewport[0] - left - right;", vec![], vec![]),
             ("héllo wörld", "héllo wérld", vec!["ö"], vec!["é"]),
         ] {
             let (a, b) = changed_ranges(old, new);
