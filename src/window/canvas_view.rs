@@ -43,7 +43,7 @@ mod image_pane;
 mod pdf;
 mod sim;
 mod scaled;
-pub(in crate::window) use scaled::{Picture, Replay, ScaledPane, wpx};
+pub(in crate::window) use scaled::{Picture, Replay, ScaledPane, Spinner, wpx};
 #[cfg(target_os = "macos")]
 mod sim_screen;
 
@@ -5809,21 +5809,11 @@ impl AppWindow {
             }).when(expanded && editing.is_none(), |d| d.child(div().flex_1().min_w_0().truncate().text_color(c("muted-foreground")).child(detail)))
                 .children(pill_badge).children(orchestrator_badge);
             let status_visible = !expanded || self.person.pane_header_show_status;
+            let mut watch = Vec::new();
             if status_visible && (expanded || agent) && status == "working" {
-                pill = pill.child(
-                    svg()
-                        .path("mods/workspace-chrome/spinner.svg")
-                        .size(wpx(12.))
-                        .flex_none().when(!expanded, |s| s.mt(wpx(3.)))
-                        .text_color(c(if expanded { "working" } else { "muted-foreground" }))
-                        .with_animation(
-                            "working",
-                            Animation::new(Duration::from_millis(900)).repeat(),
-                            |svg, delta| {
-                                svg.with_transformation(Transformation::rotate(percentage(delta)))
-                            },
-                        ),
-                );
+                pill = pill.child(div().flex_none().when(!expanded, |d| d.mt(wpx(3.)))
+                    .text_color(c(if expanded { "working" } else { "muted-foreground" })).child(self.spinner.clone()));
+                watch.push(self.spinner.entity_id());
             } else if status_visible && expanded && status == "blocked" {
                 pill = pill.child(div().flex_none().px(wpx(6.)).h(wpx(18.)).flex().items_center().rounded(wpx(5.))
                     .bg(c("blocked").opacity(38. / 255.)).text_size(wpx(10.5)).font_weight(FontWeight::SEMIBOLD)
@@ -5912,13 +5902,14 @@ impl AppWindow {
                 }),
             );
             if !expanded {
-                let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: None });
+                let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch });
                 pills.push((canvas_paint_order(state, &card), framed(&card, ScaledPane::new(layout.scale, pill).replay(replay).into_any_element())));
                 continue;
             }
             // The terminal is drawn at the pane's scale; `sync_panes` gave it its grid.
             let slot = cell_slot(&card.id);
             let live = self.terms.get(&slot);
+            watch.extend(live.map(|t| t.view.entity_id()));
             let (select_addr, mode_addr) = (card.id.clone(), card.id.clone());
             let cell_traits = canophy::traits(&card.kind);
             let body = div()
@@ -5982,7 +5973,7 @@ impl AppWindow {
                     Some(t) => shown_terminal(&t.view, cx),
                     None => div().size_full().rounded_b(px(layout.inner_radius(self.canvas_corner_radius()) * layout.scale)).bg(crate::terminal::hsla(crate::vt::theme().bg)).into_any_element(),
                 });
-            let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch: live.map(|t| t.view.entity_id()) });
+            let replay = (!renaming).then(|| Replay { id: format!("pane-{}", card.id).into(), rev: self.pane_rev, watch });
             pills.push((canvas_paint_order(state, &card), framed(&card, ScaledPane::new(layout.scale, div()
                 .id(SharedString::from(format!("canvas-cell-{}", card.id)))
                 .absolute()
@@ -9307,6 +9298,30 @@ mod tile_tests {
             this.canvas_state.settle_for_test();
             cx.notify();
         })), 5, "zoom and pan paint every visible pane");
+        view.update(cx, |this, cx| {
+            for t in ["t2", "t3"] { this.live.insert(t.into(), json!({"status":"working"})); }
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // With the 50 ms of `panes_painted`, one step.
+        let step = |cx: &mut gpui::VisualTestContext| cx.executor().advance_clock(std::time::Duration::from_millis(50));
+        // The change of status settles first (it saves, and publishes to the mods).
+        for _ in 0..20 { panes_painted(cx, &step); }
+        let rebuilt = || crate::bench::TERMINAL.load(std::sync::atomic::Ordering::Relaxed);
+        let before = rebuilt();
+        let painted: Vec<_> = (0..5).map(|_| panes_painted(cx, &step)).collect();
+        assert_eq!(painted, [2; 5], "a step of the working spinner paints only the panes that show it");
+        terminals[0].update(cx, |terminal, cx| terminal.ingest_test(b"more output", cx));
+        assert_eq!(panes_painted(cx, &step), 3, "the terminal that printed and the two spinners");
+        assert_eq!(panes_painted(cx, &step), 2);
+        assert_eq!(rebuilt() - before, 1, "only the terminal that printed is built again");
+        view.update(cx, |this, cx| {
+            for t in ["t2", "t3"] { this.live.insert(t.into(), json!({"status":"idle"})); }
+            cx.notify();
+        });
+        cx.executor().advance_clock(std::time::Duration::from_millis(100));
+        cx.run_until_parked();
+        assert_eq!(panes_painted(cx, &step), 0, "nobody works: nothing turns");
     }
 
     #[test]
