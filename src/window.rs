@@ -6919,9 +6919,14 @@ mod tests {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let home = test_home(&format!("w{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&home);
+        // A user's home of its own: tests write files there, and other runs go on at the same time.
+        let user = home.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        let user = user.canonicalize().unwrap();
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &if name.contains("::") { name.to_owned() } else { format!("window::tests::{name}") }, "--nocapture", "--test-threads=1"])
             .env("CANOPY_HOME", &home)
+            .envs([("HOME", &user), ("USERPROFILE", &user)])
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();
