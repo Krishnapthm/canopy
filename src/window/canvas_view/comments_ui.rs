@@ -70,7 +70,7 @@ pub(super) fn card(
     let mic = super::dictate::mic(voice.as_ref().map(|v| v.read(cx)), cx);
     let on = mic.as_ref().is_some_and(|mic| matches!(mic.state, ai_elements::MicState::Connecting | ai_elements::MicState::Listening));
     let app = cx.weak_entity();
-    let mic = mic.map(|mic| ai_elements::mic_button(SharedString::from(format!("comment-mic-{id}")), &mic, move |window, cx| {
+    let mic = mic.map(|mic| ai_elements::mic_button(SharedString::from(format!("comment-mic-{id}")), &mic, ai_elements::ButtonSize::IconXs, move |window, cx| {
         let _ = app.update(cx, |this, cx| dictate(this, window, cx));
     }));
     div()

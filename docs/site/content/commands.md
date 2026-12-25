@@ -324,9 +324,11 @@ Decide the plan under review at path: review is the number of the review shown, 
 
 ## `chat.toggle`
 
-Show or hide the orchestrator, the chat at the window's edge (orchestrator.side). Showing it puts the keyboard in its input; hiding it gives the keyboard back. Only the person can run it.
+Show or hide the orchestrator, the chat at the window's edge. Showing it puts the keyboard in its input; hiding it gives the keyboard back. With expand, fill the window with it or restore it instead. Only the person can run it.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `expand` | no |
 
 ## `chat.hello`
 

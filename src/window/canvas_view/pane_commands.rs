@@ -687,6 +687,8 @@ mod tests {
         if !running_alone(CHAT_TEST) { return; }
         let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
         cx.simulate_resize(size(px(1400.), px(900.)));
+        // The surface slides in; what it holds is checked where it comes to rest.
+        cx.update(|_, cx| cx.set_reduce_motion(true));
         let chat = view.update_in(cx, |this, window, cx| {
             // The view is in place before the pane, so no `chat.hello` looks for installed CLIs.
             let app = cx.weak_entity();
@@ -734,6 +736,18 @@ mod tests {
         view.update_in(cx, |this, window, cx| this.open_orchestrator(true, window, cx));
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |this, _| this.chat_view.as_ref().map(|s| s.view.entity_id())), Some(chat.entity_id()), "closing keeps the view and its draft");
+        // A rename reaches the header at once: the thread is the same, only its name moved.
+        let folder = crate::mods::app_dir().to_string_lossy().into_owned();
+        for name in ["harbor", "quay"] {
+            view.update_in(cx, |this, window, cx| {
+                if this.model.spaces.is_empty() { this.model.add_space("sp1", name, &folder, crate::model::Tab::new("tab-1", "", "pane-1", "t1")); }
+                this.model.spaces[0].name = name.into();
+                this.canvas_state.doc.room = Some("sp1".into());
+                this.chat_follow_space(window, cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(chat.read_with(cx, |chat, _| chat.state.as_ref().unwrap().project.name.clone()), name);
+        }
     }
 
     #[cfg(unix)]
@@ -769,6 +783,7 @@ mod tests {
         let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
         cx.executor().allow_parking();
         cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.update(|_, cx| cx.set_reduce_motion(true));
         let chat = view.update_in(cx, |this, window, cx| {
             let app = cx.weak_entity();
             let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
@@ -917,7 +932,10 @@ mod tests {
             }
             assert_eq!(bounds(cx, "menu"), None);
             click(cx, "model-trigger");
-            click(cx, "chat-header");
+            // The header's own left edge, where no button reaches.
+            let edge = cx.debug_bounds("chat-header").unwrap();
+            cx.simulate_click(gpui::point(edge.left() + px(2.), edge.center().y), Modifiers::default());
+            settle(cx);
             assert_eq!(bounds(cx, "menu"), None, "a press outside closes it");
         }
         chat.update(cx, |chat, cx| {

@@ -68,7 +68,7 @@ impl Trace {
 impl RenderOnce for Trace {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let small = |d: gpui::Div| d.w_full().min_w_0().flex().flex_col().text_size(u(14.)).line_height(u(20.));
+        let small = |d: gpui::Div| d.w_full().min_w_0().flex().flex_col().text_size(u(13.)).line_height(u(19.));
         let open = self.line && self.open;
         let thought = (!self.reasoning.is_empty()).then(|| small(div()).gap(u(12.)).text_color(t.muted_foreground)
             .debug_selector(|| "trace-reasoning".into()).children(self.reasoning.into_iter().map(|p| div().child(p))));
@@ -79,7 +79,7 @@ impl RenderOnce for Trace {
         let failed: Vec<_> = self.steps.iter().filter(|s| s.state == StepState::Failed).map(|s| step(s, &t)).collect();
         let has_more = thought.is_some() && !always || steps.is_some();
         let (inside, outside) = if always { (None, thought) } else { (thought, None) };
-        let body = div().pt(u(12.)).flex().flex_col().gap(u(12.)).children(inside).children(steps);
+        let body = div().pt(u(8.)).flex().flex_col().gap(u(12.)).children(inside).children(steps);
         let line = self.line.then(|| {
             let label = if self.running {
                 Shimmer::new(self.label.clone()).id((self.id.clone(), "shimmer")).duration(1.).into_any_element()
@@ -87,7 +87,7 @@ impl RenderOnce for Trace {
                 div().min_w_0().truncate().child(self.label.clone()).into_any_element()
             };
             let (on, set) = disclosure(&self.id, Some(open), false, self.on_toggle.clone(), window, cx);
-            let label = div().min_w_0().flex_1().text_size(u(14.)).line_height(u(20.)).child(label).into_any_element();
+            let label = div().min_w_0().flex_1().text_size(u(13.)).line_height(u(19.)).child(label).into_any_element();
             line_trigger(&self.id, "brain", label, self.label.clone(), on && has_more, set, window, cx).into_any_element()
         });
         let content = if self.line { reveal(&self.id, open && has_more, body, window, cx) } else { None };
@@ -133,19 +133,19 @@ impl RenderOnce for Activity {
             .tooltip({ let full = full.clone(); move |_, cx| cx.new(|_| crate::tooltip::Tooltip(full.clone())).into() }).child(self.text);
         let text = if has_detail {
             gpui_base::Button::new((self.id.clone(), "toggle")).accessibility_label(SharedString::from(format!("{full}, {}", if shown { "hide the text" } else { "show the text" })))
-                .min_w_0().justify_start().cursor_pointer()
+                .flex_1().min_w_0().justify_start().cursor_pointer()
                 .on_click(move |_, _, cx| open.update(cx, |open, cx| { *open = !*open; cx.notify(); }))
                 .child(text).into_any_element()
-        } else { text.into_any_element() };
-        let action = self.action.map(|(label, f)| Button::new((self.id.clone(), "action")).variant(Variant::Ghost).size(ButtonSize::Sm)
+        } else { text.flex_1().into_any_element() };
+        let action = self.action.map(|(label, f)| Button::new((self.id.clone(), "action")).variant(Variant::Ghost).size(ButtonSize::Xs)
             .label(label.clone()).on_click(move |_, window, cx| f(window, cx)).child(label));
-        let line = div().id(self.id.clone()).role(Role::Status).aria_label(full).w_full().min_w_0().flex().items_center().gap(u(8.))
-            .text_size(u(13.)).line_height(u(20.)).text_color(color)
-            .child(div().flex_none().child(Icon::new(self.icon).size(14.).color(mark)))
+        let line = div().id(self.id.clone()).role(Role::Status).aria_label(full).w_full().min_w_0().h(u(24.)).flex().items_center().gap(u(8.))
+            .text_size(u(13.)).line_height(u(19.)).text_color(color)
+            .child(div().flex_none().child(Icon::new(self.icon).color(mark)))
             .child(text)
             .children(action);
         div().w_full().min_w_0().flex().flex_col().child(line)
-            .when(shown, |d| d.child(div().id((self.id, "detail")).min_w_0().pl(u(22.)).pt(u(4.)).max_h(u(200.)).overflow_y_scroll()
+            .when(shown, |d| d.child(div().id((self.id, "detail")).min_w_0().pl(u(24.)).pt(u(4.)).max_h(u(200.)).overflow_y_scroll()
                 .text_size(u(13.)).line_height(u(20.)).text_color(t.foreground)
                 .children(self.detail.lines().map(|line| div().child(line.to_owned())).collect::<Vec<_>>())))
     }
@@ -198,6 +198,8 @@ impl RenderOnce for Questions {
                     .on_hover(move |over, _, cx| hovered.update(cx, |h, cx| if *h != *over { *h = *over; cx.notify(); }))
                     .on_click(move |_, window, cx| if let Some(f) = &pick { f(at, &value, window, cx) })
                     .child(div().flex_1().min_w_0().flex().flex_col().items_start().whitespace_normal()
+                        // The button's own line height is 1.
+                        .line_height(u(19.))
                         .child(div().max_w_full().text_color(t.foreground).child(label.clone()))
                         .when(!description.is_empty(), |d| d.child(div().max_w_full().text_size(u(12.)).line_height(u(16.))
                             .text_color(t.muted_foreground).child(description.clone()))))
@@ -209,8 +211,8 @@ impl RenderOnce for Questions {
         let send = self.on_send.filter(|_| done.is_none()).map(|f| div().flex().justify_end().child(
             Button::new((self.id.clone(), "send")).size(ButtonSize::Sm).disabled(!ready).label("Send answer")
                 .on_click(move |_, window, cx| f(window, cx)).child("Send answer")));
-        div().id(self.id.clone()).role(Role::Group).aria_label("Question").w_full().min_w_0().flex().flex_col().gap(u(12.)).px(u(16.)).py(u(12.))
-            .rounded(u(RADIUS_LG)).border_1().border_color(t.border).bg(t.popover).text_size(u(14.)).line_height(u(20.))
+        div().id(self.id.clone()).role(Role::Group).aria_label("Question").w_full().min_w_0().flex().flex_col().gap(u(12.)).p(u(12.))
+            .rounded(u(RADIUS_LG)).border_1().border_color(t.border).bg(t.surfaces.raised.background).text_size(u(13.)).line_height(u(19.))
             .children(questions)
             .children(send)
     }
