@@ -307,6 +307,7 @@ effort = "low"
 | `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
 | `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
+| `context_window` | tokens, 1000 to 10000000 | `api` profiles only: how much the model can hold, so older turns are folded in time. Unset assumes 128000, or 200000 for Anthropic. Set it to what a local server was started with. |
 | `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [models](models#add). |
 
 An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input: it goes to your system keychain.

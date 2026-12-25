@@ -25,8 +25,8 @@ const PDF_BYTES: u64 = 20_000_000;
 const PDF_PAGES: usize = 100;
 /// A text file is included up to here.
 const TEXT_BYTES: usize = 100_000;
-/// Everything one message carries, before base64.
-const TOTAL_BYTES: usize = 24_000_000;
+/// Everything one message carries, before base64, and everything an API brain sends again.
+pub(super) const TOTAL_BYTES: usize = 24_000_000;
 
 /// What the brain in use can be shown besides text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,16 @@ pub enum Part {
     Image { mime: &'static str, data: Vec<u8>, path: Option<PathBuf> },
     Pdf { name: String, data: Vec<u8> },
     Text { name: String, text: String },
+}
+
+impl Part {
+    /// The bytes it adds to a request, before base64.
+    pub fn size(&self) -> usize {
+        match self {
+            Self::Image { data, .. } | Self::Pdf { data, .. } => data.len(),
+            Self::Text { text, .. } => text.len(),
+        }
+    }
 }
 
 /// Names and sizes only: contents never reach a log.

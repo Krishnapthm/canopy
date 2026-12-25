@@ -1,6 +1,7 @@
 //! What the chat's model menu offers: one group per brain, with the models it can be picked with.
-//! An agent CLI is offered when installed and lists models when signed in (the `auth` command of
-//! its programs.json entry); an API profile lists models when its endpoint is on this machine or
+//! An agent CLI is offered and lists its models when installed. The `auth` command of its
+//! programs.json entry only adds a note, as it fails for some setups that work (a custom provider,
+//! a key in the environment). An API profile lists models when its endpoint is on this machine or
 //! a key for it is in the keychain.
 //!
 //! [`find`] does the slow part (processes, the keychain, one request) off the UI thread; it gets
@@ -20,6 +21,8 @@ use crate::programs::{self, Headless, Note};
 #[serde(rename_all = "snake_case")]
 pub enum Access {
     Ready,
+    /// The sign-in check said no. It can be wrong, so the brain can still be picked and its first
+    /// turn reports what is wrong.
     SignedOut,
     NeedsKey,
 }
@@ -93,7 +96,6 @@ pub fn find(name: &str, probe: &Probe, list: bool, cwd: &Path) -> Found {
                 Some((program, args)) => cli_access(crate::mods::run_blocking(program, args, Some(cwd.to_string_lossy().into_owned()), AUTH_LIMIT)
                     .map(|(code, _, _)| code)),
             };
-            if access != Access::Ready { return Found::without_models(access); }
             let models = super::models(headless, cwd).unwrap_or_else(|e| { tracing::warn!("no model list for {name}: {e}"); vec![] });
             Found { access, models }
         }
@@ -113,8 +115,8 @@ pub fn find(name: &str, probe: &Probe, list: bool, cwd: &Path) -> Found {
     }
 }
 
-/// Exit 0 is signed in and any other exit is not. A check that could not run or was killed says
-/// nothing, so the brain stays usable and its first turn reports what is wrong.
+/// Exit 0 is signed in and any other exit is not confirmed. A check that could not run or was
+/// killed says nothing.
 fn cli_access(exit: Result<i32, String>) -> Access {
     match exit {
         Ok(1..) => Access::SignedOut,
@@ -211,7 +213,7 @@ pub fn group(name: &str, profiles: &Profiles, found: &Found) -> ModelGroup {
 mod tests {
     use super::*;
 
-    fn profile(url: &str, model: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: model.into() } }
+    fn profile(url: &str, model: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: model.into(), context_window: None } }
     fn ids(found: &Found) -> Vec<&str> { found.models.iter().map(|m| m.id.as_str()).collect() }
 
     #[test]
@@ -220,6 +222,17 @@ mod tests {
         assert_eq!(cli_access(Ok(1)), Access::SignedOut);
         assert_eq!(cli_access(Ok(-1)), Access::Ready, "killed by a signal");
         assert_eq!(cli_access(Err("claude took longer than 10 s".into())), Access::Ready);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_sign_in_check_still_lists_the_models() {
+        let mut headless = programs::headless(&programs::ProgramKey("claude".into())).unwrap();
+        headless.auth = vec!["false".into()];
+        headless.models = programs::ModelSource::Static { list: vec![serde_json::from_value(serde_json::json!({"id": "m1", "name": "M1"})).unwrap()] };
+        let probe = Probe::Cli { command: "claude".into(), headless: Box::new(headless) };
+        let found = find("claude", &probe, false, &std::env::temp_dir());
+        assert_eq!((found.access, ids(&found)), (Access::SignedOut, vec!["m1"]));
     }
 
     #[test]

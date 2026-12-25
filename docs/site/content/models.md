@@ -11,7 +11,7 @@ The orchestrator's brain is either an agent CLI you have installed, Claude Code 
 
 Click the model name under the chat input. Choose a model, then **Effort** to set how hard it thinks. The menu shows only the levels that model has, with a tick on the one in use.
 
-If an agent is signed out, sign in with its own CLI and click **Check again**.
+If the menu says **Sign-in not confirmed**, the agent's own sign-in check failed. You can still pick it: a custom provider or a key in the environment fails that check and works. If it really is signed out, the first message says so. Sign in with its own CLI and click **Check again**.
 
 ## switch
 
@@ -32,6 +32,8 @@ kind = "api"
 base_url = "http://localhost:11434/v1"
 model = "qwen3-coder:30b"
 ```
+
+A local server often holds less than Canopy assumes. Add `context_window = 8192` (the number of tokens it was started with) to its table, so older turns are folded in time.
 
 For a paid endpoint, select it, then click **+** and **Set API key…**. The key is kept in your macOS Keychain.
 

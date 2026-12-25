@@ -1,6 +1,6 @@
 use super::*;
 
-fn profile(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m1".into() } }
+fn profile(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m1".into(), context_window: None } }
 
 fn tool() -> ToolDef { ToolDef { name: "pane_read".into(), description: "Read a pane.".into(), schema: json!({"type": "object", "properties": {"pane": {"type": "string"}}, "required": ["pane"]}) } }
 
@@ -105,11 +105,13 @@ struct Replay {
     reply: ToolReply,
     stop_after_requests: Option<usize>,
     steer: Vec<crate::brain::Prompt>,
+    /// What the person sends while a tool runs or waits for them.
+    sent_during_tool: Option<crate::brain::Prompt>,
 }
 
 impl Replay {
     fn new(responses: Vec<Result<Vec<String>, Failure>>) -> Self {
-        Self { responses: responses.into(), requests: vec![], tools: vec![], reply: ToolReply::ok("screen text"), stop_after_requests: None, steer: vec![] }
+        Self { responses: responses.into(), requests: vec![], tools: vec![], reply: ToolReply::ok("screen text"), stop_after_requests: None, steer: vec![], sent_during_tool: None }
     }
 }
 
@@ -121,6 +123,7 @@ impl Host for Replay {
     }
     fn tool(&mut self, _: ToolCallId, tool: Tool, args: Value) -> ToolReply {
         self.tools.push((tool, args));
+        self.steer.extend(self.sent_during_tool.take());
         self.reply.clone()
     }
     fn steer(&mut self) -> Vec<crate::brain::Prompt> { std::mem::take(&mut self.steer) }
@@ -218,12 +221,75 @@ fn a_message_sent_during_a_turn_joins_the_next_request() {
 }
 
 #[test]
+fn stop_drops_the_waiting_messages_and_only_a_later_one_starts_a_turn() {
+    let handle = Handle::default();
+    handle.pending().push_back("sent mid-turn".into());
+    handle.stop();
+    assert!(handle.begin().is_none(), "no queued turn runs after a stop");
+    handle.pending().push_back("sent after the stop".into());
+    assert!(handle.steer().is_empty(), "the stopped turn does not take it");
+    assert_eq!(handle.begin(), Some(vec!["sent after the stop".into()]));
+    assert!(!handle.stopped.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_message_sent_while_an_act_waits_is_answered_before_the_turn_ends() {
+    let mut host = Replay::new(vec![calling("act"), answering("Also done.")]);
+    host.reply = ToolReply { end: true, ..ToolReply::ok("1. open: done") };
+    host.sent_during_tool = Some("and t2".into());
+    let (events, msgs) = run(&mut host, "http://localhost:1234");
+    assert_eq!(host.requests.len(), 2);
+    assert_eq!(msgs[msgs.len() - 2], Msg::User("and t2".into()));
+    let ends = events.iter().filter(|e| matches!(e, BrainEvent::TurnDone { .. })).count();
+    assert!(ends == 1 && matches!(events.last(), Some(BrainEvent::TurnDone { .. })), "{events:?}");
+}
+
+#[test]
 fn a_failed_request_is_one_error_then_the_end_of_the_turn() {
     let mut host = Replay::new(vec![Err(Failure::Http { status: 401, detail: "invalid x-api-key".into() })]);
     let (events, _) = run(&mut host, "https://api.anthropic.com");
     let [BrainEvent::Error { message, fix }, BrainEvent::TurnDone { .. }] = events.as_slice() else { panic!("{events:?}") };
     assert_eq!(*fix, Fix::KeyRefused);
     assert!(message.contains("refused the API key") && message.contains("invalid x-api-key"), "{message}");
+}
+
+fn attached(text: &str, bytes: usize) -> crate::brain::Prompt {
+    crate::brain::Prompt { text: text.into(), files: vec![files::Part::Pdf { name: "a.pdf".into(), data: vec![0; bytes] }] }
+}
+
+#[test]
+fn a_refused_message_leaves_the_history_with_its_files() {
+    let refused = || Err(Failure::Http { status: 400, detail: "bad PDF".into() });
+    let mut host = Replay::new(vec![refused(), calling("look"), refused()]);
+    let before = vec![Msg::User("hi".into()), Msg::Assistant { text: "Hello.".into(), calls: vec![] }];
+    let mut msgs = before.clone();
+    msgs.push(Msg::User(attached("read this", 10)));
+    run_turn(&setup("http://localhost:1234"), &mut msgs, &mut host, &mut |_| {});
+    assert_eq!(msgs, before);
+    // Once a tool ran, the message and the result stay, and only what came after them goes.
+    msgs.push(Msg::User("look".into()));
+    host.steer = vec![attached("and this", 10)];
+    run_turn(&setup("http://localhost:1234"), &mut msgs, &mut host, &mut |_| {});
+    assert!(matches!(msgs.last(), Some(Msg::Results(_))) && msgs.len() == before.len() + 3, "{msgs:?}");
+}
+
+#[test]
+fn older_files_are_not_sent_past_the_limit() {
+    let mb = 1_000_000;
+    let mut msgs = vec![Msg::User(attached("first", 10 * mb)), Msg::User(attached("second", 10 * mb)), Msg::User(attached("third", 10 * mb))];
+    bound_files(&mut msgs);
+    let sent: Vec<(bool, bool)> = msgs.iter().map(|m| match m { Msg::User(p) => (!p.files.is_empty(), p.text.contains("no longer sent")), _ => unreachable!() }).collect();
+    assert_eq!(sent, [(false, true), (true, false), (true, false)]);
+}
+
+#[test]
+fn an_empty_reply_is_an_error_and_is_never_stored() {
+    let mut host = Replay::new(vec![answering(""), answering(" \n")]);
+    for _ in 0..2 {
+        let (events, msgs) = run(&mut host, "http://localhost:1234");
+        assert!(events.iter().any(|e| matches!(e, BrainEvent::Error { message, .. } if message.contains("empty reply"))), "{events:?}");
+        assert!(msgs.is_empty(), "{msgs:?}");
+    }
 }
 
 #[test]
@@ -243,6 +309,7 @@ fn failures_become_toasts_that_say_the_fix() {
         (Failure::Http { status: 404, detail: "model not found".into() }, &local, Fix::Config, "model `m1`"),
         (Failure::Http { status: 400, detail: "This model's maximum context length is 8192 tokens".into() }, &local, Fix::Compact, "context window"),
         (Failure::Http { status: 400, detail: "prompt is too long: 250000 tokens".into() }, &cloud, Fix::Compact, "context window"),
+        (Failure::Http { status: 400, detail: "the request exceeds the available context size, try increasing it".into() }, &local, Fix::Compact, "context window"),
         (Failure::Http { status: 429, detail: String::new() }, &cloud, Fix::Retry, "rate limiting"),
         (Failure::Http { status: 503, detail: "busy".into() }, &local, Fix::Retry, "HTTP 503"),
         (Failure::Curl { exit: 7, stderr: String::new() }, &local, Fix::Config, "Could not connect to http://localhost:11434/v1"),
@@ -270,6 +337,16 @@ fn the_key_is_in_curls_config_and_never_in_its_arguments() {
     assert!(argv.iter().all(|a| !a.contains(key) && !a.contains("://")), "{argv:?}");
     assert!(argv.windows(2).any(|w| w == ["-K", "-"]) && argv.contains(&"--fail-with-body".to_owned()) && argv.contains(&"-N".to_owned()));
     assert!(argv.contains(&"@/tmp/canopy/tmp/request-1-0.json".to_owned()));
+}
+
+#[test]
+fn a_local_server_needs_no_keychain() {
+    let broken = || Err("no Secret Service".to_owned());
+    assert_eq!(request_key(true, broken()), Ok(None));
+    assert_eq!(request_key(true, Ok(Some("k".into()))), Ok(Some("k".into())), "a saved key is still sent");
+    assert_eq!(request_key(true, Ok(None)), Ok(None));
+    assert_eq!(request_key(false, broken()), Err(Failure::Local("no Secret Service".into())));
+    assert_eq!(request_key(false, Ok(None)), Err(Failure::NoKey));
 }
 
 #[test]
@@ -304,4 +381,24 @@ fn history_replays_only_what_was_said_starting_with_the_person() {
         at(Entry::Assistant { text: "hello".into(), brain: "b".into() }),
     ];
     assert_eq!(history(&entries), [Msg::User("hi".into()), Msg::Assistant { text: "hello".into(), calls: vec![] }]);
+}
+
+#[test]
+fn history_tells_the_model_what_its_actions_did() {
+    use crate::thread::{Entry, Stamped};
+    let at = |entry| Stamped { ts: 0, entry };
+    let act = |line: &str, failed| at(Entry::Act { id: "act-1".into(), line: line.into(), failed, detail: String::new() });
+    let entries = vec![
+        at(Entry::User { text: "start a helper".into() }),
+        act("start claude as scout", false),
+        at(Entry::User { text: "and close t9".into() }),
+        at(Entry::Assistant { text: "Closing it.".into(), brain: "b".into() }),
+        act("close t9: failed", true),
+    ];
+    assert_eq!(history(&entries), [
+        Msg::User("start a helper".into()),
+        Msg::Assistant { text: "(Canopy's record of what you did: start claude as scout)".into(), calls: vec![] },
+        Msg::User("and close t9".into()),
+        Msg::Assistant { text: "Closing it.\n(Canopy's record of what you tried, not all of which worked: close t9: failed)".into(), calls: vec![] },
+    ]);
 }

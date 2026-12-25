@@ -63,7 +63,8 @@ pub fn body(wire: ApiWire, model: &str, system: &str, msgs: &[Msg], tools: &[Too
                 Msg::User(t) => json!({"role": "user", "content": files::anthropic_content(t)}),
                 Msg::Assistant { text, calls } => {
                     let mut content = vec![];
-                    if !text.is_empty() { content.push(json!({"type": "text", "text": text})); }
+                    // Anthropic refuses a text block of spaces alone.
+                    if !text.trim().is_empty() { content.push(json!({"type": "text", "text": text})); }
                     content.extend(calls.iter().map(|c| json!({"type": "tool_use", "id": c.id, "name": c.name, "input": args(c)})));
                     json!({"role": "assistant", "content": content})
                 }
@@ -229,7 +230,7 @@ pub enum Failure {
 /// Words providers use for a prompt longer than the model's window.
 fn overflows(detail: &str) -> bool {
     let d = detail.to_lowercase();
-    ["context length", "context_length", "context window", "maximum context", "prompt is too long", "too many tokens", "token limit"].iter().any(|w| d.contains(w))
+    ["context length", "context_length", "context window", "context size", "context_size", "maximum context", "prompt is too long", "too many tokens", "token limit"].iter().any(|w| d.contains(w))
 }
 
 /// The toast a failure becomes: what happened and what to do (`name` is the profile).
@@ -286,6 +287,36 @@ fn clip(text: &str) -> String {
     format!("{}\n...(cut at {RESULT_LIMIT} bytes: ask for less, or for a narrower part)", &text[..at])
 }
 
+/// Keeps the files a request carries within what one message may: an API gets the whole
+/// conversation each time, so older files are dropped from it, newest kept first.
+fn bound_files(msgs: &mut [Msg]) {
+    let mut total = 0;
+    for m in msgs.iter_mut().rev() {
+        let Msg::User(prompt) = m else { continue };
+        let size: usize = prompt.files.iter().map(files::Part::size).sum();
+        if size == 0 { continue; }
+        if total + size <= files::TOTAL_BYTES { total += size; continue; }
+        prompt.files.clear();
+        prompt.text.push_str("\n\n(The files of this message are no longer sent: together with the later ones they are too large.)");
+    }
+}
+
+/// What a failed turn leaves behind: the person's messages the model never took leave the history,
+/// files and all, so they are not sent with every later one. Tool results stay with their calls.
+fn drop_untaken(msgs: &mut Vec<Msg>, taken: usize) {
+    let untaken = msgs.split_off(taken);
+    msgs.extend(untaken.into_iter().filter(|m| !matches!(m, Msg::User(_))));
+}
+
+/// Takes what the person sent meanwhile into the turn. Whether there was any: a turn does not end
+/// over a waiting message, as the chat takes it to be over after `TurnDone`.
+fn take_waiting(host: &mut dyn Host, msgs: &mut Vec<Msg>) -> bool {
+    let waiting = host.steer();
+    let any = !waiting.is_empty();
+    msgs.extend(waiting.into_iter().map(Msg::User));
+    any
+}
+
 /// Runs one turn on `msgs` (which ends with the person's message): emits the events and always
 /// ends with `TurnDone`, after an `Error` when it failed.
 pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &mut dyn FnMut(BrainEvent)) {
@@ -294,33 +325,52 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
     let mut output = 0;
     let mut turn_total = 0;
     let done = |emit: &mut dyn FnMut(BrainEvent), usage: TokenUsage| emit(BrainEvent::TurnDone { usage, cost: None });
-    for round in 0..MAX_ROUNDS {
-        if round > 0 { msgs.extend(host.steer().into_iter().map(Msg::User)); }
+    // How many of `msgs` the model has taken: the new messages at the end are not among them.
+    let mut taken = msgs.iter().rposition(|m| !matches!(m, Msg::User(_))).map_or(0, |i| i + 1);
+    // Rounds since the person's latest message: a new one gets the full count.
+    let mut round = 0;
+    loop {
         if host.stopped() { return done(emit, usage); }
+        if round == MAX_ROUNDS {
+            let note = format!("I stopped after {MAX_ROUNDS} tool rounds in one turn. Tell me to continue, or give a narrower task.");
+            emit(BrainEvent::Text(note.clone()));
+            msgs.push(Msg::Assistant { text: note, calls: vec![] });
+            if take_waiting(host, msgs) { round = 0; continue; }
+            return done(emit, usage);
+        }
+        if round > 0 && take_waiting(host, msgs) { round = 0; }
+        round += 1;
+        bound_files(msgs);
         let mut stream = Stream::new(wire);
         let sent = host.request(&body(wire, &setup.profile.model, &setup.system, msgs, &setup.tools), &mut |d| {
             for event in stream.data(d) { emit(event); }
         });
         if host.stopped() { return done(emit, usage); }
         let failure = sent.err().or_else(|| stream.error.take().map(|detail| Failure::Http { status: 400, detail }));
-        if let Some(f) = failure {
-            let (message, fix) = explain(&f, &setup.name, &setup.profile);
+        let calls = stream.calls();
+        let failed = failure.map(|f| explain(&f, &setup.name, &setup.profile)).or_else(|| {
+            // An empty reply is never stored: Anthropic refuses every later request that holds one.
+            (calls.is_empty() && stream.text.trim().is_empty())
+                .then(|| (format!("{} sent an empty reply. Send your message again, or pick another model.", setup.profile.model), Fix::Retry))
+        });
+        if let Some((message, fix)) = failed {
+            drop_untaken(msgs, taken);
             emit(BrainEvent::Error { message, fix });
+            // Folding ends this process: the next start reads the waiting messages from the thread.
+            if fix == Fix::Compact { host.steer(); } else if take_waiting(host, msgs) { round = 0; continue; }
             return done(emit, usage);
         }
+        taken = msgs.len();
         output += stream.output;
         turn_total += stream.input + stream.cache_read + stream.cache_write + stream.output;
         // The prompt of the latest request is what fills the window.
         usage = TokenUsage { input: stream.input, output, cache_read: stream.cache_read, cache_write: stream.cache_write, window: usage.window, turn_total };
         emit(BrainEvent::ModelCall(TokenUsage { output: stream.output, turn_total: 0, ..usage }));
-        let calls = stream.calls();
         if !stream.reasoning.trim().is_empty() { emit(BrainEvent::Reasoning(std::mem::take(&mut stream.reasoning))); }
         if !stream.text.is_empty() { emit(BrainEvent::Text(stream.text.clone())); }
         if calls.is_empty() {
-            if stream.text.is_empty() {
-                emit(BrainEvent::Error { message: format!("{} sent an empty reply. Send your message again, or pick another model.", setup.profile.model), fix: Fix::Retry });
-            }
             msgs.push(Msg::Assistant { text: stream.text, calls });
+            if take_waiting(host, msgs) { round = 0; continue; }
             return done(emit, usage);
         }
         msgs.push(Msg::Assistant { text: stream.text, calls: calls.clone() });
@@ -343,12 +393,11 @@ pub fn run_turn(setup: &Setup, msgs: &mut Vec<Msg>, host: &mut dyn Host, emit: &
             results.push((c.id.clone(), clip(&reply.text), reply.ok));
         }
         msgs.push(Msg::Results(results));
-        if quiet && !failed { return done(emit, usage); }
+        if quiet && !failed {
+            if take_waiting(host, msgs) { round = 0; continue; }
+            return done(emit, usage);
+        }
     }
-    let note = format!("I stopped after {MAX_ROUNDS} tool rounds in one turn. Tell me to continue, or give a narrower task.");
-    emit(BrainEvent::Text(note.clone()));
-    msgs.push(Msg::Assistant { text: note, calls: vec![] });
-    done(emit, usage);
 }
 
 // ---- curl ---------------------------------------------------------------------------
@@ -419,18 +468,55 @@ impl Drop for BodyFile {
     fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
 }
 
-/// The running curl, so a stop can end it.
+/// What a stop reaches: the running curl and the messages still waiting. The stop flag changes
+/// only under the lock of `pending`, so a stop and a starting turn cannot pass each other.
 #[derive(Default)]
 struct Handle {
     stopped: AtomicBool,
     child: Mutex<Option<Child>>,
+    pending: Mutex<VecDeque<Prompt>>,
 }
 
 impl Handle {
-    /// Ends the request in flight and makes the loop stop at its next check.
+    fn pending(&self) -> std::sync::MutexGuard<'_, VecDeque<Prompt>> { self.pending.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    /// Ends the request in flight, drops what waits and makes the loop stop at its next check.
     fn stop(&self) {
+        let mut pending = self.pending();
         self.stopped.store(true, Ordering::SeqCst);
+        pending.clear();
+        self.kill();
+    }
+
+    fn kill(&self) {
         if let Some(child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { let _ = child.kill(); }
+    }
+
+    /// The messages that start the next turn, if any wait. An earlier stop does not reach it.
+    fn begin(&self) -> Option<Vec<Prompt>> {
+        let mut pending = self.pending();
+        if pending.is_empty() { return None; }
+        self.stopped.store(false, Ordering::SeqCst);
+        Some(pending.drain(..).collect())
+    }
+
+    /// The messages that join the running turn: none once it is stopped, as a message sent after
+    /// the stop starts a turn of its own.
+    fn steer(&self) -> Vec<Prompt> {
+        let mut pending = self.pending();
+        if self.stopped.load(Ordering::SeqCst) { return vec![]; }
+        pending.drain(..).collect()
+    }
+}
+
+/// The key a request carries. A server on this machine needs none, so a keychain that cannot be
+/// read (none on this system, or locked) is no failure there.
+fn request_key(local: bool, stored: Result<Option<String>, String>) -> Result<Option<String>, Failure> {
+    match stored {
+        Ok(None) if !local => Err(Failure::NoKey),
+        Ok(key) => Ok(key),
+        Err(e) if local => { tracing::warn!("no API key for a local server: {e}"); Ok(None) }
+        Err(e) => Err(Failure::Local(e)),
     }
 }
 
@@ -439,15 +525,13 @@ struct Curl {
     name: String,
     profile: ApiProfile,
     handle: Arc<Handle>,
-    pending: Arc<Mutex<VecDeque<Prompt>>>,
     events: async_channel::Sender<BrainEvent>,
     replies: std::sync::mpsc::Receiver<(ToolCallId, ToolReply)>,
 }
 
 impl Host for Curl {
     fn request(&mut self, body: &Value, data: &mut dyn FnMut(&str)) -> Result<(), Failure> {
-        let key = crate::secret::get(&self.name).map_err(Failure::Local)?;
-        if key.is_none() && !self.profile.is_local() { return Err(Failure::NoKey); }
+        let key = request_key(self.profile.is_local(), crate::secret::get(&self.name))?;
         let file = BodyFile::write(body).map_err(Failure::Local)?;
         let mut child = crate::spawn::command("curl").args(curl_args(&file.0))
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
@@ -459,7 +543,7 @@ impl Host for Curl {
         };
         *self.handle.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
         // A stop that came before the child was stored must still end it.
-        if self.handle.stopped.load(Ordering::SeqCst) { self.handle.stop(); }
+        if self.handle.stopped.load(Ordering::SeqCst) { self.handle.kill(); }
         let wrote = stdin.write_all(config(&self.profile, key.as_deref()).as_bytes());
         drop(stdin);
         wrote.map_err(|e| Failure::Local(format!("cannot talk to curl: {e}")))?;
@@ -495,7 +579,7 @@ impl Host for Curl {
         ToolReply::error("stopped by the user")
     }
 
-    fn steer(&mut self) -> Vec<Prompt> { self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect() }
+    fn steer(&mut self) -> Vec<Prompt> { self.handle.steer() }
 
     fn stopped(&self) -> bool { self.handle.stopped.load(Ordering::SeqCst) }
 }
@@ -522,21 +606,18 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
     let (input, inbox) = async_channel::unbounded::<Input>();
     let (events, outbox) = async_channel::unbounded::<BrainEvent>();
     let handle = Arc::new(Handle::default());
-    let pending = Arc::new(Mutex::new(VecDeque::<Prompt>::new()));
     let (wake, work) = std::sync::mpsc::channel::<()>();
     let stopping = Arc::new(AtomicBool::new(false));
     let (answer, replies) = std::sync::mpsc::channel::<(ToolCallId, ToolReply)>();
 
     let worker = {
-        let (handle, pending, events) = (handle.clone(), pending.clone(), events);
+        let (handle, events) = (handle.clone(), events);
         std::thread::spawn(move || {
             let setup = Setup { name: spec.name.clone(), profile: spec.profile.clone(), system: spec.system.clone(), tools: if spec.tools { orchestrator::definitions_with_ask() } else { vec![] } };
             let mut msgs = spec.history;
-            let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), pending: pending.clone(), events: events.clone(), replies };
+            let mut host = Curl { name: spec.name, profile: spec.profile, handle: handle.clone(), events: events.clone(), replies };
             while work.recv().is_ok() {
-                let queued: Vec<Prompt> = pending.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect();
-                if queued.is_empty() { continue; }
-                handle.stopped.store(false, Ordering::SeqCst);
+                let Some(queued) = handle.begin() else { continue };
                 msgs.extend(queued.into_iter().map(Msg::User));
                 run_turn(&setup, &mut msgs, &mut host, &mut |e| { let _ = events.send_blocking(e); });
             }
@@ -547,16 +628,17 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
         Arc::new(move || handle.stop())
     };
     let stop_flag = stopping.clone();
+    let dispatch = handle.clone();
     std::thread::spawn(move || {
         while let Ok(item) = inbox.recv_blocking() {
             match item {
                 Input::Command(BrainCommand::SendUser(t) | BrainCommand::Steer(t)) => {
-                    pending.lock().unwrap_or_else(|e| e.into_inner()).push_back(t);
+                    dispatch.pending().push_back(t);
                     let _ = wake.send(());
                 }
                 Input::Command(BrainCommand::ToolReply { id, reply }) => { let _ = answer.send((id, reply)); }
                 Input::Command(BrainCommand::Interrupt) => {
-                    handle.stop();
+                    dispatch.stop();
                     // Frees a turn that waits for a tool.
                     let _ = answer.send((ToolCallId(String::new()), ToolReply::default()));
                 }
@@ -573,17 +655,23 @@ pub fn start(spec: ApiSpec) -> (Brain, Receiver<BrainEvent>) {
     (Brain::new(input, kill, stopping), outbox)
 }
 
-/// The history of a thread as the model should see it: the person's messages and its own
-/// replies. Tool chips and notices are not replayed; the summary carries what mattered.
+/// The history of a thread as the model should see it: the person's messages, its own replies and
+/// what its actions did, as plain text in its own turn (a tool call would need its arguments and
+/// result, which the thread does not keep). Tool chips and notices are not replayed.
 pub fn history(entries: &[crate::thread::Stamped]) -> Vec<Msg> {
     use crate::thread::Entry;
     let mut out: Vec<Msg> = vec![];
     for e in entries.iter().skip_while(|e| !matches!(e.entry, Entry::User { .. })) {
-        match &e.entry {
-            Entry::User { text } => out.push(Msg::User(text.as_str().into())),
-            Entry::Assistant { text, .. } => out.push(Msg::Assistant { text: text.clone(), calls: vec![] }),
-            _ => {}
-        }
+        let said = match &e.entry {
+            Entry::User { text } => { out.push(Msg::User(text.as_str().into())); continue; }
+            Entry::Assistant { text, .. } if !text.trim().is_empty() => text.clone(),
+            Entry::Act { line, failed: false, .. } => format!("(Canopy's record of what you did: {line})"),
+            Entry::Act { line, failed: true, .. } => format!("(Canopy's record of what you tried, not all of which worked: {line})"),
+            _ => continue,
+        };
+        // One assistant message per turn of the model: roles alternate.
+        if let Some(Msg::Assistant { text, .. }) = out.last_mut() { text.push('\n'); text.push_str(&said); }
+        else { out.push(Msg::Assistant { text: said, calls: vec![] }); }
     }
     out
 }
