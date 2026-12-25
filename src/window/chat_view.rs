@@ -21,7 +21,7 @@ use crate::settings::{Fold, Person};
 use crate::thread::Status;
 use crate::voice::{Dictation, DictationEvent};
 use crate::brain::catalog::{self, Access};
-use ai_elements::{self as ai, Width, u};
+use ai_elements::{self as ai, u};
 use gpui_base::TextViewState;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -30,10 +30,8 @@ use std::path::{Path, PathBuf};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// CSS px at 100%, as the components count (`ai_elements::u`).
-/// The composer's side padding, which the suggestions share.
-fn side(width: Width) -> f32 { if width == Width::Compact { 8. } else { 16. } }
-const COLUMN: f32 = 768. + 32.;
+/// The column a wide chat keeps to, in CSS px at 100%: the thread's 768 and the composer's 8 a side.
+const COLUMN: f32 = 768. + 16.;
 
 /// Short enough to fit the narrowest pane whole.
 const EXAMPLES: [&str; 3] = [
@@ -535,7 +533,8 @@ pub(in crate::window) struct ChatPane {
     /// `chat.trace` and `chat.reasoning`.
     trace: Fold,
     reasoning: Fold,
-    width: Width,
+    /// The panes on the canvas and in tabs, as the composer says.
+    seen: Option<[usize; 2]>,
     /// `chat.markdown`.
     markdown: bool,
     _events: [Subscription; 5],
@@ -567,11 +566,10 @@ impl ChatPane {
             prompt.set_placeholder("Ask the orchestrator", window, cx);
             // A message sent during a turn steers it or waits for it: the controller decides.
             prompt.set_submit_while_streaming(true);
-            prompt.set_placement(ai::Placement::Below, cx);
             prompt.set_model(picker, cx);
             let previews = this.clone();
             prompt.set_previews(Rc::new(move |file, cx| previews.update(cx, |this, cx| this.preview(&file.path, cx)).unwrap_or_default()), cx);
-            prompt.tools(move |_, _, cx| this.upgrade().map_or_else(Vec::new, |this| this.read(cx).tools()), cx);
+            prompt.tools(move |_, cx| this.upgrade().map_or_else(Vec::new, |this| this.read(cx).tools()), cx);
             prompt
         });
         let events = cx.subscribe_in(&prompt, window, Self::prompted);
@@ -592,13 +590,26 @@ impl ChatPane {
         Self {
             app, state: None, transcript: Transcript::default(), thread, prompt, menu: None, model, picks, previews: HashMap::new(),
             texts: HashMap::new(), live: None, open: HashMap::new(), picked: HashMap::new(), files: Rc::default(), asking: false, history_stale: false,
-            trace: Fold::default(), reasoning: Fold::default(), width: Width::Regular, markdown, _events: [events, picked, spoke, heard, set_up], voice,
+            trace: Fold::default(), reasoning: Fold::default(), seen: None, markdown, _events: [events, picked, spoke, heard, set_up], voice,
         }
     }
 
     fn sync_mic(&mut self, cx: &mut Context<Self>) {
         let mic = canvas_view::mic(Some(self.voice.read(cx)), cx);
         self.prompt.update(cx, |prompt, cx| prompt.set_mic(mic, cx));
+    }
+
+    /// What the orchestrator can see from here: the panes of the space in view.
+    pub(in crate::window) fn set_seen(&mut self, seen: [usize; 2], cx: &mut Context<Self>) {
+        if self.seen.replace(seen) == Some(seen) { return; }
+        let [canvas, tabs] = seen;
+        // An empty space has nothing to say.
+        let text = match (canvas, tabs) {
+            (0, 0) => String::new(),
+            (_, 0) => format!("{canvas} on canvas"),
+            _ => format!("{canvas} on canvas, {tabs} in tabs"),
+        };
+        self.prompt.update(cx, |prompt, cx| prompt.set_sees(text, "It can read every pane, in every space.", cx));
     }
 
     /// Takes the chat's `{name, args}` events. A bad one is skipped and reported.
@@ -810,21 +821,23 @@ impl ChatPane {
         let s = self.state.as_ref();
         let project = s.map_or("General", |s| s.project.name.as_str()).to_owned();
         let follows = if s.is_none_or(|s| s.follow) { "follows space" } else { "pinned" };
+        let status = s.map_or(Status::Idle, |s| s.project.status);
         div().flex().min_w_0()
-            .child(ai::Button::new("chat-project").variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).shrink().label(format!("Project: {project}, {follows}"))
+            .child(ai::Button::new("chat-project").variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).picker().shrink().label(format!("Project: {project}, {follows}"))
                 .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| this.toggle_projects(event.is_keyboard(), window, cx)))
-                .child(div().size(u(8.)).flex_none().rounded_full().bg(status_color(s.map_or(Status::Idle, |s| s.project.status))))
-                .child(div().min_w_0().truncate().child(project))
-                .when(self.width > Width::Compact, |b| b.child(div().flex_none().text_color(t.muted_foreground).child(follows)))
-                .child(ai::Icon::new("chevron-down").color(t.muted_foreground)))
+                .when(status != Status::Idle, |b| b.child(div().size(u(8.)).flex_none().rounded_full().bg(status_color(status))))
+                .child(div().min_w_0().pr(u(10.)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.foreground)
+                    .child(ai::Label::new("chat-project-name", project, t.surfaces.panel.background)))
+                .child(div().flex_none().font_weight(gpui::FontWeight::MEDIUM).text_color(t.faint).child(follows))
+                .child(ai::Icon::new("chevron-down").size(13.).color(t.faint)))
             .into_any_element()
     }
 
-    /// Beside the model button: how full the context is.
+    /// Under the input, at the right: how full the context is.
     fn tools(&self) -> Vec<AnyElement> {
         let Some(used) = self.state.as_ref().and_then(|s| s.usage) else { return vec![] };
         let cached = used.cache_read + used.cache_write;
-        vec![div().flex_none().debug_selector(|| "chat-context".into()).child(ai::ContextUsage::new("chat-context").size(ai::ButtonSize::Sm).usage(ai::Usage {
+        vec![div().flex_none().debug_selector(|| "chat-context".into()).child(ai::ContextUsage::new("chat-context").usage(ai::Usage {
             used: used.input + cached, max: (used.window > 0).then_some(used.window),
             input: used.input, output: used.output, cached, ..Default::default()
         })).into_any_element()]
@@ -899,15 +912,15 @@ impl ChatPane {
         let body = self.text(ix, &text, cx);
         // The actions belong to the whole answer, so they wait for its last part.
         let last = !self.transcript.joined(ix + 1) && !(self.transcript.running && ix + 1 >= self.transcript.entries.len());
-        Self::message(ix, ai::Role::Assistant, body)
-            .when(last, |m| m.child(ai::MessageActions::new().child(ai::MessageAction::new(("chat-copy", ix), "copy-lucide").label("Copy").tooltip("Copy")
-                .on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()))))))
-            .into_any_element()
+        Self::message(ix, ai::Role::Assistant, body).when(last, |m| m.action(Self::copy(ix, text))).into_any_element()
     }
 
-    /// The user's message: its files, then the bubble. The copy button shows on hover, and hangs
-    /// into the gap under the bubble, so it takes no room; the group spans both and the gap between
-    /// them, so the pointer can reach it.
+    fn copy(ix: usize, text: String) -> ai::MessageAction {
+        ai::MessageAction::new(("chat-copy", ix), "copy-lucide").label("Copy").tooltip("Copy")
+            .on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone())))
+    }
+
+    /// The user's message: its files, then the bubble with the copy button beside it.
     fn user(&mut self, ix: usize, text: &str, cx: &mut Context<Self>) -> AnyElement {
         let (typed, paths) = files::split(text);
         let cards = (!paths.is_empty()).then(|| {
@@ -923,14 +936,8 @@ impl ChatPane {
         // The person's own words, as typed: line breaks kept, nothing read as markdown.
         let state = self.texts.entry(ix).or_insert_with(|| ai::markdown(typed, cx));
         let body = ai::MessageResponse::new(state).plain();
-        let group = SharedString::from(format!("chat-user-{ix}"));
-        let copied = typed.to_owned();
-        message
-            .child(div().group(group.clone()).flex().flex_col().items_end().gap(u(6.)).max_w_full().min_w_0().mb(u(-24.))
-                .child(div().debug_selector(move || format!("chat-user-bubble-{ix}")).max_w_full().child(ai::MessageContent::new(ai::Role::User).child(body)))
-                .child(div().debug_selector(move || format!("chat-user-copy-{ix}")).child(ai::MessageAction::new(("chat-copy", ix), "copy-lucide")
-                    .label("Copy").tooltip("Copy").reveal(group)
-                    .on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()))))))
+        message.action(Self::copy(ix, typed.to_owned()))
+            .child(ai::MessageContent::new(ai::Role::User).child(div().debug_selector(move || format!("chat-user-bubble-{ix}")).child(body)))
             .into_any_element()
     }
 
@@ -967,7 +974,7 @@ impl ChatPane {
         // Wraps, unlike a code block: nobody should approve a command whose end is out of sight.
         // No box of its own, so it lines up with the title.
         let detail = (!detail.is_empty()).then(|| div().id(("chat-detail", ix)).max_h(u(200.)).overflow_y_scroll()
-            .text_color(t.foreground).text_size(u(13.)).line_height(u(20.))
+            .text_color(if act { t.muted_foreground } else { t.foreground }).text_size(u(13.)).line_height(u(19.))
             .when(!act, |d| d.font_family(t.font_mono.clone()))
             .children(detail.lines().map(|line| div().child(line.to_owned()))));
         let title = if act { ai::Sentence::new().text("Allow the orchestrator to do this?") }
@@ -980,7 +987,7 @@ impl ChatPane {
             })
             .title(title)
             .children(detail)
-            .action("always", "Always allow", ai::Variant::Ghost).action("deny", "Deny", ai::Variant::Outline).action("allow", "Allow", ai::Variant::Default)
+            .action("allow", "Allow", ai::Variant::Default).action("deny", "Deny", ai::Variant::Outline).action("always", "Always allow", ai::Variant::Ghost)
             .on_action(move |decision, window, cx| {
                 this.update(cx, |this, cx| this.act("chat.approve", json!({"id": id, "decision": decision.as_ref()}), window, cx)).ok();
             })
@@ -1050,7 +1057,7 @@ impl ChatPane {
                 .child(ai::Icon::new("image")).child(div().min_w_0().truncate().child(name))
         }));
         self.card(ix, check.to_owned(), state, true, cx)
-            .children(steps.map(|s| div().text_size(u(14.)).line_height(u(20.)).child(s.to_owned())))
+            .children(steps.map(|s| div().text_size(u(13.)).line_height(u(19.)).child(s.to_owned())))
             .child(if shots.is_empty() {
                 div().text_size(u(12.)).text_color(t.destructive).child("No screenshot attached: no evidence")
             } else { shots_row })
@@ -1059,7 +1066,7 @@ impl ChatPane {
 
     fn error(&self, ix: usize, message: &str, fix: Option<&str>, action: Option<&Fix>, cx: &mut Context<Self>) -> AnyElement {
         let muted = ai::Tokens::of(cx).muted_foreground;
-        div().flex().flex_col().gap(u(8.)).text_size(u(14.)).line_height(u(20.))
+        div().flex().flex_col().gap(u(8.)).text_size(u(13.)).line_height(u(19.))
             .child(ai::ToolSection::new("Error").error(message.to_owned()))
             .children(fix.map(|f| div().text_color(muted).child(f.to_owned())))
             .children(action.cloned().map(|action| div().flex()
@@ -1120,7 +1127,7 @@ impl ChatPane {
     /// Ways to begin, wrapped so none is cut off at the edge.
     fn suggestions(&self, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.weak_entity();
-        div().flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(side(self.width))).child(ai::Suggestions::new("chat-examples").wrap().children(EXAMPLES.iter().enumerate().map(|(i, example)| {
+        div().flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(16.)).pb(u(8.)).child(ai::Suggestions::new("chat-examples").wrap().children(EXAMPLES.iter().enumerate().map(|(i, example)| {
             let this = this.clone();
             ai::Suggestion::new(("chat-example", i), *example)
                 .on_click(move |text, window, cx| { this.update(cx, |this, cx| this.act("chat.send", json!({"text": text.as_ref()}), window, cx)).ok(); })
@@ -1144,29 +1151,19 @@ impl Render for ChatPane {
             self.prompt.update(cx, |prompt, cx| prompt.set_placeholder(text, window, cx));
         }
         if std::mem::take(&mut self.history_stale) { self.sync_history(window, cx); }
-        let (rows, joins, measured) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
+        let rows = cx.weak_entity();
         let conversation = ai::Conversation::new("chat-thread", &self.thread, move |ix, _, _, cx| {
                 rows.update(cx, |this, cx| this.item(ix, cx)).unwrap_or_else(|_| div().into_any_element())
             })
-            .joined(move |ix, cx| joins.upgrade().is_some_and(|this| this.read(cx).transcript.joined(ix)))
+            .fade(t.surfaces.panel.background)
             .empty(self.empty());
         div().size_full().min_h_0().relative().flex().flex_col().text_color(t.foreground).font_family(t.font_sans.clone())
             // `[keys."mod:chat"]` bindings from when the chat was a mod keep working.
             .key_context("Mod mod = chat")
             .child(gpui_base::TextSelectionLayer)
-            // The layout follows the pane's own width: a dock, a tile or any size on the canvas.
-            .child(canvas(move |bounds, window, cx| {
-                let width = Width::of(bounds.size.width, window.rem_size());
-                let changed = measured.update(cx, |this, cx| {
-                    let changed = std::mem::replace(&mut this.width, width) != width;
-                    if changed { this.prompt.update(cx, |prompt, cx| prompt.set_width(width, cx)); }
-                    changed
-                }).unwrap_or(false);
-                if changed { window.request_animation_frame(); }
-            }, |_, _, _, _| {}).absolute().inset_0())
             .child(conversation)
             .when(self.transcript.len() == 0, |d| d.child(self.suggestions(cx)))
-            .child(div().debug_selector(|| "chat-composer".into()).flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(side(self.width))).pt(u(8.)).pb(u(4.)).child(self.prompt.clone()))
+            .child(div().debug_selector(|| "chat-composer".into()).flex_none().w_full().max_w(u(COLUMN)).mx_auto().px(u(8.)).child(self.prompt.clone()))
             .children(self.menu_layer())
     }
 }

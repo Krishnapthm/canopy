@@ -62,7 +62,7 @@ impl Render for Thread {
             let (role, text) = texts[ix].clone();
             let response = MessageResponse::new(&text).highlight(highlight(dark)).on_download(|_, _, _, _| {}).on_expand_table(|_, _, _| {});
             Message::new(("message", ix), role).child(MessageContent::new(role).child(response)).into_any_element()
-        }))
+        }).fade(Tokens::of(cx).background))
     }
 }
 
@@ -109,9 +109,7 @@ pub fn scenes() -> Vec<Scene> {
             let text = markdown("The resize test now passes twice in a row. I left the change uncommitted so you can read it first.", cx);
             still(cx, move |_, _| div().p(u(16.)).child(Message::new("m", Role::Assistant)
                 .child(MessageContent::new(Role::Assistant).child(MessageResponse::new(&text)))
-                .child(MessageActions::new()
-                    .child(MessageAction::new("copy-lucide", "copy-lucide").label("Copy").tooltip("Copy"))
-                    .child(MessageAction::new("retry", "refresh-ccw").label("Retry").tooltip("Retry")))))
+                .action(MessageAction::new("copy-lucide", "copy-lucide").label("Copy").tooltip("Copy"))))
         } },
         Scene { name: "shimmer", size: (200., 56.), act: None, build: |_, cx| still(cx, |_, _| div().p(u(16.)).child(Shimmer::new("Thinking…"))) },
     ]

@@ -21,6 +21,8 @@ pub enum ButtonSize {
     IconSm,
     /// 24 square, inside a row or an input.
     IconXs,
+    /// 24 tall, for a button inside a line of text.
+    Xs,
 }
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -31,11 +33,12 @@ pub struct Button {
     id: ElementId,
     variant: Variant,
     size: ButtonSize,
-    round: bool,
+    radius: Option<f32>,
     has_icon: bool,
     disabled: bool,
     selected: bool,
     shrink: bool,
+    picker: bool,
     label: Option<SharedString>,
     tooltip: Option<SharedString>,
     fill: Option<(Hsla, Hsla)>,
@@ -46,18 +49,23 @@ pub struct Button {
 
 impl Button {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), variant: Variant::Default, size: ButtonSize::Default, round: false, has_icon: false, disabled: false, selected: false,
-            shrink: false, label: None, tooltip: None, fill: None, reveal: None, on_click: None, children: vec![] }
+        Self { id: id.into(), variant: Variant::Default, size: ButtonSize::Default, radius: None, has_icon: false, disabled: false, selected: false,
+            shrink: false, picker: false, label: None, tooltip: None, fill: None, reveal: None, on_click: None, children: vec![] }
     }
     /// The plain icon button of every bar: muted, filled while hovered or on. `label` is its name
     /// for assistive tech; `icon` is a name in `icons/` or a path.
     pub fn icon(id: impl Into<ElementId>, icon: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self::new(id).variant(Variant::Ghost).size(ButtonSize::IconSm).label(label).child(crate::Icon::new(icon))
     }
+    /// The button that names what is in use and opens the list of the others (a space, a model):
+    /// tight sides, 7 px corners and half the selected fill under the pointer. Ghost only.
+    pub fn picker(mut self) -> Self { self.picker = true; self }
     pub fn variant(mut self, variant: Variant) -> Self { self.variant = variant; self }
     pub fn size(mut self, size: ButtonSize) -> Self { self.size = size; self }
     /// `rounded-full`.
-    pub fn round(mut self) -> Self { self.round = true; self }
+    pub fn round(self) -> Self { self.radius(999.) }
+    /// Corners other than the size's own, CSS px.
+    pub fn radius(mut self, radius: f32) -> Self { self.radius = Some(radius); self }
     pub fn has_icon(mut self) -> Self { self.has_icon = true; self }
     pub fn disabled(mut self, disabled: bool) -> Self { self.disabled = disabled; self }
     /// Keeps the hover look while the button's menu is open.
@@ -101,7 +109,7 @@ impl RenderOnce for Button {
         let (bg, bg_on, mut text, text_on, border) = colors(self.variant, &t);
         // An outlined button reads like the text around it.
         if self.variant == Variant::Outline { text = window.text_style().color; }
-        let (bg, bg_on) = self.fill.unwrap_or((bg, bg_on));
+        let (bg, bg_on) = self.fill.unwrap_or(if self.picker { (bg, t.selected.opacity(0.5)) } else { (bg, bg_on) });
         let bg = transition((self.id.clone(), "bg"), if on { bg_on } else { bg }, color_transition(), window, cx);
         // CSS fades a disabled button as one picture; GPUI fades each part over the one below, which
         // washes the icon out. So mix each color with the page instead.
@@ -111,7 +119,7 @@ impl RenderOnce for Button {
         let (bg, border, text, text_on) = (fade(bg), border.map(fade), fade(text), fade(text_on));
         let focus = if self.variant == Variant::Destructive { t.destructive.opacity(if t.dark { 0.4 } else { 0.2 }) } else { t.ring.opacity(0.5) };
         let ring_shadow = vec![ring(focus, rem)];
-        let radius = match self.size { _ if self.round => 999., ButtonSize::IconXs => RADIUS_SM, ButtonSize::IconSm => 7., _ => RADIUS_MD };
+        let radius = self.radius.unwrap_or(match self.size { ButtonSize::IconXs => RADIUS_SM, ButtonSize::IconSm => 7., _ if self.picker => 7., _ => RADIUS_MD });
         let reveal = self.reveal;
         gpui_base::Button::new(self.id)
             .disabled(self.disabled)
@@ -128,7 +136,9 @@ impl RenderOnce for Button {
                 ButtonSize::Icon => b.size(u(30.)),
                 ButtonSize::IconSm => b.size(u(28.)),
                 ButtonSize::IconXs => b.size(u(24.)),
+                ButtonSize::Xs => b.h(u(24.)).px(u(10.)).gap(u(6.)),
             })
+            .when(self.picker, |b| b.px(u(6.)))
             .map(|b| if self.shrink { b.min_w_0().overflow_hidden() } else { b.flex_none() })
             .map(|b| if self.disabled { b.cursor_default() } else {
                 // The ring is a shadow, so a see-through button needs a fill to stay see-through.

@@ -1,6 +1,6 @@
-//! AI Elements' `PromptInput`: an `InputGroup` with attachment previews on top, an auto-growing
-//! textarea and a footer with "+" and the submit button. The host's tools and the
-//! [`ModelPicker`] sit in that footer or in a row under the box ([`Placement`]).
+//! AI Elements' `PromptInput` as one rounded box: attachment previews, an auto-growing textarea
+//! and a row with "+", what the host says it can see, dictate and send. The [`ModelPicker`] and the
+//! host's tools stand in a row under the box, at its two ends.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -8,15 +8,14 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, ClipboardEntry, Context, Edges, ElementId, Entity, EntityInputHandler as _, EventEmitter,
-    ExternalPaths, FocusHandle, Focusable, FontWeight, Image, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, Role,
+    ExternalPaths, FocusHandle, Focusable, Image, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, Role,
     SharedString, Subscription, Window, canvas, div, prelude::*,
 };
 use gpui_base::input::{Backspace, Enter, Escape, InputEditorStyle, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
 use gpui_base::motion::Presence;
 use gpui_base::transition;
 
-use crate::theme::RADIUS_MD;
-use crate::{Attachment, Attachments, Button, ButtonSize, Icon, Menu, MenuEvent, MenuItem, ModelPicker, Previews, Spinner, Tokens, Variant, Width, color_transition, css_transition, ring, shadow_xs, u};
+use crate::{Attachment, Attachments, Button, ButtonSize, Icon, Menu, MenuEvent, MenuItem, ModelPicker, Previews, Spinner, Tokens, Variant, color_transition, css_transition, u};
 
 /// The AI SDK's `ChatStatus`, which picks the submit button's icon and what it does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,33 +46,26 @@ pub struct Mic {
 
 /// The dictation button of the composer and of a host's other text boxes. Pressing it leaves the
 /// keyboard where it is, so the box being dictated into keeps it.
-pub fn mic_button(id: impl Into<ElementId>, mic: &Mic, on_click: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+pub fn mic_button(id: impl Into<ElementId>, mic: &Mic, size: ButtonSize, on_click: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let glyph = if size == ButtonSize::IconSm { COMPOSER_GLYPH } else { GLYPH };
     let icon = match mic.state {
-        MicState::Muted => Icon::new("mic-off").size(GLYPH).into_any_element(),
-        MicState::Ready => Icon::new("mic").size(GLYPH).into_any_element(),
-        MicState::Listening => Icon::new("square").size(GLYPH).into_any_element(),
-        MicState::Connecting => Spinner::new().size(GLYPH).into_any_element(),
+        MicState::Muted => Icon::new("mic-off").size(glyph).into_any_element(),
+        MicState::Ready => Icon::new("mic").size(glyph).into_any_element(),
+        MicState::Listening => Icon::new("square").size(glyph).into_any_element(),
+        MicState::Connecting => Spinner::new().size(glyph).into_any_element(),
     };
     // Filled while it records, so that is never missed.
     let variant = if mic.state == MicState::Listening { Variant::Default } else { Variant::Ghost };
     div().flex_none().debug_selector(|| "mic".into())
         .capture_any_mouse_down(|_, window, _| window.prevent_default())
-        .child(Button::new(id).variant(variant).size(ButtonSize::IconXs).label(mic.tooltip.clone()).tooltip(mic.tooltip.clone())
+        .child(Button::new(id).variant(variant).size(size).label(mic.tooltip.clone()).tooltip(mic.tooltip.clone())
             .on_click(move |_, window, cx| on_click(window, cx)).child(icon))
         .into_any_element()
 }
 
-/// The icons of the footer's 24 px buttons.
+/// The icons of a 24 px button, and of the composer's 28 px ones.
 const GLYPH: f32 = 14.;
-
-/// Where the tools and the model picker sit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Placement {
-    /// The original's: in the footer inside the box, after "+".
-    #[default] Inside,
-    /// In a row under the box: the tools at its left end, the picker at its right.
-    Below,
-}
+const COMPOSER_GLYPH: f32 = 16.;
 
 /// What the person asked for. The host owns what happens next.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,7 +92,7 @@ pub enum PromptEvent {
     Open(PathBuf),
 }
 
-type Tools = Rc<dyn Fn(Width, &mut Window, &mut App) -> Vec<AnyElement>>;
+type Tools = Rc<dyn Fn(&mut Window, &mut App) -> Vec<AnyElement>>;
 
 /// Where things were drawn last, which places the menu inside the pane.
 #[derive(Clone, Copy, Default)]
@@ -137,11 +129,11 @@ pub struct PromptInput {
     status: PromptStatus,
     disabled: bool,
     submit_while_streaming: bool,
-    width: Width,
-    placement: Placement,
     model: Option<Entity<ModelPicker>>,
     items: Vec<MenuItem>,
     tools: Option<Tools>,
+    /// What the host says the answer can see, and more about it on hover.
+    sees: Option<(SharedString, SharedString)>,
     mic: Option<Mic>,
     menu: Option<OpenMenu>,
     geometry: Rc<Cell<Geometry>>,
@@ -158,8 +150,8 @@ const PLACEHOLDER: &str = "What would you like to know?";
 
 impl PromptInput {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // One to nine rows: nine overflow `max-h-48`, so the box stops at 192 and scrolls.
-        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 9).submit_on_enter(true).placeholder(PLACEHOLDER));
+        // Two to nine rows of 20 px: nine fit under the 192 px cap, more scroll.
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 9).submit_on_enter(true).placeholder(PLACEHOLDER));
         let events = cx.subscribe_in(&input, window, |this, _, event, _, cx| match event {
             InputEvent::PressEnter { shift: false, .. } => this.submit(cx),
             // The submit button and Backspace depend on whether there is text.
@@ -169,7 +161,7 @@ impl PromptInput {
         });
         Self {
             input, attachments: vec![], history: vec![], recall: None, previews: None, status: PromptStatus::Ready, disabled: false, submit_while_streaming: false,
-            width: Width::Regular, placement: Placement::default(), model: None, items: vec![MenuItem::add_attachments()], tools: None, mic: None, menu: None, geometry: Rc::default(), _events: events,
+            model: None, items: vec![MenuItem::add_attachments()], tools: None, sees: None, mic: None, menu: None, geometry: Rc::default(), _events: events,
         }
     }
 
@@ -182,9 +174,11 @@ impl PromptInput {
         if self.status != status { self.status = status; cx.notify(); }
     }
 
-    pub fn set_placement(&mut self, placement: Placement, cx: &mut Context<Self>) {
-        self.placement = placement;
-        cx.notify();
+    /// The line beside "+": what the answer can see, with `more` on hover. An empty one is left out.
+    pub fn set_sees(&mut self, text: impl Into<SharedString>, more: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let (text, more) = (text.into(), more.into());
+        let sees = (!text.is_empty()).then_some((text, more));
+        if self.sees != sees { self.sees = sees; cx.notify(); }
     }
 
     /// Turns the textarea and every button off.
@@ -199,15 +193,10 @@ impl PromptInput {
     /// Lets Enter send while an answer is generating, for agents that take steering. The button still stops.
     pub fn set_submit_while_streaming(&mut self, on: bool) { self.submit_while_streaming = on; }
 
-    /// The pane's size class, handed to [`PromptInput::tools`].
-    pub fn set_width(&mut self, width: Width, cx: &mut Context<Self>) {
-        if self.width != width { self.width = width; cx.notify(); }
-    }
-
     /// What draws the attachments' pictures.
     pub fn set_previews(&mut self, previews: Previews, cx: &mut Context<Self>) { self.previews = Some(previews); cx.notify(); }
 
-    /// The model button, placed by [`PromptInput::set_placement`].
+    /// The model button, under the box's left end.
     pub fn set_model(&mut self, model: Entity<ModelPicker>, cx: &mut Context<Self>) { self.model = Some(model); cx.notify(); }
 
     /// The action menu's entries. With none, the "+" button is not drawn.
@@ -219,8 +208,8 @@ impl PromptInput {
         cx.notify();
     }
 
-    /// Extra controls, placed by [`PromptInput::set_placement`]. Each should be able to shrink (`min_w_0`).
-    pub fn tools(&mut self, tools: impl Fn(Width, &mut Window, &mut App) -> Vec<AnyElement> + 'static, cx: &mut Context<Self>) {
+    /// Extra controls, under the box's right end. Each should be able to shrink (`min_w_0`).
+    pub fn tools(&mut self, tools: impl Fn(&mut Window, &mut App) -> Vec<AnyElement> + 'static, cx: &mut Context<Self>) {
         self.tools = Some(Rc::new(tools));
         cx.notify();
     }
@@ -400,18 +389,18 @@ impl PromptInput {
                     cx.stop_propagation();
                 }
             }))
-            .child(Button::new("prompt-menu").variant(Variant::Ghost).size(ButtonSize::IconXs).disabled(self.disabled)
-                .label("Add attachment").on_click(cx.listener(Self::toggle_menu)).child(Icon::new("plus").size(GLYPH)))
+            .child(Button::new("prompt-menu").variant(Variant::Ghost).size(ButtonSize::IconSm).disabled(self.disabled)
+                .label("Add attachment").on_click(cx.listener(Self::toggle_menu)).child(Icon::new("plus").size(COMPOSER_GLYPH)))
     }
 
-    fn submit_button(&self, variant: Variant, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn submit_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let icon = match self.status {
-            PromptStatus::Ready => Icon::new("corner-down-left").size(GLYPH).into_any_element(),
-            PromptStatus::Submitted => Spinner::new().size(GLYPH).into_any_element(),
+            PromptStatus::Ready => Icon::new("arrow-up").size(COMPOSER_GLYPH).into_any_element(),
+            PromptStatus::Submitted => Spinner::new().size(COMPOSER_GLYPH).into_any_element(),
             PromptStatus::Streaming => Icon::new("square").size(GLYPH).into_any_element(),
-            PromptStatus::Error => Icon::new("x").size(GLYPH).into_any_element(),
+            PromptStatus::Error => Icon::new("x").size(COMPOSER_GLYPH).into_any_element(),
         };
-        Button::new("prompt-submit").variant(variant).size(ButtonSize::IconXs).disabled(self.disabled)
+        Button::new("prompt-submit").size(ButtonSize::IconSm).radius(9.).disabled(self.disabled)
             .label(if self.status.generating() { "Stop" } else { "Submit" })
             .on_click(cx.listener(|this, _, _, cx| this.click_submit(cx))).child(icon)
     }
@@ -451,20 +440,15 @@ impl PromptInput {
 impl Render for PromptInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let rem = window.rem_size();
-        let pad = u(12.).to_pixels(rem);
-        // The footer is right under the text.
-        let bottom = u(4.).to_pixels(rem);
         self.input.update(cx, |input, _| {
-            input.set_editor_paddings(Edges { bottom, ..Edges::all(pad) });
+            input.set_editor_paddings(Edges::all(gpui::px(0.)));
             input.set_editor_style(InputEditorStyle {
-                foreground: t.foreground, muted_foreground: t.muted_foreground, caret: t.foreground, selection: t.selection,
+                foreground: t.foreground, muted_foreground: t.faint, caret: t.foreground, selection: t.selection,
                 ..Default::default()
             });
         });
         let focused = self.input.focus_handle(cx).is_focused(window);
-        let border = transition("prompt-border", if focused { t.ring } else { t.input }, color_transition(), window, cx);
-        let glow = transition("prompt-ring", t.ring.opacity(if focused { 0.5 } else { 0. }), color_transition(), window, cx);
+        let border = transition("prompt-border", if focused { t.foreground.opacity(0.3) } else { t.border }, color_transition(), window, cx);
 
         let focus_input = cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
             // A button or other focusable target under the pointer keeps its focus.
@@ -473,10 +457,6 @@ impl Render for PromptInput {
                 window.prevent_default();
             }
         });
-        // The buttons sit as far from the box's sides as from its bottom.
-        let addon = || div().flex().w_full().items_center().px(u(8.)).pt(u(4.)).pb(u(8.)).gap(u(4.)).cursor_text()
-            .text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::MEDIUM).text_color(t.muted_foreground);
-
         let header = (!self.attachments.is_empty()).then(|| {
             let (this, open) = (cx.entity().downgrade(), cx.entity().downgrade());
             let mut row = Attachments::new(self.attachments.clone())
@@ -484,23 +464,16 @@ impl Render for PromptInput {
                 .on_open(move |file, _, cx| { open.update(cx, |_, cx| cx.emit(PromptEvent::Open(file.path.clone()))).ok(); });
             if let Some(previews) = self.previews.clone() { row = row.previews(previews); }
             // Two rows of cards, then it scrolls: the box never takes the pane.
-            div().id("prompt-attachments").w_full().max_h(u(178.)).overflow_y_scroll().px(u(10.)).pt(u(6.)).cursor_text()
-                .debug_selector(|| "prompt-attachments".into())
-                .on_mouse_down(MouseButton::Left, focus_input).child(row)
+            div().id("prompt-attachments").w_full().max_h(u(178.)).overflow_y_scroll().pb(u(8.))
+                .debug_selector(|| "prompt-attachments".into()).child(row)
         });
 
-        let extra = self.tools.clone().map(|tools| tools(self.width, window, cx)).unwrap_or_default();
+        let extra = self.tools.clone().map(|tools| tools(window, cx)).unwrap_or_default();
         let trigger = (!self.items.is_empty()).then(|| self.trigger(cx).into_any_element());
-        let focus_footer = cx.listener(|this, _: &gpui::MouseDownEvent, window, cx| {
-            if !window.default_prevented() && !this.disabled {
-                this.focus(window, cx);
-                window.prevent_default();
-            }
-        });
-        let submit = div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(Variant::Default, cx));
+        let submit = div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(cx));
         let mic = self.mic.as_ref().filter(|_| !self.disabled).map(|mic| {
             let this = cx.entity().downgrade();
-            let button = mic_button("prompt-mic", mic, move |_, cx| { this.update(cx, |_, cx| cx.emit(PromptEvent::Mic)).ok(); });
+            let button = mic_button("prompt-mic", mic, ButtonSize::IconSm, move |_, cx| { this.update(cx, |_, cx| cx.emit(PromptEvent::Mic)).ok(); });
             let geometry = self.geometry.clone();
             div().relative().flex().flex_none().items_center().debug_selector(|| "prompt-mic-group".into())
                 .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| {
@@ -520,15 +493,28 @@ impl Render for PromptInput {
                 }, |_, _, _, _| {}).absolute().inset_0())
                 .child(button)
         });
-        let send = div().flex().flex_none().items_center().gap(u(4.)).children(mic).child(submit);
-        let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
+        // 20 px rows, so the two it starts with are 40 high.
+        let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(13.)).line_height(u(20.)).text_color(t.foreground);
+        // What it sees takes the room left and cuts off; it is not a button.
+        let sees = self.sees.clone().map(|(text, more)| div().id("prompt-sees").debug_selector(|| "prompt-sees".into())
+            .flex().min_w_0().items_center().gap(u(6.)).whitespace_nowrap().text_color(t.faint)
+            .tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(more.clone())).into())
+            .child(Icon::new("eye").size(GLYPH)).child(div().min_w_0().truncate().child(text)));
+        // The row's ends sit 7 from the box's sides: its "+" glyph lines up with the text.
+        let actions = div().flex().min_w_0().items_center().gap(u(6.)).mt(u(4.)).ml(u(-6.))
+            .text_size(u(13.)).line_height(u(19.)).debug_selector(|| "prompt-footer".into())
+            .children(trigger)
+            .children(sees)
+            .child(div().flex_1())
+            .children(mic)
+            .child(submit);
 
-        let group = div().id("prompt-input-group").role(Role::Group)
+        let group = div().id("prompt-input-group").role(Role::Group).debug_selector(|| "prompt-box".into())
             .flex().flex_col().w_full().min_w_0()
-            .rounded(u(RADIUS_MD)).border_1().border_color(border)
-            // Opaque, as GPUI paints a shadow under the whole box and CSS only outside it.
-            .bg(if t.dark { t.background.blend(t.input.opacity(0.3)) } else { t.background })
-            .shadow(vec![ring(glow, rem), shadow_xs(rem)])
+            .rounded(u(14.)).border_1().border_color(border).bg(t.surfaces.raised.background)
+            .pt(u(11.)).pr(u(8.)).pb(u(8.)).pl(u(13.)).cursor_text()
+            // A press anywhere in the box that no control takes is a press on the text.
+            .on_mouse_down(MouseButton::Left, focus_input)
             .capture_action(cx.listener(Self::paste))
             .capture_action(cx.listener(Self::backspace))
             .capture_action(cx.listener(Self::enter))
@@ -545,24 +531,17 @@ impl Render for PromptInput {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 if !this.disabled { this.add_attachments(paths.paths().iter().map(Attachment::from_path).collect(), cx); }
             }));
-        let footer = || addon().justify_between().on_mouse_down(MouseButton::Left, focus_footer);
-        let row = |items: Vec<AnyElement>| div().flex().min_w_0().items_center().gap(u(4.)).children(items);
-        let model = self.model.clone().map(|model| model.into_any_element());
-        let (mut inside, under) = match self.placement {
-            Placement::Inside => (extra.into_iter().chain(model).collect(), None),
-            Placement::Below => (vec![], (!extra.is_empty() || model.is_some()).then(|| {
-                div().flex().w_full().min_w_0().items_center().justify_between().gap(u(8.)).pt(u(4.))
-                    .debug_selector(|| "prompt-under".into())
-                    .child(row(extra))
-                    .children(model.map(|model| div().flex().flex_1().min_w_0().justify_end().child(model)))
-            })),
-        };
-        if let Some(trigger) = trigger { inside.insert(0, trigger); }
-        let group = group.children(header)
-            .child(textarea.child(Textarea::new(&self.input)))
-            // Held to the buttons' height: a taller model button stays centred on their line.
-            .child(footer().debug_selector(|| "prompt-footer".into()).child(row(inside).h(u(24.))).child(send));
-        let body = div().flex().flex_col().w_full().min_w_0().child(group).children(under);
+        let group = group.children(header).child(textarea.child(Textarea::new(&self.input))).child(actions);
+        let model = self.model.clone();
+        let under = (!extra.is_empty() || model.is_some()).then(|| {
+            div().flex().w_full().min_w_0().h(u(32.)).items_center().justify_between().gap(u(4.))
+                .debug_selector(|| "prompt-under".into())
+                .child(div().flex().min_w_0().children(model))
+                // Its own tight sides take 6 of the row's 8.
+                .child(div().flex().flex_none().items_center().gap(u(4.)).mr(u(-6.)).children(extra))
+        });
+        // 2 in from the row under it, which stands 8 from a panel's sides.
+        let body = div().flex().flex_col().w_full().min_w_0().child(div().w_full().px(u(2.)).pb(u(6.)).child(group)).children(under);
 
         let geometry = self.geometry.clone();
         div().relative().flex().flex_col().w_full().min_w_0().font_family(t.font_sans.clone())
@@ -663,7 +642,7 @@ mod tests {
         assert_eq!(submits(&events), ["go"]);
         input.update(cx, |input, cx| { input.set_status(PromptStatus::Error, cx); input.set_disabled(true, cx) });
         cx.simulate_keystrokes("enter");
-        click(cx, 515., 73.);
+        click(cx, 519., 86.);
         assert_eq!(submits(&events).len(), 1);
     }
 
@@ -672,11 +651,11 @@ mod tests {
         let (input, events, cx) = open(cx);
         cx.simulate_input("go");
         cx.run_until_parked();
-        click(cx, 515., 73.);
+        click(cx, 519., 86.);
         assert_eq!(submits(&events), ["go"]);
         input.update(cx, |input, cx| { input.set_submit_while_streaming(true); input.set_status(PromptStatus::Streaming, cx) });
         cx.run_until_parked();
-        click(cx, 515., 73.);
+        click(cx, 519., 86.);
         assert_eq!(events.borrow().last(), Some(&PromptEvent::Stop));
     }
 
@@ -729,12 +708,13 @@ mod tests {
     #[gpui::test]
     fn a_one_line_draft_is_one_line_high(cx: &mut TestAppContext) {
         let (_, _, cx) = open(cx);
-        // The border, 12 above and 4 below 20 of text, then 4, the 24 px buttons and 8.
-        let footer = cx.debug_bounds("prompt-footer").unwrap();
-        assert_eq!(footer.bottom() - px(16.) + px(1.), px(74.));
+        // The border, 11 above two 20 px rows of text, 4, the 28 px buttons and 8.
+        let (group, footer) = (cx.debug_bounds("prompt-box").unwrap(), cx.debug_bounds("prompt-footer").unwrap());
+        assert_eq!(group.size.height, px(93.));
         let (add, submit) = (cx.debug_bounds("prompt-menu").unwrap(), cx.debug_bounds("prompt-submit").unwrap());
-        assert_eq!([add.size, submit.size], [size(px(24.), px(24.)); 2]);
-        assert_eq!([add.left() - footer.left(), footer.right() - submit.right(), footer.bottom() - submit.bottom()], [px(8.); 3]);
+        assert_eq!([add.size, submit.size], [size(px(28.), px(28.)); 2]);
+        // "+" hangs 6 left of the text so its glyph lines up with it; send sits 8 in from the border.
+        assert_eq!([add.left() - group.left(), group.right() - submit.right(), group.bottom() - footer.bottom()], [px(8.), px(9.), px(9.)]);
         assert_eq!(add.center().y, submit.center().y);
     }
 
@@ -795,11 +775,11 @@ mod tests {
         click(cx, 300., 25.);
         assert!(textarea_focused(&input, cx), "header");
         cx.update(|window, cx| window.blur(cx));
-        click(cx, 300., 73.);
+        click(cx, 300., 86.);
         assert!(textarea_focused(&input, cx), "footer");
         input.update(cx, |input, cx| input.set_menu(vec![], cx));
         cx.run_until_parked();
-        click(cx, 515., 73.);
+        click(cx, 519., 86.);
         assert!(!textarea_focused(&input, cx), "the submit button");
     }
 
@@ -813,7 +793,7 @@ mod tests {
         let highlighted = |input: &Entity<PromptInput>, cx: &mut VisualTestContext| {
             input.read_with(cx, |input, cx| input.menu.as_ref().and_then(|menu| menu.view.read(cx).highlighted()))
         };
-        click(cx, 45., 73.);
+        click(cx, 40., 86.);
         assert!(input.read_with(cx, |input, _| input.menu_open()));
         assert_eq!(highlighted(&input, cx), None, "opened by pointer");
         cx.simulate_keystrokes("down");
@@ -841,7 +821,7 @@ mod tests {
     #[gpui::test]
     fn an_open_menu_stays_while_its_entries_are_the_same(cx: &mut TestAppContext) {
         let (input, _, cx) = open(cx);
-        click(cx, 45., 73.);
+        click(cx, 40., 86.);
         input.update(cx, |input, cx| input.set_menu(vec![MenuItem::add_attachments()], cx));
         cx.run_until_parked();
         assert!(input.read_with(cx, |input, _| input.menu_open()));
@@ -853,14 +833,14 @@ mod tests {
     #[gpui::test]
     fn the_menu_picks_by_pointer_and_a_press_outside_only_closes_it(cx: &mut TestAppContext) {
         let (input, events, cx) = open(cx);
-        click(cx, 45., 73.);
-        click(cx, 515., 73.);
+        click(cx, 40., 86.);
+        click(cx, 519., 86.);
         assert!(!input.read_with(cx, |input, _| input.menu_open()));
         assert!(events.borrow().is_empty(), "submit under the layer is not pressed");
-        click(cx, 45., 73.);
-        click(cx, 45., 73.);
+        click(cx, 40., 86.);
+        click(cx, 40., 86.);
         assert!(!input.read_with(cx, |input, _| input.menu_open()), "the trigger closes it");
-        click(cx, 45., 73.);
+        click(cx, 40., 86.);
         // Below the trigger: 81 + 4, then border and padding.
         click(cx, 100., 114.);
         assert_eq!(events.borrow().as_slice(), [PromptEvent::PickFiles]);
@@ -870,10 +850,10 @@ mod tests {
     fn the_menu_opens_above_when_the_pane_ends_below_the_trigger(cx: &mut TestAppContext) {
         let (input, events, cx) = open(cx);
         cx.simulate_resize(size(px(560.), px(110.)));
-        click(cx, 45., 73.);
+        click(cx, 40., 86.);
         assert!(input.read_with(cx, |input, _| input.menu_open()));
-        // Above the trigger: 57 - 4 - 42, then border and padding.
-        click(cx, 100., 32.);
+        // The first row, above the trigger: 72 - 4, then up past the other rows, border and padding.
+        click(cx, 100., 47.);
         assert_eq!(events.borrow().as_slice(), [PromptEvent::PickFiles]);
     }
 
@@ -893,7 +873,7 @@ mod tests {
         assert_eq!(input.read_with(cx, |input, _| input.attachments().len()), 3);
         // The selector finds the last card drawn: the third, a plain one of the pictures' height.
         let first = cx.debug_bounds("attachment").unwrap();
-        assert_eq!(cx.debug_bounds("prompt-attachments").unwrap().top() + px(12.), first.top());
+        assert_eq!(cx.debug_bounds("prompt-attachments").unwrap().top() + px(6.), first.top());
         cx.simulate_click(first.center(), Modifiers::default());
         assert_eq!(events.borrow().last(), Some(&PromptEvent::Open("/tmp/c.pptx".into())));
         // From the keyboard too: the card keeps the focus it took.
@@ -910,9 +890,9 @@ mod tests {
         assert_eq!(input.read_with(cx, |input, _| input.attachments().iter().map(|a| a.name.to_string()).collect::<Vec<_>>()), ["a.png", "b.pdf"]);
     }
 
-    /// Both placements of the picker: the same button and menu, above it, at its right end.
+    /// The picker stands under the box, and its menu opens and gives the keyboard back.
     #[gpui::test]
-    fn the_model_picker_is_the_same_in_the_box_and_under_it(cx: &mut TestAppContext) {
+    fn the_model_picker_stands_under_the_box(cx: &mut TestAppContext) {
         let (input, _, cx) = open(cx);
         cx.simulate_resize(size(px(320.), px(400.)));
         let ids = Rc::new(RefCell::new(Vec::new()));
@@ -923,33 +903,27 @@ mod tests {
             input.update(cx, |input, cx| input.set_model(picker.clone(), cx));
             picker
         });
-        for placement in [Placement::Inside, Placement::Below] {
-            input.update(cx, |input, cx| input.set_placement(placement, cx));
-            cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
-            cx.run_until_parked();
-            let trigger = cx.debug_bounds("model-trigger").unwrap();
-            let footer = cx.debug_bounds("prompt-footer").unwrap();
-            assert_eq!(trigger.top() >= footer.bottom(), placement == Placement::Below, "{placement:?}: {trigger:?} {footer:?}");
-            let submit = cx.debug_bounds("prompt-submit").unwrap();
-            assert_eq!(footer.bottom() - submit.bottom(), px(8.), "{placement:?}: the box is no taller for it");
-            if placement == Placement::Inside { assert_eq!(trigger.center().y, submit.center().y); }
-            cx.simulate_click(trigger.center(), Modifiers::default());
-            cx.run_until_parked();
-            let menu = cx.debug_bounds("menu").unwrap();
-            // Near the top of the pane it has no room above, so it opens under the button.
-            assert!(!menu.intersects(&trigger) && menu.left() >= px(0.) && menu.right() <= px(320.) && menu.bottom() <= px(400.), "{placement:?}: {menu:?}");
-            cx.simulate_keystrokes("2");
-            cx.run_until_parked();
-            assert_eq!(ids.borrow_mut().pop(), Some(ModelPickerEvent::Picked("sonnet".into())), "{placement:?}");
-            cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
-            cx.update(|window, cx| picker.update(cx, |picker, cx| picker.toggle(true, window, cx)));
-            cx.run_until_parked();
-            cx.simulate_keystrokes("escape");
-            cx.run_until_parked();
-            assert_eq!(ids.borrow_mut().pop(), Some(ModelPickerEvent::Closed));
-            assert!(!picker.read_with(cx, |picker, _| picker.is_open()));
-            assert!(textarea_focused(&input, cx), "focus goes back where it was");
-        }
+        cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+        cx.run_until_parked();
+        let trigger = cx.debug_bounds("model-trigger").unwrap();
+        let footer = cx.debug_bounds("prompt-footer").unwrap();
+        assert!(trigger.top() >= footer.bottom(), "{trigger:?} {footer:?}");
+        cx.simulate_click(trigger.center(), Modifiers::default());
+        cx.run_until_parked();
+        let menu = cx.debug_bounds("menu").unwrap();
+        // Near the top of the pane it has no room above, so it opens under the button.
+        assert!(!menu.intersects(&trigger) && menu.left() >= px(0.) && menu.right() <= px(320.) && menu.bottom() <= px(400.), "{menu:?}");
+        cx.simulate_keystrokes("2");
+        cx.run_until_parked();
+        assert_eq!(ids.borrow_mut().pop(), Some(ModelPickerEvent::Picked("sonnet".into())));
+        cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+        cx.update(|window, cx| picker.update(cx, |picker, cx| picker.toggle(true, window, cx)));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!(ids.borrow_mut().pop(), Some(ModelPickerEvent::Closed));
+        assert!(!picker.read_with(cx, |picker, _| picker.is_open()));
+        assert!(textarea_focused(&input, cx), "focus goes back where it was");
     }
 
     #[gpui::test]
