@@ -58,7 +58,7 @@ pub(crate) fn line_trigger(id: &ElementId, icon: &'static str, label: AnyElement
     gpui_base::Button::new((id.clone(), "trigger"))
         .accessibility_label(accessible).aria_expanded(open)
         .w_full().justify_start().gap(u(8.)).rounded(u(RADIUS_SM)).cursor_pointer()
-        .text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::NORMAL).text_color(color)
+        .h(u(24.)).text_size(u(13.)).line_height(u(19.)).font_weight(FontWeight::NORMAL).text_color(color)
         .focus_visible(move |s| s.shadow(vec![focus]).bg(t.background))
         .on_hover(move |over, _, cx| hovered.update(cx, |h, cx| if *h != *over { *h = *over; cx.notify(); }))
         .on_click(move |_, window, cx| set(!open, window, cx))

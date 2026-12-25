@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, div, prelude::*, rgb};
+use gpui::{AnyElement, App, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, div, prelude::*};
 
 use crate::theme::RADIUS_LG;
 use crate::{Button, ButtonSize, Icon, Tokens, Variant, u};
@@ -75,8 +75,7 @@ impl RenderOnce for Confirmation {
         let message = match self.state {
             ConfirmationState::Requested => self.title,
             ConfirmationState::Accepted => Some(self.accepted.unwrap_or_else(|| {
-                let green = if t.dark { rgb(0x05df72) } else { rgb(0x00a63e) };
-                outcome("check", green.into(), "You approved this tool execution")
+                outcome("check", t.muted_foreground, "You approved this tool execution")
             })),
             ConfirmationState::Rejected => Some(self.rejected.unwrap_or_else(|| outcome("x", t.destructive, "You rejected this tool execution"))),
         };
@@ -86,12 +85,12 @@ impl RenderOnce for Confirmation {
         }
         let (approve, reject, any, id) = (self.on_approve, self.on_reject, self.on_action, self.id.clone());
         let buttons = requested.then(|| {
-            // The original never wraps; three buttons in a narrow pane have to.
-            div().flex().flex_wrap().max_w_full().items_center().justify_end().self_end().gap(u(8.)).children(actions.into_iter().map(move |(key, label, variant)| {
+            // In the order given; a ghost button stands at the far end. They wrap in a narrow pane.
+            div().flex().flex_wrap().w_full().items_center().gap(u(6.)).children(actions.into_iter().map(move |(key, label, variant)| {
                 let handler = match &*key { APPROVE => approve.clone(), REJECT => reject.clone(), _ => None };
                 let (any, name) = (any.clone(), key.clone());
                 let selector = key.clone();
-                div().flex_none().debug_selector(move || format!("confirm-{selector}")).child(Button::new(ElementId::NamedChild(Box::new(id.clone()).into(), key)).variant(variant).size(ButtonSize::Sm)
+                div().flex_none().when(variant == Variant::Ghost, |d| d.ml_auto()).debug_selector(move || format!("confirm-{selector}")).child(Button::new(ElementId::NamedChild(Box::new(id.clone()).into(), key)).variant(variant).size(ButtonSize::Sm)
                     .on_click(move |_, window, cx| {
                         if let Some(f) = &handler { f(window, cx); }
                         if let Some(f) = &any { f(&name, window, cx); }
@@ -101,8 +100,10 @@ impl RenderOnce for Confirmation {
         });
         div().id(self.id).role(Role::Alert).w_full().min_w_0().flex().flex_col().gap(u(8.)).p(u(12.))
             .rounded(u(RADIUS_LG)).border_1().border_color(t.border).bg(t.surfaces.raised.background).text_size(u(13.)).line_height(u(19.))
-            .children(message.map(|m| div().min_w_0().text_color(t.muted_foreground).child(m)))
-            .children(self.children)
+            // The question, then what it is about, with no space between.
+            .child(div().flex().flex_col().min_w_0()
+                .children(message.map(|m| div().min_w_0().text_color(t.foreground).child(m)))
+                .children(self.children))
             .children(buttons)
     }
 }
