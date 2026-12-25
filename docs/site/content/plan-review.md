@@ -37,3 +37,7 @@ plan_approve = "accept_edits"   # or "manual" or "auto"
 ```
 
 Closing a review tab hands the decision back to the agent's terminal. If you hide the panel instead, the review waits up to five minutes.
+
+## how it works
+
+A mistake is cheapest to fix before any code exists. Canopy catches the plan with a hook, a small command the agent runs at set moments, and sends your answer back the same way.

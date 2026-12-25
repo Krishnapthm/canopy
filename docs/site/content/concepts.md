@@ -19,6 +19,10 @@ Learn these first and the rest of the docs make sense.
 
 ## agents
 
+**Agent.** An AI model that can do things, not only talk. It reads your task, uses a tool, looks at the result and goes again until it is done. That whole trip is a **turn**.
+
+**Context.** Everything the model can see at once. Space is limited, so short and exact beats long.
+
 **Agent states.** Working (spinner), blocked and waiting for you (bell), done (finished, not seen yet) or idle. See [agents](agents).
 
 **Wire.** A line between two panes that tells agents who they can reach. It carries no text by itself. See [wiring](wiring).

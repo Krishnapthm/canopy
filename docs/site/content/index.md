@@ -21,3 +21,5 @@ On a canvas you see them all, know who needs you, and wire them to each other an
 - Follow the [quick start](quick-start) to your first two wired agents.
 - Read [concepts](concepts) for the words Canopy uses.
 - Browse [every feature](features).
+
+Stuck on a page? Click **copy prompt** at the top and paste it into any AI. It explains the page for you.

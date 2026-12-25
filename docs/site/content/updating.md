@@ -25,3 +25,15 @@ check = false
 ```
 
 Canopy then asks only when you do. A source build doesn't update itself: pull and [rebuild](build-from-source).
+
+## config
+
+`[updates]` in `config.toml`:
+
+<!-- settings: updates -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `check` | `true` | Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way. |
+
+<!-- /settings -->

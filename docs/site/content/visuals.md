@@ -33,4 +33,20 @@ Visuals are files in `.canopy/visuals/` inside your project, kept out of Git. **
 
 HTML visuals can't reach the network, so scripts and textures need to sit beside the page.
 
-To change when versions are kept and how many, see the [config reference](config-reference).
+To change when versions are kept and how many, see [config](#config).
+
+## config
+
+`[visuals]` in `config.toml`:
+
+<!-- settings: visuals -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `version_on` | `"turn"` | When a visual's working file (index.svg, .png, .html and so on) is kept as a new version: turn (when an agent's turn ends, and before a restore) or save (on every saved change Canopy sees). |
+| `keep` | `50` | Versions kept per visual; the oldest are deleted after each new one (0 keeps all). |
+| `gitignore` | `true` | Write .canopy/visuals/.gitignore when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone. |
+| `open_live` | `"pane"` | Where an HTML visual goes live when you enter it: pane (inside its pane; Linux has no embedded web view and uses the system browser) or external (the system browser). |
+| `new_version_toast` | `"away"` | Toast a visual's new version: away (only when its pane is not on screen), always or off. |
+
+<!-- /settings -->

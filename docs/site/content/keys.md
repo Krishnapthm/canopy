@@ -53,3 +53,28 @@ These work when you are not typing in a pane.
 ## change
 
 Open **Settings**, then **Shortcuts**. Click a key and press the new one. `Esc` cancels, `Backspace` clears, and **Reset to default** restores it.
+
+## config
+
+Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys you name and keeps every other shipped binding, so an update can still add new shortcuts for you. Settings > Shortcuts edits this part of the file for you.
+
+```toml
+[keys.global]
+"cmd-d" = "pane.split:right"        # bind a key to a command
+"cmd-shift-d" = ""                  # unbind a shipped key
+"cmd-alt-r" = { command = "layout.resize", args = { id = "sidebar", px = 240 } }
+
+[keys.terminal]
+"ctrl-left" = "send:\u001bb"        # type text into the terminal
+"cmd-k" = "terminal"                # let the program have the key
+```
+
+| Section | Where its keys apply |
+| --- | --- |
+| `global` | the whole window |
+| `terminal` | a focused terminal |
+| `canvas-mode` | the canvas when no pane is entered, single keys only (no sequences) |
+| `"layout:<name>"` | while that layout is shown, for example `"layout:main"` |
+| `"mod:<name>"` | while that mod has focus |
+
+An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.

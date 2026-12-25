@@ -43,3 +43,51 @@ Drag a pane's dotted grip onto another to swap or split, and drag dividers to re
 Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type in one goes to all, until you press the keys again.
 
 > **Careful:** synced agents receive everything you type, including `Enter`.
+
+## config
+
+`[canvas]` in `config.toml`:
+
+<!-- settings: canvas -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `color` | unset | Canvas background; unset follows the theme. |
+| `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
+| `focus_border_color` | `"tint-gray"` | Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa]. |
+| `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
+| `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
+| `corner_radius` | `8.0` | Pane corner radius on the free canvas in px (0..32). |
+| `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
+| `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
+| `space_fill` | `0.04` | Space card tint on Home (0..1). |
+
+<!-- /settings -->
+
+`[tile]` in `config.toml`, for tile view:
+
+<!-- settings: tile -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
+| `close_dock` | `true` | Hide the Files panel when entering tile view. |
+| `restore_dock` | `true` | Reopen the Files panel tab hidden on entry when leaving tile view. |
+| `hide_toolbar` | `true` | Hide the floating canvas toolbar in tile view. |
+| `above_status` | `true` | Stop tiled panes above the bottom status strip. |
+| `corner_radius` | `0.0` | Pane corner radius in tile view in px (0..32). |
+| `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
+| `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
+| `focus_border_color` | `"tint-gray"` | Selected pane border color as a theme token or #rrggbb[aa]. |
+| `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
+| `drop_color` | `"#3b82f6"` | Preview color while dragging a pane over another, as a theme token or #rrggbb[aa]. |
+| `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |
+| `min_pane` | `80.0` | Minimum split size when resizing in px (1..1024). |
+| `split_ratio` | `0.5` | Share given to a new split pane (0.05..0.95). |
+| `new_pane_cwd` | `"follow"` | Directory for a split terminal: follow the source pane or start at home. |
+| `resize_step` | `40.0` | Distance moved by a pane resize shortcut in px (1..1024). |
+| `focus_follows_mouse` | `false` | Select and focus a tiled pane when the pointer enters it. |
+| `gap` | `0.0` | Gap between cells in tile view in world pixels (0..1024). |
+| `focus_grows` | `false` | Give the selected pane more room when entering tile view with the grid arrangement. |
+
+<!-- /settings -->
