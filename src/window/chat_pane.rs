@@ -200,7 +200,9 @@ impl AppWindow {
     /// Runs one `chat.*` command, sent by the pane.
     pub(in crate::window) fn chat_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // Needs no brain, so it works even when the profiles do not load.
-        if name == "chat.toggle" { return self.toggle_orchestrator(window, cx); }
+        if name == "chat.toggle" {
+            return if a["expand"] == true { self.expand_orchestrator(cx) } else { self.toggle_orchestrator(window, cx) };
+        }
         if name == "chat.stop" { return self.chat_stop(cx); }
         let profiles = match Profiles::load() {
             Ok(p) => p,
@@ -964,12 +966,16 @@ impl AppWindow {
         let spaces: Vec<_> = self.model.spaces.iter().filter_map(local).collect();
         let shown = if self.has_canvas() { self.canvas_state.doc.room.as_deref().and_then(|r| self.model.space(r)) } else { self.model.active_space() };
         let active = shown.and_then(local).map_or_else(Project::general, |(p, _)| p);
-        if self.chat.set_spaces(spaces, active)
-            && let Ok(profiles) = Profiles::load()
-        {
-            self.chat_push_thread(&profiles, cx);
-            // The thread left behind may still have a trace to write.
-            self.chat_write_trace(window, cx);
+        let before = self.chat.spaces().to_vec();
+        if self.chat.set_spaces(spaces, active) {
+            if let Ok(profiles) = Profiles::load() {
+                self.chat_push_thread(&profiles, cx);
+                // The thread left behind may still have a trace to write.
+                self.chat_write_trace(window, cx);
+            }
+        // The header names its space, so a rename shows at once.
+        } else if self.chat.spaces() != before && let Ok(profiles) = Profiles::load() {
+            self.chat_push_state(&profiles, cx);
         }
         if let Some(why) = self.chat.take_lost_pick() {
             self.chat_toast("Could not open the thread you picked", why, Level::Warning, Some(open_chat()), window, cx);

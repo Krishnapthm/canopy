@@ -7,7 +7,7 @@
 //! rest of the window. The regions of that rest are in shell.rs.
 use super::*;
 use crate::layout::Titlebar;
-use ai_elements::{OnSurface as _, Resizer, Side, Tokens};
+use ai_elements::{Button, OnSurface as _, Panel, Resizer, Side, Tokens, u};
 
 /// The narrowest and widest the surface gets, px (`orchestrator.width` has the same range).
 const WIDTH: [f32; 2] = [320., 900.];
@@ -113,50 +113,93 @@ impl AppWindow {
         if self.canvas_state.doc.orchestrator.open { self.close_orchestrator(window, cx) } else { self.open_orchestrator(true, window, cx) }
     }
 
+    /// Fills the window with the surface, or puts it back.
+    pub(in crate::window) fn expand_orchestrator(&mut self, cx: &mut Context<Self>) {
+        self.surface.expanded = !self.surface.expanded;
+        cx.notify();
+    }
+
     /// Gets the surface out of the way of something the user asked to see.
     pub(in crate::window) fn uncover_orchestrator(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.surface.expanded = false;
         if self.orchestrator_placement(window) == Placement::Narrow { self.close_orchestrator(window, cx); }
     }
 
-    /// `tree`, with the surface beside or over it.
+    /// `tree`, with the surface beside or over it. Beside a flush layout it slides: the layout
+    /// takes its new width at once and only the surface moves, so the canvas lays out one time.
     pub(in crate::window) fn with_orchestrator(&mut self, tree: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.surface.place == Placement::Hidden {
-            self.bounds.borrow_mut().remove("cover:orchestrator");
-            return tree;
-        }
-        let bounds = self.bounds.clone();
-        let header = self.orchestrator_header(window, cx);
-        // "cover:" bounds hide the part of a native web view behind them (browser_mask.rs).
-        let surface = div().id("orchestrator").debug_selector(|| "orchestrator".into()).track_focus(&self.surface.focus)
-            .relative().flex().flex_col().min_w_0()
-            .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("cover:orchestrator".into(), b); }, |_, _, _, _| {}).absolute().size_full())
-            .child(header)
-            // The clip is what the chat's menus measure to stay inside.
-            .child(div().flex_1().min_h_0().overflow_hidden().child(self.chat_body()));
+        let floats = settings::get().shell.floats();
+        let open = self.surface.place != Placement::Hidden;
+        if open { self.sync_seen(cx); } else { self.bounds.borrow_mut().remove("cover:orchestrator"); }
         let layout = div().flex().flex_1().min_w_0().h_full().child(tree);
         let row = div().size_full().relative().flex();
+        // Shut, the width it had while open, which it slides out at.
+        let width = match self.surface.place {
+            Placement::Beside(width) => Some(width),
+            Placement::Narrow => None,
+            Placement::Hidden => {
+                let dock = self.canvas_state.doc.orchestrator;
+                match placement(window.viewport_size().width.into(), true, dock.width.unwrap_or(self.person.orchestrator_width)) {
+                    Placement::Beside(width) if !floats => Some(width),
+                    Placement::Beside(_) | Placement::Narrow | Placement::Hidden => return row.child(layout).into_any_element(),
+                }
+            }
+        };
         let panel = Tokens::of(cx).surfaces.panel;
+        // Built only when drawn, so a shut surface costs nothing.
+        let column = Column(cx.weak_entity());
+        let surface = |column: Column| {
+            let bounds = self.bounds.clone();
+            // "cover:" bounds hide the part of a native web view behind them (browser_mask.rs).
+            div().id("orchestrator").debug_selector(|| "orchestrator".into()).track_focus(&self.surface.focus)
+                .relative().flex().flex_col().min_w_0()
+                .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("cover:orchestrator".into(), b); }, |_, _, _, _| {}).absolute().size_full())
+                .child(column)
+        };
         let over = |surface: Stateful<Div>| surface.absolute().inset_0().occlude().bg(panel.background);
-        let Placement::Beside(width) = self.surface.place else { return row.child(layout).child(over(surface)).into_any_element() };
+        let Some(width) = width else { return row.child(layout).child(over(surface(column))).into_any_element() };
         let most = WIDTH[1].min(f32::from(window.viewport_size().width) - MIN_CANVAS).max(WIDTH[0]);
         let edge = Resizer::new("orchestrator-resize", Side::Right, width, WIDTH[0]..=most).on_resize(self.act(cx, |this, width: f32, _, cx| {
             this.canvas_state.doc.orchestrator.width = Some(width);
             this.canvas_changed(cx);
             cx.notify();
         }));
-        if settings::get().shell.floats() {
+        if floats {
             let unit = |n: f32| px(n * shell::scale());
             let gap = unit(panel.gap);
-            return row.child(layout).map(|row| if self.surface.expanded { row.child(over(surface)) } else {
-                row.child(surface.absolute().top(gap).right(gap).bottom(gap).w(px(width)).occlude().surface(&panel, px(settings::ui_font_size())))
+            return row.child(layout).map(|row| if self.surface.expanded { row.child(over(surface(column))) } else {
+                row.child(surface(column).absolute().top(gap).right(gap).bottom(gap).w(px(width)).occlude().surface(&panel, px(settings::ui_font_size())))
                     .child(div().absolute().top(gap + unit(16.)).bottom(gap + unit(16.)).right(gap + px(width)).child(edge))
             }).into_any_element();
         }
         // Expanded, the surface covers the window and a spacer keeps the layout's size.
-        let row = row.child(layout).child(edge);
-        if self.surface.expanded { row.child(div().flex_none().w(px(width))).child(over(surface)) }
-            else { row.child(surface.flex_none().h_full().w(px(width)).bg(panel.background)) }.into_any_element()
+        if self.surface.expanded {
+            return row.child(layout).child(edge).child(div().flex_none().w(px(width))).child(over(surface(column))).into_any_element();
+        }
+        row.child(layout)
+            .when(open, |row| row.child(edge).child(div().flex_none().w(px(width))))
+            .child(div().absolute().top_0().bottom_0().right_0().flex()
+                .child(Panel::new("orchestrator-panel", Side::Right, width, open)
+                    .child(surface(column).size_full().bg(panel.background))))
+            .into_any_element()
+    }
+
+    /// Tells the composer how many panes of the space in view are on the canvas and in tabs.
+    fn sync_seen(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.chat_view.as_ref().map(|slot| slot.view.clone()) else { return };
+        let doc = &self.canvas_state.doc;
+        let mut seen = [0; 2];
+        for pane in doc.panes.iter().filter(|pane| doc.shows(pane.space.as_ref())) { seen[usize::from(doc.docked(&pane.id))] += 1; }
+        view.update(cx, |view, cx| view.set_seen(seen, cx));
+    }
+
+    /// The header above the chat.
+    fn orchestrator_column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let header = self.orchestrator_header(window, cx);
+        div().size_full().flex().flex_col().child(header)
+            // The clip is what the chat's menus measure to stay inside.
+            .child(div().flex_1().min_h_0().overflow_hidden().child(self.chat_body()))
+            .into_any_element()
     }
 
     /// The one row above the chat. It drags the window, like the bar it stands beside.
@@ -165,42 +208,41 @@ impl AppWindow {
         let lights = left && cfg!(target_os = "macos") && !self.fullscreen && self.titlebar() == Titlebar::Layout;
         let project = self.chat_view.as_ref().map(|slot| slot.view.clone())
             .map(|view| view.update(cx, |view, cx| view.project_button(cx)));
-        let button = |id: &'static str, icon: &'static str, label: &'static str, command: Option<&'static str>| {
-            panel_button(id, icon, c("muted-foreground"), c("hover")).flex_none().debug_selector(move || id.into())
-                .aria_label(label).tooltip(top_strip_tooltip(label.into(), command))
+        // Wrapped for a tooltip that names the shortcut.
+        let button = |id: &'static str, icon: &'static str, label: &'static str, command: Option<&'static str>, on_click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>| {
+            div().id(id).debug_selector(move || id.into()).flex_none().tooltip(top_strip_tooltip(label.into(), command))
+                .child(Button::icon(id, icon, label).on_click(on_click))
         };
         let expanded = self.surface.expanded;
-        let buttons = div().flex().flex_none().items_center().gap(px(4.))
+        let buttons = div().flex().flex_none().items_center().gap(u(2.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(button("orchestrator-new", "icons/message-square-plus.svg", "New thread", Some("chat.new_thread"))
-                .on_click(cx.listener(|this, _, window, cx| this.run_key("chat.new_thread", json!({}), window, cx))))
-            .child(button("orchestrator-more", "icons/ellipsis.svg", "More", None)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let items = [
-                        ("icons/square.svg", "Stop the turn", "chat.stop"),
-                        ("icons/bot.svg", "Switch brain", "chat.brain"),
-                        ("icons/square-terminal.svg", "Open in terminal", "chat.terminal"),
-                        ("icons/layers.svg", "Open memory", "chat.memory"),
-                        ("icons/file-text.svg", "Edit instructions", "chat.instructions"),
-                    ].map(|(icon, label, command)| Item::new(label, command, json!({})).icon(icon, true));
-                    this.open_list_menu(items.into(), None, window, cx);
-                })))
-            // A narrow window is already all surface.
-            .when(self.surface.place != Placement::Narrow, |d| d.child(
-                button("orchestrator-expand", if expanded { "mods/pane/unzoom.svg" } else { "mods/pane/zoom.svg" },
-                    if expanded { "Restore orchestrator" } else { "Expand orchestrator" }, None)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.surface.expanded = !this.surface.expanded;
-                        cx.notify();
-                    }))))
-            .child(button("orchestrator-close", "mods/pane/close.svg", "Close orchestrator", Some("chat.toggle"))
-                .on_click(cx.listener(|this, _, window, cx| this.run_key("chat.toggle", json!({}), window, cx))));
+            .child(button("orchestrator-new", "icons/newchat.svg", "New thread", Some("chat.new_thread"),
+                Box::new(cx.listener(|this, _, window, cx| this.run_key("chat.new_thread", json!({}), window, cx)))))
+            .child(button("orchestrator-more", "icons/ellipsis.svg", "More", None, Box::new(cx.listener(move |this, _, window, cx| {
+                let mut items: Vec<Item> = [
+                    ("icons/square.svg", "Stop the turn", "chat.stop"),
+                    ("icons/bot.svg", "Switch brain", "chat.brain"),
+                    ("icons/square-terminal.svg", "Open in terminal", "chat.terminal"),
+                    ("icons/layers.svg", "Open memory", "chat.memory"),
+                    ("icons/file-text.svg", "Edit instructions", "chat.instructions"),
+                ].map(|(icon, label, command)| Item::new(label, command, json!({})).icon(icon, true)).into();
+                // A narrow window is already all surface.
+                if this.surface.place != Placement::Narrow && !expanded {
+                    items.push(Item::new("Expand orchestrator", "chat.toggle", json!({"expand": true})).icon("mods/pane/zoom.svg", true));
+                }
+                this.open_list_menu(items, None, window, cx);
+            }))))
+            .when(expanded && self.surface.place != Placement::Narrow, |d| d.child(
+                button("orchestrator-expand", "mods/pane/unzoom.svg", "Restore orchestrator", None,
+                    Box::new(cx.listener(|this, _, _, cx| this.expand_orchestrator(cx))))))
+            .child(button("orchestrator-close", "icons/x.svg", "Hide orchestrator", Some("chat.toggle"),
+                Box::new(cx.listener(|this, _, window, cx| this.run_key("chat.toggle", json!({}), window, cx)))));
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let [before, after] = super::super::titlebar::linux::header_buttons(cx.weak_entity(), [left && self.has_canvas(), right && self.has_canvas()], window, cx);
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let [before, after]: [Option<Div>; 2] = { let _ = (right, window); [None, None] };
-        let header = div().debug_selector(|| "chat-header".into()).flex_none().flex().items_center().gap(px(4.))
-            .h(px(44. * shell::scale())).w_full().pl(px(if lights { bar_inset(true, false) } else { 8. })).pr(px(8.))
+        let header = div().debug_selector(|| "chat-header".into()).flex_none().flex().items_center().gap(u(2.))
+            .h(u(44.)).w_full().pl(if lights { px(bar_inset(true, false)) } else { px(8. * shell::scale()) }).pr(u(8.))
             .children(before)
             .child(div().flex().flex_1().min_w_0().children(project))
             .child(buttons)
@@ -211,6 +253,16 @@ impl AppWindow {
     /// Before a frame: what the surface takes of it.
     pub(in crate::window) fn place_orchestrator(&mut self, window: &Window) {
         self.surface.place = self.orchestrator_placement(window);
+    }
+}
+
+/// The surface's header and chat, built when they are drawn: a panel that is shut drops it unbuilt.
+#[derive(IntoElement)]
+struct Column(WeakEntity<AppWindow>);
+
+impl RenderOnce for Column {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.0.update(cx, |this, cx| this.orchestrator_column(window, cx)).unwrap_or_else(|_| div().into_any_element())
     }
 }
 
@@ -278,13 +330,14 @@ mod tests {
     const MESSAGE_TEST: &str = "window::canvas_view::surface::tests::the_users_message_headless";
 
     #[test]
-    fn a_sent_message_is_copied_from_under_its_bubble_and_recalled_by_up() { in_own_process(MESSAGE_TEST); }
+    fn a_sent_message_is_copied_from_beside_its_bubble_and_recalled_by_up() { in_own_process(MESSAGE_TEST); }
 
     #[gpui::test]
     fn the_users_message_headless(cx: &mut TestAppContext) {
         if !running_alone(MESSAGE_TEST) { return; }
         let (view, cx) = open_window(cx, "message-test", "", json!({"id":"root","type":"canvas","titlebar":"none"}));
         cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.update(|_, cx| cx.set_reduce_motion(true));
         let chat = view.update_in(cx, |this, window, cx| {
             let app = cx.weak_entity();
             let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
@@ -295,13 +348,11 @@ mod tests {
             chat
         });
         cx.run_until_parked();
-        // The button hangs under the bubble; the pointer gets there without leaving the message.
-        let button = cx.debug_bounds("chat-user-copy-0").unwrap();
+        // The button stands left of the bubble; the pointer gets there without leaving the message.
+        let button = cx.debug_bounds("chat-message-0-copy").unwrap();
         let bubble = cx.debug_bounds("chat-user-bubble-0").unwrap();
-        let gap = button.top() - bubble.bottom();
-        assert!(gap >= px(5.) && gap <= px(8.), "a clear gap under the bubble: {gap:?}");
-        cx.simulate_mouse_move(button.center() - gpui::point(px(0.), button.size.height), None, Default::default());
-        cx.simulate_mouse_move(gpui::point(button.center().x, bubble.bottom() + gap / 2.), None, Default::default());
+        assert!(button.right() < bubble.left(), "{button:?} {bubble:?}");
+        cx.simulate_mouse_move(bubble.center(), None, Default::default());
         cx.simulate_mouse_move(button.center(), None, Default::default());
         cx.simulate_click(button.center(), Default::default());
         assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("open **it**"));
@@ -310,7 +361,7 @@ mod tests {
             {"kind": "user", "text": "one"}, {"kind": "user", "text": "one\ntwo\n\n\nfive"}]}})], cx)).unwrap();
         cx.run_until_parked();
         let height = |cx: &mut gpui::VisualTestContext, bubble| cx.debug_bounds(bubble).unwrap().size.height;
-        assert_eq!(height(cx, "chat-user-bubble-1") - height(cx, "chat-user-bubble-0"), px(80.));
+        assert_eq!(height(cx, "chat-user-bubble-1") - height(cx, "chat-user-bubble-0"), px(76.));
         chat.update(cx, |chat, cx| chat.apply(vec![json!({"name": "history", "args": {"entries": [
             {"kind": "user", "text": "open **it**"}]}})], cx)).unwrap();
         view.update_in(cx, |this, window, cx| this.open_orchestrator(true, window, cx));
@@ -329,6 +380,7 @@ mod tests {
         if !running_alone(SURFACE_TEST) { return; }
         let (view, cx) = open_window(cx, "surface-test", "", json!({"id":"root","type":"canvas","titlebar":"none"}));
         cx.simulate_resize(size(px(1600.), px(900.)));
+        cx.update(|_, cx| cx.set_reduce_motion(true));
         let settle = |cx: &mut gpui::VisualTestContext| for _ in 0..3 {
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
@@ -447,7 +499,7 @@ mod tests {
         settle(cx);
         assert_eq!(cx.debug_bounds("orchestrator").unwrap().size.width, px(1600.));
         assert_eq!((canvas(cx).1, screen(cx)), (1103., beside));
-        view.update_in(cx, |this, _, cx| { this.surface.expanded = false; cx.notify(); });
+        view.update_in(cx, |this, window, cx| { this.run_as("chat.toggle", json!({"expand": true}), true, window, cx); });
 
         // A narrow window: over the canvas, which keeps its size.
         cx.simulate_resize(size(px(700.), px(900.)));
