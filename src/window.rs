@@ -363,6 +363,7 @@ fn toast_json(t: &Toast) -> Value {
         // The jump button says "Go to" unless the command has a better word.
         if name == "chat.api_key" { note["action"]["label"] = json!("Set API key"); }
         if name == "chat.apply_now" { note["action"]["label"] = json!("Apply now"); }
+        if name == "voice.download" { note["action"]["label"] = json!("Download"); }
         if name == "voice.setup" { note["action"]["label"] = json!("Open voice settings"); }
     }
     json!({"kind": "toast", "notification": note})

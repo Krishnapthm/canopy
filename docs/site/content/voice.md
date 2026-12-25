@@ -7,7 +7,7 @@ Canopy voice is dictation: you speak, and the words appear as you say them in th
 
 ## set up
 
-On macOS 26 or later, Apple's own speech recognition is ready to use. Click the microphone button. The first time, macOS needs to download a speech model: click **Open voice settings**, then **Download**. It is free, and your voice stays on your Mac.
+On macOS 26 or later, Apple's own speech recognition is ready to use. Click the microphone button. The first time, macOS needs to download a speech model: click **Download** in the message. It is free, and your voice stays on your Mac.
 
 To use another provider, open **Settings**, then **Voice**:
 

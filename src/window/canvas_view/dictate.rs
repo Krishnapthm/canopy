@@ -214,7 +214,8 @@ impl AppWindow {
     pub(in crate::window) fn voice_problem(&mut self, problem: Problem, window: &mut Window, cx: &mut Context<Self>) {
         if problem == Problem::NotSetUp { return self.voice_setup(window, cx); }
         let (title, body) = problem.toast();
-        let action = problem.fixed_in_setup().then(|| ("voice.setup".to_owned(), json!({})));
+        let fix = if problem == Problem::NeedsDownload { "voice.download" } else { "voice.setup" };
+        let action = problem.fixed_in_setup().then(|| (fix.to_owned(), json!({})));
         // The dictation goes on with another microphone.
         let level = if problem == Problem::MicFallback { Level::Warning } else { Level::Error };
         self.toast(Toast { title: title.into(), body: Some(body), level, action }, window, cx);
@@ -276,6 +277,10 @@ impl AppWindow {
     }
 
     fn voice_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The Voice page says it in place; from the toast nothing else would.
+        if !self.overlays.iter().any(|o| o.id == "settings") {
+            self.toast(Toast { title: "Downloading Apple's speech model".into(), body: Some("You can keep working. Canopy tells you when it is ready.".into()), level: Level::Info, action: None }, window, cx);
+        }
         let language = self.person.voice_language.clone();
         let done = cx.background_executor().spawn(async move { voice::apple::download(&language) });
         cx.spawn_in(window, async move |this, cx| {

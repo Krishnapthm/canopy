@@ -94,7 +94,7 @@ impl Problem {
             Problem::MicMissing(why) => ("The microphone did not open", format!("Connect one or pick an input in your system's sound settings, then try again. ({why})")),
             Problem::MicSilent => ("The microphone is silent", "Allow it in your system's privacy settings (System Settings, Privacy & Security, Microphone on macOS), or check that it is not muted.".into()),
             Problem::MicFallback => ("Using the default microphone", "The one you picked is not connected. Pick another beside the microphone button.".into()),
-            Problem::NeedsDownload => ("Apple dictation needs a download", "Press Download in Settings, Voice. macOS keeps the speech model, and your voice stays on this Mac.".into()),
+            Problem::NeedsDownload => ("Apple dictation needs a download", "Once per language, and free. macOS keeps the speech model, and your voice stays on this Mac.".into()),
             Problem::Apple(why) => ("Apple dictation stopped", format!("Try again, or pick another provider in Settings, Voice. ({why})")),
             Problem::BadKey => ("The voice key was refused", "Paste a current key for this provider in Settings, Voice.".into()),
             Problem::Network(why) => ("Cannot reach the speech provider", format!("Check your connection and voice.base_url, then try again. ({why})")),
