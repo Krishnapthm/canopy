@@ -220,7 +220,7 @@ impl AppWindow {
             if let Some(id) = ids.get(index).cloned() { this.pick_pane(&id, window, cx); }
         });
         let chips = panes.into_iter().map(|p| PaneChip { number: p.number, name: p.name, status: p.status, current: p.current }).collect();
-        Some(PaneList::new(chips).compact(floats).names(names).on_pick(move |i, window, cx| pick(i, window, cx)).into_any_element())
+        Some(PaneList::new(chips).compact(floats).names(names).working(self.pulse.clone()).on_pick(move |i, window, cx| pick(i, window, cx)).into_any_element())
     }
 
     /// Where the caret is while a file tab shows its source.

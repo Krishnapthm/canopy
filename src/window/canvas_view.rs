@@ -41,7 +41,7 @@ pub(super) use orchestrator::Ask;
 mod shell;
 mod surface;
 pub(in crate::window) use surface::Surface;
-pub(in crate::window) use shell::{Regions, scale};
+pub(in crate::window) use shell::{Regions, Sides, pop, scale};
 pub(in crate::window) use pdf::has_pdf_header;
 mod verify;
 mod pane_commands;
@@ -58,7 +58,7 @@ mod image_pane;
 mod pdf;
 mod sim;
 mod scaled;
-pub(in crate::window) use scaled::{Picture, Replay, ScaledPane, Spinner, wpx};
+pub(in crate::window) use scaled::{Picture, Pulse, Replay, ScaledPane, Spinner, wpx};
 #[cfg(target_os = "macos")]
 mod sim_screen;
 

@@ -17,8 +17,9 @@ function harness(p: Record<string, unknown>) {
     return element;
   } });
   const make = () => element;
-  const Toast = new Function("View", "div", "image", "svg", "v_flex", "h_flex", "props", "closeOverlay", "keepOverlay", "run", "theme", `${source}; return Toast;`)(
-    class {}, make, make, make, make, make, () => p, (o: string) => closed.push(o), (o: string) => kept.push(o), (name: string, args: unknown) => actions.push([name, args]), () => ({}));
+  const Toast = new Function("View", "div", "image", "svg", "v_flex", "h_flex", "props", "closeOverlay", "keepOverlay", "run", "theme", "ui", `${source}; return Toast;`)(
+    class {}, make, make, make, make, make, () => p, (o: string) => closed.push(o), (o: string) => kept.push(o), (name: string, args: unknown) => actions.push([name, args]), () => ({}),
+    { button: (i: string) => { id = i; return element; }, iconButton: (i: string) => { id = i; return element; } });
   const toast = new Toast();
   const render = () => { for (const k in clicks) delete clicks[k]; toast.render(); };
   const cx = { stop_propagation() {}, notify() {}, write_to_clipboard: (t: string) => copied.push(t) };
