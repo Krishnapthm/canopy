@@ -172,7 +172,7 @@ fn read(source: &Source) -> Result<Snapshot, String> {
     };
     let mut found: Vec<(String, State, bool)> = match &source.base {
         Some(base) => {
-            let tracked = must(&["diff", base, "--name-status", "-z", "--no-renames", IGNORE, "--"])?;
+            let tracked = must(&[&["diff", base][..], &DIFF, &["--name-status", "-z", "--no-renames", "--"]].concat())?;
             let fresh = must(&["ls-files", "--others", "--exclude-standard", "-z"])?;
             let mut fields = tracked.split_terminator('\0');
             std::iter::from_fn(|| Some((fields.next()?, fields.next()?)))
@@ -193,7 +193,8 @@ fn read(source: &Source) -> Result<Snapshot, String> {
         let mut args = vec!["diff"];
         args.extend(against.as_deref());
         args.extend_from_slice(extra);
-        args.extend(["--numstat", "-z", "--no-renames", IGNORE, "--"]);
+        args.extend(DIFF);
+        args.extend(["--numstat", "-z", "--no-renames", "--"]);
         for entry in must(&args)?.split_terminator('\0') {
             let mut parts = entry.splitn(3, '\t');
             let (Some(a), Some(d), Some(path)) = (parts.next(), parts.next(), parts.next()) else { continue };

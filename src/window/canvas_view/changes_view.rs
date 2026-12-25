@@ -6,6 +6,7 @@
 use super::*;
 use crate::changes::{self, Answer, Change, Snapshot, Source, State};
 use crate::comments::{CommentId, LineSide, Target};
+use crate::settings::DiffView;
 use ai_elements::{Button as IconButton, DiffColors, DiffHeader, DiffRow, DiffSide, FileDiff, LineKind, Segments,
     Tokens, diff_body, diff_end, diff_gap, diff_line, diff_pair, diff_rows, edge_fades, u};
 use gpui::{ListAlignment, ListState, UniformListScrollHandle, WeakEntity, list, uniform_list};
@@ -20,8 +21,6 @@ const EAGER: usize = 300;
 const LINES: usize = 50_000;
 /// Text past this is not colored.
 const COLORED: usize = 400_000;
-/// The shared value that keeps the split view.
-const SPLIT: &str = "changes.split";
 
 /// One repository being looked at. The list and every tab on the same folder share one.
 pub(in crate::window) struct Repo {
@@ -85,7 +84,7 @@ fn same_read(a: &Answer, b: &Answer) -> bool {
 /// The column's repository, its list's scroll and the file last opened from it.
 #[derive(Default)]
 pub(in crate::window) struct Column {
-    repo: std::cell::RefCell<Option<(Source, Entity<Repo>)>>,
+    repo: std::cell::RefCell<Option<(Source, Entity<Repo>, Subscription)>>,
     repos: std::cell::RefCell<HashMap<Source, WeakEntity<Repo>>>,
     scroll: UniformListScrollHandle,
     selected: Option<String>,
@@ -137,6 +136,8 @@ pub(in crate::window) struct ChangesView {
     /// The read the loaded diffs belong to.
     shown: Option<Arc<Snapshot>>,
     paint: Paint,
+    /// `changes.view`, as the rows were last built.
+    view: DiffView,
     diffs: HashMap<Arc<str>, Arc<Loaded>>,
     /// Files read since `shown` arrived; the others still show the read before.
     fresh: HashSet<Arc<str>>,
@@ -157,16 +158,16 @@ pub(in crate::window) struct ChangesView {
 
 impl ChangesView {
     fn new(app: WeakEntity<AppWindow>, props: Value) -> Self {
-        Self { app, props, repo: None, shown: None, paint: Paint::now(), diffs: HashMap::new(), fresh: HashSet::new(),
+        Self { app, props, repo: None, shown: None, paint: Paint::now(), view: DiffView::default(), diffs: HashMap::new(), fresh: HashSet::new(),
             folded: HashSet::new(), open: HashMap::new(), rows: vec![], comments: vec![], list: ListState::new(0, ListAlignment::Top, px(600.)),
             dirty: true, loading: None, reveal: None, summary: Value::Null, #[cfg(test)] built: 0 }
     }
 
-    fn split() -> bool { mods::shared(SPLIT).is_some_and(|v| v == json!(true)) }
-
     /// Follows the folder the pane reads and what changed in it.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(app) = self.app.upgrade() else { return };
+        let view = app.read(cx).person.changes_view;
+        if view != self.view { (self.view, self.dirty) = (view, true); }
         let source = app.read(cx).changes_source(&self.props);
         if self.repo.as_ref().map(|r| &r.0) != source.as_ref() {
             self.repo = source.map(|source| {
@@ -293,7 +294,7 @@ impl ChangesView {
     fn build(&mut self) {
         self.dirty = false;
         let mut rows = vec![];
-        let split = Self::split();
+        let split = self.view == DiffView::Split;
         if let Some(read) = &self.shown {
             for file in read.files.iter().take(SHOWN) {
                 let path: Arc<str> = file.path.as_str().into();
@@ -411,7 +412,7 @@ impl ChangesView {
                     let absolute = Path::new(&read.root).join(&*path);
                     self.app.update(cx, |app, cx| app.diff_comment_card(&absolute, &id, cx)).ok().flatten()
                 });
-                let (left, narrow) = if Self::split() { (28., 56.) } else { (68., 84.) };
+                let (left, narrow) = if self.view == DiffView::Split { (28., 56.) } else { (68., 84.) };
                 pad.child(diff_body(cx).children(card.map(|card| div().w_full().pt(u(6.)).pb(u(10.)).pl(u(left)).pr(u(narrow - left)).child(card))))
                     .into_any_element()
             }
@@ -461,11 +462,10 @@ impl ChangesView {
             _ if read.is_some_and(|r| r.against.is_none()) => "not committed yet".into(),
             _ => "since the last commit".into(),
         };
-        let split = Self::split();
-        let view = cx.weak_entity();
-        let segments = Segments::new("changes-view", usize::from(split)).item("Unified").item("Split").on_pick(move |ix, _, cx| {
-            mods::set_shared(SPLIT.into(), json!(ix == 1));
-            let _ = view.update(cx, |this, cx| { this.dirty = true; cx.notify(); });
+        let app = self.app.clone();
+        let segments = Segments::new("changes-view", usize::from(self.view == DiffView::Split)).item("Unified").item("Split").on_pick(move |ix, window, cx| {
+            let view = if ix == 1 { DiffView::Split } else { DiffView::Unified };
+            let _ = app.update(cx, |app, cx| app.set_diff_view(view, window, cx));
         });
         let root = read.map(|r| r.root.clone()).or_else(|| self.repo.as_ref().map(|r| r.0.folder.clone())).unwrap_or_default();
         let local = self.repo.as_ref().is_some_and(|r| r.0.on.is_none());
@@ -699,6 +699,15 @@ impl AppWindow {
         Some(Source { folder, on, base: None })
     }
 
+    /// Writes `changes.view`, so the choice outlives a restart.
+    fn set_diff_view(&mut self, view: DiffView, window: &mut Window, cx: &mut Context<Self>) {
+        match crate::settings::set_setting("changes.view", &json!(view)) {
+            Ok(()) => self.person.changes_view = view,
+            Err(e) => self.toast(Toast { title: "The diff view was not saved".into(), body: Some(e), level: Level::Error, action: None }, window, cx),
+        }
+        window.refresh();
+    }
+
     /// The column's read, asked for as it is drawn.
     pub(super) fn column_changes(&self, cx: &mut Context<Self>) -> Option<Answer> {
         let source = self.changes_source(&Value::Null);
@@ -706,8 +715,8 @@ impl AppWindow {
         if held.as_ref().map(|h| &h.0) != source.as_ref() {
             *held = source.map(|source| {
                 let repo = self.changes_column.get(&source, cx);
-                cx.observe(&repo, |_, _, cx| cx.notify()).detach();
-                (source, repo)
+                let sub = cx.observe(&repo, |_, _, cx| cx.notify());
+                (source, repo, sub)
             });
         }
         held.as_ref()?.1.update(cx, |repo, cx| { repo.want(cx); repo.read.clone() })
@@ -831,7 +840,7 @@ mod tests {
             this.go_room(Some("sp1".into()), window, cx);
         });
         cx.run_until_parked();
-        app.update_in(cx, |this, window, cx| this.run("canvas.pane_new", json!({"kind":"mod:changes"}), window, cx));
+        app.update_in(cx, |this, window, cx| this.run("panel.show", json!({"tab":"mod:changes"}), window, cx));
         let draw = |cx: &mut VisualTestContext| {
             for _ in 0..4 {
                 cx.run_until_parked();
@@ -872,6 +881,12 @@ mod tests {
         });
         let tabs = app.update(cx, |this, _| this.canvas_state.doc.panes.iter().filter(|p| p.kind_name() == "mod:changes").count());
         assert_eq!(tabs, 1, "the open tab is used again");
+
+        // Split is written to config.toml, and the open tab follows the setting.
+        app.update_in(cx, |this, window, cx| this.set_diff_view(crate::settings::DiffView::Split, window, cx));
+        draw(cx);
+        assert_eq!(crate::settings::get_setting("changes.view").unwrap(), json!("split"));
+        assert!(view.update(cx, |view, _| view.rows.iter().any(|r| matches!(r, Row::Body(_, ai_elements::DiffRow::Pair(..))))));
 
         // A comment on a line is kept under its side and shows as a row.
         app.update_in(cx, |this, window, cx| {
