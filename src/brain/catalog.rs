@@ -102,9 +102,9 @@ pub fn find(name: &str, probe: &Probe, list: bool, cwd: &Path) -> Found {
         Probe::Api(profile) => {
             let key = if profile.is_local() {
                 // A local server needs none, but one that was saved is sent, as for a request.
-                crate::secret::get(name).unwrap_or_default()
+                profile.key(name, crate::secret::get).unwrap_or_default()
             } else {
-                match crate::secret::get(name) {
+                match profile.key(name, crate::secret::get) {
                     Ok(Some(key)) => Some(key),
                     Ok(None) => return Found::without_models(Access::NeedsKey),
                     Err(e) => { tracing::warn!("no API key for {name}: {e}"); return Found::without_models(Access::NeedsKey); }
@@ -133,7 +133,8 @@ fn api_models(name: &str, profile: &ApiProfile, list: bool, fetch: impl FnOnce()
     } else { vec![] };
     let info = |id: String, name: String| ModelInfo { id, name, efforts: vec![], default_effort: None, is_default: false, text_only: false };
     let configured = listed.iter().find(|(id, _)| *id == profile.model).map_or_else(|| profile.model.clone(), |(_, name)| name.clone());
-    let mut models = vec![info(profile.model.clone(), configured)];
+    // The built-in brain has no model until one is picked.
+    let mut models = if profile.model.is_empty() { vec![] } else { vec![info(profile.model.clone(), configured)] };
     for (id, name) in listed {
         if models.len() >= MAX_MODELS { break; }
         if !models.iter().any(|m| m.id == id) { models.push(info(id, name)); }
@@ -160,7 +161,18 @@ fn parse_models(body: &str, openai: bool) -> Result<Vec<(String, String)>, Strin
 fn openai_chat(id: &str) -> bool {
     let chat = id.starts_with("gpt-") || id.starts_with("chatgpt")
         || id.strip_prefix('o').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
-    chat && !["audio", "realtime", "image", "tts", "transcribe", "embedding", "moderation", "instruct", "search"].iter().any(|w| id.contains(w))
+    chat && !["audio", "realtime", "-live", "image", "tts", "transcribe", "embedding", "moderation", "instruct", "search"].iter().any(|w| id.contains(w))
+}
+
+/// Whether OpenAI's model `id` transcribes speech while it is spoken. `gpt-transcribe` and the
+/// older ones write nothing before the end of a recording.
+pub fn openai_dictates(id: &str) -> bool { id.starts_with("gpt-live-transcribe") || id.starts_with("gpt-realtime-whisper") }
+
+/// The live dictation models that OpenAI lists for `key`. One request.
+pub fn openai_live_models(key: &str) -> Result<Vec<String>, String> {
+    let Profile::Api(openai) = Profiles::default().get(super::profile::OPENAI) else { return Ok(vec![]) };
+    let models = parse_models(&api::get_models(&openai, Some(key))?, false)?;
+    Ok(models.into_iter().map(|(id, _)| id).filter(|id| openai_dictates(id)).collect())
 }
 
 /// Marks the models that `last` names (`brain.models_last`) and moves them below the others, each
@@ -264,12 +276,13 @@ mod tests {
         let anthropic = r#"{"data":[{"type":"model","id":"claude-sonnet-4-5","display_name":"Claude Sonnet 4.5"}],"has_more":false}"#;
         assert_eq!(parse_models(anthropic, false).unwrap(), [("claude-sonnet-4-5".to_owned(), "Claude Sonnet 4.5".to_owned())]);
         let openai: Vec<String> = ["gpt-4.1", "o3-mini", "o1", "chatgpt-4o-latest", "gpt-4o-audio-preview", "gpt-4o-realtime-preview", "gpt-image-1",
-            "gpt-4o-mini-tts", "gpt-4o-transcribe", "text-embedding-3-small", "omni-moderation-latest", "gpt-3.5-turbo-instruct", "gpt-4o-search-preview", "dall-e-3", "whisper-1"]
+            "gpt-4o-mini-tts", "gpt-4o-transcribe", "text-embedding-3-small", "omni-moderation-latest", "gpt-3.5-turbo-instruct", "gpt-4o-search-preview", "dall-e-3", "whisper-1", "gpt-live-1.2", "gpt-live-transcribe"]
             .iter().map(|id| format!(r#"{{"id":"{id}","object":"model"}}"#)).collect();
         let body = format!(r#"{{"object":"list","data":[{}]}}"#, openai.join(","));
         let kept: Vec<String> = parse_models(&body, true).unwrap().into_iter().map(|m| m.0).collect();
         assert_eq!(kept, ["gpt-4.1", "o3-mini", "o1", "chatgpt-4o-latest"]);
-        assert_eq!(parse_models(&body, false).unwrap().len(), 15, "other endpoints name models as they like");
+        assert_eq!(parse_models(&body, false).unwrap().len(), 17, "other endpoints name models as they like");
+        assert!(openai_dictates("gpt-live-transcribe") && !openai_dictates("gpt-transcribe") && !openai_dictates("gpt-live-1.2") && !openai_dictates("whisper-1"));
         assert!(parse_models(r#"{"data":[{"id":""},{"id":"a\nb"}]}"#, false).unwrap().is_empty());
         assert!(parse_models("<html>", false).is_err() && parse_models(r#"{"error":"no"}"#, false).is_err());
     }

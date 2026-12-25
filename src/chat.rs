@@ -117,11 +117,12 @@ pub fn agent_commands() -> BTreeMap<String, String> {
 
 /// The brain names to offer: CLI profiles whose agent has a `headless` entry in programs.json
 /// and is installed, and every `api` profile (it needs no CLI). The active and fallback names come first, then `[brains.*]`, then every
-/// other headless agent by name.
+/// other headless agent by name, and last OpenAI's API, which needs only a key.
 pub fn brain_list(profiles: &Profiles, person: &Person, commands: &BTreeMap<String, String>, installed: &[String]) -> Vec<String> {
     let mut names: Vec<String> = std::iter::once(person.brain_active.clone()).chain(person.brain_fallback.iter().cloned())
         .chain(profiles.defined().map(str::to_owned))
-        .chain(programs::headless_programs().into_iter().map(|k| k.0)).collect();
+        .chain(programs::headless_programs().into_iter().map(|k| k.0))
+        .chain(profiles.built_in().map(str::to_owned)).collect();
     let mut seen = std::collections::HashSet::new();
     names.retain(|n| seen.insert(n.clone()));
     names.retain(|n| match profiles.get(n) {
@@ -954,6 +955,7 @@ impl Chat {
             Profile::Cli(cli) => cli,
             Profile::Api(api) => {
                 let model = self.model.clone().unwrap_or_else(|| api.model.clone());
+                if model.is_empty() { return Err("no model is picked: pick one in the model menu, or install claude or codex".into()); }
                 return Ok(Resolved { program: ProgramKey(name.clone()), name, model: model.clone(), effort: String::new(), api: Some(ApiProfile { model, ..api }) });
             }
         };
@@ -2048,13 +2050,13 @@ mod tests {
         let person = Person::default();
         let none = profiles("");
         let (commands, have) = installed(&["claude"]);
-        assert_eq!(brain_list(&none, &person, &commands, &have), ["claude"]);
-        assert!(brain_list(&none, &person, &commands, &[]).is_empty());
+        assert_eq!(brain_list(&none, &person, &commands, &have), ["claude", "openai"]);
+        assert_eq!(brain_list(&none, &person, &commands, &[]), ["openai"]);
         let (commands, both) = installed(&["claude", "codex"]);
-        assert_eq!(brain_list(&none, &person, &commands, &both), ["claude", "codex"]);
+        assert_eq!(brain_list(&none, &person, &commands, &both), ["claude", "codex", "openai"]);
         // A profile counts when its agent is installed; one naming an agent with no headless entry never does.
         let custom = profiles("[brains.fast]\nprogram = \"claude\"\nmodel = \"sonnet\"\n[brains.pi]\n");
-        assert_eq!(brain_list(&custom, &person, &commands, &have), ["claude", "fast"]);
+        assert_eq!(brain_list(&custom, &person, &commands, &have), ["claude", "fast", "openai"]);
         // The fallback is the first other brain on offer, and `switch = off` offers none.
         let offered = brain_list(&none, &person, &commands, &both);
         assert_eq!(fallback(&person, &offered, "claude"), Some("codex".into()));
@@ -2444,7 +2446,7 @@ mod tests {
     fn an_api_profile_is_offered_without_any_cli_and_resolves_to_its_endpoint() {
         let person = Person { brain_active: "local".into(), ..Person::default() };
         let all = profiles("[brains.local]\nkind = \"api\"\nbase_url = \"http://localhost:11434/v1\"\nmodel = \"qwen3\"\n");
-        assert_eq!(brain_list(&all, &person, &BTreeMap::new(), &[]), ["local"]);
+        assert_eq!(brain_list(&all, &person, &BTreeMap::new(), &[]), ["local", "openai"]);
         let (mut chat, dir) = chat("api-resolve");
         chat.listing = Some(Listing::default());
         let r = chat.resolve(&all, &person).unwrap();

@@ -20,6 +20,12 @@ pub enum ApiWire {
     Anthropic,
 }
 
+/// The keychain name of the one OpenAI key that chat and dictation share. A brain name holds no
+/// `:`, so the two never collide.
+pub const OPENAI_KEY: &str = "provider:openai";
+/// The brain that is there without a table: OpenAI's own API, with a model picked in the chat.
+pub const OPENAI: &str = "openai";
+
 /// The context windows a profile may state: below the first the prompt alone does not fit.
 const WINDOWS: std::ops::RangeInclusive<u64> = 1_000..=10_000_000;
 
@@ -56,6 +62,17 @@ impl ApiProfile {
     pub fn wire(&self) -> ApiWire {
         let host = self.host();
         if host == "anthropic.com" || host.ends_with(".anthropic.com") { ApiWire::Anthropic } else { ApiWire::Openai }
+    }
+
+    /// Whether it is OpenAI's own API over TLS, the only place [`OPENAI_KEY`] may go.
+    pub fn is_openai(&self) -> bool { self.base_url.starts_with("https://") && self.host() == "api.openai.com" }
+
+    /// The key saved for this brain, named `name`: its own, else the shared one of its provider.
+    pub fn key(&self, name: &str, get: impl Fn(&str) -> Result<Option<String>, String>) -> Result<Option<String>, String> {
+        match get(name)? {
+            None if self.is_openai() => get(OPENAI_KEY),
+            own => Ok(own),
+        }
     }
 
     /// The path after the host, without a trailing slash.
@@ -182,11 +199,20 @@ impl Profiles {
         Self::from_root(&crate::config::parse(&text)?)
     }
 
-    /// The named profile: its table, else the agent of that name run with its defaults.
+    /// The named profile: its table, else OpenAI's API for [`OPENAI`], else the agent of that name
+    /// run with its defaults.
     pub fn get(&self, name: &str) -> Profile {
-        self.0.get(name).cloned().unwrap_or_else(|| Profile::Cli(CliProfile {
-            program: ProgramKey(name.to_owned()), model: String::new(), effort: String::new(),
-        }))
+        self.0.get(name).cloned().unwrap_or_else(|| if name == OPENAI {
+            Profile::Api(ApiProfile { base_url: "https://api.openai.com/v1".into(), model: String::new(), context_window: None })
+        } else {
+            Profile::Cli(CliProfile { program: ProgramKey(name.to_owned()), model: String::new(), effort: String::new() })
+        })
+    }
+
+    /// [`OPENAI`], unless a table already names OpenAI's API or takes the name.
+    pub fn built_in(&self) -> Option<&'static str> {
+        let taken = self.0.contains_key(OPENAI) || self.0.values().any(|p| matches!(p, Profile::Api(api) if api.is_openai()));
+        (!taken).then_some(OPENAI)
     }
 
     /// Names with a table of their own, in order.
@@ -273,6 +299,28 @@ mod tests {
             let err = profiles(text).unwrap_err();
             assert!(err.starts_with("config.toml: ") && err.contains(needle), "{text:?} -> {err}");
         }
+    }
+
+    #[test]
+    fn the_shared_openai_key_goes_only_to_openai() {
+        let kept = |name: &str| Ok((name == OPENAI_KEY).then(|| "sk".to_owned()));
+        assert_eq!(api("https://api.openai.com/v1").key("gpt", kept), Ok(Some("sk".into())));
+        for url in ["http://api.openai.com/v1", "https://api.openai.com.evil.test/v1", "https://api.openai.com@evil.test/v1", "https://openrouter.ai/api/v1", "http://localhost:1/v1"] {
+            assert_eq!(api(url).key("openai", kept), Ok(None), "{url}");
+        }
+        // A brain's own key wins.
+        assert_eq!(api("https://api.openai.com/v1").key("gpt", |name| Ok(Some(name.to_owned()))), Ok(Some("gpt".into())));
+    }
+
+    #[test]
+    fn openai_is_there_without_a_table_until_one_names_it() {
+        assert_eq!(profiles("").unwrap().built_in(), Some(OPENAI));
+        assert!(matches!(profiles("").unwrap().get(OPENAI), Profile::Api(api) if api.is_openai()));
+        let own = profiles("[brains.gpt]\nkind = \"api\"\nbase_url = \"https://api.openai.com/v1\"\nmodel = \"m\"\n").unwrap();
+        assert_eq!(own.built_in(), None);
+        let other = profiles("[brains.openai]\nkind = \"api\"\nbase_url = \"http://localhost:1/v1\"\nmodel = \"m\"\n").unwrap();
+        assert_eq!(other.built_in(), None);
+        assert!(matches!(other.get(OPENAI), Profile::Api(api) if !api.is_openai()), "the user's table wins");
     }
 
     fn api(url: &str) -> ApiProfile { ApiProfile { base_url: url.into(), model: "m".into(), context_window: None } }
