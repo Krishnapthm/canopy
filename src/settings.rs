@@ -521,11 +521,13 @@ person_settings! {
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
     orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set.";
-    orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates and trace sections) and writes to rules, instructions and memory always ask.";
+    orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace, routing, connectors and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask.";
     orchestrator_allow: Vec<crate::tier::Allowed> = Vec::new(), "orchestrator" as "allow" => "Kinds of thing the orchestrator does without asking, added by Always allow: command names such as \"agent.stop\", chat actions such as \"stop\", or one setting's changes such as \"config.set:canvas.gap\". Remove an entry to be asked again.";
     orchestrator_ask_wait: u32 = 90, "orchestrator" as "ask_wait" => "Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout.";
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
     orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32).";
+    orchestrator_agent_messages: AgentMessages = AgentMessages::Wake, "orchestrator" as "agent_messages" => "What a message an agent sends to the orchestrator does: wake (it answers now), queue (it is read with your next message) or off (refused).";
+    orchestrator_agent_turns: u32 = 10, "orchestrator" as "agent_turns" => "Most turns agents and follow-ups may start in a row with no message from you (1..50). Later ones wait for you, so agents cannot keep each other busy.";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
     orchestrator_side: Side = Side::Right, "orchestrator" as "side" => "The window edge the orchestrator stands at: right or left.";
     orchestrator_width: f32 = 420.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
@@ -540,6 +542,22 @@ person_settings! {
     trace_enabled: bool = false, "trace" => "Write a local trace file of each orchestrator turn: its model calls and tool calls with their time, tokens and errors. Canopy never sends it anywhere.";
     trace_content: bool = false, "trace" => "Also save the text of messages and tool calls in the trace files.";
     trace_keep_days: u32 = 14, "trace" => "Days a trace file is kept (1..365).";
+    routing_ask: RoutingAsk = RoutingAsk::Deep, "routing" => "When starting a helper asks you first because of its model: deep (only for the deep list), always or never. A model you name yourself never asks.";
+    routing_light: Vec<String> = Vec::new(), "routing" => "Model ids for quick work such as lookups and small edits, best first. Write only the id: Canopy finds which installed agent or API brain has it. Canopy adds the models of your installed agents.";
+    routing_standard: Vec<String> = Vec::new(), "routing" => "Model ids for normal work, best first, as in light.";
+    routing_deep: Vec<String> = Vec::new(), "routing" => "Model ids for hard design and debugging, best first, as in light.";
+    routing_light_words: Vec<String> = vec!["haiku".into(), "luna".into()], "routing" => "A new model whose id holds one of these words as a whole part joins the light list.";
+    routing_standard_words: Vec<String> = vec!["sonnet".into(), "terra".into()], "routing" => "Words that put a new model in the standard list, as in light_words.";
+    routing_deep_words: Vec<String> = vec!["opus".into(), "sol".into()], "routing" => "Words that put a new model in the deep list, as in light_words.";
+    routing_find_models: bool = true, "routing" => "Ask an installed agent for its models when its version changed, add new ones to the lists and say so. Costs no tokens. An id you removed is not added again.";
+    connectors_max_age: u32 = 24, "connectors" => "Hours the list of each agent's connectors (MCP servers and apps) is used before it is read again when the orchestrator opens (1..168).";
+    connectors_hide: Vec<String> = Vec::new(), "connectors" => "Connector names the orchestrator never sees or picks an agent for.";
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voice_provider: Option<VoiceProvider> = None, "voice" => "Who turns your speech into text: openai, compatible (your own base_url) or elevenlabs. Unset: an OpenAI API brain's key is used when there is one, else the microphone button offers to set voice up. The key is in the system keychain, never here.";
+    voice_model: String = String::new(), "voice" => "Speech to text model. Empty uses the provider's own default for live dictation.";
+    voice_base_url: String = String::new(), "voice" => "Address of an OpenAI compatible speech server, for provider = \"compatible\", such as http://localhost:8000/v1.";
+    voice_language: String = String::new(), "voice" => "Language you speak, as a code such as en or ta. Empty lets the provider detect it.";
+    voice_send: VoiceSend = VoiceSend::Review, "voice" => "What happens to a dictated message when you stop: review (it stays in the box until you send it) or auto (it is sent). Comments always wait for you.";
     chat_markdown: bool = true, "chat" => "Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text.";
     verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
@@ -564,6 +582,7 @@ person_settings! {
     notify_finished: bool = true, "notify" => "Notify when an agent finishes a turn while you are elsewhere.";
     notify_usage: bool = true, "notify" => "Notify when an agent hits its usage limit.";
     notify_failed: bool = true, "notify" => "Notify when an agent stops with an error.";
+    notify_command: Vec<String> = Vec::new(), "notify" => "A program and its arguments that Canopy runs for each notification, with the event as one line of JSON on its standard input. No shell, 10 seconds. Only you can set it.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     #[serde(skip_serializing_if = "Option::is_none")]
     core: Option<String> = None, "app" => "Core binary override, read at startup.";
@@ -627,6 +646,45 @@ pub enum NotifyWhen {
     Away,
     Always,
     Never,
+}
+
+/// When a helper's model makes the orchestrator ask first (`[routing] ask`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingAsk {
+    #[default]
+    Deep,
+    Always,
+    Never,
+}
+
+/// What an agent's message to the orchestrator does (`[orchestrator] agent_messages`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentMessages {
+    #[default]
+    Wake,
+    Queue,
+    Off,
+}
+
+/// Who turns speech into text (`[voice] provider`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceProvider {
+    Openai,
+    /// A server that speaks OpenAI's API at `voice.base_url`.
+    Compatible,
+    Elevenlabs,
+}
+
+/// What stopping dictation does with a chat message (`[voice] send`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceSend {
+    #[default]
+    Review,
+    Auto,
 }
 
 /// What the orchestrator's agent CLI loads of the person's own setup (`[orchestrator] inherit`).
@@ -1305,6 +1363,9 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (u64::from(person.orchestrator_ask_wait) <= crate::control::MAX_ASK_WAIT, "orchestrator.ask_wait must be in 0..600"),
         ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
+        ((1..=50).contains(&person.orchestrator_agent_turns), "orchestrator.agent_turns must be in 1..50"),
+        ((1..=168).contains(&person.connectors_max_age), "connectors.max_age must be in 1..168"),
+        (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),
