@@ -192,12 +192,13 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
 }
 
 fn take(scene: &Scene, theme: &str, out: &Path) {
-    write_test_home("unused", "", serde_json::from_str(include_str!("../../../defaults/layouts/docked.json")).unwrap());
+    write_test_home("unused", "", Value::Null);
     let home = crate::mods::app_dir();
     // Paths under it read as ~/harbor. This process is the scene's own.
     unsafe { std::env::set_var("HOME", person_home()) };
-    std::fs::rename(home.join("layouts/test.json"), home.join("layouts/my-layout.json")).unwrap();
-    crate::mods::set_shared("layout".into(), json!("my-layout"));
+    std::fs::remove_file(home.join("layouts/test.json")).unwrap();
+    // The scene's config picks the layout, docked when it names none.
+    crate::mods::set_shared("layout".into(), Value::Null);
     crate::mods::set_shared("files.auto_save_tip".into(), json!("seen"));
     let dir = person_home().join(FOLDER);
     for (path, text) in &scene.files {
@@ -212,7 +213,12 @@ fn take(scene: &Scene, theme: &str, out: &Path) {
     }
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(home.join("config.toml"), format!("[theme]\nappearance = \"{theme}\"\n{}", scene.config)).unwrap();
-    let mut cx = HeadlessAppContext::with_platform(gpui_platform::current_platform(true).text_system(),
+    // The Mac platform is only made on the main thread, which no test runs on: its text system is enough.
+    #[cfg(target_os = "macos")]
+    let text = std::sync::Arc::new(gpui_macos::MacTextSystem::new());
+    #[cfg(not(target_os = "macos"))]
+    let text = gpui_platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(text,
         std::sync::Arc::new(gpui_shell::AppAssets::new(home).following_links()), gpui_platform::current_headless_renderer);
     cx.allow_parking();
     let requests = cx.update(|cx| {
