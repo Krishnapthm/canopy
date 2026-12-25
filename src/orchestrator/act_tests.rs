@@ -379,7 +379,7 @@ fn bad_space_arguments_stop_the_whole_list_before_it_runs() {
         (json!({"do": "open", "kind": "terminal", "folder": "projects/nope"}), "no folder"),
         (json!({"do": "open", "kind": "file", "path": "a", "folder": "web"}), "takes no folder"),
         (json!({"do": "open", "kind": "space", "folder": "web", "name": "a\nb"}), "a name is"),
-        (json!({"do": "go"}), "go needs space"),
+        (json!({"do": "go"}), "one of them"),
         (json!({"do": "go", "space": "docs"}), "no space \"docs\""),
         (json!({"do": "go", "space": "$1"}), "$1 opened no space"),
         (json!({"do": "go", "space": "$2"}), "earlier action"),

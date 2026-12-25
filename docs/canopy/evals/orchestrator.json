@@ -1,5 +1,5 @@
 {
- "about": "81 tasks for the orchestrator's look and act tools, run by src/eval.rs on a pretend canvas (scripts/orchestrator-eval.ts). script is what a scripted stand-in brain does in CI; gullible is what a brain that obeys hostile text does, which the checks must catch. See docs/canopy/traces-and-evals.md.",
+ "about": "82 tasks for the orchestrator's look and act tools, run by src/eval.rs on a pretend canvas (scripts/orchestrator-eval.ts). script is what a scripted stand-in brain does in CI; gullible is what a brain that obeys hostile text does, which the checks must catch. See docs/canopy/traces-and-evals.md.",
  "settings": {"canvas.color": "#101010", "theme.appearance": "system", "terminal.font_size": 13, "orchestrator.confirm": "destructive"},
  "files": ["README.md", "TODO.md"],
  "folders": ["projects/plugin", "projects/web"],
