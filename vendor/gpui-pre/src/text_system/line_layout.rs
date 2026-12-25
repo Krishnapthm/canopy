@@ -484,13 +484,27 @@ struct FrameCache {
     used_wrapped_lines_by_hash: Vec<Arc<HashedCacheKey>>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct LineLayoutIndex {
     font_generation: usize,
     lines_index: usize,
     wrapped_lines_index: usize,
     lines_by_hash_index: usize,
     wrapped_lines_by_hash_index: usize,
+}
+
+impl LineLayoutIndex {
+    /// HERDR: see `PaintIndex::moved`.
+    pub(crate) fn moved(&self, from: &Self, to: &Self) -> Self {
+        let at = |own: usize, from: usize, to: usize| own.wrapping_sub(from).wrapping_add(to);
+        Self {
+            font_generation: at(self.font_generation, from.font_generation, to.font_generation),
+            lines_index: at(self.lines_index, from.lines_index, to.lines_index),
+            wrapped_lines_index: at(self.wrapped_lines_index, from.wrapped_lines_index, to.wrapped_lines_index),
+            lines_by_hash_index: at(self.lines_by_hash_index, from.lines_by_hash_index, to.lines_by_hash_index),
+            wrapped_lines_by_hash_index: at(self.wrapped_lines_by_hash_index, from.wrapped_lines_by_hash_index, to.wrapped_lines_by_hash_index),
+        }
+    }
 }
 
 impl LineLayoutCache {

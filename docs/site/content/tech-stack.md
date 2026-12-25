@@ -21,7 +21,7 @@ A native Mac app in Rust, plus a tiny background program that keeps your termina
 
 ```text
 you
- └─ canopy             the window you see
+ └─ Canopy             the window you see
      ├─ herdr-core     runs the terminals
      │   ├─ claude     an agent
      │   ├─ codex      another agent

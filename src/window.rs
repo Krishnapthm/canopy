@@ -431,9 +431,11 @@ pub struct AppWindow {
     #[cfg(test)]
     pub(crate) renders: usize,
     /// Counts this view's own `notify`s (not a terminal's output): terminal panes replay their last
-    /// frame while it holds. shortcut: every notify of this view repaints every pane (hover on chrome,
-    /// toasts, a working agent's spinner animation notify it too); give those their own views to fix that.
+    /// frame while it holds. shortcut: every notify of this view repaints every pane (hover on chrome
+    /// and toasts notify it too); give those their own views to fix that.
     pane_rev: u64,
+    /// Turns in the header of every working agent.
+    spinner: Entity<canvas_view::Spinner>,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
@@ -625,6 +627,7 @@ impl AppWindow {
             #[cfg(test)]
             renders: 0,
             pane_rev: 0,
+            spinner: cx.new(|_| canvas_view::Spinner::default()),
             canvas_state: canvas_view::State::load(),
             core,
             runtime,
@@ -3622,6 +3625,7 @@ impl AppWindow {
                 self.pane_command("canvas.pane_new", &args, person, window, cx);
             }
             "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" => self.pane_command(name, a, person, window, cx),
+            "plan.decide" => self.plan_decide(a, person, window, cx),
             "quote.send" => self.quote_send(a, person, window, cx),
             "canvas.browser_annotate" | "canvas.sim_annotate" | "canvas.annotate_send" | "canvas.annotate_action" => self.annotation_command(name, a, window, cx),
             "canvas.browser_back" | "canvas.browser_forward" | "canvas.browser_reload" | "canvas.browser_home" | "canvas.browser_pick" | "canvas.browser_shot" | "canvas.browser_external"
@@ -4779,12 +4783,12 @@ impl AppWindow {
                 if !self.person.open_plans_in_canopy {
                     let _ = reply.send(json!({"decision":"cancel"}));
                 } else {
-                    let terminal = request.terminal.0.clone();
+                    let terminal = request.terminal.clone().filter(|terminal| self.live.contains_key(&terminal.0));
                     if let Err(error) = self.begin_plan_review(id, request, reply.clone(), window, cx) {
                         let _ = reply.send(json!({"error":error}));
                         self.toast(Toast {
                             title: "Could not open plan review".into(), body: Some(error), level: Level::Error,
-                            action: self.live.contains_key(&terminal).then(|| ("pane.focus".into(), json!({"pane":terminal}))),
+                            action: terminal.map(|terminal| ("pane.focus".into(), json!({"pane":terminal.0}))),
                         }, window, cx);
                     }
                 }
@@ -4792,6 +4796,11 @@ impl AppWindow {
             Request::PlanReviewClosed(id) => {
                 self.plan_reviews.retain(|_, review| review.id != id);
                 self.plan_editors.retain(|_, editor| editor.id != id);
+                self.sync(window, cx);
+                cx.notify();
+            }
+            Request::PlanAnswered(session) => {
+                self.end_session_review(&session);
                 self.sync(window, cx);
                 cx.notify();
             }

@@ -504,7 +504,7 @@ person_settings! {
     visuals_open_live: OpenLive = OpenLive::Pane, "visuals" => "Where an HTML visual goes live when you enter it: pane (inside its pane; Linux has no embedded web view and uses the system browser) or external (the system browser).";
     visuals_new_version_toast: VersionToast = VersionToast::Away, "visuals" => "Toast a visual's new version: away (only when its pane is not on screen), always or off.";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
-    plan_approve: PlanApprove = PlanApprove::Manual, "agents" => "Mode Claude continues in after Approve in a Canopy plan review: manual, accept_edits or auto. Codex keeps its own chooser.";
+    plan_approve: PlanApprove = PlanApprove::Auto, "agents" => "Mode Claude continues in after Approve or Approve with comments in a Canopy plan review: auto, accept_edits or manual. Codex keeps its own chooser.";
     agents_plan_revision: PlanRevision = PlanRevision::Show, "agents" => "When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text).";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
@@ -762,6 +762,7 @@ pub enum VersionToast {
 }
 
 /// The permission mode an approved plan continues in. Claude only: Codex has no hook for it.
+/// The setting defaults to Auto; Manual here is what a reply that names no mode means.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanApprove {

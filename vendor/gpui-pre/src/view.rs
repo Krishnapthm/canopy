@@ -292,12 +292,13 @@ impl<V: View> IntoElement for ViewElement<V> {
     }
 }
 
-struct ViewElementState {
-    prepaint_range: Range<PrepaintStateIndex>,
-    paint_range: Range<PaintIndex>,
+pub(crate) struct ViewElementState {
+    pub(crate) prepaint_range: Range<PrepaintStateIndex>,
+    pub(crate) paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
-    /// HERDR: `Window::frames_drawn` when the ranges were recorded.
-    frame: u64,
+    /// HERDR: `Window::frames_drawn` when the ranges were recorded, or last moved by a replay
+    /// around this view (`Window::reuse_prepaint`).
+    pub(crate) frame: u64,
     accessed_entities: FxHashSet<EntityId>,
 }
 
