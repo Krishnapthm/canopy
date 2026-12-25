@@ -2357,7 +2357,7 @@ impl AppWindow {
                 return Err("Finish the open comment before reviewing a plan".into());
             }
         }
-        self.open_plan_tab(&path, Some(terminal.clone()), Some(terminal), window, cx)?;
+        self.place_plan(&path, Some(terminal.clone()), Some(terminal), PlanIntent::Review, window, cx)?;
         self.set_file_mode(&path, FileMode::Preview, None, window, cx)?;
         for view in self.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
             view.update(cx, |view, cx| view.set_text(&content, cx));
@@ -2402,7 +2402,7 @@ impl AppWindow {
             self.canvas_state.show_dock_tab(tab, owner);
         } else if request.plan {
             let terminal = request.terminal;
-            if let Err(error) = self.open_plan_tab(path, Some(terminal.clone()), Some(terminal), window, cx) {
+            if let Err(error) = self.place_plan(path, Some(terminal.clone()), Some(terminal), PlanIntent::Edit, window, cx) {
                 self.command_error("Open plan editor", &error, window, cx);
                 return Err("");
             }
@@ -2503,8 +2503,20 @@ impl AppWindow {
     pub(super) fn open_plan_tab(
         &mut self,
         path: &str,
+        opener: Option<crate::comments::AgentAddr>,
+        wire: Option<crate::comments::AgentAddr>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, String> {
+        self.place_plan(path, opener, wire, PlanIntent::Show, window, cx)
+    }
+
+    fn place_plan(
+        &mut self,
+        path: &str,
         mut opener: Option<crate::comments::AgentAddr>,
         mut wire: Option<crate::comments::AgentAddr>,
+        intent: PlanIntent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
@@ -2545,7 +2557,7 @@ impl AppWindow {
         }
         let existing = open_plan(&self.canvas_state.doc, &path);
         if let Some(open) = existing {
-            return self.show_open_plan(open, path, opener, wire, window, cx);
+            return self.show_open_plan(open, path, opener, wire, intent, window, cx);
         }
         let (point, space) = wire.as_ref().and_then(|address| {
             let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == address.0 && pane.terminal().is_some())?;
@@ -2566,20 +2578,21 @@ impl AppWindow {
         Ok(json!({"kind":"plan","pane":pane,"path":path,"wired":wired}))
     }
 
-    /// A plan that is already open is shown where it is. Only a plan under review moves
-    /// from its canvas pane into a tab, which holds the approval buttons.
+    /// A plan that is already open is shown where it is. Only a plan under review or edit moves
+    /// from its canvas pane into a tab, which holds the approval and editor controls.
     fn show_open_plan(
         &mut self,
         open: OpenPlan,
         path: String,
         opener: Option<crate::comments::AgentAddr>,
         wire: Option<crate::comments::AgentAddr>,
+        intent: PlanIntent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
         let origin = opener.as_ref().map(|address| address.0.clone());
         let pane = match open {
-            OpenPlan::Card(pane) if !self.plan_reviews.contains_key(&path) => {
+            OpenPlan::Card(pane) if intent == PlanIntent::Show && !self.plan_reviews.contains_key(&path) => {
                 if self.canvas_state.doc.panes.iter().any(|p| p.id == pane && self.canvas_state.doc.shown(p)) {
                     self.toast_out_of_view(&pane, window, cx);
                 } else {
@@ -7020,6 +7033,11 @@ pub(super) fn root_space(s: &model::Space) -> bool {
     s.name == "Canvas" && s.folder == home() && s.machine.is_none()
 }
 
+/// Why a plan is being opened. A review or edit is recorded only after its tab is open,
+/// so the caller says it is starting.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanIntent { Show, Review, Edit }
+
 /// Where a plan is already open.
 #[derive(Debug, PartialEq, Eq)]
 enum OpenPlan {
@@ -8146,6 +8164,36 @@ mod input_tests {
             this.file_mode_command(&json!({"path":file,"mode":"preview"}), window, cx);
         });
         assert_eq!(answer.try_recv().unwrap()["edit"], "cancel", "Preview without Done cancels the waiting editor");
+        // A plan that sits on the canvas as a card moves into a tab when a review or edit starts.
+        let card = path.with_file_name(format!("canopy-plan-card-{}.md", std::process::id()));
+        let content = "# Card plan\n";
+        std::fs::write(&card, content).unwrap();
+        let card_file = card.to_str().unwrap();
+        for review in [false, true] {
+            view.update_in(cx, |this, window, cx| {
+                this.open_preview(json!({"path":card,"role":"plan","place":"canvas"}), true, window, cx);
+                assert!(matches!(super::open_plan(&this.canvas_state.doc, card_file), Some(super::OpenPlan::Card(_))));
+                let terminal = crate::comments::AgentAddr("t1".into());
+                let (reply, _answer) = std::sync::mpsc::channel();
+                let id = crate::plan_review::ReviewId(3);
+                if review {
+                    let request = serde_json::from_value(json!({
+                        "harness":"claude","terminal":terminal,"session_id":"s","path":card,
+                        "sha256":crate::comments::Revision::from_bytes(content.as_bytes()),
+                    })).unwrap();
+                    this.begin_plan_review(id, request, reply, window, cx).unwrap();
+                } else {
+                    let request = crate::plan_review::EditRequest { terminal, path: card.clone(), plan: true };
+                    this.begin_plan_edit(id, request, reply, window, cx).unwrap();
+                }
+                let Some(tab @ canvas::PanelTab::File { .. }) = this.canvas_state.file.clone() else {
+                    panic!("the card should move into a plan tab");
+                };
+                assert_eq!(tab.file().map(String::as_str), Some(card_file));
+                this.close_panel_tab(&tab, window, cx);
+            });
+        }
+        std::fs::remove_file(card).unwrap();
         std::fs::remove_file(path).unwrap();
     }
 
