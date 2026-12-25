@@ -10,7 +10,7 @@ A new install lists every setting, commented out at its default. Uncomment a lin
 ```toml
 [tile]
 gap = 4
-corner_radius = 0
+toolbar = "tucked"
 
 [terminal]
 font_size = 14

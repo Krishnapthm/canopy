@@ -48,7 +48,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.zoom_reset", &[], "Reset canvas zoom."),
     cmd("canvas.arrange", &[opt("layout"), opt("picker"), opt("space")], "Arrange selected cells or the current space: tidy, row, column or wires. Omit layout to repeat the last; picker opens the layout menu."),
     cmd("canvas.undo", &[], "Restore geometry before the last canvas move, resize or arrange."),
-    cmd("canvas.tile", &[], "Toggle tile view. Fit expanded terminals and agents into splits and line up collapsed panes below. Drag a divider to resize its split. Toggle again to restore free canvas positions."),
+    cmd("canvas.tile", &[], "Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid and line up collapsed panes below. Drag a divider to resize its split. Toggle again to restore free canvas positions."),
     cmd("canvas.fit", &[], "Fit the selection, else everything in the current space or Home; repeat to restore the previous camera."),
     cmd("canvas.mode", &[], "Enter canvas mode: its keys take priority and unbound keys are swallowed until Enter or Escape."),
     cmd("canvas.leave", &[], "Cancel a keyboard connection, or leave canvas mode with selection unchanged."),

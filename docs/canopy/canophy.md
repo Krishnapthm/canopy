@@ -77,6 +77,9 @@ every tiled terminal together (`Tile::text`, which starts at the canvas zoom fro
 before entry clamped to 0.5..1, drawn through each terminal's `tile_zoom`
 override), so tiles read alike whatever their canvas text zoom. Leaving tile view
 restores the previous camera, the saved pane positions and each terminal's own text zoom.
+Terminals, agents and boxed panes all tile. Cell edges are snapped to device pixels, so one line
+stays one line. The toolbar rises over the grid and never resizes a cell. When a side moves the
+cells, programs hear of their new size once it rests (`fit::SETTLE`), as in law 13.
 
 **13. A fitted pane sits between the sides.** Fitting one pane puts it at 100%, centered in the
 room between the canvas's sides, at most 860 px wide (a simulator 420) with side padding of 6% of
