@@ -39,6 +39,7 @@ mod skill;
 mod place;
 mod persist;
 mod usage;
+mod voice;
 mod visual;
 mod lease;
 mod verify;
