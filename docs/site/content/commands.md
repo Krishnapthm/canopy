@@ -230,6 +230,14 @@ Choose the running agent a pane's comments go to, as the Choose agent menu does.
 | `target` | yes |
 | `to` | yes |
 
+## `canvas.comments_target`
+
+Choose the running agent the Comments list's Send all goes to, as its menu does. to is a terminal address.
+
+| Argument | Required |
+|---|---|
+| `to` | yes |
+
 ## `canvas.pane_comment_send`
 
 Send one pane comment by id, or the full target set when id is omitted, to a running agent. Pass to to choose the recipient; otherwise Canopy uses the live choice or sole wire.

@@ -162,6 +162,17 @@ pub(crate) struct Delivery {
     pub(crate) submit: bool,
 }
 
+impl Delivery {
+    /// Both as one message, in order: what "Send all" pastes for comments on several targets.
+    pub(crate) fn and(mut self, next: Self) -> Self {
+        self.text = format!("{}\n\n---\n\n{}", self.text, next.text);
+        self.images.extend(next.images);
+        self.comment_ids.extend(next.comment_ids);
+        self.submit &= next.submit;
+        self
+    }
+}
+
 /// The user's app-home comment store. Target files are named by their target hash.
 pub(crate) struct Store {
     root: PathBuf,
@@ -235,6 +246,14 @@ impl Store {
             }
         }
         Ok(Load { set, plan_changed })
+    }
+
+    /// Every stored set. A file that cannot be read or parsed is skipped; `load` reports it.
+    pub(crate) fn all(&self) -> Vec<CommentSet> {
+        std::fs::read_dir(&self.root).into_iter().flatten().flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok())
+            .collect()
     }
 
     /// Whether anything was ever stored for `target`, without reading it.
@@ -473,6 +492,22 @@ mod tests {
         assert!(store.has(&target));
         assert_eq!(store.load(target, None).unwrap().set.comments, set.comments);
         assert!(format(&set).contains("line 4 (removed)\n> gone\n\nwhy"), "{}", format(&set));
+    }
+
+    #[test]
+    fn send_all_puts_every_target_in_one_message_and_stores_are_all_listed() {
+        let store = Store::at(temp_root());
+        let deliveries: Vec<_> = ["a.rs", "b.rs"].map(|name| {
+            let mut set = store.load(Target::File(temp_root().join(name)), None).unwrap().set;
+            set.comments.push(comment(Anchor::Line { side: LineSide::New, line: 1, quote: "x".into() }, name));
+            store.save(&set).unwrap();
+            store.send(&set, AgentAddr("t1".into()))
+        }).into_iter().collect();
+        assert_eq!(store.all().len(), 2);
+        let ids: Vec<_> = deliveries.iter().flat_map(|d| d.comment_ids.clone()).collect();
+        let both = deliveries.into_iter().reduce(Delivery::and).unwrap();
+        assert_eq!(both.comment_ids, ids);
+        assert!(both.text.find("a.rs").unwrap() < both.text.find("---").unwrap() && both.text.find("---").unwrap() < both.text.rfind("b.rs").unwrap());
     }
 
     #[test]

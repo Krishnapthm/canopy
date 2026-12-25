@@ -55,7 +55,7 @@ impl AppWindow {
     pub(in crate::window) fn pane_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut r = match name {
             "canvas.pane_new" => self.pane_new(a, person, window, cx),
-            "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" => self
+            "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self
                 .pane_comment_command(name, a, person, window, cx)
                 .map(|()| json!({})),
             "canvas.pane_pin" => {

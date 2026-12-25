@@ -574,6 +574,8 @@ impl AppWindow {
             .load(target.clone(), None)
             .map_err(|error| format!("Cannot load comments: {error}"))?;
         let comments = loaded.set.comments.clone();
+        if let Some(shelved) = &mut self.canvas_state.comment_shelved { shelved.remove(&target); }
+        self.index_comment_lines(&loaded.set);
         self.canvas_state.comment_sets.insert(target.clone(), loaded.set);
         let (_, _, origin) = self.comment_context(&target);
         self.canvas_state.comment_ui.entry(target.clone()).or_insert_with(|| {
@@ -620,11 +622,22 @@ impl AppWindow {
         let mut removed = false;
         for target in targets {
             if is_open(&target, self) { continue; }
+            self.keep_comment_draft(&target, cx);
+            // Closed is not sent: what is stored stays in the list.
+            let stored = self.canvas_state.comment_sets.get(&target).filter(|set| !set.comments.is_empty()).cloned();
             removed |= self.forget_comment_set(&target, cx);
+            if let (Some(set), Some(shelved)) = (stored, &mut self.canvas_state.comment_shelved) { shelved.insert(target.clone(), set); }
             self.canvas_state.comment_ui.remove(&target);
             self.canvas_state.comment_sending.remove(&target);
         }
         if removed { self.publish_comment_sets(cx); }
+    }
+
+    /// Stores a half written comment before its file closes, so closing never loses words.
+    fn keep_comment_draft(&mut self, target: &crate::comments::Target, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.canvas_state.comment_drafts.get(target).cloned() else { return };
+        if self.canvas_state.comment_inputs.get(&id).is_none_or(|input| input.read(cx).value().trim().is_empty()) { return; }
+        if let Err(error) = self.commit_comment_quietly(target, &id, cx) { self.fail(format!("Cannot save comment: {error}")); }
     }
 
     /// Persists a legacy highlight before its old mark is removed. Exact anchor
@@ -697,7 +710,7 @@ impl AppWindow {
         }
         self.canvas_state.comment_points.remove(target);
         let Some(set) = self.canvas_state.comment_sets.remove(target) else { return removed_draft };
-        for comment in set.comments {
+        for comment in &set.comments {
             self.canvas_state.comment_inputs.remove(&comment.id);
             self.canvas_state.comment_enters.remove(&comment.id);
         }
@@ -714,7 +727,7 @@ impl AppWindow {
         Ok(source)
     }
 
-    fn open_text_comment(&mut self, target: &crate::comments::Target, id: &crate::comments::CommentId,
+    pub(super) fn open_text_comment(&mut self, target: &crate::comments::Target, id: &crate::comments::CommentId,
         at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>,
     ) {
         use gpui_base::input::RopeExt;
@@ -808,6 +821,12 @@ impl AppWindow {
         if text.is_empty() {
             let comment = crate::comments::Comment::new(anchor.clone(), String::new());
             let id = comment.id;
+            // A draft names its lines before it is stored.
+            if let crate::comments::Target::File(path) | crate::comments::Target::Plan(path) = &target
+                && let Some(lines) = std::fs::read_to_string(path).ok().and_then(|source| super::file_comments::anchor_lines(&anchor, &source))
+            {
+                self.canvas_state.comment_lines.insert(id.clone(), lines);
+            }
             self.canvas_state.comment_drafts.insert(target.clone(), (id.clone(), anchor));
             if text_target {
                 self.canvas_state.text_comment_editor = Some((target.clone(), id.clone()));
@@ -824,6 +843,7 @@ impl AppWindow {
                 .save(&set)
                 .map_err(|error| format!("Cannot save comment: {error}"))?;
             self.save_annotation_stills(&target, &set)?;
+            self.index_comment_lines(&set);
             self.canvas_state.comment_sets.insert(target.clone(), set);
             self.ensure_comment_input(target.clone(), id, &text, window, cx);
             self.publish_comment_sets(cx);
@@ -832,11 +852,20 @@ impl AppWindow {
         Ok(())
     }
 
-    fn commit_comment(
+    pub(super) fn commit_comment(
         &mut self,
         target: &crate::comments::Target,
         id: &crate::comments::CommentId,
         _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.commit_comment_quietly(target, id, cx)
+    }
+
+    fn commit_comment_quietly(
+        &mut self,
+        target: &crate::comments::Target,
+        id: &crate::comments::CommentId,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let Some(input) = self.canvas_state.comment_inputs.get(id) else { return Ok(()) };
@@ -864,6 +893,7 @@ impl AppWindow {
         };
         crate::comments::Store::app_home().save(&set).map_err(|error| format!("Cannot save comment: {error}"))?;
         self.save_annotation_stills(target, &set)?;
+        self.index_comment_lines(&set);
         self.canvas_state.comment_sets.insert(target.clone(), set);
         if draft { self.canvas_state.comment_drafts.remove(target); }
         self.publish_comment_sets(cx);
@@ -871,7 +901,7 @@ impl AppWindow {
         Ok(())
     }
 
-    fn delete_comment(
+    pub(super) fn delete_comment(
         &mut self,
         target: &crate::comments::Target,
         id: &crate::comments::CommentId,
@@ -915,7 +945,7 @@ impl AppWindow {
         true
     }
 
-    fn comment_context(
+    pub(super) fn comment_context(
         &self,
         target: &crate::comments::Target,
     ) -> (Option<String>, Option<String>, Option<String>) {
@@ -973,7 +1003,7 @@ impl AppWindow {
     }
 
     /// The Choose agent menu: the shared list menu of ranked agents, the current choice checked.
-    fn open_comment_target_menu(&mut self, target: &crate::comments::Target, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_comment_target_menu(&mut self, target: &crate::comments::Target, window: &mut Window, cx: &mut Context<Self>) {
         let (pane, home, _) = self.comment_context(target);
         let chosen = self.canvas_state.comment_ui.get(target).and_then(|state| state.target.clone());
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref());
@@ -1087,31 +1117,6 @@ impl AppWindow {
         cards
     }
 
-    /// The shared card for one comment: dictate, delete and send. None before it has an input.
-    fn comment_card(&self, target: &crate::comments::Target, comment: &crate::comments::Comment, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let input = self.canvas_state.comment_inputs.get(&comment.id)?;
-        let target_for_delete = target.clone();
-        let id_for_delete = comment.id.clone();
-        let target_for_send = target.clone();
-        let id_for_send = comment.id.clone();
-        let id_for_voice = comment.id.clone();
-        let voice = self.canvas_state.comment_voice.as_ref().filter(|v| v.holds(&comment.id)).map(|v| v.dictation.clone());
-        Some(comments_ui::card(
-            comment,
-            input,
-            voice,
-            move |this, window, cx| this.voice_press_comment(id_for_voice.clone(), window, cx),
-            move |this, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx),
-            move |this, window, cx| {
-                this.voice_end_comment(&id_for_send, cx);
-                if let Err(error) = this.send_comments(&target_for_send, None, Some(id_for_send.clone()), window, cx) {
-                    this.fail(error);
-                }
-            },
-            cx,
-        ))
-    }
-
     /// The comments on diff lines, saved and being written: where each sits.
     pub(in crate::window) fn diff_comments(&self) -> Vec<(std::path::PathBuf, crate::comments::LineSide, u32, crate::comments::CommentId)> {
         use crate::comments::{Anchor, Target};
@@ -1121,21 +1126,6 @@ impl AppWindow {
             (Target::File(path), Anchor::Line { side, line, .. }) => Some((path.clone(), *side, *line, id.clone())),
             _ => None,
         }).collect()
-    }
-
-    /// The card under a diff line. A press elsewhere saves what was being written.
-    pub(in crate::window) fn diff_comment_card(&self, path: &std::path::Path, id: &crate::comments::CommentId, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::comments::{Anchor, Comment, Target};
-        let target = Target::File(path.to_owned());
-        let comment = self.canvas_state.comment_sets.get(&target).and_then(|set| set.comments.iter().find(|c| &c.id == id)).cloned()
-            .or_else(|| self.canvas_state.comment_drafts.get(&target).filter(|(draft, _)| draft == id).map(|(id, anchor): &(_, Anchor)| Comment {
-                id: id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None,
-            }))?;
-        let card = self.comment_card(&target, &comment, cx)?;
-        let id = id.clone();
-        Some(div().child(card).on_mouse_down_out(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-            if !this.finish_text_comment(&target, &id, window, cx) { cx.stop_propagation(); }
-        })).into_any_element())
     }
 
     /// The `+` beside a diff line: its comment, or a new one.
@@ -1153,7 +1143,7 @@ impl AppWindow {
         }
     }
 
-    fn send_comments(
+    pub(super) fn send_comments(
         &mut self,
         target: &crate::comments::Target,
         recipient: Option<String>,
@@ -1222,51 +1212,93 @@ impl AppWindow {
             return Ok(());
         }
         let to = self.comment_recipient(target, recipient)?;
-        let set = self.canvas_state.comment_sets.get(target).ok_or("No comments to send")?;
-        let mut selected = set.clone();
-        if let Some(id) = &only {
-            selected.comments.retain(|comment| &comment.id == id);
+        self.deliver_comments(vec![target.clone()], only, to, window, cx)
+    }
+
+    /// Sends the comments of many targets to one agent as one message. A plan under review is
+    /// answered through its review instead.
+    pub(super) fn send_all_comments(&mut self, targets: Vec<crate::comments::Target>, to: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut batch = Vec::new();
+        for target in targets {
+            let reviewed = matches!(&target, crate::comments::Target::Plan(path) if path.to_str().is_some_and(|p| self.plan_reviews.contains_key(p)));
+            // With one target, or no agent, the single send keeps its own ways (a visual resumes its agent).
+            if reviewed || to.is_none() {
+                if let Err(error) = self.send_comments(&target, None, None, window, cx) { self.command_error("Send comments", &error, window, cx); }
+                continue;
+            }
+            if !self.canvas_state.comment_sets.contains_key(&target) {
+                // Taken as stored: reading the file again could drop a comment before it was sent.
+                match self.canvas_state.comment_shelved.as_mut().and_then(|shelved| shelved.remove(&target)) {
+                    Some(set) => { self.canvas_state.comment_sets.insert(target.clone(), set); }
+                    None => continue,
+                }
+            }
+            if self.finish_text_comment_for(&target, window, cx) { batch.push(target); }
         }
-        if selected.comments.is_empty() {
-            return Err("Add a comment before sending".into());
+        let Some(to) = to.filter(|_| !batch.is_empty()) else { return };
+        if let Err(error) = self.deliver_comments(batch, None, crate::comments::AgentAddr(to), window, cx) {
+            self.command_error("Send comments", &error, window, cx);
         }
-        if self.canvas_state.comment_sending.contains_key(target) {
-            return Err("These comments are already being sent".into());
-        }
+    }
+
+    /// Pastes the comments of `targets` (or the one in `only`) into `to`, and removes each only
+    /// once it was delivered.
+    fn deliver_comments(&mut self, targets: Vec<crate::comments::Target>, only: Option<crate::comments::CommentId>,
+        to: crate::comments::AgentAddr, window: &mut Window, cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let store = crate::comments::Store::app_home();
-        let delivery = store.send(&selected, to);
-        let ids = delivery.comment_ids.clone();
-        let current_target = target.clone();
-        let current_ids = ids.clone();
-        let send_target = target.clone();
+        let mut sent: Vec<(crate::comments::Target, Vec<crate::comments::CommentId>)> = Vec::new();
+        let mut delivery: Option<crate::comments::Delivery> = None;
+        for target in targets {
+            let mut selected = self.canvas_state.comment_sets.get(&target).ok_or("No comments to send")?.clone();
+            if let Some(id) = &only {
+                selected.comments.retain(|comment| &comment.id == id);
+            }
+            if selected.comments.is_empty() { continue; }
+            if self.canvas_state.comment_sending.contains_key(&target) {
+                return Err("These comments are already being sent".into());
+            }
+            let next = store.send(&selected, to.clone());
+            sent.push((target, next.comment_ids.clone()));
+            delivery = Some(match delivery { None => next, Some(all) => all.and(next) });
+        }
+        let delivery = delivery.ok_or("Add a comment before sending")?;
         let session = Rc::new(());
-        self.canvas_state.comment_sending.insert(target.clone(), session.clone());
-        let pane_key = pane.unwrap_or_else(|| format!("comment:{target:?}"));
+        for (target, _) in &sent { self.canvas_state.comment_sending.insert(target.clone(), session.clone()); }
+        let first = sent[0].0.clone();
+        let pane_key = self.comment_context(&first).0.unwrap_or_else(|| format!("comment:{first:?}"));
+        let current = sent.clone();
         self.paste_comment_message(
             delivery,
             pane_key,
             session,
-            move |this, _, session| this.canvas_state.comment_sending.get(&current_target)
-                .is_some_and(|current| Rc::ptr_eq(current, session))
-                && this.canvas_state.comment_sets.get(&current_target)
-                    .is_some_and(|set| current_ids.iter().all(|id| set.comments.iter().any(|comment| &comment.id == id))),
-            move |this, _, _, session, ids, result, window, cx| {
-                if this.canvas_state.comment_sending.get(&send_target).is_some_and(|current| Rc::ptr_eq(current, session)) {
-                    this.canvas_state.comment_sending.remove(&send_target);
-                }
-                if let Err(error) = result {
-                    if error.contains("not submitted") {
-                        this.remove_sent_comments(&send_target, ids, window, cx);
+            move |this, _, session| current.iter().all(|(target, ids)| {
+                this.canvas_state.comment_sending.get(target).is_some_and(|now| Rc::ptr_eq(now, session))
+                    && this.canvas_state.comment_sets.get(target)
+                        .is_some_and(|set| ids.iter().all(|id| set.comments.iter().any(|comment| &comment.id == id)))
+            }),
+            move |this, _, _, session, _, result, window, cx| {
+                for (target, _) in &sent {
+                    if this.canvas_state.comment_sending.get(target).is_some_and(|now| Rc::ptr_eq(now, session)) {
+                        this.canvas_state.comment_sending.remove(target);
                     }
-                    this.toast(Toast {
-                        title: if error.contains("not submitted") { "Comment is in the prompt, not submitted" } else { "Comment was not sent" }.into(),
-                        body: Some(error),
-                        level: Level::Error,
-                        action: this.comment_jump_action(&send_target),
-                    }, window, cx);
-                    return;
                 }
-                this.remove_sent_comments(&send_target, ids, window, cx);
+                let landed = match result {
+                    Ok(()) => true,
+                    Err(error) => {
+                        let landed = error.contains("not submitted");
+                        this.toast(Toast {
+                            title: if landed { "Comment is in the prompt, not submitted" } else { "Comment was not sent" }.into(),
+                            body: Some(error),
+                            level: Level::Error,
+                            action: this.comment_jump_action(&first),
+                        }, window, cx);
+                        landed
+                    }
+                };
+                if landed {
+                    for (target, ids) in &sent { this.remove_sent_comments(target, ids, window, cx); }
+                }
             },
             window,
             cx,
@@ -1276,7 +1308,7 @@ impl AppWindow {
 
     /// The agent a send for `target` goes to: the one asked for, else the menu's choice, the sole
     /// running agent, or the sole wired one.
-    fn comment_recipient(&self, target: &crate::comments::Target, recipient: Option<String>) -> Result<crate::comments::AgentAddr, String> {
+    pub(super) fn comment_recipient(&self, target: &crate::comments::Target, recipient: Option<String>) -> Result<crate::comments::AgentAddr, String> {
         let (pane, home, _) = self.comment_context(target);
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref());
         let explicit = self.canvas_state.comment_ui.get(target).and_then(|state| state.target.as_deref())
@@ -1386,6 +1418,11 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if name == "canvas.comments_target" {
+            self.canvas_state.comment_list_agent = Some(args["to"].as_str().ok_or("Comment recipient must be a terminal address")?.to_owned());
+            cx.notify();
+            return Ok(());
+        }
         let target = serde_json::from_value::<crate::comments::Target>(args["target"].clone())
             .map_err(|error| format!("invalid comment target: {error}"))?;
         let target = match target {

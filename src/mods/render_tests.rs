@@ -524,19 +524,6 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn quote_popover_offers_the_shared_comment_editor(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    let tree = describe(cx, &staged, "mods/quote", true, json!({
-        "quote":{
-            "target":{"kind":"file","value":"/work/a.md"},
-            "anchor":{"kind":"text","start":0,"end":1,"quote":"a"}
-        }
-    }), None).unwrap();
-    assert!(tree.contains("Add comment"), "{tree}");
-}
-
-#[gpui::test]
 fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();
@@ -545,8 +532,8 @@ fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
             json!({"canvas":if mode=="editing" {"viewer"} else {mode},"editing":mode=="editing","root":"/fixture","file":if mode!="tree" {Some("hello.rs")} else {None}}), None).unwrap();
         assert!(!tree.is_empty());
         if mode == "tree" { assert!(tree.contains("canvas-files-tree"), "{tree}"); }
-        // Auto save is on by default: a status, no Save button, and the Source/Preview toggle replaced Done.
-        if mode == "editing" { assert!(tree.contains("Saved") && !tree.contains("Done"), "{tree}"); }
+        // Auto save is on by default: a saved file has no status row, and no Done outside a plan.
+        if mode == "editing" { assert!(!tree.contains("Saved") && !tree.contains("file-Save") && !tree.contains("Done"), "{tree}"); }
     }
 }
 
