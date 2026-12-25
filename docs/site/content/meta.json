@@ -4,7 +4,7 @@
     "---canvas---", "canvas", "spaces", "panes", "terminals", "quick-commands", "keys",
     "---panes---", "files", "images-and-pdfs", "browser", "simulator", "visuals",
     "---agents---", "agents", "notifications", "wiring", "helpers", "quotes-and-comments", "plan-review", "teach-agents",
-    "---orchestrator---", "orchestrator", "actions-and-approvals", "instructions", "attachments", "models", "memory", "verification", "traces-and-evals",
+    "---orchestrator---", "orchestrator", "voice", "actions-and-approvals", "instructions", "attachments", "models", "memory", "verification", "traces-and-evals",
     "---make it yours---", "settings", "layouts-and-mods",
     "---reference---", "cli", "commands", "config-reference", "files-and-folders", "performance",
     "---help---", "updating", "troubleshooting", "security-and-privacy", "build-from-source"

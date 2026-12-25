@@ -49,6 +49,7 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 - **Expand orchestrator** fills the window.
 - Set `orchestrator.side = "left"` to move it across.
 - **+** adds [attachments](attachments) to a message.
+- The microphone [dictates](voice) a message.
 - `Up` in the input brings back your earlier messages.
 - Click the quiet line above a reply to read its reasoning and steps.
 - **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory** and **Edit instructions**.
