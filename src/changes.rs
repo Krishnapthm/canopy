@@ -472,6 +472,24 @@ mod tests {
             assert!(patch.contains(holds) && !cut, "{}: {patch}", file.path);
         }
         assert!(Arc::ptr_eq(&now, &snapshot(&source).unwrap()), "the same answer is the same read");
+
+        // A rename is one file gone and one added; a conflict says so.
+        run(&["add", "."]);
+        run(&["commit", "-qm", "two"]);
+        run(&["checkout", "-qb", "other"]);
+        std::fs::write(dir.join("staged"), "theirs\n").unwrap();
+        run(&["commit", "-qam", "theirs"]);
+        run(&["checkout", "-q", "-"]);
+        std::fs::write(dir.join("staged"), "ours\n").unwrap();
+        run(&["commit", "-qam", "ours"]);
+        assert!(!std::process::Command::new("git").arg("-C").arg(&dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "merge", "other"]).output().unwrap().status.success());
+        run(&["mv", "new file", "renamed"]);
+        let (merging, files) = read(&source);
+        let marks: Vec<_> = files.iter().map(|f| (f.0.as_str(), f.1)).collect();
+        assert_eq!(marks, vec![("new file", "D"), ("renamed", "A"), ("staged", "U")]);
+        let conflicted = merging.files.iter().find(|f| f.path == "staged").unwrap();
+        assert!(patch(&source, &merging, conflicted, true).unwrap().0.contains("theirs"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
