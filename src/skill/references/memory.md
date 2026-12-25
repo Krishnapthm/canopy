@@ -8,10 +8,13 @@ canopy memory search "sqlite state"        # top 5 files, one line each
 canopy memory read notes/sqlite.md
 canopy memory remember "Prefers short answers"
 canopy memory remember --project canopy "Epic 162 uses stacked PRs"
-canopy memory forget "lives in Berlin"     # tombstones it so it never comes back
+canopy memory forget "lives in Berlin"     # lists what would go; deletes nothing
+canopy memory forget "lives in Berlin" --yes   # removes it and tombstones it so it never comes back
 canopy memory list
 ```
 
+- `forget` matches whole words (`port` does not match "report"). Without `--yes` it only lists the
+  lines, or the file, that would go. Check the list, then add `--yes`.
 - A save over the file's cap is refused with "condense first": merge lines, then save again.
 - Secrets, ID numbers and account numbers are redacted on every save.
 - A helper's `remember` goes to its own scratch folder (`scratch/<terminal id>/`). The orchestrator

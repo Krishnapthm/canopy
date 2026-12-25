@@ -20,6 +20,13 @@ pub enum Proposal {
     Noop,
 }
 
+impl Proposal {
+    /// An empty `old` would match every line, so it would change the first one.
+    fn names_no_line(&self) -> bool {
+        matches!(self, Proposal::Update { old, .. } | Proposal::Supersede { old, .. } if old.trim().is_empty())
+    }
+}
+
 /// The proposals in a brain's reply: the first JSON array in it (models wrap it in prose or fences).
 pub fn parse_proposals(reply: &str) -> Result<Vec<Proposal>, String> {
     let (Some(a), Some(b)) = (reply.find('['), reply.rfind(']')) else { return Err("the tidy reply has no JSON list of proposals".into()) };
@@ -65,7 +72,7 @@ impl ReviewItem {
             "SUPERSEDE" => Proposal::Supersede { file, old, by },
             _ => return None,
         };
-        Some(ReviewItem { proposal, source, date })
+        (!proposal.names_no_line()).then_some(ReviewItem { proposal, source, date })
     }
 
     /// One line for lists and logs.
@@ -101,6 +108,7 @@ fn check(store: &Store, p: Proposal) -> Res<Proposal> {
         Proposal::Noop => (None, None),
     };
     if let Some(f) = file { Target::parse(f)?; }
+    if p.names_no_line() { return Err(MemoryError::Invalid("a proposal with an empty `old`".into())); }
     if let Some(t) = text {
         if t.is_empty() { return Err(MemoryError::Invalid("an empty proposal".into())); }
         if store.is_forgotten(t) { return Err(MemoryError::Forgotten); }

@@ -451,7 +451,7 @@ No arguments.
 
 ## `memory.forget`
 
-Forget a memory file (a path like notes/x.md relative to the memory folder): its lines are tombstoned in forgotten.md, then it is deleted, as `canopy memory forget` does. Only the person can run it.
+Forget a memory file (a path like notes/x.md relative to the memory folder): its lines are tombstoned in forgotten.md, then it is deleted, as `canopy memory forget --yes` does. Only the person can run it.
 
 | Argument | Required |
 |---|---|
