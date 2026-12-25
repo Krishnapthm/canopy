@@ -7,7 +7,7 @@ Voice in Canopy is dictation: you speak, and your words appear as text while you
 
 ## set up
 
-On macOS 26 or later there is nothing to set up. Canopy uses Apple's own speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
+On macOS 26 or later there is nothing to set up. Canopy uses `SpeechAnalyzer`, Apple's on-device speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
 
 To use another provider, open **Settings**, then **Voice**:
 
@@ -25,9 +25,16 @@ Click the microphone or press `Cmd+Shift+Space`, then say "start a Claude helper
 
 ## how it works
 
-A speech model turns sound into text, and only the text reaches your agent. Apple's model runs on your Mac, so your voice never leaves it. Any other provider receives your microphone while dictation is on.
+A speech model turns sound into text, and only the text reaches your agent. With Apple, all of it happens on your Mac:
 
-The names of your open panes, spaces and agents go along, so they are spelled right. Canopy never saves the audio, and keys stay in your system keychain.
+1. **Capture.** Canopy records the microphone through Core Audio as 24 kHz mono, 16-bit PCM (raw sound samples).
+2. **Bridge.** Canopy is written in Rust and Apple's API is Swift only, so a small Swift library inside the app passes the sound on. `AVAudioConverter` changes it to the format the model asks for.
+3. **Recognition.** `SpeechAnalyzer` from Apple's Speech framework runs a `DictationTranscriber`, the module made for dictation, with punctuation on.
+4. **Live words.** The transcriber sends volatile results, which are guesses it corrects as you go on, then a final result. Canopy replaces each guess in place.
+
+The names of your open panes, spaces and agents go in as `contextualStrings`, so they are spelled right. macOS stores the speech model, one per language, and shares it between apps. Canopy checks and downloads it through `AssetInventory`.
+
+With OpenAI or ElevenLabs, the same recording goes to their live transcription API over an encrypted WebSocket while dictation is on, and the names go along. Canopy never saves the audio, and keys stay in your system keychain.
 
 ## config
 
