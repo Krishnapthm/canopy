@@ -17,7 +17,7 @@ const MIN_CANVAS: f32 = 480.;
 /// How the surface shares the window this frame. Expanding only changes what is drawn: the layout
 /// keeps the size this gives it, so nothing under an expanded surface moves or reflows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Placement {
+pub(super) enum Placement {
     #[default]
     Hidden,
     /// Beside the layout, this wide.
@@ -63,6 +63,11 @@ impl AppWindow {
             Placement::Beside(width) => Some(width),
             Placement::Hidden | Placement::Narrow => None,
         }
+    }
+
+    /// Where it opens in a window `window` px wide.
+    pub(super) fn orchestrator_rest(&self, window: f32) -> Placement {
+        placement(window, true, self.canvas_state.doc.orchestrator.width.unwrap_or(self.person.orchestrator_width))
     }
 
     /// Which of the window's left and right edges the header holds this frame, and with them the
@@ -133,14 +138,14 @@ impl AppWindow {
         if open { self.sync_seen(cx); } else { self.bounds.borrow_mut().remove("cover:orchestrator"); }
         let layout = div().flex().flex_1().min_w_0().h_full().child(tree);
         let row = div().size_full().relative().flex();
-        // Shut, the width it had while open, which it slides out at.
+        // Shut, the width it had while open, which it slides out at, or shrinks into its icon at.
+        let side = self.sides.right;
         let width = match self.surface.place {
             Placement::Beside(width) => Some(width),
             Placement::Narrow => None,
             Placement::Hidden => {
-                let dock = self.canvas_state.doc.orchestrator;
-                match placement(window.viewport_size().width.into(), true, dock.width.unwrap_or(self.person.orchestrator_width)) {
-                    Placement::Beside(width) if !floats => Some(width),
+                match self.orchestrator_rest(window.viewport_size().width.into()) {
+                    Placement::Beside(width) if !floats || side.visible() => Some(width),
                     Placement::Beside(_) | Placement::Narrow | Placement::Hidden => return row.child(layout).into_any_element(),
                 }
             }
@@ -153,7 +158,7 @@ impl AppWindow {
             // "cover:" bounds hide the part of a native web view behind them (browser_mask.rs).
             div().id("orchestrator").debug_selector(|| "orchestrator".into()).track_focus(&self.surface.focus)
                 .relative().flex().flex_col().min_w_0()
-                .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("cover:orchestrator".into(), b); }, |_, _, _, _| {}).absolute().size_full())
+                .child(canvas(move |b, window, _| { bounds.borrow_mut().insert("cover:orchestrator".into(), window.drawn_bounds(b)); }, |_, _, _, _| {}).absolute().size_full())
                 .child(column)
         };
         let over = |surface: Stateful<Div>| surface.absolute().inset_0().occlude().bg(panel.background);
@@ -167,9 +172,13 @@ impl AppWindow {
         if floats {
             let unit = |n: f32| px(n * shell::scale());
             let gap = unit(panel.gap);
+            // The corner it shrinks into: the middle of its icon.
+            let half = unit(settings::get().shell.top / 2.);
+            let corner = [f32::from(window.viewport_size().width - gap - half), f32::from(gap + half)];
             return row.child(layout).map(|row| if self.surface.expanded { row.child(over(surface(column))) } else {
-                row.child(surface(column).absolute().top(gap).right(gap).bottom(gap).w(px(width)).occlude().surface(&panel, px(settings::ui_font_size())))
-                    .child(div().absolute().top(gap + unit(16.)).bottom(gap + unit(16.)).right(gap + px(width)).child(edge))
+                let layer = div().child(surface(column).absolute().top(gap).right(gap).bottom(gap).w(px(width)).occlude().surface(&panel, px(settings::ui_font_size())))
+                    .when(open, |d| d.child(div().absolute().top(gap + unit(16.)).bottom(gap + unit(16.)).right(gap + px(width)).child(edge)));
+                row.child(side.shrink(corner, layer))
             }).into_any_element();
         }
         // Expanded, the surface covers the window and a spacer keeps the layout's size.
