@@ -1,6 +1,7 @@
 # Modified for Canopy.
 # Builds and tests Canopy. PRs run Linux only, the cheapest runner; pushes to
-# main and manual runs (Actions tab > ci > Run workflow) add macOS and Windows.
+# main and manual runs (Actions tab > ci > Run workflow) add macOS.
+# Windows is off for now: nothing ships there yet.
 name: ci
 
 on:
@@ -23,13 +24,6 @@ env:
   RUST_TOOLCHAIN: 1.95.0
   ZIG_VERSION: 0.16.0
   BUN_VERSION: 1.4.4
-  # CI builds each commit once, so incremental state only bloats the cache.
-  CARGO_INCREMENTAL: "0"
-  UNOPTIMIZED: 'profile.dev.package."*".opt-level=0'
-  # Keep the mod renderer and interpreter on the normal dev optimization
-  # level so the full shortcuts render exercises its real frame budget.
-  MOD_RENDERER: 'profile.dev.package.gpui-shell.opt-level=2'
-  MOD_INTERPRETER: 'profile.dev.package.quickjs-jit-sys.opt-level=2'
 
 jobs:
   test:
@@ -37,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-22.04"]') || fromJSON('["ubuntu-22.04", "macos-15", "windows-2022"]') }}
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -48,33 +42,30 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # The commit before, to see what a PR changes.
+          fetch-depth: 2
+      # These need nothing from each other, so they install while the cache downloads.
+      - name: Start the toolchain and package installs
+        run: |
+          nohup rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update > "$RUNNER_TEMP/rust.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/rust.pid"
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Linux ]; then
+            nohup bash -c 'scripts/ci-apt libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+              libvulkan-dev mesa-vulkan-drivers libfontconfig-dev libfreetype-dev libxcb1-dev libclang-dev
+              echo $? > "$RUNNER_TEMP/apt.exit"' > "$RUNNER_TEMP/apt.log" 2>&1 &
+          fi
       # The Zig cache is not kept: ghostty's build output lives in target/.
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
           use-cache: false
 
-      - name: Linux packages
-        if: runner.os == 'Linux'
-        timeout-minutes: 10
-        run: |
-          scripts/ci-apt pkg-config clang libclang-dev \
-            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libvulkan-dev mesa-vulkan-drivers libfontconfig-dev libfreetype-dev
-      - name: Windows libclang
-        if: runner.os == 'Windows'
-        run: echo "LIBCLANG_PATH=C:/Program Files/LLVM/bin" >> "$GITHUB_ENV"
-
-      # The whole target/, so vendored crates (gpui, ghostty) are cached too.
-      # The key changes only with dependencies (and .gitattributes, which
-      # ci-sources answers with a full build), so a source-only push restores
-      # an exact hit and saves nothing. Any run may save on a miss: a PR then
-      # reuses its own cache, as GitHub scopes PR caches to that PR.
+      # The whole target/: dependencies, vendored crates (gpui, ghostty) and our
+      # own crate's incremental state, so a run compiles only what changed since
+      # main. Every push to main saves a new one. PRs only read: a PR's copy
+      # helps no other branch, and pushes main's out of the repository's 10 GB.
       - name: Restore build cache
-        id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: &cache-paths |
@@ -82,59 +73,54 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'vendor/**', 'crates/**', '.gitattributes', '.github/workflows/ci.yml') }}
-          restore-keys: build-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
+          key: tests-${{ matrix.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ github.sha }}
+          restore-keys: tests-${{ matrix.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
       # Checkout makes every file new; this marks unchanged ones old so Cargo
       # keeps their cached build.
       - run: scripts/ci-sources restore
-      # Unoptimized dependencies: a cold build takes minutes less.
+      - name: Wait for the installs
+        timeout-minutes: 10
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            until [ -f "$RUNNER_TEMP/apt.exit" ]; do sleep 0.5; done
+            cat "$RUNNER_TEMP/apt.log"
+            [ "$(cat "$RUNNER_TEMP/apt.exit")" = 0 ]
+          fi
+          while kill -0 "$(cat "$RUNNER_TEMP/rust.pid")" 2>/dev/null; do sleep 0.5; done
+          cat "$RUNNER_TEMP/rust.log"
+          rustc -V
       - name: Build tests
-        run: cargo test --locked --config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER" --no-run
+        run: cargo test --locked --no-run
       # Saved before the tests run, so a failing test still leaves a warm cache.
-      - name: Save build cache
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Record the build
+        if: github.event_name != 'pull_request'
         run: scripts/ci-sources record
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - if: github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *cache-paths
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: tests-${{ matrix.os }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ github.sha }}
 
-      # Linux renders the screenshot test with headless Vulkan. macOS and
-      # Windows skip it here: macOS runs it on a real window below, and
-      # Windows runners have no desktop.
+      # The screenshot test draws with headless Vulkan on Linux and in a real
+      # window on macOS.
       - name: Tests
+        env:
+          CANOPY_SHOT_NATIVE_TEST: ${{ runner.os == 'macOS' && '1' || '' }}
         run: |
-          profile=(--config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER")
-          if [ "$RUNNER_OS" = Linux ]; then
-            cargo test --locked "${profile[@]}" -- --test-threads 4
-          else
-            only=(--bins)
-            for t in tests/*.rs; do
-              name=$(basename "$t" .rs)
-              [ "$name" = shot_pixels ] || only+=(--test "$name")
-            done
-            if [ "$RUNNER_OS" = Windows ]; then
-              # Keep host scheduling of other tests out of the render deadline.
-              settings_test=mods::render_tests::settings_sections
-              cargo test --locked "${profile[@]}" "${only[@]}" -- --skip "$settings_test"
-              cargo test --locked "${profile[@]}" --bin canopy "$settings_test" -- --exact
-            else
-              cargo test --locked "${profile[@]}" "${only[@]}"
-            fi
-          fi
+          [ -n "$CANOPY_SHOT_NATIVE_TEST" ] || unset CANOPY_SHOT_NATIVE_TEST
+          cargo test --locked
+      # Compiles our crate once more, so a PR runs it only when it changes what
+      # the prototype is built on. main always runs it.
       - name: Check CEF prototype
         if: runner.os == 'Linux'
         run: |
-          profile=(--config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER")
-          cargo check --locked "${profile[@]}" --features cef-prototype
-          cargo test --locked "${profile[@]}" --features cef-prototype --bin canopy browser_cef::tests
-      - name: Screenshot pixels
-        if: runner.os == 'macOS'
-        timeout-minutes: 5
-        env:
-          CANOPY_SHOT_NATIVE_TEST: "1"
-        run: cargo test --locked --config "$UNOPTIMIZED" --config "$MOD_RENDERER" --config "$MOD_INTERPRETER" --test shot_pixels
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+            Cargo.toml Cargo.lock .github/workflows/ci.yml src/canophy/layout.rs \
+            src/window/canvas_view/browser.rs src/window/canvas_view/browser_cef.rs; then
+            echo "nothing the prototype is built on changed"
+            exit 0
+          fi
+          cargo test --locked --features cef-prototype --bin canopy browser_cef::tests
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: runner.os == 'Linux'
