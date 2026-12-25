@@ -97,6 +97,29 @@ impl SyntectHighlighter {
         })
     }
 
+    fn parse(&mut self, text: &str) {
+        let set = syntax_set();
+        let syntax = find_syntax(&set, self.language.as_ref())
+            .unwrap_or_else(|| set.find_syntax_plain_text());
+        let mut parser = ParseState::new(syntax);
+        let mut scopes = ScopeStack::new();
+        let mut offset = 0;
+        self.highlights.clear();
+
+        for line in LinesWithEndings::from(text) {
+            if let Ok(operations) = parser.parse_line(line, &set) {
+                let mut cursor = 0;
+                for (index, operation) in operations {
+                    self.push_highlight(offset + cursor..offset + index, &scopes);
+                    let _ = scopes.apply(&operation);
+                    cursor = index;
+                }
+                self.push_highlight(offset + cursor..offset + line.len(), &scopes);
+            }
+            offset += line.len();
+        }
+    }
+
     fn push_highlight(&mut self, range: Range<usize>, scopes: &ScopeStack) {
         if range.is_empty() {
             return;
@@ -132,29 +155,10 @@ impl InputHighlighter for SyntectHighlighter {
         cx: &mut Context<EditorState>,
     ) {
         let_go_when_unused(kept_after(edit, text.len()), cx);
-        let set = syntax_set();
         // `syntect` has no incremental mode, so the whole document is reparsed.
         // Read the rope once and reuse that string for folding too.
         let text = text.to_string();
-        let syntax = find_syntax(&set, self.language.as_ref())
-            .unwrap_or_else(|| set.find_syntax_plain_text());
-        let mut parser = ParseState::new(syntax);
-        let mut scopes = ScopeStack::new();
-        let mut offset = 0;
-        self.highlights.clear();
-
-        for line in LinesWithEndings::from(&text) {
-            if let Ok(operations) = parser.parse_line(line, &set) {
-                let mut cursor = 0;
-                for (index, operation) in operations {
-                    self.push_highlight(offset + cursor..offset + index, &scopes);
-                    let _ = scopes.apply(&operation);
-                    cursor = index;
-                }
-                self.push_highlight(offset + cursor..offset + line.len(), &scopes);
-            }
-            offset += line.len();
-        }
+        self.parse(&text);
 
         self.fold_ranges = if folding {
             brace_fold_ranges(&text)
@@ -178,6 +182,20 @@ impl InputHighlighter for SyntectHighlighter {
     fn fold_ranges_for_edit(&self, _: Range<usize>, _: &Rope) -> Vec<FoldRange> {
         self.fold_ranges.clone()
     }
+}
+
+/// HERDR: the highlight names of `text` in `language` (a name or a file extension), sorted and
+/// non-overlapping byte ranges, for hosts that color text outside an editor. Any thread. Empty for
+/// an unknown language. Call [`release_syntax`] after, or the definitions stay loaded.
+pub fn highlight_names(language: &str, text: &str) -> Vec<(Range<usize>, &'static str)> {
+    let Some(mut highlighter) = SyntectHighlighter::new(language) else { return Vec::new() };
+    highlighter.parse(text);
+    highlighter.highlights
+}
+
+/// HERDR: drops the syntax definitions once nothing has used them for a few seconds.
+pub fn release_syntax(cx: &mut gpui::App) {
+    let_go_when_unused(KEPT_AFTER_OPENING, cx);
 }
 
 /// Turn the highlights overlapping `range` into gap-free style runs.

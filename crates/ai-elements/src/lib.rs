@@ -21,6 +21,7 @@ mod command;
 mod confirmation;
 mod context;
 mod conversation;
+mod diff;
 mod icon;
 mod inline;
 mod label;
@@ -58,6 +59,7 @@ pub use command::{Command, CommandEvent, CommandGroup, CommandItem, RowContent, 
 pub use confirmation::{APPROVE, Confirmation, ConfirmationState, REJECT};
 pub use context::{ContextUsage, Costs, Usage};
 pub use conversation::{Conversation, ConversationEmptyState, ConversationState};
+pub use diff::{DiffColors, DiffHeader, DiffLine, DiffRow, DiffSide, FileDiff, LineKind, OnComment, changed_ranges, diff_body, diff_end, diff_gap, diff_line, diff_pair, diff_rows};
 pub use icon::{Icon, Logo, Spinner};
 pub use inline::Sentence;
 pub use label::Label;
