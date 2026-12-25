@@ -794,8 +794,9 @@ impl TerminalView {
         self.grid.borrow_mut().vt.frame().rows[0].iter().map(|cell| cell.text.as_str()).collect()
     }
 
-    /// Output is drawn on a shared clock (~30 a second), so panes printing
-    /// out of step share window frames; right after typing, at once.
+    /// Output is drawn on a shared clock (30 a second, 20 while another app is in front), so panes
+    /// printing out of step share window frames, with the spinners' steps too; right after typing,
+    /// at once.
     fn redraw_soon(&mut self, cx: &mut Context<Self>) {
         if self.typed_at.get().is_some_and(|t| t.elapsed() < Duration::from_millis(200)) {
             if !self.redraw_queued {
@@ -814,7 +815,9 @@ impl TerminalView {
         });
         if start {
             cx.spawn(async |_, cx| {
-                cx.background_executor().timer(Duration::from_millis(33)).await;
+                let frames = if cx.update(|cx| cx.active_window().is_some()) { 3 } else { 2 };
+                let tick = gpui_shell::until_tick(cx.background_executor().now(), Duration::from_millis(100) / frames);
+                cx.background_executor().timer(tick).await;
                 for view in OUTPUT_CLOCK.with(|c| std::mem::take(&mut *c.borrow_mut())) {
                     let _ = view.update(cx, |_, cx| cx.notify());
                 }

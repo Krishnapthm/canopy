@@ -1454,7 +1454,7 @@ fn materialize_component(
                 let turn = (loop_clock_ms() % ms) / ms;
                 image = image.with_transformation(gpui::Transformation::rotate(gpui::radians((turn * std::f64::consts::TAU) as f32)));
                 // ~10 fps: a small spinner looks the same, and each step redraws its whole view.
-                wake_view_after(Duration::from_millis(100), window, cx);
+                wake_view_after(until_tick(std::time::Instant::now(), Duration::from_millis(100)), window, cx);
             }
             image.into_any_element()
         }
@@ -2786,7 +2786,7 @@ pub(in crate::materialize) fn resolve_ops(
 
 // HERDR: looping animation, run here and never in the script. A view with a
 // loop asks to be drawn again when its next value is due (the next frame of
-// `frames`, ~30 fps for `loop`), so a spinner costs one native redraw of its
+// `frames`, ~30 fps for `loop`, ~10 when it fades), so a spinner costs one native redraw of its
 // view per step and nothing while the view isn't drawn.
 struct Loop {
     property: MotionProperty,
@@ -2796,10 +2796,18 @@ struct Loop {
     easing: String,
 }
 
+static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 /// One clock for every view, so spinners in different mods turn together.
 fn loop_clock_ms() -> f64 {
-    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+/// HERDR: how long from `now` to the next multiple of `step` on that clock. Whatever repeats waits
+/// for it, so spinners and terminal output share window frames instead of each drawing its own.
+pub fn until_tick(now: std::time::Instant, step: Duration) -> Duration {
+    let since = now.saturating_duration_since(*EPOCH.get_or_init(std::time::Instant::now));
+    step - Duration::from_nanos((since.as_nanos() % step.as_nanos()) as u64)
 }
 
 thread_local! {
@@ -2937,7 +2945,7 @@ pub(crate) fn spin_layer(view: gpui::EntityId) -> AnyElement {
                     let _ = window.paint_svg(s.bounds, s.path, None, matrix, s.color, cx);
                 });
             }
-            wake_view_after(Duration::from_millis(100), window, cx);
+            wake_view_after(until_tick(std::time::Instant::now(), Duration::from_millis(100)), window, cx);
         },
     )
     .absolute()
@@ -3010,7 +3018,9 @@ fn apply_loops<'a>(behavior: &'a Behavior, refinement: &mut StyleRefinement, win
             MotionProperty::Left => refinement.inset.left = Some(gpui::px(value).into()),
             MotionProperty::Top => refinement.inset.top = Some(gpui::px(value).into()),
         }
-        next = next.min(1000.0 / 30.0);
+        // HERDR: movement needs 30 fps; a fade looks the same at the spinners' ~10, in their frames.
+        let step = Duration::from_millis(100) / if l.property == MotionProperty::Opacity { 1 } else { 3 };
+        next = next.min(until_tick(std::time::Instant::now(), step).as_secs_f64() * 1000.0);
     }
     wake_view_after(Duration::from_secs_f64(next.max(1.0) / 1000.0), window, cx);
     text

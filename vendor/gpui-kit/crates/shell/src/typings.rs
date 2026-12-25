@@ -1886,7 +1886,7 @@ const ELEMENT_METHODS: &str = r#"    /**
     frames<Self extends Element>(this: Self, list: string[], ms: number): Self;
     /**
      * Swings a property between `from` and `to` and back every `period` ms,
-     * forever (a pulse). Runs natively at about 30 fps, only while drawn.
+     * forever (a pulse). Runs natively at about 30 fps (opacity about 10), only while drawn.
      */
     loop<Self extends Element>(this: Self, property: import("gpui-shell").MotionProperty, policy: import("gpui-shell").LoopPolicy): Self;
     /**

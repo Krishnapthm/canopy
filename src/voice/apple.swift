@@ -40,11 +40,31 @@ private func describe(_ error: Error) -> String { (error as? Failure)?.text ?? e
 
 /// Live dictation in `language`, a code such as `en`, or the system's language when it is empty.
 @available(macOS 26, *)
-private func transcriber(_ language: String) async -> DictationTranscriber? {
+private func transcriber(_ language: String) async -> (DictationTranscriber, Locale)? {
     let wanted = language.isEmpty ? Locale.current : Locale(identifier: language)
     guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: wanted) else { return nil }
-    return DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
-                                reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [])
+    return (DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
+                                 reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: []), locale)
+}
+
+/// macOS lets an app hold only a few languages: gives up the oldest when there is no room.
+@available(macOS 26, *)
+private func makeRoom(for locale: Locale) async {
+    let held = await AssetInventory.reservedLocales
+    if !held.contains(locale), held.count >= AssetInventory.maximumReservedLocales, let old = held.first {
+        await AssetInventory.release(reservedLocale: old)
+    }
+}
+
+/// What the speech model is up to. macOS calls a model that is already on this Mac (from the
+/// keyboard's dictation or another app) not installed until this app reserves its language.
+@available(macOS 26, *)
+private func inventory(_ transcriber: DictationTranscriber, _ locale: Locale) async -> AssetInventory.Status {
+    let status = await AssetInventory.status(forModules: [transcriber])
+    guard status == .supported, await DictationTranscriber.installedLocales.contains(locale) else { return status }
+    await makeRoom(for: locale)
+    _ = try? await AssetInventory.reserve(locale: locale)
+    return await AssetInventory.status(forModules: [transcriber])
 }
 
 @available(macOS 26, *)
@@ -70,8 +90,8 @@ private final class Dictation: @unchecked Sendable {
     func cancel() { audio.finish(); task?.cancel() }
 
     private static func run(_ language: String, _ hints: [String], _ heard: AsyncStream<Data>, _ target: Target) async throws {
-        guard let transcriber = await transcriber(language) else { throw Failure(text: "Apple dictation does not support this language") }
-        guard await AssetInventory.status(forModules: [transcriber]) == .installed else { return target.send(Kind.needsDownload) }
+        guard let (transcriber, locale) = await transcriber(language) else { throw Failure(text: "Apple dictation does not support this language") }
+        guard await inventory(transcriber, locale) == .installed else { return target.send(Kind.needsDownload) }
         guard let input = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true),
               let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: input),
               let converter = AVAudioConverter(from: input, to: format) else { throw Failure(text: "no audio format fits") }
@@ -137,8 +157,8 @@ public func speechStatus(_ language: UnsafePointer<CChar>, _ context: UnsafeMuta
     let (language, target) = (String(cString: language), Target(context: context, report: report))
     guard #available(macOS 26, *) else { return target.send(Status.unsupported) }
     Task {
-        guard let transcriber = await transcriber(language) else { return target.send(Status.unsupported) }
-        switch await AssetInventory.status(forModules: [transcriber]) {
+        guard let (transcriber, locale) = await transcriber(language) else { return target.send(Status.unsupported) }
+        switch await inventory(transcriber, locale) {
         case .installed: target.send(Status.ready)
         case .downloading: target.send(Status.downloading)
         case .supported: target.send(Status.needsDownload)
@@ -155,7 +175,8 @@ public func speechDownload(_ language: UnsafePointer<CChar>, _ context: UnsafeMu
     guard #available(macOS 26, *) else { return target.send(Kind.failed, 0, "Apple dictation needs macOS 26") }
     Task {
         do {
-            guard let transcriber = await transcriber(language) else { throw Failure(text: "Apple dictation does not support this language") }
+            guard let (transcriber, locale) = await transcriber(language) else { throw Failure(text: "Apple dictation does not support this language") }
+            await makeRoom(for: locale)
             try await AssetInventory.assetInstallationRequest(supporting: [transcriber])?.downloadAndInstall()
             target.send(Kind.done)
         } catch {

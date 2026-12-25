@@ -58,8 +58,9 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 | An agent, over wired panes | Message, read, group, close |
 | Any agent | List panes |
 
-Some commands destroy something that does not come back, so agents cannot run them just because they can reach Canopy:
+Some commands decide something for you or destroy something that does not come back, so agents cannot run them just because they can reach Canopy:
 
+- Only you: approve a plan or ask for changes to it.
 - Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through Canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
 - Also an agent wired to the pane: close one of its browser tabs, or shut down its simulator.
 

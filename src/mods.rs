@@ -556,6 +556,8 @@ pub enum Request {
         reply: std::sync::mpsc::Sender<Value>,
     },
     PlanReviewClosed(crate::plan_review::ReviewId),
+    /// The session's plan was approved, here or in its own chooser.
+    PlanAnswered(crate::plan_review::SessionId),
     PlanEdit {
         id: crate::plan_review::ReviewId,
         request: crate::plan_review::EditRequest,

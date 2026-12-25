@@ -312,6 +312,16 @@ List every pane on the canvas: id, kind, name, project, group, status, role, par
 | `group` | no |
 | `lines` | no |
 
+## `plan.decide`
+
+Decide the plan under review at path: review is the number of the review shown, action is accept, accept_with_comments or {"request_changes": null}. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+| `review` | yes |
+| `action` | yes |
+
 ## `chat.toggle`
 
 Show or hide the orchestrator, the chat at the window's edge (orchestrator.side). Showing it puts the keyboard in its input; hiding it gives the keyboard back. Only the person can run it.

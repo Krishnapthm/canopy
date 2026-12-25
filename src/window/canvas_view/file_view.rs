@@ -456,7 +456,7 @@ impl AppWindow {
             .then(|| self.file_outline(&path, &host, y, cx)).flatten();
         body.relative().flex().child(div().flex_none().children(outline))
             .child(div().relative().flex_1().min_w_0().h_full().child(preview).child(marker)
-                .when_some(self.file_comment_layer(&target, &key, cx), |body, layer| body.child(layer)))
+                .when_some(self.file_comment_layer(&target, &host, &key, cx), |body, layer| body.child(layer)))
             .into_any_element()
     }
 
@@ -473,10 +473,13 @@ impl AppWindow {
         cx.notify();
     }
 
-    fn file_comment_layer(&self, target: &crate::comments::Target, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let set = self.canvas_state.comment_sets.get(target)?;
-        if set.comments.is_empty() && !self.canvas_state.comment_drafts.contains_key(target) { return None; }
-        let header = self.comment_header(target, cx);
+    fn file_comment_layer(&self, target: &crate::comments::Target, host: &FileHost, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.canvas_state.has_comments(target) { return None; }
+        // The panel draws it in its own header row (`render`).
+        let header = match host {
+            FileHost::Panel => None,
+            FileHost::Card { .. } => self.comment_header(target, cx),
+        };
         let cards = self.comment_cards(target, cx);
         let bounds = self.bounds.borrow().get(key).copied();
         let point = self.canvas_state.comment_points.get(target).copied();
@@ -489,7 +492,8 @@ impl AppWindow {
         let top = (at[1] + 8.).clamp(8., (height - 104.).max(8.));
         let active = self.canvas_state.text_comment_editor.as_ref().filter(|(open, _)| open == target).cloned();
         Some(div().absolute().top_0().left_0().size_full()
-            .when_some(header, |layer, header| layer.child(div().absolute().top(px(6.)).right(px(8.)).child(header)))
+            .when_some(header, |layer, header| layer.child(div().absolute().top(px(6.)).right(px(8.))
+                .rounded(px(ui::RADIUS_SM)).border_1().border_color(c("border")).bg(c("popover")).child(header)))
             .when_some(active.zip(cards.into_iter().next()), |layer, ((target, id), card)| {
                 layer.child(div().absolute().left(px(left)).top(px(top)).w(px(card_width)).child(card)
                     .debug_selector(|| "file-comment-editor".into())

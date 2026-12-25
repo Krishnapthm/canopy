@@ -21,6 +21,7 @@ from ctypes import wintypes
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -99,6 +100,28 @@ import time
 for i in range(30000):
     print(f"\033[3{i % 7 + 1}m{i:6}\033[0m the agent read the diff, ran the tests and wrote a careful patch for file {i * 7919 % 1000}.rs")
 time.sleep(1e6)
+"""
+
+
+# An agent's screen, busy as the file says: "idle", "quiet" (working, printing nothing)
+# or "working" (its status line redrawn 10 times a second, a new line now and then).
+CREW = r"""
+import sys, time, itertools
+w = sys.stdout.write
+for i in range(60):
+    w(f"\033[3{i % 7 + 1}m{i:3}\033[0m the agent read the diff, ran the tests and wrote a careful patch\r\n")
+shown = None
+for n in itertools.count():
+    mode = open(sys.argv[1]).read()
+    if mode != shown:
+        shown = mode
+        w(f"\033]7501;state={'idle' if mode == 'idle' else 'working'}:app=pi\033\\")
+    if mode == "working":
+        if n % 20 == 0:
+            w(f"\r\033[2K{n:5} another line of output\r\n")
+        w(f"\r\033[2K\033[36m{'|/-+'[n % 4]}\033[0m working {n // 10}s  esc to interrupt")
+    sys.stdout.flush()
+    time.sleep(0.1)
 """
 
 
@@ -473,16 +496,35 @@ def measure(name, app, seconds, sample):
     return row
 
 
+def reply_ms(name):
+    """How long the window takes to answer: 100 `status` requests, 50 ms apart. The
+    main thread answers them between frames, so it's also what a key press waits."""
+    took = []
+    for _ in range(100):
+        time.sleep(0.05)
+        with socket.socket(socket.AF_UNIX) as s:
+            start = time.monotonic()
+            s.connect(f"{ROOT}/home/canopy.sock")
+            s.sendall(b'{"status": true}\n')
+            while not s.recv(65536).endswith(b"\n"):
+                pass
+            took.append((time.monotonic() - start) * 1000)
+    took.sort()
+    print(f"{name:16} reply: median {took[50]:.1f} ms, 95th {took[95]:.1f} ms, worst {took[-1]:.1f} ms", flush=True)
+    return {"reply_ms": round(took[50], 1), "reply_p95_ms": round(took[95], 1), "reply_max_ms": round(took[-1], 1)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bin", default=os.path.join(HERE, "..", "target", "release", "canopy.exe" if sys.platform == "win32" else "canopy"))
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--zoom", type=float, default=1.0)
-    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "memory", "memory-long"], default="all",
+    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "agents", "memory", "memory-long"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
                     "titles: eight agents whose titles spin after a prefix; "
                     "panes: ten shells on the canvas, one of them a plain spinner; "
+                    "agents: twelve agents on the canvas, all idle, one working in silence, all working; "
                     "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane; "
                     "memory-long: a day of use in short: a still window, zooming, full histories, then everything closed")
     ap.add_argument("--bare", action="store_true", help="macOS: start the app without its bundle's environment")
@@ -566,6 +608,30 @@ def main():
             rows.append(measure("ten-idle-shells", app.pid, a.seconds, a.sample))
             do(bin, "tab.new", {"name": "spin", "argv": [sys.executable, "-u", "-c", SPINNER]})
             rows.append(measure("ten-shells-one-spinner", app.pid, a.seconds, a.sample))
+            return
+        if a.set == "agents":
+            def mode(value, only=range(12)):
+                for i in only:
+                    with open(f"{ROOT}/mode{i}", "w") as f:
+                        f.write(value)
+            with open(f"{ROOT}/crew.py", "w") as f:
+                f.write(CREW)
+            mode("idle")
+            crew = lambda i: {"name": f"agent{i}", "argv": [sys.executable, "-u", f"{ROOT}/crew.py", f"{ROOT}/mode{i}"]}
+            do(bin, "space.new", crew(0) | {"folder": ROOT})
+            for i in range(1, 12):
+                do(bin, "tab.new", crew(i))
+            do(bin, "canvas.space", {"direction": "1"})
+            time.sleep(3)  # every agent is on the canvas, and the camera at rest
+            # Fitting twice from the same camera goes back, so step away from it first.
+            for command, args in (("arrange", {"layout": "tidy"}), ("zoom_in", None), ("fit_all", None)):
+                do(bin, f"canvas.{command}", args)
+                time.sleep(1)
+            for pane in ("t1", "t12"):  # fails when it's off screen: every run must draw all twelve
+                do(bin, "canvas.pane_shot", {"pane": pane, "path": f"{ROOT}/{pane}.png"})
+            for name, value, only in (("twelve-idle", "idle", ()), ("one-quiet", "quiet", (0,)), ("twelve-working", "working", range(12))):
+                mode(value, only)
+                rows.append(measure(name, app.pid, a.seconds, a.sample) | reply_ms(name))
             return
         if a.set == "memory":
             # The fixed scene of docs/canopy/benchmarks.md plus an agent's
