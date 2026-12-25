@@ -358,6 +358,14 @@ mod tests {
         cx.simulate_mouse_move(button.center(), None, Default::default());
         cx.simulate_click(button.center(), Default::default());
         assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("open **it**"));
+        // Typed lines stay lines: markdown would fold these five into two paragraphs.
+        chat.update(cx, |chat, cx| chat.apply(vec![json!({"name": "history", "args": {"entries": [
+            {"kind": "user", "text": "one"}, {"kind": "user", "text": "one\ntwo\n\n\nfive"}]}})], cx)).unwrap();
+        cx.run_until_parked();
+        let height = |cx: &mut gpui::VisualTestContext, bubble| cx.debug_bounds(bubble).unwrap().size.height;
+        assert_eq!(height(cx, "chat-user-bubble-1") - height(cx, "chat-user-bubble-0"), px(80.));
+        chat.update(cx, |chat, cx| chat.apply(vec![json!({"name": "history", "args": {"entries": [
+            {"kind": "user", "text": "open **it**"}]}})], cx)).unwrap();
         view.update_in(cx, |this, window, cx| this.open_orchestrator(true, window, cx));
         cx.run_until_parked();
         cx.simulate_keystrokes("up");
@@ -503,6 +511,17 @@ mod tests {
         settle(cx);
         assert_eq!(cx.debug_bounds("orchestrator").unwrap().size.width, px(700.));
         assert_eq!(canvas(cx).1, 700.);
+
+        // A narrow window: what the user asks to see is not left behind the surface.
+        let open = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.orchestrator.open);
+        view.update_in(cx, |this, window, cx| this.show_full_size("f1", window, cx));
+        assert!(!open(cx), "an opened pane");
+        toggle(cx);
+        view.update_in(cx, |this, window, cx| { this.run_as("pane.focus", json!({"pane": "f1"}), false, window, cx); });
+        assert!(open(cx), "an agent's ask leaves it");
+        view.update_in(cx, |this, window, cx| { this.run_as("pane.focus", json!({"pane": "f1"}), true, window, cx); });
+        assert!(!open(cx), "a jump to a pane");
+        toggle(cx);
 
         // Closing from elsewhere leaves the keyboard where the user put it.
         view.update_in(cx, |this, window, cx| this.panel_paste_focus.focus(window, cx));

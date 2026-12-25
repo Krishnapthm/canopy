@@ -26,6 +26,8 @@ const TEXT_LIMIT: usize = 200;
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Question,
+    /// The agent sat idle and asks to be looked at; not necessarily a question.
+    Waiting,
     Permission,
     Finished,
     Usage,
@@ -59,7 +61,7 @@ impl Notice {
         notice.text = notice.text.as_deref().map(clean).filter(|t| !t.is_empty());
         match notice.kind {
             Kind::Note => { notice.text.as_ref()?; }
-            Kind::Question | Kind::Permission | Kind::Finished | Kind::Usage | Kind::Failed => notice.text = None,
+            Kind::Question | Kind::Waiting | Kind::Permission | Kind::Finished | Kind::Usage | Kind::Failed => notice.text = None,
         }
         Some(notice)
     }
@@ -72,7 +74,8 @@ pub fn from_hook(event: &str, payload: &Value) -> Option<Kind> {
         // Claude Code `Notification`: `notification_type` says why.
         "claude-notification" => match payload["notification_type"].as_str()? {
             "permission_prompt" => Some(Kind::Permission),
-            "idle_prompt" | "elicitation_dialog" => Some(Kind::Question),
+            "idle_prompt" => Some(Kind::Waiting),
+            "elicitation_dialog" => Some(Kind::Question),
             _ => None,
         },
         // Claude Code `StopFailure`: a rate limit is usage, anything else a failure.
@@ -155,18 +158,44 @@ pub fn cli(args: &[String]) -> i32 {
     }
 }
 
-/// A Linux desktop notification through `notify-send`. False when it is not installed (or
-/// fails to start): the caller falls back to a toast. Text goes as arguments, never a shell line.
+/// What a pane's last notification went out as, so a [`Decision::Replace`] can take its place.
+#[derive(Clone, Debug, Default)]
+pub struct Delivered {
+    /// The in-app toast's overlay id.
+    pub toast: Option<String>,
+    /// The id `notify-send` printed, once it has.
+    #[cfg(not(target_os = "macos"))]
+    pub banner: Banner,
+}
+
+/// Where `notify-send`'s thread leaves the id of the notification it sent.
 #[cfg(not(target_os = "macos"))]
-pub fn notify_send(title: &str, body: &str) -> bool {
-    let child = std::process::Command::new("notify-send")
-        .args(["--app-name=Canopy", "--", title, body])
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-        .spawn();
-    match child {
-        Ok(mut child) => { std::thread::spawn(move || { let _ = child.wait(); }); true }
-        Err(_) => false,
-    }
+pub type Banner = std::sync::Arc<std::sync::OnceLock<u32>>;
+
+/// A Linux desktop notification through `notify-send`, in place of `replaces` when given. False
+/// when it is not installed (or fails to start): the caller falls back to a toast. Text goes as
+/// arguments, never a shell line.
+#[cfg(not(target_os = "macos"))]
+pub fn notify_send(title: &str, body: &str, replaces: Option<u32>, sent: Banner) -> bool {
+    use std::process::{Command, Stdio};
+    let command = |flags: &[String]| {
+        let mut command = Command::new("notify-send");
+        command.arg("--app-name=Canopy").args(flags).args(["--", title, body])
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+    };
+    let mut flags = vec!["--print-id".to_owned()];
+    flags.extend(replaces.map(|id| format!("--replace-id={id}")));
+    let Ok(child) = command(&flags).stdout(Stdio::piped()).spawn() else { return false };
+    let mut plain = command(&[]);
+    std::thread::spawn(move || match child.wait_with_output() {
+        Ok(out) if out.status.success() => {
+            if let Some(id) = String::from_utf8_lossy(&out.stdout).trim().parse().ok() { let _ = sent.set(id); }
+        }
+        // An older notify-send does not know these flags and sent nothing: send it without them.
+        Ok(_) | Err(_) => { let _ = plain.status(); }
+    });
+    true
 }
 
 /// What the window remembers about one terminal's notifications.
@@ -208,7 +237,7 @@ pub enum Decision {
 fn enabled(kind: Kind, cfg: &Notify) -> bool {
     match kind {
         Kind::Note => cfg.written,
-        Kind::Question => cfg.templated && cfg.question,
+        Kind::Question | Kind::Waiting => cfg.templated && cfg.question,
         Kind::Permission => cfg.templated && cfg.permission,
         Kind::Finished => cfg.templated && cfg.finished,
         Kind::Usage => cfg.templated && cfg.usage,
@@ -236,7 +265,7 @@ pub fn decide(prior: &Pane, event: &Event, turn: u64, now: u64, cfg: &Notify) ->
             } else if n.kind == Kind::Finished && shown.iter().any(|s| matches!(s, Shown::Notice(Kind::Note, _))) {
                 // The agent's own words already told the person.
                 Decision::Drop
-            } else if shown.iter().any(|s| matches!(s, Shown::Notice(Kind::Usage | Kind::Failed | Kind::Question | Kind::Permission, _))) && n.kind == Kind::Finished {
+            } else if shown.iter().any(|s| matches!(s, Shown::Notice(Kind::Usage | Kind::Failed | Kind::Question | Kind::Waiting | Kind::Permission, _))) && n.kind == Kind::Finished {
                 // A turn that stopped for a reason does not also "finish".
                 Decision::Drop
             } else if shown.is_empty() {
@@ -253,7 +282,7 @@ pub fn decide(prior: &Pane, event: &Event, turn: u64, now: u64, cfg: &Notify) ->
     let needs_you = match event {
         Event::Generic { needs_you } => *needs_you,
         Event::Notice(n) => match n.kind {
-            Kind::Question | Kind::Permission | Kind::Usage | Kind::Failed => true,
+            Kind::Question | Kind::Waiting | Kind::Permission | Kind::Usage | Kind::Failed => true,
             Kind::Finished | Kind::Note => false,
         },
     };
@@ -291,6 +320,7 @@ impl Pane {
 pub fn copy(notice: &Notice, name: &str, place: Option<&str>) -> (String, &'static str, Option<String>) {
     let (title, level) = match notice.kind {
         Kind::Question => (format!("{name} has a question"), "error"),
+        Kind::Waiting => (format!("{name} is waiting for you"), "error"),
         Kind::Permission => (format!("{name} wants your approval"), "error"),
         Kind::Finished => (format!("{name} finished"), "info"),
         Kind::Usage => (format!("{name} hit its usage limit"), "error"),
@@ -300,7 +330,7 @@ pub fn copy(notice: &Notice, name: &str, place: Option<&str>) -> (String, &'stat
     let body = match notice.kind {
         // A note's attribution says who wrote it.
         Kind::Note => Some(place.map_or_else(|| name.to_owned(), |p| format!("{name} in {p}"))),
-        Kind::Question | Kind::Permission | Kind::Finished | Kind::Usage | Kind::Failed => place.map(|p| format!("in {p}")),
+        Kind::Question | Kind::Waiting | Kind::Permission | Kind::Finished | Kind::Usage | Kind::Failed => place.map(|p| format!("in {p}")),
     };
     (title, level, body)
 }
@@ -326,7 +356,7 @@ mod tests {
     fn each_hook_maps_to_one_kind() {
         let note = |t: &str| json!({"notification_type": t});
         assert_eq!(from_hook("claude-notification", &note("permission_prompt")), Some(Kind::Permission));
-        assert_eq!(from_hook("claude-notification", &note("idle_prompt")), Some(Kind::Question));
+        assert_eq!(from_hook("claude-notification", &note("idle_prompt")), Some(Kind::Waiting));
         assert_eq!(from_hook("claude-notification", &note("elicitation_dialog")), Some(Kind::Question));
         assert_eq!(from_hook("claude-notification", &note("auth_success")), None);
         assert_eq!(from_hook("claude-notification", &json!({})), None);
@@ -440,6 +470,7 @@ mod tests {
     fn words_come_from_the_kind_and_the_program() {
         let q = Notice { kind: Kind::Question, turn: None, text: None, at: 1 };
         assert_eq!(copy(&q, "Claude Code", Some("api / main")), ("Claude Code has a question".into(), "error", Some("in api / main".into())));
+        assert_eq!(copy(&Notice { kind: Kind::Waiting, ..q.clone() }, "Claude Code", None).0, "Claude Code is waiting for you");
         let p = Notice { kind: Kind::Permission, ..q.clone() };
         assert_eq!(copy(&p, "Codex", None).0, "Codex wants your approval");
         assert_eq!(copy(&Notice { kind: Kind::Finished, ..q.clone() }, "Codex", None), ("Codex finished".into(), "info", None));

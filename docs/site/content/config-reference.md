@@ -236,7 +236,7 @@ A mistake never loses your other settings. A broken file keeps the last good val
 | `written` | `true` | Show the short notes agents send with canopy notify. |
 | `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
 | `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
-| `question` | `true` | Notify when an agent has a question for you. |
+| `question` | `true` | Notify when an agent has a question for you, or sits idle waiting for you. |
 | `permission` | `true` | Notify when an agent asks for your permission. |
 | `finished` | `true` | Notify when an agent finishes a turn while you are elsewhere. |
 | `usage` | `true` | Notify when an agent hits its usage limit. |

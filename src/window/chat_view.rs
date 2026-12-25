@@ -881,7 +881,9 @@ impl ChatPane {
         });
         let message = ai::Message::new(("chat-message", ix), ai::Role::User).children(cards);
         if typed.is_empty() { return message.into_any_element(); }
-        let body = self.text(ix, typed, cx);
+        // The person's own words, as typed: line breaks kept, nothing read as markdown.
+        let state = self.texts.entry(ix).or_insert_with(|| ai::markdown(typed, cx));
+        let body = ai::MessageResponse::new(state).plain();
         let group = SharedString::from(format!("chat-user-{ix}"));
         let copied = typed.to_owned();
         message

@@ -193,7 +193,7 @@ impl AppWindow {
         let mut notification = toast_json(&toast)["notification"].clone();
         notification["system_body"] = json!(system);
         notification["offer"] = json!(offer);
-        self.deliver(crate::notice::CHAT, notification, window, cx);
+        self.deliver(crate::notice::CHAT, notification, false, window, cx);
     }
 
     /// Runs one `chat.*` command, sent by the pane.
@@ -510,7 +510,7 @@ impl AppWindow {
     /// A helper the orchestrator started finished, asks or failed: a short report to the chat.
     pub(in crate::window) fn chat_helper_notice(&mut self, addr: &str, kind: crate::notice::Kind, turn: u64, window: &mut Window, cx: &mut Context<Self>) {
         use crate::notice::Kind;
-        let need = match kind { Kind::Finished => Need::Nothing, Kind::Question => Need::Answer, Kind::Permission => Need::Permission, Kind::Failed => Need::Failed, Kind::Usage => Need::Limit, Kind::Note => return };
+        let need = match kind { Kind::Finished => Need::Nothing, Kind::Question => Need::Answer, Kind::Permission => Need::Permission, Kind::Failed => Need::Failed, Kind::Usage => Need::Limit, Kind::Waiting | Kind::Note => return };
         let Some((pane, name)) = self.chat.helpers().into_iter().find(|(pane, _)| pane == addr) else { return };
         if !self.chat.news(&pane, turn, need) { return; }
         let core = self.core.clone();

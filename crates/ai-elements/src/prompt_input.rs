@@ -162,6 +162,8 @@ impl PromptInput {
 
     /// The action menu's entries. With none, the "+" button is not drawn.
     pub fn set_menu(&mut self, items: Vec<MenuItem>, cx: &mut Context<Self>) {
+        // Hosts set it on every state change: an open menu stays while its entries are the same.
+        if self.items == items { return; }
         self.items = items;
         self.menu = None;
         cx.notify();
@@ -733,6 +735,18 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(events.borrow().as_slice(), [PromptEvent::Menu("shot".into())]);
         assert!(!input.read_with(cx, |input, _| input.menu_open()), "the key up does not click the trigger");
+    }
+
+    #[gpui::test]
+    fn an_open_menu_stays_while_its_entries_are_the_same(cx: &mut TestAppContext) {
+        let (input, _, cx) = open(cx);
+        click(cx, 45., 73.);
+        input.update(cx, |input, cx| input.set_menu(vec![MenuItem::add_attachments()], cx));
+        cx.run_until_parked();
+        assert!(input.read_with(cx, |input, _| input.menu_open()));
+        input.update(cx, |input, cx| input.set_menu(vec![MenuItem::add_attachments(), MenuItem::new("shot", "Screenshot")], cx));
+        cx.run_until_parked();
+        assert!(!input.read_with(cx, |input, _| input.menu_open()), "other entries close it");
     }
 
     #[gpui::test]

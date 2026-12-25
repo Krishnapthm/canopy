@@ -15,7 +15,7 @@ Change desktop notifications and sounds in **Settings** > **Alerts**.
 
 ## when
 
-Claude Code and Codex, started from the **Agent** menu, report on their own, at no token cost. You hear when a turn finishes and when permission is needed. Claude Code also reports questions, errors and usage limits.
+Claude Code and Codex, started from the **Agent** menu, report on their own, at no token cost. You hear when a turn finishes and when permission is needed. Claude Code also reports questions, errors and usage limits, and says when it sits waiting for you.
 
 <!-- gap: Codex has no hooks for questions, errors or usage limits -->
 
