@@ -6874,7 +6874,7 @@ mod tests {
         assert_eq!(agent_alert_copy(Alert::Blocked, name, &question),
             ("Claude Code has a question".into(), "warning", Some("Which folder?".into())));
         let unknown = json!({"state": "blocked", "msg": "Claude needs your permission"});
-        assert_eq!(agent_alert_copy(Alert::Blocked, name, &unknown), ("Claude Code needs you".into(), "error", None));
+        assert_eq!(agent_alert_copy(Alert::Blocked, name, &unknown), ("Claude Code needs you".into(), "warning", None));
     }
 
     #[test]
