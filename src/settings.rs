@@ -541,9 +541,9 @@ person_settings! {
     trace_content: bool = false, "trace" => "Also save the text of messages and tool calls in the trace files.";
     trace_keep_days: u32 = 14, "trace" => "Days a trace file is kept (1..365).";
     #[serde(skip_serializing_if = "Option::is_none")]
-    voice_provider: Option<VoiceProvider> = None, "voice" => "Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (your own server at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here.";
+    voice_provider: Option<VoiceProvider> = None, "voice" => "Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (any OpenAI compatible API at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here.";
     voice_model: String = String::new(), "voice" => "Speech to text model for openai, elevenlabs or local. Empty uses the provider's live model (gpt-live-transcribe, scribe_v3_live).";
-    voice_base_url: String = String::new(), "voice" => "Address of your own OpenAI compatible speech server, for provider = \"local\" only, such as http://localhost:8000/v1.";
+    voice_base_url: String = String::new(), "voice" => "Address of any OpenAI compatible speech API, on this Mac or elsewhere, for provider = \"local\" only, such as http://localhost:8000/v1.";
     voice_language: String = String::new(), "voice" => "Language you speak, as a code such as en or hi. Empty: apple uses the system language, the others detect it.";
     voice_microphone: String = String::new(), "voice" => "Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input.";
     voice_delay: VoiceDelay = VoiceDelay::Low, "voice" => "How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it.";
@@ -650,7 +650,7 @@ pub enum VoiceProvider {
     Apple,
     Openai,
     Elevenlabs,
-    /// A server that speaks OpenAI's API at `voice.base_url`.
+    /// Any OpenAI compatible API at `voice.base_url`.
     Local,
 }
 

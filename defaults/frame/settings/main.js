@@ -20,7 +20,7 @@ const ENGINES = [
   { id: "apple", name: "Apple", about: "Free. Your voice stays on this Mac." },
   { id: "openai", name: "OpenAI", about: "About $0.02 a minute. Needs an API key.", keys: "https://platform.openai.com/api-keys", models: "https://platform.openai.com/docs/models" },
   { id: "elevenlabs", name: "ElevenLabs", about: "About $0.22 an hour. Needs an API key.", keys: "https://elevenlabs.io/app/settings/api-keys", models: "https://elevenlabs.io/docs/overview/models" },
-  { id: "local", name: "Local server", about: "Your own server that speaks OpenAI's API." },
+  { id: "local", name: "Local server", about: "Your own OpenAI compatible API URL." },
 ];
 
 const LOOKS = { main: "Canopy", terminals: "Terminals" };

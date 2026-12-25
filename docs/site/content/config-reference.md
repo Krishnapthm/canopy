@@ -199,9 +199,9 @@ A mistake never loses your other settings. A broken file keeps the last good val
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `provider` | unset | Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (your own server at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here. |
+| `provider` | unset | Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (any OpenAI compatible API at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here. |
 | `model` | `""` | Speech to text model for openai, elevenlabs or local. Empty uses the provider's live model (gpt-live-transcribe, scribe_v3_live). |
-| `base_url` | `""` | Address of your own OpenAI compatible speech server, for provider = "local" only, such as http://localhost:8000/v1. |
+| `base_url` | `""` | Address of any OpenAI compatible speech API, on this Mac or elsewhere, for provider = "local" only, such as http://localhost:8000/v1. |
 | `language` | `""` | Language you speak, as a code such as en or hi. Empty: apple uses the system language, the others detect it. |
 | `microphone` | `""` | Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input. |
 | `delay` | `"low"` | How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it. |
