@@ -638,7 +638,7 @@ Start annotating a browser page with the Select tool: click an element to pin a 
 
 ## `canvas.browser_annotate`
 
-Start or stop annotating a browser page: select elements, draw, and send comments to an agent. Acts on pane, else the selected browser pane.
+Start or stop annotating a browser page or an HTML visual's live page: select elements, draw, and send comments to an agent. Acts on pane, else the selected one.
 
 | Argument | Required |
 |---|---|

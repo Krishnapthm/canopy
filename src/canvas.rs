@@ -671,6 +671,11 @@ impl Pane {
         self.active_tab().map(|tab| tab.url.as_str())
     }
 
+    /// Whether this is a browser pane. An HTML visual has a page and an address but is not one.
+    pub fn is_browser(&self) -> bool {
+        matches!(self.kind, Kind::Browser { .. })
+    }
+
     /// Saves the active browser tab's address.
     pub fn set_url(&mut self, url: String) {
         if let Kind::Browser { tabs, active, .. } = &mut self.kind {

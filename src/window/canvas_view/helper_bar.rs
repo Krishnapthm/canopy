@@ -126,11 +126,13 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             ("icons/link.svg", "Connect", "canvas.connect", json!({})),
             ("icons/x.svg", "Close", "canvas.close", json!({"pane":pane.id})),
         ].into_iter().map(|(icon, label, command, args)| BarAction { icon: icon.into(), label: label.into(), command: command.into(), args }).collect(),
-        canvas::Kind::Visual { path, .. } => {
+        canvas::Kind::Visual { path, page } => {
             let mut actions = vec![BarAction { icon: "icons/layers.svg".into(), label: "Versions".into(), command: "canvas.visual_versions".into(), args: json!({"pane":pane.id}) }];
-            // SVG and images take a comment on the whole drawing; a live page annotates like a browser.
-            if crate::visual::Format::of(Path::new(path)) != Some(crate::visual::Format::Html) {
+            // A drawn picture takes a comment on the whole drawing; a live page annotates like a browser.
+            if page.is_none() {
                 actions.push(BarAction { icon: "icons/message-square-plus.svg".into(), label: "Comment on visual".into(), command: "canvas.pane_quote".into(), args: json!({}) });
+            } else if crate::visual::Format::of(Path::new(path)) == Some(crate::visual::Format::Html) {
+                actions.push(BarAction { icon: "icons/pencil.svg".into(), label: "Annotate".into(), command: "canvas.browser_annotate".into(), args: json!({"pane":pane.id}) });
             }
             actions.extend([
                 BarAction { icon: "icons/external-link.svg".into(), label: "Open outside Canopy".into(), command: "canvas.visual_open_outside".into(), args: json!({"pane":pane.id}) },
@@ -340,6 +342,18 @@ mod helper_bar_tests {
     use super::{BarAction, command_actions, connect_active, pane_actions, sim_device_actions};
     use crate::canvas::{self, Wire};
     use serde_json::json;
+
+    #[test]
+    fn an_html_visual_offers_the_annotation_its_platform_can() {
+        let visual = |path: &str, page: Option<canvas::Tab>| canvas::Pane { id: "p1".into(), kind: canvas::Kind::Visual { path: path.into(), page },
+            rect: [0., 0., 300., 200.].into(), z: 1, space: None, color: None, pinned: None };
+        let commands = |pane: canvas::Pane| pane_actions(&pane, None, false, None).into_iter().map(|a| a.command).collect::<Vec<_>>();
+        let page = canvas::Tab { id: "t1".into(), url: "file:///a/index.html".into(), title: String::new() };
+        let live = commands(visual("/a/.canopy/visuals/card/index.html", Some(page)));
+        assert!(live.contains(&"canvas.browser_annotate".into()) && !live.contains(&"canvas.pane_quote".into()), "a live page annotates: {live:?}");
+        let still = commands(visual("/a/.canopy/visuals/card/index.html", None));
+        assert!(still.contains(&"canvas.pane_quote".into()), "a still takes comments like an image: {still:?}");
+    }
 
     #[test]
     fn actions_follow_the_pane_kind() {

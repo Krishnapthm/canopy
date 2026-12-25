@@ -15,9 +15,11 @@ It opens in its own pane beside the agent, and updates each time the agent saves
 
 ## comment
 
-On an SVG or image, drag a box and type a comment, or click **Comment on visual** for the whole drawing. On an HTML visual, double-click to go live and annotate it like a [web page](browser#annotate).
+On an SVG or image, drag a box and type a comment, or click **Comment on visual** for the whole drawing.
 
-Send your comments and the agent redraws. If its terminal is closed, Canopy resumes the session when it can.
+An HTML visual depends on your system. On macOS, click **Annotate** in its helper bar and annotate the live page like a [web page](browser#annotate). On Linux and Windows, comment on its picture the same way as on an image. The picture needs Chromium, Chrome or Firefox installed. Double-click opens the live page in your browser.
+
+Send your comments and the agent redraws. If its terminal is closed, Canopy resumes the session when it can, and keeps your comments until it has.
 
 ## versions
 

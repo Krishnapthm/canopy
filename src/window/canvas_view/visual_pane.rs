@@ -1,8 +1,8 @@
 //! The visual pane: a native pane for what agents draw (src/visual.rs). SVG and images draw like
 //! an image pane, with region comments that name the SVG elements marked. An HTML visual shows a
 //! still on the canvas and goes live when entered (double-click): in its pane where the platform
-//! embeds a web view (macOS), else in the system browser, with the still made by an installed
-//! browser. A new file never replaces the last good render until it draws. Comments belong to the
+//! embeds a web view (macOS), annotated like a browser page, else in the system browser, with the
+//! still made by an installed browser and commented like an image. A new file never replaces the last good render until it draws. Comments belong to the
 //! visual, not one version. docs/site/content/visuals.md explains it.
 use super::*;
 use crate::menu::Item;
@@ -145,9 +145,12 @@ impl AppWindow {
         div().size_full().relative().child(body).children(note).into_any_element()
     }
 
-    /// An HTML visual: live in its pane while entered, else its last still. Double-click goes live.
+    /// An HTML visual: live in its pane while entered or annotated, else its last still.
+    /// Double-click goes live. Without a page of its own, the still takes comments like an image.
     fn page_body(&self, card: &canvas::Pane, path: &str, layout: canophy::Layout, cx: &mut Context<Self>) -> AnyElement {
-        if card.active_tab().is_some() && self.canvas_state.entered() == Some(card.id.as_str()) {
+        let annotating = self.canvas_state.annotation_starts.contains_key(&card.id)
+            || self.canvas_state.annotations.get(&card.id).is_some_and(|a| a.annotating());
+        if card.active_tab().is_some() && (annotating || self.canvas_state.entered() == Some(card.id.as_str())) {
             return self.browser_body(card, layout, cx);
         }
         let still = match card.active_tab() {
@@ -155,8 +158,15 @@ impl AppWindow {
             None => self.canvas_state.visual_stills.get(path).cloned(),
         };
         let id = card.id.clone();
+        if card.active_tab().is_none() && still.is_some() && let Some(target) = target(path) {
+            return div().size_full().child(self.image_body(card, path, target, cx))
+                .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    if e.button == MouseButton::Left && e.click_count == 2 { this.go_live(&id, window, cx); }
+                }))
+                .into_any_element();
+        }
         // The page's own background shows until its still lands: no white flash in dark mode.
-        div().id(SharedString::from(format!("visual-{id}"))).size_full().bg(c("surface")).flex().items_center().justify_center()
+        let body = div().id(SharedString::from(format!("visual-{id}"))).size_full().bg(c("surface")).flex().items_center().justify_center()
             .child(match still {
                 Some(shot) => img(ImageSource::Render(shot)).size_full().object_fit(gpui::ObjectFit::Contain).into_any_element(),
                 None => div().text_color(c("muted-foreground")).child("Drawing…").into_any_element(),
@@ -164,7 +174,19 @@ impl AppWindow {
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if e.click_count == 2 { this.go_live(&id, window, cx); }
             }))
-            .into_any_element()
+            .into_any_element();
+        // Comments kept from an annotation stay on the still.
+        self.annotate_body(card, body, layout.body_size(), cx)
+    }
+
+    /// Shows the picture an installed browser drew of the HTML visual at `path`. Its size is what
+    /// region comments are measured in.
+    #[cfg(any(not(target_os = "macos"), test))]
+    pub(in crate::window) fn still_landed(&mut self, path: String, still: std::sync::Arc<gpui::RenderImage>) {
+        let size = still.size(0);
+        self.canvas_state.image_sizes.insert(path.clone(), (size.width.into(), size.height.into()));
+        self.canvas_state.visual_redraw.remove(&path);
+        self.canvas_state.visual_stills.insert(path, still);
     }
 
     /// Double-click on an HTML visual: live in its pane, or in the system browser.
@@ -214,10 +236,7 @@ impl AppWindow {
                     if written(&path) != drawn { return; }
                     let _ = this.update(cx, |this, cx| {
                         match still {
-                            Ok(rgba) => {
-                                this.canvas_state.visual_redraw.remove(&path);
-                                this.canvas_state.visual_stills.insert(path, browser::render_image(rgba));
-                            }
+                            Ok(rgba) => this.still_landed(path, browser::render_image(rgba)),
                             Err(why) => { this.canvas_state.visual_redraw.insert(path, Redraw::Kept(why)); }
                         }
                         cx.notify();
@@ -303,6 +322,7 @@ impl AppWindow {
     /// wired to the agent's terminal (or keeps the one it has, switched to a new format), records
     /// which session drew it, and a toast when it lands out of sight. Called by the agent hook
     /// after each tool use and, for harnesses without hooks, when an agent's turn ends.
+    /// A restored version is no new drawing: a pane showing it follows, and nothing else changes.
     pub(in crate::window) fn visuals_changed(&mut self, folders: Vec<(std::path::PathBuf, Option<String>)>, window: &mut Window, cx: &mut Context<Self>) {
         let since = self.canvas_state.visuals_since;
         for (cwd, terminal) in folders {
@@ -311,10 +331,12 @@ impl AppWindow {
                 let modified = working.metadata().and_then(|m| m.modified()).unwrap_or(since);
                 if self.canvas_state.visual_seen.get(&dir).is_some_and(|seen| *seen >= modified) { continue; }
                 self.canvas_state.visual_seen.insert(dir.clone(), modified);
+                let restored = crate::visual::is_restore(&dir, modified);
+                let terminal = terminal.as_deref().filter(|_| !restored);
                 if self.person.visuals_gitignore && let Some(root) = dir.parent() && !root.join(".gitignore").exists() {
                     let _ = crate::persist::write_atomic(&root.join(".gitignore"), b"*\n");
                 }
-                let agent = terminal.as_deref().and_then(|t| self.canvas_state.doc.panes.iter().find(|p| p.id == t))
+                let agent = terminal.and_then(|t| self.canvas_state.doc.panes.iter().find(|p| p.id == t))
                     .and_then(|p| match &p.kind { canvas::Kind::Terminal { agent, .. } => agent.clone(), _ => None });
                 if let Some(agent) = &agent && let Err(e) = crate::visual::set_drawn_by(&dir, agent) {
                     self.toast(Toast { title: "Could not record which agent drew a visual".into(), body: Some(e.to_string()), level: Level::Warning, action: None }, window, cx);
@@ -322,7 +344,7 @@ impl AppWindow {
                 let shown = self.canvas_state.doc.panes.iter().find(|p| shows(p, &dir)).map(|p| (p.id.clone(), p.path().map(str::to_owned)));
                 // The agent drawing it is wired to it, so `canopy wire` lists its drawing boards
                 // (a resumed session included, the first time it redraws).
-                if let (Some(t), Some((id, _))) = (&terminal, &shown) && self.canvas_state.doc.connect(t, id) { self.canvas_changed(cx); }
+                if let (Some(t), Some((id, _))) = (terminal, &shown) && self.canvas_state.doc.connect(t, id) { self.canvas_changed(cx); }
                 let working_path = working.to_string_lossy().into_owned();
                 match shown {
                     // The agent switched format (index.svg to index.html): follow it when showing latest.
@@ -333,6 +355,7 @@ impl AppWindow {
                         }
                     }
                     Some(_) => {}
+                    None if restored => {}
                     None => match self.pane_new(&json!({"kind": "file", "path": working_path, "wire": terminal}), false, window, cx) {
                         Ok(reply) => if let Some(id) = reply["pane"].as_str() { self.toast_out_of_view(id, window, cx); },
                         Err(e) => self.toast(Toast { title: "Visual not opened".into(), body: Some(e), level: Level::Error,
@@ -346,7 +369,7 @@ impl AppWindow {
     /// Starts the agent session that drew the visual in `dir` again, in a new terminal beside the
     /// project, with `text` (the comments) as its first prompt: the harness's own resume
     /// command from programs.json, so no paste races a starting agent.
-    pub(super) fn resume_visual_agent(&mut self, dir: &Path, agent: &canvas::SavedAgent, text: String, pane: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn resume_visual_agent(&mut self, dir: &Path, agent: &canvas::SavedAgent, text: String, pane: Option<&str>, done: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let name = crate::programs::saved_program(&agent.program)["name"].as_str().unwrap_or(&agent.program.0).to_owned();
         let mut argv = crate::programs::resume_argv(&agent.program, agent.session.as_ref())
             .filter(|_| agent.session.is_some())
@@ -372,11 +395,15 @@ impl AppWindow {
                     Ok((_, _, error)) | Err(error) => Err(error),
                 }
             }).await;
+            let resumed = result.is_ok();
             let toast = match result {
                 Ok(()) => Toast { title: format!("Resumed {name} with your comments"), body: None, level: Level::Info, action: jump },
                 Err(error) => Toast { title: format!("Could not resume {name}"), body: Some(error), level: Level::Error, action: jump },
             };
-            let _ = this.update_in(cx, |this, window, cx| this.toast(toast, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.toast(toast, window, cx);
+                done(this, resumed, window, cx);
+            });
         }).detach();
         Ok(())
     }

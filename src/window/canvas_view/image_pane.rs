@@ -39,11 +39,12 @@ fn image_size(path: &Path) -> Result<(u32, u32), String> {
         .into_dimensions().map_err(|e| e.to_string())
 }
 
-/// The image a pane draws through the image body: an image pane's, or an SVG or image visual's.
+/// The image a pane draws through the image body: an image pane's, or a visual's without a
+/// page of its own (SVG, image, or the still of an HTML one).
 fn drawn_image(pane: &canvas::Pane) -> Option<&str> {
     match &pane.kind {
         canvas::Kind::Image { path } => Some(path),
-        canvas::Kind::Visual { path, .. } if crate::visual::Format::of(Path::new(path)) != Some(crate::visual::Format::Html) => Some(path),
+        canvas::Kind::Visual { path, page: None } => Some(path),
         _ => None,
     }
 }
@@ -139,7 +140,9 @@ impl AppWindow {
                 continue;
             };
             let path = &path.to_owned();
-            if state.image_sizes.contains_key(path) || state.image_errors.contains(path) {
+            // An HTML visual's size is its still's (`still_landed`).
+            if state.image_sizes.contains_key(path) || state.image_errors.contains(path)
+                || crate::visual::Format::of(Path::new(path)) == Some(crate::visual::Format::Html) {
                 continue;
             }
             match image_size(Path::new(path)) {
