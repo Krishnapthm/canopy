@@ -273,9 +273,15 @@ impl AppWindow {
     /// Once a frame: how far each floating side has shrunk into its icon.
     pub(in crate::window) fn move_sides(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let room = self.room(window);
+        let width = window.viewport_size().width.into();
+        // Side by side, a panel slides by itself and nothing else moves.
+        if !settings::get().shell.floats() {
+            self.sides = Sides { room, width, ..Sides::default() };
+            return;
+        }
         self.sides = Sides {
             room,
-            width: window.viewport_size().width.into(),
+            width,
             left: Motion::of("side-left", room.files.is_some(), window, cx),
             right: Motion::of("side-right", room.orchestrator.is_some(), window, cx),
         };
