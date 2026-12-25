@@ -441,6 +441,7 @@ pub struct AppWindow {
     pane_rev: u64,
     /// Turns in the header of every working agent.
     spinner: Entity<canvas_view::Spinner>,
+    header_fade: Entity<ai_elements::FadeIn>,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
@@ -635,6 +636,7 @@ impl AppWindow {
             renders: 0,
             pane_rev: 0,
             spinner: cx.new(|_| canvas_view::Spinner::default()),
+                header_fade: cx.new(|_| ai_elements::FadeIn::new()),
             canvas_state: canvas_view::State::load(),
             core,
             runtime,
@@ -6072,6 +6074,12 @@ impl Render for AppWindow {
                 {
                     this.canvas_state.space_down = true;
                     cx.notify();
+                }
+                // Escape, once whatever is inside has had it, leaves an entered pane that has no
+                // use of its own for it (a terminal or a page does).
+                if k.key == "escape" && !k.modifiers.modified() && this.escape_leaves_pane() {
+                    this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx);
+                    cx.stop_propagation();
                 }
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {

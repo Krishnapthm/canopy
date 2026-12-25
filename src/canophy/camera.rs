@@ -37,8 +37,6 @@ impl Camera {
     pub fn to_world(self, p: Point) -> Point {
         [p[0] / self.zoom + self.x, p[1] / self.zoom + self.y]
     }
-    /// A world length in screen px.
-    pub fn len_to_screen(self, world: f32) -> f32 { world * self.zoom }
     /// A screen length in world px.
     pub fn len_to_world(self, screen: f32) -> f32 { screen / self.zoom }
     /// A screen-px move or size in world px.

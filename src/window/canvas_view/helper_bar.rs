@@ -246,20 +246,22 @@ impl AppWindow {
         actions
     }
 
-    /// The pane's actions as small header buttons: the one place pane controls live, for boxed
-    /// panes, expanded terminals and collapsed pills alike. Connect lights while the pane is wired.
-    pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Div {
-        let mut row = div().flex().flex_none().items_center();
-        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return row };
-        for (index, BarAction { icon, label, command, args }) in self.helper_actions(pane, cx).into_iter().enumerate() {
+    /// The pane's actions as header buttons: the one place pane controls live, for boxed panes,
+    /// expanded terminals and collapsed pills alike. A boxed pane gets Fit pane before Close (a
+    /// terminal has Zoom). Enter is left to the double-click. Connect lights while the pane is wired.
+    pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return vec![] };
+        let mut actions = self.helper_actions(pane, cx);
+        actions.retain(|a| a.command != "canvas.enter");
+        if pane.boxed() && !self.canvas_state.locked() {
+            let at = actions.iter().position(|a| a.command == "canvas.close").unwrap_or(actions.len());
+            actions.insert(at, BarAction { icon: "icons/maximize.svg".into(), label: "Fit pane".into(), command: "canvas.fit".into(), args: json!({}) });
+        }
+        actions.into_iter().enumerate().map(|(index, BarAction { icon, label, command, args })| {
             let id = pane.id.clone();
             let active = command == "canvas.connect" && self.connect_on(&id);
-            let group = SharedString::from(format!("header-button-{id}-{index}"));
-            row = row.child(div().id(group.clone()).group(group.clone()).role(gpui::Role::Button).aria_label(label.clone())
-                .size(wpx(20.)).flex_none().flex().items_center().justify_center().rounded(wpx(4.))
-                .cursor_pointer().hover(|d| d.bg(c("hover"))).when(active, |d| d.bg(c("hover")))
-                .child(svg().path(icon).size(wpx(14.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
-                    .group_hover(group, |s| s.text_color(c("foreground"))))
+            let name = format!("header-button-{id}-{index}");
+            pane_action(SharedString::from(name.clone()), name, icon, label.clone(), active, cx)
                 .tooltip(strip_tooltip(label.to_string(), Some(&command)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -268,9 +270,8 @@ impl AppWindow {
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![id.clone()];
                     this.run_key(&command, args.clone(), window, cx);
-                })));
-        }
-        row
+                }))
+        }).collect()
     }
 
     fn connect_on(&self, id: &str) -> bool {

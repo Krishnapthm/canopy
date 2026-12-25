@@ -446,8 +446,7 @@ pub struct PaneHint {
 }
 
 /// A mod pane's standard header, its opening and minimum sizes in world px, and whether it opens
-/// docked as a tab (and can move between it and the canvas), and whether its body
-/// scrolls (the wheel follows the pane once entered instead of panning the canvas).
+/// docked as a tab (and can move between it and the canvas).
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct PaneShape {
@@ -455,12 +454,11 @@ pub struct PaneShape {
     pub size: WorldSize,
     pub min: WorldSize,
     pub dock: bool,
-    pub scroll: bool,
 }
 
 impl Default for PaneShape {
     fn default() -> Self {
-        Self { header: true, size: WorldSize::new(320., 240.), min: MIN, dock: false, scroll: false }
+        Self { header: true, size: WorldSize::new(320., 240.), min: MIN, dock: false }
     }
 }
 
@@ -1601,15 +1599,15 @@ mod tests {
     #[test]
     fn mod_pane_shape_uses_world_sizes_and_falls_back_as_a_unit() {
         let parse = |json: &str| serde_json::from_str::<Hint>(json).unwrap().pane.unwrap();
-        let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.), dock: false, scroll: false };
+        let defaults = PaneShape { header: true, size: WorldSize::new(320., 240.), min: WorldSize::new(240., 120.), dock: false };
         assert_eq!(parse(r#"{"pane":{"label":"Test","icon":"test.svg"}}"#).shape, Some(defaults));
         let note = parse(include_str!("../defaults/mods/note/mod.json"));
         assert_eq!(note.shape, Some(defaults), "the note declares its header like the default");
         let changes = parse(include_str!("../defaults/mods/changes/mod.json"));
-        assert_eq!(changes.shape, Some(PaneShape { size: WorldSize::new(520., 640.), min: WorldSize::new(320., 240.), dock: true, scroll: true, ..defaults }));
+        assert_eq!(changes.shape, Some(PaneShape { size: WorldSize::new(520., 640.), min: WorldSize::new(320., 240.), dock: true, ..defaults }));
 
         let custom = parse(r#"{"pane":{"label":"Test","icon":"test.svg","header":false,"size":[500,200],"min":[100,200]}}"#);
-        assert_eq!(custom.shape, Some(PaneShape { header: false, size: WorldSize::new(500., 200.), min: WorldSize::new(100., 200.), dock: false, scroll: false }));
+        assert_eq!(custom.shape, Some(PaneShape { header: false, size: WorldSize::new(500., 200.), min: WorldSize::new(100., 200.), dock: false }));
 
         for fields in [r#""min":[100,201]"#, r#""min":[-1,100]"#, r#""min":[1e39,100]"#, r#""min":[100]"#] {
             let invalid = parse(&format!(r#"{{"pane":{{"label":"Test","icon":"test.svg","header":false,"size":[500,200],{fields}}}}}"#));

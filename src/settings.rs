@@ -462,10 +462,11 @@ person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
     pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Expanded terminal pane header edge: top, bottom or hidden.";
-    pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: hover (or selected), always or never.";
+    pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: on hover, always or never.";
     pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::SplitRight, HeaderButton::SplitDown, HeaderButton::Zoom, HeaderButton::Close], "pane.header" => "Header buttons in order: split_right, split_down, zoom, close.";
     pane_header_show_grip: bool = true, "pane.header" => "Show the grip for moving a pane or swapping tiled panes.";
     pane_header_show_status: bool = true, "pane.header" => "Show agent activity in the header.";
+    pane_header_show_number: bool = true, "pane.header" => "Show each pane's number at the start of its header.";
     pane_header_height: f32 = crate::canvas::HEADER, "pane.header" => "Header height at 100% canvas zoom (20..48 px).";
     pane_helper_position: HelperPosition = HelperPosition::Top, "pane.helper" => "Preferred helper bar edge: top or bottom.";
     pane_title_format: String = "{name}".into(), "pane.title" => "Header name template; tokens: {name}, {program}, {title}, {cwd}, {branch}, {agent}, {status}.";
@@ -476,10 +477,10 @@ person_settings! {
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
-    canvas_focus_border_color: String = "tint-gray".into(), "canvas" => "Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa].";
+    canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
     canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
-    canvas_corner_radius: f32 = 8., "canvas" => "Pane corner radius on the free canvas in px (0..32).";
+    canvas_corner_radius: Option<f32> = None, "canvas" => "Pane corner radius on the free canvas in px (0..32); unset follows the layout.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
     tile_close_dock: bool = true, "tile" => "Hide the file tree and go back from an open tab when entering tile view.";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
@@ -1346,7 +1347,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (crate::mods::valid_name(&person.layout), "app.layout must be docked, islands or the name of a layout in layouts/"),
         ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
         ((20.0..=48.0).contains(&person.pane_header_height), "pane.header.height must be in 20..48"),
-        ((0.0..=32.0).contains(&person.canvas_corner_radius), "canvas.corner_radius must be in 0..32"),
+        (person.canvas_corner_radius.is_none_or(|radius| (0.0..=32.0).contains(&radius)), "canvas.corner_radius must be in 0..32"),
         ((0.0..=32.0).contains(&person.tile_corner_radius), "tile.corner_radius must be in 0..32"),
         ((0.0..=32.0).contains(&person.tile_divider_width), "tile.divider_width must be in 0..32"),
         ((0.3..=1.0).contains(&person.tile_dim_inactive), "tile.dim_inactive must be in 0.3..1"),
@@ -1356,7 +1357,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_drop_color), "tile.drop_color must be a theme token or #rrggbb[aa]"),
-        (valid_color(&person.canvas_focus_border_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
+        (person.canvas_focus_border_color.as_deref().is_none_or(valid_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
         ((0.0..=1024.0).contains(&person.tile_gap), "tile.gap must be in 0..1024"),
         ((100..=20000).contains(&person.memory_boot_budget), "memory.boot_budget must be in 100..20000"),
@@ -1917,7 +1918,7 @@ mod tests {
         assert_eq!(defaults.canvas_push, CanvasPush::Live);
         assert_eq!(defaults.space_fill, 0.04);
         assert!(!defaults.canvas_random_pane_colors, "new spaces are gray unless the user opts in");
-        assert_eq!(defaults.canvas_focus_border_color, "tint-gray");
+        assert_eq!((defaults.canvas_focus_border_color, defaults.canvas_corner_radius), (None, None));
         assert_eq!(defaults.terminal_size, [100, 30]);
         for invalid in ["[canvas]\ngap = -1", "[canvas]\ngap = 1025", "[canvas]\npush = \"later\"", "[canvas]\nspace_fill = 1.1",
             "[canvas]\nspace_fill = -0.1", "[terminal]\nsize = [0, 30]", "[terminal]\nsize = [100, 201]", "[canvas\n"] {

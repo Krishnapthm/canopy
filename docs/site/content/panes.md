@@ -16,13 +16,23 @@ Panes move, select, wire and close the same way. The kinds are [terminal](termin
 
 **Browser** and **Simulator** are in the tab row and open as tabs. Use **Move to canvas** to pull one out.
 
+## enter and leave
+
+Double-click a pane, or select it and press `Enter`, to work inside it. A file opens as a tab with `Enter`.
+
+While you are inside, clicks, keys and scrolling belong to the pane. The canvas does not move, even when you reach the end of the pane's content. Press `Cmd+Esc` or `Cmd+J`, or click outside, to leave.
+
+`Esc` also leaves a file, image, PDF, note, simulator or mod pane. In a terminal, agent or web page `Esc` belongs to the program.
+
+A pane you have not entered moves when you drag it, and scrolling over it pans the canvas.
+
 ## header
 
-Each pane has its own buttons. Hover one to see its name and shortcut.
+A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons. Hover a button to see its name and shortcut.
 
-On a terminal or agent you get **Split right**, **Split down**, **Zoom** and **Close**. Double-click the name to rename it. **Connect** draws a [wire](wiring).
+On a terminal or agent you get **Split right**, **Split down**, **Zoom** and **Close**. Double-click the name to rename it. **Connect** draws a [wire](wiring). Other panes have **Fit pane** and **Close**.
 
-To color a terminal, right-click it and choose **Color**. Other panes have a color swatch.
+The dot in the circle button shows the pane's color and changes it.
 
 ## close
 
@@ -43,11 +53,12 @@ Canopy saves each pane's place, size, color and space, plus things like note tex
 | Key | Default | What it does |
 | --- | --- | --- |
 | `position` | `"top"` | Expanded terminal pane header edge: top, bottom or hidden. |
-| `buttons` | `"hover"` | Header controls: hover (or selected), always or never. |
+| `buttons` | `"hover"` | Header controls: on hover, always or never. |
 | `button_list` | `["split_right", "split_down", "zoom", "close"]` | Header buttons in order: split_right, split_down, zoom, close. |
 | `show_grip` | `true` | Show the grip for moving a pane or swapping tiled panes. |
 | `show_status` | `true` | Show agent activity in the header. |
-| `height` | `36.0` | Header height at 100% canvas zoom (20..48 px). |
+| `show_number` | `true` | Show each pane's number at the start of its header. |
+| `height` | `40.0` | Header height at 100% canvas zoom (20..48 px). |
 
 <!-- /settings -->
 
