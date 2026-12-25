@@ -53,6 +53,8 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `color` | unset | Canvas background; unset follows the theme. |
+| `dots` | `true` | Show the dot grid on the canvas. |
+| `fit_padding` | `64.0` | Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
 | `new_browser` | `"tab"` | Where a new browser or simulator opens when nothing says where: tab, or canvas. |
 | `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |

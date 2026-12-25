@@ -16,6 +16,7 @@ mod wire_view;
 mod keyboard;
 mod tile;
 mod fit;
+mod dots;
 mod bar;
 mod terminal_header;
 mod helper_bar;
@@ -2970,7 +2971,8 @@ impl AppWindow {
         let reveal = self.canvas_state.selected.last().filter(|_| !self.canvas_state.locked()).cloned();
         let was = self.canvas_state.viewport;
         self.set_viewport(reveal, window);
-        if was != self.canvas_state.viewport { self.refit(window, cx); }
+        let padded = self.canvas_state.fit.as_ref().is_some_and(|fit| fit.padding != self.person.canvas_fit_padding);
+        if was != self.canvas_state.viewport || padded { self.refit(window, cx); }
     }
 
     /// Takes the canvas's measured place. When that changed, pane `reveal` comes into view.
@@ -5347,6 +5349,7 @@ impl AppWindow {
             .map(|b| [f32::from(b.size.width), f32::from(b.size.height)])
             .unwrap_or([1200., 800.]);
         let maps = self.bounds.clone();
+        let fitted = self.fitted().is_some();
         let bg = self.person.canvas_color.as_deref().unwrap_or("canvas");
         let panning = matches!(state.drag, Some((None, _)));
         // A locked canvas shows the not-allowed cursor while a pane is held to be moved.
@@ -5360,6 +5363,7 @@ impl AppWindow {
             .h_full()
             .overflow_hidden()
             .bg(c(bg))
+            .children(self.person.canvas_dots.then(|| dots::layer(camera, Tokens::of(cx).foreground)))
             .map(|d| match (&state.drag, state.space_down || state.hand) {
                 (None | Some((Some(_), _)), true) => d.cursor(if state.locked() { CursorStyle::OperationNotAllowed } else { CursorStyle::OpenHand }),
                 _ => d,
@@ -5386,8 +5390,10 @@ impl AppWindow {
             }))
             .child(
                 canvas(
-                    move |b, _, _| {
+                    move |b, window, _| {
                         let mut maps = maps.borrow_mut();
+                        // A fitted pane follows a new size in the next frame, which something must ask for.
+                        if fitted && maps.get("canopy-canvas") != Some(&b) { window.request_animation_frame(); }
                         maps.insert("canopy-canvas".into(), b);
                         #[cfg(target_os = "macos")]
                         maps.insert("browser-canvas".into(), b);
@@ -7155,6 +7161,74 @@ mod input_tests {
             let (_, card) = ask(this, "config.set", json!({"key":"orchestrator.confirm", "value": long}));
             let card = card.unwrap();
             assert!(card.contains("key: orchestrator.confirm") && card.contains("value: a?x") && card.contains('…') && !card.contains(&"x".repeat(100)), "{card}");
+        });
+    }
+
+    const FITTING: &str = "window::canvas_view::input_tests::fitting_and_switching";
+
+    #[test]
+    fn a_fit_is_only_a_view_and_the_switcher_picks_on_release() { in_own_process(FITTING); }
+
+    #[gpui::test]
+    fn fitting_and_switching(cx: &mut TestAppContext) {
+        if !running_alone(FITTING) { return; }
+        let (view, cx) = panes(cx);
+        let file = |id: &str, x: f32| serde_json::from_value::<canvas::Pane>(json!({"id":id,"kind":"file","props":{"path":"/missing.md"},"rect":[x,0,300,200],"z":1})).unwrap();
+        view.update_in(cx, |this, _, cx| {
+            this.canvas_state.doc.panes = vec![file("p1", 0.), file("p2", 900.)];
+            this.canvas_state.doc.room = None;
+            this.live.clear();
+            this.canvas_state.doc.numbers.clear();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (rect, camera) = view.update_in(cx, |this, window, cx| {
+            assert_eq!((this.pane_number("p1"), this.pane_number("p2")), (Some(1), Some(2)));
+            let before = (this.canvas_state.doc.panes[0].rect, this.canvas_state.doc.camera);
+            this.fit_pane("p1", window, cx);
+            assert_eq!(this.fitted(), Some("p1"));
+            assert!(matches!(this.bar_situation(), super::bar::BarSituation::Fitted { index: 1, total: 2 }));
+            before
+        });
+        cx.run_until_parked();
+        for width in [1500., 1100.] {
+            cx.simulate_resize(gpui::size(px(width), px(900.)));
+            // The canvas is measured as it paints; the fit follows in the frame after.
+            for _ in 0..2 {
+                view.update(cx, |_, cx| cx.notify());
+                cx.run_until_parked();
+            }
+            view.update_in(cx, |this, _, _| {
+                let state = &this.canvas_state;
+                let [x, _, w, _] = canophy::layout::screen(state.doc.camera, &state.doc.panes[0], state.doc.panes[0].rect.array());
+                let canvas = f32::from(this.canvas_bounds().unwrap().size.width);
+                let [left, _, right, _] = this.shell.free;
+                assert!(((x - left) - (canvas - right - x - w)).abs() < 1., "padding {x} {w} of {canvas}");
+                // What is saved is the pane's own place and the camera from before.
+                let saved = state.document_to_save();
+                assert_eq!((saved.panes[0].rect, saved.camera), (rect, camera));
+            });
+        }
+        view.update_in(cx, |this, window, cx| {
+            // A pan ends the fit and puts the pane back.
+            this.canvas_state.step(canophy::Intent::Pan([10., 0.]));
+            assert_eq!((this.fitted(), this.canvas_state.doc.panes[0].rect), (None, rect));
+            // The switcher opens on the next pane; Escape changes nothing, release picks.
+            this.canvas_state.selected = vec!["p1".into()];
+            this.run_key("canvas.switch:next", serde_json::Value::Null, window, cx);
+            assert!(this.end_switch(None, window, cx));
+            assert_eq!((this.fitted(), this.canvas_state.selected.as_slice()), (None, &["p1".to_owned()][..]));
+            this.run_key("canvas.switch:next", serde_json::Value::Null, window, cx);
+            this.switch_modifiers(gpui::Modifiers { control: true, ..Default::default() }, window, cx);
+            assert!(this.fitted().is_none(), "Ctrl is still held");
+            this.switch_modifiers(gpui::Modifiers::default(), window, cx);
+            assert_eq!(this.fitted(), Some("p2"));
+            // A closed pane's number is free for the next one.
+            this.leave_fit(window, cx);
+            this.canvas_state.doc.panes.remove(0);
+            this.canvas_state.doc.panes.push(file("p3", 1800.));
+            this.number_panes();
+            assert_eq!((this.pane_number("p3"), this.pane_number("p2")), (Some(1), Some(2)));
         });
     }
 

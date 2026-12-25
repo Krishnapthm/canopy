@@ -13,6 +13,8 @@ pub(super) struct Fit {
     size: Option<canophy::Point>,
     /// Where the camera was, for "show all panes".
     camera: canophy::Camera,
+    /// The `canvas.fit_padding` it was last placed with.
+    pub padding: f32,
     /// Set while the sides are still moving: the terminal keeps its grid until this fires.
     pub settling: Option<Task<()>>,
 }
@@ -55,9 +57,9 @@ impl State {
 
     /// Where a fit would put pane `id` now: its rect (its saved center kept) and the camera that
     /// centers it between the sides `free` of a canvas `canvas` px big.
-    fn fit_geometry(&self, id: &str, saved: canophy::Rect, canvas: canophy::Point, free: [f32; 4]) -> Option<(canophy::WorldRect, canophy::Camera)> {
+    fn fit_geometry(&self, id: &str, saved: canophy::Rect, canvas: canophy::Point, free: [f32; 4], most_side: f32) -> Option<(canophy::WorldRect, canophy::Camera)> {
         let pane = self.doc.panes.iter().find(|p| p.id == id)?;
-        let [x, y, w, h] = canophy::smart_fit(&canophy::traits(&pane.kind), canvas, free);
+        let [x, y, w, h] = canophy::smart_fit(&canophy::traits(&pane.kind), canvas, free, most_side);
         let rect = canophy::WorldRect::new(saved[0] + (saved[2] - w) / 2., saved[1] + (saved[3] - h) / 2., w, h);
         Some((rect, canophy::Camera::new(rect.x - x, rect.y - y, 1.)))
     }
@@ -109,9 +111,9 @@ impl AppWindow {
         let back = state.unfit().unwrap_or_else(|| state.motion.camera.target().unwrap_or(from));
         let Some(pane) = state.doc.panes.iter().find(|p| p.id == id) else { return };
         let (saved, size) = (own_box(pane), pane.size());
-        let (rect, to) = state.fit_geometry(id, saved, canvas, self.shell.free).expect("the pane is there");
+        let (rect, to) = state.fit_geometry(id, saved, canvas, self.shell.free, self.person.canvas_fit_padding).expect("the pane is there");
         let original = state.doc.panes.iter().find(|p| p.id == id).map(|p| p.rect).expect("the pane is there");
-        state.fit = Some(Fit { id: id.to_owned(), rect: original, size, camera: back, settling: None });
+        state.fit = Some(Fit { id: id.to_owned(), rect: original, size, camera: back, padding: self.person.canvas_fit_padding, settling: None });
         let top = state.doc.panes.iter().map(|p| p.z).max().unwrap_or(0).saturating_add(1);
         if let Some(pane) = state.doc.panes.iter_mut().find(|p| p.id == id && p.z + 1 < top) { pane.z = top; }
         state.fit_to(id, rect, size.map(|_| [rect.w, rect.h]));
@@ -145,12 +147,14 @@ impl AppWindow {
     pub(super) fn refit(&mut self, window: &Window, cx: &mut Context<Self>) {
         let canvas = self.canvas_size(window);
         let free = self.shell.free;
+        let most_side = self.person.canvas_fit_padding;
         let state = &mut self.canvas_state;
         let Some((id, rect, size)) = state.fit.as_ref().map(|f| (f.id.clone(), f.rect, f.size)) else { return };
         let saved = size.map_or(rect.array(), |[w, h]| [rect.x, rect.y, w, h]);
-        let Some((to, camera)) = state.fit_geometry(&id, saved, canvas, free) else { return };
+        let Some((to, camera)) = state.fit_geometry(&id, saved, canvas, free, most_side) else { return };
         let now = state.doc.panes.iter().find(|p| p.id == id).map(own_box);
         let resized = now.is_some_and(|[_, _, w, h]| (w, h) != (to.w, to.h));
+        if let Some(fit) = &mut state.fit { fit.padding = most_side; }
         state.shown = None;
         state.layout_motion = None;
         state.motion.camera = canophy::Motion::Rested;

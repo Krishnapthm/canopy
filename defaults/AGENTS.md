@@ -181,8 +181,13 @@ two, `docked` (default: panels edge to edge beside the canvas) and `islands`
 (the same panels as rounded cards over a canvas as large as the window). In both, the spaces
 strip and the file column (Files, Changes and Comments) are on the left, the orchestrator on the right, and one
 row of tabs in the middle: the canvas first, then open files and docked panes.
-A bar at the bottom holds what the canvas shows (canvas, agents, terminals), a
-chip per agent (`workspace-status`) and the zoom; the `toolbar` floats on the canvas. The
+Along the bottom are the pane list (every pane of the space by number; press one to bring it
+up) and the zoom; the `toolbar` floats on the canvas, between previous and next arrows once there
+are two panes. With two or more panes selected the toolbar offers Grid and Connect instead, and
+with a pane fitted it says which of how many. A pane's number stays its own until it closes.
+`canvas.fit` on one selected pane fits it between the sides (again to put it back); `ctrl-tab` and
+`ctrl-shift-tab` (`canvas.switch:next`, `canvas.switch:prev`, the user's keys only) switch panes.
+The
 tab row's + menu opens a `mod:changes` tab (hidden when shared
 `"workspace.panels"`, set by the welcome, leaves out `"changes"`). The Changes header shows totals, and clicking a file
 expands its diff in place. Layouts Canopy used to ship (`main`, `classic`, `terminals`) are removed on start unless
@@ -795,6 +800,8 @@ successful reload.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
 - `canvas.new_browser`: "tab" (default) opens a new browser or simulator as a tab, "canvas" puts it on the canvas. A command that names a `place` wins.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
+- `canvas.dots`: the dot grid on the canvas (default true).
+- `canvas.fit_padding`: the most side padding of a fitted pane, px (default 64, 0..256).
 - `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
 - `tile.focus_grows`: off by default. Give the selected pane more room when entering the grid.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.

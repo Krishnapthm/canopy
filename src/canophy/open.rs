@@ -16,9 +16,8 @@ pub const OPEN_MARGIN: f32 = 32.;
 /// The widest a fitted pane gets, px at 100%; a simulator is a phone and stops at `FIT_PHONE`.
 pub const FIT_WIDTH: f32 = 860.;
 pub const FIT_PHONE: f32 = 420.;
-/// A fitted pane's side padding: this share of the room between the sides, at most `FIT_SIDE`.
+/// A fitted pane's side padding: this share of the room between the sides, up to the user's most.
 const FIT_SHARE: f32 = 0.06;
-const FIT_SIDE: f32 = 64.;
 /// Above a fitted pane: at least this far from the canvas's top, and this far under what
 /// covers the top. Below: the room the toolbar stands in.
 const FIT_TOP: f32 = 24.;
@@ -27,11 +26,12 @@ const FIT_BOTTOM: f32 = 78.;
 
 /// Where a fitted pane goes (law 13), as canvas-local screen px at 100%. `canvas` is the canvas's
 /// size and `free` what its sides cover of it (left, top, right, bottom). The pane is centered in
-/// the room between the sides, so its left and right padding are always equal.
-pub fn smart_fit(t: &Traits, canvas: Point, free: [f32; 4]) -> Rect {
+/// the room between the sides, so its left and right padding are always equal, and at most
+/// `most_side` (`canvas.fit_padding`).
+pub fn smart_fit(t: &Traits, canvas: Point, free: [f32; 4], most_side: f32) -> Rect {
     let [left, top, right, _] = free;
     let room = (canvas[0] - left - right).max(0.);
-    let width = (room - 2. * (room * FIT_SHARE).min(FIT_SIDE)).min(t.fit_width).max(t.min.w);
+    let width = (room - 2. * (room * FIT_SHARE).min(most_side)).min(t.fit_width).max(t.min.w);
     let y = (top + FIT_UNDER).max(FIT_TOP);
     [left + (room - width) / 2., y, width, (canvas[1] - FIT_BOTTOM - y).max(t.min.h)]
 }

@@ -253,16 +253,18 @@ fn a_fitted_pane_is_centered_between_the_sides() {
     let pane = |kind: &Kind| super::traits::traits(kind);
     let note = pane(&Kind::Mod { kind: "mod:note".into(), props: Default::default() });
     // The design's docked canvas: no sides over it.
-    assert_eq!(smart_fit(&note, [750., 824.], [0.; 4]), [45., 24., 660., 722.]);
+    assert_eq!(smart_fit(&note, [750., 824.], [0.; 4], 64.), [45., 24., 660., 722.]);
     // Sides floating over it: the same padding left and right, whatever their widths.
     for right in [66., 200., 366., 640.] {
-        let [x, y, w, h] = smart_fit(&note, [1440., 900.], [342., 50., right, 0.]);
+        let [x, y, w, h] = smart_fit(&note, [1440., 900.], [342., 50., right, 0.], 64.);
         assert!((x - 342. - (1440. - right - x - w)).abs() < 0.001, "right {right}");
         assert!(w <= super::open::FIT_WIDTH);
         assert_eq!((y, h), (70., 752.));
     }
+    // The user's most padding wins over the 6%.
+    assert_eq!(smart_fit(&note, [750., 824.], [0.; 4], 0.)[..3], [0., 24., 750.]);
     let phone = pane(&Kind::Sim { udid: String::new() });
-    assert_eq!(smart_fit(&phone, [1440., 900.], [0.; 4])[2], super::open::FIT_PHONE);
+    assert_eq!(smart_fit(&phone, [1440., 900.], [0.; 4], 64.)[2], super::open::FIT_PHONE);
 }
 
 #[test]
