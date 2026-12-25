@@ -25,6 +25,13 @@ export function appHome(): string;
 /** Reads UTF-8 text (up to 1 MiB), or null if absent. Runs off the UI thread.
  *  `on`: from that machine (a space's `machine`). */
 export function readTextFile(path: string, options?: { on?: string | null }): Promise<string | null>;
+/** The changed files of the repository `folder` is in, read once for everyone (the file column,
+ *  the Changes tab) and never running the repository's filters. `add` and `del` count untracked
+ *  files' lines too. Rejects with "Not a git repository" and the like. */
+export function gitChanges(folder: string, options?: { on?: string | null }): Promise<{
+  root: string; gitdir: string; total: number; add: number; del: number;
+  files: { path: string; mark: "M" | "A" | "D" | "U"; untracked: boolean; add: number; del: number }[];
+}>;
 /** Writes UTF-8 text only if it still matches expected (null creates a new file).
  * Rejects on a stale snapshot; existing files are replaced atomically. */
 export function writeTextFile(path: string, text: string, expected: string | null): Promise<null>;
