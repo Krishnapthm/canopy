@@ -9,7 +9,7 @@
 //! Idle costs nothing: a brain starts on the first message of a thread and ends when the
 //! thread is left, the brain or model changes, or the app quits. Nothing polls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -51,6 +51,8 @@ pub struct Request {
     brains: Vec<(String, Probe)>,
     list_models: bool,
     cwd: PathBuf,
+    /// The last listing's findings, which stand until each brain answers again.
+    pub known: BTreeMap<String, Found>,
 }
 
 pub fn listing_request(profiles: &Profiles, person: &Person, cwd: PathBuf) -> Request {
@@ -64,24 +66,45 @@ pub fn listing_request(profiles: &Profiles, person: &Person, cwd: PathBuf) -> Re
         };
         Some((name, probe))
     }).collect();
-    Request { commands, brains, list_models: person.brain_list_models, cwd }
+    Request { commands, brains, list_models: person.brain_list_models, cwd, known: BTreeMap::new() }
 }
 
 /// The slow part of a listing (a login shell, sign-in checks, model lists): run it off the UI
-/// thread. Brains are looked into side by side, so a slow one does not hold up the rest. The
-/// first part is why the install check failed, if it did; API brains are listed anyway.
-pub fn load_listing(request: Request) -> (Result<(), String>, Listing) {
-    let Request { commands, brains, list_models, cwd } = request;
+/// thread. Brains are looked into side by side, and `each` gets the listing so far after the
+/// install check and after every brain's answer, so a slow one holds up no other. Returns why
+/// the install check failed, if it did; API brains are listed anyway.
+pub fn load_listing(request: Request, mut each: impl FnMut(Listing)) -> Result<(), String> {
+    let Request { commands, brains, list_models, cwd, known } = request;
     let checked = crate::mods::installed_cached(None, commands.into_values().collect(), programs::installed);
     let installed = checked.as_deref().unwrap_or_default().to_vec();
-    let found = std::thread::scope(|scope| {
-        let running: Vec<_> = brains.iter()
-            .filter(|(_, probe)| match probe { Probe::Cli { command, .. } => installed.contains(command), Probe::Api(_) => true })
-            .map(|(name, probe)| (name, scope.spawn(|| catalog::find(name, probe, list_models, &cwd))))
-            .collect();
-        running.into_iter().filter_map(|(name, thread)| Some((name.clone(), thread.join().ok()?))).collect()
+    let looked: Vec<_> = brains.into_iter()
+        .filter(|(_, probe)| match probe { Probe::Cli { command, .. } => installed.contains(command), Probe::Api(_) => true })
+        .collect();
+    let mut listing = Listing { installed, found: known };
+    listing.found.retain(|name, _| looked.iter().any(|(n, _)| n == name));
+    each(listing.clone());
+    let finds = looked.into_iter().map(|(name, probe)| {
+        let cwd = cwd.clone();
+        move || { let found = catalog::find(&name, &probe, list_models, &cwd); (name, found) }
     });
-    (checked.map(|_| ()), Listing { installed, found })
+    side_by_side(finds, |(name, found)| {
+        listing.found.insert(name, found);
+        each(listing.clone());
+    });
+    checked.map(|_| ())
+}
+
+/// Runs `jobs` at once and hands `done` each result as it comes.
+fn side_by_side<T: Send>(jobs: impl Iterator<Item = impl FnOnce() -> T + Send>, mut done: impl FnMut(T)) {
+    std::thread::scope(|scope| {
+        let (send, results) = std::sync::mpsc::channel();
+        for job in jobs {
+            let send = send.clone();
+            scope.spawn(move || { let _ = send.send(job()); });
+        }
+        drop(send);
+        for result in results { done(result); }
+    });
 }
 
 /// programs.json agent key -> the command that starts it, for install checks.
@@ -224,12 +247,24 @@ pub struct JournalLine {
     pub outcome: String,
 }
 
+/// The most transcript one summarizing turn is given; a longer fold takes several.
+const FOLD_BYTES: usize = 60_000;
+/// The most of the latest turns a fresh session is shown beside the summary.
+const RESUME_BYTES: usize = 20_000;
+/// The most instructions a CLI brain is started with when it takes them in an argument: Linux
+/// limits one argument to 128 KiB.
+const ARGUMENT_BYTES: usize = 120 * 1024;
+
 /// A summary of older turns being written: what to fold, and where the fold ends.
 pub struct Compaction {
     thread: Thread,
     fold: Vec<Stamped>,
     upto: usize,
     summary: String,
+    /// `thread.keep_turns` as this fold was started, and the turns it must not touch, for its
+    /// next part.
+    keep: usize,
+    floor: usize,
 }
 
 impl Compaction {
@@ -239,7 +274,7 @@ impl Compaction {
 of terminals and agents. Update the summary with the new turns. Keep decisions, facts about the work, open tasks, \
 helper panes and how they ended, and what the person prefers. Drop chit-chat and tool noise. Stay under 400 words. \
 Reply with only the new summary text.\n\n## Summary so far\n{}\n\n## New turns\n{}",
-            if self.summary.trim().is_empty() { "(none yet)" } else { self.summary.trim() }, transcript_text(&self.fold, 60_000))
+            if self.summary.trim().is_empty() { "(none yet)" } else { self.summary.trim() }, transcript_text(&self.fold, FOLD_BYTES))
     }
 }
 
@@ -248,13 +283,13 @@ Reply with only the new summary text.\n\n## Summary so far\n{}\n\n## New turns\n
 pub fn resume_context(thread: &Thread, entries: &[Stamped]) -> String {
     let summary = thread.summary();
     if summary.trim().is_empty() { return String::new(); }
-    format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(entries, 20_000))
+    format!("\n\nEarlier in this conversation (a summary, then the latest turns):\n{}\n\n{}", summary.trim(), transcript_text(entries, RESUME_BYTES))
 }
 
 /// The latest turns of a thread for a fresh session of a brain that cannot resume one.
 fn recent_context(thread: &Thread, entries: &[Stamped]) -> String {
     let summary = thread.summary();
-    let turns = transcript_text(entries, 8_000);
+    let turns = transcript_text(entries, RESUME_BYTES);
     if summary.trim().is_empty() && turns.is_empty() { return String::new(); }
     format!("\n\nEarlier in this conversation:\n{}\n\n{turns}", summary.trim())
 }
@@ -510,11 +545,14 @@ struct Live {
     /// The model it was started with, and the effort it said it runs at.
     model: String,
     effort: Option<String>,
+    /// What [`Chat::resolve`] said when it was started.
+    from: Option<Resolved>,
     /// Ends the event loop with the process.
     task: Option<gpui::Task<()>>,
 }
 
 /// The brain a thread runs now: its profile, with the pane's model and effort picks on top.
+#[derive(PartialEq)]
 pub struct Resolved {
     pub name: String,
     /// The agent a CLI brain runs; for an API brain, the profile's name (it has no agent).
@@ -603,6 +641,9 @@ pub struct Chat {
     report_turn: bool,
     /// The local trace of each turn (`trace.enabled`); the window configures and writes it.
     pub trace: crate::trace::Tracer,
+    /// The terminals of the helpers the chat started, in every thread: read from disk when
+    /// first asked, then added to.
+    started: std::cell::OnceCell<BTreeSet<String>>,
     /// The wait before an unused warm process ends. Only exists while that is pending.
     pub idle: Option<gpui::Task<()>>,
     /// The app-long warm start happened (`orchestrator.warm = app`).
@@ -650,6 +691,7 @@ impl Default for Sent {
 impl Chat {
     pub fn new(store: Store, follow: bool) -> Self {
         Self { store, follow, configured: follow, follow_due: None, pick: Project::general(), active: Project::general(), shown: Project::general(), going: None, ours: false, spaces: vec![], thread_id: ThreadId::main(),
+            started: Default::default(),
             brain: None, model: None, effort: None, listing: None, listing_asked: 0, turn: Turn::default(), running: false, failed: false,
             usage: None, generation: 0, live: None, ask: String::new(), outcome: String::new(), ended: false,
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
@@ -701,7 +743,8 @@ impl Chat {
             self.store.set_status(&t, Status::Idle);
             if !t.entries().is_empty() { self.thread_ended(); }
         }
-        if self.current() != &before.0 { self.thread_id = ThreadId::main(); }
+        // A change of project alone lands on its own thread.
+        if self.current() != &before.0 && self.thread_id == before.1 { self.thread_id = ThreadId::main(); }
         // What waited on the thread left behind: a follow, and a message to send again.
         (self.going, self.overflow) = (None, Overflow::None);
         self.undone.clear();
@@ -767,16 +810,23 @@ impl Chat {
         })
     }
 
-    /// The pane picked a project (`Some(slug)` pins it) or "follow the active space" (`None`).
-    pub fn pick_project(&mut self, slug: Option<&str>) -> Result<bool, String> {
+    /// The pane picked a project (`Some(slug)` pins it, on its `thread` or its own) or "follow
+    /// the active space" (`None`).
+    pub fn pick_project(&mut self, slug: Option<&str>, thread: Option<&str>) -> Result<bool, String> {
         let Some(slug) = slug else {
             self.follow_due = None;
             return Ok(self.set_follow(true));
         };
         let found = if slug == ProjectSlug::general().as_str() { Some(Project::general()) }
             else { self.spaces.iter().find(|(p, _)| p.slug.as_str() == slug).map(|(p, _)| p.clone()) };
-        let project = found.ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))?;
-        Ok(self.moving(|c| { (c.follow, c.follow_due, c.pick) = (false, None, project); }))
+        let id = thread.map_or_else(|| Ok(ThreadId::main()), ThreadId::parse)?;
+        // A saved thread's project need not have a space any more.
+        let saved = || {
+            let thread = self.store.threads().into_iter().find(|t| t.project.as_str() == slug && t.id == id)?;
+            Some(Project { folder: thread.meta().folder, slug: thread.project })
+        };
+        let project = found.or_else(saved).ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))?;
+        Ok(self.moving(|c| { (c.follow, c.follow_due, c.pick, c.thread_id) = (false, None, project, id); }))
     }
 
     /// A new, empty thread of the current project.
@@ -795,9 +845,12 @@ impl Chat {
         self.listing_asked
     }
 
+    /// Whether no listing was asked for after `asked`.
+    pub fn current_listing(&self, asked: u64) -> bool { asked == self.listing_asked }
+
     /// Keeps `listing` unless a later one was asked for since.
     pub fn listed(&mut self, asked: u64, listing: Listing) -> bool {
-        if asked != self.listing_asked { return false; }
+        if !self.current_listing(asked) { return false; }
         self.listing = Some(listing);
         true
     }
@@ -923,9 +976,11 @@ impl Chat {
         let session = thread.session(&r.program).filter(|_| resumes);
         let notes = orchestrator::Instructions::of(person.orchestrator_instructions).section();
         let prompt = format!("{}{notes}", orchestrator::PROMPT);
+        // An agent with an `instructions` argument takes them on its command line.
+        let limit = if headless.as_ref().is_some_and(|h| !h.instructions.is_empty()) { ARGUMENT_BYTES } else { usize::MAX };
         let instructions = match from {
             // A new brain starts from the packet: the memory, the summary and the turns are in it.
-            Some(from) => format!("{prompt}\n\n{}", self.packet(&thread, &from, &work, DEFAULT_WINDOW as usize, true)),
+            Some(from) => format!("{prompt}\n\n{}", self.packet(&thread, &from, &work, DEFAULT_WINDOW as usize, true, limit.saturating_sub(prompt.len() + 2))),
             None => {
                 let boot = crate::memory::chat_boot(Some(&self.current().slug), DEFAULT_WINDOW as u32).map(|b| format!("\n\n{b}")).unwrap_or_default();
                 // A fresh session starts from the summary and the turns after it.
@@ -936,6 +991,7 @@ impl Chat {
             }
         };
         let model = self.launch_model(&r);
+        let instructions = crate::handoff::fit(instructions, limit);
         Ok(Start::Cli(BrainSpec { session, program: r.program, model, effort: r.effort, cwd, instructions, mode: Mode::Chat(person.orchestrator_inherit), env: brain_env() }))
     }
 
@@ -954,13 +1010,13 @@ impl Chat {
 
     /// The handoff packet of `thread` for a brain of `window` tokens that takes over from `from`.
     /// `turns` false leaves the latest turns out (an API brain is sent them as history).
-    fn packet(&self, thread: &Thread, from: &str, work: &OpenWork, window: usize, turns: bool) -> String {
+    fn packet(&self, thread: &Thread, from: &str, work: &OpenWork, window: usize, turns: bool, bytes: usize) -> String {
         let boot = crate::memory::chat_boot(Some(&self.current().slug), window as u32).unwrap_or_default();
         let summary = thread.summary();
         let mut entries = thread.since_fold();
         // A message being sent again after a fold is not in the history twice.
         self.pop_resent(&mut entries);
-        Handoff { boot: &boot, summary: &summary, entries: &entries, work, from }.packet(window, turns)
+        Handoff { boot: &boot, summary: &summary, entries: &entries, work, from }.packet(window, turns, bytes)
     }
 
     /// Takes the messages about to be sent again out of `entries`, so a fresh session is not told
@@ -982,7 +1038,7 @@ impl Chat {
     fn api_spec(&self, name: String, profile: ApiProfile, thread: &Thread, handoff: Option<(String, OpenWork)>, instructions: bool) -> api::ApiSpec {
         let mut system = format!("{}{}", orchestrator::PROMPT, orchestrator::Instructions::of(instructions).section());
         if let Some((from, work)) = handoff {
-            system.push_str(&format!("\n\n{}", self.packet(thread, &from, &work, profile.window() as usize, false)));
+            system.push_str(&format!("\n\n{}", self.packet(thread, &from, &work, profile.window() as usize, false, usize::MAX)));
         } else {
             if let Some(boot) = crate::memory::chat_boot(Some(&self.current().slug), profile.window() as u32) { system.push_str(&format!("\n\n{boot}")); }
             let summary = thread.summary();
@@ -1028,9 +1084,14 @@ impl Chat {
     pub fn start_compaction(&mut self, usage: TokenUsage, person: &Person) -> Option<Compaction> {
         if self.compacting() || self.running || usage.context_share() < person.thread_compact_at { return None; }
         let thread = self.thread().ok()?;
-        let (fold, upto) = thread.to_fold(person.thread_keep_turns as usize)?;
+        self.fold_part(thread, person.thread_keep_turns as usize, 1)
+    }
+
+    /// The next part of `thread`'s fold, marked as being folded.
+    fn fold_part(&mut self, thread: Thread, keep: usize, floor: usize) -> Option<Compaction> {
+        let (fold, upto) = thread.to_fold(keep, floor, RESUME_BYTES, FOLD_BYTES)?;
         self.compacting.push(thread.clone());
-        Some(Compaction { summary: thread.summary(), thread, fold, upto })
+        Some(Compaction { summary: thread.summary(), thread, fold, upto, keep, floor })
     }
 
     /// Whether the shown thread is being folded.
@@ -1043,13 +1104,9 @@ impl Chat {
         let thread = self.thread().ok()?;
         // The messages about to go again are never folded: they are sent as they are.
         let asked = match &self.sent { Sent::User { texts, .. } => texts.len().max(1), Sent::Report(_) => 1 };
-        let fold = thread.to_fold((person.thread_keep_turns as usize).max(asked)).or_else(|| thread.to_fold(asked));
-        let Some((fold, upto)) = fold else {
-            self.overflow = Overflow::None;
-            return Some(Err("The message alone does not fit the model's context window: shorten it, or pick a model with a larger window.".into()));
-        };
-        self.compacting.push(thread.clone());
-        Some(Ok(Compaction { summary: thread.summary(), thread, fold, upto }))
+        let job = self.fold_part(thread.clone(), person.thread_keep_turns as usize, asked).or_else(|| self.fold_part(thread, asked, asked));
+        if job.is_none() { self.overflow = Overflow::None; }
+        Some(job.ok_or_else(|| "The message alone does not fit the model's context window: shorten it, or pick a model with a larger window.".into()))
     }
 
     /// The fold `job` is over: what overflowed, to send again (`None` when none waits for it,
@@ -1087,7 +1144,8 @@ impl Chat {
     }
 
     /// The brain answered (or failed): save the summary and start the next session from it.
-    pub fn finish_compaction(&mut self, job: Compaction, reply: Result<String, String>) -> Result<(), String> {
+    /// Returns the fold's next part, when it did not fit in one.
+    pub fn finish_compaction(&mut self, job: Compaction, reply: Result<String, String>) -> Result<Option<Compaction>, String> {
         self.compacting.retain(|t| *t != job.thread);
         let summary = reply?;
         if summary.trim().is_empty() { return Err("the brain wrote an empty summary".into()); }
@@ -1097,14 +1155,37 @@ impl Chat {
         // The running process still holds the old, long session: end it. The next message starts anew.
         // The new one has seen no canvas either.
         if self.shows(&job) { (self.live, self.scene) = (None, None); self.generation += 1; }
-        Ok(())
+        Ok(self.fold_part(job.thread, job.keep, job.floor))
     }
 
     /// Takes the started process. Events of an earlier process carry an older generation.
     pub fn attach(&mut self, brain: Brain, name: String, program: ProgramKey, model: String) -> u64 {
         self.generation += 1;
-        self.live = Some(Live { brain, name, program, model, effort: None, task: None });
+        self.live = Some(Live { brain, name, program, model, effort: None, from: None, task: None });
         self.generation
+    }
+
+    /// What the attached process was started as.
+    pub fn started_as(&mut self, resolved: Resolved) {
+        if let Some(l) = &mut self.live { l.from = Some(resolved); }
+    }
+
+    /// Ends an idle process that no longer is what the next turn would start, such as after
+    /// `brain.active` or a profile's model changed. The menu's picks are part of `resolve`, so
+    /// they stand.
+    pub fn drop_stale(&mut self, profiles: &Profiles, person: &Person) {
+        let stale = self.live.as_ref().and_then(|l| l.from.as_ref())
+            .is_some_and(|from| self.resolve(profiles, person).is_ok_and(|now| now != *from));
+        if stale && !self.acting { self.cool(); }
+    }
+
+    /// The brain that takes what is sent now: the running process's.
+    pub fn live_brain(&self) -> Option<&str> { self.live.as_ref().map(|l| l.name.as_str()) }
+
+    /// A model or effort is picked of the brain in use: that brain stays, whatever the config's
+    /// becomes.
+    pub fn keep_brain(&mut self, profiles: &Profiles, person: &Person) {
+        if self.brain.is_none() { self.brain = self.resolve(profiles, person).ok().map(|r| r.name); }
     }
 
     pub fn set_task(&mut self, task: gpui::Task<()>) {
@@ -1214,11 +1295,23 @@ impl Chat {
         out
     }
 
+    /// The terminals of every helper the chat started, whichever thread or project it was in:
+    /// what `orchestrator.max_helpers` counts.
+    pub fn started_helpers(&self) -> &BTreeSet<String> {
+        self.started.get_or_init(|| self.store.threads().iter().flat_map(helpers_of).map(|(pane, _)| pane).collect())
+    }
+
     /// A line the window adds to the thread: a helper's report, or the note that a helper
     /// finished without one. Returns the pane events that show it.
     pub fn add(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
+        self.note_started(&entry);
         self.thread().and_then(|t| t.append(entry.clone())).map_err(|e| format!("could not save to the chat thread: {e}"))?;
         Ok(vec![entry_push(entry_json(&entry, 0))])
+    }
+
+    /// Keeps [`Chat::started_helpers`] current once it has been read.
+    fn note_started(&mut self, entry: &Entry) {
+        if let (Some(started), Entry::Helper { pane, .. }) = (self.started.get_mut(), entry) { started.insert(pane.clone()); }
     }
 
     // ---- the orchestrator's tools --------------------------------------------------------
@@ -1327,7 +1420,9 @@ impl Chat {
         let orchestrator::Outcome { ok, line, detail, undo: reverses, .. } = outcome;
         if line.is_empty() { return vec![]; }
         self.acts += 1;
-        let id = format!("act-{}", self.acts);
+        // The thread keeps the id, and the count starts again with the app: the time keeps a
+        // saved line's Undo from naming a newer one.
+        let id = format!("act-{}-{}", crate::model::now_ms(), self.acts);
         if !reverses.is_empty() { self.undo = Some((self.current().slug.clone(), self.thread_id.clone(), id.clone(), line.clone(), reverses)); }
         self.add(Entry::Act { id, line, failed: !ok, detail }).unwrap_or_default()
     }
@@ -1354,6 +1449,7 @@ impl Chat {
     /// its reports are read: after a `go`, not the thread the turn runs in.
     pub fn add_helper(&mut self, entry: Entry) -> Result<Vec<Value>, String> {
         let Some(there) = self.there() else { return self.add(entry) };
+        self.note_started(&entry);
         there.append(entry).map_err(|e| format!("could not save to the chat thread: {e}"))?;
         Ok(vec![])
     }
@@ -1529,6 +1625,7 @@ fn brain_info(name: &str, profiles: &Profiles) -> BrainInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThreadRow {
     pub slug: ProjectSlug,
+    pub id: ThreadId,
     pub name: String,
     pub status: Status,
 }
@@ -1572,10 +1669,26 @@ impl Chat {
         for (p, name) in &self.spaces {
             if !threads.iter().any(|(t, _)| t.slug == p.slug) { threads.push((p.clone(), name.clone())); }
         }
-        let status_of = |p: &Project| self.store.open(p, &ThreadId::main()).map(|t| self.store.status(&t)).unwrap_or_default();
-        let row = |(p, name): &(Project, String)| ThreadRow { slug: p.slug.clone(), name: name.clone(), status: status_of(p) };
-        let here = threads.iter().find(|(p, _)| p.slug == self.current().slug).map(row)
-            .unwrap_or_else(|| ThreadRow { slug: self.current().slug.clone(), name: "General".into(), status: Status::Idle });
+        let row = |project: &Project, id: ThreadId, name: String| {
+            let status = self.store.open(project, &id).map(|t| self.store.status(&t)).unwrap_or_default();
+            ThreadRow { slug: project.slug.clone(), id, name, status }
+        };
+        let name_of = |slug: &ProjectSlug| threads.iter().find(|(p, _)| p.slug == *slug).map(|(_, name)| name.clone());
+        let here = row(self.current(), self.thread_id.clone(), name_of(&self.current().slug).unwrap_or_else(|| "General".into()));
+        // Each project's own thread, then every other saved one, the latest used first: New
+        // thread's, and those of spaces that are closed.
+        let mut saved: Vec<(u64, Thread)> = self.store.threads().into_iter()
+            .filter(|t| t.id != ThreadId::main() || name_of(&t.project).is_none())
+            .map(|t| (t.meta().updated, t)).collect();
+        saved.sort_by(|a, b| b.0.cmp(&a.0));
+        let mut rows: Vec<ThreadRow> = threads.iter().map(|(p, name)| row(p, ThreadId::main(), name.clone())).collect();
+        rows.extend(saved.into_iter().filter_map(|(_, t)| {
+            let project = Project { slug: t.project.clone(), folder: t.meta().folder };
+            let name = name_of(&t.project).or_else(|| Some(project.folder.as_ref()?.file_name()?.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| t.project.to_string());
+            let name = if t.id == ThreadId::main() { name } else { format!("{name}: {}", t.title()?) };
+            Some(row(&project, t.id, name))
+        }));
         ChatState {
             brain: resolved.as_ref().map(|r| brain_info(&r.name, profiles)),
             brains: self.offered(profiles, person).iter().map(|n| brain_info(n, profiles)).collect(),
@@ -1586,7 +1699,7 @@ impl Chat {
             efforts,
             effort_notes,
             project: here,
-            threads: threads.iter().map(row).collect(),
+            threads: rows,
             follow: self.follow,
             running: self.running,
             steer: true,
@@ -1791,12 +1904,12 @@ mod tests {
         assert!(chat.set_spaces(spaces.clone(), b.clone()));
         assert_eq!(chat.current(), &b);
         // Pinned: the pick holds while the active space moves.
-        assert!(chat.pick_project(Some(a.slug.as_str())).unwrap());
+        assert!(chat.pick_project(Some(a.slug.as_str()), None).unwrap());
         assert!(!chat.set_spaces(spaces.clone(), b.clone()));
         assert_eq!(chat.current(), &a);
-        assert!(chat.pick_project(Some("nope-00000000")).is_err());
+        assert!(chat.pick_project(Some("nope-00000000"), None).is_err());
         // Following again returns to the active space; a new thread of the same project is its own thread.
-        assert!(chat.pick_project(None).unwrap());
+        assert!(chat.pick_project(None, None).unwrap());
         assert_eq!(chat.current(), &b);
         let main = chat.thread_id.clone();
         chat.new_thread();
@@ -2009,7 +2122,7 @@ mod tests {
         let (a, b) = (space("/work/a"), space("/work/b"));
         let spaces = || vec![(a.clone(), "a".to_owned()), (b.clone(), "b".to_owned())];
         chat.set_spaces(spaces(), a.clone());
-        chat.pick_project(Some(b.slug.as_str())).unwrap();
+        chat.pick_project(Some(b.slug.as_str()), None).unwrap();
         // Another setting's reload reads the same value.
         chat.configure_follow(true);
         assert!(!chat.set_spaces(spaces(), a.clone()));
@@ -2025,6 +2138,141 @@ mod tests {
         assert!(chat.set_spaces(spaces(), a.clone()));
         assert_eq!(chat.current(), &a);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_act_lines_id_is_new_after_a_restart() {
+        let id = |chat: &mut Chat| chat.acted(did("Opened a note", vec![Reverse::Go(None)]))[0]["args"]["entry"]["id"].clone();
+        let (mut first, dir) = chat("ids");
+        let before = id(&mut first);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let mut again = Chat::new(Store::new(dir.clone()), true);
+        let after = id(&mut again);
+        assert_ne!(before, after);
+        assert_eq!(again.state(&profiles(""), &Person::default()).undo.as_deref(), after.as_str());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn helpers_are_counted_across_threads_projects_and_restarts() {
+        let (mut chat, dir) = chat("count");
+        let helper = |pane: &str| Entry::Helper { pane: pane.into(), name: "h".into(), task: "go".into() };
+        chat.set_spaces(vec![], space("/work/a"));
+        chat.add_helper(helper("t1")).unwrap();
+        chat.new_thread();
+        chat.add_helper(helper("t2")).unwrap();
+        // A second run reads them from disk, then adds its own.
+        let mut again = Chat::new(Store::new(dir.clone()), true);
+        again.set_spaces(vec![], space("/work/b"));
+        assert_eq!(again.started_helpers().len(), 2);
+        again.add_helper(helper("t3")).unwrap();
+        assert_eq!(again.started_helpers().iter().map(String::as_str).collect::<Vec<_>>(), ["t1", "t2", "t3"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A long fold goes in parts, none cut, and only what was summarized is marked; turns too
+    /// long for a fresh session to be shown are summarized rather than cut.
+    #[cfg(unix)]
+    #[test]
+    fn a_long_fold_goes_in_parts_and_loses_no_turn() {
+        let (mut chat, dir, generation) = live_chat("fold-parts");
+        let person = Person { thread_keep_turns: 4, thread_compact_at: 0.7, ..Person::default() };
+        let high = TokenUsage { input: 150_000, window: 200_000, ..Default::default() };
+        let filler = "x".repeat(9_000);
+        for n in 1..=12 { turn_with_reply(&mut chat, generation, &format!("q{n} {filler}"), "a", high); }
+        let mut job = chat.start_compaction(high, &person);
+        let mut seen = String::new();
+        let mut parts = 0;
+        while let Some(part) = job {
+            let prompt = part.prompt();
+            assert!(prompt.len() < FOLD_BYTES + 2_000);
+            seen.push_str(&prompt);
+            parts += 1;
+            job = chat.finish_compaction(part, Ok("S.".into())).unwrap();
+        }
+        assert!(parts > 1 && !chat.compacting(), "{parts}");
+        // Every turn is either in a summarizing prompt or shown to the next session.
+        let context = resume_context(&chat.thread().unwrap(), &chat.thread().unwrap().since_fold());
+        for n in 1..=12 { assert!(seen.contains(&format!("User: q{n} ")) != context.contains(&format!("User: q{n} ")), "q{n}"); }
+        assert!(context.contains("User: q11 ") && !context.contains("User: q10 "), "four turns do not fit");
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_handoff_to_an_agent_that_takes_it_in_an_argument_fits_it() {
+        let person = Person::default();
+        let (mut chat, dir) = chat("argument");
+        chat.listing = Some(Listing { installed: vec!["claude".into()], ..Default::default() });
+        chat.brain = Some("claude".into());
+        let thread = chat.thread().unwrap();
+        for n in 0..3 { thread.append(Entry::User { text: format!("q{n} {}", "é".repeat(45_000)) }).unwrap(); }
+        thread.set_last_brain("codex").unwrap();
+        let Start::Cli(spec) = chat.spec(&profiles(""), &person, OpenWork::default()).unwrap() else { panic!("a CLI") };
+        assert!(spec.instructions.len() <= ARGUMENT_BYTES && spec.instructions.contains("q2 "), "{}", spec.instructions.len());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn every_saved_thread_is_listed_and_can_be_opened_again() {
+        let (person, none) = (Person::default(), profiles(""));
+        let (mut chat, dir) = chat("saved");
+        let a = space("/work/a");
+        let spaces = || vec![(a.clone(), "a".to_owned())];
+        chat.set_spaces(spaces(), a.clone());
+        chat.new_thread();
+        chat.thread().unwrap().append(Entry::User { text: "fix the login".into() }).unwrap();
+        let extra = chat.thread_id.clone();
+        chat.new_thread();
+        // Its space is closed, and the chat is elsewhere.
+        chat.set_spaces(vec![], Project::general());
+        let row = chat.state(&none, &person).threads.into_iter().find(|t| t.id == extra).unwrap();
+        assert_eq!((row.slug.clone(), row.name.as_str()), (a.slug.clone(), "a: fix the login"));
+        assert!(chat.pick_project(Some(row.slug.as_str()), Some(row.id.as_str())).unwrap());
+        assert_eq!((chat.current(), &chat.thread_id, &chat.state(&none, &person).project.id), (&a, &extra, &extra));
+        assert!(chat.pick_project(Some(a.slug.as_str()), Some("../x")).is_err());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_config_change_of_the_brain_or_model_restarts_it_but_a_menu_pick_stands() {
+        let person = Person::default();
+        let was = profiles("[brains.claude]\nprogram = \"claude\"\nmodel = \"opus\"\n");
+        let now = profiles("[brains.claude]\nprogram = \"claude\"\nmodel = \"haiku\"\n");
+        let (mut chat, dir, _) = live_chat("stale");
+        chat.listing = Some(Listing { installed: vec!["claude".into(), "codex".into()], ..Default::default() });
+        chat.started_as(chat.resolve(&was, &person).unwrap());
+        chat.drop_stale(&was, &person);
+        assert!(chat.is_live());
+        // Not under a running turn.
+        chat.running = true;
+        chat.drop_stale(&now, &person);
+        assert!(chat.is_live());
+        chat.running = false;
+        chat.drop_stale(&now, &person);
+        assert!(!chat.is_live(), "the profile's model changed");
+        // A model picked in the menu keeps its brain when the config names another.
+        chat.keep_brain(&was, &person);
+        chat.request(Switch::Model("sonnet".into()));
+        let other = Person { brain_active: "codex".into(), ..Person::default() };
+        let r = chat.resolve(&now, &other).unwrap();
+        assert_eq!((r.name.as_str(), r.model.as_str()), ("claude", "sonnet"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_slow_brain_holds_up_no_other() {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Mutex::new(wait);
+        let jobs = [true, false].map(|slow| { let wait = &wait; move || {
+            // Ends only once the quick one was handed over.
+            if slow { wait.lock().unwrap().recv_timeout(std::time::Duration::from_secs(5)).expect("the quick one first"); }
+            slow
+        } });
+        let mut order = vec![];
+        side_by_side(jobs.into_iter(), |slow| { order.push(slow); let _ = go.send(()); });
+        assert_eq!(order, [false, true]);
     }
 
     #[test]

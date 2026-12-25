@@ -624,7 +624,7 @@ impl AppWindow {
         }).collect();
         let installed = self.chat.listing.as_ref().map(|l| l.installed.as_slice()).unwrap_or_default();
         let agents = crate::chat::agent_commands().into_iter().filter(|(_, command)| installed.contains(command)).map(|(key, _)| key).collect();
-        let helpers = self.chat.helpers().into_iter().filter(|(t, _)| self.live.get(t).is_some_and(|r| r["state"] != "finished")).count();
+        let helpers = self.chat.started_helpers().iter().filter(|t| self.live.get(*t).is_some_and(|r| r["state"] != "finished")).count();
         let shown = self.shown_space();
         let spaces = self.model.spaces.iter().filter(|s| s.machine.is_none() && !root_space(s)).map(|s| SpaceRow {
             id: s.id.clone(), name: self.model.space_name(s, &home()), folder: s.folder.clone(), shown: shown.as_deref() == Some(s.id.as_str()),

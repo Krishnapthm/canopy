@@ -48,8 +48,8 @@ pub(super) fn state(running: bool, listed: Listed) -> ChatState {
     ChatState {
         brain: Some(info.clone()), brains: vec![info], model: String::new(), model_groups: groups,
         effort: String::new(), applied_effort: None, efforts, effort_notes,
-        project: ThreadRow { slug: ProjectSlug::general(), name: "canopy".into(), status: if running { Status::Working } else { Status::Idle } },
-        threads: vec![ThreadRow { slug: ProjectSlug::general(), name: "canopy".into(), status: Status::Idle }],
+        project: ThreadRow { slug: ProjectSlug::general(), id: crate::thread::ThreadId::main(), name: "canopy".into(), status: if running { Status::Working } else { Status::Idle } },
+        threads: vec![ThreadRow { slug: ProjectSlug::general(), id: crate::thread::ThreadId::main(), name: "canopy".into(), status: Status::Idle }],
         follow: true, running, steer: true,
         usage: Some(TokenUsage { input: 12_400, output: 1_830, cache_read: 48_000, cache_write: 2_000, window: 200_000, turn_total: 64_230 }), undo: Some("act-1".into()),
         folder: Some(env!("CARGO_MANIFEST_DIR").into()),

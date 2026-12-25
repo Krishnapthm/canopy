@@ -52,9 +52,10 @@ impl Handoff<'_> {
     /// as many as fit in a quarter of the window: older ones are dropped first. The boot packet, the
     /// summary, the open work and the closing line always stay. `turns` false leaves the turns out
     /// (a brain that is sent the history anyway).
+    /// It is never more than `bytes` long, for a brain that takes it in an argument.
     // shortcut: when the boot packet, summary and open work alone pass the budget (a window under
     // a few thousand tokens), the packet is over it by that much; upgrade to trimming the summary.
-    pub fn packet(&self, window: usize, turns: bool) -> String {
+    pub fn packet(&self, window: usize, turns: bool, bytes: usize) -> String {
         let budget = window * WINDOW_PERCENT / 100;
         let count = if turns { self.entries.iter().filter(|e| matches!(e.entry, Entry::User { .. })).count() } else { 0 };
         let build = |keep: usize| {
@@ -67,8 +68,18 @@ impl Handoff<'_> {
             parts.push(format!("You are taking over this thread from {}. Continue; do not restart finished work.", self.from));
             parts.join("\n\n")
         };
-        (1..=count).rev().map(build).find(|p| tokens(p) <= budget).unwrap_or_else(|| build(0))
+        let packet = (1..=count).rev().map(build).find(|p| tokens(p) <= budget && p.len() <= bytes).unwrap_or_else(|| build(0));
+        fit(packet, bytes)
     }
+}
+
+/// `text` cut to at most `bytes` on a character, keeping its last paragraph: the line that says
+/// what to do with the rest.
+pub fn fit(mut text: String, bytes: usize) -> String {
+    if text.len() <= bytes { return text; }
+    let last = text.rfind("\n\n").map(|at| text[at..].to_owned()).filter(|last| last.len() < bytes).unwrap_or_default();
+    text.truncate(text.floor_char_boundary(bytes - last.len()));
+    text + &last
 }
 
 #[cfg(test)]
@@ -97,7 +108,7 @@ mod tests {
         let entries: Vec<Stamped> = (1..=2).flat_map(|n| turn(n, "")).collect();
         let work = work();
         let h = Handoff { boot: "# Canopy memory\n\n## Profile\nLikes small diffs.\n", summary: "Login page done.\n", entries: &entries, work: &work, from: "Claude" };
-        assert_eq!(h.packet(200_000, true), "\
+        assert_eq!(h.packet(200_000, true, usize::MAX), "\
 # Canopy memory
 
 ## Profile
@@ -126,11 +137,25 @@ You are taking over this thread from Claude. Continue; do not restart finished w
     fn empty_sections_are_left_out() {
         let work = OpenWork::default();
         let h = Handoff { boot: "", summary: "  ", entries: &[], work: &work, from: "Claude" };
-        assert_eq!(h.packet(200_000, true), CLOSING);
+        assert_eq!(h.packet(200_000, true, usize::MAX), CLOSING);
         let entries = turn(1, "");
         let h = Handoff { boot: "", summary: "", entries: &entries, work: &work, from: "Claude" };
-        let p = h.packet(200_000, false);
+        let p = h.packet(200_000, false, usize::MAX);
         assert!(!p.contains("Latest turns") && !p.contains("Open work") && p.ends_with(CLOSING), "{p}");
+    }
+
+    /// However large the window, the packet keeps to the bytes it is given, on a character.
+    #[test]
+    fn the_packet_keeps_to_its_bytes() {
+        let entries: Vec<Stamped> = (1..=20).flat_map(|n| turn(n, &"é".repeat(2000))).collect();
+        let work = work();
+        let boot = "é".repeat(200);
+        let h = Handoff { boot: &boot, summary: "Short.", entries: &entries, work: &work, from: "Claude" };
+        let p = h.packet(1_000_000, true, 30_000);
+        assert!(p.len() <= 30_000 && p.contains("question 20") && p.ends_with(CLOSING), "{}", p.len());
+        // Not even the parts that always stay fit.
+        let p = h.packet(1_000_000, true, 301);
+        assert!(p.len() <= 301 && p.ends_with(CLOSING), "{p}");
     }
 
     /// A small window drops the oldest turns first; the open work and closing line always stay.
@@ -141,7 +166,7 @@ You are taking over this thread from Claude. Continue; do not restart finished w
         let h = Handoff { boot: "# Canopy memory\n", summary: "Short.", entries: &entries, work: &work, from: "Claude" };
         let mut kept = vec![];
         for window in [8_000, 16_000, 32_000, 128_000] {
-            let p = h.packet(window, true);
+            let p = h.packet(window, true, usize::MAX);
             assert!(tokens(&p) <= window / 4, "window {window}: {} tokens", tokens(&p));
             assert!(p.contains("## Open work") && p.ends_with(CLOSING));
             kept.push(p.matches("User: question").count());
@@ -150,7 +175,7 @@ You are taking over this thread from Claude. Continue; do not restart finished w
         }
         assert!(kept.windows(2).all(|w| w[0] < w[1]) && kept[3] == 20, "{kept:?}");
         // A window too small for any turn keeps none, and still ends with the closing line.
-        let p = h.packet(1_000, true);
+        let p = h.packet(1_000, true, usize::MAX);
         assert!(!p.contains("question") && !p.contains("Latest turns") && p.contains("## Open work") && p.ends_with(CLOSING));
     }
 }

@@ -275,8 +275,14 @@ impl AppWindow {
                 let switch = self.chat.choice(next, text("model"), &profiles, &self.person);
                 self.chat_request(switch, &profiles, window, cx);
             }
-            "chat.model" => self.chat_request(Switch::Model(text("model").unwrap_or_default().to_owned()), &profiles, window, cx),
-            "chat.effort" => self.chat_request(Switch::Effort(text("effort").unwrap_or_default().to_owned()), &profiles, window, cx),
+            "chat.model" => {
+                self.chat.keep_brain(&profiles, &self.person);
+                self.chat_request(Switch::Model(text("model").unwrap_or_default().to_owned()), &profiles, window, cx)
+            }
+            "chat.effort" => {
+                self.chat.keep_brain(&profiles, &self.person);
+                self.chat_request(Switch::Effort(text("effort").unwrap_or_default().to_owned()), &profiles, window, cx)
+            }
             // The toast's "Apply now": stop the turn and make the waiting change.
             "chat.apply_now" => {
                 self.chat.command(BrainCommand::Interrupt);
@@ -293,7 +299,7 @@ impl AppWindow {
             "chat.project" => {
                 let follow = a.get("follow").and_then(Value::as_bool) == Some(true);
                 if !follow && text("slug").is_none() { return self.fail("chat.project needs slug or follow: true"); }
-                match self.chat.pick_project(if follow { None } else { text("slug") }) {
+                match self.chat.pick_project(if follow { None } else { text("slug") }, text("thread")) {
                     Ok(true) => { self.chat_push_thread(&profiles, cx); self.chat_housekeeping(window, cx); }
                     Ok(false) => self.chat_push_state(&profiles, cx),
                     Err(e) => self.fail(e),
@@ -543,17 +549,24 @@ impl AppWindow {
     fn chat_refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(profiles) = Profiles::load() else { return };
         let cwd = self.chat.current().folder.clone().unwrap_or_else(mods::home);
-        let request = chat::listing_request(&profiles, &self.person, cwd);
+        let mut request = chat::listing_request(&profiles, &self.person, cwd);
+        if let Some(listing) = &self.chat.listing { request.known = listing.found.clone(); }
         let asked = self.chat.asks_listing();
+        let (send, listings) = async_channel::unbounded();
+        let checked = cx.background_executor().spawn(async move { chat::load_listing(request, |listing| { let _ = send.try_send(listing); }) });
         cx.spawn_in(window, async move |this, cx| {
-            let (checked, listing) = cx.background_executor().spawn(async move { chat::load_listing(request) }).await;
+            // Each brain shows as it answers.
+            while let Ok(listing) = listings.recv().await {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    if this.chat.listed(asked, listing) && let Ok(profiles) = Profiles::load() { this.chat_push_state(&profiles, cx); }
+                });
+            }
+            let checked = checked.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if !this.chat.listed(asked, listing) { return; }
+                if !this.chat.current_listing(asked) { return; }
                 if let Err(e) = checked {
                     this.chat_toast("Could not check which agents are installed", e, Level::Error, Some(open_chat()), window, cx);
                 }
-                let Ok(profiles) = Profiles::load() else { return };
-                this.chat_push_state(&profiles, cx);
                 this.chat_warm(window, cx);
             });
         }).detach();
@@ -568,10 +581,17 @@ impl AppWindow {
             Ok(accepts) => accepts,
             Err(e) => return then(self, Err(e), window, cx),
         };
-        let (thread, paths) = (self.chat.trace_thread(), files::split(text).1);
+        let (thread, text) = (self.chat.trace_thread(), text.to_owned());
+        let paths = files::split(&text).1;
         cx.spawn_in(window, async move |this, cx| {
             let loaded = cx.background_executor().spawn(async move { files::load(&paths, accepts) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // The brain may be another by now: read again, so a file it cannot take is said.
+                if let Ok(profiles) = Profiles::load()
+                    && this.chat.accepts(&profiles, &this.person).is_ok_and(|now| now != accepts)
+                {
+                    return this.chat_load(&text, &profiles, window, cx, then);
+                }
                 let loaded = if this.chat.trace_thread() == thread { loaded } else { Err("The chat moved to another thread while the files were read.".into()) };
                 then(this, loaded, window, cx);
             });
@@ -605,6 +625,7 @@ impl AppWindow {
         // The running agent has the instructions it started with: edited ones need a new start,
         // which resumes the thread.
         if self.chat.is_live() && !self.chat.running() && notes.section() != self.chat.notes { self.chat.cool(); }
+        self.chat.drop_stale(profiles, &self.person);
         if !self.chat.is_live()
             && let Err(e) = self.chat_start(profiles, window, cx)
         {
@@ -614,7 +635,9 @@ impl AppWindow {
         self.chat.trace.configure(&self.person);
         self.chat.trace.brain(&brain.model, &brain.effort);
         let scene = self.orchestrator_scene();
-        let (mut command, events) = self.chat.send(text, &brain.name, scene);
+        // A turn under way keeps its brain, also when the config now names another.
+        let name = self.chat.live_brain().map_or(brain.name, str::to_owned);
+        let (mut command, events) = self.chat.send(text, &name, scene);
         if let BrainCommand::SendUser(prompt) | BrainCommand::Steer(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
@@ -633,7 +656,8 @@ impl AppWindow {
         let resolved = self.chat.resolve(profiles, &self.person)?;
         let (process, events) = brain::start_any(&spec).map_err(|e| match e { BrainEvent::Error { message, .. } => message, other => format!("{other:?}") })?;
         let model = match spec { brain::Start::Cli(spec) => spec.model, brain::Start::Api(_) => String::new() };
-        let generation = self.chat.attach(process, resolved.name, resolved.program, model);
+        let generation = self.chat.attach(process, resolved.name.clone(), resolved.program.clone(), model);
+        self.chat.started_as(resolved);
         self.chat.notes = orchestrator::Instructions::of(self.person.orchestrator_instructions).section();
         let task = cx.spawn_in(window, async move |this, cx| {
             while let Ok(first) = events.recv().await {
@@ -739,6 +763,11 @@ impl AppWindow {
     /// into the thread's summary, and the next message starts a new session from it.
     fn chat_compact(&mut self, usage: brain::TokenUsage, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         let Some(job) = self.chat.start_compaction(usage, &self.person) else { return };
+        self.chat_fold(job, profiles, window, cx);
+    }
+
+    /// One headless turn summarizes a fold's part.
+    fn chat_fold(&mut self, job: chat::Compaction, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         let spec = match self.chat.job_spec(profiles, &self.person, "") {
             Ok(spec) => spec,
             Err(e) => return self.chat_compacted(job, Err(e), window, cx),
@@ -753,7 +782,12 @@ impl AppWindow {
     fn chat_compacted(&mut self, job: chat::Compaction, reply: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
         let (resend, here) = (self.chat.overflow_resend(&job), self.chat.shows(&job));
         match self.chat.finish_compaction(job, reply) {
-            Ok(()) => if let Some(sent) = resend {
+            // The message waits until every part is folded.
+            Ok(Some(next)) => match Profiles::load() {
+                Ok(profiles) => return self.chat_fold(next, &profiles, window, cx),
+                Err(e) => return self.chat_compacted(next, Err(e), window, cx),
+            },
+            Ok(None) => if let Some(sent) = resend {
                 let profiles = match Profiles::load() {
                     Ok(profiles) => profiles,
                     Err(e) => return self.chat_not_resent(e, window, cx),
@@ -811,15 +845,7 @@ impl AppWindow {
             Some(Ok(job)) => job,
             Some(Err(e)) => return self.chat_toast("The message does not fit", e, Level::Error, Some(open_chat()), window, cx),
         };
-        let spec = match self.chat.job_spec(profiles, &self.person, "") {
-            Ok(spec) => spec,
-            Err(e) => return self.chat_compacted(job, Err(e), window, cx),
-        };
-        let prompt = job.prompt();
-        cx.spawn_in(window, async move |this, cx| {
-            let reply = cx.background_executor().spawn(async move { brain::oneshot_any(&spec, &prompt) }).await;
-            let _ = this.update_in(cx, |this, window, cx| this.chat_compacted(job, reply, window, cx));
-        }).detach();
+        self.chat_fold(job, profiles, window, cx);
     }
 
     /// Appends the finished turns to the trace files off the UI thread. A full disk or an

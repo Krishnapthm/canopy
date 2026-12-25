@@ -239,6 +239,32 @@ fn broken_config_headless(cx: &mut TestAppContext) {
     });
 }
 
+const SWITCHED_FILES: &str = "window::chat_pane::window_tests::brain_switch_while_files_load_headless";
+
+#[test]
+fn a_brain_switched_while_files_load_says_what_it_cannot_take() { in_own_process(SWITCHED_FILES); }
+
+#[gpui::test]
+fn brain_switch_while_files_load_headless(cx: &mut TestAppContext) {
+    if !running_alone(SWITCHED_FILES) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-switch-files");
+    let pdf = home.old.join("deck.pdf");
+    // A real one, so that only the brain can refuse it.
+    std::fs::write(&pdf, b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n").unwrap();
+    view.update_in(cx, |this, window, cx| {
+        this.chat.listing = Some(crate::chat::Listing { installed: vec!["claude".into(), "codex".into()], ..Default::default() });
+        say(this, &crate::brain::files::with_files("read it", [pdf.as_path()]), window, cx);
+        // Codex reads no PDF.
+        this.chat.request(crate::chat::Switch::Brain("codex".into()));
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |this, _| {
+        assert!(!this.chat.running(), "nothing was sent");
+        let toast = this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
+        assert!(toast.contains("cannot read PDF") && toast.contains("deck.pdf"), "{toast}");
+    });
+}
+
 const LOADING: &str = "window::chat_pane::window_tests::switch_while_files_load_headless";
 
 #[test]

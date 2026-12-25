@@ -72,6 +72,11 @@ impl ThreadId {
 
     pub fn as_str(&self) -> &str { &self.0 }
 
+    /// An id named in a command: safe as a file name.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        if valid_slug(s) { Ok(Self(s.to_owned())) } else { Err(format!("{s:?} is not a thread")) }
+    }
+
     /// A new id for an extra thread of a project.
     pub fn fresh() -> Self { Self(format!("t{}", crate::model::now_ms())) }
 }
@@ -221,6 +226,16 @@ impl Store {
         Ok(thread)
     }
 
+    /// Every thread with a transcript, in every project.
+    pub fn threads(&self) -> Vec<Thread> {
+        let names = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        names(&self.root).iter().filter_map(|name| ProjectSlug::parse(name).ok()).flat_map(|project| {
+            let dir = self.root.join(project.as_str());
+            names(&dir).iter().filter_map(|file| file.strip_suffix(".jsonl").filter(|id| valid_slug(id))
+                .map(|id| Thread { project: project.clone(), id: ThreadId(id.to_owned()), dir: dir.clone() })).collect::<Vec<_>>()
+        }).collect()
+    }
+
     pub fn set_status(&self, thread: &Thread, status: Status) {
         let mut map = self.status.lock().unwrap_or_else(|e| e.into_inner());
         if status == Status::Idle { map.remove(&(thread.project.clone(), thread.id.clone())); }
@@ -281,19 +296,41 @@ impl Thread {
         self.touch(|_| {})
     }
 
+    /// What the thread was first asked, to tell a project's threads apart. Reads no further.
+    pub fn title(&self) -> Option<String> {
+        use std::io::BufRead as _;
+        let lines = std::io::BufReader::new(std::fs::File::open(self.path("jsonl")).ok()?).lines();
+        lines.map_while(Result::ok).find_map(|l| match serde_json::from_str::<Stamped>(&l).ok()?.entry {
+            Entry::User { text } => Some(crate::brain::one_line(&text, 40)),
+            _ => None,
+        })
+    }
+
     /// Every entry, oldest first. A line that does not parse (a torn write) is skipped.
     pub fn entries(&self) -> Vec<Stamped> {
         std::fs::read_to_string(self.path("jsonl")).unwrap_or_default()
             .lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
     }
 
-    /// What a compaction folds into the summary when `keep` turns stay word for word: the entries
-    /// the summary does not cover yet and that come before the kept turns, and the new fold
-    /// point. `None` when there is nothing to fold (fewer than `keep` turns, or already folded).
-    pub fn to_fold(&self, keep: usize) -> Option<(Vec<Stamped>, usize)> {
+    /// The next part of what a compaction folds into the summary, and the new fold point. `keep`
+    /// turns stay word for word, fewer when that is more than the `tail` bytes a fresh session is
+    /// shown (the latest `floor` turns always stay, and at least one). One part is at most `part` bytes of transcript, or
+    /// one entry: call again after folding it. `None` when nothing is left to fold.
+    pub fn to_fold(&self, keep: usize, floor: usize, tail: usize, part: usize) -> Option<(Vec<Stamped>, usize)> {
         let entries = self.entries();
-        let (from, upto) = (self.meta().folded, turns_start(&entries, keep));
-        (upto > from).then(|| (entries[from..upto].to_vec(), upto))
+        let size = |e: &Stamped| transcript_text(std::slice::from_ref(e), usize::MAX).len() + 1;
+        let shown = |at: usize| entries[at..].iter().map(size).sum::<usize>() <= tail;
+        let (floor, keep) = (floor.max(1), keep.max(floor));
+        let mut end = turns_start(&entries, keep);
+        if !shown(end) {
+            let turns = entries.iter().filter(|e| matches!(e.entry, Entry::User { .. })).count();
+            end = (floor..=keep.min(turns)).rev().map(|n| turns_start(&entries, n)).find(|at| shown(*at)).unwrap_or_else(|| turns_start(&entries, floor));
+        }
+        let from = self.meta().folded;
+        if end <= from { return None; }
+        let mut taken = 0;
+        let fits = entries[from..end].iter().take_while(|e| { taken += size(e); taken <= part }).count().max(1);
+        Some((entries[from..from + fits].to_vec(), from + fits))
     }
 
     /// The entries after the summary's fold point: what a fresh session needs next to it.
@@ -461,16 +498,16 @@ mod tests {
             t.append(Entry::Assistant { text: format!("a{n}"), brain: "claude".into() }).unwrap();
         };
         (1..=2).for_each(turn);
-        assert!(t.to_fold(2).is_none(), "only two turns, both kept");
+        assert!(t.to_fold(2, 1, usize::MAX, usize::MAX).is_none(), "only two turns, both kept");
         (3..=5).for_each(turn);
-        let (fold, upto) = t.to_fold(2).unwrap();
+        let (fold, upto) = t.to_fold(2, 1, usize::MAX, usize::MAX).unwrap();
         assert_eq!((fold.len(), upto), (9, 9));
         assert!(transcript_text(&fold, 1000).ends_with("Orchestrator (claude): a3"));
         t.set_summary("did 1 to 3", upto).unwrap();
-        assert!(t.to_fold(2).is_none());
+        assert!(t.to_fold(2, 1, usize::MAX, usize::MAX).is_none());
         assert_eq!(t.since_fold().len(), 6);
         turn(6);
-        let (fold, upto) = t.to_fold(2).unwrap();
+        let (fold, upto) = t.to_fold(2, 1, usize::MAX, usize::MAX).unwrap();
         assert_eq!((fold.len(), upto), (3, 12), "only the turn that left the kept window");
         // The transcript itself is never cut.
         assert_eq!(t.entries().len(), 18);
