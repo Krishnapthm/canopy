@@ -778,8 +778,8 @@ successful reload.
 
 - `pane.header.position`: `"top"` (default), `"bottom"` or `"hidden"` on expanded terminal and agent panes.
 - `pane.header.buttons`: `"hover"` shows controls on hover or selection. Also accepts `"always"` and `"never"`.
-- `pane.header.button_list`: ordered list, default `["split_right", "split_down", "zoom", "close"]`.
-- `pane.header.show_grip`: show the move grip (default true). Drop the grip onto another tiled pane to swap positions.
+- `pane.header.button_list`: the header buttons shown on hover, in order, default `["color", "open_as_tab", "fit", "close"]`. Also `split_right`, `split_down`, `zoom`, `connect`, `orchestrator`, `source`, `search`. Each shows only where it applies; every other action is in the pane's right-click menu.
+- `pane.header.show_grip`: show the swap grip in tile view (default true). Drop it onto another tiled pane to swap positions.
 - `pane.header.show_status`: show agent activity on the header (default true).
 - `pane.header.show_number`: show each pane's number at the start of its header (default true).
 - `pane.header.height`: header height at 100% zoom in px (default 40, range 20..48).
@@ -1041,11 +1041,11 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   in `mod.json` declares kind `mod:<name>`. Each shown pane gets one copy with
   `props().pane` set to its id. Save props with `canvas.pane_set`; a string
   `props.text` is returned by `canopy pane read`. Actions declare
-  `{icon, label, command, args}` and run with the pane selected, before Connect
-  and Close in the shared helper bar. `header` (true), `size` ([320, 240]) and `min`
+  `{icon, label, command, args}` and run with the pane selected, from its right-click
+  menu (the panel header for a tab). `header` (true), `size` ([320, 240]) and `min`
   ([240, 120]) declare the pane's standard header, opening size and smallest resize, in
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
-  `"dock": true` opens the pane as a tab in front of the canvas and gives its helper bar
+  `"dock": true` opens the pane as a tab in front of the canvas and gives it
   Move to canvas and Open in panel (`canvas.pane_dock`); its copy runs while it is the
   active tab. The note mod sets `"header": false`; `changes` sets `"dock": true`. Every mod pane is entered with a double-click, and its content then gets the presses and the wheel until Escape. See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.

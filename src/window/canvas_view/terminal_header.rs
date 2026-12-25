@@ -1,6 +1,5 @@
 //! Expanded terminal pane title, agent status and controls. See docs/site/content/panes.md.
 use super::*;
-use crate::settings::HeaderButton;
 
 impl AppWindow {
     pub(super) fn terminal_header_text<'a>(
@@ -86,23 +85,13 @@ impl AppWindow {
         }
     }
 
-    /// The buttons an expanded terminal's header shows: color, grip, the pane's actions, then
-    /// `pane.header.button_list`.
+    /// What an expanded terminal's header shows on hover: in tile view the grip that swaps panes,
+    /// then `header_buttons`.
     pub(super) fn terminal_header_controls(&self, id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let state = &self.canvas_state;
-        let tiled = state.tile.as_ref().is_some_and(|tile| tile.contains(id));
-        let zoomed = state
-            .tile
-            .as_ref()
-            .map_or(true, |tile| tile.zoomed.as_deref() == Some(id));
-        let mut controls = vec![self.pane_color_swatch(id, cx).into_any_element()];
-        if self.person.pane_header_show_grip {
-            let label = if tiled {
-                "Drag to swap panes"
-            } else {
-                "Drag to move"
-            };
+        let mut controls = Vec::new();
+        if self.person.pane_header_show_grip && self.canvas_state.tile.as_ref().is_some_and(|tile| tile.contains(id)) {
             let id = id.to_owned();
+            let label = "Drag to swap panes";
             controls.push(
                 pane_action("terminal-grip", "terminal-grip", "icons/grip-vertical.svg", label, false, cx)
                     .cursor(CursorStyle::OpenHand)
@@ -115,59 +104,12 @@ impl AppWindow {
                             {
                                 tile.swap_drag = Some(id.clone());
                             }
-                            // The header handles selection and free-canvas movement.
+                            // The header handles selection.
                         }),
                     ).into_any_element(),
             );
         }
         controls.extend(self.header_buttons(id, cx).into_iter().map(IntoElement::into_any_element));
-        for (index, button) in self.person.pane_header_button_list.iter().enumerate() {
-            let (icon, label, command, binding, args) = match button {
-                HeaderButton::SplitRight => (
-                    "mods/pane/split-right.svg",
-                    "Split right",
-                    "pane.split",
-                    "pane.split:right",
-                    json!({"pane":id,"direction":"right"}),
-                ),
-                HeaderButton::SplitDown => (
-                    "mods/pane/split-down.svg",
-                    "Split down",
-                    "pane.split",
-                    "pane.split:down",
-                    json!({"pane":id,"direction":"down"}),
-                ),
-                HeaderButton::Zoom if zoomed => (
-                    "mods/pane/unzoom.svg",
-                    "Unzoom",
-                    "pane.zoom",
-                    "pane.zoom",
-                    json!({"pane":id}),
-                ),
-                HeaderButton::Zoom => (
-                    "mods/pane/zoom.svg",
-                    "Zoom",
-                    "pane.zoom",
-                    "pane.zoom",
-                    json!({"pane":id}),
-                ),
-                HeaderButton::Close => (
-                    "mods/pane/close.svg",
-                    "Close",
-                    "pane.close",
-                    "pane.close",
-                    json!({"pane":id}),
-                ),
-            };
-            controls.push(
-                pane_action(("terminal-header-button", index), format!("terminal-header-button-{index}"), icon, label, false, cx)
-                    .tooltip(strip_tooltip(label.into(), Some(binding)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.run(command, args.clone(), window, cx)
-                    })).into_any_element(),
-            );
-        }
         controls
     }
 }

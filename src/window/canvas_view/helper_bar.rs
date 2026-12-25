@@ -1,5 +1,6 @@
 //! Shared pane helper bars. See docs/site/content/panes.md.
 use super::*;
+use crate::settings::HeaderButton;
 
 /// One button of a pane's helper bar: an icon running an app command.
 pub(super) struct BarAction {
@@ -246,31 +247,58 @@ impl AppWindow {
         actions
     }
 
-    /// The pane's actions as header buttons: the one place pane controls live, for boxed panes,
-    /// expanded terminals and collapsed pills alike. A boxed pane gets Fit pane before Close (a
-    /// terminal has Zoom). Enter is left to the double-click. Connect lights while the pane is wired.
+    /// The header's buttons, `pane.header.button_list` in order, for boxed panes, expanded
+    /// terminals and collapsed pills alike. A button shows only where it applies to the pane;
+    /// every other action is in the pane's right-click menu.
     pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return vec![] };
-        let mut actions = self.helper_actions(pane, cx);
-        actions.retain(|a| a.command != "canvas.enter");
-        if pane.boxed() && !self.canvas_state.locked() {
-            let at = actions.iter().position(|a| a.command == "canvas.close").unwrap_or(actions.len());
-            actions.insert(at, BarAction { icon: "icons/maximize.svg".into(), label: "Fit pane".into(), command: "canvas.fit".into(), args: json!({}) });
-        }
-        actions.into_iter().enumerate().map(|(index, BarAction { icon, label, command, args })| {
-            let id = pane.id.clone();
+        let actions = self.helper_actions(pane, cx);
+        let expanded = pane.terminal().is_some() && pane.size().is_some();
+        let locked = self.canvas_state.locked();
+        let zoomed = self.canvas_state.tile.as_ref().map_or(true, |tile| tile.zoomed.as_deref() == Some(id));
+        let found = |wanted: &dyn Fn(&BarAction) -> bool| actions.iter().find(|a| wanted(a))
+            .map(|a| (a.icon.clone(), a.label.clone(), a.command.clone(), a.args.clone()));
+        let own = |icon: &'static str, label: &'static str, command: &str, args: Value| Some((icon.into(), label.into(), command.to_owned(), args));
+        self.person.pane_header_button_list.iter().enumerate().filter_map(|(index, button)| {
+            let action: Option<(SharedString, SharedString, String, Value)> = match button {
+                HeaderButton::Color => return Some(self.pane_color_swatch(id, cx)),
+                HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || (a.command == "canvas.pane_dock" && a.args["docked"] == true)),
+                HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked),
+                // An expanded terminal is a tab's pane; its close ends that pane.
+                HeaderButton::Close if expanded => own("mods/pane/close.svg", "Close", "pane.close", json!({"pane":id})),
+                HeaderButton::Close => found(&|a| a.command == "canvas.close"),
+                HeaderButton::SplitRight => own("mods/pane/split-right.svg", "Split right", "pane.split", json!({"pane":id,"direction":"right"})).filter(|_| expanded),
+                HeaderButton::SplitDown => own("mods/pane/split-down.svg", "Split down", "pane.split", json!({"pane":id,"direction":"down"})).filter(|_| expanded),
+                HeaderButton::Zoom => {
+                    let (icon, label) = if zoomed { ("mods/pane/unzoom.svg", "Unzoom") } else { ("mods/pane/zoom.svg", "Zoom") };
+                    own(icon, label, "pane.zoom", json!({"pane":id})).filter(|_| expanded)
+                }
+                HeaderButton::Connect => found(&|a| a.command == "canvas.connect"),
+                HeaderButton::Orchestrator => found(&|a| a.command.starts_with("orchestrator.")),
+                HeaderButton::Source => found(&|a| a.command == "file.mode"),
+                HeaderButton::Search => found(&|a| a.command == "file.find" || a.command == "canvas.pdf_find"),
+            };
+            let (icon, label, command, args) = action?;
+            let binding = match button {
+                HeaderButton::SplitRight => "pane.split:right".to_owned(),
+                HeaderButton::SplitDown => "pane.split:down".to_owned(),
+                _ => command.clone(),
+            };
+            let id = id.to_owned();
             let active = command == "canvas.connect" && self.connect_on(&id);
             let name = format!("header-button-{id}-{index}");
-            pane_action(SharedString::from(name.clone()), name, icon, label.clone(), active, cx)
-                .tooltip(strip_tooltip(label.to_string(), Some(&command)))
+            Some(pane_action(SharedString::from(name.clone()), name, icon, label.clone(), active, cx)
+                .tooltip(strip_tooltip(label.to_string(), Some(&binding)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     // Connect draws a wire with the pointer; the keyboard's `c` runs canvas.connect.
                     if command == "canvas.connect" { return this.wire_start(&id, e.position(), window, cx); }
+                    // These name their pane, and leave the keyboard where it is.
+                    if command.starts_with("pane.") { return this.run(&command, args.clone(), window, cx); }
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![id.clone()];
                     this.run_key(&command, args.clone(), window, cx);
-                }))
+                })))
         }).collect()
     }
 

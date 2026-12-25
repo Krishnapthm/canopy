@@ -463,8 +463,8 @@ person_settings! {
     confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
     pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Expanded terminal pane header edge: top, bottom or hidden.";
     pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: on hover, always or never.";
-    pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::SplitRight, HeaderButton::SplitDown, HeaderButton::Zoom, HeaderButton::Close], "pane.header" => "Header buttons in order: split_right, split_down, zoom, close.";
-    pane_header_show_grip: bool = true, "pane.header" => "Show the grip for moving a pane or swapping tiled panes.";
+    pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::Color, HeaderButton::OpenAsTab, HeaderButton::Fit, HeaderButton::Close], "pane.header" => "Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies.";
+    pane_header_show_grip: bool = true, "pane.header" => "Show the grip for swapping panes in tile view.";
     pane_header_show_status: bool = true, "pane.header" => "Show agent activity in the header.";
     pane_header_show_number: bool = true, "pane.header" => "Show each pane's number at the start of its header.";
     pane_header_height: f32 = crate::canvas::HEADER, "pane.header" => "Header height at 100% canvas zoom (20..48 px).";
@@ -862,10 +862,17 @@ pub enum HeaderButtons {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HeaderButton {
+    Color,
+    OpenAsTab,
+    Fit,
+    Close,
     SplitRight,
     SplitDown,
     Zoom,
-    Close,
+    Connect,
+    Orchestrator,
+    Source,
+    Search,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

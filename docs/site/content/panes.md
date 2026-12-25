@@ -30,9 +30,7 @@ A pane you have not entered moves when you drag it, and scrolling over it pans t
 
 A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons. Hover a button to see its name and shortcut.
 
-On a terminal or agent you get **Split right**, **Split down**, **Zoom** and **Close**. Double-click the name to rename it. **Connect** draws a [wire](wiring). Other panes have **Fit pane** and **Close**.
-
-The dot in the circle button shows the pane's color and changes it.
+You get **Pane color**, **Open as tab** (where the pane can be one), **Fit pane** and **Close**. Right-click the pane for everything else it can do, such as splitting a terminal, **Connect** to draw a [wire](wiring), or finding text in a file. `button_list` below puts any of those back in the header. Double-click a terminal's name to rename it.
 
 ## close
 
@@ -54,8 +52,8 @@ Canopy saves each pane's place, size, color and space, plus things like note tex
 | --- | --- | --- |
 | `position` | `"top"` | Expanded terminal pane header edge: top, bottom or hidden. |
 | `buttons` | `"hover"` | Header controls: on hover, always or never. |
-| `button_list` | `["split_right", "split_down", "zoom", "close"]` | Header buttons in order: split_right, split_down, zoom, close. |
-| `show_grip` | `true` | Show the grip for moving a pane or swapping tiled panes. |
+| `button_list` | `["color", "open_as_tab", "fit", "close"]` | Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies. |
+| `show_grip` | `true` | Show the grip for swapping panes in tile view. |
 | `show_status` | `true` | Show agent activity in the header. |
 | `show_number` | `true` | Show each pane's number at the start of its header. |
 | `height` | `40.0` | Header height at 100% canvas zoom (20..48 px). |

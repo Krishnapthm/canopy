@@ -9,7 +9,7 @@ Click **Open file** on the toolbar, press `Cmd+O` in [canvas mode](canvas), or d
 
 ## images
 
-Double-click the image to enter it, drag a box over the part you mean and type your note. To comment on the whole picture, click **Comment on image** in the helper bar. Then [send it to an agent](quotes-and-comments).
+Double-click the image to enter it, drag a box over the part you mean and type your note. To comment on the whole picture, right-click the pane and choose **Comment on image**. Then [send it to an agent](quotes-and-comments).
 
 <!-- gap: confirm in the app whether dragging an image opens the comment card directly (code) or shows a quote icon first (wiki) -->
 

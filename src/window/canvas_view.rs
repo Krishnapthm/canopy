@@ -728,8 +728,9 @@ impl AppWindow {
         } else {
             *selection = vec![addr.to_owned()];
         }
+        // Collapse/Expand and Close are rows of the menu already.
         let toolbar = self.pane_helper_menu_items(addr, cx).into_iter()
-            .filter(|item| matches!(item.command.as_deref(), Some("canvas.enter" | "canvas.connect")))
+            .filter(|item| !matches!(item.command.as_deref(), Some("canvas.expand" | "canvas.close")))
             .collect::<Vec<_>>();
         let tab = self.model.pane_of(addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.id.clone());
         let target = json!({"terminal":addr,"id":tab,"popped":self.canvas_state.popped.contains_key(addr),"toolbar":toolbar,
@@ -5119,7 +5120,7 @@ impl AppWindow {
                     detail: detail.into(),
                     trailing,
                     actions: self.header_actions_shown(&card.id).then(|| {
-                        std::iter::once(self.pane_color_swatch(&card.id, cx)).chain(self.header_buttons(&card.id, cx)).map(IntoElement::into_any_element).collect()
+                        self.header_buttons(&card.id, cx).into_iter().map(IntoElement::into_any_element).collect()
                     }).unwrap_or_default(),
                     fade: self.header_fade(&card.id),
                     ..Default::default()
@@ -5817,7 +5818,7 @@ impl AppWindow {
                 number: self.pane_number(&key),
                 icon: Some(icon_element(&icon, tint, wpx(16.), c("foreground"))),
                 title: Some(name.into_any_element()),
-                trailing: vec![self.pane_color_swatch(&card.id, cx).into_any_element()],
+                trailing: self.header_actions_shown(&key).then(|| self.pane_color_swatch(&card.id, cx).into_any_element()).into_iter().collect(),
                 ..Default::default()
             }.build(surface.background, cx)
                 .id(SharedString::from(format!("canvas-sub-{parent}-{}", sub.id)))
@@ -5914,10 +5915,9 @@ impl AppWindow {
                 }
             } else {
                 // A collapsed pill is its own header: its buttons sit in the row while it is hovered or selected.
-                if state.bar_hover.as_ref() == Some(&card.id) || state.selected.contains(&card.id) {
+                if self.header_actions_shown(&card.id) {
                     trailing.extend(self.header_buttons(&card.id, cx).into_iter().map(|b| b.size(wpx(20.)).into_any_element()));
                 }
-                trailing.push(self.pane_color_swatch(&card.id, cx).size(wpx(20.)).into_any_element());
             }
             // A collapsed pane can show two lines under its top-aligned icon; an expanded header
             // leads with the same icon, centered on its one line, so an agent reads at a glance.
