@@ -105,18 +105,29 @@ pub enum SyncNote {
     Native(String),
 }
 
+#[cfg(not(test))]
 static SYNC_NOTES: std::sync::Mutex<Vec<SyncNote>> = std::sync::Mutex::new(Vec::new());
+// Tests sync side by side: each thread keeps its own notes, so none drains another's.
+#[cfg(test)]
+thread_local!(static SYNC_NOTES_HERE: std::cell::RefCell<Vec<SyncNote>> = Default::default());
+
+fn with_sync_notes<R>(f: impl FnOnce(&mut Vec<SyncNote>) -> R) -> R {
+    #[cfg(not(test))]
+    return f(&mut SYNC_NOTES.lock().unwrap());
+    #[cfg(test)]
+    SYNC_NOTES_HERE.with_borrow_mut(f)
+}
 
 pub fn take_sync_notes() -> Vec<SyncNote> {
-    std::mem::take(&mut *SYNC_NOTES.lock().unwrap())
+    with_sync_notes(std::mem::take)
 }
 
 fn edited_note(clone: &str) {
-    SYNC_NOTES.lock().unwrap().push(SyncNote::Edited(clone.to_owned()));
+    with_sync_notes(|notes| notes.push(SyncNote::Edited(clone.to_owned())));
 }
 
 fn replaced_note(name: &str) {
-    SYNC_NOTES.lock().unwrap().push(SyncNote::Native(name.to_owned()));
+    with_sync_notes(|notes| notes.push(SyncNote::Native(name.to_owned())));
 }
 
 fn edited_name(parent: &Path, name: &str, suffix: &str) -> String {
