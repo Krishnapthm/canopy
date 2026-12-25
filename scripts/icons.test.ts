@@ -17,9 +17,10 @@ test("no shipped icon has a color of its own", () => {
 });
 
 // A missing icon draws nothing and raises no error, so check every path the code names.
+// `icon.svg` is the made-up name the mod tests use.
 test("every icon named in the code is shipped", () => {
-  const missing = [...new Bun.Glob("{src,crates/ai-elements/src,defaults}/**/*.{rs,js,json}").scanSync(root)].flatMap((path) =>
-    [...readFileSync(root + path, "utf8").matchAll(/["'`]((?:icons|mods|frame)\/[\w./-]+\.svg)["'`]/g)]
-      .filter(([, icon]) => !existsSync(`${root}defaults/${icon}`)).map(([, icon]) => `${path}: ${icon}`));
-  expect(missing).toEqual([]);
+  const code = ["src", "crates/ai-elements/src", "defaults"].flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.{rs,js,json}`).scanSync(root)]);
+  const named = code.flatMap((path) => [...readFileSync(root + path, "utf8").matchAll(/["'`]((?:icons|mods|frame)\/[\w./-]+\.svg)["'`]/g)].map(([, icon]) => icon));
+  expect(named.length).toBeGreaterThan(50);
+  expect(named.filter((icon) => !icon.endsWith("/icon.svg") && !existsSync(`${root}defaults/${icon}`))).toEqual([]);
 });
