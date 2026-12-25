@@ -548,9 +548,10 @@ person_settings! {
     voice_microphone: String = String::new(), "voice" => "Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input.";
     voice_delay: VoiceDelay = VoiceDelay::Low, "voice" => "How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it.";
     voice_hints: bool = true, "voice" => "Give the speech model the names of open panes, spaces and agents, so they are spelled right. ElevenLabs charges extra for it.";
-    voice_stop_after: u32 = 60, "voice" => "Seconds of silence after which the microphone turns itself off (5..3600). 0 never does.";
+    voice_stop_after: u32 = 60, "voice" => "Seconds without a new word after which the microphone turns itself off (5..3600), the same as pressing stop. 0 never does.";
     voice_key_mode: KeyMode = KeyMode::Toggle, "voice" => "What the dictation shortcut does: toggle (press to start, press to stop) or hold (dictate while it is held).";
     voice_send: VoiceSend = VoiceSend::Review, "voice" => "What happens to a dictated message when you stop: review (it stays in the box until you send it) or auto (it is sent). Comments always wait for you.";
+    voice_sounds: bool = true, "voice" => "Play a short sound when dictation starts listening and when it stops, whatever stopped it.";
     voice_button: bool = true, "voice" => "Show the microphone button. The shortcut works either way.";
     chat_markdown: bool = true, "chat" => "Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text.";
     verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";

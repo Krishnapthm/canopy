@@ -194,7 +194,7 @@ fn run(plan: &Plan, server: &Server, keywords: &[String], key: Option<&str>, aud
             Wire::Words(id, words) => {
                 // A server that never says it took the session is heard at the latest now.
                 begin(&mut started);
-                quiet.heard();
+                quiet.heard(&words);
                 if matches!(words, Words::Final(_)) { open = open.saturating_sub(1); }
                 let _ = updates.try_send(Update::Words(id, words));
             }
@@ -228,28 +228,30 @@ impl Windows {
     }
 }
 
-/// Notices that nobody has spoken for `voice.stop_after`.
+/// Notices that no new word came for `voice.stop_after`. Loudness would not do: music or a fan
+/// is loud too.
 pub(super) struct Quiet {
-    windows: Windows,
-    silent: u32,
-    /// Windows of silence that are too many; 0 for never.
-    limit: u32,
+    /// Bytes of audio since the last new word.
+    since: usize,
+    /// Too many of them; 0 for never.
+    limit: usize,
+    last: String,
 }
 
 impl Quiet {
-    pub(super) fn new(seconds: u32) -> Self { Self { windows: Windows::default(), silent: 0, limit: seconds.saturating_mul(10) } }
+    pub(super) fn new(seconds: u32) -> Self { Self { since: 0, limit: seconds as usize * RATE as usize * 2, last: String::new() } }
 
-    /// Words came, so there was speech however soft the microphone is.
-    pub(super) fn heard(&mut self) { self.silent = 0; }
+    /// Words came. Engines repeat a guess while nobody speaks, so only new text counts.
+    pub(super) fn heard(&mut self, words: &Words) {
+        let (Words::Append(text) | Words::Replace(text) | Words::Final(text)) = words;
+        if !text.is_empty() && *text != self.last { (self.since, self.last) = (0, text.clone()); }
+    }
 
     /// Whether `more` reached the limit. True once per silence.
     pub(super) fn push(&mut self, more: &[u8]) -> bool {
-        let mut reached = false;
-        for loud in self.windows.push(more) {
-            self.silent = if loud { 0 } else { self.silent.saturating_add(1) };
-            reached |= self.limit > 0 && self.silent == self.limit;
-        }
-        reached
+        let before = self.since;
+        self.since += more.len();
+        self.limit > 0 && before < self.limit && self.since >= self.limit
     }
 }
 
@@ -365,8 +367,11 @@ fn phrases(plan: &Plan, server: &Server, key: Option<&str>, audio: &Receiver<Vec
     let (mut phrase, mut quiet) = (Phrase::default(), Quiet::new(plan.stop_after));
     // The sender goes when the microphone closes, on stop and on cancel.
     while let Ok(more) = audio.recv() {
+        let done = phrase.push(&more);
+        // Words come only after the pause here, so speech itself counts.
+        if phrase.speech || !done.is_empty() { quiet.since = 0; }
         if quiet.push(&more) { let _ = updates.try_send(Update::Quiet); }
-        for done in phrase.push(&more) {
+        for done in done {
             if cancel.load(Ordering::Relaxed) { return Ok(()); }
             post(done)?;
         }

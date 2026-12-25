@@ -170,6 +170,18 @@ export default class Settings extends View {
       input.on("blur", save);
       this.voiceInputs[key] = input;
     }
+    // Saved as you type once it is a number the app takes, so closing the page loses nothing.
+    this.stopInput = InputState.new({ placeholder: "60" });
+    const stopAfter = () => { const text = this.stopInput.value().trim(); return text === "" ? 60 : /^\d+$/.test(text) && (+text === 0 || (+text >= 5 && +text <= 3600)) ? +text : null; };
+    this.stopInput.on("change", (_e, cx) => {
+      const seconds = stopAfter();
+      if (seconds !== null && seconds !== (this.person.voice_stop_after ?? 60)) this.setVoice("voice_stop_after", seconds, 60, cx);
+    });
+    this.stopInput.on("blur", () => {
+      if (stopAfter() !== null) return;
+      notify({ title: "That time was not saved", body: "Type 5 to 3600 seconds, or 0 to never stop.", level: "error" });
+      this.stopInput.set_value(String(this.person.voice_stop_after ?? 60));
+    });
     this.recording = null;
     this.shortcutBusy = false;
     this.shortcutRevision = null;
@@ -841,6 +853,7 @@ export default class Settings extends View {
   // Keys, models and microphones are looked up only when this page opens or changes something.
   openVoice() {
     for (const [key, input] of Object.entries(this.voiceInputs)) input.set_value(this.person[key] ?? "");
+    this.stopInput.set_value(String(this.person.voice_stop_after ?? 60));
     run("voice.status");
   }
 
@@ -914,7 +927,6 @@ export default class Settings extends View {
     for (let i = 0; i < engines.length; i += 2) rows.push(h_flex().w_full().gap(12).items_stretch().children(engines.slice(i, i + 2).map(card)));
     const flip = (key, def) => this.toggle(t, `st-${key}`, p[key] ?? def, (_e, cx) => this.setVoice(key, !(p[key] ?? def), def, cx));
     const field = (key, w) => Input.new(this.voiceInputs[key]).w(w).h(30);
-    const stop = p.voice_stop_after ?? 60;
     const microphones = [["", "System default"], ...v.microphones.map((m) => [m.id, m.name])];
     const microphone = p.voice_microphone ?? "";
     if (!microphones.some(([id]) => id === microphone)) microphones.push([microphone, "Your microphone (not connected, the default is used)"]);
@@ -929,13 +941,14 @@ export default class Settings extends View {
         .when(chosen === "openai", (el) => el.child(this.row(t, "Speed or accuracy", "How long OpenAI waits before it writes a word. Longer is more accurate.",
           this.settingPicker(t, "voice_delay", [["minimal", "Fastest"], ["low", "Fast"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Highest"]], "low"))))
         .child(this.row(t, "Name hints", `Send the names of your open panes, spaces and agents along, so they are spelled right.${chosen === "elevenlabs" ? " Adds $0.05 an hour." : ""}`, flip("voice_hints", true)))
-        .child(this.row(t, "Stop after silence", "Turns the microphone off when nobody speaks.",
-          this.settingPicker(t, "voice_stop_after", [[15, "15 s"], [60, "1 min"], [300, "5 min"], [0, "Never"], ...([0, 15, 60, 300].includes(stop) ? [] : [[stop, `${stop} s`]])], 60)))))
+        .child(this.row(t, "Stop after silence", "Seconds without a new word before the microphone turns itself off, from 5 to 3600. 0 never stops.",
+          h_flex().gap(8).items_center().child(Input.new(this.stopInput).w(70).h(30)).child(div().text_size(13).text_color(t.dim).child("seconds"))))))
       .child(this.group(t, "Controls", null, v_flex().w_full()
         .child(this.row(t, "Shortcut", "Press once to start and again to stop, or hold it while you speak.",
           this.settingPicker(t, "voice_key_mode", [["toggle", "Press"], ["hold", "Hold"]])))
-        .child(this.row(t, "When I stop", "Leave the text for you to check, or send it.",
+        .child(this.row(t, "When I stop", "Leave the text for you to check, or send it. The same when silence stops it.",
           this.settingPicker(t, "voice_send", [["review", "Let me check"], ["auto", "Send"]])))
+        .child(this.row(t, "Sounds", "A short sound when it starts listening and when it stops.", flip("voice_sounds", true)))
         .child(this.row(t, "Show the microphone button", "The shortcut works either way.", flip("voice_button", true)))));
   }
 

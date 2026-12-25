@@ -122,15 +122,15 @@ fn words_come_live_and_every_pause_is_committed() {
 }
 
 #[test]
-fn silence_is_told_once_and_speech_or_words_reset_it() {
-    let (loud, second): (Vec<u8>, _) = (std::iter::repeat_n(9_000i16.to_le_bytes(), WINDOW / 2).flatten().collect(), vec![0; WINDOW * 10]);
+fn silence_is_the_time_without_a_new_word_however_loud_the_room_is() {
+    let second: Vec<u8> = std::iter::repeat_n(9_000i16.to_le_bytes(), RATE as usize).flatten().collect();
     let mut quiet = Quiet::new(5);
     let seconds = |quiet: &mut Quiet, n: usize| (0..n).filter(|_| quiet.push(&second)).count();
     assert_eq!(seconds(&mut quiet, 4), 0);
-    quiet.push(&loud);
-    assert_eq!(seconds(&mut quiet, 4), 0);
-    quiet.heard();
-    assert_eq!((seconds(&mut quiet, 4), seconds(&mut quiet, 6)), (0, 1));
+    quiet.heard(&Words::Replace("start".into()));
+    assert_eq!(seconds(&mut quiet, 4), 0, "a new word starts the count again");
+    quiet.heard(&Words::Replace("start".into()));
+    assert_eq!(seconds(&mut quiet, 10), 1, "a repeated guess does not, and it is told once");
     assert_eq!(seconds(&mut Quiet::new(0), 100), 0, "0 never stops");
 }
 

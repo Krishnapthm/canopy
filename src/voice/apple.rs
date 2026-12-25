@@ -164,7 +164,7 @@ mod os {
             let wait = if deadline.is_some() { Duration::from_millis(50) } else { Duration::ZERO };
             while let Ok(event) = events.recv_timeout(wait) {
                 match event {
-                    Event::Words(segment, words) => { quiet.heard(); let _ = updates.try_send(Update::Words(format!("apple-{segment}"), words)); }
+                    Event::Words(segment, words) => { quiet.heard(&words); let _ = updates.try_send(Update::Words(format!("apple-{segment}"), words)); }
                     Event::Ready => { let _ = updates.try_send(Update::Listening); }
                     Event::Done => return Ok(()),
                     Event::NeedsDownload => return Err(Problem::NeedsDownload),

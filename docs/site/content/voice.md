@@ -22,8 +22,9 @@ Click the microphone or press `Cmd+Shift+Space`, then say "start a Claude helper
 
 - `Enter` sends the chat box as you see it, or saves the comment.
 - `Esc` stops and keeps the text.
-- The arrow beside the microphone picks which microphone to use.
-- After a minute of silence the microphone turns itself off.
+- A rising sound means it is listening, a falling one that it stopped, whatever stopped it.
+- Right-click the microphone to pick which one to use.
+- After a minute without a new word, the microphone turns itself off. Change the time in Settings.
 
 ## make it yours
 

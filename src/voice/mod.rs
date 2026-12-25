@@ -93,7 +93,7 @@ impl Problem {
             Problem::MicDenied => ("Microphone not allowed", "Allow Canopy (or the terminal that started it) to use the microphone in your system's privacy settings, then try again.".into()),
             Problem::MicMissing(why) => ("The microphone did not open", format!("Connect one or pick an input in your system's sound settings, then try again. ({why})")),
             Problem::MicSilent => ("The microphone is silent", "Allow it in your system's privacy settings (System Settings, Privacy & Security, Microphone on macOS), or check that it is not muted.".into()),
-            Problem::MicFallback => ("Using the default microphone", "The one you picked is not connected. Pick another beside the microphone button.".into()),
+            Problem::MicFallback => ("Using the default microphone", "The one you picked is not connected. Right-click the microphone button to pick another.".into()),
             Problem::NeedsDownload => ("Apple dictation needs a download", "Once per language, and free. macOS keeps the speech model, and your voice stays on this Mac.".into()),
             Problem::Apple(why) => ("Apple dictation stopped", format!("Try again, or pick another provider in Settings, Voice. ({why})")),
             Problem::BadKey => ("The voice key was refused", "Paste a current key for this provider in Settings, Voice.".into()),
@@ -149,6 +149,8 @@ pub struct Plan {
     pub hints: bool,
     /// Seconds of silence that turn the microphone off; 0 for never.
     pub stop_after: u32,
+    /// Whether starting and stopping are heard.
+    pub sounds: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -230,7 +232,7 @@ impl Plan {
                 Engine::Server(Server { eleven: false, live, file: Some(file), model: or(OPENAI_MODEL), file_model: or("gpt-transcribe"), delay, accounts, needs_key: false })
             }
         };
-        Ok(Plan { engine, language: person.voice_language.clone(), microphone: person.voice_microphone.clone(), hints: person.voice_hints, stop_after: person.voice_stop_after })
+        Ok(Plan { engine, language: person.voice_language.clone(), microphone: person.voice_microphone.clone(), hints: person.voice_hints, stop_after: person.voice_stop_after, sounds: person.voice_sounds })
     }
 }
 

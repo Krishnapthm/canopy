@@ -206,9 +206,10 @@ A mistake never loses your other settings. A broken file keeps the last good val
 | `microphone` | `""` | Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input. |
 | `delay` | `"low"` | How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it. |
 | `hints` | `true` | Give the speech model the names of open panes, spaces and agents, so they are spelled right. ElevenLabs charges extra for it. |
-| `stop_after` | `60` | Seconds of silence after which the microphone turns itself off (5..3600). 0 never does. |
+| `stop_after` | `60` | Seconds without a new word after which the microphone turns itself off (5..3600), the same as pressing stop. 0 never does. |
 | `key_mode` | `"toggle"` | What the dictation shortcut does: toggle (press to start, press to stop) or hold (dictate while it is held). |
 | `send` | `"review"` | What happens to a dictated message when you stop: review (it stays in the box until you send it) or auto (it is sent). Comments always wait for you. |
+| `sounds` | `true` | Play a short sound when dictation starts listening and when it stops, whatever stopped it. |
 | `button` | `true` | Show the microphone button. The shortcut works either way. |
 
 ## [verify]

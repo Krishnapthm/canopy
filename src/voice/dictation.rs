@@ -25,6 +25,20 @@ pub enum State {
     Finishing,
 }
 
+/// The sound of going from one state to the next: on once words are taken down, off whenever that
+/// ends, so nobody talks to a closed microphone.
+fn cue(from: State, to: State) -> Option<&'static str> {
+    let open = |state| match state {
+        State::Connecting | State::Listening | State::Phrases => true,
+        State::Idle | State::Finishing => false,
+    };
+    match (from, to) {
+        (State::Connecting, State::Listening | State::Phrases) => Some("mic-on"),
+        (from, to) if open(from) && !open(to) => Some("mic-off"),
+        _ => None,
+    }
+}
+
 #[derive(Debug)]
 pub enum DictationEvent {
     /// The user stopped and `voice.send = auto`: send what is in the box.
@@ -39,6 +53,7 @@ pub struct Dictation {
     session: Option<Session>,
     events: Option<Task<()>>,
     send: bool,
+    sounds: bool,
     _field: [Subscription; 2],
 }
 
@@ -55,7 +70,7 @@ impl Dictation {
             // A deleted comment takes its box with it.
             cx.observe_release(field, |this, _, cx| this.cancel(cx)),
         ];
-        Self { field: field.downgrade(), reducer: Reducer::default(), state: State::Idle, session: None, events: None, send: false, _field: subscriptions }
+        Self { field: field.downgrade(), reducer: Reducer::default(), state: State::Idle, session: None, events: None, send: false, sounds: false, _field: subscriptions }
     }
 
     pub fn state(&self) -> State { self.state }
@@ -69,6 +84,7 @@ impl Dictation {
         cx.set_global(Active(this));
         let (text, at) = { let field = field.read(cx); (field.value(), field.selected_range().end) };
         self.reducer.begin(&text, at);
+        self.sounds = plan.sounds;
         let (session, events) = Session::start(plan, keywords);
         (self.session, self.send, self.state) = (Some(session), send, State::Connecting);
         self.events = Some(cx.spawn_in(window, async move |this, cx| {
@@ -86,7 +102,7 @@ impl Dictation {
         self.send &= finish;
         if let Some(session) = &mut self.session && self.state != State::Finishing {
             session.stop();
-            self.state = State::Finishing;
+            self.enter(State::Finishing);
             cx.notify();
         }
     }
@@ -106,10 +122,15 @@ impl Dictation {
         self.reducer.dictated()
     }
 
+    fn enter(&mut self, state: State) {
+        if self.sounds && let Some(sound) = cue(self.state, state) { crate::sound::play(sound); }
+        self.state = state;
+    }
+
     fn end(&mut self, cx: &mut Context<Self>) {
         self.session = None;
         if self.state != State::Idle {
-            self.state = State::Idle;
+            self.enter(State::Idle);
             cx.notify();
         }
     }
@@ -123,14 +144,14 @@ impl Dictation {
 
     fn apply(&mut self, update: Update, window: &mut Window, cx: &mut Context<Self>) {
         match update {
-            Update::Listening => if self.state == State::Connecting { self.state = State::Listening },
-            Update::Phrases => if self.state != State::Finishing { self.state = State::Phrases },
+            Update::Listening => if self.state == State::Connecting { self.enter(State::Listening) },
+            Update::Phrases => if self.state != State::Finishing { self.enter(State::Phrases) },
             Update::Words(id, words) => {
                 self.reducer.hear(&id, words);
                 self.flush(window, cx);
             }
-            // Nobody asked to send, so the text stays.
-            Update::Quiet => self.stop(false, cx),
+            // The user is done talking: the same as pressing stop.
+            Update::Quiet => self.stop(true, cx),
             Update::MicFallback => cx.emit(DictationEvent::Failed(Problem::MicFallback)),
             Update::MicSilent => cx.emit(DictationEvent::Failed(Problem::MicSilent)),
             Update::Failed(problem) => {
@@ -175,6 +196,17 @@ mod tests {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div().size_full().child(gpui_base::Textarea::new(&self.0))
         }
+    }
+
+    #[test]
+    fn a_sound_marks_when_it_starts_and_however_it_ends() {
+        assert_eq!(cue(State::Connecting, State::Listening), Some("mic-on"));
+        // A press, silence or a lost keyboard; an error or an escape; a failure to connect.
+        for (from, to) in [(State::Listening, State::Finishing), (State::Phrases, State::Idle), (State::Connecting, State::Idle)] {
+            assert_eq!(cue(from, to), Some("mic-off"), "{from:?}");
+        }
+        assert_eq!(cue(State::Finishing, State::Idle), None, "it was heard already");
+        assert_eq!(cue(State::Idle, State::Connecting), None, "nothing is taken down yet");
     }
 
     #[gpui::test]
