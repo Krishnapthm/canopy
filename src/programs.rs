@@ -187,6 +187,10 @@ struct Entry {
     /// Added to a helper the orchestrator starts, per `orchestrator.helper_mode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     helper_mode: Option<HelperModes>,
+    /// The key, as `hc keys` names it, that cancels the agent's turn and keeps the agent. Only
+    /// verified ones: an agent without it cannot be interrupted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interrupt: Option<String>,
     /// Released programs.json files declared Claude's hooks as `{"hooks": …}` here; read as `hooks`
     /// with the `claude-plugin` format.
     #[serde(default, skip_serializing)]
@@ -429,6 +433,12 @@ pub fn model_args(key: &ProgramKey, model: &str) -> Result<Vec<String>, String> 
     Ok(template.iter().map(|arg| arg.replace("{model}", model)).collect())
 }
 
+/// The key that cancels a turn of `key`'s agent; `None`: programs.json names none.
+pub fn interrupt_key(key: &ProgramKey) -> Option<String> {
+    // It goes into argv: never a flag.
+    TABLE.with(|t| t.borrow().programs.get(&key.0).and_then(|e| e.interrupt.clone())).filter(|k| !k.is_empty() && !k.starts_with('-'))
+}
+
 /// The command that starts a helper of `key` in `mode`, on `model` when one is given: its `run`,
 /// the mode's arguments and the model's.
 pub fn helper_argv(key: &ProgramKey, mode: HelperMode, model: Option<&str>) -> Result<Vec<String>, String> {
@@ -473,6 +483,7 @@ impl Entry {
         if !mine.device_flags.is_empty() { self.device_flags = mine.device_flags; }
         if !mine.model.is_empty() { self.model = mine.model; }
         self.helper_mode = mine.helper_mode.or(self.helper_mode.take());
+        self.interrupt = mine.interrupt.or(self.interrupt.take());
         if let Some(hooks) = mine.hooks.or_else(|| mine.session_plugin.as_ref().and_then(|p| p.get("hooks").cloned())) {
             self.hook_format = mine.hook_format.or(mine.session_plugin.is_some().then_some(HookFormat::ClaudePlugin)).or(self.hook_format);
             self.hooks = Some(hooks);

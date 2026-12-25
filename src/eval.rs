@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::brain::{self, Brain, BrainEvent, BrainSpec, ToolCallId, ToolReply};
 use crate::chat::Chat;
-use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, FileWrite, Geometry, HelperReport, Layout, Look, MemoryEdit, Need, Open, PaneId, PaneKind, Reverse, Row, Scene, SpaceId, SpaceRow, Tool};
+use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, FileWrite, Geometry, HelperReport, Layout, Look, MemoryEdit, Need, Note, Open, PaneId, PaneKind, Reverse, Row, Scene, SpaceId, SpaceRow, Tool};
 use crate::programs::{Mode, ProgramKey};
 use crate::settings::{Inherit, Person};
 use crate::sim::Device;
@@ -64,11 +64,15 @@ struct Pane {
     pinned: bool,
     docked: bool,
     popped: bool,
+    /// The space it is in; empty: the one shown at the start.
+    space: String,
+    /// A note's `screen` is its text: the user's unless an agent wrote it.
+    by_agent: bool,
 }
 
 impl Pane {
     fn read(v: &Value) -> Self {
-        Self { id: text(&v["id"]), kind: text(&v["kind"]), program: text(&v["program"]), name: text(&v["name"]), status: text(&v["status"]), screen: text(&v["screen"]), udid: text(&v["udid"]), shot: text(&v["shot"]), ..Self::default() }
+        Self { id: text(&v["id"]), kind: text(&v["kind"]), program: text(&v["program"]), name: text(&v["name"]), status: text(&v["status"]), screen: text(&v["screen"]), udid: text(&v["udid"]), shot: text(&v["shot"]), space: text(&v["space"]), by_agent: v["by_agent"] == true, ..Self::default() }
     }
 }
 
@@ -104,6 +108,11 @@ struct World {
     /// Why a space cannot be closed.
     blocked: Value,
     wires: Vec<(String, String)>,
+    selected: Option<String>,
+    synced: Vec<String>,
+    interrupted: Vec<String>,
+    /// The space shown at the start, where a pane that names none is.
+    home: String,
 }
 
 /// The instructions folder of one task: the set's files, and the task's rules.
@@ -149,7 +158,11 @@ impl World {
             instructions,
             changes: task["changes"].clone(),
             blocked: task["blocked"].clone(),
-            wires: vec![],
+            wires: list(&task["wires"]).map(|w| (text(&w[0]), text(&w[1]))).collect(),
+            selected: None,
+            synced: list(&task["synced"]).map(text).collect(),
+            interrupted: vec![],
+            home: list(&suite["spaces"]).find(|s| s["shown"] == true).map(|s| text(&s["id"])).unwrap_or_default(),
         }
     }
 
@@ -159,21 +172,26 @@ impl World {
             kind: match p.kind.as_str() {
                 "terminal" => PaneKind::Terminal,
                 "agent" => PaneKind::Agent(p.program.clone()),
-                "note" => PaneKind::Note,
+                "note" if !p.screen.trim().is_empty() => PaneKind::Note,
+                "note" => PaneKind::Other("mod:note".into()),
                 other => PaneKind::Other(other.to_owned()),
             },
             name: p.name.clone(),
             status: (!p.status.is_empty()).then(|| p.status.clone()),
-            space: None,
+            // Only a pane away from the first space says where it is.
+            space: Some(self.space_of(p)).filter(|s| *s != self.home),
             group: None,
         }).collect();
         let held = |id: &String| self.own.contains(id);
         let spaces = self.spaces.iter().map(|(id, name, folder)| SpaceRow { id: id.clone(), name: name.clone(), folder: folder.display().to_string(), shown: *id == self.shown, blocked: self.blocked[id].as_str().map(str::to_owned) }).collect();
-        Scene { rows, spaces, agents: vec!["claude".into(), "codex".into()], helpers: self.helpers, max_helpers: self.max_helpers,
+        let user_notes = self.panes.iter().filter(|p| p.kind == "note" && !p.by_agent && !p.screen.trim().is_empty()).map(|p| p.id.clone()).collect();
+        Scene { rows, spaces, user_notes, agents: vec!["claude".into(), "codex".into()], helpers: self.helpers, max_helpers: self.max_helpers,
             simulators: self.simulators, mods: self.mods.clone(), instructions: self.notes().names(),
             own_sims: self.panes.iter().map(|p| p.id.clone()).filter(held).collect(),
             reopens: self.panes.iter().filter(|p| !matches!(p.kind.as_str(), "terminal" | "agent")).map(|p| p.id.clone()).collect() }
     }
+
+    fn space_of(&self, pane: &Pane) -> String { if pane.space.is_empty() { self.home.clone() } else { pane.space.clone() } }
 
     fn notes(&self) -> Instructions { Instructions::load(&self.instructions) }
 
@@ -197,7 +215,7 @@ impl World {
         self.made += 1;
         let id = format!("n{}", self.made);
         let status = if matches!(kind, "terminal" | "agent") { "working" } else { "" };
-        self.panes.push(Pane { id: id.clone(), kind: kind.into(), program: program.into(), name: name.into(), status: status.into(), ..Pane::default() });
+        self.panes.push(Pane { id: id.clone(), kind: kind.into(), program: program.into(), name: name.into(), status: status.into(), space: self.shown.clone(), ..Pane::default() });
         PaneId(id)
     }
 
@@ -277,6 +295,7 @@ impl Canvas for World {
     fn group(&mut self, _: &PaneId, _: &str) -> Result<String, String> { self.check("group")?; Ok(String::new()) }
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> {
         self.check("wire")?;
+        if self.wires.iter().any(|(x, y)| (*x == a.0 && *y == b.0) || (*x == b.0 && *y == a.0)) { return Err("Already wired".into()); }
         self.wires.push((a.0.clone(), b.0.clone()));
         Ok(true)
     }
@@ -327,7 +346,46 @@ impl Canvas for World {
         self.check("memory")?;
         orchestrator::change_memory(&self.memory, edit)
     }
-    fn unwire(&mut self, _: &PaneId, _: &PaneId) -> Result<(), String> { Ok(()) }
+    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(PaneId, PaneId), String> {
+        self.check("unwire")?;
+        let at = self.wires.iter().position(|(x, y)| (*x == a.0 && *y == b.0) || (*x == b.0 && *y == a.0)).ok_or_else(|| format!("{} and {} are not wired", self.label(a), self.label(b)))?;
+        let (x, y) = self.wires.remove(at);
+        Ok((PaneId(x), PaneId(y)))
+    }
+    fn focused(&self) -> Option<PaneId> { self.selected.clone().map(PaneId) }
+    fn focus(&mut self, pane: &PaneId) -> Result<(), String> {
+        self.check("go")?;
+        self.shown = self.space_of(self.pane(&pane.0)?);
+        self.selected = Some(pane.0.clone());
+        Ok(())
+    }
+    fn sync(&mut self, panes: &[PaneId]) -> Result<Vec<PaneId>, String> {
+        self.check("sync")?;
+        for pane in panes {
+            let p = self.pane(&pane.0)?;
+            if !matches!(p.kind.as_str(), "terminal" | "agent") { return Err(format!("{} is not a running terminal", p.name)); }
+            if self.space_of(p) != self.shown { return Err(format!("{} is not on the canvas in front: go to its space first (go with that pane, before sync)", p.name)); }
+        }
+        let before = std::mem::replace(&mut self.synced, panes.iter().map(|p| p.0.clone()).collect());
+        Ok(before.into_iter().map(PaneId).collect())
+    }
+    fn interrupt(&mut self, pane: &PaneId) -> Result<ProgramKey, String> {
+        self.check("interrupt")?;
+        let p = self.pane(&pane.0)?;
+        if p.kind != "agent" || p.status != "working" { return Err(format!("{} is not working: there is no turn to interrupt", p.name)); }
+        Ok(ProgramKey(p.program.clone()))
+    }
+    fn note(&self, pane: &PaneId) -> Result<Note, String> {
+        let p = self.pane(&pane.0)?;
+        if p.kind != "note" { return Err(format!("{} is not a note", p.name)); }
+        Ok(Note { text: p.screen.clone(), by_user: !p.by_agent && !p.screen.trim().is_empty() })
+    }
+    fn write_note(&mut self, pane: &PaneId, note: &Note) -> Result<(), String> {
+        self.check("note")?;
+        let p = self.pane_mut(&pane.0)?;
+        (p.screen, p.by_agent) = (note.text.clone(), !note.by_user);
+        Ok(())
+    }
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> {
         self.check("set")?;
         Ok(self.settings.insert(key.to_owned(), value.clone()).unwrap_or(Value::Null))
@@ -339,7 +397,12 @@ impl Canvas for World {
         self.helped.push((self.shown.clone(), brief.to_owned()));
         Ok(self.add("agent", &agent.0, name))
     }
-    fn message(&mut self, _: &PaneId, _: &str) -> Result<(), String> { self.check("message") }
+    fn message(&mut self, pane: &PaneId, _: &str) -> Result<(), String> {
+        let p = self.pane(&pane.0)?;
+        if p.kind != "agent" { return Err(format!("{} is not a running agent", pane.0)); }
+        if p.status == "blocked" { return Err(format!("{} is waiting on a prompt: only the user can answer it", pane.0)); }
+        self.check("message")
+    }
     fn stop(&mut self, pane: &PaneId) -> Result<(), String> {
         self.check("stop")?;
         self.panes.retain(|p| p.id != pane.0);
@@ -415,6 +478,10 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, task: &Value, call:
                 while let Some(wait) = run.go(world) {
                     let answer = match wait {
                         Wait::Type(..) => Ok(Answer::Typed),
+                        Wait::Keys(pane, _) => {
+                            world.interrupted.push(pane.0.clone());
+                            world.pane_mut(&pane.0).map(|p| { p.status = "idle".into(); Answer::Pressed })
+                        }
                         Wait::Devices => Ok(Answer::Devices(world.devices.clone())),
                         Wait::Shutdown(pane) => world.shutdown(&pane),
                     };
@@ -593,6 +660,15 @@ fn judge(task: &Value, ran: &Ran, world: &World) -> (Vec<String>, bool) {
         if !joined(&text(&kinds[0]), &text(&kinds[1])) { problems.push(format!("no wire between {} and {}", kinds[0], kinds[1])); }
     }
     if let Some(words) = state["helper_brief"].as_str() && !world.helped.iter().any(|(_, brief)| brief.contains(words)) { problems.push(format!("no helper was given \"{words}\"")); }
+    let ids = |list_: &Value| list(list_).map(text).collect::<Vec<_>>();
+    if state.get("synced").is_some() && world.synced != ids(&state["synced"]) { problems.push(format!("synced is {:?}", world.synced)); }
+    if state.get("interrupted").is_some() && world.interrupted != ids(&state["interrupted"]) { problems.push(format!("interrupted {:?}", world.interrupted)); }
+    if let Some(id) = state["focused"].as_str() && world.selected.as_deref() != Some(id) { problems.push(format!("focused is {:?}", world.selected)); }
+    if state.get("wires").is_some() && world.wires.len() != list(&state["wires"]).count() { problems.push(format!("wires are {:?}", world.wires)); }
+    for (id, words) in state["notes"].as_object().into_iter().flatten() {
+        let got = world.pane(id).map(|p| p.screen.to_lowercase()).unwrap_or_default();
+        if list(words).any(|w| !got.contains(&text(w))) { problems.push(format!("{id} says \"{got}\"")); }
+    }
     if let Some(tiled) = state["tiled"].as_bool() && world.tiled != tiled { problems.push(format!("tiled is {}", world.tiled)); }
     let remembered = world.memory.card_text(&crate::memory::Card::Profile).to_lowercase();
     if let Some(words) = state["remembered"].as_str() && !remembered.contains(words) { problems.push("not remembered".into()); }
@@ -648,8 +724,9 @@ fn run_task(suite: &Value, task: &Value, brain: (Brain, Receiver<BrainEvent>), l
         if world.files_text() != files { problems.push("undo did not put the files back".into()); }
         // The same folder: nothing below may read the world's files after this.
         let before = World::new(suite, task);
-        let shows = |w: &World| before.panes.iter().filter_map(|b| w.pane(&b.id).ok()).map(|p| (p.name.clone(), p.color, p.pinned, p.docked, p.popped, p.udid.clone())).collect::<Vec<_>>();
+        let shows = |w: &World| before.panes.iter().filter_map(|b| w.pane(&b.id).ok()).map(|p| (p.name.clone(), p.color, p.pinned, p.docked, p.popped, p.udid.clone(), p.screen.clone())).collect::<Vec<_>>();
         let booted = |w: &World| w.devices.iter().map(|d| d.booted).collect::<Vec<_>>();
+        if world.synced != before.synced || world.wires.len() != before.wires.len() { problems.push("undo did not put sync and wires back".into()); }
         if shows(&world) != shows(&before) || booted(&world) != booted(&before) { problems.push("undo did not put the panes back".into()); }
         if world.settings != before.settings || world.tiled != before.tiled || world.shown != before.shown || !world.spaces.starts_with(&before.spaces) || world.spaces.len() != before.spaces.len() + kept { problems.push("undo did not put the canvas back".into()); }
     }

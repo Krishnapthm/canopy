@@ -13,6 +13,12 @@ struct Fake {
     shown: Option<SpaceId>,
     /// The instructions folder; none: they are off.
     root: Option<PathBuf>,
+    selected: Option<String>,
+    synced: Vec<String>,
+    /// The one note's text; the user wrote it unless the orchestrator did since.
+    note: (String, bool),
+    /// Panes a message cannot reach.
+    deaf: Vec<&'static str>,
 }
 
 impl Fake {
@@ -54,10 +60,23 @@ impl Canvas for Fake {
     fn restore(&mut self, _: &Geometry) -> Result<(), String> { self.does("restore".into()) }
     fn group(&mut self, p: &PaneId, name: &str) -> Result<String, String> { self.does(format!("group {} {name}", p.0))?; Ok("old".into()) }
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String> { self.does(format!("wire {} {}", a.0, b.0))?; Ok(true) }
-    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String> { self.does(format!("unwire {} {}", a.0, b.0)) }
+    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(PaneId, PaneId), String> { self.does(format!("unwire {} {}", a.0, b.0))?; Ok((b.clone(), a.clone())) }
+    fn focused(&self) -> Option<PaneId> { self.selected.clone().map(PaneId) }
+    fn focus(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("focus {}", p.0))?; self.selected = Some(p.0.clone()); Ok(()) }
+    fn sync(&mut self, panes: &[PaneId]) -> Result<Vec<PaneId>, String> {
+        let ids: Vec<String> = panes.iter().map(|p| p.0.clone()).collect();
+        self.does(format!("sync {}", ids.join(" ")))?;
+        Ok(std::mem::replace(&mut self.synced, ids).into_iter().map(PaneId).collect())
+    }
+    fn interrupt(&mut self, p: &PaneId) -> Result<ProgramKey, String> { self.does(format!("interrupt {}", p.0))?; Ok(ProgramKey("claude".into())) }
+    fn note(&self, _: &PaneId) -> Result<Note, String> { Ok(Note { text: self.note.0.clone(), by_user: self.note.1 }) }
+    fn write_note(&mut self, _: &PaneId, note: &Note) -> Result<(), String> { self.note = (note.text.clone(), note.by_user); Ok(()) }
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> { self.does(format!("set {key} {value}"))?; Ok(json!("before")) }
     fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String> { self.does(format!("delegate {} {name} {model:?} {brief}", agent.0))?; Ok(self.make()) }
-    fn message(&mut self, p: &PaneId, text: &str) -> Result<(), String> { self.does(format!("message {} {text}", p.0)) }
+    fn message(&mut self, p: &PaneId, text: &str) -> Result<(), String> {
+        if self.deaf.contains(&p.0.as_str()) { return Err("it is waiting".into()); }
+        self.does(format!("message {} {text}", p.0))
+    }
     fn stop(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("stop {}", p.0)) }
     fn instruction_root(&self) -> Result<PathBuf, String> { self.root.clone().ok_or_else(|| "rules and instructions are off".into()) }
     fn write(&mut self, write: &crate::orchestrator::FileWrite) -> Result<(), String> { write.apply() }
@@ -236,17 +255,19 @@ fn a_message_and_an_ended_agent_have_no_undo() {
 fn the_schema_lists_every_action() {
     let schema = schema(true);
     let names: Vec<&str> = schema["properties"]["actions"]["items"]["anyOf"].as_array().unwrap().iter().map(|a| a["properties"]["do"]["const"].as_str().unwrap()).collect();
-    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "stop", "remember", "memory", "rules", "rename", "pane"]);
+    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "interrupt", "stop", "sync", "unwire", "note", "remember", "memory", "rules", "rename", "pane"]);
     for name in names {
         // Every action in the table parses into its own variant when its required fields are there.
         let spec = ACTIONS.iter().find(|s| s.name == name).unwrap();
         let mut action = json!({"do": name});
         for (key, field, required) in spec.fields {
             if !required { continue; }
-            action[*key] = match field { Field::Panes | Field::List => json!(["t1"]), Field::Change => json!("pin"), Field::Name => json!("x"), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Text | Field::Any => json!(if *key == "space" { "sp1" } else { "x" }) };
+            action[*key] = match field { Field::Panes | Field::List => json!(["t1"]), Field::Change => json!("pin"), Field::Name => json!("x"), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Flag => json!(true), Field::Mode => json!("add"), Field::Text | Field::Any => json!(if *key == "space" { "sp1" } else { "x" }) };
         }
         // close takes one of two, so the table requires neither; rename needs a real target.
-        if name == "close" { action["pane"] = json!("t1"); }
+        if name == "close" || name == "go" { action["pane"] = json!("t1"); }
+        if name == "message" { action["pane"] = json!("t2"); }
+        if name == "sync" { action["off"] = json!(true); }
         if name == "rename" { action["target"] = json!("t1"); }
         assert!(parse_one(0, &action, &spaced(), None).is_ok(), "{name}: {:?}", parse_one(0, &action, &spaced(), None));
     }
@@ -366,7 +387,7 @@ fn bad_space_arguments_stop_the_whole_list_before_it_runs() {
         assert!(error.starts_with("action 2: ") && error.contains(why), "{bad} -> {error}");
     }
     // By name, in any case; two of one name need the id.
-    assert_eq!(in_space(&dirs, json!([{"do": "go", "space": "web"}])).unwrap().actions, [Action::Go { space: SpaceRef::Space(SpaceId("sp2".into())) }]);
+    assert_eq!(in_space(&dirs, json!([{"do": "go", "space": "web"}])).unwrap().actions, [Action::Go { to: GoTo::Space(SpaceRef::Space(SpaceId("sp2".into()))) }]);
     let mut scene = there(&dirs);
     scene.spaces[0].name = "web".into();
     assert!(parse(&json!({"actions": [{"do": "go", "space": "web"}]}), &scene).unwrap_err().contains("sp1 or sp2"));
@@ -635,4 +656,101 @@ fn origins_golden() {
     assert_eq!(row(r#"{"do":"stop","pane":"t2"}"#),                                "Y????");
     assert_eq!(row(r#"{"do":"delegate","agent":"claude","name":"x","brief":"y"}"#), "YYY??");
     assert_eq!(row(r#"{"do":"remember","text":"x"}"#),                             "?????");
+    assert_eq!(row(r#"{"do":"go","pane":"t2"}"#),                                  "YYY??");
+    assert_eq!(row(r#"{"do":"sync","panes":["t1","t2"]}"#),                        "YYY??");
+    assert_eq!(row(r#"{"do":"sync","off":true}"#),                                 "YYY??");
+    assert_eq!(row(r#"{"do":"message","panes":["t2","t3"],"text":"x"}"#),          "YYYYY");
+    assert_eq!(row(r#"{"do":"interrupt","pane":"t2"}"#),                           "YYY??");
+    assert_eq!(row(r#"{"do":"unwire","from":"t2","to":"t3"}"#),                    "YYY??");
+    // An empty note here; words of the user's are in `replacing_the_users_words_asks_and_adding_keeps_them`.
+    assert_eq!(row(r#"{"do":"note","pane":"p1","text":"x","mode":"add"}"#),        "YYY??");
+}
+
+fn three_agents() -> Scene {
+    let mut scene = scene();
+    for id in ["t4", "t5"] {
+        scene.rows.push(Row { id: id.into(), kind: PaneKind::Agent("claude".into()), name: id.into(), status: Some("idle".into()), space: None, group: None });
+    }
+    scene
+}
+
+#[test]
+fn a_message_to_several_reaches_the_rest_and_says_who_missed_it() {
+    let scene = three_agents();
+    let call = parse(&json!({"actions": [{"do": "message", "panes": ["t2", "t4", "t2", "t5"], "text": "go"}, {"do": "arrange", "layout": "tile"}]}), &scene).unwrap();
+    assert!(call.actions[0].asks(&scene, Gate { origin: Origin::Spoken, policy: Confirm::Never, allow: &[] }), "three agents, dictated");
+    let mut fake = Fake { deaf: vec!["t4"], ..Fake::default() };
+    let done = run(&call.actions, &mut fake);
+    assert_eq!(fake.calls, ["message t2 go", "message t5 go"], "each once, in order");
+    assert_eq!(done.text, "1. message: failed: 1 of 3 not reached\n   t2 (t2): delivered\n   t4 (t4): it is waiting\n   t5 (t5): delivered\nNot run: 2. arrange. Tell the user what failed and let them choose: do not retry it or run the rest unasked.");
+    assert_eq!(done.line, "Messaged t2, t5, message to t4 failed");
+    // A turn stopped part way says the same of those not tried.
+    let mut run = Run::new(call.actions);
+    let mut fake = Fake::default();
+    assert!(run.go(&mut fake).is_some());
+    run.answered(&mut fake, Ok(Answer::Typed));
+    run.stop();
+    assert!(run.go(&mut fake).is_none());
+    let text = run.outcome().text;
+    assert!(text.contains("t2 (t2): delivered") && text.contains("t4 (t4): the user stopped the turn") && text.contains("Not run: 2. arrange"), "{text}");
+}
+
+#[test]
+fn replacing_the_users_words_asks_and_adding_keeps_them() {
+    let mine = Scene { user_notes: vec!["p1".into()], ..scene() };
+    let allow = [crate::tier::Allowed::try_from("note".to_owned()).unwrap()];
+    let replace = checked(json!({"do": "note", "pane": "p1", "text": "new", "mode": "replace"}), &mine).unwrap();
+    assert!(replace.asks(&mine, typed(Confirm::Destructive, &allow)) && !replace.allowable(&mine, Origin::Typed));
+    assert!(replace.describe(&mine).starts_with("replace your words"), "{}", replace.describe(&mine));
+    assert!(!replace.asks(&scene(), typed(Confirm::Destructive, &[])), "not the user's words");
+    let add = checked(json!({"do": "note", "pane": "p1", "text": "- milk", "mode": "add"}), &mine).unwrap();
+    assert!(!add.asks(&mine, typed(Confirm::Destructive, &[])));
+    let mut fake = Fake { note: ("eggs\n".into(), true), panes: vec!["p1".into()], ..Fake::default() };
+    let outcome = run(&[add], &mut fake);
+    assert_eq!(fake.note, ("eggs\n- milk".to_owned(), true), "{}", outcome.text);
+    assert!(undo(&outcome.undo, &mut fake).is_empty());
+    assert_eq!(fake.note, ("eggs\n".to_owned(), true), "exactly as it was");
+    let outcome = run(&[replace], &mut fake);
+    fake.note.0 = "typed since".into();
+    assert!(undo(&outcome.undo, &mut fake)[0].contains("changed since"));
+    assert_eq!(fake.note.0, "typed since");
+}
+
+#[test]
+fn going_to_a_pane_interrupting_syncing_and_unwiring_undo_what_they_can() {
+    let call = call(json!([{"do": "go", "pane": "t2"}, {"do": "unwire", "from": "t1", "to": "t2"}, {"do": "interrupt", "pane": "t2"}, {"do": "sync", "panes": ["t1", "t2"]}])).unwrap();
+    let mut fake = Fake { selected: Some("t1".into()), panes: vec!["t1".into(), "t2".into()], ..Fake::default() };
+    let mut run = Run::new(call.actions);
+    assert_eq!(run.go(&mut fake), Some(Wait::Keys(PaneId("t2".into()), "esc".into())));
+    run.answered(&mut fake, Ok(Answer::Pressed));
+    assert_eq!(run.go(&mut fake), None);
+    let outcome = run.outcome();
+    assert!(outcome.ok, "{}", outcome.text);
+    fake.calls.clear();
+    assert!(undo(&outcome.undo, &mut fake).is_empty());
+    assert_eq!(fake.calls, ["sync ", "wire t2 t1", "focus t1"], "newest first, the wire as it was drawn");
+}
+
+#[test]
+fn the_new_actions_are_refused_where_they_cannot_work() {
+    for (bad, why) in [
+        (json!([{"do": "go", "pane": "t1", "space": "x"}]), "one of them"),
+        (json!([{"do": "message", "pane": "t2", "panes": ["t2"], "text": "x"}]), "one of them"),
+        (json!([{"do": "message", "panes": ["t2", "t1"], "text": "x"}]), "needs an agent"),
+        (json!([{"do": "interrupt", "pane": "t1"}]), "needs an agent"),
+        (json!([{"do": "interrupt", "pane": "t3"}]), "only the user"),
+        (json!([{"do": "sync", "panes": ["t1", "t1"]}]), "2 or more"),
+        (json!([{"do": "sync", "panes": ["t1", "f1"]}]), "terminals and agents"),
+        (json!([{"do": "sync", "off": false}]), "one of them"),
+        (json!([{"do": "sync", "panes": ["t1", "t2"]}, {"do": "go", "pane": "t2"}]), "end sync input"),
+        (json!([{"do": "note", "pane": "f1", "text": "x", "mode": "add"}]), "needs a note"),
+        (json!([{"do": "note", "pane": "p1", "text": "x", "mode": "append"}]), "mode must be"),
+    ] {
+        let error = self::call(bad.clone()).unwrap_err();
+        assert!(error.contains(why), "{bad} -> {error}");
+    }
+    let mut other = scene();
+    other.rows.push(Row { id: "t9".into(), kind: PaneKind::Agent("opencode".into()), name: "o".into(), status: Some("working".into()), space: None, group: None });
+    let error = checked(json!({"do": "interrupt", "pane": "t9"}), &other).unwrap_err();
+    assert!(error.contains("no interrupt key"), "{error}");
 }

@@ -67,6 +67,12 @@ pub(crate) fn send_cli_within(terminal: &str, text: &str, limit: Duration) -> Re
     if code == 0 { Ok(()) } else { Err(crate::wire::hc_message(&err)) }
 }
 
+/// `hc keys <terminal> <key>`: one named key, not text.
+pub(crate) fn keys_cli(terminal: &str, key: &str) -> Result<(), String> {
+    let (code, _out, err) = crate::wire::hc(&["keys", terminal, key], Duration::from_secs(10))?;
+    if code == 0 { Ok(()) } else { Err(crate::wire::hc_message(&err)) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

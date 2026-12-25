@@ -33,6 +33,10 @@ Start a Sonnet session and wire the simulator to it.
 Open localhost:3000 and remember that we use pnpm here.
 ```
 
+```text
+Take me to the billing agent and interrupt it.
+```
+
 It already sees your panes and their status. What it did shows as one line, with [Undo](actions-and-approvals#undo).
 
 When it needs a decision, it shows the choices as buttons. Click one, or type your own answer.

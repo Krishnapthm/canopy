@@ -9,7 +9,7 @@ mod instructions;
 mod scene;
 
 pub use instructions::{FileWrite, Instructions, change_memory, changed_lines, dir as instructions_dir, edit as edit_instructions, plan as plan_instructions};
-pub use act::{Answer, Change, Wait, Action, Call, Canvas, Geometry, Layout, MemoryEdit, Open, Outcome, PaneId, Ref, Reverse, Run, SpaceId, Step, check, guarded, is_action, never_set, parse, undo};
+pub use act::{Answer, Change, Wait, Action, Call, Canvas, Geometry, GoTo, Layout, MemoryEdit, Note, NoteMode, Open, Outcome, PaneId, Ref, Reverse, Run, SpaceId, Step, check, guarded, is_action, never_set, parse, undo};
 pub use scene::{Check, HelperReport, Need, PaneKind, Row, Scene, SpaceRow};
 
 use serde_json::{Value, json};
@@ -173,10 +173,10 @@ mod tests {
 
     #[test]
     fn the_prompt_and_tools_stay_small() {
-        // About 4 bytes a token: under 1.7K tokens, leaving room for memory and the canvas below 5K.
+        // About 4 bytes a token: about 1.9K tokens, leaving room for memory and the canvas below 5K.
         let bytes = fixed_bytes();
         eprintln!("fixed prompt and tools: {bytes} bytes");
-        assert!(bytes < 6600, "{bytes} bytes");
+        assert!(bytes < 7630, "{bytes} bytes");
     }
 
     #[test]

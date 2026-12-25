@@ -42,7 +42,8 @@ yourself. Never drive a leased device you did not lease: the orchestrator may, b
 
 The person talks to the orchestrator brain in the chat, a surface at the window's edge (not a pane). Its `chat.*` commands, including every approval, question answer and
 `chat.undo`, are the person's alone: an agent cannot run them, so never try to approve your own request. That brain
-has two tools of its own, `look` and `act` (which opens, names, colors, pins and closes panes and spaces, opens and
-shuts down simulators and wires them to helpers), plus `ask` for a brain with no question tool, and no shell;
+has two tools of its own, `look` and `act` (which opens, names, colors, pins and closes panes and spaces, takes the
+user to a pane, messages one or several agents, interrupts a turn, syncs input, writes notes, opens and
+shuts down simulators and wires or unwires panes), plus `ask` for a brain with no question tool, and no shell;
 `canopy` commands are for agents in terminals. The person's standing instructions for it are Markdown files in
 `orchestrator/` in the app home (`rules.md`, `instructions/<name>.md`): edit them only when the person asks you to. The chat's orchestrator edits them itself, so it has no need to hand that to a helper.

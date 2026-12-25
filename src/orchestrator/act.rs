@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use super::{FileWrite, PaneKind, Scene, changed_lines, plan_instructions};
+use super::{FileWrite, PaneKind, Row, Scene, changed_lines, plan_instructions};
 use crate::canvas::Hue;
 use crate::programs::ProgramKey;
 use crate::sim::Device;
@@ -55,6 +55,9 @@ enum Field {
     Kind,
     Layout,
     Change,
+    /// A switch, such as sync's `off`.
+    Flag,
+    Mode,
     Any,
 }
 
@@ -68,15 +71,19 @@ struct Spec {
 
 const ACTIONS: &[Spec] = &[
     Spec { name: "open", about: "Open a pane or a space. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false), ("device", Field::Text, false), ("mod", Field::Text, false)] },
-    Spec { name: "go", about: "Show a space, by its id, name, or \"$n\".", fields: &[("space", Field::Text, true)] },
+    Spec { name: "go", about: "Take the user to a pane (any space) or a space (id, name or \"$n\"). One of the two.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
     Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
     Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Field::Layout, true)] },
     Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Field::Panes, true), ("name", Field::Text, true)] },
     Spec { name: "wire", about: "Connect two panes. A sim wired to an agent is the one it drives.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
     Spec { name: "set", about: "Change a setting by section.name, e.g. canvas.color (#rrggbb), theme.appearance (system, light, dark), terminal.font_size. look setting <word> lists others.", fields: &[("key", Field::Text, true), ("value", Field::Any, true)] },
     Spec { name: "delegate", about: "Start a helper agent in the shown space: for another project go there earlier in the list, never tell a helper to cd. brief: the work and what done looks like; omit if the user gave no task, never invent one. model: only if the user names one. use: instruction files for it.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, false), ("model", Field::Text, false), ("use", Field::List, false)] },
-    Spec { name: "message", about: "Send a message to a running agent. Models are delegate's model, never a slash command.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true)] },
-    Spec { name: "stop", about: "End an agent.", fields: &[("pane", Field::Pane, true)] },
+    Spec { name: "message", about: "Send a running agent a message: pane, or panes for several. Models are delegate's model, never a slash command.", fields: &[("pane", Field::Pane, false), ("panes", Field::Panes, false), ("text", Field::Text, true)] },
+    Spec { name: "interrupt", about: "Cancel the turn a working agent is on. The agent keeps running.", fields: &[("pane", Field::Pane, true)] },
+    Spec { name: "stop", about: "End an agent and close its pane. To cancel only its turn: interrupt.", fields: &[("pane", Field::Pane, true)] },
+    Spec { name: "sync", about: "Sync input: the user's typing goes to all the panes (2+ terminals in the shown space), or off: true.", fields: &[("panes", Field::Panes, false), ("off", Field::Flag, false)] },
+    Spec { name: "unwire", about: "Remove the wire between two panes.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
+    Spec { name: "note", about: "Write in a note: add keeps its text, replace overwrites. look reads it.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true), ("mode", Field::Mode, true)] },
     Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Field::Text, true)] },
     Spec { name: "memory", about: "Change a remembered fact; an empty new forgets it. old: words of that fact.", fields: &[("old", Field::Text, true), ("new", Field::Name, true)] },
     Spec { name: "rules", about: "Change how you behave (\"always\", \"from now on\", \"call me X\"; facts go to remember). file: rules or an instruction's name. old: exact text to replace, else new is added. Empty new removes (no old: deletes the file). description: new files only.", fields: &[("file", Field::Text, true), ("old", Field::Text, false), ("new", Field::Name, true), ("description", Field::Text, false)] },
@@ -88,6 +95,7 @@ const ACTIONS: &[Spec] = &[
 const KINDS: [&str; 7] = ["terminal", "file", "browser", "space", "note", "mod", "sim"];
 const CHANGES: [&str; 8] = ["color", "pin", "unpin", "dock", "undock", "pop_out", "bring_back", "shutdown"];
 const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
+const MODES: [&str; 2] = ["add", "replace"];
 
 /// The JSON Schema of `act`, from [`ACTIONS`]. `sims`: whether this computer has simulators.
 /// The actions repeat no `type` or `additionalProperties`: [`parse`] refuses extras itself.
@@ -103,6 +111,8 @@ pub(super) fn schema(sims: bool) -> Value {
                 Field::Kind => json!({"enum": &KINDS[..KINDS.len() - usize::from(!sims)]}),
                 Field::Layout => json!({"enum": LAYOUTS}),
                 Field::Change => json!({"enum": &CHANGES[..CHANGES.len() - usize::from(!sims)]}),
+                Field::Flag => json!({"type": "boolean"}),
+                Field::Mode => json!({"enum": MODES}),
                 Field::Any => json!({}),
             });
         }
@@ -184,6 +194,27 @@ pub enum SpaceRef {
     Made(usize),
 }
 
+/// What `go` shows the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GoTo {
+    Space(SpaceRef),
+    /// Its space is shown first.
+    Pane(Ref),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteMode {
+    Add,
+    Replace,
+}
+
+/// A note pane's text, and whether it holds words the user wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub text: String,
+    pub by_user: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     Tile,
@@ -197,7 +228,7 @@ pub enum Action {
     Open { what: Open, name: Option<String> },
     /// `open` kind space: an existing folder.
     OpenSpace { folder: PathBuf, name: Option<String> },
-    Go { space: SpaceRef },
+    Go { to: GoTo },
     Close { pane: Ref },
     CloseSpace { space: SpaceId },
     Rename { what: Named, name: String },
@@ -208,8 +239,14 @@ pub enum Action {
     Set { key: String, value: Value },
     /// No `brief`: the agent starts with no first message, unless `uses` gives it one.
     Delegate { agent: ProgramKey, name: String, brief: Option<String>, model: Option<String>, uses: Vec<String> },
-    Message { pane: Ref, text: String },
+    /// One or more agents, each named once, in the order they get it.
+    Message { panes: Vec<Ref>, text: String },
+    Interrupt { pane: Ref },
     Stop { pane: Ref },
+    /// Sync input across these panes; `None` turns it off.
+    Sync { panes: Option<Vec<Ref>> },
+    Unwire { from: Ref, to: Ref },
+    Note { pane: Ref, text: String, mode: NoteMode },
     Remember { text: String },
     /// An empty `new` forgets.
     Memory { old: String, new: String },
@@ -249,6 +286,10 @@ impl Args<'_> {
     }
 
     fn pane(&self, key: &str) -> Result<Ref, String> { self.pane_ref(&self.text(key).unwrap_or_default()) }
+
+    fn panes(&self, key: &str) -> Result<Vec<Ref>, String> {
+        self.map.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(|p| self.pane_ref(p)).collect()
+    }
 }
 
 /// Plain one-line text for a name.
@@ -260,14 +301,19 @@ fn name(value: &str) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-/// Text that is typed into a terminal or passed to a program: no control characters but newlines
-/// and tabs, and never read as a flag.
-fn body(value: &str, what: &str) -> Result<String, String> {
+/// Text kept or shown: not empty, and no control characters but newlines and tabs.
+fn plain(value: &str, what: &str) -> Result<String, String> {
     let value = value.trim();
     if value.is_empty() { return Err(format!("{what} is empty")); }
-    if value.starts_with('-') { return Err(format!("{what} may not start with -")); }
     if value.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t')) { return Err(format!("{what} holds control characters")); }
     Ok(value.to_owned())
+}
+
+/// Text that is typed into a terminal or passed to a program: [`plain`], and never read as a flag.
+fn body(value: &str, what: &str) -> Result<String, String> {
+    let value = plain(value, what)?;
+    if value.starts_with('-') { return Err(format!("{what} may not start with -")); }
+    Ok(value)
 }
 
 /// An existing folder from what the model wrote: `~`, absolute, or relative to `here` (the
@@ -325,16 +371,22 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             Field::Change => value.as_str().is_some_and(|s| CHANGES.contains(&s)),
             Field::Kind => value.as_str().is_some_and(|s| KINDS.contains(&s)),
             Field::Layout => value.as_str().is_some_and(|s| LAYOUTS.contains(&s)),
+            Field::Flag => value.is_boolean(),
+            Field::Mode => value.as_str().is_some_and(|s| MODES.contains(&s)),
             Field::Any => value.is_string() || value.is_number() || value.is_boolean() || value.is_array(),
         };
         if !good {
-            let hint = match field { Field::Kind => KINDS.join(", "), Field::Layout => LAYOUTS.join(", "), Field::Panes => "a list of pane ids".into(), Field::Pane | Field::Text | Field::Name => "text".into(), Field::List => "a list of names".into(), Field::Change => CHANGES.join(", "), Field::Any => "a value".into() };
+            let hint = match field { Field::Kind => KINDS.join(", "), Field::Layout => LAYOUTS.join(", "), Field::Panes => "a list of pane ids".into(), Field::Pane | Field::Text | Field::Name => "text".into(), Field::List => "a list of names".into(), Field::Change => CHANGES.join(", "), Field::Flag => "true or false".into(), Field::Mode => MODES.join(", "), Field::Any => "a value".into() };
             return Err(format!("{verb}: {key} must be {hint}"));
         }
     }
     let a = Args { at, map };
     Ok(match verb {
-        "go" => Action::Go { space: space_ref(at, &a.text("space").unwrap_or_default(), scene)? },
+        "go" => Action::Go { to: match (a.text("pane"), a.text("space")) {
+            (Some(_), None) => GoTo::Pane(a.pane("pane")?),
+            (None, Some(space)) => GoTo::Space(space_ref(at, &space, scene)?),
+            _ => return Err("go takes pane or space, one of them".into()),
+        } },
         "open" => {
             let kind = a.text("kind").unwrap_or_default();
             let only = |key: &str, want: &[&str]| if a.map.contains_key(key) && !want.contains(&kind.as_str()) { Err(format!("open {kind} takes no {key}")) } else { Ok(()) };
@@ -398,7 +450,7 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
         }
         "arrange" => Action::Arrange { layout: match a.text("layout").as_deref() { Some("tidy") => Layout::Tidy, Some("row") => Layout::Row, Some("column") => Layout::Column, _ => Layout::Tile } },
         "group" => Action::Group {
-            panes: a.map["panes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| a.pane_ref(p)).collect::<Result<_, _>>()?,
+            panes: a.panes("panes")?,
             name: name(&a.text("name").unwrap_or_default())?,
         },
         "wire" => Action::Wire { from: a.pane("from")?, to: a.pane("to")? },
@@ -412,7 +464,35 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             model: a.text("model").map(|m| m.trim().to_owned()),
             uses: a.map.get("use").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
         },
-        "message" => Action::Message { pane: a.pane("pane")?, text: body(&a.text("text").unwrap_or_default(), "text")? },
+        "message" => {
+            let named = match (a.map.contains_key("pane"), a.map.contains_key("panes")) {
+                (true, false) => vec![a.pane("pane")?],
+                (false, true) => a.panes("panes")?,
+                _ => return Err("message takes pane or panes, one of them".into()),
+            };
+            let mut panes: Vec<Ref> = vec![];
+            for pane in named { if !panes.contains(&pane) { panes.push(pane); } }
+            Action::Message { panes, text: body(&a.text("text").unwrap_or_default(), "text")? }
+        }
+        "interrupt" => Action::Interrupt { pane: a.pane("pane")? },
+        "sync" => {
+            let off = a.map.get("off").and_then(Value::as_bool) == Some(true);
+            let panes = match (a.map.contains_key("panes"), off) {
+                (true, false) => {
+                    let mut panes: Vec<Ref> = vec![];
+                    for pane in a.panes("panes")? { if !panes.contains(&pane) { panes.push(pane); } }
+                    Some(panes)
+                }
+                (false, true) => None,
+                _ => return Err("sync takes panes or off: true, one of them".into()),
+            };
+            Action::Sync { panes }
+        }
+        "unwire" => Action::Unwire { from: a.pane("from")?, to: a.pane("to")? },
+        "note" => Action::Note {
+            pane: a.pane("pane")?, text: plain(&a.text("text").unwrap_or_default(), "text")?,
+            mode: if a.text("mode").as_deref() == Some("replace") { NoteMode::Replace } else { NoteMode::Add },
+        },
         "stop" => Action::Stop { pane: a.pane("pane")? },
         "remember" => Action::Remember { text: body(&a.text("text").unwrap_or_default(), "text")? },
         "memory" => Action::Memory { old: body(&a.text("old").unwrap_or_default(), "old")?, new: a.text("new").unwrap_or_default().trim().to_owned() },
@@ -434,8 +514,9 @@ pub fn parse(args: &Value, scene: &Scene) -> Result<Call, String> {
         let action = parse_one(i, value, scene, here.as_deref()).map_err(|e| format!("action {}: {e}", i + 1))?;
         match &action {
             Action::OpenSpace { folder, .. } => here = Some(folder.clone()),
-            Action::Go { space: SpaceRef::Space(id) } => here = of(&id.0),
-            Action::Go { space: SpaceRef::Made(n) } => if let Some(Action::OpenSpace { folder, .. }) = actions.get(*n) { here = Some(folder.clone()) },
+            Action::Go { to: GoTo::Space(SpaceRef::Space(id)) } => here = of(&id.0),
+            Action::Go { to: GoTo::Space(SpaceRef::Made(n)) } => if let Some(Action::OpenSpace { folder, .. }) = actions.get(*n) { here = Some(folder.clone()) },
+            Action::Go { to: GoTo::Pane(Ref::Pane(PaneId(id))) } => if let Some(space) = scene.row(id).and_then(|r| r.space.as_deref()) { here = of(space) },
             _ => {}
         }
         actions.push(action);
@@ -449,8 +530,11 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
     let mut gone: Vec<&str> = vec![];
     let mut closed: Vec<&str> = vec![];
     let mut helpers = scene.helpers;
+    let mut synced = false;
     for (i, action) in actions.iter().enumerate() {
         let fail = |e: String| format!("action {}: {e}", i + 1);
+        // Sync input lasts only while its panes are the selection.
+        if synced && action.reselects() { return Err(fail("it would end sync input: put sync after it".into())); }
         // A `$n` must name an action that makes a pane; an id must be on the canvas.
         let there = |r: &Ref| -> Result<(), String> {
             match r {
@@ -470,10 +554,10 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
             }
         };
         // Only an agent already on the canvas can be typed into or ended: a shell would run the text.
-        let agent = |r: &Ref, verb: &str| -> Result<(), String> {
+        let agent = |r: &Ref, verb: &str, not_blocked: bool| -> Result<(), String> {
             there(r).map_err(&fail)?;
             match scene.of(r).map(|row| (&row.kind, row.status.as_deref())) {
-                Some((PaneKind::Agent(_), Some("blocked"))) if verb == "message" => Err(fail("that agent is waiting on a prompt: only the user can answer it".into())),
+                Some((PaneKind::Agent(_), Some("blocked"))) if not_blocked => Err(fail("that agent is waiting on a prompt: only the user can answer it".into())),
                 Some((PaneKind::Agent(_), _)) => Ok(()),
                 Some(_) => Err(fail(format!("{verb} needs an agent pane"))),
                 None => Err(fail(format!("{verb} needs an agent that is already running; put it in the brief"))),
@@ -526,7 +610,8 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
             }
             Action::Arrange { .. } => {}
             Action::OpenSpace { folder: dir, .. } => folder(dir)?,
-            Action::Go { space } => match space {
+            Action::Go { to: GoTo::Pane(pane) } => there(pane).map_err(&fail)?,
+            Action::Go { to: GoTo::Space(space) } => match space {
                 SpaceRef::Made(n) if !matches!(actions.get(*n), Some(Action::OpenSpace { .. })) => return Err(fail(format!("${} opened no space", n + 1))),
                 SpaceRef::Space(id) if closed.contains(&id.0.as_str()) || !scene.spaces.iter().any(|s| s.id == id.0) => return Err(fail(format!("no space \"{}\"", id.0))),
                 SpaceRef::Made(_) | SpaceRef::Space(_) => {}
@@ -555,9 +640,43 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                     return Err(fail(format!("{} helpers are the most that run at once (orchestrator.max_helpers). Tell the user: ending one or raising the limit is their call", scene.max_helpers)));
                 }
             }
-            Action::Message { pane, .. } => agent(pane, "message")?,
+            // Of several, a blocked one is reported when its turn comes and the rest still get it.
+            Action::Message { panes, .. } => for pane in panes { agent(pane, "message", panes.len() == 1)?; },
+            Action::Interrupt { pane } => {
+                agent(pane, "interrupt", true)?;
+                if let Some(Row { kind: PaneKind::Agent(program), status, .. }) = scene.of(pane) {
+                    if status.as_deref() != Some("working") { return Err(fail("that agent is not working: there is no turn to interrupt".into())); }
+                    interrupt_key(&ProgramKey(program.clone())).map_err(fail)?;
+                }
+            }
+            Action::Sync { panes: None } => {}
+            Action::Sync { panes: Some(panes) } => {
+                if panes.len() < 2 { return Err(fail("sync needs 2 or more different panes".into())); }
+                for pane in panes {
+                    let terminal = match pane {
+                        Ref::Made(n) => matches!(actions.get(*n), Some(Action::Delegate { .. } | Action::Open { what: Open::Terminal(_), .. })),
+                        Ref::Pane(_) => { there(pane).map_err(&fail)?; scene.of(pane).is_some_and(|r| matches!(r.kind, PaneKind::Terminal | PaneKind::Agent(_))) }
+                    };
+                    if !terminal { return Err(fail("sync takes terminals and agents only".into())); }
+                }
+                synced = true;
+            }
+            Action::Unwire { from, to } => {
+                there(from).map_err(&fail)?;
+                there(to).map_err(&fail)?;
+            }
+            Action::Note { pane, .. } => {
+                let note = match pane {
+                    Ref::Made(n) => matches!(actions.get(*n), Some(Action::Open { what: Open::Note, .. })),
+                    Ref::Pane(_) => {
+                        there(pane).map_err(&fail)?;
+                        scene.of(pane).is_some_and(|r| r.kind == PaneKind::Note || matches!(&r.kind, PaneKind::Other(kind) if kind == "mod:note"))
+                    }
+                };
+                if !note { return Err(fail("note needs a note pane".into())); }
+            }
             Action::Stop { pane } => {
-                agent(pane, "stop")?;
+                agent(pane, "stop", false)?;
                 if let Ref::Pane(PaneId(id)) = pane { gone.push(id); }
             }
             Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => {}
@@ -566,7 +685,27 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
     Ok(())
 }
 
+/// The key that cancels `program`'s turn. Only keys verified against that CLI are in
+/// programs.json, so none is guessed.
+fn interrupt_key(program: &ProgramKey) -> Result<String, String> {
+    crate::programs::interrupt_key(program)
+        .ok_or_else(|| format!("Canopy knows no interrupt key for {0}: the user can stop its turn in its pane (programs.json \"interrupt\" adds one)", program.0))
+}
+
 impl Action {
+    /// Whether it may change which panes are selected, which ends sync input.
+    fn reselects(&self) -> bool {
+        match self {
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Delegate { .. } | Action::Stop { .. } => true,
+            Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => false,
+        }
+    }
+
+    /// Whether it overwrites words the user wrote in a note.
+    fn replaces_words(&self, scene: &Scene) -> bool {
+        matches!(self, Action::Note { pane: Ref::Pane(PaneId(id)), mode: NoteMode::Replace, .. } if scene.user_notes.contains(id))
+    }
+
     /// What it does to the world, for the confirm policy.
     pub fn effect(&self, scene: &Scene) -> Effect {
         match self {
@@ -582,6 +721,8 @@ impl Action {
                 Ref::Pane(_) | Ref::Made(_) => Effect::Destroys,
             },
             Action::Set { .. } if self.guarded() => Effect::Destroys,
+            Action::Note { .. } if self.replaces_words(scene) => Effect::Destroys,
+            Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => Effect::Changes,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
                 | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => Effect::Changes,
         }
@@ -592,7 +733,7 @@ impl Action {
         match self {
             Action::Open { .. } | Action::OpenSpace { .. } => "open", Action::Go { .. } => "go", Action::Close { .. } | Action::CloseSpace { .. } => "close", Action::Rename { .. } => "rename", Action::Pane { .. } => "pane", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
             Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
-            Action::Stop { .. } => "stop", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules",
+            Action::Stop { .. } => "stop", Action::Interrupt { .. } => "interrupt", Action::Sync { .. } => "sync", Action::Unwire { .. } => "unwire", Action::Note { .. } => "note", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules",
         }
     }
 
@@ -624,7 +765,8 @@ impl Action {
             Action::Set { key, .. } => guarded(key),
             Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => true,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
-                | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. } => false,
+                | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. }
+                | Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => false,
         }
     }
 
@@ -641,21 +783,21 @@ impl Action {
     }
 
     /// How many agents a message goes to.
-    fn recipients(&self) -> usize { usize::from(matches!(self, Action::Message { .. })) }
+    fn recipients(&self) -> usize { if let Action::Message { panes, .. } = self { panes.len() } else { 0 } }
 
-    /// Whether "Always allow" can stop the question: never for anything `guarded`, a space, a
-    /// slash command or what the turn's origin asks about.
+    /// Whether "Always allow" can stop the question: never for anything `guarded`, a space, the
+    /// user's words in a note, a slash command or what the turn's origin asks about.
     pub fn allowable(&self, scene: &Scene, origin: Origin) -> bool {
-        !self.guarded() && !self.slash() && !matches!(self, Action::CloseSpace { .. }) && !self.origin_asks(scene, origin)
+        !self.guarded() && !self.slash() && !matches!(self, Action::CloseSpace { .. }) && !self.replaces_words(scene) && !self.origin_asks(scene, origin)
     }
 
     /// Whether the user is asked before this runs.
     pub fn asks(&self, scene: &Scene, gate: Gate) -> bool {
         let Gate { origin, policy, allow } = gate;
         if self.origin_asks(scene, origin) { return true; }
-        // A closed space does not come back, and a slash command can change the agent's own
-        // settings: no allowance covers either, only confirm = never.
-        if self.slash() || matches!(self, Action::CloseSpace { .. }) { return policy != Confirm::Never; }
+        // A closed space does not come back, a slash command can change the agent's own settings,
+        // and an allowance for notes is not one for the user's words: only confirm = never.
+        if self.slash() || matches!(self, Action::CloseSpace { .. }) || self.replaces_words(scene) { return policy != Confirm::Never; }
         tier::asks(policy, Tier::Orchestrator, self.effect(scene), &self.kind(), self.guarded(), allow)
     }
 
@@ -686,8 +828,9 @@ impl Action {
             Action::Open { what: Open::Terminal(None), .. } => "open a terminal".into(),
             Action::Open { what: Open::Terminal(Some(folder)), .. } => format!("open a terminal in {}", folder.display()),
             Action::OpenSpace { folder, .. } => format!("open a space at {}", folder.display()),
-            Action::Go { space: SpaceRef::Space(id) } => format!("show space {}", scene.spaces.iter().find(|s| s.id == id.0).map_or(&id.0, |s| &s.name)),
-            Action::Go { space: SpaceRef::Made(n) } => format!("show ${}", n + 1),
+            Action::Go { to: GoTo::Space(SpaceRef::Space(id)) } => format!("show space {}", space(id)),
+            Action::Go { to: GoTo::Space(SpaceRef::Made(n)) } => format!("show ${}", n + 1),
+            Action::Go { to: GoTo::Pane(p) } => format!("go to {}", pane(p)),
             Action::Open { what: Open::File(path), .. } => format!("open {path}"),
             Action::Open { what: Open::Browser(url), .. } => format!("open a browser at {url}"),
             Action::Close { pane: p } => format!("close {}", pane(p)),
@@ -701,8 +844,15 @@ impl Action {
                 let task = brief.as_ref().map_or_else(|| if uses.is_empty() { ", with no task".into() } else { String::new() }, |b| format!(": {b}"));
                 format!("start {}{model} as {name}{with}{task}", agent.0)
             }
-            Action::Message { pane: p, text } => format!("message {}: {text}", pane(p)),
+            Action::Message { panes, text } => format!("message {}: {text}", panes.iter().map(pane).collect::<Vec<_>>().join(", ")),
             Action::Stop { pane: p } => format!("end {}", pane(p)),
+            Action::Interrupt { pane: p } => format!("interrupt the turn of {}", pane(p)),
+            Action::Sync { panes: Some(panes) } => format!("sync input across {}", panes.iter().map(pane).collect::<Vec<_>>().join(", ")),
+            Action::Sync { panes: None } => "turn sync input off".into(),
+            Action::Unwire { from, to } => format!("unwire {} from {}", pane(from), pane(to)),
+            Action::Note { pane: p, text, mode: NoteMode::Add } => format!("add to note {}: {text}", pane(p)),
+            Action::Note { pane: p, text, .. } if self.replaces_words(scene) => format!("replace your words in note {} with: {text}", pane(p)),
+            Action::Note { pane: p, text, .. } => format!("replace the text of note {}: {text}", pane(p)),
             Action::Remember { text } => format!("remember: {text}"),
             Action::Memory { old, new } if new.is_empty() => format!("forget: {old}"),
             Action::Memory { old, new } => format!("change the memory \"{old}\" to: {new}"),
@@ -738,6 +888,14 @@ pub enum Reverse {
     File(FileWrite),
     /// Show the space that was shown before; `None`: Home.
     Go(Option<SpaceId>),
+    /// Go to the pane that was selected before.
+    Focus(PaneId),
+    /// The panes sync input held before (empty: it was off).
+    Sync(Vec<PaneId>),
+    /// In the direction the wire had.
+    Wire(PaneId, PaneId),
+    /// Put a note's text back, only while it still says what was written.
+    Note { pane: PaneId, wrote: String, before: Note },
     /// A space the list made stays: nothing the core reports says whether it was used.
     KeepSpace(SpaceId),
     Change(PaneId, Change),
@@ -781,7 +939,19 @@ pub trait Canvas {
     fn group(&mut self, pane: &PaneId, name: &str) -> Result<String, String>;
     /// False when they were wired already.
     fn wire(&mut self, a: &PaneId, b: &PaneId) -> Result<bool, String>;
-    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(), String>;
+    /// Returns the wire's ends as they were. Err: they are not wired.
+    fn unwire(&mut self, a: &PaneId, b: &PaneId) -> Result<(PaneId, PaneId), String>;
+    /// The selected pane of the place shown.
+    fn focused(&self) -> Option<PaneId>;
+    /// Shows the pane's space, brings the pane into view and focuses it.
+    fn focus(&mut self, pane: &PaneId) -> Result<(), String>;
+    /// Sync input across `panes` (empty: off). Returns the panes it held before.
+    fn sync(&mut self, panes: &[PaneId]) -> Result<Vec<PaneId>, String>;
+    /// The agent working in the pane, whose turn may be cancelled now. Keys are pressed by the
+    /// caller of [`Run::go`].
+    fn interrupt(&mut self, pane: &PaneId) -> Result<ProgramKey, String>;
+    fn note(&self, pane: &PaneId) -> Result<Note, String>;
+    fn write_note(&mut self, pane: &PaneId, note: &Note) -> Result<(), String>;
     /// Returns the value from before.
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String>;
     /// `brief` empty: no first message.
@@ -871,6 +1041,8 @@ fn wrote(what: &str, writes: &[FileWrite]) -> Done {
 pub enum Wait {
     /// Type the text into the agent's pane.
     Type(PaneId, String),
+    /// Press the named key in the pane.
+    Keys(PaneId, String),
     /// List the simulators.
     Devices,
     /// Shut down the device in the simulator pane.
@@ -881,6 +1053,7 @@ pub enum Wait {
 #[derive(Debug)]
 pub enum Answer {
     Typed,
+    Pressed,
     Devices(Vec<Device>),
     /// The device that was shut down, and whether the orchestrator had booted it (`ours`).
     Shutdown { udid: String, ours: bool },
@@ -900,6 +1073,13 @@ fn resolve(r: &Ref, made: &[Option<Made>]) -> Result<PaneId, String> {
             _ => Err(format!("${} made no pane", n + 1)),
         },
     }
+}
+
+/// One recipient of a message: its pane, what the chat calls it, and why it was not reached.
+struct Sent {
+    pane: String,
+    name: String,
+    error: Option<String>,
 }
 
 fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Result<Applied, String> {
@@ -931,17 +1111,31 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             let terminal = canvas.terminal_of(&space);
             Ok(Applied::Done(Done { made: Some(Made::Space(space, terminal)), reverse, words, ..Done::default() }))
         }
-        Action::Go { space } => {
-            let space = match space {
-                SpaceRef::Space(id) => id.clone(),
-                SpaceRef::Made(n) => match made.get(*n) {
-                    Some(Some(Made::Space(id, _))) => id.clone(),
-                    _ => return Err(format!("${} opened no space", n + 1)),
-                },
+        Action::Go { to } => {
+            let (from, selected) = (canvas.shown(), canvas.focused());
+            let (words, there) = match to {
+                GoTo::Space(space) => {
+                    let space = match space {
+                        SpaceRef::Space(id) => id.clone(),
+                        SpaceRef::Made(n) => match made.get(*n) {
+                            Some(Some(Made::Space(id, _))) => id.clone(),
+                            _ => return Err(format!("${} opened no space", n + 1)),
+                        },
+                    };
+                    canvas.go(Some(&space))?;
+                    (format!("went to {}", canvas.space_label(&space)), None)
+                }
+                GoTo::Pane(pane) => {
+                    let id = resolve(pane)?;
+                    canvas.focus(&id)?;
+                    (format!("went to {}", canvas.label(&id)), Some(id))
+                }
             };
-            let from = canvas.shown();
-            canvas.go(Some(&space))?;
-            done(format!("went to {}", canvas.space_label(&space)), (from.as_ref() != Some(&space)).then(|| Reverse::Go(from)))
+            let moved = canvas.shown() != from;
+            // Undo runs newest first: back to the space, then to the pane in it.
+            let mut reverse: Vec<Reverse> = selected.filter(|s| (moved || there.is_some()) && there.as_ref() != Some(s)).map(Reverse::Focus).into_iter().collect();
+            if moved { reverse.push(Reverse::Go(from)); }
+            Ok(Applied::Done(Done { reverse, words, ..Done::default() }))
         }
         Action::Close { pane } => {
             let id = resolve(pane)?;
@@ -988,10 +1182,44 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             let with = if uses.is_empty() { String::new() } else { format!(" with {}", uses.join(", ")) };
             Ok(Applied::Done(Done { reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), words: format!("started {label}{model} on {name}{with}"), ..Done::default() }))
         }
-        Action::Message { pane, text } => {
+        // One recipient at a time: see [`Run::recipient`].
+        Action::Message { .. } => Err("a message is sent by the run".into()),
+        Action::Interrupt { pane } => {
             let id = resolve(pane)?;
-            canvas.message(&id, text)?;
-            Ok(Applied::Wait(Wait::Type(id, text.clone())))
+            let key = interrupt_key(&canvas.interrupt(&id)?)?;
+            Ok(Applied::Wait(Wait::Keys(id, key)))
+        }
+        Action::Sync { panes } => {
+            let ids = panes.iter().flatten().map(resolve).collect::<Result<Vec<_>, _>>()?;
+            let before = canvas.sync(&ids)?;
+            let words = match (ids.is_empty(), before.is_empty()) {
+                (false, _) => format!("synced input across {}", ids.iter().map(|id| canvas.label(id)).collect::<Vec<_>>().join(", ")),
+                (true, false) => "turned sync input off".into(),
+                (true, true) => "sync input was off already".into(),
+            };
+            done(words, (before != ids).then_some(Reverse::Sync(before)))
+        }
+        Action::Unwire { from, to } => {
+            let (a, b) = (resolve(from)?, resolve(to)?);
+            let words = format!("unwired {} from {}", canvas.label(&a), canvas.label(&b));
+            let (a, b) = canvas.unwire(&a, &b)?;
+            done(words, Some(Reverse::Wire(a, b)))
+        }
+        Action::Note { pane, text, mode } => {
+            let id = resolve(pane)?;
+            let before = canvas.note(&id)?;
+            let after = match mode {
+                NoteMode::Add if before.text.is_empty() => Note { text: text.clone(), by_user: false },
+                NoteMode::Add => {
+                    let gap = if before.text.ends_with('\n') { "" } else { "\n" };
+                    Note { text: format!("{}{gap}{text}", before.text), by_user: before.by_user }
+                }
+                NoteMode::Replace => Note { text: text.clone(), by_user: false },
+            };
+            let words = if *mode == NoteMode::Add { "added to a note" } else { "replaced a note's text" };
+            if after.text == before.text { return done("the note already says that".into(), None); }
+            canvas.write_note(&id, &after)?;
+            done(words.into(), Some(Reverse::Note { pane: id, wrote: after.text, before }))
         }
         Action::Stop { pane } => {
             let id = resolve(pane)?;
@@ -1050,8 +1278,9 @@ fn sentence(words: &[String]) -> String {
 }
 
 /// A checked list as it runs, in order; the first failure stops it. [`Run::go`] does actions until
-/// a message has to be typed, the caller types it and hands the result to [`Run::sent`]: nothing
-/// after a message runs before it is known to have arrived.
+/// something has to happen off the UI thread, the caller does it and hands the result to
+/// [`Run::answered`]: nothing after a message runs before it is known to have arrived. A message
+/// to several agents goes to each in turn, and one that fails does not stop the others.
 pub struct Run {
     actions: Vec<Action>,
     /// One per action done: what it made.
@@ -1061,6 +1290,8 @@ pub struct Run {
     detail: Vec<String>,
     report: Vec<String>,
     failed: bool,
+    /// The recipients of the message now being sent that were tried.
+    sent: Vec<Sent>,
     steps: Vec<Step>,
     /// When the action now running began.
     began: std::time::Instant,
@@ -1068,13 +1299,18 @@ pub struct Run {
 
 impl Run {
     pub fn new(actions: Vec<Action>) -> Self {
-        Self { actions, made: vec![], undo: vec![], words: vec![], detail: vec![], report: vec![], failed: false, steps: vec![], began: std::time::Instant::now() }
+        Self { actions, made: vec![], undo: vec![], words: vec![], detail: vec![], report: vec![], failed: false, sent: vec![], steps: vec![], began: std::time::Instant::now() }
     }
 
     /// What to wait for next, or `None` when the list is over.
     pub fn go(&mut self, canvas: &mut dyn Canvas) -> Option<Wait> {
         while !self.failed && self.made.len() < self.actions.len() {
-            self.began = std::time::Instant::now();
+            if self.sent.is_empty() { self.began = std::time::Instant::now(); }
+            if matches!(self.actions[self.made.len()], Action::Message { .. }) {
+                if let Some(wait) = self.recipient(canvas) { return Some(wait); }
+                self.delivered();
+                continue;
+            }
             match apply(&self.actions[self.made.len()], &self.made, canvas) {
                 Ok(Applied::Done(done)) => self.done(done),
                 Ok(Applied::Wait(wait)) => return Some(wait),
@@ -1084,13 +1320,62 @@ impl Run {
         None
     }
 
-    /// What the wait [`Run::go`] returned came to: finishes the action that asked for it.
+    /// The next agent the message can be typed to; those it cannot are noted on the way. `None`:
+    /// every one was tried.
+    fn recipient(&mut self, canvas: &mut dyn Canvas) -> Option<Wait> {
+        let Action::Message { panes, text } = &self.actions[self.made.len()] else { return None };
+        while let Some(to) = panes.get(self.sent.len()) {
+            let missed = match resolve(to, &self.made) {
+                Ok(id) => match canvas.message(&id, text) {
+                    Ok(()) => return Some(Wait::Type(id, text.clone())),
+                    Err(e) => Sent { name: canvas.label(&id), pane: id.0, error: Some(e) },
+                },
+                Err(e) => Sent { pane: String::new(), name: "?".into(), error: Some(e) },
+            };
+            self.sent.push(missed);
+        }
+        None
+    }
+
+    /// Finishes the message once every recipient was tried: one report line each when there are
+    /// several, and the action failed if any was not reached.
+    fn delivered(&mut self) {
+        let sent = std::mem::take(&mut self.sent);
+        let names = |ok: bool| sent.iter().filter(|s| s.error.is_none() == ok).map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ");
+        let (reached, missed) = (names(true), names(false));
+        let lines: String = if sent.len() < 2 { String::new() } else {
+            sent.iter().map(|s| format!("\n   {} ({}): {}", s.name, s.pane, s.error.as_deref().unwrap_or("delivered"))).collect()
+        };
+        if missed.is_empty() {
+            self.done(Done { words: format!("messaged {reached}"), ..Done::default() });
+            if let Some(line) = self.report.last_mut() { line.push_str(&lines); }
+        } else if sent.len() == 1 {
+            self.fail(sent[0].error.as_deref().unwrap_or_default());
+        } else {
+            let words = if reached.is_empty() { format!("message to {missed} failed") } else { format!("messaged {reached}, message to {missed} failed") };
+            let count = sent.iter().filter(|s| s.error.is_some()).count();
+            self.fail_with(&format!("{count} of {} not reached{lines}", sent.len()), words);
+        }
+    }
+
+    /// What the wait [`Run::go`] returned came to: finishes the action that asked for it, or for a
+    /// message notes one recipient.
     pub fn answered(&mut self, canvas: &mut dyn Canvas, result: Result<Answer, String>) {
         let Some(action) = self.actions.get(self.made.len()) else { return };
+        if let Action::Message { panes, .. } = action {
+            let Some(Ok(id)) = panes.get(self.sent.len()).map(|to| resolve(to, &self.made)) else { return };
+            let error = match result {
+                Ok(Answer::Typed) => None,
+                Ok(Answer::Pressed | Answer::Devices(_) | Answer::Shutdown { .. }) => Some("that answer is not for this action".to_owned()),
+                Err(e) => Some(e),
+            };
+            self.sent.push(Sent { name: canvas.label(&id), pane: id.0, error });
+            return;
+        }
         let done = result.and_then(|answer| match (action, answer) {
-            (Action::Message { pane, .. }, Answer::Typed) => {
+            (Action::Interrupt { pane }, Answer::Pressed) => {
                 let id = resolve(pane, &self.made)?;
-                Ok(Done { words: format!("messaged {}", canvas.label(&id)), ..Done::default() })
+                Ok(Done { words: format!("pressed the interrupt key in {}", canvas.label(&id)), ..Done::default() })
             }
             (Action::Open { what: Open::Sim(asked), .. }, Answer::Devices(devices)) => {
                 let device = pick_sim(&devices, asked.as_deref())?;
@@ -1111,6 +1396,16 @@ impl Run {
 
     /// The user stopped the turn: what is left does not run.
     pub fn stop(&mut self) {
+        // A message part way through still says who got it.
+        if !self.sent.is_empty()
+            && let Some(Action::Message { panes, .. }) = self.actions.get(self.made.len())
+        {
+            for to in panes.iter().skip(self.sent.len()) {
+                let pane = resolve(to, &self.made).map_or_else(|_| "?".to_owned(), |id| id.0);
+                self.sent.push(Sent { name: pane.clone(), pane, error: Some("the user stopped the turn".into()) });
+            }
+            self.delivered();
+        }
         if !self.failed && self.made.len() < self.actions.len() {
             self.began = std::time::Instant::now();
             self.fail("the user stopped the turn");
@@ -1134,6 +1429,12 @@ impl Run {
     }
 
     fn fail(&mut self, error: &str) {
+        let words = format!("{} failed", self.actions[self.made.len()].verb());
+        self.fail_with(error, words);
+    }
+
+    /// `words`: what the chat line says of the failed action.
+    fn fail_with(&mut self, error: &str, words: String) {
         self.step(Some(error));
         let i = self.made.len();
         let verb = self.actions[i].verb();
@@ -1141,7 +1442,7 @@ impl Run {
         let rest: Vec<String> = self.actions.iter().enumerate().skip(i + 1).map(|(n, a)| format!("{}. {}", n + 1, a.verb())).collect();
         // Without this a model tries the step again and carries on with the list.
         if !rest.is_empty() { self.report.push(format!("Not run: {}. Tell the user what failed and let them choose: do not retry it or run the rest unasked.", rest.join(", "))); }
-        self.words.push(format!("{verb} failed"));
+        self.words.push(words);
         self.failed = true;
     }
 
@@ -1161,11 +1462,21 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
             Reverse::Group(p, _) if !canvas.exists(p) => gone(p),
             Reverse::Unwire(a, _) if !canvas.exists(a) => gone(a),
             Reverse::Unwire(_, b) if !canvas.exists(b) => gone(b),
+            Reverse::Focus(p) | Reverse::Note { pane: p, .. } if !canvas.exists(p) => gone(p),
+            Reverse::Wire(a, _) if !canvas.exists(a) => gone(a),
+            Reverse::Wire(_, b) if !canvas.exists(b) => gone(b),
+            Reverse::Focus(p) => canvas.focus(p),
+            Reverse::Sync(panes) => canvas.sync(panes).map(drop),
+            Reverse::Wire(a, b) => canvas.wire(a, b).map(drop),
+            // Words added since then are not undone away.
+            Reverse::Note { pane, wrote, before } => canvas.note(pane).and_then(|now| {
+                if now.text == *wrote { canvas.write_note(pane, before) } else { Err(format!("the note {} changed since: kept as it is", pane.0)) }
+            }),
             Reverse::Close(p) => canvas.close(p).map(drop),
             Reverse::Reopen(what) => canvas.open(what, None).map(drop),
             Reverse::Restore(geometry) => canvas.restore(geometry),
             Reverse::Group(p, old) => canvas.group(p, old).map(drop),
-            Reverse::Unwire(a, b) => canvas.unwire(a, b),
+            Reverse::Unwire(a, b) => canvas.unwire(a, b).map(drop),
             Reverse::Set(key, old) => canvas.set(key, old).map(drop),
             Reverse::File(write) => canvas.write(write),
             Reverse::Go(space) => canvas.go(space.as_ref()),

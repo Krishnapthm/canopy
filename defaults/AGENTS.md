@@ -636,7 +636,7 @@ The main ones:
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
 - The orchestrator chat (see `docs/site/content/orchestrator.md`) changes the canvas through its own `act` tool (open a pane (also a note, mod pane or iOS simulator) or
-  space, show a space, close a pane or space (a space always asks), rename a terminal or space, color, pin, dock, pop out, shut down a simulator, arrange, group, wire, set, delegate with the person's instruction files, on a named model (`model` in a programs.json entry, `{model}` replaced) and with or without a brief, message, stop, remember, change or forget a memory, and add, change or remove the person's rules and instruction files (each memory, rules or instruction write asks the person first, then saves with Undo); a helper starts in the shown space; text starting with `/` always asks; no clicking or typing in panes, no other file changes, no shell) and runs on `chat.*` commands that only the person
+  space, show a space or go to a pane in any space, close a pane or space (a space always asks), rename a terminal or space, color, pin, dock, pop out, shut down a simulator, arrange, group, wire and unwire, sync input across terminals, add to or replace a note's text (replacing words the user wrote asks first), set, delegate with the person's instruction files, on a named model (`model` in a programs.json entry, `{model}` replaced) and with or without a brief, message one or several agents, interrupt an agent's turn (`interrupt` in its programs.json entry), stop, remember, change or forget a memory, and add, change or remove the person's rules and instruction files (each memory, rules or instruction write asks the person first, then saves with Undo); a helper starts in the shown space; text starting with `/` always asks; no clicking or typing in panes, no other file changes, no shell) and runs on `chat.*` commands that only the person
   can run, so an agent cannot answer its own approvals: `chat.toggle` (show or hide the orchestrator, `cmd-shift-o`, `ctrl-alt-o` off macOS), `chat.hello` (the chat opened: it gets the state and
   history), `chat.send {text}`, `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
@@ -980,6 +980,9 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
 - `open`: an editor argv prefix, for example `["code"]`; the absolute file path is appended.
   `app`: its macOS application name, for example `"Visual Studio Code"`, checked and
   opened with `open -a` when its CLI is missing. Both fields merge entry by entry.
+- `interrupt`: the key, as `hc keys` names it (`"esc"`), that cancels the agent's turn and keeps
+  the agent. The orchestrator's `interrupt` action presses it; an agent without the entry is
+  refused. Add one only after checking it against that CLI.
 - `flags`: extra agent argv; see "Agent flags and note in `programs.json`" below.
   The top-level `note` and `{canopy}`, `{note}`, `{note_json}` placeholders
   supply per-session instructions without changing harness configuration.

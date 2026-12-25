@@ -161,3 +161,10 @@ prompt. Sessions the user starts keep asking for pane and verify commands. Check
 `delegate` and `canopy spawn` add to a helper's command line. The `/model` command typed into a
 session also rewrites the user's default for new sessions, so Canopy never picks a model that way.
 Checked against `--help` only; no session was started.
+
+## Key that cancels a turn, 2026-12-25 (claude 2.1.358)
+
+`programs.json` gives claude `"interrupt": "esc"`, which the orchestrator's `interrupt` action
+sends with `hc keys <terminal> esc`. The binary describes what ends a turn as "a Stop (Esc, Ctrl+C, an interrupt request)", and Esc at an idle prompt as no interrupt. Neither `--help` lists keys, so this comes from the
+text inside the installed binary. No session was started: that Esc ends a turn here is unverified
+live.

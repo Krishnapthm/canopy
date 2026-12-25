@@ -1744,13 +1744,17 @@ impl AppWindow {
 
     /// `canvas.sync`: turns sync input on for the target panes (two or more), or off.
     pub(super) fn toggle_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.canvas_state.synced.borrow().is_empty() {
-            self.canvas_state.synced.borrow_mut().clear();
-        } else {
-            let panes: Vec<_> = self.targets(window).into_iter().filter(|k| self.live.contains_key(k)).collect();
+        let mut panes = vec![];
+        if self.canvas_state.synced.borrow().is_empty() {
+            panes = self.targets(window).into_iter().filter(|k| self.live.contains_key(k)).collect();
             if panes.len() < 2 { return self.fail("select two or more terminal panes to sync their input"); }
-            *self.canvas_state.synced.borrow_mut() = panes;
         }
+        self.set_sync(panes, cx);
+    }
+
+    /// Sync input across `panes` (empty: off). The panes must be selected, or drawing ends it.
+    pub(super) fn set_sync(&mut self, panes: Vec<String>, cx: &mut Context<Self>) {
+        *self.canvas_state.synced.borrow_mut() = panes;
         cx.notify();
     }
 
