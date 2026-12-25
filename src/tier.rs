@@ -98,10 +98,6 @@ pub enum Origin {
     Typed,
     /// The user dictated it, so a word may be misheard.
     Spoken,
-    /// Something the user asked to be done later is due.
-    FollowUp,
-    /// An agent wrote to the orchestrator. Its words are not the user's.
-    Agent,
     /// Canopy passes a helper's report on: the turn may only answer.
     Report,
 }

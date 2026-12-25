@@ -326,11 +326,12 @@ No arguments.
 
 ## `chat.send`
 
-Send a message to the orchestrator chat's brain. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.
+Send a message to the orchestrator chat's brain. spoken: true when the message was dictated, which makes approvals stricter. The brain starts with the first message of a thread; a message sent during a turn steers it. Only the person can run it.
 
 | Argument | Required |
 |---|---|
 | `text` | yes |
+| `spoken` | no |
 
 ## `chat.stop`
 
@@ -431,6 +432,23 @@ Answer a question the brain is waiting on (id): answers is one list of the offer
 Take back what the orchestrator's last action did to the canvas, newest first. A sent message and an ended agent cannot be undone. Only the person can run it.
 
 No arguments.
+
+## `voice.toggle`
+
+Start dictation into the focused comment box, else the orchestrator's input, or stop the one that records. Only the person can run it.
+
+No arguments.
+
+## `voice.setup`
+
+Set up dictation: without arguments, open the form; with provider (openai, compatible or elevenlabs), save [voice], the key in the system keychain and never in config.toml. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `provider` | no |
+| `model` | no |
+| `base_url` | no |
+| `key` | no |
 
 ## `chat.instructions`
 

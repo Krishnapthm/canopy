@@ -648,23 +648,23 @@ fn origins_golden() {
     use Origin::*;
     let row = |action: &str| {
         let action = checked(serde_json::from_str(action).unwrap(), &scene()).unwrap();
-        [Typed, Spoken, FollowUp, Agent, Report].map(|origin| if action.asks(&scene(), Gate { origin, policy: Confirm::Never, allow: &[] }) { '?' } else { 'Y' }).iter().collect::<String>()
+        [Typed, Spoken, Report].map(|origin| if action.asks(&scene(), Gate { origin, policy: Confirm::Never, allow: &[] }) { '?' } else { 'Y' }).iter().collect::<String>()
     };
-    //                                                                      typed spoken follow agent report
-    assert_eq!(row(r#"{"do":"arrange","layout":"tile"}"#),                         "YYY??");
-    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"run the tests"}"#),      "YYYYY");
-    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"/clear"}"#),             "Y????");
-    assert_eq!(row(r#"{"do":"stop","pane":"t2"}"#),                                "Y????");
-    assert_eq!(row(r#"{"do":"delegate","agent":"claude","name":"x","brief":"y"}"#), "YYY??");
-    assert_eq!(row(r#"{"do":"remember","text":"x"}"#),                             "?????");
-    assert_eq!(row(r#"{"do":"go","pane":"t2"}"#),                                  "YYY??");
-    assert_eq!(row(r#"{"do":"sync","panes":["t1","t2"]}"#),                        "YYY??");
-    assert_eq!(row(r#"{"do":"sync","off":true}"#),                                 "YYY??");
-    assert_eq!(row(r#"{"do":"message","panes":["t2","t3"],"text":"x"}"#),          "YYYYY");
-    assert_eq!(row(r#"{"do":"interrupt","pane":"t2"}"#),                           "YYY??");
-    assert_eq!(row(r#"{"do":"unwire","from":"t2","to":"t3"}"#),                    "YYY??");
+    //                                                                      typed spoken report
+    assert_eq!(row(r#"{"do":"arrange","layout":"tile"}"#),                         "YY?");
+    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"run the tests"}"#),      "YYY");
+    assert_eq!(row(r#"{"do":"message","pane":"t2","text":"/clear"}"#),             "Y??");
+    assert_eq!(row(r#"{"do":"stop","pane":"t2"}"#),                                "Y??");
+    assert_eq!(row(r#"{"do":"delegate","agent":"claude","name":"x","brief":"y"}"#), "YY?");
+    assert_eq!(row(r#"{"do":"remember","text":"x"}"#),                             "???");
+    assert_eq!(row(r#"{"do":"go","pane":"t2"}"#),                                  "YY?");
+    assert_eq!(row(r#"{"do":"sync","panes":["t1","t2"]}"#),                        "YY?");
+    assert_eq!(row(r#"{"do":"sync","off":true}"#),                                 "YY?");
+    assert_eq!(row(r#"{"do":"message","panes":["t2","t3"],"text":"x"}"#),          "YYY");
+    assert_eq!(row(r#"{"do":"interrupt","pane":"t2"}"#),                           "YY?");
+    assert_eq!(row(r#"{"do":"unwire","from":"t2","to":"t3"}"#),                    "YY?");
     // An empty note here; words of the user's are in `replacing_the_users_words_asks_and_adding_keeps_them`.
-    assert_eq!(row(r#"{"do":"note","pane":"p1","text":"x","mode":"add"}"#),        "YYY??");
+    assert_eq!(row(r#"{"do":"note","pane":"p1","text":"x","mode":"add"}"#),        "YY?");
 }
 
 fn three_agents() -> Scene {

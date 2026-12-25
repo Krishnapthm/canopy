@@ -12,9 +12,9 @@ use crate::sim::Device;
 use crate::tier::{self, Confirm, Effect, Gate, Origin, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
-const NEVER_SET: &[&str] = &["app.core", "notify.command"];
+const NEVER_SET: &[&str] = &["app.core"];
 /// Sections that change what agents may do or where data goes: setting one asks the user first.
-const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace", "routing", "connectors", "voice"];
+const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace", "voice"];
 /// Settings outside those sections that ask too: each weakens what keeps pages apart.
 const GUARDED_KEYS: &[&str] = &["browser.keep_cookies"];
 /// Whether changing `key` always asks the user (see [`GUARDED`]).
@@ -771,8 +771,7 @@ impl Action {
         match origin {
             Origin::Typed => false,
             Origin::Spoken => destroys || self.recipients() >= MANY,
-            Origin::FollowUp => destroys,
-            Origin::Agent | Origin::Report => destroys || !matches!(self, Action::Message { .. } | Action::Wire { .. }),
+            Origin::Report => destroys || !matches!(self, Action::Message { .. } | Action::Wire { .. }),
         }
     }
 

@@ -164,13 +164,11 @@ A mistake never loses your other settings. A broken file keeps the last good val
 | Key | Default | What it does |
 | --- | --- | --- |
 | `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set. |
-| `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace, routing, connectors and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask. |
+| `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask. |
 | `allow` | `[]` | Kinds of thing the orchestrator does without asking, added by Always allow: command names such as "agent.stop", chat actions such as "stop", or one setting's changes such as "config.set:canvas.gap". Remove an entry to be asked again. |
 | `ask_wait` | `90` | Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. |
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
 | `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). |
-| `agent_messages` | `"wake"` | What a message an agent sends to the orchestrator does: wake (it answers now), queue (it is read with your next message) or off (refused). |
-| `agent_turns` | `10` | Most turns agents and follow-ups may start in a row with no message from you (1..50). Later ones wait for you, so agents cannot keep each other busy. |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
 | `side` | `"right"` | The window edge the orchestrator stands at: right or left. |
 | `width` | `420.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
@@ -196,26 +194,6 @@ A mistake never loses your other settings. A broken file keeps the last good val
 | `enabled` | `false` | Write a local trace file of each orchestrator turn: its model calls and tool calls with their time, tokens and errors. Canopy never sends it anywhere. |
 | `content` | `false` | Also save the text of messages and tool calls in the trace files. |
 | `keep_days` | `14` | Days a trace file is kept (1..365). |
-
-## [routing]
-
-| Key | Default | What it does |
-| --- | --- | --- |
-| `ask` | `"deep"` | When starting a helper asks you first because of its model: deep (only for the deep list), always or never. A model you name yourself never asks. |
-| `light` | `[]` | Model ids for quick work such as lookups and small edits, best first. Write only the id: Canopy finds which installed agent or API brain has it. Canopy adds the models of your installed agents. |
-| `standard` | `[]` | Model ids for normal work, best first, as in light. |
-| `deep` | `[]` | Model ids for hard design and debugging, best first, as in light. |
-| `light_words` | `["haiku", "luna"]` | A new model whose id holds one of these words as a whole part joins the light list. |
-| `standard_words` | `["sonnet", "terra"]` | Words that put a new model in the standard list, as in light_words. |
-| `deep_words` | `["opus", "sol"]` | Words that put a new model in the deep list, as in light_words. |
-| `find_models` | `true` | Ask an installed agent for its models when its version changed, add new ones to the lists and say so. Costs no tokens. An id you removed is not added again. |
-
-## [connectors]
-
-| Key | Default | What it does |
-| --- | --- | --- |
-| `max_age` | `24` | Hours the list of each agent's connectors (MCP servers and apps) is used before it is read again when the orchestrator opens (1..168). |
-| `hide` | `[]` | Connector names the orchestrator never sees or picks an agent for. |
 
 ## [voice]
 
@@ -273,7 +251,6 @@ A mistake never loses your other settings. A broken file keeps the last good val
 | `finished` | `true` | Notify when an agent finishes a turn while you are elsewhere. |
 | `usage` | `true` | Notify when an agent hits its usage limit. |
 | `failed` | `true` | Notify when an agent stops with an error. |
-| `command` | `[]` | A program and its arguments that Canopy runs for each notification, with the event as one line of JSON on its standard input. No shell, 10 seconds. Only you can set it. |
 
 ## [theme]
 
