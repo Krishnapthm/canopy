@@ -208,12 +208,12 @@ pub fn template() -> String {
 #[cfg(test)]
 const REFERENCE_INTRO: &str = r#"---
 title: config reference
-description: Every setting in config.toml, with its default.
+description: How config.toml works, and which page explains each section.
 ---
 
 All settings live in one file, `~/.config/canopy/config.toml`. Canopy applies a change as soon as you save it, and the Settings window writes the same file.
 
-A fresh install lists every setting, commented out at its default. Uncomment a line to change it.
+A new install lists every setting, commented out at its default. Uncomment a line to change it.
 
 ```toml
 [tile]
@@ -226,87 +226,81 @@ font_size = 14
 
 A mistake never loses your other settings. A broken file keeps the last good values and shows a toast with the line and column. An unknown key shows a warning that suggests the closest real one.
 
-`canopy config` prints this list in a terminal.
-"#;
+`canopy config` prints every setting with its default in a terminal.
 
-#[cfg(test)]
-const REFERENCE_KEYS: &str = r#"
-## keys
+## sections
 
-Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys you name and keeps every other shipped binding, so an update can still add new shortcuts for you. The default keys are listed on the [keys](keys) page, and Settings > Shortcuts edits this part of the file for you.
+Each section is explained on the page of the feature it changes.
 
-```toml
-[keys.global]
-"cmd-d" = "pane.split:right"        # bind a key to a command
-"cmd-shift-d" = ""                  # unbind a shipped key
-"cmd-alt-r" = { command = "layout.resize", args = { id = "sidebar", px = 240 } }
-
-[keys.terminal]
-"ctrl-left" = "send:\u001bb"        # type text into the terminal
-"cmd-k" = "terminal"                # let the program have the key
-```
-
-| Section | Where its keys apply |
+| Section | Explained in |
 | --- | --- |
-| `global` | the whole window |
-| `terminal` | a focused terminal |
-| `canvas-mode` | the canvas when no pane is entered, single keys only (no sequences) |
-| `"layout:<name>"` | while that layout is shown, for example `"layout:main"` |
-| `"mod:<name>"` | while that mod has focus |
-
-An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.
 "#;
 
+/// Which docs page explains each section of config.toml. The page holds the section's table
+/// between `<!-- settings: <section> -->` and `<!-- /settings -->`, written by the test below.
 #[cfg(test)]
-const REFERENCE_BRAINS: &str = r#"
-## brain profiles
+const SETTINGS_PAGES: &[(&str, &str)] = &[
+    ("terminal", "terminals"),
+    ("pane.header", "panes"),
+    ("pane.helper", "panes"),
+    ("pane.title", "panes"),
+    ("canvas", "canvas"),
+    ("tile", "canvas"),
+    ("status", "agents"),
+    ("browser", "browser"),
+    ("visuals", "visuals"),
+    ("agents", "teach-agents"),
+    ("app", "settings"),
+    ("quick_commands", "quick-commands"),
+    ("orchestrator", "orchestrator"),
+    ("chat", "orchestrator"),
+    ("trace", "traces-and-evals"),
+    ("verify", "verification"),
+    ("updates", "updating"),
+    ("memory", "memory"),
+    ("thread", "models"),
+    ("notify", "notifications"),
+    ("theme", "settings"),
+    ("brain", "models"),
+    ("voice", "voice"),
+];
 
-`[brain]` (above) names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
+/// One section of config.toml as a Markdown table: every setting with its default and meaning.
+#[cfg(test)]
+fn settings_table(section: &str) -> String {
+    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    let mut out = "| Key | Default | What it does |\n| --- | --- | --- |\n".to_owned();
+    for spec in SPECS.iter().filter(|s| s.section == section) {
+        let value = defaults.get(spec.key).filter(|v| !v.is_null()).and_then(|v| to_toml(v).ok())
+            .map_or("unset".to_owned(), |v| format!("`{}`", v.to_string().trim().replace('|', "\\|")));
+        out.push_str(&format!("| `{}` | {} | {} |\n", spec.name(), value, spec.help.replace('|', "\\|")));
+    }
+    out
+}
 
-```toml
-[brain]
-active = "fast"
-fallback = ["claude", "codex"]
-
-[brains.fast]
-kind = "cli"
-program = "claude"
-model = "sonnet"
-effort = "low"
-```
-
-| Key | Values | What it does |
-| --- | --- | --- |
-| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` talks to a model endpoint over HTTP with Canopy's own loop. |
-| `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
-| `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
-| `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
-| `context_window` | tokens, 1000 to 10000000 | `api` profiles only: how much the model can hold, so older turns are folded in time. Unset assumes 128000, or 200000 for Anthropic. Set it to what a local server was started with. |
-| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. See [models](models#add). |
-
-An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input: it goes to your system keychain.
-
-A mistake in a profile shows an error toast with the profile's name and keeps the last good settings. See [models](models).
-"#;
-
-/// docs/site/content/config-reference.md: every setting by section, with its default and meaning.
+/// docs/site/content/config-reference.md: how the file works, and the page that explains each section.
 #[cfg(test)]
 pub fn reference() -> String {
-    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
-    let mut sections: Vec<&str> = vec![];
-    for spec in SPECS { if !sections.contains(&spec.section) { sections.push(spec.section); } }
     let mut out = REFERENCE_INTRO.to_owned();
-    for name in sections {
-        out.push_str(&format!("\n## [{name}]\n\n| Key | Default | What it does |\n| --- | --- | --- |\n"));
-        for spec in SPECS.iter().filter(|s| s.section == name) {
-            let value = defaults.get(spec.key).filter(|v| !v.is_null()).and_then(|v| to_toml(v).ok())
-                .map_or("unset".to_owned(), |v| format!("`{}`", v.to_string().trim().replace('|', "\\|")));
-            out.push_str(&format!("| `{}` | {} | {} |\n", spec.name(), value, spec.help.replace('|', "\\|")));
-        }
+    for (section, page) in SETTINGS_PAGES {
+        out.push_str(&format!("| `[{section}]` | [{}]({page}#config) |\n", page.replace('-', " ")));
     }
-    out.push_str(REFERENCE_KEYS);
-    out.push_str(REFERENCE_BRAINS);
+    out.push_str("| `[keys.<section>]` | [keys](keys#config) |\n| `[brains.<name>]` | [models](models#profiles) |\n");
     out
+}
+
+/// `page` with every settings table between its markers replaced by the current one.
+#[cfg(test)]
+fn with_settings_tables(page: &str) -> String {
+    let mut out = String::new();
+    let mut rest = page;
+    while let Some((before, after)) = rest.split_once("<!-- settings: ") {
+        let (section, after) = after.split_once(" -->").expect("a settings marker ends with -->");
+        let (_, after) = after.split_once("<!-- /settings -->").expect("a settings marker is closed by <!-- /settings -->");
+        out.push_str(&format!("{before}<!-- settings: {section} -->\n\n{}\n<!-- /settings -->", settings_table(section)));
+        rest = after;
+    }
+    out + rest
 }
 
 /// The shipped bindings (`defaults`, a keys.json object) with the file's `[keys.*]`
@@ -490,14 +484,25 @@ mod tests {
         assert!(keys(&root("keys = 1\n"), &defaults).is_err());
     }
 
-    /// The site page is generated: `CANOPY_WRITE_DOCS=1 cargo test reference_page` rewrites it.
+    /// The settings tables on the docs site are generated: `CANOPY_WRITE_DOCS=1 cargo test reference_page` rewrites them.
     #[test]
-    fn reference_page_matches_the_settings() {
-        let page = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/site/content/config-reference.md");
-        let want = reference();
-        if std::env::var_os("CANOPY_WRITE_DOCS").is_some() { std::fs::write(&page, &want).unwrap(); }
-        assert_eq!(std::fs::read_to_string(&page).unwrap_or_default(), want,
-            "docs/site/content/config-reference.md is stale: run CANOPY_WRITE_DOCS=1 cargo test reference_page");
+    fn reference_page_and_settings_tables_match_the_settings() {
+        let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/site/content");
+        for spec in SPECS {
+            assert!(SETTINGS_PAGES.iter().any(|(s, _)| *s == spec.section), "[{}] has no docs page: add it to SETTINGS_PAGES", spec.section);
+        }
+        let check = |slug: &str, want: String| {
+            let path = content.join(format!("{slug}.md"));
+            if std::env::var_os("CANOPY_WRITE_DOCS").is_some() { std::fs::write(&path, &want).unwrap(); }
+            assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), want,
+                "docs/site/content/{slug}.md is stale: run CANOPY_WRITE_DOCS=1 cargo test reference_page");
+        };
+        check("config-reference", reference());
+        for (section, slug) in SETTINGS_PAGES {
+            let page = std::fs::read_to_string(content.join(format!("{slug}.md"))).unwrap();
+            assert!(page.contains(&format!("<!-- settings: {section} -->")), "{slug}.md has no table for [{section}]");
+            check(slug, with_settings_tables(&page));
+        }
     }
 
     #[test]

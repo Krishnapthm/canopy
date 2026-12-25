@@ -83,6 +83,20 @@ button { text-transform: inherit; }
 /* The stock sidebar sets a few words heavier; the site has one weight. */
 #nd-sidebar *, #nd-subnav * { font-weight: 450; }
 
+/* A section's row opens its first page, and its chevron only folds it. Its pages sit in from it, buttons and all, with no line or tick beside them. */
+:is(#nd-sidebar, #nd-sidebar-mobile) {
+  & a[data-active] { padding-block: 0.3rem; }
+  & a[data-active].mb-4 { margin-bottom: 0.25rem; }
+  & a[data-active]::before, & a + div[id]::before { display: none; }
+  & a:has(> [data-icon]) { color: var(--ink); }
+  & a:has(> [data-icon]):has(+ div [data-active="true"]) { background: none; }
+  /* Room to hit the chevron without hitting the link. */
+  & a > [data-icon] { box-sizing: content-box; margin: -0.3rem -0.3rem -0.3rem auto; padding: 0.3rem; border-radius: 0.4rem; }
+  & a + div[id] { padding-left: 1rem; }
+  /* Fumadocs sets this offset inline. */
+  & a + div[id] > a { padding-inline-start: 0.5rem !important; }
+}
+
 /* An icon, plain until the pointer or the keyboard is on it, then a button. The margin keeps its row as tall as the title. */
 .ghost { display: block; width: fit-content; margin: -0.375rem 0 -0.375rem auto; padding: 0.5rem; border-radius: 0.5rem; color: var(--quiet); transition: background-color 150ms ease, color 150ms ease; }
 .ghost:is(:active, :focus-visible) { background: var(--color-fd-accent); color: var(--ink); }
@@ -113,30 +127,40 @@ button { text-transform: inherit; }
 .doc > * + figure.shiki { margin-top: 1rem; }
 .doc figure.shiki pre { width: auto; padding-right: 2.25rem; font: 13px/1.7 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.table { overflow-x: auto; scrollbar-width: none; }
+.table { display: block; overflow-x: auto; scrollbar-width: none; }
 .table table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.45; }
 .table th { font-weight: inherit; color: var(--quieter); }
 .table :is(th, td) { padding: 0.55rem 1.5rem 0.55rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .table :is(th, td):last-child { padding-right: 0; }
 
+/* A setting's name and default stay whole; its meaning takes the rest, and a narrow screen scrolls. */
+.settings :is(td, th):not(:last-child) { white-space: nowrap; }
+.settings td:last-child { min-width: 18rem; }
+.settings code { white-space: nowrap; }
+
 /* The picture itself is round: a backing or a clip behind it would show at the corners. */
 .shot { margin-block: 1.75rem !important; }
 .shot img { width: 100%; height: auto; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; }
-html:not(.dark) .shot .on-dark, .dark .shot .on-light { display: none; }
 
-.end { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; max-width: 40rem; font-size: 0.9375rem; }
+.end { max-width: 40rem; text-align: right; font-size: 0.9375rem; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; max-width: 40rem; }
+.doc > .head + * { margin-top: 0.6rem; }
+.doc .copy { flex: none; padding: 0.3rem 0.6rem; border-radius: 0.5rem; color: var(--quiet); font-size: 0.875rem; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.doc .copy:is(:hover, :focus-visible) { background: var(--color-fd-accent); color: var(--ink); }
 .doc > .end { margin-top: 5rem; }
 
 /* The page's headings, along one straight line. */
 .tree { display: none; }
 .tree ul { box-shadow: inset 1px 0 var(--line); }
 .tree a { display: block; padding: 0.24rem 0 0.24rem 1rem; color: var(--quiet); font-size: 0.875rem; line-height: 1.4; text-wrap: balance; transition: color 150ms ease; }
+.tree a[aria-current] { color: var(--ink); box-shadow: inset 1px 0 var(--ink); }
 @media (min-width: 1200px) {
   #nd-docs-layout:has(.tree) { --fd-toc-width: 15rem; }
   .tree { display: block; grid-area: toc; position: sticky; top: 0; height: 100dvh; overflow-y: auto; padding: 3.25rem 1.5rem 3rem 0; scrollbar-width: none; }
 }
 @media (hover: hover) {
   .tree a:hover { color: var(--ink); }
+  :is(#nd-sidebar, #nd-sidebar-mobile) a > [data-icon]:hover { background: var(--color-fd-accent); }
   .ghost:hover { background: var(--color-fd-accent); color: var(--ink); }
   .link:hover { text-decoration-color: currentColor; }
 }

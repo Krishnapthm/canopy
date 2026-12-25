@@ -41,3 +41,7 @@ Claude Code's built-in sub-agents show up too, as small panes beside their paren
 To tidy up finished ones, right-click the parent and choose **Clear finished**.
 
 To have helpers test your app on a device, see [verification](verification).
+
+## how it works
+
+An agent gets worse as its [context](concepts#agents) fills up. A helper starts fresh with one job and hands back a short report, so the parent stays sharp.

@@ -44,3 +44,59 @@ What each one can read is under [attachments](attachments#brains).
 ## limits
 
 When a brain hits its limit, Canopy offers the next one in `fallback`, skipping the active brain if the list names it. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told.
+
+## config
+
+`[brain]` in `config.toml`:
+
+<!-- settings: brain -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `active` | `"claude"` | The brain the orchestrator chat starts with: a profile defined under [brains], or an agent key from programs.json (claude, codex) that can run headless. A change applies on the next turn. |
+| `fallback` | `["codex"]` | Brains offered, in order, when the active one fails or hits its limit. The active brain is skipped if listed. |
+| `switch` | `"ask"` | When the active brain fails or hits its limit: ask (offer the fallback), auto (switch to the first fallback and say so) or off (only report it). |
+| `models_last` | `["fable"]` | Models listed at the bottom of the chat's model menu, below every brain's: any whose id or name contains one of these words. The default keeps Fable last, as it runs on usage credits only. [] keeps the lists' own order. |
+| `list_models` | `true` | Ask each API brain's endpoint (the base_url you configured) for its models when the chat opens, when the brain changes and after a key is saved or removed. Off lists only the profile's model. |
+
+<!-- /settings -->
+
+`[thread]` in `config.toml`, how long conversations are kept short enough:
+
+<!-- settings: thread -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `compact_at` | `0.7` | Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat. |
+| `keep_turns` | `20` | Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat. |
+
+<!-- /settings -->
+
+## profiles
+
+`[brain]` names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
+
+```toml
+[brain]
+active = "fast"
+fallback = ["claude", "codex"]
+
+[brains.fast]
+kind = "cli"
+program = "claude"
+model = "sonnet"
+effort = "low"
+```
+
+| Key | Values | What it does |
+| --- | --- | --- |
+| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` talks to a model endpoint over HTTP with Canopy's own loop. |
+| `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
+| `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
+| `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
+| `context_window` | tokens, 1000 to 10000000 | `api` profiles only: how much the model can hold, so older turns are folded in time. Unset assumes 128000, or 200000 for Anthropic. Set it to what a local server was started with. |
+| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. |
+
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input: it goes to your system keychain.
+
+A mistake in a profile shows an error toast with the profile's name and keeps the last good settings.

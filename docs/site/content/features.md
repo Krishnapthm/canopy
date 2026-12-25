@@ -42,6 +42,7 @@ Skim this to find the thing you want.
 ## orchestrator
 
 - [Chat](orchestrator): ask in plain words and it opens, arranges, delegates and messages.
+- [Voice](voice): dictate messages and comments, on your Mac or with your own provider.
 - [Approvals and undo](actions-and-approvals): risky actions ask first, and the latest can be undone.
 - [Models](models): switch brain, model and effort mid-thread.
 - [Attachments](attachments): show it screenshots, PDFs and logs.
@@ -57,7 +58,8 @@ Skim this to find the thing you want.
 ## reference
 
 - [CLI](cli) and [commands](commands): drive Canopy from a terminal or an agent.
-- [Config reference](config-reference) and [files](files-and-folders): every setting and where things live.
+- [Config reference](config-reference) and [files](files-and-folders): where each setting is explained and where things live.
+- [Tech stack](tech-stack): what Canopy is built with.
 - [Performance](performance): what Canopy costs to run.
 - [Updating](updating): you are told about new versions, and choose when to install.
 - [Security and privacy](security-and-privacy): no telemetry, and what mods can do.

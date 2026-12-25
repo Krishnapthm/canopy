@@ -47,3 +47,25 @@ Only whole words match, in order: `port` does not remove a line about a "report"
 Now and then Canopy tidies memory, merging duplicates and retiring old lines. Proposals wait in the Memory tab for you to **Accept** or **Reject**. The tidy uses a model turn. Set `memory.review` to `"off"` to skip it, or `"auto"` to apply without asking.
 
 Helpers can read shared memory but cannot change it. To turn memory off, set `memory.enabled = false`.
+
+## how it works
+
+A model forgets everything when a session ends. Canopy hands it a short summary at the start and lets it look up the rest, so memory never crowds out your task.
+
+## config
+
+`[memory]` in `config.toml`:
+
+<!-- settings: memory -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written. |
+| `boot_budget` | `1500` | Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first. |
+| `boot` | `"index"` | What the orchestrator reads of its memory at session start: index (the profile and one line per note; it looks up the rest when needed) or full (the project card and the latest journal too). |
+| `review` | `"ask"` | What happens to memory changes the tidy or a helper proposes: ask (list them in review.md for you to accept or reject), auto (apply and log them) or off (drop them). |
+| `tidy_model` | `""` | Model for the memory tidy. Empty uses the active brain's model; a cheaper model of the same provider is allowed. |
+| `profile_cap` | `2000` | Most characters in profile.md (200..20000). A longer write is refused: condense first. |
+| `project_cap` | `3000` | Most characters in one project card (200..20000). A longer write is refused: condense first. |
+
+<!-- /settings -->

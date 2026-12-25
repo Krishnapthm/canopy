@@ -30,7 +30,7 @@ check = false
 
 Save the file and Canopy applies it. `app.core` is the exception: it applies at the next start.
 
-To open the file from the app, go to the **Config file** row at the end of **Look** and click **Open in Canopy**. See every setting in the [config reference](config-reference), or run `canopy config`.
+To open the file from the app, go to the **Config file** row at the end of **Look** and click **Open in Canopy**. Each feature's page lists its own settings, the [config reference](config-reference) says which page, and `canopy config` prints them all.
 
 ## errors
 
@@ -45,3 +45,33 @@ Your terminals and agents keep running when you quit. To see them in the Dock to
 ## usage
 
 The Canopy icon in the menu bar shows how much of each plan limit your agents have used. To read Claude's limits, Canopy sets the status line in `~/.claude/settings.json`. Your previous status line still runs.
+
+## config
+
+`[app]` in `config.toml`, the whole app:
+
+<!-- settings: app -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `zoom` | `1.0` | Whole app scale (0.5..3). |
+| `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
+| `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
+| `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
+| `core` | unset | Core binary override, read at startup. |
+| `ui_font` | unset | Panel font where the layout leaves it unset. |
+| `option_as_alt` | unset | macOS Option behavior: auto, off, on, left, right. |
+
+<!-- /settings -->
+
+`[theme]` in `config.toml`:
+
+<!-- settings: theme -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `appearance` | unset | Follow system appearance, or force light or dark. |
+| `name` | unset | Theme name or light/dark names; unset follows the layout. |
+| `colors` | unset | Theme color overrides by name. |
+
+<!-- /settings -->

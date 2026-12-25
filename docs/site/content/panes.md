@@ -33,3 +33,41 @@ Terminals and agents ask first, because closing stops what is running. Notes wit
 ## memory
 
 Canopy saves each pane's place, size, color and space, plus things like note text and PDF highlights. Terminals and agents live in [herdr-core](concepts#herdr-core), so they are still running when you reopen the window.
+
+## config
+
+`[pane.header]` in `config.toml`, the bar on top of a pane:
+
+<!-- settings: pane.header -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `position` | `"top"` | Expanded terminal pane header edge: top, bottom or hidden. |
+| `buttons` | `"hover"` | Header controls: hover (or selected), always or never. |
+| `button_list` | `["split_right", "split_down", "zoom", "close"]` | Header buttons in order: split_right, split_down, zoom, close. |
+| `show_grip` | `true` | Show the grip for moving a pane or swapping tiled panes. |
+| `show_status` | `true` | Show agent activity in the header. |
+| `height` | `36.0` | Header height at 100% canvas zoom (20..48 px). |
+
+<!-- /settings -->
+
+`[pane.helper]` in `config.toml`, the small bar of buttons beside a pane:
+
+<!-- settings: pane.helper -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `position` | `"top"` | Preferred helper bar edge: top or bottom. |
+
+<!-- /settings -->
+
+`[pane.title]` in `config.toml`, the name shown in the header:
+
+<!-- settings: pane.title -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `format` | `"{name}"` | Header name template; tokens: {name}, {program}, {title}, {cwd}, {branch}, {agent}, {status}. |
+| `detail` | `"{cwd} · {branch}"` | Header detail template; accepts the same tokens as format. |
+
+<!-- /settings -->
