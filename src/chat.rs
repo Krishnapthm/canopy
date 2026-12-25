@@ -383,6 +383,7 @@ impl Turn {
         let mut m = Mapped::default();
         match event {
             BrainEvent::SessionStarted { session } => m.session = Some(session),
+            BrainEvent::SessionLost => m.problem = Some(("The saved session could not be resumed. Send your message again: a fresh session starts from the thread's history.".into(), Fix::Retry)),
             BrainEvent::TextDelta(text) => m.push.push(push("delta", json!({ "text": text }))),
             BrainEvent::Text(text) => {
                 m.push.push(entry_push(json!({ "kind": "assistant", "text": text })));
@@ -1557,6 +1558,7 @@ impl Chat {
         }
         // A reply streams many pieces: none of them is stored, so none of them reads the disk.
         let piece = matches!(event, BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Progress { .. } | BrainEvent::Plan(_));
+        let lost = event == BrainEvent::SessionLost;
         let mut m = self.turn.map(event, &live.name, now);
         if let Some(command) = m.decline.take() { live.brain.send(command); }
         if piece { return Some(m); }
@@ -1578,6 +1580,7 @@ impl Chat {
                 if let Err(err) = t.append(e.clone()) { m.problem.get_or_insert((format!("Could not save the chat history: {err}"), Fix::None)); }
             }
             if let Some(s) = &m.session { let _ = t.set_session(&live.program, s); }
+            if lost && let Err(err) = t.forget_session(&live.program) { m.problem = Some((format!("Could not forget the lost session: {err}"), Fix::None)); }
             let status = if m.problem.is_some() { self.failed = true; Some(Status::Failed) }
                 else if m.done.is_some() { Some(if self.failed { Status::Failed } else { Status::Idle }) }
                 else if !self.turn.approvals.is_empty() || self.turn.question.is_some() { Some(Status::Waiting) }
@@ -2035,6 +2038,21 @@ mod tests {
         let (process, _events) = brain::spawn(&["sh".into(), "-c".into(), "sleep 5".into()], std::path::Path::new("."), &[], Box::new(Claude::default())).unwrap();
         let generation = chat.attach(process, "claude".into(), ProgramKey("claude".into()), String::new());
         (chat, dir, generation)
+    }
+
+    /// A session the CLI cannot resume is not passed to it again.
+    #[cfg(unix)]
+    #[test]
+    fn a_lost_session_is_forgotten() {
+        let (mut chat, dir, generation) = live_chat("lost");
+        chat.send("hi", "claude", Scene::default());
+        let claude = ProgramKey("claude".into());
+        chat.thread().unwrap().set_session(&claude, &SessionId("old".into())).unwrap();
+        let shown = chat.on_event(generation, BrainEvent::SessionLost, 0).unwrap();
+        assert!(matches!(shown.problem, Some((_, Fix::Retry))));
+        assert_eq!(chat.thread().unwrap().session(&claude), None);
+        chat.shutdown();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// A turn that ends yields one journal line: the first ask of the turn (steering does not
