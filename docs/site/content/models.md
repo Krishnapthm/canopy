@@ -19,7 +19,9 @@ Pick another any time. The new model gets your memory, a summary, recent turns a
 
 ## add
 
-Set defaults and add endpoints in `config.toml`. An endpoint on your Mac, such as Ollama, needs no key.
+For OpenAI, save your key in **Settings**, **Voice**, and its chat models join the menu. The same key works for [dictation](voice).
+
+Set defaults and add other endpoints in `config.toml`. An endpoint on your Mac, such as Ollama, needs no key.
 
 ```toml
 [brain]
