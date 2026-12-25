@@ -89,6 +89,17 @@ jobs:
           while kill -0 "$(cat "$RUNNER_TEMP/rust.pid")" 2>/dev/null; do sleep 0.5; done
           cat "$RUNNER_TEMP/rust.log"
           rustc -V
+      # Optimizing dependencies more than doubles a build with no cache. The mod
+      # renderer and interpreter stay optimized: a test checks their frame time.
+      # In Cargo's own config, so every cargo command here shares one build.
+      - name: Leave dependencies unoptimized
+        run: |
+          cat >> ~/.cargo/config.toml <<'TOML'
+          [profile.dev.package]
+          "*" = { opt-level = 0 }
+          gpui-shell = { opt-level = 2 }
+          quickjs-jit-sys = { opt-level = 2 }
+          TOML
       - name: Build tests
         run: cargo test --locked --no-run
       # Saved before the tests run, so a failing test still leaves a warm cache.
