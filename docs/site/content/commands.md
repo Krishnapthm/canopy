@@ -52,7 +52,7 @@ No arguments.
 
 ## `canvas.tile`
 
-Toggle tile view. Fit expanded terminals and agents into splits and line up collapsed panes below. Drag a divider to resize its split. Toggle again to restore free canvas positions.
+Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid and line up collapsed panes below. Drag a divider to resize its split. Toggle again to restore free canvas positions.
 
 No arguments.
 

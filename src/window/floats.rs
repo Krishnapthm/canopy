@@ -145,7 +145,7 @@ impl AppWindow {
     }
 
     pub(super) fn render_floats(&self, n: &Node, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        n.floating.iter().filter(|f| !f.hidden && !(f.id == "toolbar" && self.tile_hides_toolbar()))
+        n.floating.iter().filter(|f| !f.hidden)
             .map(|f| self.render_float(n, f, cx)).collect()
     }
 
@@ -257,8 +257,16 @@ impl AppWindow {
             outer = outer.opacity(0.0);
         }
         if toolbar && natural.is_some() && !empty {
-            outer = div().flex_none().child(self.with_arrows(outer.into_any_element(), f.edge.vertical(), cx));
+            outer = div().relative().flex_none().child(self.with_arrows(outer.into_any_element(), f.edge.vertical(), cx));
         }
+        // Tile view tucks the toolbar under the sheet; the keyboard in it brings it up.
+        let outer = if toolbar {
+            let height = self.bounds.borrow().get(&slot).map_or(0., |b| f32::from(b.size.height));
+            let down = self.tucked_by(f32::from(self.float_margin("canopy-canvas") + self.float_clear("canopy-canvas")[3]), height);
+            let outer = outer.track_focus(&self.tools_focus[0]);
+            div().flex_none().child(crate::window::canvas_view::Tuck { id: "toolbar", down,
+                place: Box::new(move |y| outer.top(px(y)).into_any_element()) })
+        } else { outer };
 
         let bounds = self.bounds.borrow();
         if let (Some(d), Some(ob)) = (drag, bounds.get(owner_bounds)) {

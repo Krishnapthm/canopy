@@ -486,14 +486,13 @@ person_settings! {
     canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
     canvas_corner_radius: Option<f32> = None, "canvas" => "Pane corner radius on the free canvas in px (0..32); unset follows the layout.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
-    tile_close_dock: bool = true, "tile" => "Hide the file tree and go back from an open tab when entering tile view.";
+    tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
-    tile_hide_toolbar: bool = true, "tile" => "Hide the floating canvas toolbar in tile view.";
+    tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
     tile_above_status: bool = true, "tile" => "Stop tiled panes above the bottom status strip.";
-    tile_corner_radius: f32 = 0., "tile" => "Pane corner radius in tile view in px (0..32).";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
-    tile_focus_border_color: String = "tint-gray".into(), "tile" => "Selected pane border color as a theme token or #rrggbb[aa].";
+    tile_focus_border_color: Option<String> = None, "tile" => "Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none.";
     tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
     tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
     tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
@@ -903,7 +902,15 @@ pub enum DiffView {
     Split,
 }
 
-/// When neighbours move while a canvas cell is manipulated.
+/// Where the canvas toolbar is in tile view (`[tile] toolbar`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileToolbar {
+    #[default]
+    Tucked,
+    Shown,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SplitCwd {
@@ -952,6 +959,7 @@ impl RunningDot {
     }
 }
 
+/// When neighbours move while a canvas cell is manipulated (`[canvas] push`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CanvasPush {
@@ -1379,14 +1387,13 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
         ((20.0..=48.0).contains(&person.pane_header_height), "pane.header.height must be in 20..48"),
         (person.canvas_corner_radius.is_none_or(|radius| (0.0..=32.0).contains(&radius)), "canvas.corner_radius must be in 0..32"),
-        ((0.0..=32.0).contains(&person.tile_corner_radius), "tile.corner_radius must be in 0..32"),
         ((0.0..=32.0).contains(&person.tile_divider_width), "tile.divider_width must be in 0..32"),
         ((0.3..=1.0).contains(&person.tile_dim_inactive), "tile.dim_inactive must be in 0.3..1"),
         ((1.0..=1024.0).contains(&person.tile_min_pane), "tile.min_pane must be in 1..1024"),
         ((0.05..=0.95).contains(&person.tile_split_ratio), "tile.split_ratio must be in 0.05..0.95"),
         ((1.0..=1024.0).contains(&person.tile_resize_step), "tile.resize_step must be in 1..1024"),
         (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
-        (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
+        (person.tile_focus_border_color.as_deref().is_none_or(valid_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_drop_color), "tile.drop_color must be a theme token or #rrggbb[aa]"),
         (person.canvas_focus_border_color.as_deref().is_none_or(valid_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
@@ -1444,8 +1451,10 @@ pub fn format_pane_title(mut template: &str, values: [&str; 7]) -> Result<String
 pub fn unknown_keys(text: &str) -> Option<String> {
     let root = crate::config::parse(text).ok()?;
     let known: Vec<String> = SPECS.iter().map(Spec::dotted).collect();
-    // `orchestrator.side` is gone: the design has the orchestrator on the right. An old one is no mistake.
-    let found: Vec<String> = crate::config::unknown(&root).into_iter().filter(|key| key != "orchestrator.side").map(|key| {
+    // Gone with the old look (the orchestrator is on the right, tiles are square, `tile.toolbar`
+    // replaced `tile.hide_toolbar`). An old one is no mistake.
+    let gone = ["orchestrator.side", "tile.hide_toolbar", "tile.corner_radius"];
+    let found: Vec<String> = crate::config::unknown(&root).into_iter().filter(|key| !gone.contains(&key.as_str())).map(|key| {
         let mut close: Vec<_> = known.iter().map(|k| (distance(&key, k), k)).filter(|(d, _)| *d <= 2).collect();
         close.sort();
         match close.as_slice() {
@@ -1903,6 +1912,14 @@ mod tests {
         let clicks = crate::layout_sync::State { theme: Some(ThemeChoice::One("ink".into())), ..Default::default() };
         clicks.apply(&mut terminals);
         assert_eq!(Settings::compose(&person, &terminals.look, true).theme, "ink");
+    }
+
+    #[test]
+    fn tile_settings_that_are_gone_still_load() {
+        let old = "[tile]\nhide_toolbar = false\ncorner_radius = 8\n";
+        assert_eq!(unknown_keys(old), None);
+        assert_eq!(parse_person(old).unwrap().tile_toolbar, TileToolbar::Tucked);
+        assert_eq!(parse_person("[tile]\ntoolbar = \"shown\"").unwrap().tile_toolbar, TileToolbar::Shown);
     }
 
     #[test]

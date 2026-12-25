@@ -810,16 +810,16 @@ successful reload.
 - `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
 - `tile.focus_grows`: off by default. Give the selected pane more room when entering the grid.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
-- `tile.close_dock`: hide the file tree and go back from an open tab on entry (default true).
+- `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
-- `tile.hide_toolbar`: hide the floating toolbar (default true).
+- `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
 - `tile.above_status`: stop splits above the status strip (default true).
-- `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). `tile.focus_border_color` is the tile view's.
+- `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). `tile.focus_border_color` is the tile view's: unset by default, so the active cell is only raised.
 - `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
 - `tile.animate_drop`: slide the drag preview between targets (default true).
-- `canvas.corner_radius` and `tile.corner_radius`: corners in px (defaults unset, which follows the layout, and 0; range 0..32).
+- `canvas.corner_radius`: pane corners in px (default unset, which follows the layout; range 0..32). Cells in tile view are square.
 - `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
-- `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and `"tint-gray"`).
+- `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and unset).
 - `tile.drop_color`: preview color while dragging a pane over another, a theme token or hex color (default `"#3b82f6"`).
 - `tile.dim_inactive`: opacity of unselected tiled panes (default 1.0, range 0.3..1).
 - `tile.min_pane`: minimum split size when resizing in px (default 80, range 1..1024).
@@ -1343,7 +1343,8 @@ including a small herdr-core skill you can install with the user's permission.
 Use `canvas.color` to override the theme with a hex color. Omit it to use the theme.
 Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.expand`, `panel.close`.
 Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
-Tile view (`canvas.tile`) locks the canvas camera and pane positions. Drag a split divider to resize
+Tile view (`canvas.tile`) shows the panes on the canvas (two or more selected ones, else all but pinned and popped out
+ones) as one grid between the sides, and locks the canvas camera and pane positions. Drag a split divider to resize
 its two sides, or use `pane.resize` and `pane.equalize`. Use `pane.split`, `pane.close`, `pane.zoom`,
 `pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown.
 

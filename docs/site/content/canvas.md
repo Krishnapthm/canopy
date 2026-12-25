@@ -46,11 +46,15 @@ Right-click empty canvas, choose **Arrange as**, then:
 
 ## tile view
 
-Press `Cmd+Shift+G` to see your agents and terminals as a grid at full size. Select two or more first to tile only those. Press it again and your canvas comes back.
+Press `Cmd+Shift+G` to see the panes on your canvas as one grid at full size. Select two or more first to tile only those. Press it again and your canvas comes back, each pane where it was. Popped out and pinned panes stay out of the grid. Wires are hidden while it is up. If you quit in the grid, Canopy saves your canvas as it was and opens on it.
 
 ![Four panes in a grid in tile view](shots/tile-view)
 
-Drag a pane's dotted grip onto another to swap or split, and drag dividers to resize. `Cmd+Shift+Enter` gives one pane the whole area.
+The grid fills the space between the two sides, with one line between cells. The cell you are in is lighter. In the islands layout, a pane's color also glows along the bottom of its cell.
+
+The toolbar tucks away below the grid, with its top edge showing. Move the pointer to the bottom edge or reach it with the keyboard to bring it up. It never resizes a cell. Set `tile.toolbar` to `"shown"` to keep it up.
+
+Drag a pane's dotted grip onto another to swap or split, and drag dividers to resize. `Cmd+Shift+Enter` gives one pane the whole area. A pane's number on the bottom list puts you in its cell.
 
 ## sync typing
 
@@ -88,14 +92,13 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
-| `close_dock` | `true` | Hide the file tree and go back from an open tab when entering tile view. |
+| `close_dock` | `false` | Hide the file tree when entering tile view. |
 | `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
-| `hide_toolbar` | `true` | Hide the floating canvas toolbar in tile view. |
+| `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |
 | `above_status` | `true` | Stop tiled panes above the bottom status strip. |
-| `corner_radius` | `0.0` | Pane corner radius in tile view in px (0..32). |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
-| `focus_border_color` | `"tint-gray"` | Selected pane border color as a theme token or #rrggbb[aa]. |
+| `focus_border_color` | unset | Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none. |
 | `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
 | `drop_color` | `"#3b82f6"` | Preview color while dragging a pane over another, as a theme token or #rrggbb[aa]. |
 | `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |

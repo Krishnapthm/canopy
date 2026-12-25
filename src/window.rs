@@ -608,6 +608,8 @@ pub struct AppWindow {
     focus: FocusHandle,
     /// Held by the file column, where a paste opens the copied file.
     panel_paste_focus: FocusHandle,
+    /// Held by the toolbar and the two islands tile view tucks away with it.
+    tools_focus: [FocusHandle; 3],
     _tasks: Vec<Task<()>>,
     /// Gives the keyboard back when what had it leaves the screen (`restore_focus`).
     _focus_lost: Option<Subscription>,
@@ -747,6 +749,7 @@ impl AppWindow {
             _wake_on_notify: None,
             focus: cx.focus_handle(),
             panel_paste_focus: cx.focus_handle(),
+            tools_focus: std::array::from_fn(|_| cx.focus_handle()),
             _tasks: Vec::new(),
             _focus_lost: None,
             _canvas_keys: None,
@@ -767,6 +770,15 @@ impl AppWindow {
             if swallowed { cx.stop_propagation(); }
         }));
         w._focus_lost = Some(cx.on_focus_lost(window, |this, window, cx| this.restore_focus(window, cx)));
+        // The keyboard in the tucked toolbar brings it up.
+        for handle in w.tools_focus.clone() {
+            fn check(this: &mut AppWindow, window: &mut Window, cx: &mut Context<AppWindow>) {
+                this.canvas_state.tools_focused = this.tools_focus.iter().any(|h| h.contains_focused(window, cx));
+                cx.notify();
+            }
+            cx.on_focus_in(&handle, window, check).detach();
+            cx.on_focus_out(&handle, window, |this, _, window, cx| check(this, window, cx)).detach();
+        }
         w._place = Some(cx.observe_window_bounds(window, |this, window, cx| {
             // A menu is anchored to window pixels, so a resize would leave it in the wrong place.
             this.close_menus(window, cx);

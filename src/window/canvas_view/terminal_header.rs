@@ -85,31 +85,25 @@ impl AppWindow {
         }
     }
 
-    /// What an expanded terminal's header shows on hover: in tile view the grip that swaps panes,
-    /// then `header_buttons`.
-    pub(super) fn terminal_header_controls(&self, id: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut controls = Vec::new();
-        if self.person.pane_header_show_grip && self.canvas_state.tile.as_ref().is_some_and(|tile| tile.contains(id)) {
-            let id = id.to_owned();
-            let label = "Drag to swap panes";
-            controls.push(
-                pane_action("terminal-grip", "terminal-grip", "icons/grip-vertical.svg", label, false, cx)
-                    .cursor(CursorStyle::OpenHand)
-                    .tooltip(strip_tooltip(label.into(), None))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, _| {
-                            if let Some(tile) = &mut this.canvas_state.tile
-                                && tile.contains(&id)
-                            {
-                                tile.swap_drag = Some(id.clone());
-                            }
-                            // The header handles selection.
-                        }),
-                    ).into_any_element(),
-            );
-        }
-        controls.extend(self.header_buttons(id, cx).into_iter().map(IntoElement::into_any_element));
-        controls
+    /// In tile view the grip that swaps panes.
+    pub(super) fn tile_grip(&self, id: &str, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
+        if !self.person.pane_header_show_grip || !self.canvas_state.tile.as_ref().is_some_and(|tile| tile.contains(id)) { return None; }
+        let id = id.to_owned();
+        let label = "Drag to swap panes";
+        Some(pane_action(SharedString::from(format!("terminal-grip-{id}")), format!("terminal-grip-{id}"), "icons/grip-vertical.svg", label, false, cx)
+            .debug_selector(|| "pane-grip".into())
+            .cursor(CursorStyle::OpenHand)
+            .tooltip(strip_tooltip(label.into(), None))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    if let Some(tile) = &mut this.canvas_state.tile
+                        && tile.contains(&id)
+                    {
+                        tile.swap_drag = Some(id.clone());
+                    }
+                    // The header handles selection.
+                }),
+            ))
     }
 }

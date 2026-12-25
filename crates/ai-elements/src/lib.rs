@@ -70,7 +70,7 @@ pub use menu::{Menu, MenuBadge, MenuEvent, MenuItem};
 pub use message::{Message, MessageAction, MessageContent, MessageResponse, Role, markdown};
 pub use model_picker::{ModelPicker, ModelPickerEvent};
 pub use model_selector::{GroupNote, Model, ModelGroup, ModelSelector, ModelSelectorEvent, ModelTrigger};
-pub use pane::{FadeIn, PORT, PORT_OUT, PaneFrame, PaneHeader, pane_action, wire_port};
+pub use pane::{Cell, FadeIn, PORT, PORT_OUT, PaneFrame, PaneHeader, pane_action, wire_port};
 pub use pane_list::{ChipNames, PaneCard, PaneChip, PaneList, PaneSwitcher};
 pub use panel::{Panel, Resizer, Side, panel_transition};
 pub use prompt_input::{Mic, MicState, PromptEvent, PromptInput, PromptStatus, mic_button};
