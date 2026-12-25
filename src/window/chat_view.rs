@@ -587,7 +587,7 @@ impl ChatPane {
         let heard = cx.observe(&voice, |this: &mut Self, _, cx| this.sync_mic(cx));
         let set_up = cx.observe_global::<canvas_view::VoiceReady>(|this: &mut Self, cx| this.sync_mic(cx));
         let button = canvas_view::mic(None, cx);
-        prompt.update(cx, |prompt, cx| prompt.set_mic(Some(button), cx));
+        prompt.update(cx, |prompt, cx| prompt.set_mic(button, cx));
         let thread = cx.new(ai::ConversationState::new);
         Self {
             app, state: None, transcript: Transcript::default(), thread, prompt, menu: None, model, picks, previews: HashMap::new(),
@@ -598,7 +598,7 @@ impl ChatPane {
 
     fn sync_mic(&mut self, cx: &mut Context<Self>) {
         let mic = canvas_view::mic(Some(self.voice.read(cx)), cx);
-        self.prompt.update(cx, |prompt, cx| prompt.set_mic(Some(mic), cx));
+        self.prompt.update(cx, |prompt, cx| prompt.set_mic(mic, cx));
     }
 
     /// Takes the chat's `{name, args}` events. A bad one is skipped and reported.
@@ -745,6 +745,14 @@ impl ChatPane {
             ai::PromptEvent::Mic => {
                 let app = self.app.clone();
                 window.defer(cx, move |window, cx| { let _ = app.update(cx, |app, cx| app.voice_press_chat(window, cx)); });
+            }
+            ai::PromptEvent::MicMenu { keyboard } => {
+                let (app, keyboard) = (self.app.clone(), *keyboard);
+                window.defer(cx, move |window, cx| { let _ = app.update(cx, |app, cx| app.voice_mic_menu(keyboard, window, cx)); });
+            }
+            ai::PromptEvent::MicPick(id) => {
+                let (app, id) = (self.app.clone(), id.clone());
+                window.defer(cx, move |window, cx| { let _ = app.update(cx, |app, cx| app.voice_mic_pick(&id, window, cx)); });
             }
             // Escape keeps the text and sends nothing.
             ai::PromptEvent::MicStop => self.voice.update(cx, |voice, cx| voice.stop(false, cx)),

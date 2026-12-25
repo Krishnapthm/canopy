@@ -61,6 +61,33 @@ fn commit(base: &Path) -> String {
     git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_default()
 }
 
+/// Apple dictation (src/voice/apple.swift), the app's only Swift. The app runs on macOS versions
+/// without the Speech module or parts of the Swift runtime, so both are linked weakly and by hand:
+/// the compiler's own link hints would make them required.
+#[cfg(target_os = "macos")]
+fn speech() {
+    println!("cargo:rerun-if-changed=src/voice/apple.swift");
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new("xcrun").args(args).output().expect("xcrun runs");
+        assert!(out.status.success(), "building src/voice/apple.swift needs Xcode 26 or later (or its command line tools):\n{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    let sdk = run(&["--sdk", "macosx", "--show-sdk-path"]);
+    let out = std::env::var("OUT_DIR").unwrap();
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() { Ok("aarch64") => "arm64", _ => "x86_64" };
+    let (target, library) = (format!("{arch}-apple-macosx11.0"), format!("{out}/libcanopy_speech.a"));
+    run(&["--sdk", "macosx", "swiftc", "-parse-as-library", "-emit-library", "-static", "-O", "-swift-version", "6", "-module-name", "CanopySpeech",
+        "-target", &target, "-runtime-compatibility-version", "none", "-Xfrontend", "-disable-all-autolinking", "-Xfrontend", "-disable-force-load-symbols",
+        "src/voice/apple.swift", "-o", &library]);
+    println!("cargo:rustc-link-search=native={out}");
+    println!("cargo:rustc-link-search=native={sdk}/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static=canopy_speech");
+    for framework in ["AVFAudio", "CoreMedia"] { println!("cargo:rustc-link-lib=framework={framework}"); }
+    for weak in ["-weak_framework,Speech", "-weak-lswiftCore", "-weak-lswift_Concurrency", "-weak-lswiftFoundation", "-rpath,/usr/lib/swift"] {
+        println!("cargo:rustc-link-arg=-Wl,{weak}");
+    }
+}
+
 fn main() {
     let base = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo:rustc-env=CANOPY_COMMIT={}", commit(&base));
@@ -76,6 +103,8 @@ fn main() {
         for framework in ["Foundation", "IOSurface", "IOKit", "CoreVideo", "CoreGraphics", "ImageIO"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
+        #[cfg(target_os = "macos")]
+        speech();
     }
 
     // Windows takes the window, taskbar and Start menu icon from the program file.

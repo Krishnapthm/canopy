@@ -5,18 +5,38 @@
 use super::*;
 use crate::brain::profile::Profiles;
 use crate::comments::CommentId;
-use crate::settings::{VoiceProvider, VoiceSend};
+use crate::settings::{KeyMode, VoiceProvider, VoiceSend};
 use crate::voice::{self, Dictation, DictationEvent, Plan, Problem, State};
-use ai_elements::{Mic, MicState};
+use ai_elements::{MenuItem, Mic, MicState};
 
-/// What the buttons last found, so drawing them reads no file or keychain. Until then a press
-/// finds out whether voice is set up.
+/// The id of the microphone menu's row that opens Settings. No device id looks like it.
+const VOICE_SETTINGS: &str = "voice-settings";
+
+/// What the buttons last found, so drawing them reads no file or keychain.
 pub(in crate::window) struct VoiceReady {
-    ready: bool,
+    /// Dictation can be used and `voice.button` is on.
+    show: bool,
     /// `voice.toggle`'s key for the tooltip, as ` (key)`.
     key: String,
 }
 impl Global for VoiceReady {}
+
+/// The dictation shortcut is held (`voice.key_mode = "hold"`): letting go stops.
+pub(in crate::window) struct Hold {
+    #[cfg(target_os = "macos")]
+    monitor: Option<objc2::rc::Retained<objc2::runtime::AnyObject>>,
+    _released: Task<()>,
+    /// Letting go in another application is not seen here, so leaving the window stops too.
+    _left: Subscription,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Hold {
+    fn drop(&mut self) {
+        // SAFETY: the token came from AppKit's local monitor API on the window thread.
+        if let Some(monitor) = self.monitor.take() { unsafe { objc2_app_kit::NSEvent::removeMonitor(&monitor) } }
+    }
+}
 
 /// The dictation of the comment box last dictated into.
 pub(super) struct CommentVoice {
@@ -29,25 +49,26 @@ impl CommentVoice {
     pub(super) fn holds(&self, id: &CommentId) -> bool { &self.id == id }
 }
 
-/// The button for a box whose dictation is `dictation`, `None` before the first press.
-pub(in crate::window) fn mic(dictation: Option<&Dictation>, cx: &App) -> Mic {
+/// The button for a box whose dictation is `dictation`, `None` before the first press. No button
+/// while dictation cannot be used or is hidden, unless this one records.
+pub(in crate::window) fn mic(dictation: Option<&Dictation>, cx: &App) -> Option<Mic> {
     let found = cx.try_global::<VoiceReady>();
     let key = found.map_or("", |found| found.key.as_str());
     let (state, tooltip) = match dictation.map_or(State::Idle, Dictation::state) {
-        State::Idle if found.is_some_and(|found| !found.ready) => (MicState::Muted, "Set up voice mode".to_owned()),
+        State::Idle if !found.is_some_and(|found| found.show) => return None,
         State::Idle => (MicState::Ready, format!("Dictate{key}")),
         State::Connecting => (MicState::Connecting, "Recording while it connects: stop".to_owned()),
         State::Listening => (MicState::Listening, format!("Stop dictation{key}")),
         State::Phrases => (MicState::Listening, "Stop dictation. This server has no live transcription: words arrive at each pause".to_owned()),
         State::Finishing => (MicState::Connecting, "Adding the last words".to_owned()),
     };
-    Mic { state, tooltip: tooltip.into() }
+    Some(Mic { state, tooltip: tooltip.into(), menu: true })
 }
 
 fn recording(state: State) -> bool { matches!(state, State::Connecting | State::Listening | State::Phrases) }
 
 fn plan(person: &crate::settings::Person) -> Result<Plan, Problem> {
-    Plan::new(person, &Profiles::load().map_err(Problem::Config)?)
+    Plan::new(person, &Profiles::load().map_err(Problem::Config)?, voice::apple::supported())
 }
 
 impl AppWindow {
@@ -57,14 +78,20 @@ impl AppWindow {
         if cfg!(test) { return; }
         let plan = plan(&self.person).ok();
         let key = action_key(&crate::keys::listing(), "voice.toggle").map_or_else(String::new, |k| format!(" ({k})"));
-        let ready = cx.background_executor().spawn(async move { plan.is_some_and(|plan| plan.key(crate::secret::get).is_ok()) });
+        let button = self.person.voice_button;
+        let ready = cx.background_executor().spawn(async move { plan.is_some_and(|plan| plan.ready(crate::secret::get)) });
         cx.spawn(async move |this, cx| {
-            let ready = ready.await;
+            let show = ready.await && button;
             let _ = this.update(cx, |_, cx| {
-                cx.set_global(VoiceReady { ready, key });
+                cx.set_global(VoiceReady { show, key });
                 cx.notify();
             });
         }).detach();
+        // The Voice page shows what a setting it just changed did.
+        if self.canvas_state.voice_page {
+            self.canvas_state.voice_page = self.overlays.iter().any(|o| o.id == "settings");
+            if self.canvas_state.voice_page { self.voice_tell(cx); }
+        }
     }
 
     /// The names a speech model should know: what is open.
@@ -83,7 +110,6 @@ impl AppWindow {
             State::Finishing => return,
             State::Idle | State::Connecting | State::Listening | State::Phrases => {}
         }
-        if cx.try_global::<VoiceReady>().is_some_and(|found| !found.ready) { return self.voice_setup_form(window, cx); }
         match plan(&self.person) {
             Ok(plan) => {
                 let keywords = voice::keywords(&self.voice_names());
@@ -123,11 +149,55 @@ impl AppWindow {
         }
     }
 
+    /// The dictation that records, if any.
+    fn voice_active(&self, cx: &App) -> Option<Entity<Dictation>> {
+        cx.try_global::<voice::Active>().and_then(|a| a.0.upgrade()).filter(|d| recording(d.read(cx).state()))
+    }
+
     /// `voice.toggle`: stops what records, else dictates into the focused comment box, else the
-    /// orchestrator's.
+    /// orchestrator's. With `voice.key_mode = "hold"` it records until the shortcut is let go.
     pub(in crate::window) fn voice_toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let active = cx.try_global::<voice::Active>().and_then(|a| a.0.upgrade()).filter(|d| recording(d.read(cx).state()));
-        if let Some(active) = active { return active.update(cx, |d, cx| d.stop(true, cx)); }
+        // A held key repeats its command.
+        if self.canvas_state.voice_hold.is_some() { return; }
+        if let Some(active) = self.voice_active(cx) { return active.update(cx, |d, cx| d.stop(true, cx)); }
+        self.voice_dictate(window, cx);
+        // From the palette or a menu nothing is held, so it toggles.
+        if self.person.voice_key_mode == KeyMode::Hold && window.modifiers().modified() && self.voice_active(cx).is_some() { self.voice_hold(window, cx); }
+    }
+
+    /// Watches for the shortcut being let go. macOS sends a window no key-up while Cmd is held, but
+    /// an application's own event monitor sees it; the modifiers and other systems come through
+    /// [`Self::voice_release`].
+    fn voice_hold(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (release, released) = async_channel::bounded::<()>(1);
+        #[cfg(target_os = "macos")]
+        let monitor = {
+            let handler = block2::RcBlock::new(move |event: std::ptr::NonNull<objc2_app_kit::NSEvent>| {
+                let _ = release.try_send(());
+                event.as_ptr()
+            });
+            // SAFETY: a local monitor sees only this application's events and returns them unchanged.
+            unsafe { objc2_app_kit::NSEvent::addLocalMonitorForEventsMatchingMask_handler(objc2_app_kit::NSEventMask::KeyUp, &handler) }
+        };
+        #[cfg(not(target_os = "macos"))]
+        drop(release);
+        let task = cx.spawn_in(window, async move |this, cx| {
+            if released.recv().await.is_ok() { let _ = this.update(cx, |this, cx| this.voice_release(cx)); }
+        });
+        let left = cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() { this.voice_release(cx); }
+        });
+        self.canvas_state.voice_hold = Some(Hold { #[cfg(target_os = "macos")] monitor, _released: task, _left: left });
+    }
+
+    /// The held dictation shortcut, or part of it, was let go.
+    pub(in crate::window) fn voice_release(&mut self, cx: &mut Context<Self>) {
+        if self.canvas_state.voice_hold.take().is_none() { return; }
+        if let Some(active) = self.voice_active(cx) { active.update(cx, |d, cx| d.stop(true, cx)); }
+    }
+
+    /// Starts dictating where the keyboard is, else in the orchestrator's box.
+    fn voice_dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let comment = self.canvas_state.comment_inputs.iter()
             .find(|(_, input)| input.focus_handle(cx).is_focused(window)).map(|(id, _)| id.clone());
         if let Some(id) = comment { return self.voice_press_comment(id, window, cx); }
@@ -142,57 +212,114 @@ impl AppWindow {
 
     /// Why dictation did not start or stopped, as a toast that says the fix.
     pub(in crate::window) fn voice_problem(&mut self, problem: Problem, window: &mut Window, cx: &mut Context<Self>) {
-        if problem == Problem::NotSetUp { return self.voice_setup_form(window, cx); }
+        if problem == Problem::NotSetUp { return self.voice_setup(window, cx); }
         let (title, body) = problem.toast();
         let action = problem.fixed_in_setup().then(|| ("voice.setup".to_owned(), json!({})));
-        self.toast(Toast { title: title.into(), body: Some(body), level: Level::Error, action }, window, cx);
-    }
-
-    /// The form. The key is typed only here and goes from it to the keychain.
-    fn voice_setup_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        const ID: &str = "voice-setup";
-        if self.overlays.iter().any(|o| o.id == ID) { return; }
-        let provider = self.person.voice_provider.unwrap_or(VoiceProvider::Openai);
-        let spec = json!({ "mod": "prompt", "kind": "dialog", "width": 460, "props": {
-            "title": "Set up voice mode", "submit": "Save", "command": { "name": "voice.setup", "args": {} },
-            "fields": [
-                { "field": "provider", "label": "Provider", "value": provider, "choices": ["openai", "compatible", "elevenlabs"] },
-                { "field": "model", "label": "Model", "value": self.person.voice_model, "hint": "Empty uses the provider's model for live dictation" },
-                { "field": "base_url", "label": "Base URL", "value": self.person.voice_base_url, "hint": "Only for compatible, such as http://localhost:8000/v1" },
-                { "field": "key", "label": "Key", "value": "", "secret": true, "hint": "Kept in your system keychain, never in config.toml. Empty keeps the saved one" },
-            ] } });
-        self.open_overlay(ID.into(), spec, window, cx);
-    }
-
-    /// `voice.setup`: without a provider, the form; with one, saves it.
-    pub(in crate::window) fn voice_setup(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        let text = |k: &str| a.get(k).and_then(Value::as_str).map(str::trim);
-        let Some(provider) = text("provider") else { return self.voice_setup_form(window, cx) };
-        let saved = self.voice_save(provider, text("model"), text("base_url"), text("key").unwrap_or_default());
-        let (title, body, level, action) = match saved {
-            Ok(true) => ("Voice mode is set up", "Press the microphone button and speak.".to_owned(), Level::Success, None),
-            Ok(false) => ("Voice mode needs a key", "Add the provider's key in voice setup.".to_owned(), Level::Warning, Some(("voice.setup".to_owned(), json!({})))),
-            Err(e) => ("Voice setup was not saved", e, Level::Error, Some(("voice.setup".to_owned(), json!({})))),
-        };
+        // The dictation goes on with another microphone.
+        let level = if problem == Problem::MicFallback { Level::Warning } else { Level::Error };
         self.toast(Toast { title: title.into(), body: Some(body), level, action }, window, cx);
-        self.voice_refresh(cx);
     }
 
-    /// Writes `[voice]` and the key, then says whether dictation has what it needs.
-    fn voice_save(&mut self, provider: &str, model: Option<&str>, base_url: Option<&str>, key: &str) -> Result<bool, String> {
-        let provider: VoiceProvider = serde_json::from_value(json!(provider)).map_err(|_| "provider is openai, compatible or elevenlabs".to_owned())?;
-        let mut person = self.person.clone();
-        person.voice_provider = Some(provider);
-        if let Some(model) = model { person.voice_model = model.to_owned(); }
-        if let Some(base_url) = base_url { person.voice_base_url = base_url.to_owned(); }
-        // Checked before anything is written.
-        let plan = plan(&person).map_err(|p| p.toast().1)?;
-        crate::settings::set_setting("voice.provider", &json!(provider))?;
-        crate::settings::set_setting("voice.model", &json!(person.voice_model))?;
-        crate::settings::set_setting("voice.base_url", &json!(person.voice_base_url))?;
-        self.person = person;
-        // The plan's first name is the one for this server.
-        if !key.is_empty() && let Some(account) = plan.accounts.first() { crate::secret::set(account, key)?; }
-        Ok(plan.key(crate::secret::get).is_ok())
+    /// `voice.setup`: Settings at its Voice page. A key is typed only there.
+    pub(in crate::window) fn voice_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run("app.settings", json!({ "section": "voice" }), window, cx);
+    }
+
+    /// The microphones and the way to Settings, from the arrow beside the button. They are looked
+    /// up now, so nothing watches for devices.
+    pub(in crate::window) fn voice_mic_menu(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(prompt) = self.chat_view.as_ref().map(|slot| slot.view.read(cx).prompt.clone()) else { return };
+        let chosen = self.person.voice_microphone.clone();
+        let found = cx.background_executor().spawn(async { voice::microphones() });
+        cx.spawn_in(window, async move |_, cx| {
+            let rows: Vec<MenuItem> = std::iter::once(voice::Microphone { id: String::new(), name: "System default".into() }).chain(found.await)
+                .map(|m| MenuItem::new(m.id.clone(), m.name).checked(m.id == chosen))
+                .chain([MenuItem::separator(), MenuItem::new(VOICE_SETTINGS, "Voice settings")]).collect();
+            let _ = prompt.update_in(cx, |prompt, window, cx| prompt.open_mic_menu(rows, keyboard, window, cx));
+        }).detach();
+    }
+
+    pub(in crate::window) fn voice_mic_pick(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if id == VOICE_SETTINGS { return self.voice_setup(window, cx); }
+        match crate::settings::set_setting("voice.microphone", &json!(id)) {
+            Ok(_) => self.person.voice_microphone = id.to_owned(),
+            Err(e) => self.toast(Toast { title: "The microphone was not saved".into(), body: Some(e), level: Level::Error, action: None }, window, cx),
+        }
+    }
+
+    /// `voice.status`, `voice.key`, `voice.key_remove` and `voice.download`, for the Voice page.
+    pub(in crate::window) fn voice_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let done = match name {
+            "voice.status" => { self.canvas_state.voice_page = true; Ok(()) }
+            "voice.download" => { self.voice_download(window, cx); Ok(()) }
+            _ => self.voice_key(a, name == "voice.key_remove"),
+        };
+        if let Err(e) = done {
+            self.toast(Toast { title: "The key was not changed".into(), body: Some(e), level: Level::Error, action: None }, window, cx);
+        }
+        if name.starts_with("voice.key") {
+            self.voice_refresh(cx);
+            // The chat's model list has this provider's models too.
+            self.chat_refresh(window, cx);
+        } else {
+            self.voice_tell(cx);
+        }
+    }
+
+    /// Saves or removes the provider's key in the system keychain. Nothing else ever holds it.
+    fn voice_key(&self, a: &Value, remove: bool) -> Result<(), String> {
+        let text = |k: &str| a.get(k).and_then(Value::as_str).map(str::trim).unwrap_or_default();
+        let provider: VoiceProvider = serde_json::from_value(json!(text("provider"))).map_err(|_| "provider is openai, elevenlabs or local".to_owned())?;
+        let accounts = voice::accounts(provider, &self.person, &Profiles::load()?).map_err(|p| p.toast().1)?;
+        let account = accounts.first().ok_or("Apple dictation needs no key")?;
+        if remove { crate::secret::remove(account) } else { crate::secret::set(account, text("key")) }
+    }
+
+    fn voice_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let language = self.person.voice_language.clone();
+        let done = cx.background_executor().spawn(async move { voice::apple::download(&language) });
+        cx.spawn_in(window, async move |this, cx| {
+            let done = done.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let (title, body, level) = match done {
+                    Ok(()) => ("Apple dictation is ready", "Press the microphone button and speak.".to_owned(), Level::Success),
+                    Err(e) => ("The speech model was not downloaded", e, Level::Error),
+                };
+                this.toast(Toast { title: title.into(), body: Some(body), level, action: None }, window, cx);
+                this.voice_tell(cx);
+            });
+        }).detach();
+    }
+
+    /// Tells the open Voice page what there is: Apple's model, saved keys (never the keys), the
+    /// live models and the microphones. OpenAI is asked for its models only with a key and only
+    /// while it is the provider.
+    fn voice_tell(&mut self, cx: &mut Context<Self>) {
+        // A test never reads the real keychain or devices.
+        if cfg!(test) { return; }
+        let person = self.person.clone();
+        let found = cx.background_executor().spawn(async move {
+            let provider = voice::provider(&person, voice::apple::supported());
+            let profiles = Profiles::load().unwrap_or_default();
+            let key = |p: VoiceProvider| voice::accounts(p, &person, &profiles).ok()
+                .and_then(|names| names.iter().find_map(|name| crate::secret::get(name).ok().flatten()));
+            let openai = key(VoiceProvider::Openai);
+            let listed = openai.as_deref().filter(|_| provider == Some(VoiceProvider::Openai) && person.brain_list_models)
+                .map(crate::brain::catalog::openai_live_models);
+            // An empty list means OpenAI answered without one, so the known one stands.
+            let (models, problem) = match listed {
+                Some(Ok(models)) if !models.is_empty() => (models, None),
+                Some(Err(e)) => (vec![voice::OPENAI_MODEL.to_owned()], Some(e)),
+                Some(Ok(_)) | None => (vec![voice::OPENAI_MODEL.to_owned()], None),
+            };
+            json!({ "voice": {
+                "provider": provider, "apple": voice::apple::status(&person.voice_language), "apple_supported": voice::apple::supported(),
+                "keys": { "openai": openai.is_some(), "elevenlabs": key(VoiceProvider::Elevenlabs).is_some(), "local": key(VoiceProvider::Local).is_some() },
+                "models": { "openai": models, "elevenlabs": voice::ELEVENLABS_MODELS }, "models_problem": problem,
+                "recommended": { "openai": voice::OPENAI_MODEL, "elevenlabs": voice::ELEVENLABS_MODELS[0] },
+                "microphones": voice::microphones(),
+            } })
+        });
+        cx.spawn(async move |_, _| { let found = found.await; crate::mods::send_command("frame-settings", &found.to_string()); }).detach();
     }
 }

@@ -1198,7 +1198,7 @@ impl Canvas for Hands<'_, '_> {
     }
 
     fn voice_setup(&mut self) -> Result<(), String> {
-        self.app.voice_setup(&json!({}), self.window, self.cx);
+        self.app.voice_setup(self.window, self.cx);
         Ok(())
     }
 

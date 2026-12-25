@@ -11,13 +11,13 @@ use tungstenite::http::StatusCode;
 
 use super::*;
 use crate::brain::profile::Profiles;
-use crate::settings::Person;
+use crate::settings::{Person, VoiceProvider};
 
 const KEY: &str = "sk-test-secret";
 
 fn plan(port: u16) -> Plan {
-    let person = Person { voice_provider: Some(VoiceProvider::Compatible), voice_base_url: format!("http://127.0.0.1:{port}/v1"), ..Person::default() };
-    Plan::new(&person, &Profiles::default()).unwrap()
+    let person = Person { voice_provider: Some(VoiceProvider::Local), voice_base_url: format!("http://127.0.0.1:{port}/v1"), ..Person::default() };
+    Plan::new(&person, &Profiles::default(), false).unwrap()
 }
 
 fn listen() -> (TcpListener, u16) {
@@ -44,7 +44,9 @@ fn session(port: u16, pcm: Vec<Vec<u8>>) -> (Result<(), Problem>, Vec<Update>) {
     for chunk in pcm { audio.send(chunk).unwrap(); }
     drop(audio);
     let (updates, events) = async_channel::unbounded();
-    let end = run(&plan(port), &[], Some(KEY), &heard, &updates, &AtomicBool::new(false));
+    let plan = plan(port);
+    let Engine::Server(server) = &plan.engine else { panic!("not a server") };
+    let end = run(&plan, server, &[], Some(KEY), &heard, &updates, &AtomicBool::new(false));
     drop(updates);
     (end, std::iter::from_fn(|| events.try_recv().ok()).collect())
 }
@@ -75,6 +77,61 @@ fn audio_recorded_before_the_connection_is_all_sent() {
     assert_eq!(end, Ok(()));
     assert_eq!(server.join().unwrap(), chunks.concat());
     assert_eq!(updates, [Update::Listening, Update::Words("i".into(), Words::Append("first".into())), Update::Words("i".into(), Words::Final("first words".into()))]);
+}
+
+/// `gpt-live-transcribe` as its guide describes it: words while the user speaks, and each
+/// segment's final text once that segment is committed.
+#[test]
+fn words_come_live_and_every_pause_is_committed() {
+    let (listener, port) = listen();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut socket = accept(stream);
+        let setup = message(&mut socket);
+        assert_eq!(setup["session"]["audio"]["input"]["transcription"]["delay"], "low");
+        let tell = |socket: &mut WebSocket<TcpStream>, event: Value| socket.send(Message::text(event.to_string())).unwrap();
+        tell(&mut socket, json!({"type": "session.updated"}));
+        let mut commits = 0;
+        while commits < 3 {
+            match message(&mut socket)["type"].as_str().unwrap() {
+                "input_audio_buffer.commit" => commits += 1,
+                "input_audio_buffer.append" => continue,
+                other => panic!("{other}"),
+            }
+            let item = format!("i{commits}");
+            if commits == 3 {
+                // Nothing was said after the last pause, and the finals come late and out of order.
+                tell(&mut socket, json!({"type": "error", "error": {"code": "input_audio_buffer_commit_empty", "message": "empty"}}));
+                for (item, text) in [("i2", "two"), ("i1", "one")] {
+                    tell(&mut socket, json!({"type": "conversation.item.input_audio_transcription.completed", "item_id": item, "transcript": text}));
+                }
+            } else {
+                tell(&mut socket, json!({"type": "conversation.item.input_audio_transcription.delta", "item_id": item, "delta": "o"}));
+            }
+        }
+        let _ = socket.read();
+    });
+    let loud: Vec<u8> = std::iter::repeat_n(10_000i16.to_le_bytes(), WINDOW / 2).flatten().collect();
+    let phrase = [loud, vec![0; WINDOW * PAUSE]].concat();
+    let (end, updates) = session(port, vec![phrase.clone(), phrase]);
+    server.join().unwrap();
+    assert_eq!(end, Ok(()));
+    assert_eq!(updates[0], Update::Listening, "only once the provider took the session");
+    let finals: Vec<_> = updates.iter().filter(|u| matches!(u, Update::Words(_, Words::Final(_)))).collect();
+    assert_eq!(finals.len(), 2, "stopping waits for every segment: {updates:?}");
+}
+
+#[test]
+fn silence_is_told_once_and_speech_or_words_reset_it() {
+    let (loud, second): (Vec<u8>, _) = (std::iter::repeat_n(9_000i16.to_le_bytes(), WINDOW / 2).flatten().collect(), vec![0; WINDOW * 10]);
+    let mut quiet = Quiet::new(5);
+    let seconds = |quiet: &mut Quiet, n: usize| (0..n).filter(|_| quiet.push(&second)).count();
+    assert_eq!(seconds(&mut quiet, 4), 0);
+    quiet.push(&loud);
+    assert_eq!(seconds(&mut quiet, 4), 0);
+    quiet.heard();
+    assert_eq!((seconds(&mut quiet, 4), seconds(&mut quiet, 6)), (0, 1));
+    assert_eq!(seconds(&mut Quiet::new(0), 100), 0, "0 never stops");
 }
 
 #[test]

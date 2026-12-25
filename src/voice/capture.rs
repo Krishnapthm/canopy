@@ -1,4 +1,4 @@
-//! The microphone, on its own thread: the default input, mixed to mono and resampled to
+//! The microphone, on its own thread: the chosen input or the system's default, mixed to mono and resampled to
 //! [`super::RATE`] as little-endian 16-bit samples. It closes the moment `stop`'s sender goes, and
 //! that closes the audio channel. Audio stays in memory.
 
@@ -12,8 +12,24 @@ use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 use super::session::Update;
 use super::{Problem, RATE};
 
-pub fn start(audio: SyncSender<Vec<u8>>, stop: Receiver<()>, updates: async_channel::Sender<Update>, cancel: Arc<AtomicBool>) {
-    std::thread::spawn(move || match open(audio, updates.clone()) {
+/// An input the user can pick.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Microphone {
+    /// What `voice.microphone` holds: stable across restarts.
+    pub id: String,
+    pub name: String,
+}
+
+/// The inputs connected now. Asks the system, so call it off the UI thread and only when a list
+/// is about to be shown.
+pub fn microphones() -> Vec<Microphone> {
+    let Ok(devices) = cpal::default_host().input_devices() else { return vec![] };
+    devices.filter_map(|d| Some(Microphone { id: d.id().ok()?.to_string(), name: d.to_string() })).collect()
+}
+
+/// `microphone`: an id, or empty for the system's default.
+pub fn start(microphone: String, audio: SyncSender<Vec<u8>>, stop: Receiver<()>, updates: async_channel::Sender<Update>, cancel: Arc<AtomicBool>) {
+    std::thread::spawn(move || match open(&microphone, audio, updates.clone()) {
         Ok(stream) => {
             let _ = stop.recv();
             drop(stream);
@@ -29,8 +45,11 @@ fn problem(e: cpal::Error) -> Problem {
     if e.kind() == ErrorKind::PermissionDenied { Problem::MicDenied } else { Problem::MicMissing(e.to_string()) }
 }
 
-fn open(audio: SyncSender<Vec<u8>>, updates: async_channel::Sender<Update>) -> Result<cpal::Stream, Problem> {
-    let device = cpal::default_host().default_input_device().ok_or_else(|| Problem::MicMissing("no input device".into()))?;
+fn open(microphone: &str, audio: SyncSender<Vec<u8>>, updates: async_channel::Sender<Update>) -> Result<cpal::Stream, Problem> {
+    let host = cpal::default_host();
+    let chosen = microphone.parse().ok().and_then(|id| host.device_by_id(&id));
+    if chosen.is_none() && !microphone.is_empty() { let _ = updates.try_send(Update::MicFallback); }
+    let device = chosen.or_else(|| host.default_input_device()).ok_or_else(|| Problem::MicMissing("no input device".into()))?;
     let config = device.default_input_config().map_err(problem)?;
     let stream = match config.sample_format() {
         SampleFormat::F32 => build::<f32>(&device, config.config(), audio, updates),

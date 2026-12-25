@@ -541,11 +541,17 @@ person_settings! {
     trace_content: bool = false, "trace" => "Also save the text of messages and tool calls in the trace files.";
     trace_keep_days: u32 = 14, "trace" => "Days a trace file is kept (1..365).";
     #[serde(skip_serializing_if = "Option::is_none")]
-    voice_provider: Option<VoiceProvider> = None, "voice" => "Who turns your speech into text: openai, compatible (your own base_url) or elevenlabs. Unset: an OpenAI API brain's key is used when there is one, else the microphone button offers to set voice up. The key is in the system keychain, never here.";
-    voice_model: String = String::new(), "voice" => "Speech to text model. Empty uses the provider's own default for live dictation.";
-    voice_base_url: String = String::new(), "voice" => "Address of an OpenAI compatible speech server, for provider = \"compatible\", such as http://localhost:8000/v1.";
-    voice_language: String = String::new(), "voice" => "Language you speak, as a code such as en or ta. Empty lets the provider detect it.";
+    voice_provider: Option<VoiceProvider> = None, "voice" => "Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (your own server at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here.";
+    voice_model: String = String::new(), "voice" => "Speech to text model for openai, elevenlabs or local. Empty uses the provider's live model (gpt-live-transcribe, scribe_v3_live).";
+    voice_base_url: String = String::new(), "voice" => "Address of your own OpenAI compatible speech server, for provider = \"local\" only, such as http://localhost:8000/v1.";
+    voice_language: String = String::new(), "voice" => "Language you speak, as a code such as en or hi. Empty: apple uses the system language, the others detect it.";
+    voice_microphone: String = String::new(), "voice" => "Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input.";
+    voice_delay: VoiceDelay = VoiceDelay::Low, "voice" => "How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it.";
+    voice_hints: bool = true, "voice" => "Give the speech model the names of open panes, spaces and agents, so they are spelled right. ElevenLabs charges extra for it.";
+    voice_stop_after: u32 = 60, "voice" => "Seconds of silence after which the microphone turns itself off (5..3600). 0 never does.";
+    voice_key_mode: KeyMode = KeyMode::Toggle, "voice" => "What the dictation shortcut does: toggle (press to start, press to stop) or hold (dictate while it is held).";
     voice_send: VoiceSend = VoiceSend::Review, "voice" => "What happens to a dictated message when you stop: review (it stays in the box until you send it) or auto (it is sent). Comments always wait for you.";
+    voice_button: bool = true, "voice" => "Show the microphone button once dictation can be used. The shortcut works either way.";
     chat_markdown: bool = true, "chat" => "Draw the agent's markdown formatting in the orchestrator chat. Off shows the plain text.";
     verify_devices: crate::lease::Devices = crate::lease::Devices::PerHelper, "verify" as "devices" => "How `canopy spawn --device` gets a helper its device: per-helper (a fresh simulator or browser pane each) or shared (reuse a wired one nobody holds, else open one).";
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
@@ -639,10 +645,33 @@ pub enum NotifyWhen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VoiceProvider {
+    /// The speech recognition of macOS, on this machine.
+    Apple,
     Openai,
-    /// A server that speaks OpenAI's API at `voice.base_url`.
-    Compatible,
     Elevenlabs,
+    /// A server that speaks OpenAI's API at `voice.base_url`.
+    Local,
+}
+
+/// How much audio OpenAI's live model hears before it writes (`[voice] delay`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceDelay {
+    Minimal,
+    #[default]
+    Low,
+    Medium,
+    High,
+    Xhigh,
+}
+
+/// What the dictation shortcut does (`[voice] key_mode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyMode {
+    #[default]
+    Toggle,
+    Hold,
 }
 
 /// What stopping dictation does with a chat message (`[voice] send`).
@@ -1331,6 +1360,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),
+        (person.voice_stop_after == 0 || (5..=3600).contains(&person.voice_stop_after), "voice.stop_after must be 0 or in 5..3600"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),

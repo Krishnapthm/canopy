@@ -129,6 +129,9 @@ impl Dictation {
                 self.reducer.hear(&id, words);
                 self.flush(window, cx);
             }
+            // Nobody asked to send, so the text stays.
+            Update::Quiet => self.stop(false, cx),
+            Update::MicFallback => cx.emit(DictationEvent::Failed(Problem::MicFallback)),
             Update::MicSilent => cx.emit(DictationEvent::Failed(Problem::MicSilent)),
             Update::Failed(problem) => {
                 self.end(cx);

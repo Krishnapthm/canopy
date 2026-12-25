@@ -40,7 +40,7 @@ yourself. Never drive a leased device you did not lease: the orchestrator may, b
 
 ## The chat is the person's
 
-The user can dictate into it: a dictated message gets stricter approvals, and `voice.toggle` and `voice.setup` are the user's alone.
+The user can dictate into it: a dictated message gets stricter approvals, and every `voice.*` command is the user's alone (`voice.setup` opens Settings at its Voice page, where the user picks a provider and types a key).
 
 The person talks to the orchestrator brain in the chat, a surface at the window's edge (not a pane). Its `chat.*` commands, including every approval, question answer and
 `chat.undo`, are the person's alone: an agent cannot run them, so never try to approve your own request. That brain

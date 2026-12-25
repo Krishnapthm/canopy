@@ -125,6 +125,10 @@ pub(super) struct State {
     comment_inputs: HashMap<crate::comments::CommentId, Entity<gpui_base::input::TextareaState>>,
     comment_enters: HashMap<crate::comments::CommentId, Subscription>,
     comment_voice: Option<dictate::CommentVoice>,
+    /// The dictation shortcut is held.
+    voice_hold: Option<dictate::Hold>,
+    /// Settings showed its Voice page since it opened, so it is told what changes.
+    voice_page: bool,
     text_comment_editor: Option<(crate::comments::Target, crate::comments::CommentId)>,
     comment_drafts: HashMap<crate::comments::Target, (crate::comments::CommentId, crate::comments::Anchor)>,
     comment_points: HashMap<crate::comments::Target, [f32; 2]>,
@@ -419,6 +423,8 @@ impl State {
             comment_inputs: HashMap::new(),
             comment_enters: HashMap::new(),
             comment_voice: None,
+            voice_hold: None,
+            voice_page: false,
             text_comment_editor: None,
             comment_drafts: HashMap::new(),
             comment_points: HashMap::new(),

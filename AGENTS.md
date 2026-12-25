@@ -23,7 +23,9 @@ Read AGENTS.local.md too when present.
   (src/brain/api.rs): requests go only to that URL, only while a turn runs, through
   the system `curl`, and its key lives only in the system keychain (src/secret.rs),
   never in config.toml, argv, logs or Canopy's files. Third, dictation (src/voice/):
-  audio goes only to the speech provider the user set up in `[voice]`, only while the
+  with Apple's engine audio stays on the Mac, and macOS downloads its speech model only when
+  the user presses Download. Otherwise audio goes only to the speech provider the user set
+  up in `[voice]`, only while the
   microphone button is on, over that provider's own WebSocket or file endpoint, with the
   key kept as above. Audio is never written to disk or logged.
 - Every feature PR reports before and after memory and benchmark numbers.

@@ -26,6 +26,7 @@ pub fn chunk(pcm: &[u8], commit: bool) -> Value {
 pub fn parse(event: &Value, segment: &mut u32, key: Option<&str>) -> Wire {
     let text = || event["text"].as_str().unwrap_or_default().to_owned();
     match event["message_type"].as_str().unwrap_or_default() {
+        "session_started" => Wire::Started,
         "partial_transcript" => Wire::Words(segment.to_string(), Words::Replace(text())),
         "committed_transcript" => {
             let wire = Wire::Words(segment.to_string(), Words::Final(text()));
@@ -50,7 +51,7 @@ mod tests {
     fn partials_replace_until_committed() {
         let mut segment = 0;
         let mut read = |v: Value| parse(&v, &mut segment, None);
-        assert_eq!(read(json!({"message_type": "session_started", "session_id": "s", "config": {}})), Wire::Ignore);
+        assert_eq!(read(json!({"message_type": "session_started", "session_id": "s", "config": {}})), Wire::Started);
         assert_eq!(read(json!({"message_type": "partial_transcript", "text": "hel"})), Wire::Words("0".into(), Words::Replace("hel".into())));
         assert_eq!(read(json!({"message_type": "committed_transcript", "text": "Hello."})), Wire::Words("0".into(), Words::Final("Hello.".into())));
         assert_eq!(read(json!({"message_type": "partial_transcript", "text": "and"})), Wire::Words("1".into(), Words::Replace("and".into())));

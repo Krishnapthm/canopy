@@ -68,11 +68,11 @@ pub(super) fn card(
 ) -> AnyElement {
     let id = format!("{:?}", comment.id);
     let mic = super::dictate::mic(voice.as_ref().map(|v| v.read(cx)), cx);
-    let on = matches!(mic.state, ai_elements::MicState::Connecting | ai_elements::MicState::Listening);
+    let on = mic.as_ref().is_some_and(|mic| matches!(mic.state, ai_elements::MicState::Connecting | ai_elements::MicState::Listening));
     let app = cx.weak_entity();
-    let mic = ai_elements::mic_button(SharedString::from(format!("comment-mic-{id}")), &mic, move |window, cx| {
+    let mic = mic.map(|mic| ai_elements::mic_button(SharedString::from(format!("comment-mic-{id}")), &mic, move |window, cx| {
         let _ = app.update(cx, |this, cx| dictate(this, window, cx));
-    });
+    }));
     div()
         .id(SharedString::from(format!("comment-card-{id}")))
         .flex()
@@ -102,7 +102,7 @@ pub(super) fn card(
                 .text_color(c("foreground"))
                 .child(gpui_base::Textarea::new(input)),
         )
-        .child(mic)
+        .children(mic)
         .child(icon_button(
             SharedString::from(format!("comment-delete-{id}")),
             "Delete comment",

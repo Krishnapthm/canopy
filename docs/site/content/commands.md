@@ -441,14 +441,38 @@ No arguments.
 
 ## `voice.setup`
 
-Set up dictation: without arguments, open the form; with provider (openai, compatible or elevenlabs), save [voice], the key in the system keychain and never in config.toml. Only the person can run it.
+Open Settings at its Voice page: who turns speech into text, the key, the microphone. Only the person can run it.
+
+No arguments.
+
+## `voice.status`
+
+Send the open Voice page what dictation has: saved keys (never the keys), models and microphones. Only the person can run it.
+
+No arguments.
+
+## `voice.key`
+
+Save the speech key of provider (openai, elevenlabs or local) in the system keychain, never in config.toml. OpenAI's is also used for its chat models. Only the person can run it.
 
 | Argument | Required |
 |---|---|
-| `provider` | no |
-| `model` | no |
-| `base_url` | no |
-| `key` | no |
+| `provider` | yes |
+| `key` | yes |
+
+## `voice.key_remove`
+
+Delete the speech key of provider from the system keychain. Only the person can run it.
+
+| Argument | Required |
+|---|---|
+| `provider` | yes |
+
+## `voice.download`
+
+Have macOS download Apple's speech model for voice.language. Only the person can run it.
+
+No arguments.
 
 ## `chat.instructions`
 
@@ -1675,7 +1699,7 @@ No arguments.
 
 ## `app.settings`
 
-Open the settings (section: look, keyboard, shortcuts, alerts).
+Open the settings (section: look, keyboard, shortcuts, voice, alerts).
 
 | Argument | Required |
 |---|---|

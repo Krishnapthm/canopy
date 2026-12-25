@@ -199,11 +199,17 @@ A mistake never loses your other settings. A broken file keeps the last good val
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `provider` | unset | Who turns your speech into text: openai, compatible (your own base_url) or elevenlabs. Unset: an OpenAI API brain's key is used when there is one, else the microphone button offers to set voice up. The key is in the system keychain, never here. |
-| `model` | `""` | Speech to text model. Empty uses the provider's own default for live dictation. |
-| `base_url` | `""` | Address of an OpenAI compatible speech server, for provider = "compatible", such as http://localhost:8000/v1. |
-| `language` | `""` | Language you speak, as a code such as en or ta. Empty lets the provider detect it. |
+| `provider` | unset | Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (your own server at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here. |
+| `model` | `""` | Speech to text model for openai, elevenlabs or local. Empty uses the provider's live model (gpt-live-transcribe, scribe_v3_live). |
+| `base_url` | `""` | Address of your own OpenAI compatible speech server, for provider = "local" only, such as http://localhost:8000/v1. |
+| `language` | `""` | Language you speak, as a code such as en or hi. Empty: apple uses the system language, the others detect it. |
+| `microphone` | `""` | Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input. |
+| `delay` | `"low"` | How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it. |
+| `hints` | `true` | Give the speech model the names of open panes, spaces and agents, so they are spelled right. ElevenLabs charges extra for it. |
+| `stop_after` | `60` | Seconds of silence after which the microphone turns itself off (5..3600). 0 never does. |
+| `key_mode` | `"toggle"` | What the dictation shortcut does: toggle (press to start, press to stop) or hold (dictate while it is held). |
 | `send` | `"review"` | What happens to a dictated message when you stop: review (it stays in the box until you send it) or auto (it is sent). Comments always wait for you. |
+| `button` | `true` | Show the microphone button once dictation can be used. The shortcut works either way. |
 
 ## [verify]
 

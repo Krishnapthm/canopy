@@ -3,7 +3,7 @@
 //! microphone and the connection; [`Session::stop`] closes the microphone and waits a few seconds
 //! for the last words.
 //!
-//! A compatible server without live transcription gets each phrase, cut at a pause, as a file.
+//! macOS does all of it on this machine when the plan says so ([`super::apple`]). A user's own server without live transcription gets each phrase, cut at a pause, as a file.
 
 use std::io::ErrorKind;
 use std::net::TcpStream;
@@ -19,8 +19,7 @@ use tungstenite::http::HeaderValue;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{HandshakeError, Message, WebSocket};
 
-use super::{Plan, Problem, RATE, Wire, Words, capture, elevenlabs, openai, safe};
-use crate::settings::VoiceProvider;
+use super::{Engine, Plan, Problem, RATE, Server, Wire, Words, capture, elevenlabs, openai, safe};
 
 /// Capture callbacks held while the connection opens: about a minute.
 const BUFFERED: usize = 6_000;
@@ -28,18 +27,22 @@ const BUFFERED: usize = 6_000;
 const MESSAGE: usize = 32_000;
 const CONNECT: Duration = Duration::from_secs(10);
 /// How long a stopped session waits for the last words.
-const LAST_WORDS: Duration = Duration::from_secs(5);
+pub(super) const LAST_WORDS: Duration = Duration::from_secs(5);
 /// How long a read waits before the next audio is sent. Only while a session runs.
 const TICK: Duration = Duration::from_millis(20);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Update {
-    /// The provider is connected.
+    /// The provider took the session and hears the microphone.
     Listening,
     /// The server has no live transcription: words arrive at each pause.
     Phrases,
     Words(String, Words),
     MicSilent,
+    /// The chosen microphone is not there: the system's default records.
+    MicFallback,
+    /// Nothing was said for `voice.stop_after`.
+    Quiet,
     Failed(Problem),
     Done,
 }
@@ -55,14 +58,21 @@ impl Session {
         let (audio, heard) = std::sync::mpsc::sync_channel(BUFFERED);
         let (updates, events) = async_channel::unbounded();
         let cancel = Arc::new(AtomicBool::new(false));
-        capture::start(audio, stopped, updates.clone(), cancel.clone());
+        capture::start(plan.microphone.clone(), audio, stopped, updates.clone(), cancel.clone());
         let canceled = cancel.clone();
         std::thread::spawn(move || {
             // The WebSocket library traces whole requests and messages, so this thread logs nothing:
             // neither the key nor the audio can reach a log.
             tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
-                let end = plan.key(crate::secret::get)
-                    .and_then(|key| run(&plan, &keywords, key.as_deref(), &heard, &updates, &canceled));
+                let keywords = if plan.hints { keywords } else { vec![] };
+                let end = match &plan.engine {
+                    #[cfg(target_os = "macos")]
+                    Engine::Apple => super::apple::run(&plan.language, &keywords, Quiet::new(plan.stop_after), &heard, &updates, &canceled),
+                    #[cfg(not(target_os = "macos"))]
+                    Engine::Apple => Err(Problem::Config("Apple dictation is only on macOS. Pick another provider in Settings, Voice.".into())),
+                    Engine::Server(server) => server.key(crate::secret::get)
+                        .and_then(|key| run(&plan, server, &keywords, key.as_deref(), &heard, &updates, &canceled)),
+                };
                 if !canceled.load(Ordering::Relaxed) {
                     let _ = updates.try_send(end.map_or_else(Update::Failed, |()| Update::Done));
                 }
@@ -119,28 +129,31 @@ fn refused(status: u16) -> Problem {
 }
 
 /// The whole exchange with the provider for the audio that arrives on `audio`.
-fn run(plan: &Plan, keywords: &[String], key: Option<&str>, audio: &Receiver<Vec<u8>>, updates: &async_channel::Sender<Update>, cancel: &AtomicBool) -> Result<(), Problem> {
-    let eleven = plan.provider == VoiceProvider::Elevenlabs;
+fn run(plan: &Plan, server: &Server, keywords: &[String], key: Option<&str>, audio: &Receiver<Vec<u8>>, updates: &async_channel::Sender<Update>, cancel: &AtomicBool) -> Result<(), Problem> {
+    let eleven = server.eleven;
     let (url, header) = if eleven {
-        (elevenlabs::url(plan.live.clone(), &plan.model, &plan.language, keywords), key.map(|k| ("xi-api-key", k.to_owned())))
+        (elevenlabs::url(server.live.clone(), &server.model, &plan.language, keywords), key.map(|k| ("xi-api-key", k.to_owned())))
     } else {
-        (plan.live.clone(), key.map(|k| ("authorization", format!("Bearer {k}"))))
+        (server.live.clone(), key.map(|k| ("authorization", format!("Bearer {k}"))))
     };
     let (mut socket, control) = match connect(&url, header, key) {
         Ok(open) => open,
         // Not a key or load problem: a compatible server that only takes files.
-        Err(Refusal::Status(status)) if plan.file.is_some() && !matches!(status, 401 | 403 | 429) && (status < 500 || status == 501) => {
-            return phrases(plan, key, audio, updates, cancel);
+        Err(Refusal::Status(status)) if server.file.is_some() && !matches!(status, 401 | 403 | 429) && (status < 500 || status == 501) => {
+            return phrases(plan, server, key, audio, updates, cancel);
         }
         Err(Refusal::Status(status)) => return Err(refused(status)),
         Err(Refusal::Problem(problem)) => return Err(problem),
     };
     if cancel.load(Ordering::Relaxed) { return Ok(()); }
     let send = |socket: &mut Socket, message: Value| socket.send(Message::text(message.to_string())).map_err(|_| Problem::Dropped);
-    if !eleven { send(&mut socket, openai::setup(&plan.model, &plan.language, keywords))?; }
-    let _ = updates.try_send(Update::Listening);
+    if !eleven { send(&mut socket, openai::setup(&server.model, &plan.language, keywords, server.delay))?; }
     control.set_read_timeout(Some(TICK)).map_err(|_| Problem::Dropped)?;
-    let (mut deadline, mut item, mut segment) = (None::<Instant>, None::<String>, 0);
+    let (mut deadline, mut segment, mut started) = (None::<Instant>, 0, false);
+    let (mut quiet, mut pauses) = (Quiet::new(plan.stop_after), Pauses::default());
+    // Commits whose segment has not had its last word yet.
+    let mut open = 0u32;
+    let begin = |started: &mut bool| if !std::mem::replace(started, true) { let _ = updates.try_send(Update::Listening); };
     loop {
         if cancel.load(Ordering::Relaxed) { break; }
         if deadline.is_none() {
@@ -152,9 +165,18 @@ fn run(plan: &Plan, keywords: &[String], key: Option<&str>, audio: &Receiver<Vec
                     Err(TryRecvError::Disconnected) => { ended = true; break; }
                 }
             }
-            if !pcm.is_empty() { send(&mut socket, if eleven { elevenlabs::chunk(&pcm, false) } else { openai::append(&pcm) })?; }
+            if !pcm.is_empty() {
+                if quiet.push(&pcm) { let _ = updates.try_send(Update::Quiet); }
+                send(&mut socket, if eleven { elevenlabs::chunk(&pcm, false) } else { openai::append(&pcm) })?;
+                // OpenAI writes a segment's final text only once it is committed.
+                if !eleven && pauses.push(&pcm) && !ended {
+                    send(&mut socket, openai::commit())?;
+                    open += 1;
+                }
+            }
             if ended {
                 send(&mut socket, if eleven { elevenlabs::chunk(&[], true) } else { openai::commit() })?;
+                open += 1;
                 deadline = Some(Instant::now() + LAST_WORDS);
             }
         }
@@ -168,21 +190,86 @@ fn run(plan: &Plan, keywords: &[String], key: Option<&str>, audio: &Receiver<Vec
         };
         let Ok(event) = serde_json::from_str::<Value>(&text) else { continue };
         match if eleven { elevenlabs::parse(&event, &mut segment, key) } else { openai::parse(&event, key) } {
+            Wire::Started => begin(&mut started),
             Wire::Words(id, words) => {
-                // OpenAI names the committed item; ElevenLabs' next final answers the commit.
-                let last = deadline.is_some() && matches!(words, Words::Final(_)) && (eleven || item.as_ref() == Some(&id));
+                // A server that never says it took the session is heard at the latest now.
+                begin(&mut started);
+                quiet.heard();
+                if matches!(words, Words::Final(_)) { open = open.saturating_sub(1); }
                 let _ = updates.try_send(Update::Words(id, words));
-                if last { break; }
             }
-            Wire::Committed(id) => if deadline.is_some() { item = Some(id) },
-            Wire::Nothing => if deadline.is_some() { break },
+            Wire::Nothing => open = open.saturating_sub(1),
             Wire::Problem(problem) => return Err(problem),
             Wire::Ignore => {}
         }
+        if deadline.is_some() && open == 0 { break; }
     }
     let _ = socket.close(None);
     let _ = socket.flush();
     Ok(())
+}
+
+/// Whether 100 ms of samples are loud enough for speech.
+fn loud(window: &[u8]) -> bool {
+    let power: f64 = window.chunks_exact(2).map(|s| f64::from(i16::from_le_bytes([s[0], s[1]])).powi(2)).sum();
+    (power / (window.len() / 2).max(1) as f64).sqrt() >= LOUD
+}
+
+/// Cuts audio of any chunk size into measured windows.
+#[derive(Default)]
+struct Windows(Vec<u8>);
+
+impl Windows {
+    /// Whether each window that `more` completed was loud.
+    fn push(&mut self, more: &[u8]) -> Vec<bool> {
+        self.0.extend_from_slice(more);
+        let whole = self.0.len() / WINDOW * WINDOW;
+        self.0.drain(..whole).as_slice().chunks_exact(WINDOW).map(loud).collect()
+    }
+}
+
+/// Notices that nobody has spoken for `voice.stop_after`.
+pub(super) struct Quiet {
+    windows: Windows,
+    silent: u32,
+    /// Windows of silence that are too many; 0 for never.
+    limit: u32,
+}
+
+impl Quiet {
+    pub(super) fn new(seconds: u32) -> Self { Self { windows: Windows::default(), silent: 0, limit: seconds.saturating_mul(10) } }
+
+    /// Words came, so there was speech however soft the microphone is.
+    pub(super) fn heard(&mut self) { self.silent = 0; }
+
+    /// Whether `more` reached the limit. True once per silence.
+    pub(super) fn push(&mut self, more: &[u8]) -> bool {
+        let mut reached = false;
+        for loud in self.windows.push(more) {
+            self.silent = if loud { 0 } else { self.silent.saturating_add(1) };
+            reached |= self.limit > 0 && self.silent == self.limit;
+        }
+        reached
+    }
+}
+
+/// Notices the pause after speech, where a segment is committed.
+#[derive(Default)]
+struct Pauses {
+    windows: Windows,
+    speech: bool,
+    quiet: usize,
+}
+
+impl Pauses {
+    fn push(&mut self, more: &[u8]) -> bool {
+        let mut pause = false;
+        for loud in self.windows.push(more) {
+            if loud { (self.speech, self.quiet) = (true, 0) } else { self.quiet += 1 }
+            if self.speech && self.quiet == PAUSE { (self.speech, pause) = (false, true) }
+        }
+        pause
+    }
 }
 
 /// Audio gathered until a pause.
@@ -212,9 +299,9 @@ impl Phrase {
         let mut done = vec![];
         while self.pcm.len() >= self.measured + WINDOW {
             let window = &self.pcm[self.measured..self.measured + WINDOW];
-            let power: f64 = window.chunks_exact(2).map(|s| f64::from(i16::from_le_bytes([s[0], s[1]])).powi(2)).sum();
+            let loud = loud(window);
             self.measured += WINDOW;
-            if (power / (WINDOW / 2) as f64).sqrt() >= LOUD { (self.speech, self.quiet) = (true, 0) } else { self.quiet += 1 }
+            if loud { (self.speech, self.quiet) = (true, 0) } else { self.quiet += 1 }
             if self.speech && (self.quiet >= PAUSE || self.measured >= LONGEST) {
                 let rest = self.pcm.split_off(self.measured);
                 done.push(std::mem::replace(&mut self.pcm, rest));
@@ -252,8 +339,8 @@ fn wav(pcm: &[u8]) -> Vec<u8> {
     out
 }
 
-fn phrases(plan: &Plan, key: Option<&str>, audio: &Receiver<Vec<u8>>, updates: &async_channel::Sender<Update>, cancel: &AtomicBool) -> Result<(), Problem> {
-    let Some(url) = plan.file.clone() else { return Ok(()) };
+fn phrases(plan: &Plan, server: &Server, key: Option<&str>, audio: &Receiver<Vec<u8>>, updates: &async_channel::Sender<Update>, cancel: &AtomicBool) -> Result<(), Problem> {
+    let Some(url) = server.file.clone() else { return Ok(()) };
     let network = |e: reqwest::Error| Problem::Network(safe(&e.to_string(), key));
     let mut client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::none());
     // A plain request to this machine must not leave it through a proxy.
@@ -262,7 +349,7 @@ fn phrases(plan: &Plan, key: Option<&str>, audio: &Receiver<Vec<u8>>, updates: &
     let mut sent = 0;
     let mut post = |pcm: Vec<u8>| -> Result<(), Problem> {
         let part = reqwest::blocking::multipart::Part::bytes(wav(&pcm)).file_name("audio.wav").mime_str("audio/wav").map_err(network)?;
-        let mut form = reqwest::blocking::multipart::Form::new().text("model", plan.file_model.clone()).part("file", part);
+        let mut form = reqwest::blocking::multipart::Form::new().text("model", server.file_model.clone()).part("file", part);
         if !plan.language.is_empty() { form = form.text("language", plan.language.clone()); }
         let mut request = client.post(url.clone()).multipart(form);
         if let Some(key) = key { request = request.bearer_auth(key); }
@@ -275,9 +362,10 @@ fn phrases(plan: &Plan, key: Option<&str>, audio: &Receiver<Vec<u8>>, updates: &
         Ok(())
     };
     let _ = updates.try_send(Update::Phrases);
-    let mut phrase = Phrase::default();
+    let (mut phrase, mut quiet) = (Phrase::default(), Quiet::new(plan.stop_after));
     // The sender goes when the microphone closes, on stop and on cancel.
     while let Ok(more) = audio.recv() {
+        if quiet.push(&more) { let _ = updates.try_send(Update::Quiet); }
         for done in phrase.push(&more) {
             if cancel.load(Ordering::Relaxed) { return Ok(()); }
             post(done)?;

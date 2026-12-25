@@ -1,13 +1,15 @@
 //! Dictation: speech to text into a Canopy text field, never spoken replies.
 //!
-//! [`Plan`] is where the audio goes, from `[voice]` and the API brains. [`session`] records and
-//! streams it, one file per provider protocol, and [`Reducer`] turns what comes back into edits of
+//! [`Plan`] is where the audio goes, from `[voice]` and the API brains. [`session`] records it and
+//! hands it to macOS ([`apple`], where it stays on this machine) or streams it to a server, one
+//! file per provider protocol, and [`Reducer`] turns what comes back into edits of
 //! the field. [`Dictation`] attaches all of it to one textarea; the chat and the comment box share it.
 //!
-//! Audio goes only to the planned server, only while a session runs, and is never written to disk or
-//! logged. A key is in the system keychain under the server it was saved for ([`account`]), so it is
-//! sent nowhere else.
+//! Audio goes only where the plan says, only while a session runs, and is never written to disk or
+//! logged. A key is in the system keychain under its provider or, for a user's own server, its
+//! address ([`account`]), so it is sent nowhere else.
 
+pub mod apple;
 mod capture;
 mod dictation;
 mod elevenlabs;
@@ -15,18 +17,26 @@ mod openai;
 mod reducer;
 mod session;
 
+pub use capture::{Microphone, microphones};
 pub use dictation::{Active, Dictation, DictationEvent, State};
 pub use reducer::Reducer;
 
 use reqwest::Url;
 
-use crate::brain::profile::{Profile, Profiles};
-use crate::settings::{Person, VoiceProvider};
+use crate::brain::catalog::openai_dictates;
+use crate::brain::profile::{OPENAI_KEY, Profile, Profiles};
+use crate::settings::{Person, VoiceDelay, VoiceProvider};
 
 /// Samples per second of the mono 16-bit audio every provider is sent.
 pub const RATE: u32 = 24_000;
 
 const OPENAI_LIVE: &str = "wss://api.openai.com/v1/realtime?intent=transcription";
+/// The keychain name of the ElevenLabs key.
+const ELEVENLABS_KEY: &str = "provider:elevenlabs";
+/// ElevenLabs' live models, best first, as its realtime reference lists them.
+pub const ELEVENLABS_MODELS: [&str; 2] = ["scribe_v3_live", "scribe_v2_realtime"];
+/// OpenAI's live model.
+pub const OPENAI_MODEL: &str = "gpt-live-transcribe";
 const ELEVENLABS_LIVE: &str = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 
 /// What a provider said about one segment of speech.
@@ -45,10 +55,10 @@ pub enum Words {
 pub enum Wire {
     /// About the segment with this id.
     Words(String, Words),
-    /// The audio up to the commit is the segment with this id.
-    Committed(String),
     /// The commit had no speech to add.
     Nothing,
+    /// The provider took the session's settings.
+    Started,
     Problem(Problem),
     Ignore,
 }
@@ -62,6 +72,12 @@ pub enum Problem {
     MicMissing(String),
     /// Only zeros arrive, which is how macOS refuses a microphone.
     MicSilent,
+    /// The chosen microphone is gone, so the system's default records.
+    MicFallback,
+    /// Apple's speech model for the language is not on this Mac yet.
+    NeedsDownload,
+    /// macOS reported a problem.
+    Apple(String),
     BadKey,
     Network(String),
     Dropped,
@@ -73,11 +89,14 @@ pub enum Problem {
 impl Problem {
     pub fn toast(&self) -> (&'static str, String) {
         match self {
-            Problem::NotSetUp => ("Voice mode is not set up", "Press the microphone button to choose a provider and add its key.".into()),
+            Problem::NotSetUp => ("Voice mode is not set up", "Pick who turns your speech into text in Settings, Voice.".into()),
             Problem::MicDenied => ("Microphone not allowed", "Allow Canopy (or the terminal that started it) to use the microphone in your system's privacy settings, then try again.".into()),
             Problem::MicMissing(why) => ("The microphone did not open", format!("Connect one or pick an input in your system's sound settings, then try again. ({why})")),
             Problem::MicSilent => ("The microphone is silent", "Allow it in your system's privacy settings (System Settings, Privacy & Security, Microphone on macOS), or check that it is not muted.".into()),
-            Problem::BadKey => ("The voice key was refused", "Open voice setup and paste a current key for this provider.".into()),
+            Problem::MicFallback => ("Using the default microphone", "The one you picked is not connected. Pick another beside the microphone button.".into()),
+            Problem::NeedsDownload => ("Apple dictation needs a download", "Press Download in Settings, Voice. macOS keeps the speech model, and your voice stays on this Mac.".into()),
+            Problem::Apple(why) => ("Apple dictation stopped", format!("Try again, or pick another provider in Settings, Voice. ({why})")),
+            Problem::BadKey => ("The voice key was refused", "Paste a current key for this provider in Settings, Voice.".into()),
             Problem::Network(why) => ("Cannot reach the speech provider", format!("Check your connection and voice.base_url, then try again. ({why})")),
             Problem::Dropped => ("Dictation disconnected", "The words already in the box are kept. Press the microphone to go on.".into()),
             Problem::RateLimit => ("Speech provider limit reached", "Wait a moment, or check your plan and billing with the provider.".into()),
@@ -87,7 +106,7 @@ impl Problem {
     }
 
     /// Whether the setup form is where this is fixed.
-    pub fn fixed_in_setup(&self) -> bool { matches!(self, Problem::NotSetUp | Problem::BadKey | Problem::Config(_)) }
+    pub fn fixed_in_setup(&self) -> bool { matches!(self, Problem::NotSetUp | Problem::NeedsDownload | Problem::Apple(_) | Problem::BadKey | Problem::Config(_)) }
 }
 
 /// A provider's or library's text for a toast: one short line without the key.
@@ -119,44 +138,82 @@ pub fn account(url: &Url) -> String {
     format!("voice:{}{port}", url.host_str().unwrap_or_default())
 }
 
-/// Where one dictation goes and as what.
+/// Where one dictation goes and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
-    pub provider: VoiceProvider,
+    pub engine: Engine,
+    pub language: String,
+    /// The microphone's id, empty for the system's default.
+    pub microphone: String,
+    /// Whether the names of what is open go along.
+    pub hints: bool,
+    /// Seconds of silence that turn the microphone off; 0 for never.
+    pub stop_after: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Engine {
+    /// macOS, on this machine.
+    Apple,
+    Server(Server),
+}
+
+/// The server one dictation is streamed to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    pub eleven: bool,
     /// The WebSocket of live transcription, before the provider's own query.
     pub live: Url,
-    /// Where phrases are posted when a compatible server has no live transcription.
+    /// Where phrases are posted when a user's own server has no live transcription.
     pub file: Option<Url>,
     pub model: String,
     pub file_model: String,
-    pub language: String,
-    /// Keychain names that may hold the key, the one the setup form writes first.
+    pub delay: VoiceDelay,
+    /// Keychain names that may hold the key, the one Settings writes first.
     pub accounts: Vec<String>,
     needs_key: bool,
 }
 
+/// The provider in use: the user's pick, else Apple where macOS has it.
+pub fn provider(person: &Person, apple: bool) -> Option<VoiceProvider> {
+    person.voice_provider.or(apple.then_some(VoiceProvider::Apple))
+}
+
+/// Keychain names that may hold `provider`'s key, the one Settings writes first.
+pub fn accounts(provider: VoiceProvider, person: &Person, profiles: &Profiles) -> Result<Vec<String>, Problem> {
+    Ok(match provider {
+        VoiceProvider::Apple => vec![],
+        // An OpenAI API brain's key was saved for this same host.
+        VoiceProvider::Openai => std::iter::once(OPENAI_KEY.to_owned())
+            .chain(profiles.defined().filter(|name| matches!(profiles.get(name), Profile::Api(api) if api.is_openai())).map(str::to_owned)).collect(),
+        VoiceProvider::Elevenlabs => vec![ELEVENLABS_KEY.to_owned()],
+        VoiceProvider::Local => vec![account(&server(&person.voice_base_url).map_err(Problem::Config)?)],
+    })
+}
+
 impl Plan {
-    pub fn new(person: &Person, profiles: &Profiles) -> Result<Plan, Problem> {
-        let provider = person.voice_provider.unwrap_or(VoiceProvider::Openai);
+    /// `apple`: whether this macOS has its own dictation ([`apple::supported`]).
+    pub fn new(person: &Person, profiles: &Profiles, apple: bool) -> Result<Plan, Problem> {
+        let provider = provider(person, apple).ok_or(Problem::NotSetUp)?;
         let url = |text: &str| Url::parse(text).map_err(|e| Problem::Config(e.to_string()));
         let or = |default: &str| if person.voice_model.is_empty() { default.to_owned() } else { person.voice_model.clone() };
-        let (live, file, accounts, needs_key, model, file_model) = match provider {
+        let accounts = accounts(provider, person, profiles)?;
+        let delay = person.voice_delay;
+        let engine = match provider {
+            VoiceProvider::Apple => Engine::Apple,
             VoiceProvider::Openai => {
-                let live = url(OPENAI_LIVE)?;
-                let mut accounts = vec![account(&live)];
-                // An OpenAI API brain's key was saved for this same host.
-                accounts.extend(profiles.defined().filter(|name| matches!(profiles.get(name), Profile::Api(api)
-                    if api.host() == "api.openai.com" && api.base_url.starts_with("https://"))).map(str::to_owned));
-                (live, None, accounts, true, or("gpt-live-transcribe"), String::new())
+                let model = or(OPENAI_MODEL);
+                // These are real models that write nothing until the recording ends.
+                if (model.contains("transcribe") || model.starts_with("whisper")) && !openai_dictates(&model) {
+                    return Err(Problem::Config(format!("{model} writes nothing until you stop. Pick a live model, such as {OPENAI_MODEL}, in Settings, Voice.")));
+                }
+                Engine::Server(Server { eleven: false, live: url(OPENAI_LIVE)?, file: None, model, file_model: String::new(), delay, accounts, needs_key: true })
             }
             VoiceProvider::Elevenlabs => {
-                let live = url(ELEVENLABS_LIVE)?;
-                let accounts = vec![account(&live)];
-                (live, None, accounts, true, or("scribe_v2_realtime"), String::new())
+                Engine::Server(Server { eleven: true, live: url(ELEVENLABS_LIVE)?, file: None, model: or(ELEVENLABS_MODELS[0]), file_model: String::new(), delay, accounts, needs_key: true })
             }
-            VoiceProvider::Compatible => {
+            VoiceProvider::Local => {
                 let mut root = server(&person.voice_base_url).map_err(Problem::Config)?;
-                let accounts = vec![account(&root)];
                 root.set_query(None);
                 root.set_fragment(None);
                 let path = match root.path().trim_end_matches('/') { "" => "/v1", p => p }.to_owned();
@@ -166,12 +223,19 @@ impl Plan {
                 live.set_path(&format!("{path}/realtime"));
                 live.set_query(Some("intent=transcription"));
                 file.set_path(&format!("{path}/audio/transcriptions"));
-                (live, Some(file), accounts, false, or("gpt-live-transcribe"), or("gpt-transcribe"))
+                Engine::Server(Server { eleven: false, live, file: Some(file), model: or(OPENAI_MODEL), file_model: or("gpt-transcribe"), delay, accounts, needs_key: false })
             }
         };
-        Ok(Plan { provider, live, file, model, file_model, language: person.voice_language.clone(), accounts, needs_key })
+        Ok(Plan { engine, language: person.voice_language.clone(), microphone: person.voice_microphone.clone(), hints: person.voice_hints, stop_after: person.voice_stop_after })
     }
 
+    /// Whether it has the key it needs, read with `get` (the keychain).
+    pub fn ready(&self, get: impl Fn(&str) -> Result<Option<String>, String>) -> bool {
+        match &self.engine { Engine::Apple => true, Engine::Server(server) => server.key(get).is_ok() }
+    }
+}
+
+impl Server {
     /// The key to send, read with `get` (the keychain).
     pub fn key(&self, get: impl Fn(&str) -> Result<Option<String>, String>) -> Result<Option<String>, Problem> {
         for name in &self.accounts {
@@ -214,20 +278,39 @@ mod tests {
         Profiles::from_root(&json!({"brains": {"gpt": {"kind": "api", "base_url": base_url, "model": "m"}}})).unwrap()
     }
 
+    fn to(provider: VoiceProvider, base_url: &str, profiles: &Profiles) -> Server {
+        match Plan::new(&person(Some(provider), base_url), profiles, true).unwrap().engine { Engine::Server(server) => server, Engine::Apple => panic!("not a server") }
+    }
+
     #[test]
     fn an_openai_brain_key_is_used_only_for_openai_itself() {
         let kept = |name: &str| Ok((name == "gpt").then(|| "sk-brain".to_owned()));
         for url in ["https://api.openai.com/v1", "https://API.openai.com"] {
-            assert_eq!(Plan::new(&person(None, ""), &brains(url)).unwrap().key(kept), Ok(Some("sk-brain".into())), "{url}");
+            assert_eq!(to(VoiceProvider::Openai, "", &brains(url)).key(kept), Ok(Some("sk-brain".into())), "{url}");
         }
         for url in ["https://api.openai.com.evil.test/v1", "https://api.openai.com@evil.test/v1", "http://api.openai.com/v1", "https://openrouter.ai/api/v1"] {
-            assert_eq!(Plan::new(&person(None, ""), &brains(url)).unwrap().key(kept), Err(Problem::NotSetUp), "{url}");
+            assert_eq!(to(VoiceProvider::Openai, "", &brains(url)).key(kept), Err(Problem::NotSetUp), "{url}");
         }
         // It never goes to another provider.
-        let eleven = Plan::new(&person(Some(VoiceProvider::Elevenlabs), ""), &brains("https://api.openai.com/v1")).unwrap();
-        assert_eq!((eleven.accounts.clone(), eleven.key(kept)), (vec!["voice:api.elevenlabs.io".to_owned()], Err(Problem::NotSetUp)));
-        let other = Plan::new(&person(Some(VoiceProvider::Compatible), "https://example.test/v1"), &brains("https://api.openai.com/v1")).unwrap();
+        let eleven = to(VoiceProvider::Elevenlabs, "", &brains("https://api.openai.com/v1"));
+        assert_eq!((eleven.accounts.clone(), eleven.key(kept)), (vec![ELEVENLABS_KEY.to_owned()], Err(Problem::NotSetUp)));
+        let other = to(VoiceProvider::Local, "https://example.test/v1", &brains("https://api.openai.com/v1"));
         assert_eq!((other.accounts.clone(), other.key(kept)), (vec!["voice:example.test".to_owned()], Ok(None)));
+    }
+
+    #[test]
+    fn apple_is_the_default_only_where_macos_has_it() {
+        let none = Profiles::default();
+        assert_eq!(Plan::new(&person(None, ""), &none, true).unwrap().engine, Engine::Apple);
+        assert_eq!(Plan::new(&person(None, ""), &none, false), Err(Problem::NotSetUp));
+        assert!(matches!(Plan::new(&person(Some(VoiceProvider::Openai), ""), &none, true).unwrap().engine, Engine::Server(_)));
+    }
+
+    #[test]
+    fn a_model_that_is_not_live_is_refused_before_anything_is_sent() {
+        let with = |model: &str| Plan::new(&Person { voice_model: model.into(), ..person(Some(VoiceProvider::Openai), "") }, &Profiles::default(), true);
+        for bad in ["gpt-transcribe", "gpt-4o-mini-transcribe", "whisper-1"] { assert!(matches!(with(bad), Err(Problem::Config(why)) if why.contains(OPENAI_MODEL)), "{bad}"); }
+        for good in ["", OPENAI_MODEL, "gpt-realtime-whisper"] { assert!(with(good).is_ok(), "{good}"); }
     }
 
     #[test]
@@ -241,12 +324,12 @@ mod tests {
     }
 
     #[test]
-    fn a_compatible_server_gets_both_endpoints_and_its_own_key_name() {
-        let plan = Plan::new(&person(Some(VoiceProvider::Compatible), "http://localhost:8000"), &Profiles::default()).unwrap();
+    fn a_local_server_gets_both_endpoints_and_its_own_key_name() {
+        let plan = to(VoiceProvider::Local, "http://localhost:8000", &Profiles::default());
         assert_eq!(plan.live.as_str(), "ws://localhost:8000/v1/realtime?intent=transcription");
         assert_eq!(plan.file.unwrap().as_str(), "http://localhost:8000/v1/audio/transcriptions");
         assert_eq!(plan.accounts, ["voice:localhost:8000"]);
-        assert!(matches!(Plan::new(&person(Some(VoiceProvider::Compatible), ""), &Profiles::default()), Err(Problem::Config(_))));
+        assert!(matches!(Plan::new(&person(Some(VoiceProvider::Local), ""), &Profiles::default(), true), Err(Problem::Config(_))));
     }
 
     #[test]

@@ -577,7 +577,7 @@ impl AppWindow {
     }
 
     /// Looks into the installed brains (sign-in, keys, models) off the UI thread, then tells the pane.
-    fn chat_refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn chat_refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(profiles) = Profiles::load() else { return };
         let cwd = self.chat.current().folder.clone().unwrap_or_else(mods::home);
         let mut request = chat::listing_request(&profiles, &self.person, cwd);

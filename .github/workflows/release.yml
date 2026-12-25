@@ -41,7 +41,7 @@ jobs:
           # glibc, so this sets how old a distro it runs on.
           - { target: linux-x86_64, runner: ubuntu-22.04 }
           - { target: linux-aarch64, runner: ubuntu-22.04-arm }
-          - { target: macos-aarch64, runner: macos-15 }
+          - { target: macos-aarch64, runner: macos-26 }
     runs-on: ${{ matrix.runner }}
     # shortcut: no build cache, so each release builds cold (tags can't save
     # caches for later tags); add a main-branch warm-up job if this gets slow.

@@ -43,6 +43,8 @@ pub struct Mic {
     pub state: MicState,
     /// Its name and shortcut, or what a press does.
     pub tooltip: SharedString,
+    /// Whether the composer shows the arrow beside it, which asks the host for a menu.
+    pub menu: bool,
 }
 
 /// The dictation button of the composer and of a host's other text boxes. Pressing it leaves the
@@ -82,6 +84,11 @@ pub enum PromptEvent {
     Stop,
     /// The microphone button was pressed.
     Mic,
+    /// The arrow beside the microphone was pressed, with the keyboard or not: answer with
+    /// [`PromptInput::open_mic_menu`].
+    MicMenu { keyboard: bool },
+    /// A row of the microphone's menu was picked.
+    MicPick(SharedString),
     /// Escape while the microphone is on.
     MicStop,
     /// Open the file picker and answer with [`PromptInput::add_attachments`].
@@ -101,12 +108,16 @@ type Tools = Rc<dyn Fn(Width, &mut Window, &mut App) -> Vec<AnyElement>>;
 struct Geometry {
     root: Bounds<Pixels>,
     trigger: Bounds<Pixels>,
+    mic: Bounds<Pixels>,
     /// The pane's clip around the composer, which plays the page's viewport.
     pane: Bounds<Pixels>,
 }
 
 struct OpenMenu {
     view: Entity<Menu>,
+    /// Its rows, for the height; and whether it hangs from the microphone, not from "+".
+    rows: usize,
+    mic: bool,
     /// The element focused when it opened, which gets focus back.
     return_focus: Option<FocusHandle>,
     /// Still drawn while it fades out.
@@ -307,18 +318,27 @@ impl PromptInput {
     }
 
     fn open_menu(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let items = self.items.clone();
+        self.show_menu(self.items.clone(), false, keyboard, window, cx);
+    }
+
+    /// Opens `items` from the arrow beside the microphone. A pick is [`PromptEvent::MicPick`].
+    pub fn open_mic_menu(&mut self, items: Vec<MenuItem>, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_menu(items, true, keyboard, window, cx);
+    }
+
+    fn show_menu(&mut self, items: Vec<MenuItem>, mic: bool, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let rows = items.len();
         let view = cx.new(|cx| Menu::new(items, keyboard, cx));
-        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+        let events = cx.subscribe_in(&view, window, move |this, _, event, window, cx| match event {
             MenuEvent::Select(id) => {
                 this.close_menu(window, cx);
-                cx.emit(if id == MenuItem::ATTACH { PromptEvent::PickFiles } else { PromptEvent::Menu(id.clone()) });
+                cx.emit(if mic { PromptEvent::MicPick(id.clone()) } else if id == MenuItem::ATTACH { PromptEvent::PickFiles } else { PromptEvent::Menu(id.clone()) });
             }
             MenuEvent::Dismiss => this.close_menu(window, cx),
         });
         let return_focus = window.focused(cx);
         window.focus(&view.focus_handle(cx), cx);
-        self.menu = Some(OpenMenu { view, return_focus, closing: false, _events: events });
+        self.menu = Some(OpenMenu { view, rows, mic, return_focus, closing: false, _events: events });
         cx.notify();
     }
 
@@ -407,10 +427,12 @@ impl PromptInput {
         }
         let (view, closing) = (menu.view.clone(), menu.closing);
         let g = self.geometry.get();
+        let (rows, mic) = (menu.rows, menu.mic);
+        let from = if mic { g.mic } else { g.trigger };
         let rem = window.rem_size();
         let gap = u(4.).to_pixels(rem);
-        let height = u(MenuItem::menu_height(self.items.len())).to_pixels(rem);
-        let (below, above) = (g.pane.bottom() - g.trigger.bottom(), g.trigger.top() - g.pane.top());
+        let height = u(MenuItem::menu_height(rows)).to_pixels(rem);
+        let (below, above) = (g.pane.bottom() - from.bottom(), from.top() - g.pane.top());
         let flip = below < height + gap && above > below;
         // Enter slides from the trigger's side; leaving only fades.
         let slide = u(8.).to_pixels(rem) * (1. - presence.progress) * if closing { 0. } else { 1. };
@@ -418,8 +440,10 @@ impl PromptInput {
         let layer = (!closing).then(|| div().absolute().occlude()
             .left(g.pane.left() - g.root.left()).top(g.pane.top() - g.root.top()).w(g.pane.size.width).h(g.pane.size.height)
             .on_any_mouse_down(|_, window, _| window.prevent_default()));
-        let panel = div().absolute().left(g.trigger.left() - g.root.left()).opacity(presence.progress)
-            .map(|d| if flip { d.bottom(g.root.bottom() - g.trigger.top() + gap - slide) } else { d.top(g.trigger.bottom() - g.root.top() + gap - slide) })
+        let panel = div().absolute().opacity(presence.progress)
+            // The microphone is at the right end, so its menu grows to the left.
+            .map(|d| if mic { d.right(g.root.right() - from.right()) } else { d.left(from.left() - g.root.left()) })
+            .map(|d| if flip { d.bottom(g.root.bottom() - from.top() + gap - slide) } else { d.top(from.bottom() - g.root.top() + gap - slide) })
             .child(view);
         Some(div().absolute().inset_0().children(layer).child(panel).into_any_element())
     }
@@ -477,7 +501,21 @@ impl Render for PromptInput {
         let submit = div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(Variant::Default, cx));
         let mic = self.mic.as_ref().filter(|_| !self.disabled).map(|mic| {
             let this = cx.entity().downgrade();
-            mic_button("prompt-mic", mic, move |_, cx| { this.update(cx, |_, cx| cx.emit(PromptEvent::Mic)).ok(); })
+            let button = mic_button("prompt-mic", mic, move |_, cx| { this.update(cx, |_, cx| cx.emit(PromptEvent::Mic)).ok(); });
+            let geometry = self.geometry.clone();
+            let arrow = mic.menu.then(|| Button::new("prompt-mic-menu").variant(Variant::Ghost).size(ButtonSize::IconXs)
+                .label("Choose a microphone").tooltip("Choose a microphone")
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if this.menu_open() { this.close_menu(window, cx) } else { cx.emit(PromptEvent::MicMenu { keyboard: event.is_keyboard() }) }
+                }))
+                .child(Icon::new("chevron-down").size(GLYPH)));
+            div().relative().flex().flex_none().items_center().debug_selector(|| "prompt-mic-group".into())
+                .child(canvas(move |bounds, _, _| {
+                    let mut g = geometry.get();
+                    g.mic = bounds;
+                    geometry.set(g);
+                }, |_, _, _, _| {}).absolute().inset_0())
+                .child(button).children(arrow)
         });
         let send = div().flex().flex_none().items_center().gap(u(4.)).children(mic).child(submit);
         let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
