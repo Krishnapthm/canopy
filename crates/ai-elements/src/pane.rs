@@ -12,7 +12,15 @@ use crate::{Icon, Tokens, u};
 /// How a pane looks right now. `color` is the pane's own (or whatever stands in for it, such as
 /// the accent while input is synced); `target` marks the pane a wire would be dropped on.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PaneFrame { pub state: PaneState, pub color: Option<Hsla>, pub target: bool }
+pub struct PaneFrame { pub state: PaneState, pub color: Option<Hsla>, pub target: bool, pub cell: Option<Cell> }
+
+/// A pane that is a cell of a grid sheet: square, no light around it, raised while in use.
+/// `line` is drawn around it, where one is asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cell { pub line: Option<Hsla> }
+
+/// How much of a pane's color lights the bottom of its cell.
+const CELL_GLOW: f32 = 0.12;
 
 /// The line around a pane on a flat surface: its color, and the width of the ring outside the line.
 /// A colored pane is 55% at rest and full from selected; entering adds a 1 px ring.
@@ -34,7 +42,11 @@ impl PaneFrame {
     /// where panes are flat, or light in its color (and never a colored line) where they glow.
     /// `rem` is the pane's own, since shadows take px.
     pub fn paint<E: Styled>(self, el: E, surface: &Surface, t: &Tokens, rem: Pixels) -> E {
-        let el = el.bg(surface.background).border_1();
+        let el = el.bg(self.background(surface, t)).border_1();
+        if let Some(cell) = self.cell {
+            let line = if self.target { Some(self.color.unwrap_or(t.foreground)) } else { cell.line };
+            return el.border_color(line.unwrap_or_else(gpui::transparent_black));
+        }
         let z = |n: f32| px(n / crate::REM * f32::from(rem));
         let shadow = |y: f32, blur: f32, color: Hsla, inset: bool| BoxShadow {
             color, offset: point(px(0.), z(y)), blur_radius: z(blur), spread_radius: px(0.), inset,
@@ -53,6 +65,24 @@ impl PaneFrame {
                 el.shadow(vec![BoxShadow { spread_radius: z(ring), ..shadow(0., 0., color, false) }])
             }
         }
+    }
+}
+
+impl PaneFrame {
+    /// What the pane stands on: a grid cell in use is raised.
+    pub fn background(&self, surface: &Surface, t: &Tokens) -> Hsla {
+        if self.cell.is_some() && self.state != PaneState::Rest { t.surfaces.raised.background } else { surface.background }
+    }
+
+    /// The light along the bottom of a colored cell, where panes glow. It lies over the content,
+    /// so it is a child of the pane, drawn last. `rem` as for [`PaneFrame::paint`].
+    pub fn cell_glow(&self, surface: &Surface, rem: Pixels) -> Option<Div> {
+        let color = self.cell.and(self.color)?;
+        if surface.elevation != Elevation::Glow { return None; }
+        let z = |n: f32| px(n / crate::REM * f32::from(rem));
+        Some(div().absolute().inset_0().shadow(vec![BoxShadow {
+            color: color.opacity(CELL_GLOW), offset: point(px(0.), z(-40.)), blur_radius: z(60.), spread_radius: z(-50.), inset: true,
+        }]))
     }
 }
 
@@ -169,7 +199,7 @@ mod tests {
             (None, PaneState::Selected, (t.foreground.opacity(0.42), 0.)),
             (None, PaneState::Entered, (t.foreground.opacity(0.7), 0.)),
         ] {
-            let frame = PaneFrame { state, color, target: false };
+            let frame = PaneFrame { state, color, target: false, cell: None };
             assert_eq!(pane_line(frame, &t.surfaces.pane, &t), want);
             let glow = Surface { elevation: Elevation::Glow, ..t.surfaces.pane };
             let mut el = frame.paint(div(), &glow, &t, px(13.));

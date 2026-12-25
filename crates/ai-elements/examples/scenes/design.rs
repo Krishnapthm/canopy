@@ -62,11 +62,26 @@ fn panes(window: &mut Window, cx: &mut App, state: PaneState, actions: bool, con
             actions: if actions { vec![pane_action("close", "close", "icons/x.svg", "Close pane", false, cx).into_any_element()] } else { vec![] },
             ..Default::default()
         }.build(surface.background, cx).h(u(40.));
-        let body = PaneFrame { state, color, target: false }.paint(div().relative().w(u(270.)).h(u(120.)).rounded(u(surface.radius)), &surface, &t, rem).child(header);
+        let body = PaneFrame { state, color, target: false, cell: None }.paint(div().relative().w(u(270.)).h(u(120.)).rounded(u(surface.radius)), &surface, &t, rem).child(header);
         let ports = connect.then(|| wire_port(("port", surface.radius as usize), cx).absolute().top(u(-19.)).left(u(127.)));
         row = row.child(div().relative().child(body).children(ports));
     }
     row
+}
+
+/// A grid sheet's cells, parted by one line: the first is in use and lit in its color.
+fn cells(window: &mut Window, cx: &mut App) -> Div {
+    let t = Tokens::of(cx);
+    let rem = window.rem_size();
+    let surface = Surface { elevation: Elevation::Glow, ..t.surfaces.pane };
+    let cell = |state, color: Option<Hsla>| {
+        let frame = PaneFrame { state, color, target: false, cell: Some(Cell::default()) };
+        let header = PaneHeader { number: Some(NumberBadge::new(1).into_any_element()), title: Some(div().child("zsh").into_any_element()), ..Default::default() }
+            .build(frame.background(&surface, &t), cx).h(u(40.));
+        frame.paint(div().relative().w(u(270.)).h(u(150.)), &surface, &t, rem).child(header).children(frame.cell_glow(&surface, rem))
+    };
+    div().size_full().p(u(24.)).flex().bg(t.surfaces.canvas.background)
+        .child(cell(PaneState::Selected, Some(t.info))).child(div().w(px(1.)).h(u(150.)).bg(t.border)).child(cell(PaneState::Rest, Some(t.info)))
 }
 
 const NAMES: [(&str, &str, Status); 3] = [("Claude Code", "bot", Status::Working), ("Codex", "bot", Status::NeedsUser), ("zsh", "file-code", Status::Idle)];
@@ -127,6 +142,7 @@ pub fn scenes() -> Vec<Scene> {
         scene("pane-selected", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Selected, false, false))),
         scene("pane-entered", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Entered, false, false))),
         scene("pane-colored", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, false, false))),
+        scene("pane-cells", (600., 200.), |_, cx| still(cx, cells)),
         scene("pane-connect", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, false, true))),
         scene("surfaces", (560., 180.), |_, cx| still(cx, |window, cx| {
             let t = Tokens::of(cx);
