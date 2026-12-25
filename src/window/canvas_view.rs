@@ -7865,6 +7865,65 @@ mod input_tests {
         assert_ne!(camera(cx), before, "a note you have not entered pans the canvas");
     }
 
+    const EVERY_KIND: &str = "window::canvas_view::input_tests::content_panes_enter_and_leave";
+
+    #[test]
+    fn content_panes_are_entered_by_a_double_click_and_left_by_escape() { in_own_process(EVERY_KIND); }
+
+    #[gpui::test]
+    fn content_panes_enter_and_leave(cx: &mut TestAppContext) {
+        if !running_alone(EVERY_KIND) { return; }
+        let home = crate::mods::app_dir();
+        // A second mod pane beside the shipped note.
+        std::fs::create_dir_all(home.join("mods/second")).unwrap();
+        std::fs::write(home.join("mods/second/mod.json"), r#"{"place":"none","title":"Second","pane":{"label":"Second","icon":"icons/agent.svg"}}"#).unwrap();
+        std::fs::write(home.join("mods/second/main.js"), r#"import { View, div } from "gpui-kit"; export default class Second extends View { render() { return div().size_full().child("second"); } }"#).unwrap();
+        let (image, pdf) = (home.join("probe.png"), home.join("probe.pdf"));
+        image::RgbaImage::from_pixel(40, 30, image::Rgba([90, 90, 90, 255])).save(&image).unwrap();
+        std::fs::write(&pdf, crate::brain::files::tests::PDF).unwrap();
+        let (view, cx) = open_window(cx, "probe", "", json!({"id":"root","type":"canvas"}));
+        cx.run_until_parked();
+        let origin = view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"].origin);
+        let none = Modifiers::default();
+        for (kind, props) in [("image", json!({"path":image})), ("pdf", json!({"path":pdf})), ("mod:note", json!({"text":"A note."})), ("mod:second", json!({}))] {
+            view.update_in(cx, |this, window, cx| {
+                let pane: canvas::Pane = serde_json::from_value(json!({"id":"p1","kind":kind,"props":props,"rect":[100,120,300,200],"z":1})).unwrap();
+                this.canvas_state.doc.panes = vec![pane];
+                this.canvas_state.selected.clear();
+                this.canvas_state.mode = true;
+                this.canvas_state.step(canophy::Intent::Camera(canophy::Camera::default()));
+                this.load_previews(None, window, cx);
+                this.sync(window, cx);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let middle = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| {
+                let [left, top, width, height] = canophy::layout(this.canvas_state.doc.camera, &this.canvas_state.doc.panes[0]).screen;
+                origin + point(px(left + width / 2.), px(top + height / 2.))
+            });
+            let entered = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.entered().map(str::to_owned));
+            let position = middle(cx);
+            cx.simulate_click(position, none);
+            cx.run_until_parked();
+            assert_eq!(entered(cx), None, "{kind}: a click selects without entering");
+            cx.simulate_event(MouseDownEvent { position, modifiers: none, button: MouseButton::Left, click_count: 2, first_mouse: false });
+            cx.simulate_mouse_up(position, MouseButton::Left, none);
+            cx.run_until_parked();
+            assert_eq!(entered(cx), Some("p1".into()), "{kind}: a double-click enters");
+            let position = middle(cx);
+            let before = view.read_with(cx, |this, _| this.canvas_state.doc.camera);
+            view.update(cx, |this, _| this.canvas_state.wheel_pan_at = None);
+            for dy in [200., -10_000.] {
+                cx.simulate_event(ScrollWheelEvent { position, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), modifiers: none, touch_phase: TouchPhase::Moved });
+            }
+            cx.run_until_parked();
+            assert_eq!(view.read_with(cx, |this, _| this.canvas_state.doc.camera), before, "{kind}: the canvas stays under an entered pane");
+            cx.simulate_keystrokes("escape");
+            cx.run_until_parked();
+            assert_eq!(entered(cx), None, "{kind}: Escape leaves");
+        }
+    }
+
     const PANEL_WHEEL: &str = "window::canvas_view::input_tests::wheel_over_file_panel";
     #[cfg(unix)]
     const PLAN_REVIEW: &str = "window::canvas_view::input_tests::review_event_selects_the_plan";

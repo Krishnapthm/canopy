@@ -636,7 +636,7 @@ impl AppWindow {
             renders: 0,
             pane_rev: 0,
             spinner: cx.new(|_| canvas_view::Spinner::default()),
-                header_fade: cx.new(|_| ai_elements::FadeIn::new()),
+            header_fade: cx.new(|_| ai_elements::FadeIn::new()),
             canvas_state: canvas_view::State::load(),
             core,
             runtime,
