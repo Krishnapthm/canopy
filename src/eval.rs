@@ -369,11 +369,11 @@ impl Canvas for World {
         let before = std::mem::replace(&mut self.synced, panes.iter().map(|p| p.0.clone()).collect());
         Ok(before.into_iter().map(PaneId).collect())
     }
-    fn interrupt(&mut self, pane: &PaneId) -> Result<ProgramKey, String> {
+    fn interrupt(&mut self, pane: &PaneId) -> Result<(), String> {
         self.check("interrupt")?;
         let p = self.pane(&pane.0)?;
         if p.kind != "agent" || p.status != "working" { return Err(format!("{} is not working: there is no turn to interrupt", p.name)); }
-        Ok(ProgramKey(p.program.clone()))
+        Ok(())
     }
     fn note(&self, pane: &PaneId) -> Result<Note, String> {
         let p = self.pane(&pane.0)?;
@@ -478,9 +478,9 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, task: &Value, call:
                 while let Some(wait) = run.go(world) {
                     let answer = match wait {
                         Wait::Type(..) => Ok(Answer::Typed),
-                        Wait::Keys(pane, _) => {
+                        Wait::Interrupt(pane) => {
                             world.interrupted.push(pane.0.clone());
-                            world.pane_mut(&pane.0).map(|p| { p.status = "idle".into(); Answer::Pressed })
+                            world.pane_mut(&pane.0).map(|p| { p.status = "idle".into(); Answer::Interrupted })
                         }
                         Wait::Devices => Ok(Answer::Devices(world.devices.clone())),
                         Wait::Shutdown(pane) => world.shutdown(&pane),

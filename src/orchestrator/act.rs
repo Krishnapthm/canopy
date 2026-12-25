@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use super::{FileWrite, PaneKind, Row, Scene, changed_lines, plan_instructions};
+use super::{FileWrite, PaneKind, Scene, changed_lines, plan_instructions};
 use crate::canvas::Hue;
 use crate::programs::ProgramKey;
 use crate::sim::Device;
@@ -38,7 +38,7 @@ const SHOWN_CHARS: usize = 60;
 const NAME_CHARS: usize = 64;
 
 /// A dictated message to this many agents asks first.
-const MANY: usize = 3;
+pub(super) const MANY: usize = 3;
 
 /// The most instruction files one helper is given.
 const MOST_USED: usize = 3;
@@ -644,10 +644,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
             Action::Message { panes, .. } => for pane in panes { agent(pane, "message", panes.len() == 1)?; },
             Action::Interrupt { pane } => {
                 agent(pane, "interrupt", true)?;
-                if let Some(Row { kind: PaneKind::Agent(program), status, .. }) = scene.of(pane) {
-                    if status.as_deref() != Some("working") { return Err(fail("that agent is not working: there is no turn to interrupt".into())); }
-                    interrupt_key(&ProgramKey(program.clone())).map_err(fail)?;
-                }
+                if scene.of(pane).is_some_and(|row| row.status.as_deref() != Some("working")) { return Err(fail("that agent is not working: there is no turn to interrupt".into())); }
             }
             Action::Sync { panes: None } => {}
             Action::Sync { panes: Some(panes) } => {
@@ -683,13 +680,6 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// The key that cancels `program`'s turn. Only keys verified against that CLI are in
-/// programs.json, so none is guessed.
-fn interrupt_key(program: &ProgramKey) -> Result<String, String> {
-    crate::programs::interrupt_key(program)
-        .ok_or_else(|| format!("Canopy knows no interrupt key for {0}: the user can stop its turn in its pane (programs.json \"interrupt\" adds one)", program.0))
 }
 
 impl Action {
@@ -783,7 +773,7 @@ impl Action {
     }
 
     /// How many agents a message goes to.
-    fn recipients(&self) -> usize { if let Action::Message { panes, .. } = self { panes.len() } else { 0 } }
+    pub(super) fn recipients(&self) -> usize { if let Action::Message { panes, .. } = self { panes.len() } else { 0 } }
 
     /// Whether "Always allow" can stop the question: never for anything `guarded`, a space, the
     /// user's words in a note, a slash command or what the turn's origin asks about.
@@ -947,9 +937,8 @@ pub trait Canvas {
     fn focus(&mut self, pane: &PaneId) -> Result<(), String>;
     /// Sync input across `panes` (empty: off). Returns the panes it held before.
     fn sync(&mut self, panes: &[PaneId]) -> Result<Vec<PaneId>, String>;
-    /// The agent working in the pane, whose turn may be cancelled now. Keys are pressed by the
-    /// caller of [`Run::go`].
-    fn interrupt(&mut self, pane: &PaneId) -> Result<ProgramKey, String>;
+    /// Whether the pane's agent has a turn to cancel now. The caller of [`Run::go`] cancels it.
+    fn interrupt(&mut self, pane: &PaneId) -> Result<(), String>;
     fn note(&self, pane: &PaneId) -> Result<Note, String>;
     fn write_note(&mut self, pane: &PaneId, note: &Note) -> Result<(), String>;
     /// Returns the value from before.
@@ -1041,8 +1030,8 @@ fn wrote(what: &str, writes: &[FileWrite]) -> Done {
 pub enum Wait {
     /// Type the text into the agent's pane.
     Type(PaneId, String),
-    /// Press the named key in the pane.
-    Keys(PaneId, String),
+    /// Cancel the turn of the pane's agent.
+    Interrupt(PaneId),
     /// List the simulators.
     Devices,
     /// Shut down the device in the simulator pane.
@@ -1053,7 +1042,7 @@ pub enum Wait {
 #[derive(Debug)]
 pub enum Answer {
     Typed,
-    Pressed,
+    Interrupted,
     Devices(Vec<Device>),
     /// The device that was shut down, and whether the orchestrator had booted it (`ours`).
     Shutdown { udid: String, ours: bool },
@@ -1186,8 +1175,8 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
         Action::Message { .. } => Err("a message is sent by the run".into()),
         Action::Interrupt { pane } => {
             let id = resolve(pane)?;
-            let key = interrupt_key(&canvas.interrupt(&id)?)?;
-            Ok(Applied::Wait(Wait::Keys(id, key)))
+            canvas.interrupt(&id)?;
+            Ok(Applied::Wait(Wait::Interrupt(id)))
         }
         Action::Sync { panes } => {
             let ids = panes.iter().flatten().map(resolve).collect::<Result<Vec<_>, _>>()?;
@@ -1366,16 +1355,16 @@ impl Run {
             let Some(Ok(id)) = panes.get(self.sent.len()).map(|to| resolve(to, &self.made)) else { return };
             let error = match result {
                 Ok(Answer::Typed) => None,
-                Ok(Answer::Pressed | Answer::Devices(_) | Answer::Shutdown { .. }) => Some("that answer is not for this action".to_owned()),
+                Ok(Answer::Interrupted | Answer::Devices(_) | Answer::Shutdown { .. }) => Some("that answer is not for this action".to_owned()),
                 Err(e) => Some(e),
             };
             self.sent.push(Sent { name: canvas.label(&id), pane: id.0, error });
             return;
         }
         let done = result.and_then(|answer| match (action, answer) {
-            (Action::Interrupt { pane }, Answer::Pressed) => {
+            (Action::Interrupt { pane }, Answer::Interrupted) => {
                 let id = resolve(pane, &self.made)?;
-                Ok(Done { words: format!("pressed the interrupt key in {}", canvas.label(&id)), ..Done::default() })
+                Ok(Done { words: format!("interrupted {}", canvas.label(&id)), ..Done::default() })
             }
             (Action::Open { what: Open::Sim(asked), .. }, Answer::Devices(devices)) => {
                 let device = pick_sim(&devices, asked.as_deref())?;

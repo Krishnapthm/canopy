@@ -68,7 +68,7 @@ impl Canvas for Fake {
         self.does(format!("sync {}", ids.join(" ")))?;
         Ok(std::mem::replace(&mut self.synced, ids).into_iter().map(PaneId).collect())
     }
-    fn interrupt(&mut self, p: &PaneId) -> Result<ProgramKey, String> { self.does(format!("interrupt {}", p.0))?; Ok(ProgramKey("claude".into())) }
+    fn interrupt(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("interrupt {}", p.0)) }
     fn note(&self, _: &PaneId) -> Result<Note, String> { Ok(Note { text: self.note.0.clone(), by_user: self.note.1 }) }
     fn write_note(&mut self, _: &PaneId, note: &Note) -> Result<(), String> { self.note = (note.text.clone(), note.by_user); Ok(()) }
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> { self.does(format!("set {key} {value}"))?; Ok(json!("before")) }
@@ -721,8 +721,8 @@ fn going_to_a_pane_interrupting_syncing_and_unwiring_undo_what_they_can() {
     let call = call(json!([{"do": "go", "pane": "t2"}, {"do": "unwire", "from": "t1", "to": "t2"}, {"do": "interrupt", "pane": "t2"}, {"do": "sync", "panes": ["t1", "t2"]}])).unwrap();
     let mut fake = Fake { selected: Some("t1".into()), panes: vec!["t1".into(), "t2".into()], ..Fake::default() };
     let mut run = Run::new(call.actions);
-    assert_eq!(run.go(&mut fake), Some(Wait::Keys(PaneId("t2".into()), "esc".into())));
-    run.answered(&mut fake, Ok(Answer::Pressed));
+    assert_eq!(run.go(&mut fake), Some(Wait::Interrupt(PaneId("t2".into()))));
+    run.answered(&mut fake, Ok(Answer::Interrupted));
     assert_eq!(run.go(&mut fake), None);
     let outcome = run.outcome();
     assert!(outcome.ok, "{}", outcome.text);
@@ -749,8 +749,15 @@ fn the_new_actions_are_refused_where_they_cannot_work() {
         let error = self::call(bad.clone()).unwrap_err();
         assert!(error.contains(why), "{bad} -> {error}");
     }
-    let mut other = scene();
-    other.rows.push(Row { id: "t9".into(), kind: PaneKind::Agent("opencode".into()), name: "o".into(), status: Some("working".into()), space: None, group: None });
-    let error = checked(json!({"do": "interrupt", "pane": "t9"}), &other).unwrap_err();
-    assert!(error.contains("no interrupt key"), "{error}");
+}
+
+/// Splitting a message to three agents into three messages does not avoid the question.
+#[test]
+fn dictated_messages_to_three_agents_ask_however_they_are_listed() {
+    let scene = three_agents();
+    let split = |ids: &[&str]| parse(&json!({"actions": ids.iter().map(|id| json!({"do": "message", "pane": id, "text": "go"})).collect::<Vec<_>>()}), &scene).unwrap().actions;
+    let asks = |ids: &[&str], origin| crate::orchestrator::card(&split(ids), &scene, Gate { origin, policy: Confirm::Never, allow: &[] });
+    assert!(asks(&["t2", "t4", "t5"], Origin::Spoken).is_some_and(|card| !card.contains("Always allow")));
+    assert!(asks(&["t2", "t4"], Origin::Spoken).is_none());
+    assert!(asks(&["t2", "t4", "t5"], Origin::Typed).is_none());
 }

@@ -684,7 +684,7 @@ impl AppWindow {
         let lookup = wait == Wait::Devices;
         let waited = match wait {
             Wait::Type(pane, text) => cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text).map(|()| Answer::Typed) }),
-            Wait::Keys(pane, key) => cx.background_executor().spawn(async move { crate::runtime::keys_cli(&pane.0, &key).map(|()| Answer::Pressed) }),
+            Wait::Interrupt(pane) => cx.background_executor().spawn(async move { crate::runtime::interrupt_cli(&pane.0).map(|()| Answer::Interrupted) }),
             Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),
             Wait::Shutdown(pane) => {
                 let udid = self.canvas_state.doc.panes.iter().find(|p| p.id == pane.0).and_then(|p| p.sim()).unwrap_or_default().to_owned();
@@ -1102,11 +1102,11 @@ impl Canvas for Hands<'_, '_> {
         Ok(before)
     }
 
-    fn interrupt(&mut self, pane: &PaneId) -> Result<ProgramKey, String> {
+    fn interrupt(&mut self, pane: &PaneId) -> Result<(), String> {
         // Checked again here: a prompt would take the key as its answer.
-        let record = self.app.live.get(&pane.0).filter(|r| is_agent(r) && r["state"] != "finished").ok_or_else(|| format!("{} is not a running agent", pane.0))?;
+        if !self.app.live.get(&pane.0).is_some_and(|r| is_agent(r) && r["state"] != "finished") { return Err(format!("{} is not a running agent", pane.0)); }
         if self.app.model.status(&pane.0) != Some("working") { return Err(format!("{} is not working: there is no turn to interrupt", pane.0)); }
-        Ok(ProgramKey(record["program"]["key"].as_str().unwrap_or("agent").to_owned()))
+        Ok(())
     }
 
     fn note(&self, pane: &PaneId) -> Result<Note, String> {

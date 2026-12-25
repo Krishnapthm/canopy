@@ -980,9 +980,6 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
 - `open`: an editor argv prefix, for example `["code"]`; the absolute file path is appended.
   `app`: its macOS application name, for example `"Visual Studio Code"`, checked and
   opened with `open -a` when its CLI is missing. Both fields merge entry by entry.
-- `interrupt`: the key, as `hc keys` names it (`"esc"`), that cancels the agent's turn and keeps
-  the agent. The orchestrator's `interrupt` action presses it; an agent without the entry is
-  refused. Add one only after checking it against that CLI.
 - `flags`: extra agent argv; see "Agent flags and note in `programs.json`" below.
   The top-level `note` and `{canopy}`, `{note}`, `{note_json}` placeholders
   supply per-session instructions without changing harness configuration.

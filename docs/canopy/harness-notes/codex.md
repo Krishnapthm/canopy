@@ -142,10 +142,3 @@ before a `canopy pane` or `canopy verify` command. Checked against `--help` only
 `codex --help` documents `-m, --model <MODEL>`. `programs.json` gives codex the `model` entry
 `--model {model}`, which `delegate` and `canopy spawn` add to a helper's command line. Checked
 against `--help` only; no session was started.
-
-## Key that cancels a turn, 2026-12-25 (codex-cli 0.177.3)
-
-`programs.json` gives codex `"interrupt": "esc"`, which the orchestrator's `interrupt` action
-sends with `hc keys <terminal> esc`. The binary shows "... to interrupt)" while it works and has the keymap action `interrupt_turn`, "Interrupt the active turn.". Neither `--help` lists keys, so this comes from the
-text inside the installed binary. No session was started: that Esc ends a turn here is unverified
-live.
