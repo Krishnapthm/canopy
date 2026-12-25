@@ -112,8 +112,8 @@
     "ctrl-8": "canvas.space:8",
     "ctrl-9": "canvas.space:9",
     "ctrl-escape": "canvas.mode",
-    "ctrl-tab": "canvas.space:recent",
-    "ctrl-shift-tab": "canvas.space:oldest",
+    "ctrl-tab": "canvas.switch:next",
+    "ctrl-shift-tab": "canvas.switch:prev",
     "ctrl-shift-h": "canvas.home"
   },
   "canvas-mode": {

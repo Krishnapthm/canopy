@@ -6,7 +6,8 @@ use std::rc::Rc;
 use gpui::{App, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, svg};
 
 use crate::status::{ARC, RING};
-use crate::{Status, Tokens, Tooltip, u};
+use crate::surface::OnSurface as _;
+use crate::{Logo, NumberBadge, Status, Tokens, Tooltip, u};
 
 /// One pane in the list. `current` is the one on screen or selected.
 #[derive(Clone, Debug)]
@@ -71,6 +72,45 @@ impl RenderOnce for PaneList {
                     .child(number)
                     .children(mark)
                     .when(named, |d| d.child(chip.name))
+                    .when_some(on_pick.clone(), |d, f| d.on_click(move |_, window, cx| f(i, window, cx)))
+            }))
+    }
+}
+
+/// One card of the switcher.
+#[derive(Clone, Debug)]
+pub struct PaneCard { pub number: usize, pub name: SharedString, pub icon: Logo, pub current: bool }
+
+/// The panes as cards in a box over the work, for switching by keyboard. The caller places it and
+/// moves `current`; a press picks. Cards give up width together when the room is narrow.
+#[derive(IntoElement)]
+pub struct PaneSwitcher { cards: Vec<PaneCard>, radius: f32, on_pick: Option<OnPick> }
+
+impl PaneSwitcher {
+    pub fn new(cards: Vec<PaneCard>) -> Self { Self { cards, radius: 18., on_pick: None } }
+    pub fn radius(mut self, radius: f32) -> Self { self.radius = radius; self }
+    /// Called with the pressed card's index.
+    pub fn on_pick(mut self, f: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self { self.on_pick = Some(Rc::new(f)); self }
+}
+
+impl RenderOnce for PaneSwitcher {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = Tokens::of(cx);
+        let rem = window.rem_size();
+        let on_pick = self.on_pick;
+        div().id("pane-switcher").flex().max_w_full().gap(u(6.)).p(u(10.)).overflow_hidden().occlude()
+            .surface(&t.surfaces.raised, rem).border_1().border_color(t.border).rounded(u(self.radius))
+            .text_size(u(13.)).line_height(u(18.)).whitespace_nowrap()
+            .children(self.cards.into_iter().enumerate().map(|(i, card)| {
+                let spoken: SharedString = format!("Pane {}, {}", card.number, card.name).into();
+                div().id(("pane-card", i)).role(gpui::Role::Button).aria_label(spoken)
+                    .relative().flex().flex_col().items_center().justify_center().gap(u(10.))
+                    .w(u(118.)).min_w_0().h(u(98.)).px(u(8.)).rounded(u(12.)).cursor_pointer()
+                    .text_color(if card.current { t.foreground } else { t.muted_foreground })
+                    .when(card.current, |d| d.bg(t.selected)).when(!card.current, |d| d.hover(|d| d.bg(t.accent)))
+                    .child(div().absolute().left(u(8.)).top(u(8.)).child(NumberBadge::new(card.number).selected(card.current)))
+                    .child(card.icon.size(24.))
+                    .child(div().max_w_full().truncate().child(card.name))
                     .when_some(on_pick.clone(), |d, f| d.on_click(move |_, window, cx| f(i, window, cx)))
             }))
     }

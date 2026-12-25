@@ -3630,7 +3630,7 @@ impl AppWindow {
                 return self.fail("Save or discard the open Source draft first.");
             }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
-            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
+            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
@@ -6103,10 +6103,12 @@ impl Render for AppWindow {
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
                 if !e.modifiers.modified() { this.voice_release(cx); }
+                this.switch_modifiers(e.modifiers, window, cx);
                 this.canvas_modifiers(e.modifiers, window, cx)
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.hide_key_hints(window, cx);
+                if ev.keystroke.key == "escape" && this.end_switch(None, window, cx) { return cx.stop_propagation(); }
                 if this.pdf_selection_key(&ev.keystroke, window, cx) { cx.stop_propagation(); }
             }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {

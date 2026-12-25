@@ -53,6 +53,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.mode", &[], "Enter canvas mode: its keys take priority and unbound keys are swallowed until Enter or Escape."),
     cmd("canvas.leave", &[], "Cancel a keyboard connection, or leave canvas mode with selection unchanged."),
     cmd("canvas.enter", &[], "Complete a keyboard connection, or expand the selected cell and leave canvas mode."),
+    cmd("canvas.switch", &[req("direction")], "Open the pane switcher, or move it to the next or prev pane. Letting go of the key's modifier picks and Escape leaves things as they were. Only a person can run it."),
     cmd("canvas.go", &[req("direction")], "Select the nearest shown cell left, right, up or down without expanding it."),
     cmd("canvas.space", &[req("direction")], "Go into the next or prev space, space N (1-based, in the spaces strip's order) or a space id, or the recent / oldest one entered; its cells fill the canvas."),
     cmd("canvas.home", &[], "Leave the space for Home: space cards and cells outside any space."),

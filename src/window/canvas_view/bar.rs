@@ -2,7 +2,7 @@
 //! arrows beside it and the zoom.
 use super::*;
 use super::dock::file_name;
-use ai_elements::{OnSurface as _, Button, ButtonSize, ChipNames, Icon, PaneChip, PaneList, Tokens, Variant, u};
+use ai_elements::{OnSurface as _, Button, ButtonSize, ChipNames, Icon, Logo, PaneCard, PaneChip, PaneList, PaneSwitcher, Tokens, Variant, u};
 
 /// The center's width under which only the current chip is named (side by side), the zoom goes
 /// (floating) and the chips go (floating).
@@ -33,6 +33,12 @@ pub(in crate::window) struct Listed {
     pub tint: bool,
     pub status: Status,
     pub current: bool,
+}
+
+/// The switcher while it is open: the card it is on, and who had the keyboard.
+pub(super) struct Switching {
+    at: usize,
+    focus: Option<gpui::FocusHandle>,
 }
 
 /// The key bound to `action`, as people read it.
@@ -217,4 +223,59 @@ impl AppWindow {
         let percent = (self.canvas_state.doc.camera.zoom() * 100.).round();
         Some(div().flex_none().text_size(u(13.)).line_height(u(18.)).text_color(Tokens::of(cx).faint).child(format!("{percent}%")))
     }
+
+    /// Opens the switcher, or moves it on. It takes the keyboard, so letting go of the key and
+    /// Escape reach the window even from inside a terminal or a web page.
+    pub(in crate::window) fn switch_pane(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let panes = self.listed_panes(cx);
+        if panes.is_empty() { return; }
+        let count = panes.len() as isize;
+        let at = match &self.canvas_state.switching {
+            Some(switching) => switching.at as isize,
+            None => {
+                let focus = window.focused(cx);
+                self.release_web_keyboard(cx);
+                self.focus.focus(window, cx);
+                let at = panes.iter().position(|p| p.current).map_or(if by > 0 { -1 } else { 0 }, |at| at as isize);
+                self.canvas_state.switching = Some(Switching { at: 0, focus });
+                at
+            }
+        };
+        if let Some(switching) = &mut self.canvas_state.switching { switching.at = (at + by).rem_euclid(count) as usize; }
+        cx.notify();
+    }
+
+    /// Closes the switcher and brings up card `pick`, or with None leaves things as they were.
+    pub(in crate::window) fn end_switch(&mut self, pick: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(switching) = self.canvas_state.switching.take() else { return false };
+        if let Some(focus) = switching.focus { focus.focus(window, cx); }
+        if let Some(id) = pick.and_then(|at| self.listed_panes(cx).into_iter().nth(at)).map(|p| p.id) { self.pick_pane(&id, window, cx); }
+        cx.notify();
+        true
+    }
+
+    /// Letting go of the modifier that holds the switcher open picks the card it is on.
+    pub(in crate::window) fn switch_modifiers(&mut self, held: gpui::Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+        if held.control || held.alt || held.platform { return; }
+        if let Some(at) = self.canvas_state.switching.as_ref().map(|s| s.at) { self.end_switch(Some(at), window, cx); }
+    }
+
+    /// The open switcher, centered in the room between the sides, a little above the middle.
+    pub(super) fn switcher_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let at = self.canvas_state.switching.as_ref()?.at;
+        let cards = self.listed_panes(cx).into_iter().enumerate()
+            .map(|(i, p)| PaneCard { number: p.number, name: p.name, icon: Logo::new(p.icon, p.tint), current: i == at }).collect();
+        let pick = self.act(cx, |this, index: usize, window, cx| { this.end_switch(Some(index), window, cx); });
+        let floats = Tokens::of(cx).surfaces.panel.gap > 0.;
+        let [left, _, right, _] = self.shell.free;
+        let center = self.shell.canvas;
+        let beside = self.shell.beside;
+        let holder = div().absolute()
+            .left(px(center.left.unwrap_or(0.) + left)).right(px(center.right.unwrap_or(0.) + beside + right))
+            .top(gpui::relative(0.44)).h(px(0.)).flex().items_center().justify_center();
+        Some(holder.child(div().flex().max_w(gpui::relative(if floats { 1. } else { 0.94 }))
+            .child(PaneSwitcher::new(cards).radius(if floats { 20. } else { 18. }).on_pick(move |i, window, cx| pick(i, window, cx))))
+            .into_any_element())
+    }
+
 }

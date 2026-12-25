@@ -147,6 +147,8 @@ impl AppWindow {
                 self.focus.focus(window, cx);
             }
             "canvas.leave" => {
+                // With Ctrl held, Escape can be a bound key: it still only closes the switcher.
+                if self.end_switch(None, window, cx) { return; }
                 if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 // Esc ends sync input first. Then, like Figma: cancel a connection, else clear the selection, else go Home.
                 if !self.canvas_state.synced.borrow().is_empty() {
@@ -204,6 +206,13 @@ impl AppWindow {
                         self.enter_pane(&key, person, window, cx);
                     }
                 } else { self.canvas_state.mode = false; }
+            }
+            "canvas.switch" => {
+                // Only a person holds a key down; the switcher has no use without one.
+                if !person { return self.fail("only the person can switch panes; use pane.focus"); }
+                let by = match args["direction"].as_str() { Some("next") => 1, Some("prev") => -1, _ => return self.fail("direction is next or prev") };
+                self.switch_pane(by, window, cx);
+                return;
             }
             "canvas.go" => {
                 let Some(d) = args["direction"].as_str().and_then(direction) else { return self.fail("use left, right, up or down"); };

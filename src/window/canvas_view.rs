@@ -116,6 +116,8 @@ pub(super) struct State {
     pub(super) selected: Vec<String>,
     /// The fitted pane (canophy law 13).
     fit: Option<fit::Fit>,
+    /// The pane switcher while its key is held.
+    switching: Option<bar::Switching>,
     pub subs: HashMap<String, Vec<crate::subs::Sub>>,
     sub_watches: HashMap<String, Task<()>>,
     /// Rendered Markdown and JSONL files by path.
@@ -400,6 +402,7 @@ impl State {
             layout_solves: 0,
             selected: vec![],
             fit: None,
+            switching: None,
             subs: HashMap::new(),
             sub_watches: HashMap::new(),
             previews: HashMap::new(),

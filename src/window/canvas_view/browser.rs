@@ -805,6 +805,16 @@ impl AppWindow {
         }
     }
 
+    /// Takes the keyboard back from whichever web page has it, so the window hears the keys.
+    pub(in crate::window) fn release_web_keyboard(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        for native in self.canvas_state.browsers.pages.values().filter_map(|page| page.native.as_ref()) {
+            native.view.update(cx, |view, _| { let _ = view.focus_parent(); });
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = cx;
+    }
+
     /// Makes the address field of `host` (one per window) and keeps its text at the pane's URL
     /// unless the person is typing in it.
     fn sync_url_input(&mut self, id: &str, host: Host, window: &mut Window, cx: &mut Context<Self>) {

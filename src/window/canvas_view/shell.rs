@@ -327,6 +327,7 @@ impl AppWindow {
         let show = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
         root = root.children(r.nubs[1].map(|at| nub(at, "nub-right", IconButton::icon("show-right", "icons/panel-right.svg", "Open orchestrator")
                 .tooltip("Open orchestrator").on_click(move |_, window, cx| show((), window, cx)))));
+        let root = root.children(self.switcher_view(cx));
         root.on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
             this.canvas_state.drag = None;
             this.canvas_state.space_drag = None;
