@@ -118,6 +118,9 @@ impl SyntectHighlighter {
             }
             offset += line.len();
         }
+        if matches!(syntax.name.as_str(), "Rust" | "JavaScript" | "Go" | "Java" | "C" | "C++" | "C#" | "Objective-C" | "Python") {
+            self.highlights = name_types(text, std::mem::take(&mut self.highlights));
+        }
     }
 
     fn push_highlight(&mut self, range: Range<usize>, scopes: &ScopeStack) {
@@ -135,6 +138,45 @@ impl SyntectHighlighter {
             self.highlights.push((range, name));
         }
     }
+}
+
+/// HERDR: capitalized words and built-in number types are types and `self` is a keyword, as
+/// Canopy's design colors them. Code only: in prose a capital is not a type. One merge pass.
+fn name_types(text: &str, names: Vec<(Range<usize>, &'static str)>) -> Vec<(Range<usize>, &'static str)> {
+    let mut out = Vec::with_capacity(names.len());
+    let mut names = names.into_iter().peekable();
+    let mut word = None;
+    for (at, ch) in text.char_indices().chain([(text.len(), '\n')]) {
+        if ch.is_alphanumeric() || ch == '_' {
+            word.get_or_insert(at);
+            continue;
+        }
+        let Some(start) = word.take() else { continue };
+        let found = &text[start..at];
+        let name = if matches!(found, "self" | "Self") {
+            "keyword"
+        } else if found.starts_with(|c: char| c.is_ascii_uppercase())
+            || matches!(found, "f32" | "f64" | "u8" | "u16" | "u32" | "u64" | "usize" | "i32" | "i64" | "isize" | "bool" | "str" | "char")
+        {
+            "type"
+        } else {
+            continue;
+        };
+        while let Some(before) = names.next_if(|(range, _)| range.end <= start) {
+            out.push(before);
+        }
+        match names.peek_mut() {
+            // Already named: only the very word changes, never inside a comment or a string.
+            Some((range, old)) if range.start < at => {
+                if !matches!(*old, "comment" | "string") && *range == (start..at) {
+                    *old = name;
+                }
+            }
+            _ => out.push((start..at, name)),
+        }
+    }
+    out.extend(names);
+    out
 }
 
 fn find_syntax<'a>(set: &'a SyntaxSet, language: &str) -> Option<&'a SyntaxReference> {
@@ -188,7 +230,10 @@ impl InputHighlighter for SyntectHighlighter {
 /// non-overlapping byte ranges, for hosts that color text outside an editor. Any thread. Empty for
 /// an unknown language. Call [`release_syntax`] after, or the definitions stay loaded.
 pub fn highlight_names(language: &str, text: &str) -> Vec<(Range<usize>, &'static str)> {
-    let Some(mut highlighter) = SyntectHighlighter::new(language) else { return Vec::new() };
+    let Some(mut highlighter) = SyntectHighlighter::new(language) else {
+        // No definitions for these two, but their type names are still known.
+        return if matches!(language, "swift" | "kt") { name_types(text, Vec::new()) } else { Vec::new() };
+    };
     highlighter.parse(text);
     highlighter.highlights
 }

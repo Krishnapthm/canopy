@@ -588,28 +588,7 @@ fn color(path: &str, diff: &mut FileDiff, paint: Paint) {
             (i, start)
         }).collect();
         if text.len() > COLORED { continue; }
-        let mut names = gpui_shell::highlight_names(language, &text);
-        // Capitalized words are types and `self` is a keyword, as the design colors them. Code
-        // only: in prose a capital is not a type.
-        let code = matches!(language, "rs" | "js" | "swift" | "go" | "java" | "kt" | "cs" | "c" | "h" | "cpp" | "hpp" | "py");
-        let mut word = None;
-        for (at, ch) in text.char_indices().filter(|_| code) {
-            let part = ch.is_alphanumeric() || ch == '_';
-            if part { word.get_or_insert(at); continue; }
-            if let Some(start) = word.take() {
-                let found = &text[start..at];
-                let as_name = if matches!(found, "self" | "Self") { Some("keyword") }
-                    else if found.starts_with(|c: char| c.is_ascii_uppercase()) || matches!(found, "f32" | "f64" | "u8" | "u16" | "u32" | "u64" | "usize" | "i32" | "i64" | "isize" | "bool" | "str" | "char") { Some("type") }
-                    else { None };
-                if let Some(as_name) = as_name {
-                    let i = names.partition_point(|n| n.0.end <= start);
-                    match names.get(i) {
-                        Some(n) if n.0.start < at => if !matches!(n.1, "comment" | "string") && n.0 == (start..at) { names[i].1 = as_name },
-                        _ => names.insert(i, (start..at, as_name)),
-                    }
-                }
-            }
-        }
+        let names = gpui_shell::highlight_names(language, &text);
         let mut from = 0;
         for (i, start) in lines {
             // Context shows once; the new side colors it.
@@ -808,6 +787,17 @@ mod tests {
     use super::super::super::tests::{in_own_process, open_window, running_alone};
     use gpui::{Entity, TestAppContext, VisualTestContext, point, px};
     use serde_json::json;
+
+    /// The one rule the diff and the file editor color names by.
+    #[test]
+    fn capitalized_words_are_types_and_self_is_a_keyword() {
+        let text = "let p: Point = Self::at(f32::MAX); // Rect\n\"Text\"\n";
+        let names = gpui_shell::highlight_names("rs", text);
+        let of = |word: &str| names.iter().find(|(range, _)| &text[range.clone()] == word).map(|(_, name)| *name);
+        assert_eq!((of("Point"), of("f32"), of("Self")), (Some("type"), Some("type"), Some("keyword")));
+        assert_eq!((of("Rect"), of("Text")), (None, Some("string")), "not inside a comment or a string");
+        assert!(gpui_shell::highlight_names("md", "Words in Prose").iter().all(|(_, name)| *name != "type"));
+    }
 
     const HEAD: &str = "window::canvas_view::changes_view::tests::long_diff_headless";
 
