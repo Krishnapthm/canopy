@@ -306,6 +306,8 @@ struct ViewElementCacheKey {
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
     text_style: TextStyle,
+    /// HERDR: replayed primitives keep the opacity they were recorded at, so a fade draws again.
+    opacity: f32,
 }
 
 impl<V: View> Element for ViewElement<V> {
@@ -488,6 +490,7 @@ fn prepaint_view(
                     && element_state.cache_key.bounds == bounds
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
+                    && element_state.cache_key.opacity == window.element_opacity()
                     && element_state.frame + 1 == window.frames_drawn()
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
@@ -526,6 +529,7 @@ fn prepaint_view(
                             bounds,
                             content_mask,
                             text_style,
+                            opacity: window.element_opacity(),
                         },
                     },
                 )

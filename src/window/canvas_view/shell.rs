@@ -7,7 +7,10 @@
 //! docs/site/content/layouts-and-mods.md explains it.
 use super::*;
 use crate::layout::Shell;
+use super::scaled::Picture;
+use super::surface::Placement;
 use crate::menu::Item;
+use gpui_base::{Easing, Transition, transition};
 use ai_elements::{Button as IconButton, Label, OnSurface, Resizer, ScrollFade, Side, Status, StatusDot, Tab, TabStrip, Tokens, u};
 
 /// The spaces strip, closed and open. All lengths here are px at 100%.
@@ -23,6 +26,10 @@ const MIN_WINDOW: f32 = 820.;
 const MIN_CENTER: f32 = 360.;
 /// What floats beside the window buttons starts after them.
 const LIGHTS: f32 = 76.;
+/// What a toast keeps above the bar and, side by side, from the orchestrator.
+const TOAST: [f32; 2] = [12., 16.];
+/// How small a side gets as it shrinks into its icon, and the icon as it grows out of nothing.
+const SHUT: [f32; 2] = [0.08, 0.7];
 
 /// A region's edges, from the edges of the canvas node. What is `None` follows from the rest.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -57,7 +64,7 @@ impl Place {
 }
 
 /// What the regions follow from. Widths are window px, `scale` is the UI's zoom.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Room {
     pub scale: f32,
     /// The window buttons stand in the corner.
@@ -67,6 +74,53 @@ pub(super) struct Room {
     pub files: Option<f32>,
     /// The orchestrator's width while it shows beside the center.
     pub orchestrator: Option<f32>,
+}
+
+/// Where one floating side is between its icon (0) and open (1): `at` for its size and what makes
+/// room for it, `alpha` for how much of it shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Motion { pub at: f32, pub alpha: f32 }
+
+impl Default for Motion {
+    fn default() -> Self { Self { at: 1., alpha: 1. } }
+}
+
+impl Motion {
+    /// Opening takes 300 ms and closing 260, the fade a little less. A press halfway turns around
+    /// from where it is, and Reduce Motion goes straight there.
+    fn of(name: &'static str, open: bool, window: &mut Window, cx: &mut App) -> Self {
+        let ms = Duration::from_millis;
+        let curve = |[a, b, c, d]: [f32; 4]| Easing::cubic_bezier(a, b, c, d).unwrap_or(Easing::Linear);
+        let [size, fade, after] = if open { [300, 180, 0] } else { [260, 200, 60] };
+        let to = if open { 1.0f32 } else { 0. };
+        Self {
+            at: transition((name, "at"), to, Transition::new(ms(size)).easing(curve([0.32, 0.72, 0., 1.])), window, cx),
+            alpha: transition((name, "alpha"), to, Transition::new(ms(fade)).delay(ms(after)).easing(curve([0.25, 0.1, 0.25, 1.])), window, cx),
+        }
+    }
+
+    pub(super) fn visible(self) -> bool { self.at > 0. || self.alpha > 0. }
+
+    /// `layer`, as large as its parent, shrunk towards `corner` (from the parent's top left) and
+    /// faded. The pointer hits it where it draws.
+    pub(super) fn shrink(self, corner: [f32; 2], layer: Div) -> Picture {
+        scaled_to(SHUT[0] + (1. - SHUT[0]) * self.at, corner, layer.opacity(self.alpha))
+    }
+}
+
+/// `layer` at `scale` about `center`.
+fn scaled_to(scale: f32, center: [f32; 2], layer: Div) -> Picture {
+    Picture::new(scale, center.map(|n| n * (1. - scale)), layer.absolute().top_0().left_0().size_full())
+}
+
+/// The floating sides as they move: what the window has room for, and where each side is.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::window) struct Sides {
+    pub(super) room: Room,
+    /// The window's width, px.
+    pub(super) width: f32,
+    pub(super) left: Motion,
+    pub(super) right: Motion,
 }
 
 /// Where everything goes. A `None` region is not drawn on its own in this layout or state.
@@ -120,7 +174,7 @@ impl Regions {
         }
         let gap = z(shell.panel.gap);
         let row = Place { top: Some(gap), height: Some(top), ..Place::default() };
-        let after_lights = if room.lights { gap + z(LIGHTS) + gap } else { gap };
+        let after_lights = if room.lights { gap + z(LIGHTS).max(LIGHTS) + gap } else { gap };
         let below = Place { top: Some(gap + top + gap), bottom: Some(gap), ..Place::default() };
         let nub = Place { width: Some(top), ..row };
         let left = room.files.map(|files| gap + strip + files);
@@ -128,7 +182,8 @@ impl Regions {
         let start = left.map_or(gap, |edge| edge + gap);
         let clear = gap + bottom + gap;
         Self {
-            lights: room.lights.then_some(Place { left: Some(gap), width: Some(z(LIGHTS)), ..row }),
+            // The window buttons do not zoom, so their island never gets narrower than they need.
+            lights: room.lights.then_some(Place { left: Some(gap), width: Some(z(LIGHTS).max(LIGHTS)), ..row }),
             head: left.map(|edge| Place { left: Some(after_lights), width: Some(edge - after_lights), ..row }),
             left: left.map(|edge| Place { left: Some(gap), width: Some(edge - gap), ..below }),
             strip: left.map(|_| Place { left: Some(gap), width: Some(strip), ..below }),
@@ -146,6 +201,14 @@ impl Regions {
             under_bar: gap + bottom,
             beside: 0.,
         }
+    }
+
+    /// Where a toast stands, from the window's right and bottom edges: above the bar, and beside
+    /// the orchestrator rather than over it. `None` without a shell.
+    pub(in crate::window) fn toast(&self, scale: f32) -> Option<[f32; 2]> {
+        let [above, side] = TOAST.map(|n| n * scale);
+        let bottom = self.bar.bottom.unwrap_or(0.) + self.bar.height? + above;
+        Some([self.zoom.and_then(|zoom| zoom.right).unwrap_or(self.beside + side), bottom])
     }
 
     /// What the sides take of the canvas, gaps included (left, top, right, bottom): a fitted pane
@@ -193,16 +256,29 @@ impl AppWindow {
 
     /// Where the regions go in this window now.
     pub(super) fn regions(&self, window: &Window) -> Regions {
-        let settings = settings::get();
-        let shell = &settings.shell;
+        Regions::new(&settings::get().shell, self.room(window))
+    }
+
+    fn room(&self, window: &Window) -> Room {
         let open = !self.canvas_state.doc.panel.tree_hidden && self.files_fit(window);
-        Regions::new(shell, Room {
+        Room {
             scale: scale(),
             lights: cfg!(target_os = "macos") && !window.is_fullscreen() && self.titlebar() == crate::layout::Titlebar::Layout,
             strip_open: self.canvas_state.doc.panel.strip_open,
             files: open.then(|| self.files_width()),
             orchestrator: self.orchestrator_width(window),
-        })
+        }
+    }
+
+    /// Once a frame: how far each floating side has shrunk into its icon.
+    pub(in crate::window) fn move_sides(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let room = self.room(window);
+        self.sides = Sides {
+            room,
+            width: window.viewport_size().width.into(),
+            left: Motion::of("side-left", room.files.is_some(), window, cx),
+            right: Motion::of("side-right", room.orchestrator.is_some(), window, cx),
+        };
     }
 
     /// Before a frame: what everything in it reads.
@@ -276,11 +352,24 @@ impl AppWindow {
         let bar = |el: Div| if floats { el.surface(&surfaces.bar, rem) } else { el.bg(surfaces.bar.background) };
 
         // The left side. Side by side, its panel slides; its neighbors take their new places at
-        // once, so the canvas lays out one time.
-        let strip = r.strip.map(|at| self.region("strip", at.on(div())).flex().flex_col()
+        // once, so the canvas lays out one time. Floating, it shrinks into its icon.
+        let Sides { room, width, left, right } = self.sides;
+        // The floating regions with both sides open and with both shut: what moves goes between them.
+        let ends = floats.then(|| {
+            let shell = &settings::get().shell;
+            let files = Some(self.files_width());
+            let orchestrator = room.orchestrator.or_else(|| match self.orchestrator_rest(width) {
+                Placement::Beside(width) => Some(width),
+                Placement::Hidden | Placement::Narrow => None,
+            });
+            [Regions::new(shell, Room { files, orchestrator, ..room }), Regions::new(shell, Room { files: None, orchestrator: None, ..room })]
+        });
+        // A side that is on its way out is still drawn as it was.
+        let side = match ends { Some([open, _]) if left.visible() => open, _ => r };
+        let strip = side.strip.map(|at| self.region("strip", at.on(div())).flex().flex_col()
             .when(!floats, |d| d.bg(surfaces.panel.background))
             .border_r_1().border_color(border).child(self.spaces_strip(floats, at, cx)));
-        let files = r.files.map(|at| {
+        let files = side.files.map(|at| {
             let width = at.width.unwrap_or_else(|| self.files_width());
             let column = |cx: &mut Context<Self>| div().id("files-column").debug_selector(|| "panel-tree".into()).track_focus(&self.panel_paste_focus)
                 .size_full().flex().flex_col()
@@ -293,7 +382,7 @@ impl AppWindow {
                     .child(div().size_full().bg(surfaces.panel.background).child(column(cx)))))
             }
         });
-        let resizer = r.files.and_then(|at| at.width.map(|width| {
+        let resizer = side.files.and_then(|at| at.width.map(|width| {
             let range = FILES_RANGE.map(|n| n * scale());
             let edge = Place { left: Some(at.left.unwrap_or(0.) + width), width: None, ..at };
             edge.on(div()).when(floats, |d| d.py(u(16.))).child(Resizer::new("files-resize", Side::Left, width, range[0]..=range[1])
@@ -306,42 +395,83 @@ impl AppWindow {
                     cx.notify();
                 })))
         }));
-        if floats {
-            root = root.children(r.left.map(|at| self.region("left", at.on(div()).surface(&surfaces.panel, rem))));
+        let surface = if floats { side.left.map(|at| self.region("left", at.on(div()).surface(&surfaces.panel, rem))) } else { None };
+        let head = side.head.map(|at| bar(self.region("head", at.on(div()))).child(self.space_head(cx).size_full().pl(u(7.)).pr(u(5.))));
+        let lights = r.lights.map(|at| self.window_drag(bar(self.region("lights", at.on(div()))), cx));
+        match ends {
+            Some([_, shut]) => {
+                // The corner the side shrinks into: the middle of its icon.
+                let corner = shut.nubs[0].map(|at| [at.left, at.top].map(|n| n.unwrap_or(0.) + at.width.unwrap_or(0.) / 2.));
+                let layer = div().children(surface).children(files).children(strip).children(resizer).children(head);
+                root = root.children(lights)
+                    .children(corner.filter(|_| left.visible()).map(|corner| left.shrink(corner, layer)));
+            }
+            None => root = root.children(files).children(strip).children(resizer).children(lights),
         }
-        root = root.children(files).children(strip).children(resizer)
-            .children(r.lights.map(|at| self.window_drag(bar(self.region("lights", at.on(div()))), cx)))
-            .children(r.head.map(|at| bar(self.region("head", at.on(div()))).child(self.space_head(cx).size_full().pl(u(7.)).pr(u(5.)))))
-            .child(bar(self.region("tabs", r.tabs.on(div()))).when(!floats, |d| d.border_b_1().border_color(border)).child(self.tab_row(floats, cx)));
+        let tabs = match ends {
+            Some([open, shut]) => {
+                let between = |shut: Option<f32>, open: Option<f32>, at: f32| shut.zip(open).map(|(a, b)| a + (b - a) * at);
+                Place { left: between(shut.tabs.left, open.tabs.left, left.at), right: between(shut.tabs.right, open.tabs.right, right.at), ..r.tabs }
+            }
+            None => r.tabs,
+        };
+        root = root.child(bar(self.region("tabs", tabs.on(div()))).when(!floats, |d| d.border_b_1().border_color(border)).child(self.tab_row(floats, cx)));
         // While a wire is drawn one line says what to do, in the pane list's place.
-        let list = if self.connect_hint() { Some(div().h_full().child(self.render_slot("canvas-keys", cx)).into_any_element()) }
+        let hint = self.connect_hint();
+        let list = if hint { Some(div().h_full().child(self.render_slot("canvas-keys", cx)).into_any_element()) }
             else { self.pane_list_view(floats, cx) };
         let zoom = self.zoom_view(floats, cx);
-        if floats {
+        if let Some([open, shut]) = ends {
+            // With both sides shut on the canvas, the two slide out under the window's edge.
+            let bare = if self.canvas_behind() { 0. } else { (1. - left.at) * (1. - right.at) };
+            let between = |shut: Option<f32>, open: Option<f32>, at: f32| shut.zip(open).map(|(a, b)| a + (b - a) * at);
             // In a grid the two tuck away with the toolbar and come up with it.
-            let tuck = |id: &'static str, focus: usize, at: Place, island: Div| {
+            let tuck = |id: &'static str, focus: usize, at: Place, gone: f32, island: Div| {
                 let (margin, height) = (at.bottom.unwrap_or(0.), at.height.unwrap_or(0.));
                 let island = island.track_focus(&self.tools_focus[focus]);
-                Tuck { id, down: self.tucked_by(margin, height), place: Box::new(move |y| island.bottom(px(margin - y)).into_any_element()) }
+                let under = gone * (margin + height + 4. * scale());
+                Tuck { id, down: self.tucked_by(margin, height), place: Box::new(move |y| island.bottom(px(margin - y - under)).into_any_element()) }
             };
+            let bar_at = Place { left: between(shut.bar.left, open.bar.left, left.at), ..r.bar };
+            let zoom_at = r.zoom.map(|at| Place { right: between(shut.zoom.and_then(|z| z.right), open.zoom.and_then(|z| z.right), right.at), ..at });
             // Two islands: the canvas between them takes the pointer.
-            root = root.children(list.map(|list| tuck("bar", 1, r.bar, bar(self.region("bar", r.bar.on(div()))).flex().items_center().overflow_hidden().px(u(5.)).child(list))))
-                .children(r.zoom.zip(zoom).map(|(at, zoom)| tuck("zoom", 2, at, bar(self.region("zoom", at.on(div()))).flex().items_center().px(u(11.)).child(zoom))));
+            root = root.children(list.filter(|_| hint || bare < 1.).map(|list| tuck("bar", 1, bar_at, if hint { 0. } else { bare },
+                    bar(self.region("bar", bar_at.on(div()))).flex().items_center().overflow_hidden().px(u(5.)).child(list))))
+                .children(zoom_at.zip(zoom).filter(|_| bare < 1.).map(|(at, zoom)| tuck("zoom", 2, at, bare,
+                    bar(self.region("zoom", at.on(div()))).flex().items_center().px(u(11.)).child(zoom))));
         } else {
             root = root.child(bar(self.region("bar", r.bar.on(div()))).flex().items_center().gap(u(12.)).px(u(8.))
                 // Under a grid the sheet's lines already part it from the canvas.
                 .when(!self.grid_in_front(), |d| d.border_t_1().border_color(border))
                 .child(div().flex().flex_1().min_w_0().items_center().h_full().children(list)).children(zoom));
         }
-        let needs_user = self.model.spaces.iter().any(|s| self.space_status(s) == Status::NeedsUser);
-        let nub = |at: Place, name: &'static str, button: IconButton| bar(self.region(name, at.on(div()))).flex().items_center().justify_center().child(button);
-        let show = self.act(cx, |this, (): (), window, cx| this.run("panel.tree", json!({"on":true}), window, cx));
-        root = root.children(r.nubs[0].map(|at| nub(at, "nub-left", IconButton::icon("show-left", "mods/workspace-chrome/panel-left.svg", "Open spaces and files")
-                .tooltip("Open spaces and files").on_click(move |_, window, cx| show((), window, cx)))
-            .when(needs_user, |d| d.child(need_dot(surfaces.bar.background).top(u(8.)).right(u(8.))))));
-        let show = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
-        root = root.children(r.nubs[1].map(|at| nub(at, "nub-right", IconButton::icon("show-right", "icons/panel-right.svg", "Open orchestrator")
-                .tooltip("Open orchestrator").on_click(move |_, window, cx| show((), window, cx)))));
+        // The icons the hidden sides grow back from. Each fades in as its side fades out.
+        if let Some([_, shut]) = ends {
+            let needs_user = self.model.spaces.iter().any(|s| self.space_status(s) == Status::NeedsUser);
+            let nub = |at: Place, name: &'static str, side: Motion, button: IconButton| (side.alpha < 1.).then(|| {
+                let center = [at.left.map(|n| n + at.width.unwrap_or(0.) / 2.), at.top.map(|n| n + at.height.unwrap_or(0.) / 2.)];
+                let nub = bar(self.region(name, at.on(div()))).flex().items_center().justify_center().child(button);
+                (center, 1. - (1. - SHUT[1]) * side.at, 1. - side.alpha, nub)
+            });
+            let show = self.act(cx, |this, (): (), window, cx| this.run("panel.tree", json!({"on":true}), window, cx));
+            if let Some(at) = shut.nubs[0] {
+                let button = IconButton::icon("show-left", "mods/files/folder.svg", "Open spaces and files")
+                    .tooltip("Open spaces and files").on_click(move |_, window, cx| show((), window, cx));
+                if let Some(([Some(x), Some(y)], scale, alpha, nub)) = nub(at, "nub-left", left, button) {
+                    let nub = nub.when(needs_user, |d| d.child(need_dot(surfaces.bar.background).top(u(8.)).right(u(8.))));
+                    root = root.child(scaled_to(scale, [x, y], div().opacity(alpha).child(nub)));
+                }
+            }
+            let show = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
+            if let Some(at) = shut.nubs[1] {
+                let button = IconButton::icon("show-right", "icons/chat.svg", "Open orchestrator")
+                    .tooltip("Open orchestrator").on_click(move |_, window, cx| show((), window, cx));
+                if let Some((([_, Some(y)], scale, alpha, nub), from_right)) = nub(at, "nub-right", right, button).zip(at.right) {
+                    let x = width - from_right - at.width.unwrap_or(0.) / 2.;
+                    root = root.child(scaled_to(scale, [x, y], div().opacity(alpha).child(nub)));
+                }
+            }
+        }
         let root = root.children(self.switcher_view(cx));
         root.on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
             this.canvas_state.drag = None;
@@ -359,8 +489,8 @@ impl AppWindow {
     fn region(&self, name: &'static str, el: Div) -> Div {
         let bounds = self.bounds.clone();
         el.debug_selector(move || format!("region-{name}")).occlude()
-            .child(canvas(move |b, _, _| {
-                bounds.borrow_mut().insert(format!("cover:canvas-float:region-{name}"), b);
+            .child(canvas(move |b, window, _| {
+                bounds.borrow_mut().insert(format!("cover:canvas-float:region-{name}"), window.drawn_bounds(b));
             }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
     }
 
@@ -627,6 +757,11 @@ fn need_dot(behind: Hsla) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{FILES, Place, Regions, Room, Shell, fits, monogram};
+    use crate::window::AppWindow;
+    use crate::window::tests::{in_own_process, open_window, running_alone};
+    use gpui::{Entity, TestAppContext, VisualTestContext, point, px, size};
+    use serde_json::json;
+    use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
     const WINDOW: [f32; 2] = [1440., 900.];
     const ROOM: Room = Room { scale: 1., lights: true, strip_open: false, files: Some(FILES), orchestrator: None };
@@ -675,6 +810,117 @@ mod tests {
         assert_eq!(bare.nubs.map(rect), [[96., 10., 40., 40.], [1390., 10., 40., 40.]]);
         assert_eq!((bare.tabs.rect(WINDOW), bare.bar.left), ([146., 10., 1234., 40.], Some(10.)));
         assert_eq!(Regions::new(&shell, Room { lights: false, ..ROOM }).head.unwrap().left, Some(10.), "no window buttons to clear");
+    }
+
+    #[test]
+    fn a_toast_stands_above_the_bar_and_beside_the_orchestrator() {
+        let docked = shell(include_str!("../../../defaults/layouts/docked.json"));
+        let islands = shell(include_str!("../../../defaults/layouts/islands.json"));
+        let at = |shell: &Shell, orchestrator| Regions::new(shell, Room { orchestrator, ..ROOM }).toast(1.);
+        assert_eq!((at(&docked, Some(356.)), at(&docked, None)), (Some([373., 44.]), Some([16., 44.])));
+        assert_eq!((at(&islands, Some(356.)), at(&islands, None)), (Some([376., 64.]), Some([10., 64.])));
+        assert_eq!(Regions::default().toast(1.), None);
+        // The window buttons do not shrink with the UI, so their island does not either.
+        let small = Regions::new(&islands, Room { scale: 0.8, ..ROOM });
+        assert_eq!(small.lights.unwrap().width, Some(76.));
+    }
+
+    const SIDES: &str = "window::canvas_view::shell::tests::sides_shrink_into_their_icons_headless";
+    const PULSE: &str = "window::canvas_view::shell::tests::only_a_working_pane_asks_for_frames_headless";
+
+    #[test]
+    fn sides_shrink_into_their_icons() { in_own_process(SIDES); }
+
+    #[test]
+    fn only_a_working_pane_asks_for_frames() { in_own_process(PULSE); }
+
+    /// An islands window of 1440 x 900 with one terminal pane.
+    fn islands<'a>(cx: &'a mut TestAppContext, name: &str) -> (Entity<AppWindow>, &'a mut VisualTestContext) {
+        let layout = serde_json::from_str(include_str!("../../../defaults/layouts/islands.json")).unwrap();
+        let (view, cx) = open_window(cx, name, "", layout);
+        cx.simulate_resize(size(px(1440.), px(900.)));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[300,200]},"rect":[500,300,300,200],"z":0}
+            ])).unwrap();
+            this.live.insert("t1".into(), json!({}));
+            this.sync(window, cx);
+            this.canvas_state.settle_for_test();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        for _ in 0..20 { frame(&view, cx, 50); }
+        (view, cx)
+    }
+
+    /// `ms` later, a frame.
+    fn frame(view: &Entity<AppWindow>, cx: &mut VisualTestContext, ms: u64) {
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn sides_shrink_into_their_icons_headless(cx: &mut TestAppContext) {
+        if !running_alone(SIDES) { return; }
+        cx.update(|cx| cx.set_reduce_motion(false));
+        let (view, cx) = islands(cx, "sides");
+        let island = |cx: &mut VisualTestContext, x: f32, y: f32| view.read_with(cx, |this, _| this.canvas_chrome_at(point(px(x), px(y))));
+        let at = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.sides.left.at);
+        let files = |cx: &mut VisualTestContext, on: bool| {
+            view.update_in(cx, |this, window, cx| this.run("panel.tree", json!({"on":on}), window, cx));
+            cx.run_until_parked();
+        };
+        // The file column takes its press; the gap beside it and the canvas do not.
+        assert!(island(cx, 200., 600.) && !island(cx, 347., 600.) && !island(cx, 700., 600.));
+        // What a frame paints of the panes, moving or not.
+        let paints = |cx: &mut VisualTestContext| {
+            let before = crate::bench::PANE_PAINTS.load(Relaxed);
+            frame(&view, cx, 40);
+            crate::bench::PANE_PAINTS.load(Relaxed) - before
+        };
+        let still = paints(cx);
+        files(cx, false);
+        frame(&view, cx, 40);
+        assert_eq!(paints(cx), still, "a side that moves paints no more of the panes");
+        let halfway = at(cx);
+        assert!(halfway > 0. && halfway < 1., "{halfway}");
+        assert!(!island(cx, 200., 600.), "where the column no longer draws, the canvas has the pointer");
+        files(cx, true);
+        assert!((at(cx) - halfway).abs() < 0.02, "it turns around from where it is");
+        for _ in 0..10 { frame(&view, cx, 50); }
+        assert_eq!(at(cx), 1.);
+        files(cx, false);
+        for _ in 0..10 { frame(&view, cx, 50); }
+        assert_eq!(at(cx), 0.);
+        assert!(!island(cx, 200., 600.));
+        assert!(island(cx, 116., 30.), "its icon");
+    }
+
+    #[gpui::test]
+    fn only_a_working_pane_asks_for_frames_headless(cx: &mut TestAppContext) {
+        if !running_alone(PULSE) { return; }
+        cx.update(|cx| cx.set_reduce_motion(false));
+        let (view, cx) = islands(cx, "pulse");
+        // Frames the window draws by itself in two seconds.
+        let frames = |cx: &mut VisualTestContext| {
+            let before = view.read_with(cx, |this, _| this.renders);
+            for _ in 0..20 {
+                cx.executor().advance_clock(Duration::from_millis(100));
+                cx.run_until_parked();
+            }
+            view.read_with(cx, |this, _| this.renders) - before
+        };
+        let status = |cx: &mut VisualTestContext, status: &str| {
+            view.update(cx, |this, cx| { this.live.insert("t1".into(), json!({"status":status})); cx.notify(); });
+            cx.run_until_parked();
+            for _ in 0..20 { frame(&view, cx, 100); }
+        };
+        assert_eq!(frames(cx), 0, "idle");
+        status(cx, "working");
+        assert!(frames(cx) >= 10, "the line under the number pulses");
+        status(cx, "idle");
+        assert_eq!(frames(cx), 0, "nobody works: nothing asks for a frame");
     }
 
     #[test]

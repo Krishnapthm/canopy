@@ -28,6 +28,8 @@ layout = "islands"
 
 It changes at once and your spaces, panes and sizes stay as they are.
 
+In islands, a side you hide shrinks into an icon in its top corner, and a press on the icon grows it back. The left icon has an amber dot when something needs you. With both sides hidden, only the canvas, the tabs and the toolbar stay. Under a pane's number, a line pulses while that pane works and an amber dot means it needs you.
+
 To make your own:
 
 1. Press `Cmd+Shift+P` and run **Duplicate layout**.

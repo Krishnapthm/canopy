@@ -444,6 +444,7 @@ pub struct AppWindow {
     pane_rev: u64,
     /// Turns in the header of every working agent.
     spinner: Entity<canvas_view::Spinner>,
+    pulse: Entity<canvas_view::Pulse>,
     header_fade: Entity<ai_elements::FadeIn>,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
@@ -600,6 +601,7 @@ pub struct AppWindow {
     surface: canvas_view::Surface,
     /// Where the shell's regions go this frame.
     shell: canvas_view::Regions,
+    sides: canvas_view::Sides,
     fields: canvas_view::Fields,
     /// The window just came to front: repos are looked at again once (`track_folders`).
     folders_stale: bool,
@@ -646,6 +648,7 @@ impl AppWindow {
             renders: 0,
             pane_rev: 0,
             spinner: cx.new(|_| canvas_view::Spinner::default()),
+            pulse: cx.new(|_| canvas_view::Pulse::default()),
             header_fade: cx.new(|_| ai_elements::FadeIn::new()),
             canvas_state: canvas_view::State::load(),
             core,
@@ -744,6 +747,7 @@ impl AppWindow {
             chat_view: None,
             surface: canvas_view::Surface::new(cx),
             shell: Default::default(),
+            sides: Default::default(),
             fields: Default::default(),
             folders_stale: false,
             _wake_on_notify: None,
@@ -5565,7 +5569,10 @@ impl AppWindow {
 
     fn render_overlays(&self, viewport: Size<Pixels>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
-        let mut toast_y = 16.0;
+        // Above the bar and beside the orchestrator, window px.
+        let [toast_x, toast_bottom] = self.shell.toast(canvas_view::scale()).filter(|_| self.has_canvas())
+            .unwrap_or([16., 16.].map(|n| n * settings::zoom()));
+        let mut toast_y = 0.;
         // Windows under dialogs, popups and toasts; each kind in the order opened
         // (a window pressed last is last: on top).
         let order = self.overlays.iter().filter(|o| o.kind == OverlayKind::Window).chain(self.overlays.iter().filter(|o| o.kind != OverlayKind::Window));
@@ -5641,7 +5648,7 @@ impl AppWindow {
                     );
                 }
                 OverlayKind::Toast => {
-                    out.push(div().absolute().right(settings::z(16.0)).bottom(settings::z(toast_y)).child(body).into_any_element());
+                    out.push(div().absolute().right(px(toast_x)).bottom(px(toast_bottom) + settings::z(toast_y)).child(body).into_any_element());
                     // Its height as last drawn (an expanded toast is taller); 72 before the first frame.
                     let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).map(|b| f32::from(b.size.height) / settings::zoom());
                     toast_y += drawn.unwrap_or(72.0) + 8.0;
@@ -6048,6 +6055,7 @@ impl Render for AppWindow {
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
         self.place_shell(window);
+        self.move_sides(window, cx);
         self.sync_fields(window, cx);
         self.sync_viewport(window, cx);
         // Window size and toolbar or status coverage determine the area the split tree fills.
