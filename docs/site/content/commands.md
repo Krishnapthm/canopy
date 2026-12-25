@@ -616,7 +616,7 @@ Save a pane as drawn on screen to a PNG (default: &lt;temp>/canopy/&lt;pane>.png
 
 ## `canvas.pane_open`
 
-Point a browser or simulator pane at a target. A browser loads an HTTP(S) address, an absolute local path or a file URL in its active tab and makes it Home. Pass tab: new to open the URL in a new browser tab. A bare localhost:3000 uses http. Open URL without a target focuses the address field when a browser pane is given or selected. A sim takes a udid or "booted" (refreshing the screenshot when already showing that device) or a URL to open on its device, booting it first; the reply waits for the device and includes name, runtime, state and url, or a screenshot path when no url was opened. A browser reply waits until the page has loaded and adds title.
+Point a browser or simulator pane at a target. A browser loads an HTTP(S) address, an absolute local path or a file URL and makes it Home. Pass tab: new to open the URL in a new browser pane next to it (the next tab when it is docked); the reply names that pane. A bare localhost:3000 uses http. Open URL without a target focuses the address field when a browser pane is given or selected. A sim takes a udid or "booted" (refreshing the screenshot when already showing that device) or a URL to open on its device, booting it first; the reply waits for the device and includes name, runtime, state and url, or a screenshot path when no url was opened. A browser reply waits until the page has loaded and adds title.
 
 | Argument | Required |
 |---|---|
@@ -626,7 +626,7 @@ Point a browser or simulator pane at a target. A browser loads an HTTP(S) addres
 
 ## `canvas.browser_tab_new`
 
-Open a new tab in a browser pane. Pass an HTTP(S) address, an absolute local path or a file URL, or omit url for an empty tab. Replies with pane and tab. With no pane and no single browser pane selected, runs canvas.new.
+Open another browser pane next to one: the next tab when it is docked, else beside it on the canvas, with its color and wires. Pass an HTTP(S) address, an absolute local path or a file URL, or omit url for an empty page. Replies with the new pane and tab. With no pane and no single browser pane selected, runs canvas.new.
 
 | Argument | Required |
 |---|---|
@@ -635,7 +635,7 @@ Open a new tab in a browser pane. Pass an HTTP(S) address, an absolute local pat
 
 ## `canvas.browser_tab_close`
 
-Close a tab in a browser pane. Without tab, closes the active tab. Closing the last tab closes the pane. With no pane and no single browser pane selected, runs tab.close if bound.
+Close a browser pane. tab, when given, must be its page's id. With no pane and no single browser pane selected, runs tab.close if bound.
 
 | Argument | Required |
 |---|---|
@@ -644,7 +644,7 @@ Close a tab in a browser pane. Without tab, closes the active tab. Closing the l
 
 ## `canvas.browser_tab_select`
 
-Switch to a browser tab by id. Pass pane or use the selected browser pane.
+Bring a browser pane forward: its tab when docked, else select it. tab is its page's id (t1 for a new pane). Pass pane or use the selected browser pane.
 
 | Argument | Required |
 |---|---|
@@ -709,7 +709,7 @@ Save a browser pane's page to &lt;temp>/canopy/&lt;pane>.png and toast the path 
 
 ## `canvas.browser_external`
 
-Open a browser pane's page, or the tab named by tab, in the system browser (pane, else the selected pane).
+Open a browser pane's page in the system browser (pane, else the selected pane). tab, when given, must be its page's id.
 
 | Argument | Required |
 |---|---|
@@ -743,7 +743,7 @@ Expand a browser pane's live page into a tab that fills the canvas area, or coll
 
 ## `canvas.browser_pop`
 
-Pop a browser pane out into its own window with the same header, every tab moving with it, or bring it back (pane, else the selected pane). The pane shows "Popped out" meanwhile.
+Pop a browser pane out into its own window with its address bar, or bring it back (pane, else the selected pane). The pane shows "Popped out" meanwhile.
 
 | Argument | Required |
 |---|---|
@@ -759,7 +759,7 @@ Set how long browser panes keep cookies and site data: until_quit or forever.
 
 ## `canvas.browser_links`
 
-Set where HTTP and HTTPS links clicked in terminals open: built_in (a browser tab) or default (the system browser).
+Set where HTTP and HTTPS links clicked in terminals open: built_in (a browser pane) or default (the system browser).
 
 | Argument | Required |
 |---|---|
@@ -817,7 +817,7 @@ For canopy hook visual: the agent in terminal just used a tool in cwd. Visuals c
 
 ## `canvas.browser_open_file`
 
-Pick an .html or .htm file and open it in a new tab of a browser pane (pane, else the selected pane). Opens a native picker for the person at the window.
+Pick an .html or .htm file and open it in a browser pane (pane, else the selected pane): in that one while it is empty, else in a new one next to it. Opens a native picker for the person at the window.
 
 | Argument | Required |
 |---|---|
@@ -1133,6 +1133,14 @@ Go into a space and show one of its file tabs.
 |---|---|
 | `space` | yes |
 | `path` | yes |
+
+## `panel.show`
+
+Show a tab of this space: a file path, pane:&lt;id>, or mod:&lt;kind> for that pane's tab, docking a new one if there is none.
+
+| Argument | Required |
+|---|---|
+| `tab` | yes |
 
 ## `panel.close_tab`
 
@@ -1703,9 +1711,21 @@ Toggle the command palette: every command by name, with its key; calling again c
 
 No arguments.
 
+## `usage.open`
+
+Show every agent's plan limits under the tab row's arrow; calling again closes it.
+
+No arguments.
+
 ## `usage.refresh`
 
 Reread every agent's plan limits in the open Usage popup.
+
+No arguments.
+
+## `quick_commands.open`
+
+Show the quick commands under the tab row's arrow; calling again closes it.
 
 No arguments.
 
