@@ -3,7 +3,7 @@ title: traces and evals
 description: See what the orchestrator did, what it cost, and whether a change helped.
 ---
 
-A trace records each turn: how long it took, the tokens it used, what ran and what failed. An eval is a set of tasks with a right answer. Both stay on your Mac.
+A trace records each turn of Canopy's orchestrator (the AI chat beside the canvas): how long it took, the tokens it used, what ran and what failed. An eval is a set of tasks with a right answer. Both stay on your Mac.
 
 ## record
 

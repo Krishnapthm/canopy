@@ -3,7 +3,7 @@ title: actions and approvals
 description: What the orchestrator can do, and when it stops to ask.
 ---
 
-The chat's orchestrator has two tools: one looks, one acts. Several actions travel together, so "open a terminal, start a helper and tile" is one step.
+Canopy's orchestrator, the AI chat beside the canvas, acts on your behalf and asks before risky steps. It has two tools: one looks, one acts. Several actions travel together, so "open a terminal, start a helper and tile" is one step.
 
 ## actions
 
@@ -18,7 +18,7 @@ The chat's orchestrator has two tools: one looks, one acts. Several actions trav
 | Type and write | [Sync input](canvas#sync-typing) on or off, add to a note or replace its text |
 | Adjust | Settings, [memory](memory), and your [rules and instructions](instructions) |
 
-**Interrupt** cancels the turn an agent is working on and keeps the agent. **Stop** ends the agent and closes its pane. Interrupting works for Claude Code and Codex, whose key for it Canopy knows.
+**Interrupt** cancels the turn (one round of work) an agent is on and keeps the agent. **Stop** ends the agent and closes its pane. Interrupting needs an agent that reports it is working, and Canopy says so if it cannot confirm that the turn stopped.
 
 A message to several agents goes to each in turn. If one cannot be reached the others still get it, and you are told who did and who did not.
 
@@ -36,7 +36,13 @@ Before it ends an agent, closes a terminal or a space, closes a pane that Undo c
 
 ![An approval card with Deny, Always allow and Allow buttons](shots/orchestrator-approval)
 
-Adding to a note keeps your words, so it does not ask. **Always allow** stops asking for that kind of action only, and saves it in `orchestrator.allow`. It never covers replacing your words. Changing a guarded setting and writing rules, instructions or memory always ask, even with `orchestrator.confirm = "never"`. Closing a space always asks too unless it is `never`, and so does text starting with `/` or `!`, which an agent runs as a command. Set `orchestrator.confirm = "always"` to approve every change.
+Adding to a note keeps your words, so it does not ask. **Always allow** stops asking for that kind of action only, and saves it in `orchestrator.allow`. It never covers replacing your words. Changing a guarded setting (one that affects what agents may do or where data goes, such as `voice`) and writing rules, instructions or memory always ask, even with `orchestrator.confirm = "never"`. Closing a space, replacing your words and sending text that starts with `/` or `!` (an agent runs it as a command) ask unless it is `never`. Set `orchestrator.confirm = "always"` to approve every change.
+
+After you [dictate](voice) a message, anything destructive and any message to 3 or more agents asks, whatever you allowed before.
+
+## how it works
+
+An agent is a program that an AI model drives, so it can misread a request or pick the wrong pane. The orchestrator can only do what is in its fixed list of actions, and Canopy, not the model, decides which of them wait for your click. The more an action could lose, the more likely it is to ask.
 
 ## reports
 

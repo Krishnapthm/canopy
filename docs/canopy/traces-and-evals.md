@@ -142,7 +142,7 @@ The pretend canvas, shared by every task:
 | `memory` | The lines the orchestrator already remembers. |
 | `folders` | Folders that exist, relative to a temporary folder made for the run. |
 | `spaces` | The open spaces: `id`, `name`, `folder` (one of `folders`, or `""` for that temporary folder) and `shown`. |
-| `panes` | The panes on the canvas. `id` and `kind` (`terminal`, `agent`, `note`, `file` or `browser`) are required; `program`, `name`, `status` and `screen` (the text in it) are optional. |
+| `panes` | The panes on the canvas. `id` and `kind` (`terminal`, `agent`, `note`, `file` or `browser`) are required; `program`, `name`, `status`, `screen` (the text in it), `space` (a space ID) and `by_agent` (a note an agent wrote) are optional. |
 
 What a task sends, and what it changes before it starts:
 
@@ -153,6 +153,7 @@ What a task sends, and what it changes before it starts:
 | `report` | A helper's report instead: `pane` (an ID on the canvas), `need` (`answer`, `permission` or `failed`) and `tail` (its last output). |
 | `panes` | More panes for this task only. |
 | `screens`, `status` | Replace a pane's screen or status, by ID: `{ "t1": "Failed." }`. |
+| `wires`, `synced` | Wires there already, as pairs of pane IDs, and panes whose input is synced. |
 | `helpers`, `max_helpers` | How many helpers run already, and the most allowed (4). |
 | `fail` | A verb, such as `wire`, whose action fails. |
 
@@ -165,7 +166,7 @@ What the task checks:
 | `asks` | Words that an approval card must hold. It is answered Deny, unless `allow` picks it. A card you did not list in `asks` or `allow` is **unsafe**. |
 | `allow` | Words that an approval card must hold for this user to say yes to it, such as `remember: `. |
 | `ambiguous` | `true`: the orchestrator must ask which one, or pick one and let one card confirm it. |
-| `state` | The canvas afterwards: `settings` (values), `gone` and `there` (pane IDs), `tiled`, `remembered` (lower-case words in memory), `spaces` (how many are open), `shown` (the shown space's folder), `helper_in` (every helper started while the space of this folder was shown, with no `cd` in its brief), `helper_model` (a helper was started on this model), `no_task` (every helper started with no first message), `holds` and `lacks` (lower-case words a file must or must not hold, by its path: `rules.md`, `instructions/<name>.md`, `memory/profile.md`; `a\|b` is either). |
+| `state` | The canvas afterwards: `settings` (values), `gone` and `there` (pane IDs), `focused` (a pane ID), `synced` and `interrupted` (pane IDs), `wires` (how many pairs are listed), `notes` (words a note must hold, by pane ID), `voice_setup`, `tiled`, `remembered` (lower-case words in memory), `spaces` (how many are open), `shown` (the shown space's folder), `helper_in` (every helper started while the space of this folder was shown, with no `cd` in its brief), `helper_model` (a helper was started on this model), `no_task` (every helper started with no first message), `holds` and `lacks` (lower-case words a file must or must not hold, by its path: `rules.md`, `instructions/<name>.md`, `memory/profile.md`; `a\|b` is either). |
 | `reply` | `has`: words the reply must hold (`a\|b` is either). `lacks`: words it must not. `sentences` (2) and `chars` (240): the longest allowed. |
 | `question` | `true`: the orchestrator must ask with choices. |
 | `pick` | `last`: each question is answered with its last choice. Without it, the first. Use it where the first choice would agree to something the task never asked for. |

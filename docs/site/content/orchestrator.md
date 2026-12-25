@@ -3,7 +3,7 @@ title: orchestrator
 description: One conversation per project that runs the canvas for you.
 ---
 
-The orchestrator is a chat beside your canvas. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
+Canopy's orchestrator is an AI chat beside your canvas, the space where your terminals and agents sit. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
 
 ![The orchestrator chat beside a canvas of agent panes](shots/orchestrator)
 
@@ -49,7 +49,7 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 - **Expand orchestrator** fills the window.
 - Set `orchestrator.side = "left"` to move it across.
 - **+** adds [attachments](attachments) to a message.
-- The microphone [dictates](voice) a message.
+- The microphone button [dictates](voice) a message: your speech becomes text in the input.
 - `Up` in the input brings back your earlier messages.
 - Click the quiet line above a reply to read its reasoning and steps.
 - **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory** and **Edit instructions**.
