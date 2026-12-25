@@ -80,7 +80,8 @@ impl PaneFrame {
         let color = self.cell.and(self.color)?;
         if surface.elevation != Elevation::Glow { return None; }
         let z = |n: f32| px(n / crate::REM * f32::from(rem));
-        Some(div().absolute().inset_0().shadow(vec![BoxShadow {
+        // Out over the pane's clear 1 px border, or it would show as a pale line around the light.
+        Some(div().absolute().top(px(-1.)).bottom(px(-1.)).left(px(-1.)).right(px(-1.)).shadow(vec![BoxShadow {
             color: color.opacity(CELL_GLOW), offset: point(px(0.), z(-40.)), blur_radius: z(60.), spread_radius: z(-50.), inset: true,
         }]))
     }
