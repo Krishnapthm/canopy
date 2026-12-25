@@ -252,7 +252,7 @@ Pin a pane where it shows on screen, so it stays there while the canvas pans and
 
 ## `canvas.pane_set`
 
-Merge props (an object) into a mod pane's saved props; mods save their state with it, and a string props.text is what canopy pane read returns. Replies with nothing.
+Merge props (an object) into a mod pane's saved props; mods save their state with it, and a string props.text is what canopy pane read returns. An agent may fill an empty text, add to it and replace text it wrote itself, but not remove what the person wrote: keep that whole in the new text. Replies with nothing.
 
 | Argument | Required |
 |---|---|

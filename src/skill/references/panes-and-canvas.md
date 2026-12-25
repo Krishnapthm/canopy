@@ -20,6 +20,10 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 - The canvas and Files panel refresh open previews when the file changes, including
   after an atomic save.
 - A note's text is what `read` returns; mods save it with `canvas.pane_set`.
+- To write in a note: `canopy do canvas.pane_set '{"pane":"<id>","props":{"text":"..."}}'`.
+  Text the person wrote must stay whole in the new text: read it, then send it unchanged
+  with yours before or after. You may replace text you wrote yourself. A note with text is
+  the person's to close.
 - Panes opened from a Canopy terminal are placed beside and wired to it by default; pass
   `--no-wire` to leave the new pane unwired.
 - Panes you open never move the person's camera. One far off screen gets a toast.

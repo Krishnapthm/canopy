@@ -140,6 +140,9 @@ pub(super) struct State {
     modes: HashMap<(FileHost, String), FileMode>,
     /// Canvas file panes (by id) with unsaved text. The panel's draft is `dirty`.
     card_drafts: HashSet<String>,
+    /// The text an agent last wrote into each mod pane with `canvas.pane_set`, until someone else
+    /// changes it: what an agent may replace.
+    agent_text: HashMap<String, String>,
     switching_branches: HashSet<std::path::PathBuf>,
     /// The code block text last copied from a Markdown preview, shown with a check until its
     /// timer clears it.
@@ -425,6 +428,7 @@ impl State {
             active_dock: Default::default(),
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
+            agent_text: HashMap::new(),
             switching_branches: HashSet::new(),
             copied_code: None,
             dirty: HashMap::new(),
