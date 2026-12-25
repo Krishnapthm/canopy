@@ -33,7 +33,7 @@ pub const PILL_WIDTH: f32 = 220.;
 /// A space's card on Home at zoom 1.
 pub const SPACE_CARD: Point = [260., 120.];
 /// The header strip of an expanded cell at zoom 1: the pill's one-line height.
-pub const HEADER: f32 = 36.;
+pub const HEADER: f32 = 40.;
 /// A browser pane's header: a row of tabs over a row of navigation and the address field.
 pub const BROWSER_HEADER: f32 = 66.;
 /// The header height of a pane of this kind, in screen px at every zoom (0 without one).

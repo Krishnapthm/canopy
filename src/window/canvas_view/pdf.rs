@@ -388,37 +388,13 @@ impl AppWindow {
             .into_owned();
         let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
         let target = Target::Pdf(path.to_path_buf());
-        let header = self.comment_header(&target, cx).map(|comments| {
-            div()
-                .h_full().px(wpx(12.))
-                .flex()
-                .items_center()
-                .gap(wpx(8.))
-                .child(
-                    svg()
-                        .path("icons/file-text.svg")
-                        .size(wpx(16.))
-                        .text_color(c("foreground")),
-                )
-                .child(div().min_w_0().truncate().child(title.clone()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(c("muted-foreground"))
-                        .child(detail.clone()),
-                )
-                .child(comments)
-                .child(self.pane_color_swatch(&card.id, cx))
-                .into_any_element()
-        });
+        let comments = self.comment_header(&target, cx).map(|comments| HeaderExtra::Trailing(comments.into_any_element()));
         Some(self.pane_card(
             card,
             "icons/file-text.svg".into(),
             title,
             detail,
-            header,
+            comments,
             body.into_any_element(),
             camera,
             cx,

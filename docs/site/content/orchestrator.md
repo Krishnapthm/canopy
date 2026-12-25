@@ -67,7 +67,7 @@ A project or **New thread** picked in the header during a turn waits the same wa
 
 ## terminal agent
 
-Any agent in a terminal can take the role. Click **Make orchestrator** (the crown) on its helper bar. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role at a time.
+Any agent in a terminal can take the role. Right-click it and choose **Make orchestrator**. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role at a time.
 
 Its risky actions [ask you first](actions-and-approvals#approvals).
 

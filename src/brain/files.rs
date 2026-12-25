@@ -236,4 +236,4 @@ pub fn codex_input(prompt: &Prompt) -> Value {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

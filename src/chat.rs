@@ -781,13 +781,13 @@ impl Chat {
     /// The space the running turn's actions went to, if they left the thread's.
     pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
 
+    /// The spaces as last given, with the names the header shows.
+    pub fn spaces(&self) -> &[(Project, String)] { &self.spaces }
+
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
     /// While the chat is busy it keeps its thread, whoever switched: it follows the space shown,
     /// and makes a pick that waited, when all of it has ended. Only a switch of the turn's own
     /// says where the turn went ([`Chat::going`]).
-    /// The spaces as last given, with the names the header shows.
-    pub fn spaces(&self) -> &[(Project, String)] { &self.spaces }
-
     pub fn set_spaces(&mut self, mut spaces: Vec<(Project, String)>, active: Project) -> bool {
         self.shown = active.clone();
         if self.busy() {

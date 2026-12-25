@@ -311,8 +311,6 @@ export interface ModPaneManifest {
   min?: [number, number];
   /** Open as a tab that can move to the canvas. Defaults to false. */
   dock?: boolean;
-  /** The body scrolls, so the wheel follows the pane once entered. Defaults to false. */
-  scroll?: boolean;
 }
 
 /** Pane kinds and the `canopy pane` verbs they answer. Open image and pdf through kind file.

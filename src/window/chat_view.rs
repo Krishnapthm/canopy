@@ -496,10 +496,6 @@ pub(in crate::window) fn file_in(folder: &Path, token: &str) -> Option<PathBuf> 
     (path.starts_with(folder.canonicalize().ok()?) && path.is_file()).then_some(path)
 }
 
-fn status_color(status: Status) -> Hsla {
-    c(match status { Status::Idle => "muted", Status::Working => "working", Status::Waiting => "blocked", Status::Failed => "ansi1" })
-}
-
 struct OpenMenu { view: Entity<ai::Menu>, _events: Subscription }
 
 pub(in crate::window) struct ChatPane {
@@ -821,11 +817,9 @@ impl ChatPane {
         let s = self.state.as_ref();
         let project = s.map_or("General", |s| s.project.name.as_str()).to_owned();
         let follows = if s.is_none_or(|s| s.follow) { "follows space" } else { "pinned" };
-        let status = s.map_or(Status::Idle, |s| s.project.status);
         div().flex().min_w_0()
             .child(ai::Button::new("chat-project").variant(ai::Variant::Ghost).size(ai::ButtonSize::Sm).picker().shrink().label(format!("Project: {project}, {follows}"))
                 .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| this.toggle_projects(event.is_keyboard(), window, cx)))
-                .when(status != Status::Idle, |b| b.child(div().size(u(8.)).flex_none().rounded_full().bg(status_color(status))))
                 .child(div().min_w_0().pr(u(10.)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.foreground)
                     .child(ai::Label::new("chat-project-name", project, t.surfaces.panel.background)))
                 .child(div().flex_none().font_weight(gpui::FontWeight::MEDIUM).text_color(t.faint).child(follows))

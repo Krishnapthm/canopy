@@ -189,8 +189,8 @@ impl AppWindow {
         self.canvas_state.visual_stills.insert(path, still);
     }
 
-    /// Double-click on an HTML visual: live in its pane, or in the system browser.
-    fn go_live(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Entering an HTML visual: live in its pane, or in the system browser.
+    pub(super) fn go_live(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
         if pane.active_tab().is_some() && self.person.visuals_open_live == settings::OpenLive::Pane {
             if let Err(error) = self.wake_browser_result(id, window, cx) {

@@ -778,10 +778,11 @@ successful reload.
 
 - `pane.header.position`: `"top"` (default), `"bottom"` or `"hidden"` on expanded terminal and agent panes.
 - `pane.header.buttons`: `"hover"` shows controls on hover or selection. Also accepts `"always"` and `"never"`.
-- `pane.header.button_list`: ordered list, default `["split_right", "split_down", "zoom", "close"]`.
-- `pane.header.show_grip`: show the move grip (default true). Drop the grip onto another tiled pane to swap positions.
+- `pane.header.button_list`: the header buttons shown on hover, in order, default `["color", "open_as_tab", "fit", "close"]`. Also `split_right`, `split_down`, `zoom`, `connect`, `orchestrator`, `source`, `search`. Each shows only where it applies; every other action is in the pane's right-click menu.
+- `pane.header.show_grip`: show the swap grip in tile view (default true). Drop it onto another tiled pane to swap positions.
 - `pane.header.show_status`: show agent activity on the header (default true).
-- `pane.header.height`: header height at 100% zoom in px (default 36, range 20..48).
+- `pane.header.show_number`: show each pane's number at the start of its header (default true).
+- `pane.header.height`: header height at 100% zoom in px (default 40, range 20..48).
 - `pane.helper.position`: preferred helper bar edge, `"top"` (default) or `"bottom"`.
 - `pane.title.format`: header name template, default `"{name}"`.
 - `pane.title.detail`: header detail template, default `"{cwd} · {branch}"`; the separator is omitted without a branch. Both templates accept `{name}`, `{program}`, `{title}`, `{cwd}`, `{branch}`, `{agent}`, and `{status}`.
@@ -800,10 +801,10 @@ successful reload.
 - `tile.restore_dock`: bring both back on leaving (default true).
 - `tile.hide_toolbar`: hide the floating toolbar (default true).
 - `tile.above_status`: stop splits above the status strip (default true).
-- `canvas.focus_border_color`: border of the selected or entered pane on the free canvas, a theme token or hex color (default `"tint-gray"`). `tile.focus_border_color` is the tile view's.
+- `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). `tile.focus_border_color` is the tile view's.
 - `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
 - `tile.animate_drop`: slide the drag preview between targets (default true).
-- `canvas.corner_radius` and `tile.corner_radius`: corners in px (defaults 8 and 0, range 0..32).
+- `canvas.corner_radius` and `tile.corner_radius`: corners in px (defaults unset, which follows the layout, and 0; range 0..32).
 - `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
 - `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and `"tint-gray"`).
 - `tile.drop_color`: preview color while dragging a pane over another, a theme token or hex color (default `"#3b82f6"`).
@@ -822,7 +823,7 @@ successful reload.
 - `visuals.version_on`: when a visual's working file (`.canopy/visuals/<name>/index.<ext>`) is kept as a new version `v<n>.<ext>`: "turn" (default) once when an agent's turn ends, and before a restore; "save" on every saved change Canopy sees.
 - `visuals.keep`: versions kept per visual (default 50). The oldest are deleted after each new one; 0 keeps all.
 - `visuals.gitignore`: true (default) writes `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.
-- `visuals.open_live`: where an HTML visual goes live on double-click: "pane" (default) inside its pane, where the platform embeds a web view (macOS; Linux uses the system browser), or "external" for the system browser.
+- `visuals.open_live`: where an HTML visual goes live when entered: "pane" (default) inside its pane, where the platform embeds a web view (macOS; Linux uses the system browser), or "external" for the system browser.
 - `visuals.new_version_toast`: toast a visual's new version: "away" (default) only when its pane is off screen, "always" or "off".
 - `agents.open_plans`: true opens supported plan reviews in a tab. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve or Approve with comments in a Canopy plan review: `auto` (default), `accept_edits` or `manual`. Codex keeps its own chooser.
@@ -1040,13 +1041,13 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   in `mod.json` declares kind `mod:<name>`. Each shown pane gets one copy with
   `props().pane` set to its id. Save props with `canvas.pane_set`; a string
   `props.text` is returned by `canopy pane read`. Actions declare
-  `{icon, label, command, args}` and run with the pane selected, before Connect
-  and Close in the shared helper bar. `header` (true), `size` ([320, 240]) and `min`
+  `{icon, label, command, args}` and run with the pane selected, from its right-click
+  menu (the panel header for a tab). `header` (true), `size` ([320, 240]) and `min`
   ([240, 120]) declare the pane's standard header, opening size and smallest resize, in
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
-  `"dock": true` opens the pane as a tab in front of the canvas and gives its helper bar
+  `"dock": true` opens the pane as a tab in front of the canvas and gives it
   Move to canvas and Open in panel (`canvas.pane_dock`); its copy runs while it is the
-  active tab. The note mod sets `"header": false`; `changes` sets `"dock": true` and `"scroll": true` (the wheel scrolls the pane once entered). See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
+  active tab. The note mod sets `"header": false`; `changes` sets `"dock": true`. Every mod pane is entered with a double-click, and its content then gets the presses and the wheel until Escape. See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
@@ -1340,6 +1341,11 @@ empty canvas or another cell, or Cmd+Esc / Ctrl+Esc (`canvas.mode`), leaves it. 
 shows keys on the toolbar and helper bars, even while a terminal has focus. Expanded cells are
 100 x 30 cells by default, neighbours give way; `x` or `canvas.expand` collapses, which puts the
 neighbours back. Drag any edge or corner of an expanded terminal or boxed pane to resize it.
+Every other pane is entered by a double-click too. Until then a drag anywhere on it moves it and the
+wheel pans; entered, it keeps the wheel even at the ends of its content. Cmd+Esc or Ctrl+Esc leaves
+any pane, and Esc also leaves a file, image, PDF, note, simulator or mod pane (a terminal or web
+page keeps Esc). Each header starts with the pane's number; hover shows its buttons, and Connect
+shows the + dots on every pane.
 The terminal grid refits during a resize. A moved pane or space card that touches a canvas edge pans the canvas that way, faster the further it is pushed; a resize pans when the pointer nears an edge.
 Wheel or two-finger scroll pans over the canvas and unentered panes, while an entered terminal
 keeps plain scroll. Pinch and Cmd+scroll (Ctrl+scroll elsewhere) zoom the canvas. `canvas.expand {terminal?}` toggles
@@ -1636,7 +1642,7 @@ Visuals are what agents draw to show the person something, kept with every versi
 gif or html; the newest wins), `v<n>.<ext>` the versions (see `visuals.*` in config.toml) and
 `drawn-by.json` the agent session that drew it. Canopy teaches no drawing: agents use their own
 skills. A visual pane (kind `visual`) draws SVG and images natively and keeps the last good
-render while a new file fails; HTML shows a still and goes live on double-click. The
+render while a new file fails; HTML shows a still and goes live when entered (double-click). The
 `canopy hook visual` PostToolUse hook (and, without hooks, a turn end) opens changed visuals in
 panes wired to the agent. Region comments on an SVG name the element ids under them; a send
 is one message, `visual <name> <version> (@file)` then numbered lines. With no wired agent

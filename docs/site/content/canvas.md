@@ -18,7 +18,7 @@ Inside a terminal, scrolling moves its output. Pinch still zooms the canvas.
 
 Click a pane to select it, and `Shift`+click to add more. Drag empty canvas to draw a selection box.
 
-Drag a pane to move it, and its neighbors step aside. Terminal, file and PDF panes drag from anywhere until you double-click inside them. Drag an edge or corner to resize.
+Drag a pane to move it, and its neighbors step aside. A pane drags from anywhere until you [double-click into it](panes#enter-and-leave). Drag an edge or corner to resize.
 
 ## arrange
 
@@ -54,10 +54,10 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | --- | --- | --- |
 | `color` | unset | Canvas background; unset follows the theme. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
-| `focus_border_color` | `"tint-gray"` | Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa]. |
+| `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
 | `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
-| `corner_radius` | `8.0` | Pane corner radius on the free canvas in px (0..32). |
+| `corner_radius` | unset | Pane corner radius on the free canvas in px (0..32); unset follows the layout. |
 | `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
 | `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
 | `space_fill` | `0.04` | Space card tint on Home (0..1). |

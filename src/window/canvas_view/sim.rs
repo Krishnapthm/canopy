@@ -412,7 +412,9 @@ impl AppWindow {
                 self.new_sim_view(pane).pending.notice = Some(reason.clone());
                 self.refresh_sim(pane, false, window, cx);
             }
+            // Escape on a device screen also leaves the entered pane.
             SimEvent::FocusCanvas => {
+                if self.canvas_state.entered() == Some(pane) { self.canvas_keyboard("canvas.mode", &json!({}), true, window, cx); }
                 self.focus.focus(window, cx);
                 window.activate_window();
             }
@@ -868,6 +870,16 @@ impl AppWindow {
             self.canvas_state.sims.get(&pane.id).is_some_and(|view|
                 view.popped.is_none() && matches!(view.screen, Screen::Shot(_) | Screen::Loading) &&
                     view.live.as_ref().is_none_or(|screen| pane.sim() == Some(screen.read(cx).device.udid.as_str())))
+    }
+
+    /// Gives a device's screen the keyboard, when it shows one.
+    pub(super) fn focus_sim(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(screen) = self.canvas_state.sims.get(id).and_then(|view| view.live.clone()) {
+            screen.update(cx, |screen, cx| screen.take_keyboard(window, cx));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (id, window, cx);
     }
 
     /// The body of a sim pane: its device, or what stands in for it.

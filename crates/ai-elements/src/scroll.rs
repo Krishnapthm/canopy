@@ -48,16 +48,21 @@ pub(crate) fn fades(scrolled: Pixels, max: Pixels, deepest: Pixels) -> [Pixels; 
 impl RenderOnce for ScrollFade {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let handle = self.handle.unwrap_or_else(|| window.use_keyed_state((self.id.clone(), "scroll"), cx, |_, _| ScrollHandle::new()).read(cx).clone());
-        let deepest = u(FADE).to_pixels(window.rem_size());
         let (background, scrolled) = (self.background, handle.clone());
         let mut root = div().relative().flex().flex_col().overflow_hidden();
         root.style().refine(&self.style);
         root.child(div().id(self.id).flex().flex_col().flex_1().min_h_0().overflow_y_scroll().track_scroll(&handle).children(self.children))
-            .child(canvas(|_, _, _| {}, move |bounds, _, window, _| {
-                let depths = fades(-scrolled.offset().y, scrolled.max_offset().y, deepest);
-                paint_fades(window, bounds, background, depths);
-            }).absolute().inset_0())
+            .child(edge_fades(background, move |_| (-scrolled.offset().y, scrolled.max_offset().y)))
     }
+}
+
+/// Fades the edges of something that scrolls itself, laid over it: `at` answers how far down it
+/// is scrolled and how far it can be.
+pub fn edge_fades(background: Hsla, at: impl FnOnce(&App) -> (Pixels, Pixels) + 'static) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |bounds, _, window, cx| {
+        let (scrolled, max) = at(cx);
+        paint_fades(window, bounds, background, fades(scrolled, max, u(FADE).to_pixels(window.rem_size())));
+    }).absolute().inset_0()
 }
 
 #[cfg(test)]

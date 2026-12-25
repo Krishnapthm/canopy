@@ -10,6 +10,55 @@ fn direction(value: &str) -> Option<canophy::Point> {
 }
 
 impl AppWindow {
+    /// Laws 10 and 11: every pane is entered the same way, and `canophy::Enter` says what that
+    /// gives. Terminals go through `canvas.enter`, which also expands their pill.
+    pub(super) fn enter_pane(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id).cloned() else { return };
+        self.canvas_state.selected = vec![id.to_owned()];
+        self.canvas_state.wire.selected = None;
+        if pane.terminal().is_some() { return self.canvas_keyboard("canvas.enter", &json!({}), person, window, cx); }
+        self.focus.focus(window, cx);
+        match canophy::traits(&pane.kind).enter {
+            canophy::Enter::Opens => {
+                let transcript = crate::wire::sub_parts(id).and_then(|(parent, sub)| self.canvas_state.subs.get(parent)?.iter().find(|s| s.id == sub)?.transcript.clone());
+                let Some(path) = transcript else { return self.fail("sub-agent transcript is not available yet"); };
+                self.open_preview(json!({"path":path}), true, window, cx);
+            }
+            canophy::Enter::Program | canophy::Enter::Content => {
+                self.canvas_state.mode = false;
+                self.enter_zoom(id, person, window, cx);
+                match &pane.kind {
+                    // An empty tab waits for an address; a page wakes.
+                    canvas::Kind::Browser { .. } => {
+                        let woke = match self.browser_url(id) {
+                            Ok(url) if url.is_empty() => self.focus_browser_url(id, cx),
+                            Ok(_) => self.wake_browser_result(id, window, cx),
+                            Err(error) => Err(error),
+                        };
+                        if let Err(error) = woke { self.toast(Toast { title: "Page not opened".into(), body: Some(error), level: Level::Error, action: None }, window, cx); }
+                    }
+                    canvas::Kind::Visual { .. } => self.go_live(id, window, cx),
+                    canvas::Kind::Sim { .. } => self.focus_sim(id, window, cx),
+                    canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. }
+                    | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } => {}
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether Escape would leave the pane entered now.
+    pub(in crate::window) fn escape_leaves_pane(&self) -> bool {
+        self.has_canvas() && self.canvas_state.entered().is_some_and(|id| {
+            !self.canvas_state.doc.docked(id) && self.canvas_state.doc.panes.iter().any(|p| p.id == id && canophy::escape_leaves(&canophy::traits(&p.kind)))
+        })
+    }
+
+    /// Whether marks are being made on a pane, which takes presses then without being entered.
+    pub(super) fn annotating(&self, id: &str) -> bool {
+        self.canvas_state.annotation_starts.contains_key(id) || self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating())
+    }
+
     /// Intercept mode keys before GPUI actions or terminal input can consume them. Unbound keys
     /// are swallowed unless they carry ctrl, alt or cmd: those go on to the normal keymap (quit,
     /// the reset key), and the canvas holds the focus, so no terminal sees them.
@@ -84,6 +133,8 @@ impl AppWindow {
         match name {
             "canvas.mode" => {
                 // Leaves the entered cell (it stays selected), or gives the canvas the keyboard.
+                // A live page left behind would keep taking the pointer, so it rests.
+                if let Some(id) = self.canvas_state.entered().map(str::to_owned) { self.rest_live_browser(&id, cx); }
                 if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.space_down = false;
@@ -129,23 +180,25 @@ impl AppWindow {
                         self.go_room(Some(key), window, cx);
                         return;
                     }
-                    if let Some((parent, id)) = crate::wire::sub_parts(&key) {
-                        let path = self.canvas_state.subs.get(parent).into_iter().flatten().find(|s| s.id == id).and_then(|s| s.transcript.clone());
-                        let Some(path) = path else { return self.fail("sub-agent transcript is not available yet"); };
-                        self.open_preview(json!({"path":path}), true, window, cx);
-                    } else if self.canvas_state.doc.panes.iter().any(|c| c.id == key && c.terminal().is_some()) {
+                    let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == key);
+                    let terminal = pane.is_some_and(|p| p.terminal().is_some());
+                    let file = pane.and_then(|p| p.file()).map(str::to_owned);
+                    if terminal {
                         if !self.live.contains_key(&key) { return self.fail("no running terminal"); }
                         if self.canvas_state.popped.contains_key(&key) {
                             self.pop_canvas(key.clone(), true, window, cx);
                         } else { self.set_expanded(&key, true, window, cx); }
                         if let Some(pane) = self.model.pane_of(&key) { self.model.focus_pane(&pane); }
                         if let Some(t) = self.focused_cell() { t.focus.focus(window, cx); }
-                    } else if let Some(path) = self.canvas_state.doc.panes.iter().find(|p| p.id == key).and_then(|p| p.file()).map(str::to_owned) {
-                        self.open_preview(json!({"path":path}), true, window, cx);
-                    }
-                    self.canvas_state.mode = false;
-                    if self.canvas_state.doc.panes.iter().any(|pane| pane.id == key && canophy::traits(&pane.kind).scrolls) {
+                        self.canvas_state.mode = false;
                         self.enter_zoom(&key, person, window, cx);
+                    } else if let Some(path) = file {
+                        // The keyboard opens a file as a tab; a double-click works in it on the canvas.
+                        self.open_preview(json!({"path":path}), true, window, cx);
+                        self.canvas_state.mode = false;
+                        self.enter_zoom(&key, person, window, cx);
+                    } else {
+                        self.enter_pane(&key, person, window, cx);
                     }
                 } else { self.canvas_state.mode = false; }
             }
