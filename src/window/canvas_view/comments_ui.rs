@@ -55,15 +55,24 @@ pub(super) fn on_enter(
     })
 }
 
-/// The shared dark card shown beside an anchored selection.
+/// The shared dark card shown beside an anchored selection. `voice` is its box's dictation,
+/// once the microphone was pressed.
 pub(super) fn card(
     comment: &crate::comments::Comment,
     input: &Entity<gpui_base::input::TextareaState>,
+    voice: Option<Entity<crate::voice::Dictation>>,
+    dictate: impl Fn(&mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
     delete: impl Fn(&mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
     send: impl Fn(&mut AppWindow, &mut Window, &mut Context<AppWindow>) + 'static,
     cx: &mut Context<AppWindow>,
 ) -> AnyElement {
     let id = format!("{:?}", comment.id);
+    let mic = super::dictate::mic(voice.as_ref().map(|v| v.read(cx)), cx);
+    let on = matches!(mic.state, ai_elements::MicState::Connecting | ai_elements::MicState::Listening);
+    let app = cx.weak_entity();
+    let mic = ai_elements::mic_button(SharedString::from(format!("comment-mic-{id}")), &mic, move |window, cx| {
+        let _ = app.update(cx, |this, cx| dictate(this, window, cx));
+    });
     div()
         .id(SharedString::from(format!("comment-card-{id}")))
         .flex()
@@ -78,6 +87,13 @@ pub(super) fn card(
         // Over an unentered pane's body, the card's controls still take the press.
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // Escape while recording stops and keeps the text; otherwise it stays the box's.
+        .when(on, |d| d.capture_action(move |_: &gpui_base::input::Escape, _, cx| {
+            if let Some(voice) = &voice {
+                voice.update(cx, |d, cx| d.stop(false, cx));
+                cx.stop_propagation();
+            }
+        }))
         .child(
             div()
                 .min_w(px(120.))
@@ -86,6 +102,7 @@ pub(super) fn card(
                 .text_color(c("foreground"))
                 .child(gpui_base::Textarea::new(input)),
         )
+        .child(mic)
         .child(icon_button(
             SharedString::from(format!("comment-delete-{id}")),
             "Delete comment",

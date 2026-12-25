@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, ClipboardEntry, Context, Edges, Entity, EntityInputHandler as _, EventEmitter,
+    AnyElement, App, Bounds, ClickEvent, ClipboardEntry, Context, Edges, ElementId, Entity, EntityInputHandler as _, EventEmitter,
     ExternalPaths, FocusHandle, Focusable, FontWeight, Image, IntoElement, KeyDownEvent, MouseButton, Pixels, Render, Role,
     SharedString, Subscription, Window, canvas, div, prelude::*,
 };
-use gpui_base::input::{Backspace, Enter, InputEditorStyle, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_base::input::{Backspace, Enter, Escape, InputEditorStyle, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
 use gpui_base::motion::Presence;
 use gpui_base::transition;
 
@@ -25,6 +25,41 @@ pub enum PromptStatus { #[default] Ready, Submitted, Streaming, Error }
 impl PromptStatus {
     /// Whether an answer is on its way, so the button stops it.
     pub fn generating(self) -> bool { matches!(self, Self::Submitted | Self::Streaming) }
+}
+
+/// What the microphone button shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MicState {
+    /// Voice is not set up.
+    Muted,
+    Ready,
+    /// Waiting for the provider: to connect, or for the last words.
+    Connecting,
+    Listening,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mic {
+    pub state: MicState,
+    /// Its name and shortcut, or what a press does.
+    pub tooltip: SharedString,
+}
+
+/// The dictation button of the composer and of a host's other text boxes. Pressing it leaves the
+/// keyboard where it is, so the box being dictated into keeps it.
+pub fn mic_button(id: impl Into<ElementId>, mic: &Mic, on_click: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let icon = match mic.state {
+        MicState::Muted => Icon::new("mic-off").size(GLYPH).into_any_element(),
+        MicState::Ready | MicState::Listening => Icon::new("mic").size(GLYPH).into_any_element(),
+        MicState::Connecting => Spinner::new().size(GLYPH).into_any_element(),
+    };
+    // Filled while it records, so that is never missed.
+    let variant = if mic.state == MicState::Listening { Variant::Default } else { Variant::Ghost };
+    div().flex_none().debug_selector(|| "mic".into())
+        .capture_any_mouse_down(|_, window, _| window.prevent_default())
+        .child(Button::new(id).variant(variant).size(ButtonSize::IconXs).label(mic.tooltip.clone()).tooltip(mic.tooltip.clone())
+            .on_click(move |_, window, cx| on_click(window, cx)).child(icon))
+        .into_any_element()
 }
 
 /// The icons of the footer's 24 px buttons.
@@ -45,6 +80,10 @@ pub enum PromptEvent {
     /// Send this. The input keeps both until the host calls [`PromptInput::clear`], so a failed send loses nothing.
     Submit { text: SharedString, attachments: Vec<Attachment> },
     Stop,
+    /// The microphone button was pressed.
+    Mic,
+    /// Escape while the microphone is on.
+    MicStop,
     /// Open the file picker and answer with [`PromptInput::add_attachments`].
     PickFiles,
     /// A menu item other than [`MenuItem::ATTACH`].
@@ -93,6 +132,7 @@ pub struct PromptInput {
     model: Option<Entity<ModelPicker>>,
     items: Vec<MenuItem>,
     tools: Option<Tools>,
+    mic: Option<Mic>,
     menu: Option<OpenMenu>,
     geometry: Rc<Cell<Geometry>>,
     _events: Subscription,
@@ -119,7 +159,7 @@ impl PromptInput {
         });
         Self {
             input, attachments: vec![], history: vec![], recall: None, previews: None, status: PromptStatus::Ready, disabled: false, submit_while_streaming: false,
-            width: Width::Regular, placement: Placement::default(), model: None, items: vec![MenuItem::add_attachments()], tools: None, menu: None, geometry: Rc::default(), _events: events,
+            width: Width::Regular, placement: Placement::default(), model: None, items: vec![MenuItem::add_attachments()], tools: None, mic: None, menu: None, geometry: Rc::default(), _events: events,
         }
     }
 
@@ -220,6 +260,14 @@ impl PromptInput {
 
     pub fn text(&self, cx: &App) -> SharedString { self.input.read(cx).value() }
 
+    /// The textarea, which dictation writes into.
+    pub fn input(&self) -> &Entity<TextareaState> { &self.input }
+
+    /// The microphone button beside submit; `None` draws none.
+    pub fn set_mic(&mut self, mic: Option<Mic>, cx: &mut Context<Self>) {
+        if self.mic != mic { self.mic = mic; cx.notify(); }
+    }
+
     pub fn attachments(&self) -> &[Attachment] { &self.attachments }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -246,7 +294,8 @@ impl PromptInput {
 
     pub fn menu_open(&self) -> bool { self.menu.as_ref().is_some_and(|menu| !menu.closing) }
 
-    fn submit(&mut self, cx: &mut Context<Self>) {
+    /// Submits the draft, as Enter does.
+    pub fn submit(&mut self, cx: &mut Context<Self>) {
         let text = self.text(cx);
         let steering = self.submit_while_streaming || !self.status.generating();
         if self.disabled || !steering || (text.is_empty() && self.attachments.is_empty()) { return; }
@@ -426,6 +475,11 @@ impl Render for PromptInput {
             }
         });
         let submit = div().flex_none().debug_selector(|| "prompt-submit".into()).child(self.submit_button(Variant::Default, cx));
+        let mic = self.mic.as_ref().filter(|_| !self.disabled).map(|mic| {
+            let this = cx.entity().downgrade();
+            mic_button("prompt-mic", mic, move |_, cx| { this.update(cx, |_, cx| cx.emit(PromptEvent::Mic)).ok(); })
+        });
+        let send = div().flex().flex_none().items_center().gap(u(4.)).children(mic).child(submit);
         let textarea = div().flex().flex_col().w_full().max_h(u(192.)).text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
 
         let group = div().id("prompt-input-group").role(Role::Group)
@@ -437,6 +491,12 @@ impl Render for PromptInput {
             .capture_action(cx.listener(Self::paste))
             .capture_action(cx.listener(Self::backspace))
             .capture_action(cx.listener(Self::enter))
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.mic.as_ref().is_some_and(|mic| matches!(mic.state, MicState::Connecting | MicState::Listening)) {
+                    cx.emit(PromptEvent::MicStop);
+                    cx.stop_propagation();
+                }
+            }))
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.walk(true, window, cx)))
             .capture_action(cx.listener(|this, _: &MoveDown, window, cx| this.walk(false, window, cx)))
             // The textarea reports a sending Enter and lets it through; unclaimed, it would type a newline.
@@ -460,7 +520,7 @@ impl Render for PromptInput {
         let group = group.children(header)
             .child(textarea.child(Textarea::new(&self.input)))
             // Held to the buttons' height: a taller model button stays centred on their line.
-            .child(footer().debug_selector(|| "prompt-footer".into()).child(row(inside).h(u(24.))).child(submit));
+            .child(footer().debug_selector(|| "prompt-footer".into()).child(row(inside).h(u(24.))).child(send));
         let body = div().flex().flex_col().w_full().min_w_0().child(group).children(under);
 
         let geometry = self.geometry.clone();

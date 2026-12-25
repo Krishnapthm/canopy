@@ -75,7 +75,7 @@ fn problem_report(message: &str, fix: Fix, plan: SwitchPlan, request: impl FnOnc
 
 impl AppWindow {
     /// Whether the chat is drawn now: in its surface, or as a `chat` block of the layout.
-    fn chat_shown(&self) -> bool {
+    pub(in crate::window) fn chat_shown(&self) -> bool {
         self.canvas_state.doc.orchestrator.open
             || self.chrome.walk().iter().any(|n| matches!(n.content(), Some(Content::Mod { name, .. }) if name == "chat"))
     }
@@ -94,6 +94,7 @@ impl AppWindow {
                 let view = cx.new(|cx| ChatPane::new(app, true, window, cx));
                 view.update(cx, |view, cx| view.set_prefs(&self.person, cx));
                 self.chat_view = Some(ChatSlot { view, stale: false });
+                self.voice_refresh(cx);
             }
         }
         cx.defer_in(window, |this, window, cx| this.run("chat.hello", json!({}), window, cx));
@@ -212,6 +213,7 @@ impl AppWindow {
                 self.chat_send(vec![self.chat.history()], cx);
                 if self.chat.listing.is_some() { self.chat_push_state(&profiles, cx); }
                 self.chat_refresh(window, cx);
+                self.voice_refresh(cx);
             }
             "chat.instructions" => match orchestrator::edit_instructions() {
                 Ok(path) => {
@@ -228,7 +230,8 @@ impl AppWindow {
             },
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
-                if files::split(body).1.is_empty() { return self.chat_message(body, vec![], &profiles, window, cx); }
+                let spoken = a.get("spoken").and_then(Value::as_bool) == Some(true);
+                if files::split(body).1.is_empty() { return self.chat_message(body, vec![], spoken, &profiles, window, cx); }
                 // One message's files at a time: a second Enter would send it twice. A retry
                 // after a fold is not held back by this.
                 if self.chat.loading { return; }
@@ -237,7 +240,7 @@ impl AppWindow {
                 self.chat_load(body, &profiles, window, cx, move |this, loaded, window, cx| {
                     this.chat.loading = false;
                     match (loaded, Profiles::load()) {
-                        (Ok(files), Ok(profiles)) => this.chat_message(&text, files, &profiles, window, cx),
+                        (Ok(files), Ok(profiles)) => this.chat_message(&text, files, spoken, &profiles, window, cx),
                         (Err(e), _) => this.chat_toast("Not sent", e, Level::Warning, Some(open_chat()), window, cx),
                         (_, Err(e)) => this.chat_toast("The chat cannot read its brains", e, Level::Error, Some(open_config()), window, cx),
                     }
@@ -637,7 +640,7 @@ impl AppWindow {
     }
 
     /// The person's message: starts the brain when the thread has none, then sends it.
-    fn chat_message(&mut self, text: &str, files: Vec<files::Part>, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
+    fn chat_message(&mut self, text: &str, files: Vec<files::Part>, spoken: bool, profiles: &Profiles, window: &mut Window, cx: &mut Context<Self>) {
         if !files.is_empty() && self.chat.question_waiting() {
             return self.chat_toast("Not sent", "The question above takes text only. Answer it, then send the files.".into(), Level::Info, Some(open_chat()), window, cx);
         }
@@ -666,6 +669,8 @@ impl AppWindow {
         // A turn under way keeps its brain, also when the config now names another.
         let name = self.chat.live_brain().map_or(brain.name, str::to_owned);
         let (mut command, events) = self.chat.send(text, &name, scene);
+        // Dictated words may be misheard, so this turn asks before more.
+        if spoken { self.chat.spoken(); }
         if let BrainCommand::SendUser(prompt) | BrainCommand::Steer(prompt) = &mut command { prompt.files = files; }
         self.chat.command(command);
         self.chat_send(events, cx);
@@ -975,6 +980,8 @@ impl AppWindow {
     pub(in crate::window) fn chat_config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A broken file was already reported by the settings loader.
         if let Some(slot) = &self.chat_view { slot.view.update(cx, |view, cx| view.set_prefs(&self.person, cx)); }
+        // A changed provider or base URL changes what the microphone buttons show.
+        self.voice_refresh(cx);
         let Ok(profiles) = Profiles::load() else { return };
         self.chat.configure_follow(self.person.orchestrator_follow_space);
         self.chat_follow_space(window, cx);

@@ -19,6 +19,7 @@ use crate::chat::{BrainInfo, BrainKind, ChatState};
 use crate::programs::{Note, Tone};
 use crate::settings::{Fold, Person};
 use crate::thread::Status;
+use crate::voice::{Dictation, DictationEvent};
 use crate::brain::catalog::{self, Access};
 use ai_elements::{self as ai, Width, u};
 use gpui_base::TextViewState;
@@ -509,6 +510,8 @@ pub(in crate::window) struct ChatPane {
     pub(in crate::window) transcript: Transcript,
     thread: Entity<ai::ConversationState>,
     pub(in crate::window) prompt: Entity<ai::PromptInput>,
+    /// Dictation into the composer.
+    pub(in crate::window) voice: Entity<Dictation>,
     /// The project list, under the header.
     menu: Option<OpenMenu>,
     /// The model button under the input, with its menu, and what the open menu's rows run.
@@ -535,7 +538,7 @@ pub(in crate::window) struct ChatPane {
     width: Width,
     /// `chat.markdown`.
     markdown: bool,
-    _events: [Subscription; 2],
+    _events: [Subscription; 5],
 }
 
 impl ChatPane {
@@ -572,12 +575,30 @@ impl ChatPane {
             prompt
         });
         let events = cx.subscribe_in(&prompt, window, Self::prompted);
+        let input = prompt.read(cx).input().clone();
+        let voice = cx.new(|cx| Dictation::new(&input, window, cx));
+        let spoke = cx.subscribe_in(&voice, window, |this: &mut Self, _, event, window, cx| match event {
+            DictationEvent::Send => this.prompt.update(cx, |prompt, cx| prompt.submit(cx)),
+            DictationEvent::Failed(problem) => {
+                let (app, problem) = (this.app.clone(), problem.clone());
+                window.defer(cx, move |window, cx| { let _ = app.update(cx, |app, cx| app.voice_problem(problem, window, cx)); });
+            }
+        });
+        let heard = cx.observe(&voice, |this: &mut Self, _, cx| this.sync_mic(cx));
+        let set_up = cx.observe_global::<canvas_view::VoiceReady>(|this: &mut Self, cx| this.sync_mic(cx));
+        let button = canvas_view::mic(None, cx);
+        prompt.update(cx, |prompt, cx| prompt.set_mic(Some(button), cx));
         let thread = cx.new(ai::ConversationState::new);
         Self {
             app, state: None, transcript: Transcript::default(), thread, prompt, menu: None, model, picks, previews: HashMap::new(),
             texts: HashMap::new(), live: None, open: HashMap::new(), picked: HashMap::new(), files: Rc::default(), asking: false, history_stale: false,
-            trace: Fold::default(), reasoning: Fold::default(), width: Width::Regular, markdown, _events: [events, picked],
+            trace: Fold::default(), reasoning: Fold::default(), width: Width::Regular, markdown, _events: [events, picked, spoke, heard, set_up], voice,
         }
+    }
+
+    fn sync_mic(&mut self, cx: &mut Context<Self>) {
+        let mic = canvas_view::mic(Some(self.voice.read(cx)), cx);
+        self.prompt.update(cx, |prompt, cx| prompt.set_mic(Some(mic), cx));
     }
 
     /// Takes the chat's `{name, args}` events. A bad one is skipped and reported.
@@ -659,6 +680,8 @@ impl ChatPane {
         let draft = self.prompt.read(cx);
         if files::with_files(&draft.text(cx), draft.attachments().iter().map(|a| a.path.as_path())) != sent { return; }
         self.prompt.update(cx, |prompt, cx| prompt.clear(window, cx));
+        // The empty box holds no dictated words.
+        self.voice.update(cx, |voice, cx| voice.observe(cx));
         self.thread.update(cx, |thread, cx| thread.scroll_to_bottom(cx));
     }
 
@@ -713,10 +736,18 @@ impl ChatPane {
                 if !files::split(&text).1.iter().eq(attachments.iter().map(|a| &a.path)) {
                     return self.fail("The message ends like a list of attached files, or a file has a line break in its name. Change that, then send.".into(), window, cx);
                 }
-                if !text.is_empty() { self.act("chat.send", json!({ "text": text }), window, cx); }
+                // Enter sends exactly what the box shows and ends dictation.
+                let spoken = self.voice.update(cx, |voice, cx| { voice.cancel(cx); voice.dictated(cx) });
+                if !text.is_empty() { self.act("chat.send", json!({ "text": text, "spoken": spoken }), window, cx); }
             }
             ai::PromptEvent::Open(path) => self.act("preview.open", json!({ "path": path }), window, cx),
             ai::PromptEvent::Stop => self.act("chat.stop", json!({}), window, cx),
+            ai::PromptEvent::Mic => {
+                let app = self.app.clone();
+                window.defer(cx, move |window, cx| { let _ = app.update(cx, |app, cx| app.voice_press_chat(window, cx)); });
+            }
+            // Escape keeps the text and sends nothing.
+            ai::PromptEvent::MicStop => self.voice.update(cx, |voice, cx| voice.stop(false, cx)),
             ai::PromptEvent::Menu(command) => self.act(command.to_string(), json!({}), window, cx),
             // In the app's own folder, as the thread keeps the path and a temporary file would not last.
             // shortcut: never pruned; prune with the thread once threads can be deleted.

@@ -542,11 +542,14 @@ impl AppWindow {
         if let Some(input) = self.canvas_state.comment_inputs.get(&id) {
             return input.clone();
         }
+        // So the card's microphone shows whether voice is set up.
+        if cx.try_global::<super::dictate::VoiceReady>().is_none() { self.voice_refresh(cx); }
         let input = comments_ui::input(window, cx);
         input.update(cx, |state, cx| state.set_value(initial, window, cx));
         let comment_id = id.clone();
         let comment_target = target.clone();
         let enter = comments_ui::on_enter(&input, window, cx, move |this, window, cx| {
+            this.voice_end_comment(&comment_id, cx);
             if this.canvas_state.text_comment_editor.as_ref().is_some_and(|(target, id)| target == &comment_target && id == &comment_id) {
                 this.finish_text_comment(&comment_target, &comment_id, window, cx);
             } else if let Err(error) = this.commit_comment(&comment_target, &comment_id, window, cx) {
@@ -1084,11 +1087,16 @@ impl AppWindow {
             let id_for_delete = comment.id.clone();
             let target_for_send = target.clone();
             let id_for_send = comment.id.clone();
+            let id_for_voice = comment.id.clone();
+            let voice = self.canvas_state.comment_voice.as_ref().filter(|v| v.holds(&comment.id)).map(|v| v.dictation.clone());
             cards.push(comments_ui::card(
                 &comment,
                 input,
+                voice,
+                move |this, window, cx| this.voice_press_comment(id_for_voice.clone(), window, cx),
                 move |this, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx),
                 move |this, window, cx| {
+                    this.voice_end_comment(&id_for_send, cx);
                     if let Err(error) = this.send_comments(&target_for_send, None, Some(id_for_send.clone()), window, cx) {
                         this.fail(error);
                     }
