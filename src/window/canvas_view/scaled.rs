@@ -6,7 +6,8 @@
 //! chrome is written in `wpx(n)`: `n` px at 100%, `n * scale` px in a pane. Outside a pane the
 //! window rem is the UI font size, so `wpx(n)` is exactly `n` px there and shared components can
 //! use it too. Lengths written in px stay screen-fixed: overlay chrome (frame, resize grips).
-use gpui::{AnyElement, App, Bounds, ContentMask, Element, ElementId, EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement, PaintIndex, Pixels, PrepaintStateIndex, Rems, SharedString, Styled, Window, div, px, rems};
+use gpui::{AnyElement, App, Bounds, ContentMask, Context, Element, ElementId, EntityId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ParentElement, PaintIndex, Pixels, PrepaintStateIndex, Rems, Render, SharedString, Styled, Transformation, Window, div, percentage, px, rems, svg};
+use std::time::Duration;
 
 /// `n` world px of pane chrome (see the module docs).
 pub(in crate::window) fn wpx(n: f32) -> Rems { rems(n / crate::settings::ui_font_size()) }
@@ -25,8 +26,9 @@ pub(in crate::window) struct Replay {
     /// Counts the window's own changes (`AppWindow::pane_rev`): while it holds, the pane's
     /// elements are what they were. A terminal changing does not touch it.
     pub rev: u64,
-    /// The one view inside the pane (its terminal): when that changed, the pane draws again.
-    pub watch: Option<EntityId>,
+    /// The views inside the pane (its terminal, its working spinner): when one changed, the
+    /// pane draws again.
+    pub watch: Vec<EntityId>,
 }
 
 /// A pane's last drawn frame and what it was drawn from.
@@ -83,7 +85,7 @@ impl Element for ScaledPane {
         window.with_element_state::<Saved, _>(id, |saved, window| {
             let mut saved = saved.unwrap_or_default();
             saved.replayed = saved.rev == Some(replay.rev) && saved.frame + 1 == window.frames_drawn() && saved.bounds == bounds && saved.mask.as_ref() == Some(&mask) && saved.rem == rem
-                && !window.is_refreshing() && !replay.watch.is_some_and(|view| window.view_is_dirty(view));
+                && !window.is_refreshing() && !replay.watch.iter().any(|view| window.view_is_dirty(*view));
             let start = window.prepaint_index();
             if saved.replayed {
                 window.reuse_prepaint(saved.prepaint.clone());
@@ -115,6 +117,36 @@ impl Element for ScaledPane {
             saved.paint = start..window.paint_index();
             ((), saved)
         });
+    }
+}
+
+/// The spinner in a working agent's header: one view that every such header shows, so a step
+/// redraws those headers alone, all in one frame. Animated in the window's own view, each step
+/// would count as a change of the window and paint every pane.
+#[derive(Default)]
+pub(in crate::window) struct Spinner { step: u8, waiting: bool }
+
+impl Spinner {
+    /// Steps in a turn, 100 ms each like the mods' spinners.
+    const TURN: u8 = 9;
+}
+
+impl Render for Spinner {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The timer runs only while a header draws the spinner.
+        if !self.waiting && !cx.reduce_motion() {
+            self.waiting = true;
+            cx.spawn(async move |this, cx| {
+                let tick = gpui_shell::until_tick(cx.background_executor().now(), Duration::from_millis(100));
+                cx.background_executor().timer(tick).await;
+                let _ = this.update(cx, |this, cx| {
+                    (this.step, this.waiting) = ((this.step + 1) % Self::TURN, false);
+                    cx.notify();
+                });
+            }).detach();
+        }
+        svg().path("mods/workspace-chrome/spinner.svg").size(wpx(12.)).text_color(window.text_style().color)
+            .with_transformation(Transformation::rotate(percentage(f32::from(self.step) / f32::from(Self::TURN))))
     }
 }
 

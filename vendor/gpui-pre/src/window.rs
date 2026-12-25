@@ -4,6 +4,7 @@ use crate::DebugFrameOverlayMode;
 use crate::Inspector;
 #[cfg(feature = "profiler")]
 use crate::profiler;
+use crate::view::ViewElementState;
 use crate::{
     Picture,
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
@@ -1014,7 +1015,7 @@ pub(crate) struct Frame {
     pub(crate) tab_stops: TabStopMap,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 /// HERDR: public so `ScaledPane` can replay a subtree (see `reuse_prepaint`).
 pub struct PrepaintStateIndex {
     hitboxes_index: usize,
@@ -1025,7 +1026,7 @@ pub struct PrepaintStateIndex {
     line_layout_index: LineLayoutIndex,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 /// HERDR: public so `ScaledPane` can replay a subtree (see `reuse_paint`).
 pub struct PaintIndex {
     scene_index: usize,
@@ -1037,6 +1038,39 @@ pub struct PaintIndex {
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
+}
+
+impl PrepaintStateIndex {
+    /// HERDR: see `PaintIndex::moved`.
+    fn moved(&self, from: &Self, to: &Self) -> Self {
+        let at = |index: fn(&Self) -> usize| index(self).wrapping_sub(index(from)).wrapping_add(index(to));
+        Self {
+            hitboxes_index: at(|i| i.hitboxes_index),
+            tooltips_index: at(|i| i.tooltips_index),
+            deferred_draws_index: at(|i| i.deferred_draws_index),
+            dispatch_tree_index: at(|i| i.dispatch_tree_index),
+            accessed_element_states_index: at(|i| i.accessed_element_states_index),
+            line_layout_index: self.line_layout_index.moved(&from.line_layout_index, &to.line_layout_index),
+        }
+    }
+}
+
+impl PaintIndex {
+    /// HERDR: this index after a replay copied what starts at `from` to `to`.
+    fn moved(&self, from: &Self, to: &Self) -> Self {
+        let at = |index: fn(&Self) -> usize| index(self).wrapping_sub(index(from)).wrapping_add(index(to));
+        Self {
+            scene_index: at(|i| i.scene_index),
+            #[cfg(any(test, feature = "test-support"))]
+            debug_bounds_index: at(|i| i.debug_bounds_index),
+            mouse_listeners_index: at(|i| i.mouse_listeners_index),
+            input_handlers_index: at(|i| i.input_handlers_index),
+            cursor_styles_index: at(|i| i.cursor_styles_index),
+            accessed_element_states_index: at(|i| i.accessed_element_states_index),
+            tab_handle_index: at(|i| i.tab_handle_index),
+            line_layout_index: self.line_layout_index.moved(&from.line_layout_index, &to.line_layout_index),
+        }
+    }
 }
 
 impl Frame {
@@ -3988,6 +4022,7 @@ impl Window {
 
     /// Copies the previous frame's prepaint state in `range` into the next frame, for an element that didn't change.
     pub fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+        let to = self.prepaint_index();
         for i in range.start.hitboxes_index..range.end.hitboxes_index {
             let mut hitbox = self.rendered_frame.hitboxes[i].clone();
             let rest = self.rendered_frame.hitbox_rest[i].clone();
@@ -4011,7 +4046,7 @@ impl Window {
                 .map(|(id, type_id)| (id.clone(), *type_id)),
         );
         self.text_system
-            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone());
 
         let reused_subtree = self.next_frame.dispatch_tree.reuse_subtree(
             range.start.dispatch_tree_index..range.end.dispatch_tree_index,
@@ -4043,6 +4078,35 @@ impl Window {
                     paint_range: deferred_draw.paint_range.clone(),
                 }),
         );
+
+        // HERDR: the cached views in `range` moved along, so they can replay in the next frame too.
+        // Without this, a pane drawn again after a replay rebuilt the unchanged terminal in it.
+        if range.end.moved(&range.start, &to) == self.prepaint_index() {
+            let frame = self.frames_drawn;
+            self.update_replayed_views(
+                range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+                |view| {
+                    if view.frame + 1 == frame {
+                        view.frame = frame;
+                        view.prepaint_range = view.prepaint_range.start.moved(&range.start, &to)
+                            ..view.prepaint_range.end.moved(&range.start, &to);
+                    }
+                },
+            );
+        }
+    }
+
+    /// HERDR: calls `update` for each cached view in this range of the last frame's element states.
+    fn update_replayed_views(&mut self, range: Range<usize>, update: impl Fn(&mut ViewElementState)) {
+        let Frame { accessed_element_states, element_states, .. } = &mut self.rendered_frame;
+        for key in &accessed_element_states[range] {
+            if key.1 == TypeId::of::<ViewElementState>()
+                && let Some(state) = element_states.get_mut(key)
+                && let Some(Some(view)) = state.inner.downcast_mut::<Option<ViewElementState>>()
+            {
+                update(view);
+            }
+        }
     }
 
     /// Where the next frame's paint state ends now; with a later index, the range a cached element can reuse.
@@ -4062,6 +4126,7 @@ impl Window {
 
     /// Copies the previous frame's paint state in `range` into the next frame, for an element that didn't change.
     pub fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+        let to = self.paint_index();
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
@@ -4101,10 +4166,25 @@ impl Window {
         );
 
         self.text_system
-            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone());
         self.next_frame.scene.replay(
             range.start.scene_index..range.end.scene_index,
             &self.rendered_frame.scene,
+        );
+
+        // HERDR: as in `reuse_prepaint`. A primitive clipped away under a new picture shortens the
+        // copy: the views in it then draw again.
+        let whole = range.end.moved(&range.start, &to) == self.paint_index();
+        self.update_replayed_views(
+            range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+            |view| {
+                if whole {
+                    view.paint_range = view.paint_range.start.moved(&range.start, &to)
+                        ..view.paint_range.end.moved(&range.start, &to);
+                } else {
+                    view.frame = 0;
+                }
+            },
         );
     }
 

@@ -431,9 +431,11 @@ pub struct AppWindow {
     #[cfg(test)]
     pub(crate) renders: usize,
     /// Counts this view's own `notify`s (not a terminal's output): terminal panes replay their last
-    /// frame while it holds. shortcut: every notify of this view repaints every pane (hover on chrome,
-    /// toasts, a working agent's spinner animation notify it too); give those their own views to fix that.
+    /// frame while it holds. shortcut: every notify of this view repaints every pane (hover on chrome
+    /// and toasts notify it too); give those their own views to fix that.
     pane_rev: u64,
+    /// Turns in the header of every working agent.
+    spinner: Entity<canvas_view::Spinner>,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
@@ -625,6 +627,7 @@ impl AppWindow {
             #[cfg(test)]
             renders: 0,
             pane_rev: 0,
+            spinner: cx.new(|_| canvas_view::Spinner::default()),
             canvas_state: canvas_view::State::load(),
             core,
             runtime,
