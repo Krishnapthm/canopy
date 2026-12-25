@@ -210,8 +210,7 @@ fn login_shell_env() -> Option<[std::ffi::OsString; 3]> {
     if cfg!(windows) {
         return None;
     }
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-    let mut child = Command::new(shell)
+    let mut child = Command::new(crate::window::shell())
         .args(["-lc", "printf '%s\\0%s\\0%s' \"$PATH\" \"$VISUAL\" \"$EDITOR\""])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

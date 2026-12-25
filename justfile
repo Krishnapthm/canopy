@@ -31,9 +31,12 @@ pre-release: test docs-check
 build:
     cargo build --locked
 
-test:
+# Low priority (nice), so the machine stays usable. Pass a filter to run fewer: just test chat::
+test *filter: mod-test
+    {{ if os_family() == "unix" { "nice -n 10 " } else { "" } }}cargo test --locked {{ filter }}
+
+mod-test:
     bun test scripts/files.test.ts scripts/machine-add.test.ts scripts/picker.test.ts scripts/palette.test.ts scripts/shortcuts.test.ts scripts/worktree.test.ts scripts/toolbar.test.ts scripts/workspace-status.test.ts scripts/menu.test.ts scripts/toast.test.ts scripts/quick-commands.test.ts scripts/memory.test.ts scripts/orchestrator-eval.test.ts scripts/trace-view.test.ts
-    cargo test --locked
 
 docs-generate: build
     bun scripts/docs.ts generate

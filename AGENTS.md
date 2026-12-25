@@ -206,8 +206,23 @@ cargo test --locked
 ```
 
 just build builds; just test also runs Bun mod tests; just check aliases test.
-CI tests Linux on PRs; pushes to main add macOS and Windows. Test OS behavior
-on its actual OS.
+CI tests Linux on PRs; pushes to main add macOS. Windows CI is off for now.
+Test OS behavior on its actual OS.
+
+Keep tests quick and light, on CI and on the maintainer's machine:
+
+- Run tests with `just test`, or `just test <filter>` while you iterate. It runs
+  at low priority; a bare `cargo test` can make the whole machine lag. Run the
+  full suite once, when the change is done.
+- A test never loads the user's shell profile, looks up installed apps or agents,
+  or waits out a real timeout. Get the shell from `window::shell()`, never from
+  `$SHELL`: tests get plain `sh` there. A fake CLI answers or exits at once.
+- `window::tests::in_own_process` starts a process per test. Use it only for a
+  test that opens a real `AppWindow`.
+- Only main and manual runs save CI's build cache; PRs read it. Do not add a CI
+  step that compiles the crate again unless it runs only when its files change.
+- A PR that changes the workflow, build profiles or test setup reports before and
+  after times.
 just install installs the app and affects the user's installation, so leave
 that to the orchestrator.
 

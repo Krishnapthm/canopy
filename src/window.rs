@@ -122,8 +122,9 @@ fn mtime(p: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(p).ok()?.modified().ok()
 }
 
+/// The user's shell. Read it only here: tests get plain `sh` instead, as a profile takes seconds
+/// to load (every window test asks the shell what is installed) and differs by machine.
 pub fn shell() -> String {
-    // Tests never load the user's shell profile: it is slow, and its programs are not the test's.
     if cfg!(all(test, unix)) { return "/bin/sh".into(); }
     if cfg!(windows) {
         let path = std::env::var_os("PATH").unwrap_or_default();
@@ -6192,6 +6193,14 @@ mod tests {
     use gpui::{div, point, px, size, Context, IntoElement, Render, TestAppContext, Window};
     use gpui::prelude::*;
     use crate::menu::MenuTab;
+
+    /// The suite once spent most of its time loading the user's shell profile, twice per window.
+    #[cfg(unix)]
+    #[test]
+    fn tests_never_ask_the_users_shell_or_apps() {
+        assert_eq!(super::shell(), "/bin/sh");
+        assert!(crate::programs::installed_apps(&["Finder".into()], None).unwrap().is_empty());
+    }
 
     #[test]
     fn toasts_become_overlay_specs() {
