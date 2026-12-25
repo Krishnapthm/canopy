@@ -13,7 +13,9 @@ use std::path::PathBuf;
 
 /// Reads what it is sent and says nothing, except to a request for a summary.
 const BRAIN: &str = r#"while read -r line; do
-  case "$line" in *'(none yet)'*)
+  case "$line" in
+  *'"request_id":"models"'*) exit ;; # No model list: answer at once, not after the 20 s limit.
+  *'(none yet)'*)
     printf '%s\n' '{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"Summary."}]}}' '{"type":"result","subtype":"success","is_error":false,"result":"Summary."}' ;;
   esac
 done
