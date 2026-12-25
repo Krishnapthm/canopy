@@ -251,6 +251,19 @@ mod window_tests {
             cx.simulate_click(at, Modifiers::default());
             cx.run_until_parked();
         };
+        // While it is edited the field is as wide as its text, and never wider than its row.
+        let width = |cx: &mut VisualTestContext| f32::from(cx.debug_bounds("name-field").unwrap().size.width);
+        let resting = width(cx);
+        click(cx, "name-field");
+        assert!((width(cx) - resting).abs() < 4., "{} then {resting}", width(cx));
+        cx.simulate_input("a much longer name");
+        cx.run_until_parked();
+        let long = width(cx);
+        assert!(long > resting + 60., "{long} after {resting}");
+        cx.simulate_input(&" and longer".repeat(9));
+        cx.run_until_parked();
+        assert!(width(cx) < 220., "{}", width(cx));
+        cx.simulate_keystrokes("escape");
         for (typed, key, kept) in [("herdr", "enter", "herdr"), ("other", "escape", "herdr"), ("", "enter", "")] {
             click(cx, "name-field");
             if typed.is_empty() { cx.simulate_keystrokes("backspace"); } else { cx.simulate_input(typed); }
