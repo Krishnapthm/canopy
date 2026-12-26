@@ -878,6 +878,15 @@ mod tests {
         assert_eq!(crate::settings::get_setting("changes.view").unwrap(), json!("split"));
         assert!(view.update(cx, |view, _| view.rows.iter().any(|r| matches!(r, Row::Body(_, ai_elements::DiffRow::Pair(..))))));
 
+        // And it follows an edit of config.toml.
+        for (config, split) in [("unified", false), ("split", true)] {
+            let layout = std::fs::read_to_string(crate::settings::path()).unwrap().split("[changes]").next().unwrap().to_owned();
+            std::fs::write(crate::settings::path(), format!("{layout}[changes]\nview = \"{config}\"\n")).unwrap();
+            app.update_in(cx, |this, window, cx| { this.watched.settings = Some(std::time::UNIX_EPOCH); this.reload_config(window, cx); });
+            draw(cx);
+            assert_eq!(view.update(cx, |view, _| view.rows.iter().any(|r| matches!(r, Row::Body(_, ai_elements::DiffRow::Pair(..))))), split, "{config}");
+        }
+
         // A comment on a line is kept under its side and shows as a row.
         app.update_in(cx, |this, window, cx| {
             let path = std::path::Path::new(&snapshot.root).join("short.rs");

@@ -1,5 +1,5 @@
 //! Tile view: the canvas's panes as one sheet of cells parted by 1 px lines, its split commands
-//! and divider input, and the toolbar tucked under it. Classic uses its own tab trees.
+//! and divider input, and the toolbar tucked under it. A layout with tabs has its own trees.
 use super::*;
 use crate::canophy::{Direction, Split};
 use crate::layout::{Axis, Edge};
@@ -277,7 +277,7 @@ impl AppWindow {
                     return self.fail("pane.split direction must be right or down");
                 };
                 if state.locked() && tiled.is_none() { return self.fail("Select an expanded pane in tile view to split it"); }
-                if !args["mod"].is_null() || !args["props"].is_null() { return self.fail("Mod splits require a Classic tab"); }
+                if !args["mod"].is_null() || !args["props"].is_null() { return self.fail("Mod splits need a layout with tabs"); }
                 let rect = pane.rect;
                 let gap = self.person.canvas_gap;
                 let point = match direction.axis() {

@@ -40,7 +40,7 @@ fn tiles(size: [f32; 2], at: [f32; 2]) -> impl Iterator<Item = [f32; 2]> {
 
 /// The layer under the panes.
 pub(super) fn layer(camera: canophy::Camera, color: Hsla) -> impl IntoElement {
-    gpui::canvas(|_, _, _| {}, move |bounds, _, window, cx| {
+    let dots = gpui::canvas(|_, _, _| {}, move |bounds, _, window, cx| {
         let rgba = gpui::Rgba::from(color);
         let bgr = [rgba.b, rgba.g, rgba.r].map(|c| (c * 255.).round() as u8);
         let scale = window.scale_factor();
@@ -62,7 +62,8 @@ pub(super) fn layer(camera: canophy::Camera, color: Hsla) -> impl IntoElement {
                 }
             }
         });
-    }).absolute().top_0().left_0().size_full()
+    }).size_full();
+    div().debug_selector(|| "canvas-dots".into()).absolute().top_0().left_0().size_full().child(dots)
 }
 
 #[cfg(test)]

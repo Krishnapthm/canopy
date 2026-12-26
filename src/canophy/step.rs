@@ -73,7 +73,9 @@ impl Intent {
     /// first. A move or resize of the fitted pane itself is dropped instead (`State::step`).
     pub fn ends_fit(&self, fitted: &str) -> bool {
         match self {
-            Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Go(_) | Intent::Restore(_) | Intent::PutBack { .. } => true,
+            // A frame left over from an ease pans by nothing; only a pan that moves ends a fit.
+            Intent::Pan(by) => *by != [0., 0.],
+            Intent::ZoomAt { .. } | Intent::Go(_) | Intent::Restore(_) | Intent::PutBack { .. } => true,
             Intent::Move { .. } | Intent::Resize { .. } => true,
             Intent::Place(rects) => rects.iter().any(|(id, _)| id == fitted),
             Intent::TerminalView { id, .. } | Intent::TerminalSize { id, .. } | Intent::Adopt { id, .. }

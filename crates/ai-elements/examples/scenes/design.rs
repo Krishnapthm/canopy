@@ -91,11 +91,23 @@ fn pane_list(cx: &App, compact: bool) -> Div {
     bar(cx).child(PaneList::new(chips).compact(compact).names(if compact { ChipNames::None } else { ChipNames::All }))
 }
 
+fn form(_: &mut Window, cx: &mut App) -> Div {
+    let text = |s: &'static str| div().text_size(u(13.)).child(s);
+    on(cx, |s| s.raised).w_full().h_full().p(u(16.)).flex().flex_col().gap(u(12.))
+        .child(div().flex().flex_col().w(u(190.)).child(ListRow::new("look", "Look").selected(true)).child(ListRow::new("keys", "Shortcuts")))
+        .child(div().flex().gap(u(12.))
+            .child(ChoiceCard::new("docked", "Docked").selected(true).w(u(160.)).child(text("Docked")))
+            .child(ChoiceCard::new("islands", "Islands").w(u(160.)).child(text("Islands"))))
+        .child(Card::new().w(u(332.)).p(u(12.)).child(text("A card of related rows")))
+        .child(Field::new().w(u(220.)).child("A field"))
+}
+
 pub fn scenes() -> Vec<Scene> {
     let scene = |name, size, build| Scene { name, size, act: None, build };
     vec![
         scene("segments", (300., 62.), |_, cx| still(cx, |_, cx| panel(cx).child(Segments::new("s", 1).item("Files").counted("Changes", 12).item("Comments").on_pick(|_, _, _| {})))),
         scene("tabs", (760., 62.), |_, cx| still(cx, tabs)),
+        scene("form", (380., 320.), |_, cx| still(cx, form)),
         Scene { name: "tabs-hover", size: (760., 62.), act: Some(hover_tab), build: |_, cx| still(cx, tabs) },
         scene("panel", (420., 180.), |_, cx| still(cx, |_, cx| side(cx, true))),
         scene("panel-shut", (420., 180.), |_, cx| still(cx, |_, cx| side(cx, false))),

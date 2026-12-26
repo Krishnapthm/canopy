@@ -188,11 +188,21 @@ impl ComponentId {
 }
 
 #[derive(Clone)]
-pub struct ComponentPayload(Arc<dyn Any + Send + Sync>);
+pub struct ComponentPayload(Arc<dyn Any + Send + Sync>, Option<Arc<str>>);
 
 impl ComponentPayload {
     pub fn new<T: Any + Send + Sync>(value: T) -> Self {
-        Self(Arc::new(value))
+        Self(Arc::new(value), None)
+    }
+
+    // HERDR: what a dumped description says about this part, so tests can find it.
+    pub fn described(mut self, description: String) -> Self {
+        self.1 = Some(description.into());
+        self
+    }
+
+    pub(crate) fn description(&self) -> Option<&str> {
+        self.1.as_deref()
     }
 
     pub fn downcast_ref<T: Any>(&self) -> Option<&T> {

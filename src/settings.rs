@@ -489,7 +489,6 @@ person_settings! {
     tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
-    tile_above_status: bool = true, "tile" => "Stop tiled panes above the bottom status strip.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
     tile_focus_border_color: Option<String> = None, "tile" => "Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none.";
@@ -501,8 +500,6 @@ person_settings! {
     tile_new_pane_cwd: SplitCwd = SplitCwd::Follow, "tile" => "Directory for a split terminal: follow the source pane or start at home.";
     tile_resize_step: f32 = 40., "tile" => "Distance moved by a pane resize shortcut in px (1..1024).";
     tile_focus_follows_mouse: bool = false, "tile" => "Select and focus a tiled pane when the pointer enters it.";
-    status_background: StatusBackground = StatusBackground::Fade, "status" as "background" => "Status strip background on the free canvas: fade or opaque.";
-    status_tile_background: StatusBackground = StatusBackground::Opaque, "status" as "tile_background" => "Status strip background in tile view: fade or opaque.";
     tile_gap: f32 = 0., "tile" => "Gap between cells in tile view in world pixels (0..1024).";
     tile_focus_grows: bool = false, "tile" => "Give the selected pane more room when entering tile view with the grid arrangement.";
     #[serde(skip_serializing_if = "is_true")]
@@ -916,13 +913,6 @@ pub enum TileToolbar {
 pub enum SplitCwd {
     Follow,
     Home,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StatusBackground {
-    Fade,
-    Opaque,
 }
 
 /// Where quick commands appear in the macOS menu bar menu.
@@ -1452,8 +1442,8 @@ pub fn unknown_keys(text: &str) -> Option<String> {
     let root = crate::config::parse(text).ok()?;
     let known: Vec<String> = SPECS.iter().map(Spec::dotted).collect();
     // Gone with the old look (the orchestrator is on the right, tiles are square, `tile.toolbar`
-    // replaced `tile.hide_toolbar`). An old one is no mistake.
-    let gone = ["orchestrator.side", "tile.hide_toolbar", "tile.corner_radius"];
+    // replaced `tile.hide_toolbar`, the status strip went with `main`). An old one is no mistake.
+    let gone = ["orchestrator.side", "tile.hide_toolbar", "tile.corner_radius", "tile.above_status", "status", "status.background", "status.tile_background"];
     let found: Vec<String> = crate::config::unknown(&root).into_iter().filter(|key| !gone.contains(&key.as_str())).map(|key| {
         let mut close: Vec<_> = known.iter().map(|k| (distance(&key, k), k)).filter(|(d, _)| *d <= 2).collect();
         close.sort();

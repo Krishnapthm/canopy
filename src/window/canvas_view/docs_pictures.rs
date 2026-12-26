@@ -292,3 +292,70 @@ fn docs_pictures_headless() {
     let theme = std::env::var("CANOPY_SHOT_THEME").expect("CANOPY_SHOT_THEME is light or dark");
     take(scenes().iter().find(|s| s.name == only).expect("the scene is in scenes.json"), &theme, &out);
 }
+
+const KEYBOARD: &str = "window::canvas_view::docs_pictures::settings_by_keyboard_headless";
+
+#[test]
+fn settings_work_by_keyboard() { in_own_process(KEYBOARD); }
+
+/// The real Settings page in a window on real threads (it reads files), driven by keys alone:
+/// Enter and Space do what a click does on a segment, a button, a row and a card; Escape closes.
+#[test]
+fn settings_by_keyboard_headless() {
+    if !running_alone(KEYBOARD) { return; }
+    write_test_home("unused", "", Value::Null);
+    let home = crate::mods::app_dir();
+    std::fs::remove_file(home.join("layouts/test.json")).unwrap();
+    crate::mods::set_shared("layout".into(), Value::Null);
+    std::fs::write(home.join("config.toml"), "").unwrap();
+    #[cfg(target_os = "macos")]
+    let text = std::sync::Arc::new(gpui_macos::MacTextSystem::new());
+    #[cfg(not(target_os = "macos"))]
+    let text = gpui_platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(text,
+        std::sync::Arc::new(gpui_shell::AppAssets::new(home.clone()).following_links()), gpui_platform::current_headless_renderer);
+    cx.allow_parking();
+    let requests = cx.update(|cx| {
+        crate::mods::init(cx);
+        cx.set_reduce_motion(true);
+        crate::mods::install_policy()
+    });
+    let window = cx.open_window(size(px(1440.), px(900.)), |window, cx| cx.new(|cx| AppWindow::new(crate::hc::offline(), requests, window, cx))).unwrap();
+    settle(&mut cx, window);
+    window.update(&mut cx, |this, window, cx| { this.run("app.settings", json!({"section":"canvas"}), window, cx); }).unwrap();
+    settle(&mut cx, window);
+    let press = |cx: &mut HeadlessAppContext, keys: &str| for key in keys.split_whitespace() {
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.dispatch_keystroke(keystroke.clone(), cx);
+            // A focused control is pressed as the key comes up.
+            window.dispatch_event(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke: keystroke.clone() }), cx);
+        }).unwrap();
+        settle(cx, window);
+    };
+    let config = || std::fs::read_to_string(home.join("config.toml")).unwrap();
+    let tabs = |n: usize| vec!["tab"; n].join(" ");
+    // The page list has a Keyboard row on macOS only.
+    let pages = if cfg!(target_os = "macos") { 7 } else { 6 };
+
+    // A segment (Pane numbers, Hidden), by Enter.
+    press(&mut cx, &format!("{} enter", tabs(pages + 2)));
+    assert!(config().contains("show_number = false"), "{}", config());
+    // A button (Fit padding, +), by Space. Focus stayed on the segment, and Tab still moves
+    // after the write rebinds the app's keys.
+    press(&mut cx, &format!("{} space", tabs(4)));
+    assert!(config().contains("fit_padding = 72"), "{}", config());
+    // A row (General in the page list): back to the top of the list, by Enter.
+    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages + 3].join(" ")));
+    press(&mut cx, &format!("{} enter", tabs(pages - 3 + 2)));
+    assert!(config().contains("view = \"split\""), "General's Diff view: {}", config());
+    // A card (Look, the Islands layout), by Space.
+    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages - 3 + 2 + 2].join(" ")));
+    press(&mut cx, &format!("{} space", tabs(pages - 1 + 2)));
+    assert!(config().contains("layout = \"islands\""), "{}", config());
+
+    let open = |cx: &mut HeadlessAppContext| window.update(cx, |this, _, _| this.overlays.iter().any(|o| o.id == "settings")).unwrap();
+    assert!(open(&mut cx));
+    press(&mut cx, "escape");
+    assert!(!open(&mut cx), "Escape closes Settings");
+}

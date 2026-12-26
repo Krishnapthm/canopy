@@ -1,7 +1,7 @@
 //! A scroll area that fades out at an edge with more behind it.
 
 use gpui::{
-    AnyElement, App, Bounds, ElementId, Hsla, IntoElement, Pixels, RenderOnce, ScrollHandle, StyleRefinement, Window, canvas, div, fill,
+    AnyElement, App, Bounds, Div, ElementId, Hsla, IntoElement, Pixels, RenderOnce, ScrollHandle, StyleRefinement, Window, canvas, div, fill,
     linear_color_stop, linear_gradient, point, prelude::*, px, size,
 };
 
@@ -51,9 +51,35 @@ impl RenderOnce for ScrollFade {
         let (background, scrolled) = (self.background, handle.clone());
         let mut root = div().relative().flex().flex_col().overflow_hidden();
         root.style().refine(&self.style);
+        let shown = handle.clone();
         root.child(div().id(self.id).flex().flex_col().flex_1().min_h_0().overflow_y_scroll().track_scroll(&handle).children(self.children))
+            // Painted after what it scrolls, so what asked to be shown this frame has asked by now.
+            .child(canvas(move |_, window, _| {
+                let Some(wanted) = window.take_autoscroll() else { return };
+                let (view, mut at) = (shown.bounds(), shown.offset());
+                let room = u(FADE).to_pixels(window.rem_size());
+                if wanted.top() < view.top() + room { at.y += view.top() + room - wanted.top(); }
+                else if wanted.bottom() > view.bottom() - room { at.y -= wanted.bottom() - view.bottom() + room; }
+                else { return }
+                at.y = at.y.clamp(-shown.max_offset().y, px(0.));
+                shown.set_offset(at);
+                window.on_next_frame(|window, _| window.refresh());
+            }, |_, _, _, _| {}).absolute().size_0())
             .child(edge_fades(background, move |_| (-scrolled.offset().y, scrolled.max_offset().y)))
     }
+}
+
+/// Wraps a control so the [`ScrollFade`] around it scrolls to it when the keyboard reaches it.
+/// It asks once, as focus arrives, so scrolling away afterwards stays put.
+pub fn reveal_focus(id: impl Into<ElementId>, child: impl IntoElement, window: &mut Window, cx: &mut App) -> Div {
+    let state = window.use_keyed_state(id.into(), cx, |_, cx| (cx.focus_handle(), false));
+    let handle = state.read(cx).0.clone();
+    div().track_focus(&handle).child(child).child(canvas(move |bounds, window, cx| {
+        let focused = handle.contains_focused(window, cx);
+        if state.read(cx).1 == focused { return; }
+        state.update(cx, |s, _| s.1 = focused);
+        if focused && window.last_input_was_keyboard() { window.request_autoscroll(bounds); }
+    }, |_, _, _, _| {}).absolute().size_full().top_0().left_0()).relative()
 }
 
 /// Fades the edges of something that scrolls itself, laid over it: `at` answers how far down it
@@ -67,8 +93,23 @@ pub fn edge_fades(background: Hsla, at: impl FnOnce(&App) -> (Pixels, Pixels) + 
 
 #[cfg(test)]
 mod tests {
-    use super::fades;
-    use gpui::px;
+    use super::*;
+
+    #[gpui::test]
+    fn tabbing_past_the_edge_scrolls_the_control_into_view(cx: &mut gpui::TestAppContext) {
+        let handle = ScrollHandle::new();
+        let scrolled = handle.clone();
+        let cx = crate::testing::open(cx, move |window, cx| {
+            let rows: Vec<_> = (0..20).map(|i| reveal_focus(("row", i as usize), crate::ListRow::new(("item", i as usize), "row"), window, cx)).collect();
+            ScrollFade::new("list", gpui::black()).handle(&handle).h(px(120.)).w(px(200.)).children(rows)
+        });
+        for _ in 0..12 {
+            cx.simulate_keystrokes("f19");
+            crate::testing::tab(cx);
+            crate::testing::draw(cx);
+        }
+        assert!(scrolled.offset().y < px(-100.), "{:?}", scrolled.offset());
+    }
 
     #[test]
     fn an_edge_fades_only_while_something_is_behind_it() {

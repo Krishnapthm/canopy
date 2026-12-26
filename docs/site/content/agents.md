@@ -24,7 +24,7 @@ The menu lists only the CLIs you have installed. Canopy knows Claude Code, Codex
 | Needs you | It has a question or wants permission. A bell shows. |
 | Done | It finished and you have not looked yet. |
 
-The strip at the bottom of the window shows one chip per agent in the current space, those that need you first. Click a chip to jump to its pane. **+N** finds the rest. On Home, a bell marks each space where an agent is waiting.
+The pane list at the bottom of the window shows the state of each pane. Press one to bring it up. A space where an agent is waiting is marked in the spaces strip.
 
 ## filter
 
@@ -43,16 +43,3 @@ Next, let Canopy [tell you](notifications) when an agent needs you.
 ## how it works
 
 The CLI does the thinking and the tool calls. Canopy gives it a terminal and watches its status. Nothing you send to the model changes.
-
-## config
-
-`[status]` in `config.toml`, the strip at the bottom of the window:
-
-<!-- settings: status -->
-
-| Key | Default | What it does |
-| --- | --- | --- |
-| `background` | `"fade"` | Status strip background on the free canvas: fade or opaque. |
-| `tile_background` | `"opaque"` | Status strip background in tile view: fade or opaque. |
-
-<!-- /settings -->

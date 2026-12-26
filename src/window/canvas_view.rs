@@ -1346,7 +1346,7 @@ impl AppWindow {
             if oy + h < size[1] { bottom = bottom.min(oy + h - gap); }
             bottom = bottom.min(size[1] - regions.under_bar - gap);
         }
-        if self.person.tile_above_status { bottom = bottom.min(size[1] - f32::from(super::bottom_overlay(&self.chrome))); }
+        bottom = bottom.min(size[1] - f32::from(super::bottom_overlay(&self.chrome)));
         let scale = window.scale_factor();
         let snap = |v: f32| (v * scale).round() / scale;
         let (x, y) = (snap(x), snap(y));
@@ -7193,6 +7193,94 @@ mod input_tests {
             let card = card.unwrap();
             assert!(card.contains("key: orchestrator.confirm") && card.contains("value: a?x") && card.contains('…') && !card.contains(&"x".repeat(100)), "{card}");
         });
+    }
+
+    const AGREED: &str = "window::canvas_view::input_tests::agreed_settings";
+
+    #[test]
+    fn the_agreed_settings_apply_without_a_restart() { in_own_process(AGREED); }
+
+    /// From config.toml as a user types it and as Settings writes it (`withSettings`, by the page's
+    /// own key names): what is on screen follows each time, with no restart. The diff view's is in
+    /// `long_diff_headless`.
+    #[gpui::test]
+    fn agreed_settings(cx: &mut TestAppContext) {
+        use serde_json::json;
+        if !running_alone(AGREED) { return; }
+        let (view, cx) = open_window(cx, "unused", "", json!({"id":"root","type":"canvas",
+            "floating":[{"id":"toolbar","content":{"mod":"unused"},"edge":"bottom","align":"center"}]}));
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([{"id":"f1","kind":"file","props":{"path":"/missing.md"},"rect":[100,120,300,200],"z":1}])).unwrap();
+            this.canvas_state.doc.room = None;
+            this.sync(window, cx);
+            cx.notify();
+        });
+        let frame = |cx: &mut gpui::VisualTestContext| {
+            for _ in 0..3 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.simulate_next_frame(cx));
+                view.update(cx, |this, cx| { this.canvas_state.settle_for_test(); cx.notify(); });
+            }
+            cx.executor().advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+        };
+        let apply = |cx: &mut gpui::VisualTestContext, config: &str| {
+            std::fs::write(crate::settings::path(), config).unwrap();
+            view.update_in(cx, |this, window, cx| { this.watched.settings = Some(std::time::UNIX_EPOCH); this.reload_config(window, cx); });
+            frame(cx);
+        };
+        let shown = |cx: &mut gpui::VisualTestContext| (cx.debug_bounds("pane-number").is_some(), cx.debug_bounds("canvas-dots").is_some());
+        // Whether a browser asked for with no place opens docked, as a tab.
+        let docked = |cx: &mut gpui::VisualTestContext| view.update_in(cx, |this, window, cx| {
+            let id = this.pane_new(&json!({"kind":"browser","url":"localhost:3000"}), true, window, cx).unwrap()["pane"].as_str().unwrap().to_owned();
+            let docked = this.canvas_state.doc.docked(&id);
+            this.canvas_state.doc.panes.retain(|p| p.id != id);
+            docked
+        });
+        // The room left of the fitted pane.
+        let gap = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| {
+            let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == "f1").unwrap();
+            crate::canophy::layout::screen(this.canvas_state.doc.camera, pane, pane.rect.array())[0] - this.shell.sides()[0]
+        });
+        let tucked = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.tucked_by(0., 100.) > 0.);
+
+        // Narrow enough that the padding, not the pane kind's widest fit, sets the fitted width.
+        cx.simulate_resize(gpui::size(px(700.), px(900.)));
+        frame(cx);
+        let base = "[app]\nlayout = \"test\"\n";
+        let typed = format!("{base}[canvas]\nnew_browser = \"canvas\"\nfit_padding = 0\ndots = false\n[tile]\ntoolbar = \"shown\"\n[pane.header]\nshow_number = false\n");
+        let page = json!({"canvas_new_browser":"canvas", "canvas_fit_padding":0, "tile_toolbar":"shown", "pane_header_show_number":false, "canvas_dots":false});
+        let written = crate::config::with_settings(base, page.as_object().unwrap()).unwrap();
+        for changed in [typed, written] {
+            apply(cx, base);
+            assert_eq!(shown(cx), (true, true), "a number and dots");
+            assert!(docked(cx), "a new browser is a tab");
+            view.update_in(cx, |this, window, cx| this.fit_pane("f1", window, cx));
+            frame(cx);
+            assert_eq!(view.read_with(cx, |this, _| this.fitted().map(str::to_owned)).as_deref(), Some("f1"));
+            let padded = gap(cx);
+            apply(cx, &changed);
+            assert!(gap(cx) + 32. < padded, "the fitted pane takes the room at once: {padded} then {}", gap(cx));
+            view.update_in(cx, |this, window, cx| this.leave_fit(window, cx));
+            frame(cx);
+            assert_eq!(shown(cx), (false, false));
+            assert!(!docked(cx), "a new browser lands on the canvas");
+
+            apply(cx, base);
+            view.update_in(cx, |this, window, cx| this.run_key("canvas.tile", json!({}), window, cx));
+            frame(cx);
+            assert!(tucked(cx), "the grid's toolbar is tucked away");
+            apply(cx, &changed);
+            assert!(!tucked(cx), "and stands up");
+            view.update_in(cx, |this, window, cx| this.run_key("canvas.tile", json!({}), window, cx));
+            frame(cx);
+        }
+        apply(cx, base);
+        // A value it rejects keeps what was there and says why, where the Settings page reads it.
+        apply(cx, &format!("{base}[canvas]\nfit_padding = 999\n"));
+        assert_eq!(view.read_with(cx, |this, _| this.person.canvas_fit_padding), 64., "what was there stays");
+        let why = std::fs::read_to_string(crate::mods::app_dir().join("settings.error")).unwrap();
+        assert!(why.contains("canvas.fit_padding must be in 0..256"), "{why}");
     }
 
     const FITTING: &str = "window::canvas_view::input_tests::fitting_and_switching";

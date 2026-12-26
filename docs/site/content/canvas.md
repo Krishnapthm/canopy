@@ -95,7 +95,6 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `close_dock` | `false` | Hide the file tree when entering tile view. |
 | `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
 | `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |
-| `above_status` | `true` | Stop tiled panes above the bottom status strip. |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
 | `focus_border_color` | unset | Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none. |

@@ -282,6 +282,8 @@ pub fn set_development_mode(enabled: bool) {
 /// installed too.
 pub fn init(cx: &mut App) {
     gpui_base::init(cx);
+    // HERDR: bound here, not at the first root, so a host that saves and rebinds its keys keeps them.
+    root::install_key_bindings(cx);
     style::init();
 }
 

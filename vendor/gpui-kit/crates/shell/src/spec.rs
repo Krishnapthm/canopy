@@ -1384,6 +1384,13 @@ impl SpecArena {
                 out.push_str(&format!(" {:?} \u{d7}{}", spec.id(), spec.item_count()))
             }
             Component::ChildView(spec) => out.push_str(&format!(" #{}", spec.handle())),
+            // HERDR: a registered part says what it was given.
+            Component::Registered(spec) => {
+                if let Some(description) = spec.payload.description() {
+                    out.push(' ');
+                    out.push_str(description);
+                }
+            }
             Component::Slider(handle)
             | Component::SliderTrack(handle)
             | Component::SliderIndicator(handle)
