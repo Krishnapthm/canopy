@@ -447,9 +447,6 @@ mod tests {
         let screen = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.tile.as_ref().unwrap().screen[2]);
         view.update_in(cx, |this, window, cx| {
             this.canvas_state.doc.panes.push(crate::canvas::Pane {
-                id: "s1".into(), kind: crate::canvas::Kind::Sub { parent: "gone".into(), sub: "a".into() },
-                rect: [0., 0., 600., 400.].into(), z: 1, space: None, color: None, pinned: None });
-            this.canvas_state.doc.panes.push(crate::canvas::Pane {
                 id: "f1".into(), kind: crate::canvas::Kind::File { path: "/nowhere.md".into(), role: crate::canvas::FileRole::Doc },
                 rect: [700., 0., 600., 400.].into(), z: 2, space: None, color: None, pinned: None });
             this.tile_canvas(true, window, cx);

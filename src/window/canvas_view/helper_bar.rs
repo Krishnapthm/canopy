@@ -60,17 +60,10 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
 
 fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAction> {
     match &pane.kind {
-        canvas::Kind::Terminal { view, .. } => {
-            let mut actions = vec![
-                BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
-                BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
-            ];
-            if *view == canvas::TermView::Collapsed {
-                actions.insert(1, BarAction { icon: "icons/maximize-2.svg".into(), label: "Expand".into(), command: "canvas.expand".into(), args: json!({}) });
-                actions.push(BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) });
-            }
-            actions
-        }
+        canvas::Kind::Terminal { .. } => vec![
+            BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
+            BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
+        ],
         canvas::Kind::File { path, .. } => vec![
             BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"pane":pane.id}) },
             BarAction { icon: "icons/open-tab.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
@@ -145,7 +138,6 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ],
-        canvas::Kind::Sub { .. } => vec![],
     }
 }
 
@@ -221,7 +213,7 @@ impl AppWindow {
         }
         // Who holds a simulator or browser, and the way to take it back.
         if let Some(holder) = self.leases.holder(&pane.id) {
-            actions.insert(0, BarAction { icon: "icons/lock.svg".into(), label: format!("Held by {}: Release", self.pill_name(holder)).into(),
+            actions.insert(0, BarAction { icon: "icons/lock.svg".into(), label: format!("Held by {}: Release", self.terminal_name(holder)).into(),
                 command: "canvas.pane_release".into(), args: json!({"pane": pane.id}) });
         }
         if let canvas::Kind::Pdf { path, highlights } = &pane.kind {
@@ -250,13 +242,12 @@ impl AppWindow {
         actions
     }
 
-    /// The header's buttons, `pane.header.button_list` in order, for boxed panes, expanded
-    /// terminals and collapsed pills alike. A button shows only where it applies to the pane;
+    /// The header's buttons, `pane.header.button_list` in order, for boxed panes and terminals. A button shows only where it applies to the pane;
     /// every other action is in the pane's right-click menu.
     pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return vec![] };
         let actions = self.helper_actions(pane, cx);
-        let expanded = pane.terminal().is_some() && pane.size().is_some();
+        let terminal = pane.terminal().is_some();
         let locked = self.canvas_state.locked();
         let zoomed = self.canvas_state.tile.as_ref().map_or(true, |tile| tile.zoomed.as_deref() == Some(id));
         let found = |wanted: &dyn Fn(&BarAction) -> bool| actions.iter().find(|a| wanted(a))
@@ -267,14 +258,14 @@ impl AppWindow {
                 HeaderButton::Color => return Some(self.pane_color_swatch(id, cx)),
                 HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || (a.command == "canvas.pane_dock" && a.args["docked"] == true)),
                 HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked),
-                // An expanded terminal is a tab's pane; its close ends that pane.
-                HeaderButton::Close if expanded => own("mods/pane/close.svg", "Close", "pane.close", json!({"pane":id})),
+                // A terminal is a tab's pane; its close ends that pane.
+                HeaderButton::Close if terminal => own("mods/pane/close.svg", "Close", "pane.close", json!({"pane":id})),
                 HeaderButton::Close => found(&|a| a.command == "canvas.close"),
-                HeaderButton::SplitRight => own("mods/pane/split-right.svg", "Split right", "pane.split", json!({"pane":id,"direction":"right"})).filter(|_| expanded),
-                HeaderButton::SplitDown => own("mods/pane/split-down.svg", "Split down", "pane.split", json!({"pane":id,"direction":"down"})).filter(|_| expanded),
+                HeaderButton::SplitRight => own("mods/pane/split-right.svg", "Split right", "pane.split", json!({"pane":id,"direction":"right"})).filter(|_| terminal),
+                HeaderButton::SplitDown => own("mods/pane/split-down.svg", "Split down", "pane.split", json!({"pane":id,"direction":"down"})).filter(|_| terminal),
                 HeaderButton::Zoom => {
                     let (icon, label) = if zoomed { ("mods/pane/unzoom.svg", "Unzoom") } else { ("mods/pane/zoom.svg", "Zoom") };
-                    own(icon, label, "pane.zoom", json!({"pane":id})).filter(|_| expanded)
+                    own(icon, label, "pane.zoom", json!({"pane":id})).filter(|_| terminal && locked)
                 }
                 HeaderButton::Connect => found(&|a| a.command == "canvas.connect"),
                 HeaderButton::Orchestrator => found(&|a| a.command.starts_with("orchestrator.")),
@@ -320,12 +311,12 @@ impl AppWindow {
             .unwrap_or_default()
     }
 
-    /// One helper bar pill at scale `s`, positioned by its caller. `connected` highlights Connect.
+    /// One helper bar at scale `s`, positioned by its caller. `connected` highlights Connect.
     pub(super) fn bar(&self, id: &str, actions: Vec<BarAction>, s: f32, connected: bool, cx: &mut Context<Self>) -> Div {
         self.bar_in(bar_shell(s).flex_nowrap(), id, actions, s, connected, cx)
     }
 
-    /// The same buttons flat in a toolbar row (a docked pane's header), with no pill around them.
+    /// The same buttons flat in a toolbar row (a docked pane's header), with no shell around them.
     pub(super) fn toolbar(&self, id: &str, actions: Vec<BarAction>, connected: bool, cx: &mut Context<Self>) -> Div {
         self.bar_in(div().flex().flex_nowrap().items_center().gap(px(2.)), id, actions, 1., connected, cx)
     }
@@ -389,10 +380,8 @@ mod helper_bar_tests {
 
     #[test]
     fn actions_follow_the_pane_kind() {
-        let mut pane = canvas::Pane { id: "t1".into(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed, agent: None }, rect: [0., 0., 220., 36.].into(), z: 1, space: None, color: None, pinned: None };
+        let mut pane = canvas::Pane { id: "t1".into(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, agent: None }, rect: [0., 0., 800., 500.].into(), z: 1, space: None, color: None, pinned: None };
         let commands = |pane: &canvas::Pane| pane_actions(pane, None, false, None).into_iter().map(|a| a.command).collect::<Vec<_>>();
-        assert_eq!(commands(&pane), ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]);
-        pane.set_term_view(canvas::TermView::Open);
         assert_eq!(commands(&pane), ["canvas.enter", "canvas.connect"]);
         pane.kind = canvas::Kind::File { path: "/tmp/a.md".into(), role: canvas::FileRole::Doc };
         assert_eq!(commands(&pane), ["file.mode", "file.find", "preview.open", "canvas.connect", "canvas.close"]);
@@ -422,21 +411,19 @@ mod helper_bar_tests {
         assert_eq!(super::sim_shutdown_action(&pane.id).args["pane"], pane.id);
         assert_eq!(sim_device_actions().into_iter().map(|a| a.command).collect::<Vec<_>>(),
             ["canvas.sim_home", "canvas.sim_refresh", "canvas.sim_screenshot", "canvas.sim_record", "canvas.sim_annotate"]);
-        pane.kind = canvas::Kind::Sub { parent: "t1".into(), sub: "a".into() };
-        assert!(pane_actions(&pane, None, false, None).is_empty());
     }
     /// Quick command actions preserve the view controls and target the same terminal.
     #[test]
     fn quick_command_actions_park_and_stop() {
-        let actions = ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]
+        let actions = ["canvas.enter", "canvas.connect", "canvas.close"]
             .into_iter().map(|command| BarAction {
                 icon: "".into(), label: "".into(), command: command.into(), args: json!({}),
             }).collect();
         let actions = command_actions(actions, "t7");
         let commands: Vec<_> = actions.iter().map(|a| a.command.as_str()).collect();
-        assert_eq!(commands, ["canvas.enter", "canvas.expand", "terminal.park", "terminal.kill"]);
+        assert_eq!(commands, ["canvas.enter", "terminal.park", "terminal.kill"]);
+        assert_eq!(actions[1].args, json!({"terminal":"t7"}));
         assert_eq!(actions[2].args, json!({"terminal":"t7"}));
-        assert_eq!(actions[3].args, json!({"terminal":"t7"}));
     }
 
     #[test]

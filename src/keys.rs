@@ -549,11 +549,11 @@ mod tests {
 
     #[gpui::test]
     fn canvas_section_is_separate_from_normal_keymap(cx: &mut gpui::TestAppContext) {
-        let bindings = super::parse(r#"{"global":{"x":"app.help"},"terminal":{"x":"terminal.copy"},"canvas-mode":{"x":"canvas.collapse","escape":"canvas.leave"}}"#).unwrap();
+        let bindings = super::parse(r#"{"global":{"x":"app.help"},"terminal":{"x":"terminal.copy"},"canvas-mode":{"x":"canvas.close","escape":"canvas.leave"}}"#).unwrap();
         cx.update(|cx| {
             super::install(bindings, cx);
             let action = super::canvas_action(&gpui::Keystroke::parse("x").unwrap(), cx).unwrap();
-            assert_eq!(action.as_any().downcast_ref::<gpui_shell::action::ShellAction>().unwrap().id(), "canvas.collapse");
+            assert_eq!(action.as_any().downcast_ref::<gpui_shell::action::ShellAction>().unwrap().id(), "canvas.close");
             assert!(super::canvas_action(&gpui::Keystroke::parse("q").unwrap(), cx).is_none());
             assert!(!cx.key_bindings().borrow().bindings().any(super::is_canvas));
         });

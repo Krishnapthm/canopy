@@ -6,7 +6,7 @@
 //! anything: keys, mods, menus and agents all run them.
 
 use gpui_base::FocusTrapElement as _;
-use crate::{canophy, canvas, hc::Core, notice};
+use crate::{canvas, hc::Core, notice};
 mod floats;
 mod chat_pane;
 mod chat_previews;
@@ -1521,7 +1521,7 @@ impl AppWindow {
         if self.has_canvas() {
             let born = self.born.borrow();
             let selected = self.canvas_state.selected.last();
-            for card in self.canvas_state.doc.panes.iter().filter(|c| c.size().is_some()
+            for card in self.canvas_state.doc.panes.iter().filter(|c| c.terminal().is_some() && !self.canvas_state.popped.contains_key(&c.id)
                 && (self.live.contains_key(&c.id) || (selected == Some(&c.id) && born.contains_key(&c.id))))
             {
                 terms.push((canvas_view::cell_slot(&card.id), card.id.clone()));
@@ -2545,13 +2545,8 @@ impl AppWindow {
         // Place newly labeled terminals first: one that is blocked on its first
         // listing is ours, and must ring.
         let mut changed = self.reconcile(window, cx);
-        if listed { self.refresh_sub_hooks(); }
         self.sync_canvas(window,cx);
-        if listed {
-            if self.canvas_state.step(canophy::Intent::SyncSubs(canvas::sub_ids(&self.canvas_state.subs))).panes { self.canvas_changed(cx); }
-            self.watch_subs(cx);
-            cx.notify();
-        }
+        if listed { cx.notify(); }
         if let Some(error) = self.canvas_state.error.take() {
             self.toast(Toast { title: "Canvas".into(), body: Some(error), level: Level::Error, action: None }, window, cx);
         }
@@ -3516,7 +3511,7 @@ impl AppWindow {
         if !person && let Some(dialog) = self.dialog_named(name, &args) {
             let error = format!("only the user can open the {dialog:?} mod or set its props: it runs the commands its props name");
             if let Some(caller) = self.control_caller.clone() {
-                let title = format!("{} was refused {name}", self.pill_name(&caller));
+                let title = format!("{} was refused {name}", self.terminal_name(&caller));
                 self.toast(Toast { title, body: Some(error.clone()), level: Level::Warning, action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
             }
             return json!({ "error": error });
@@ -3662,7 +3657,7 @@ impl AppWindow {
                 return self.fail("Save or discard the open Source draft first.");
             }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
-            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
+            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
@@ -3684,7 +3679,6 @@ impl AppWindow {
             "canvas.sync" => self.toggle_sync(window, cx),
             "canvas.front" | "canvas.back" => self.stack_panes(name == "canvas.front", a["terminal"].as_str(), window, cx),
             "wire.connect" | "wire.remove" => self.wire_command(name, a, cx),
-            "canvas.clear_finished" => self.clear_subs(a, window, cx),
             "usage.refresh" => self.refresh_usage_popup(window, cx),
             "usage.open" => self.toggle_tool_popup(canvas_view::USAGE_POPUP, window, cx),
             "quick_commands.open" => self.toggle_tool_popup(canvas_view::QUICK_POPUP, window, cx),
@@ -3728,9 +3722,9 @@ impl AppWindow {
             "panel.open" => {
                 let Some(addr)=Self::arg(a,"terminal").filter(|a|self.live.contains_key(*a)) else {return self.fail("no running terminal")};
                 if self.canvas_state.popped.contains_key(addr) { self.pop_canvas(addr.to_owned(), false, window, cx); return; }
-                self.set_expanded(addr, true, window, cx);
+                self.expand_canvas_cell(a, person, window, cx);
             }
-            "canvas.expand" => self.expand_canvas_cell(a, window, cx),
+            "canvas.expand" => self.expand_canvas_cell(a, person, window, cx),
             "panel.pop_out" | "panel.bring_back" => {
                 let selected = self.canvas_state.selected.last().cloned();
                 if let Some(addr) = Self::owned(a, "terminal").or(selected) {
@@ -7335,8 +7329,8 @@ export default class Probe extends View {
             this.live.insert("t1".into(), json!({"state":"live", "pid":1}));
             this.live.insert("t2".into(), json!({"state":"live", "pid":2}));
             this.canvas_state.doc.panes = serde_json::from_value(json!([
-                {"id":"t1","kind":"terminal","props":{}, "rect":[0,0,220,36], "z":0},
-                {"id":"t2","kind":"terminal","props":{}, "rect":[500,0,220,36], "z":1}
+                {"id":"t1","kind":"terminal","props":{"size":[220,36]}, "rect":[0,0,220,36], "z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[220,36]}, "rect":[500,0,220,36], "z":1}
             ])).unwrap();
             crate::keys::install(crate::keys::parse(r#"{"global":{"l":"canvas.close"},"canvas-mode":{"l":"canvas.go:right","escape":"canvas.leave"}}"#).unwrap(), cx);
             this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx);
@@ -7357,7 +7351,6 @@ export default class Probe extends View {
         cx.update(|window, cx| view.update(cx, |this, cx| {
             assert_eq!(this.canvas_state.selected, ["t2"]);
             assert!(!this.overlays.iter().any(|o| o.kind.modal_keys()), "global close did not take the mode key");
-            assert!(this.canvas_state.doc.panes.iter().all(|c| c.size().is_none()));
             this.canvas_keyboard("canvas.nudge", &json!({"direction":"right"}), true, window, cx);
             assert_eq!(this.canvas_state.doc.panes[1].rect.x, 500. + this.person.canvas_gap);
             this.undo_canvas(window, cx);
@@ -7388,7 +7381,6 @@ export default class Probe extends View {
             this.canvas_keyboard("canvas.leave", &json!({}), true, window, cx);
             this.sync(window, cx);
             assert!(this.focus.is_focused(window), "Escape keeps canvas focus across later syncs");
-            this.set_expanded("t1", false, window, cx);
         }));
         // The file column takes layout width; focus fit uses that measured area, not the window.
         let home = crate::mods::app_dir();

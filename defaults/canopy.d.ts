@@ -82,7 +82,7 @@ export function playSound(sound: string): null;
  * Canvas panes: canvas.pane_new {kind: "file", path, wire?, point?}, canvas.pane_read {pane},
  *   canvas.pane_shot {pane, path?}, canvas.pane_open {pane, target, tab?}, canvas.close {pane}.
  * Terminals: terminal.open {argv?, folder?, place?: "tab" | "right" | "down"}, terminal.kill {terminal},
- *   terminal.keep {terminal, place?} (a running one without a pane, e.g. a sub-agent, gets one),
+ *   terminal.keep {terminal, place?} (a running one without a pane, e.g. a parked helper, gets one),
  *   terminal.park {terminal} (its pane goes, it keeps running; the menu's "Send back"),
  *   terminal.peek {terminal} (peek over the tab, with keep-as-tab and close),
  *   terminal.show {terminal?, pane?} (shown in the pane for now, in place of its own), terminal.copy, terminal.paste,
@@ -90,7 +90,7 @@ export function playSound(sound: string): null;
  *   terminal.scroll {lines | pages | to: "top" | "bottom", terminal?} (Canopy's view of the history: negative goes up; pages may be fractional).
  * Local files (absolute paths): file.rename {from, to}, file.copy|move {from, to | into},
  *   file.mkdir|new|trash|reveal {path}. Pass into to choose an available name in that folder.
- * Agents: agent.next, agent.prev (the agents list's order), agent.focus {terminal} (sub-agents too).
+ * Agents: agent.next, agent.prev (the agents list's order), agent.focus {terminal} (helpers too).
  * Layout (the shown layout's nodes by id): layout.toggle|show|hide {id}, layout.resize {id, px | weight},
  *   layout.select {stack, child}, layout.set {layout} (personal trees; shipped layouts: click/look fields only), layout.switch {name?} (no name: the next one).
  *   layout.clone {name, as?} duplicates and switches; mod.clone {name, as?} duplicates a mod.
@@ -241,11 +241,11 @@ export interface PaneInfo {
 export function panes(): PaneInfo[];
 
 export interface CanvasPane {
-  /** A terminal's core address (`t3`), `sub:<parent>:<id>` for a sub-agent cell, or `p<N>`
+  /** A terminal's core address (`t3`), or `p<N>`
    *  for any other pane. Wire keys use the same ids. */
   id: string;
-  kind: "terminal" | "sub" | "file" | "image" | "pdf" | "browser" | `mod:${string}`;
-  /** Kind fields include terminal { size, view }, sub { parent, sub }, file { path, role? }, image { path }, pdf { path, highlights? }, browser (see CanvasBrowserPane), and mod:<name> { what the mod saved }. */
+  kind: "terminal" | "file" | "image" | "pdf" | "browser" | `mod:${string}`;
+  /** Kind fields include terminal { size }, file { path, role? }, image { path }, pdf { path, highlights? }, browser (see CanvasBrowserPane), and mod:<name> { what the mod saved }. */
   props: any;
   /** World pixels: [x, y, width, height]. */
   rect: [number, number, number, number];

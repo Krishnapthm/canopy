@@ -137,7 +137,6 @@
     "shift-0": "canvas.zoom_reset",
     "f": "canvas.fit",
     "ctrl-shift-a": "canvas.select_all",
-    "x": "canvas.collapse",
     "c": "canvas.connect",
     "shift-a": "canvas.arrange",
     "a": {

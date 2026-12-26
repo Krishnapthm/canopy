@@ -30,7 +30,7 @@ test("every canvas menu item passes only declared args, with the required ones",
     { tab: "canvas-arrange", target: { space: "s1" } },
     { tab: "canvas-wire", target: { a: "t1", b: "t2" } },
     { tab: "canvas-card", target: card },
-    { tab: "canvas-card", target: { ...card, popped: true, finished: true } },
+    { tab: "canvas-card", target: { ...card, popped: true } },
   ];
   let checked = 0;
   for (const menu of menus) {

@@ -461,7 +461,7 @@ pub fn config() -> String {
 person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
-    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Expanded terminal pane header edge: top, bottom or hidden.";
+    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Terminal pane header edge: top, bottom or hidden.";
     pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: on hover, always or never.";
     pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::Color, HeaderButton::OpenAsTab, HeaderButton::Fit, HeaderButton::Close], "pane.header" => "Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies.";
     pane_header_show_grip: bool = true, "pane.header" => "Show the grip for swapping panes in tile view.";
@@ -522,7 +522,7 @@ person_settings! {
     agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
     agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
-    terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
+    terminal_size: [u16; 2] = [100, 30], "terminal" => "New terminal pane columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_false")]
     run_in_background: bool = false, "app" => "On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open.";
@@ -1058,7 +1058,7 @@ pub struct Settings {
     pub browser_open_links: OpenLinks,
     /// Space background opacity.
     pub space_fill: f32,
-    /// Columns and rows of a newly expanded terminal.
+    /// Columns and rows of a new terminal pane.
     pub terminal_size: [u16; 2],
     pub font_family: String,
     pub font_size: f32,

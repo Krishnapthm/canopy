@@ -52,7 +52,7 @@ No arguments.
 
 ## `canvas.tile`
 
-Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid and line up collapsed panes below. Drag a divider to resize its split. Toggle again to restore free canvas positions.
+Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid. Drag a divider to resize its split. Toggle again to restore free canvas positions.
 
 No arguments.
 
@@ -119,12 +119,6 @@ No arguments.
 ## `canvas.fit_all`
 
 Fit everything in the current place, whatever is selected; repeat to restore the previous camera.
-
-No arguments.
-
-## `canvas.collapse`
-
-Collapse the selected terminal pane.
 
 No arguments.
 
@@ -1013,15 +1007,6 @@ Send the selected panes (else the focused pane, or a named terminal outside the 
 |---|---|
 | `terminal` | no |
 
-## `canvas.clear_finished`
-
-Clear finished sub-agent cells and their labels, optionally one id.
-
-| Argument | Required |
-|---|---|
-| `terminal` | yes |
-| `id` | no |
-
 ## `wire.connect`
 
 Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:&lt;parent>:&lt;id>, or p&lt;N> for a file pane). Panes in different spaces, and two file panes, are refused.
@@ -1063,7 +1048,7 @@ Paste a quote and optional message into an agent prompt without submitting it. B
 
 ## `canvas.expand`
 
-Expand the named or last selected terminal pane into a live terminal in place, or collapse it.
+Bring up the named or last selected terminal pane and enter it; a popped-out one comes back to its pane. An agent's call moves nothing.
 
 | Argument | Required |
 |---|---|
@@ -1071,7 +1056,7 @@ Expand the named or last selected terminal pane into a live terminal in place, o
 
 ## `panel.open`
 
-Expand a terminal's cell in the canvas, as canvas.expand does (it opens no tab).
+Bring up a terminal's pane and enter it, as canvas.expand does; a popped-out one raises its window (it opens no tab).
 
 | Argument | Required |
 |---|---|
@@ -1379,7 +1364,7 @@ Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the 
 
 ## `terminal.keep`
 
-Give a running terminal without a pane (a sub-agent) a pane: a new tab, or "right"/"down".
+Give a running terminal without a pane (a parked helper) a pane: a new tab, or "right"/"down".
 
 | Argument | Required |
 |---|---|
@@ -1388,7 +1373,7 @@ Give a running terminal without a pane (a sub-agent) a pane: a new tab, or "righ
 
 ## `terminal.park`
 
-Take a terminal's pane away and disable core keep; it keeps running (a sub-agent shows under its parent again).
+Take a terminal's pane away and disable core keep; it keeps running (a helper shows under its parent again).
 
 | Argument | Required |
 |---|---|
@@ -1471,7 +1456,7 @@ No arguments.
 
 ## `pane.zoom`
 
-Toggle a pane between its split and the full tile area or its tab in a layout with tabs. On the free canvas, expand or collapse a terminal pane.
+Toggle a pane between its split and the full tile area or its tab in a layout with tabs. On the free canvas, bring up a terminal pane and enter it.
 
 | Argument | Required |
 |---|---|
@@ -1590,7 +1575,7 @@ Find text in an open file or plan: a file pane, the open tab, or the one with th
 
 ## `agent.focus`
 
-Show an agent (sub-agents too). On the canvas it also enters its pane.
+Show an agent, helpers too. On the canvas it also enters its pane.
 
 | Argument | Required |
 |---|---|

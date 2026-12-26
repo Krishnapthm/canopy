@@ -59,13 +59,12 @@ fn count(n: usize, what: &str) -> String {
 
 impl AppWindow {
     /// Panes joined to `closing` by a drawn wire, other than `skip`: what "Close all" also closes.
-    /// Sub-agent cells are left out: they belong to their parent's process.
     fn drawn_neighbors(&self, closing: &[String], skip: &[String]) -> Vec<String> {
         let doc = &self.canvas_state.doc;
         let mut out: Vec<String> = vec![];
         for key in closing {
             for n in crate::wire::neighbors(&doc.wires, key) {
-                let pane = doc.panes.iter().any(|p| p.id == n && !matches!(p.kind, canvas::Kind::Sub { .. }));
+                let pane = doc.panes.iter().any(|p| p.id == n);
                 if pane && !closing.contains(&n) && !skip.contains(&n) && !out.contains(&n) { out.push(n); }
             }
         }
@@ -77,7 +76,7 @@ impl AppWindow {
     pub(super) fn pane_row(&self, id: &str) -> Value {
         if let Some(rec) = self.live.get(id) {
             let (icon, tint) = program_icon(rec);
-            return json!({"name":self.pill_name(id),"icon":icon,"tint":tint});
+            return json!({"name":self.terminal_name(id),"icon":icon,"tint":tint});
         }
         let Some(p) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else {
             return json!({"name":id,"icon":"icons/x.svg","tint":true});
@@ -101,7 +100,7 @@ impl AppWindow {
         let drawn = if cut { vec![] } else { self.drawn_neighbors(closing, &dying) };
         if dying.is_empty() && drawn.is_empty() { return false; }
         let rows: Vec<_> = dying.iter().chain(&drawn).map(|id| self.pane_row(id)).collect();
-        let name = if closing.len() == 1 { self.pill_name(&closing[0]) } else { count(closing.len(), "pane") };
+        let name = if closing.len() == 1 { self.terminal_name(&closing[0]) } else { count(closing.len(), "pane") };
         let all = json!({"name":"canvas.close","args":{"terminals":closing,"wired":"all"}});
         // Stopping an agent is always shown as destructive, as its own close dialog is.
         let agent = closing.iter().any(|k| self.live.get(k).is_some_and(canvas_agent));

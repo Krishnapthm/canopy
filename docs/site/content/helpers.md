@@ -34,14 +34,6 @@ Any agent can start any other, so Claude Code can run Codex helpers. Add `--mode
 
 Helpers share their parent's folder, so give them separate files. Each one is a full session that uses tokens.
 
-## sub-agents
-
-Claude Code's built-in sub-agents show up too, as small panes beside their parent. Click one to follow its transcript. You cannot type to it, so talk to the parent instead.
-
-To tidy up finished ones, right-click the parent and choose **Clear finished**.
-
-To have helpers test your app on a device, see [verification](verification).
-
 ## how it works
 
 An agent gets worse as its [context](concepts#agents) fills up. A helper starts fresh with one job and hands back a short report, so the parent stays sharp.

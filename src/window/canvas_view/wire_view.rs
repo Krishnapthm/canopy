@@ -71,27 +71,12 @@ impl AppWindow {
         match &card.kind {
             canvas::Kind::File { path, .. } => return state.previews.contains_key(path).then_some(card.rect.array()),
             canvas::Kind::Pdf { .. } => return state.pdfs.contains_key(&card.id).then_some(card.rect.array()),
-            canvas::Kind::Sub { parent, sub } => return (state.doc.view != canvas::View::Terminals
-                && state.subs.get(parent).is_some_and(|subs| subs.iter().any(|item| &item.id == sub)))
-                .then_some(card.rect.array()),
             canvas::Kind::Image { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. }
             | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => return Some(card.rect.array()),
             canvas::Kind::Terminal { .. } => {}
         }
         if !canvas::view_allows(&state.doc.view, self.live.get(&card.id).is_some_and(canvas_agent)) { return None; }
-        Some(self.drawn_rect(card))
-    }
-
-    /// The world rect used to draw this pane, before the camera and pin are applied.
-    pub(super) fn drawn_rect(&self, card: &canvas::Pane) -> canophy::Rect {
-        if card.terminal().is_none() { return card.rect.array(); }
-        let state = &self.canvas_state;
-        if state.tile.as_ref().is_some_and(|tile| tile.contains(&card.id)) { return card.rect.array(); }
-        let size = match card.size() {
-            Some(_) => [card.rect.w.max(canvas::PILL_WIDTH), card.rect.h.max(canvas::HEADER)],
-            None => state.pill_sizes.borrow().get(&card.id).map(|v| v.3).unwrap_or([canvas::PILL_WIDTH, canvas::HEADER]),
-        };
-        [card.rect.x, card.rect.y, size[0], size[1]]
+        Some(card.rect.array())
     }
 
     /// A child's status word changed: glow its born edge to `parent` if both cells are on the canvas.
