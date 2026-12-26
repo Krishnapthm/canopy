@@ -4061,11 +4061,7 @@ impl AppWindow {
             let id = self.model.fresh_id_on("sp", None);
             self.model.spaces.push(model::Space { id: id.clone(), name, folder: folder.clone(), machine: None, tabs: vec![], active: None, rest: Default::default() });
             canvas::remember_folder(&mut self.canvas_state.doc.recent_folders, &folder);
-            let color = if self.person.canvas_random_pane_colors {
-                canvas::unused_color(&self.canvas_state.doc.spaces, self.canvas_state.doc.spaces.len())
-            } else {
-                canvas::Hue::Gray
-            };
+            let color = canvas::new_space_color(&self.canvas_state.doc.spaces, self.person.canvas_random_pane_colors);
             // A new space is a card on Home; you go straight inside it.
             self.canvas_state.doc.spaces.push(canvas::Space { space: id.clone(), rect: [point[0], point[1], canvas::SPACE_CARD[0], canvas::SPACE_CARD[1]], color, frame: true });
             self.go_room(Some(id), window, cx);
@@ -4550,7 +4546,7 @@ impl AppWindow {
                 state.doc.spaces.push(canvas::Space {
                     space: space.id.clone(),
                     rect,
-                    color: canvas::Hue::Blue,
+                    color: canvas::new_space_color(&state.doc.spaces, self.person.canvas_random_pane_colors),
                     frame: true,
                 });
                 changed = true;

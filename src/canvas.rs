@@ -1372,7 +1372,13 @@ pub fn edge_visible(camera: Camera, path: &[Point], viewport: Point) -> bool {
     let rects: Vec<Rect> = path.iter().map(|p| [p[0] - 3., p[1] - 3., 6., 6.]).collect();
     union(&rects).is_some_and(|r| visible(camera, r, viewport))
 }
-pub fn unused_color(spaces: &[Space], seed: usize) -> Hue {
+/// The color of a space that joins `spaces`, however it was made: gray, or with `random`
+/// (`canvas.random_pane_colors`) one no other space has.
+pub fn new_space_color(spaces: &[Space], random: bool) -> Hue {
+    if random { unused_color(spaces, spaces.len()) } else { Hue::Gray }
+}
+
+fn unused_color(spaces: &[Space], seed: usize) -> Hue {
     let unused: Vec<_> = Hue::ALL
         .into_iter()
         .filter(|c| !spaces.iter().any(|s| s.color == *c))
