@@ -3637,7 +3637,7 @@ impl AppWindow {
             return self.fail("select a terminal pane first");
         };
         let Some(card) = self.canvas_state.doc.panes.iter().find(|c| c.terminal().is_some() && c.id == addr) else {
-            return self.fail("no such terminal cell");
+            return self.fail("no such terminal pane");
         };
         if self.canvas_state.popped.contains_key(&addr) {
             return self.pop_canvas(addr, true, window, cx);
