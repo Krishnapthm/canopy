@@ -645,10 +645,14 @@ impl AppWindow {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let row = row.child(self.window_controls(true, cx));
         let row = row.when(files_hidden, |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(IconButton::icon("files-show", "mods/workspace-chrome/panel-left.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
+                .child(IconButton::icon("files-show", "mods/files/folder.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
             .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).flex_1().min_w(u(100.))
                 .trailing(self.tab_menu_button("tab-new", "plus", "New tab", Self::new_tab_items, false, cx)))
             .child(self.all_tabs_button(cx));
+        // Floating panels have the corner icon for this.
+        let show_chat = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
+        let row = row.when(!floats && !self.orchestrator_edges()[1], |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(IconButton::icon("orchestrator-show", "icons/chat.svg", "Open orchestrator").tooltip("Open orchestrator").on_click(move |_, window, cx| show_chat((), window, cx)))));
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let row = row.when(!self.orchestrator_edges()[1], |d| d.child(self.window_controls(false, cx)));
         row
