@@ -1,11 +1,9 @@
-"use client";
 import Link from "next/link";
-import type { ComponentProps } from "react";
 
-/** The header as two links, the mark to the landing page and "docs" to the docs home. Fumadocs passes the props of one title link; its `href` is dropped, since a link cannot hold another. */
-export const Title = ({ href: _, ...props }: ComponentProps<"a">) => (
-  <span {...props}>
-    <a className="flex" href="https://krishnapthm.github.io/canopy/" aria-label="Canopy home page"><Mark /></a>
+/** Two links: the mark goes to the landing page, "docs" to the docs home. */
+export const Brand = () => (
+  <span className="brand">
+    <a href="https://krishnapthm.github.io/canopy/" aria-label="canopy home page"><Mark /></a>
     <Link href="/">docs</Link>
   </span>
 );
