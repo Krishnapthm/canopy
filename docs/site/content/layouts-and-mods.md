@@ -7,7 +7,7 @@ A **layout** is a JSON file that arranges the window. A **mod** is a small JavaS
 
 ## ask
 
-The quickest way is to tell an agent in Canopy what you want:
+The quickest way is to tell an agent in canopy what you want:
 
 ```text
 Read ~/.config/canopy/AGENTS.md, then move the toolbar to the top.
@@ -17,7 +17,7 @@ That file is the guide to layouts and mods, installed with the app.
 
 ## layouts
 
-Canopy ships two. **Docked** sets the panels edge to edge around the canvas. **Islands** floats the same panels over it as rounded cards. On the left, islands has one card: the window buttons, the space's name, the spaces and the files. Pick a layout under **Look** in Settings, or in `config.toml`:
+canopy ships two. **Docked** sets the panels edge to edge around the canvas. **Islands** floats the same panels over it as rounded cards. On the left, islands has one card: the window buttons, the space's name, the spaces and the files. Pick a layout under **Look** in Settings, or in `config.toml`:
 
 ```toml
 [app]
@@ -28,7 +28,7 @@ It changes at once and your spaces, panes and sizes stay as they are.
 
 ![The islands layout, with the panels floating over the canvas as cards](shots/islands)
 
-In islands, a side you hide shrinks into an icon in its top corner, and a press on the icon grows it back. The left icon has an amber dot when something needs you. With both sides hidden, only the canvas, the tabs and the toolbar stay. Under a pane's number, a line pulses while that pane works and an amber dot means it needs you.
+In islands, a side you hide shrinks into an icon in its top corner. Press the icon to bring it back. An amber dot on the left one means something needs you.
 
 ![Islands with both sides hidden, leaving the canvas, the tabs and the toolbar](shots/islands-closed)
 
@@ -80,4 +80,14 @@ canopy check ~/.config/canopy/mods/spaces-list
 
 If your mod runs a command named in its props, add `"runs_props": true` to `mod.json`. Then agents cannot open it or change its props.
 
-The check loads the mod but does not lay it out, so look at it in the app too. The full API is in `canopy.d.ts` next to the guide. To start from a shipped mod, run **Duplicate mod**.
+The check does not lay the mod out, so look at it in the app too. The full API is in `canopy.d.ts`. To start from a shipped mod, run **Duplicate mod**.
+
+## your own pane
+
+A mod can also be a new kind of pane, on the canvas beside your agents. Give the one above a `pane` block in `mod.json`:
+
+```json
+{ "place": "none", "pane": { "label": "Spaces", "icon": "icons/layers.svg" } }
+```
+
+Then run `canopy pane new mod:spaces-list` in a canopy terminal.

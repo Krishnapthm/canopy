@@ -1,6 +1,6 @@
 ---
 title: settings
-description: Change how Canopy looks, sounds and behaves.
+description: Change how canopy looks, sounds and behaves.
 ---
 
 Press `Cmd+,` to open **Settings**. Your changes save as you make them.
@@ -42,7 +42,7 @@ size = [120, 32]
 check = false
 ```
 
-Save the file and Canopy applies it. `app.core` is the exception: it applies at the next start.
+Save the file and canopy applies it. `app.core` is the exception: it applies at the next start.
 
 To open the file from the app, go to **Config file** under **General** and click **Open in Canopy**. Each feature's page lists its own settings, the [config reference](config-reference) says which page, and `canopy config` prints them all.
 
@@ -58,7 +58,7 @@ Your terminals and agents keep running when you quit. To see them in the Dock to
 
 ## usage
 
-The Canopy icon in the menu bar shows how much of each plan limit your agents have used. To read Claude's limits, Canopy sets the status line in `~/.claude/settings.json`. Your previous status line still runs.
+The canopy icon in the menu bar shows how much of each plan limit your agents have used. To read Claude's limits, canopy sets the status line in `~/.claude/settings.json`. Your previous status line still runs.
 
 ## config
 

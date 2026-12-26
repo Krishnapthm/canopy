@@ -18,7 +18,7 @@ Double-click the page to use it. Click outside, or press `Cmd+Esc`, to rest it a
 Click **Annotate** to freeze the page. Then:
 
 1. Click an element, or drag over an area, and type your note.
-2. Click **Choose agent** if Canopy hasn't picked one.
+2. Click **Choose agent** if canopy hasn't picked one.
 3. Click **Send all**.
 
 Your agent gets the note, the address, the element and a marked-up picture. **Pen**, **Box** and **Text** let you draw on the page too. Hold `Space` to use the live page, and press `Esc` to leave.

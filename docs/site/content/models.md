@@ -3,7 +3,7 @@ title: models
 description: Choose what thinks for your orchestrator, and change it any time.
 ---
 
-The orchestrator's brain is either an agent CLI you have installed, Claude Code or Codex, or a model endpoint you add. With a CLI, your existing sign-in and plan apply, and Canopy never stores its credentials.
+The orchestrator's brain is either an agent CLI you have installed, Claude Code or Codex, or a model endpoint you add. With a CLI, your existing sign-in and plan apply, and canopy never stores its credentials.
 
 ![The model menu under the chat input, with models and effort levels](shots/model-menu)
 
@@ -35,7 +35,7 @@ base_url = "http://localhost:11434/v1"
 model = "qwen3-coder:30b"
 ```
 
-A local server often holds less than Canopy assumes. Add `context_window = 8192` (the number of tokens it was started with) to its table, so older turns are folded in time.
+A local server often holds less than canopy assumes. Add `context_window = 8192` (the number of tokens it was started with) to its table, so older turns are folded in time.
 
 For a paid endpoint, select it, then click **+** and **Set API key…**. The key is kept in your macOS Keychain.
 
@@ -43,7 +43,7 @@ What each one can read is under [attachments](attachments#brains).
 
 ## limits
 
-When a brain hits its limit, Canopy offers the next one in `fallback`, skipping the active brain if the list names it. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told.
+When a brain hits its limit, canopy offers the next one in `fallback`, skipping the active brain if the list names it. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told.
 
 ## config
 
@@ -90,7 +90,7 @@ effort = "low"
 
 | Key | Values | What it does |
 | --- | --- | --- |
-| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` talks to a model endpoint over HTTP with Canopy's own loop. |
+| `kind` | `"cli"` (default), `"api"` | `cli` runs an installed agent CLI in its headless mode. `api` talks to a model endpoint over HTTP with canopy's own loop. |
 | `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
 | `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |

@@ -56,6 +56,6 @@ A file that breaks a limit is left out (`rules.md` is cut short), and a toast sa
 
 ## safety
 
-Canopy reads instructions only from your own folder, never from a repository, so a project you clone can't add any. The orchestrator is told to change them only when you ask. A model can still be talked into it by text in a pane or from a helper, so Canopy shows you a card with the exact change and nothing is written until you allow it. There is no **Always allow** for this. The change then shows in the chat with **Undo**.
+canopy reads instructions only from your own folder, never from a repository, so a project you clone can't add any. The orchestrator is told to change them only when you ask. A model can still be talked into it by text in a pane or from a helper, so canopy shows you a card with the exact change and nothing is written until you allow it. There is no **Always allow** for this. The change then shows in the chat with **Undo**.
 
 To turn them off, set `orchestrator.instructions = false`.

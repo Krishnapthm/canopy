@@ -1,9 +1,9 @@
 ---
 title: voice
-description: Dictate messages and comments in Canopy, with Apple speech or your own provider.
+description: Dictate messages and comments in canopy, with Apple speech or your own provider.
 ---
 
-Voice in Canopy is dictation: you speak, and your words appear as text while you talk. It works in the orchestrator chat (the AI chat beside the canvas) and in comment boxes. Nothing talks back.
+Voice in canopy is dictation: you speak, and your words appear as text while you talk. It works in the orchestrator chat (the AI chat beside the canvas) and in comment boxes. Nothing talks back.
 
 ## set up
 
@@ -27,14 +27,14 @@ Click the microphone or press `Cmd+Shift+Space`, then say "start a Claude helper
 
 A speech model turns sound into text, and only the text reaches your agent. With Apple, this happens on your Mac, through its [Speech framework](https://developer.apple.com/documentation/speech):
 
-1. **Capture.** Canopy records the microphone through [Core Audio](https://developer.apple.com/documentation/coreaudio) as 24 kHz mono, 16-bit PCM (raw sound samples).
-2. **Bridge.** Canopy is written in Rust and this API is Swift only, so a small Swift library in the app passes the sound on. [`AVAudioConverter`](https://developer.apple.com/documentation/avfaudio/avaudioconverter) changes it to the format the model asks for.
+1. **Capture.** canopy records the microphone through [Core Audio](https://developer.apple.com/documentation/coreaudio) as 24 kHz mono, 16-bit PCM (raw sound samples).
+2. **Bridge.** canopy is written in Rust and this API is Swift only, so a small Swift library in the app passes the sound on. [`AVAudioConverter`](https://developer.apple.com/documentation/avfaudio/avaudioconverter) changes it to the format the model asks for.
 3. **Recognition.** [`SpeechAnalyzer`](https://developer.apple.com/documentation/speech/speechanalyzer) runs a [`DictationTranscriber`](https://developer.apple.com/documentation/speech/dictationtranscriber), the module made for dictation. The names of your open panes, spaces and agents go in as [`contextualStrings`](https://developer.apple.com/documentation/speech/analysiscontext/contextualstrings), so they are spelled right.
-4. **Live words.** [Volatile results](https://developer.apple.com/documentation/speech/dictationtranscriber/reportingoption/volatileresults) are guesses that Canopy replaces in place until the final text arrives.
+4. **Live words.** [Volatile results](https://developer.apple.com/documentation/speech/dictationtranscriber/reportingoption/volatileresults) are guesses that canopy replaces in place until the final text arrives.
 
-macOS keeps one speech model per language. Canopy checks and downloads it through [`AssetInventory`](https://developer.apple.com/documentation/speech/assetinventory).
+macOS keeps one speech model per language. canopy checks and downloads it through [`AssetInventory`](https://developer.apple.com/documentation/speech/assetinventory).
 
-OpenAI and ElevenLabs get the same recording and names over an encrypted WebSocket while dictation is on. Canopy never saves the audio, and keys stay in your system keychain.
+OpenAI and ElevenLabs get the same recording and names over an encrypted WebSocket while dictation is on. canopy never saves the audio, and keys stay in your system keychain.
 
 ## limits
 

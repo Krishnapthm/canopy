@@ -1,6 +1,6 @@
 ---
 title: concepts
-description: The few words that make up Canopy.
+description: The few words that make up canopy, and how the pieces connect.
 ---
 
 Learn these first and the rest of the docs make sense.
@@ -11,7 +11,7 @@ Learn these first and the rest of the docs make sense.
 
 **Canvas.** The open, zoomable surface where everything in a space lives. See [canvas](canvas).
 
-**Pane.** Anything on the canvas: a terminal, agent, file, note, image, PDF, browser or simulator. See [panes](panes).
+**Pane.** Anything on the canvas: a terminal, agent, file, note, image, PDF, browser, simulator, visual or one a [mod](layouts-and-mods#your-own-pane) adds. See [panes](panes).
 
 **Canvas mode.** The canvas has the keyboard, so single keys act on panes. A click selects a pane.
 
@@ -35,4 +35,30 @@ Learn these first and the rest of the docs make sense.
 
 ## herdr-core
 
-A small background program, with the command `hc`, that runs your terminals and agents. The window is only a view onto it, so closing or updating Canopy leaves your work running. Shutting down your Mac does stop it.
+A small background program, with the command `hc`, that runs your terminals and agents. The window is only a view onto it, so closing or updating canopy leaves your work running. Shutting down your Mac does stop it.
+
+```text
+you
+ └─ canopy             the window you see
+     ├─ herdr-core     runs the terminals
+     │   ├─ claude     an agent
+     │   ├─ codex      another agent
+     │   └─ zsh        a plain shell
+     └─ brain          the model behind the orchestrator
+```
+
+Agents talk to canopy with the `canopy` command. canopy has no model of its own: your agents use your login, and you pick the orchestrator's [brain](models).
+
+## built with
+
+canopy is a native app written in Rust, with no Electron and no canopy server. It is open source.
+
+| Piece | What it does for you |
+|---|---|
+| GPUI | Draws the window on the graphics chip. It comes from the Zed editor |
+| [herdr-core](https://github.com/herdrdev/herdr-core) | Runs your terminals and agents |
+| libghostty | Reads terminal output. It comes from the Ghostty terminal |
+| QuickJS | Runs [mods](layouts-and-mods), which are JavaScript |
+| Speech framework | Turns your voice into text for [dictation](voice), on macOS 26 |
+| WebKit | Shows pages in [browser panes](browser) |
+| Xcode | Runs the [iOS simulator](simulator) |

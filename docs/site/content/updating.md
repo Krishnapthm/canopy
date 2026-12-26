@@ -3,9 +3,9 @@ title: updating
 description: Install a new release when you choose to.
 ---
 
-Canopy checks for a newer release once, when it opens. If there is one, a toast offers **Update now**. Nothing installs unless you ask.
+canopy checks for a newer release once, when it opens. If there is one, a toast offers **Update now**. Nothing installs unless you ask.
 
-After an update, quit and reopen Canopy. Your terminals and agents keep running while you do.
+After an update, quit and reopen canopy. Your terminals and agents keep running while you do.
 
 ## terminal
 
@@ -24,7 +24,7 @@ You can also choose **Help** > **Check for Updates**.
 check = false
 ```
 
-Canopy then asks only when you do. A source build doesn't update itself: pull and [rebuild](build-from-source).
+canopy then asks only when you do. A source build doesn't update itself: pull and [rebuild](build-from-source).
 
 ## config
 

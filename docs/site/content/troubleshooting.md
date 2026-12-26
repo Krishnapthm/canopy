@@ -7,15 +7,15 @@ Find the symptom that matches yours.
 
 ## herdr-core missing
 
-Follow the install steps Canopy shows, or click **I have it somewhere** to point it at `hc`. If it asks for a newer one, run `hc update` and click **Retry**.
+Follow the install steps canopy shows, or click **I have it somewhere** to point it at `hc`. If it asks for a newer one, run `hc update` and click **Retry**.
 
 ## nothing opens
 
 Run `canopy` in a terminal and read the error.
 
-## cli fails
+## CLI fails
 
-`canopy ls` and `canopy do` talk to the running window, so open Canopy first.
+`canopy ls` and `canopy do` talk to the running window, so open canopy first.
 
 ## typing does nothing
 
@@ -35,7 +35,7 @@ Press `Ctrl+Option+Shift+Esc` to restore the default layout and keys. Your old f
 
 ## missing agent
 
-Canopy lists only the CLIs it finds on your `PATH`. Shell aliases don't count.
+canopy lists only the CLIs it finds on your `PATH`. Shell aliases don't count.
 
 ## unaware agent
 
@@ -71,8 +71,8 @@ The shell could not find the command. Check it is on your `PATH`.
 
 ## report
 
-1. Keep Canopy open and run `canopy status`.
+1. Keep canopy open and run `canopy status`.
 2. Open a [bug report](https://github.com/Krishnapthm/canopy/issues/new?template=bug.yml).
 3. Include that output, your steps, what you expected, `canopy --version` and your macOS version.
 
-If Canopy won't open, include the error instead.
+If canopy won't open, include the error instead.
