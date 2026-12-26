@@ -91,7 +91,7 @@ Canopy is based on [herdr-app](https://github.com/herdrdev/herdr-app); its histo
 
 ### performance
 
-- does about 90% less background work while idle
+- does much less background work while idle
 - typing and busy agents redraw only what changed
 - PDFs and images you cannot see free their memory
 
