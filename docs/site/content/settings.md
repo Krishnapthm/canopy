@@ -27,7 +27,7 @@ Press `Cmd+,` to open **Settings**. Your changes save as you make them.
 2. Choose **System**, **Light** or **Dark** under **Appearance**.
 3. Click a theme under **Dark** or **Light**.
 
-**Canopy Vivid Dark** and **Canopy Vivid Light** are the defaults. To remap keys, open **Shortcuts** or read [keys](keys).
+**Canopy Dark** and **Canopy Light** are the defaults. To remap keys, open **Shortcuts** or read [keys](keys).
 
 ## config.toml
 

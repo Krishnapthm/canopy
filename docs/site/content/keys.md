@@ -62,7 +62,7 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 [keys.global]
 "cmd-d" = "pane.split:right"        # bind a key to a command
 "cmd-shift-d" = ""                  # unbind a shipped key
-"cmd-alt-r" = { command = "layout.resize", args = { id = "sidebar", px = 240 } }
+"cmd-alt-r" = { command = "pane.split", args = { direction = "right" } }
 
 [keys.terminal]
 "ctrl-left" = "send:\u001bb"        # type text into the terminal

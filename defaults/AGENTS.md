@@ -374,7 +374,6 @@ layout's look and a block can differ:
   (their text sizes are their own, in px, and follow zoom). Optional: without
   them a layout uses `terminal.font`, `terminal.font_size` and `app.ui_font`
   from config.toml, then Canopy's defaults (JetBrains Mono 14, Geist).
-  Canopy (main) leaves these unset; Terminals sets text size 15.
   JetBrains Mono, Geist Mono and Geist ship with Canopy; any installed font
   works (a terminal font the machine lacks falls back to JetBrains Mono).
   A layout brings its own fonts: `.ttf`/`.otf` files in a mod's `fonts/`
@@ -457,27 +456,23 @@ side, rows can run edge to edge. It reads `placement()`:
 `vertical` (left/right edges), horizontally otherwise; on the right edge,
 mirror rows so their edge side is on the right.
 
-The default window:
+The default window (`docked`, abridged to its tree):
 
 ```json
-{ "id": "root", "type": "row", "divider": { "width": 1, "color": "border" },
+{ "id": "root", "type": "column",
   "children": [
-    { "id": "sidebar", "type": "column", "size": { "px": 240 }, "min": 40, "max": 480,
-      "divider": { "width": 1, "color": "border" },
-      "children": [
-        { "id": "spaces", "type": "block", "content": { "mod": "spaces" } },
-        { "id": "agents", "type": "block", "content": { "mod": "agents" } } ] },
-    { "id": "work", "type": "column",
-      "children": [
-        { "id": "tabs", "type": "block", "size": { "px": 30 }, "content": { "mod": "tabs" } },
-        { "id": "main", "type": "block", "content": { "tab": "active",
-          "pane": { "gap": 6, "radius": 6, "border": { "width": 1, "color": "border" },
-                    "focus": { "width": 1, "color": "accent" } } } } ] } ] }
+    { "id": "canvas", "type": "canvas",
+      "floating": [
+        { "id": "toolbar", "content": { "mod": "toolbar" }, "edge": "bottom", "align": "center" },
+        { "id": "quick-commands", "content": { "mod": "quick-commands" }, "edge": "top", "align": "end" } ] } ] }
 ```
 
-Sidebar on the right: swap the two children of `root`. No sidebar: set
-`"hidden": true` on `sidebar` (bind `layout.toggle:sidebar` to a key in
-the `[keys."layout:<name>"]` table in config.toml to toggle it).
+The app draws the spaces strip, files column, tab row, pane list and
+orchestrator around the canvas; the layout's `shell` table styles them.
+To add a sidebar of your own, make `root` a row and put a column of mod
+blocks beside `canvas`. `"hidden": true` hides a node, and
+`layout.toggle:<id>` (bound in `[keys."layout:<name>"]` in config.toml)
+toggles it.
 
 ### Layouts and mods other people made
 
@@ -549,7 +544,7 @@ tables in config.toml override them. Set a key to `""` to unbind it.
 "ctrl-left" = "send:\u001Bb"
 "ctrl-1" = "terminal"
 
-[keys."layout:terminals"]
+[keys."layout:islands"]
 "ctrl-shift-pagedown" = "space.next"
 "ctrl-shift-pageup" = "space.prev"
 
@@ -560,13 +555,13 @@ tables in config.toml override them. Set a key to `""` to unbind it.
 - Sections: `canvas-mode` (first while the canvas has the keyboard; unbound plain keys swallowed),
   `canvas` (any layout with the canvas shows; older files call it `layout:main`), `global`, `layout:<name>` (while `layouts/<name>.json` shows),
   `terminal` (a terminal has focus), `mod:<name>`. The more specific section
-  wins: `layout:terminals` over `global`, `terminal` over both.
+  wins: `layout:islands` over `global`, `terminal` over both.
 - An action is a command (`name`, or `name:value`: the value fills the
   command's first argument), `send:<text>` (types into the terminal),
   `<mod>.<command>` (delivered to that mod's `nextCommand()`), or `terminal`
   (the program gets the key).
 - Named, typed command arguments use an object instead of a string:
-  `"ctrl-shift-r" = { command = "layout.resize", args = { id = "sidebar", px = 240 } }`.
+  `"ctrl-shift-r" = { command = "pane.split", args = { direction = "right" } }`.
   `command` names an app command; `args` is an object (optional, defaults to `{}`).
   It can pass several arguments, numbers, booleans, arrays or nested objects.
   String actions keep their literal first-argument shorthand, including numeric
@@ -938,7 +933,7 @@ sounds = { enabled = true }
   (default 1, 0.1..5): terminal row height and wheel/trackpad speed, used
   where the layout leaves them unset.
 - `terminal.font`, `terminal.font_size`, `app.ui_font`: used where the layout doesn't set its
-  own. Canopy (main) leaves these unset. Bigger panels: `app.zoom`.
+  own. Bigger panels: `app.zoom`.
 - `terminal.font_ligatures`: programming ligatures are off by default; set `true` to
   enable them in terminal fonts such as JetBrains Mono and Fira Code. The cursor
   and background changes (including selections) break ligatures so individual cells stay clear.
@@ -1093,7 +1088,7 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   tab: `"dock": true` in its mod.json `pane`), `menu`, `prompt`, `confirm`,
   `help`, `toast`, `picker`, `peek`, and `pane` (an
   example pane header, not used by the default layouts), and `worktree`
-  (git worktrees as spaces: a space's menu (right-click its tab in the top
+  (git worktrees as spaces: a space's menu (right-click it in the spaces
   strip, or its card on Home) has New worktree,
   Open worktree (the repo's checkouts, filtered; one already shown is gone
   to) and Remove worktree open it as a dialog with props `{space, folder?,

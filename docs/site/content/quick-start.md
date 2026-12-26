@@ -36,7 +36,7 @@ You get an empty canvas, with your space in the strip on the left and the toolba
 Add a --verbose flag to the CLI and update the README.
 ```
 
-A spinner shows it is working. If it needs you, you see a bell. Press `Cmd+Esc` to get back to the canvas.
+A spinner shows it is working. If it needs you, you see an amber dot. Press `Cmd+Esc` to get back to the canvas.
 
 ## wire
 

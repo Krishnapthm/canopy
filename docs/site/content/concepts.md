@@ -23,7 +23,7 @@ Learn these first and the rest of the docs make sense.
 
 **Context.** Everything the model can see at once. Space is limited, so short and exact beats long.
 
-**Agent states.** Working (spinner), blocked and waiting for you (bell), done (finished, not seen yet) or idle. See [agents](agents).
+**Agent states.** Working (spinner), blocked and waiting for you (amber dot), done (finished, not seen yet) or idle. See [agents](agents).
 
 **Wire.** A line between two panes that tells agents who they can reach. It carries no text by itself. See [wiring](wiring).
 
