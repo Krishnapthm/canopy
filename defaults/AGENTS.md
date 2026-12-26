@@ -178,7 +178,8 @@ Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
 through them, `layout.switch {name}` picks one; `shared("layout")` is the
 shown one's name. `app.layout` in config.toml is the user's choice. Canopy ships
 two, `docked` (default: panels edge to edge beside the canvas) and `islands`
-(the same panels as rounded cards over a canvas as large as the window). In both, the spaces
+(the same panels as rounded cards over a canvas as large as the window; its left card holds the window
+buttons, the space's header, the spaces strip and the file column). In both, the spaces
 strip and the file column (Files, Changes and Comments) are on the left, the orchestrator on the right, and one
 row of tabs in the middle: the canvas first, then open files and docked panes.
 Along the bottom are the pane list (every pane of the space by number, the `number` that `canopy pane list` reports; press one to bring it

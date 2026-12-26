@@ -17,7 +17,7 @@ That file is the guide to layouts and mods, installed with the app.
 
 ## layouts
 
-Canopy ships two. **Docked** sets the panels edge to edge around the canvas. **Islands** floats the same panels over it as rounded cards. Pick one under **Look** in Settings, or in `config.toml`:
+Canopy ships two. **Docked** sets the panels edge to edge around the canvas. **Islands** floats the same panels over it as rounded cards. On the left, islands has one card: the window buttons, the space's name, the spaces and the files. Pick a layout under **Look** in Settings, or in `config.toml`:
 
 ```toml
 [app]

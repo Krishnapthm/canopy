@@ -18,6 +18,9 @@ const STRIP: [f32; 2] = [76., 208.];
 /// The open strip's row with its gap, and the strip's foot.
 const ROW: f32 = 40.;
 const FOOT: f32 = 32.;
+/// Side by side, what stands under the line of the strip's header and of the file column's.
+const STRIP_HEAD_GAP: f32 = 10.;
+const FILES_HEAD_GAP: f32 = 8.;
 /// The file column until the user drags it, and how far they can.
 const FILES: f32 = 256.;
 const FILES_RANGE: [f32; 2] = [200., 620.];
@@ -26,6 +29,9 @@ const MIN_WINDOW: f32 = 820.;
 const MIN_CENTER: f32 = 360.;
 /// What floats beside the window buttons starts after them.
 const LIGHTS: f32 = 76.;
+/// Floating, the header of the left card: the window buttons' cell and the space's name. The
+/// card's 1 px border is around it.
+const HEAD: f32 = 44.;
 /// What a toast keeps above the bar and, side by side, from the orchestrator.
 const TOAST: [f32; 2] = [12., 16.];
 /// How small a side gets as it shrinks into its icon, and the icon as it grows out of nothing.
@@ -139,7 +145,8 @@ pub(in crate::window) struct Sides {
 /// Where everything goes. A `None` region is not drawn on its own in this layout or state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(in crate::window) struct Regions {
-    /// The surface behind the window buttons.
+    /// What the window buttons stand on: an island of their own while the left side is shut, else
+    /// a cell at the top left of its card.
     pub lights: Option<Place>,
     /// The space's name, apart from the file column it heads.
     pub head: Option<Place>,
@@ -187,18 +194,29 @@ impl Regions {
         }
         let gap = z(shell.panel.gap);
         let row = Place { top: Some(gap), height: Some(top), ..Place::default() };
-        let after_lights = if room.lights { gap + z(LIGHTS).max(LIGHTS) + gap } else { gap };
-        let below = Place { top: Some(gap + top + gap), bottom: Some(gap), ..Place::default() };
+        // The window buttons do not zoom, so what holds them never gets narrower than they need.
+        let buttons = z(LIGHTS).max(LIGHTS);
+        let after_lights = if room.lights { gap + buttons + gap } else { gap };
         let nub = Place { width: Some(top), ..row };
         let left = room.files.map(|files| gap + strip + files);
         let right = room.orchestrator.map_or(gap, |width| gap + width + gap);
         let start = left.map_or(gap, |edge| edge + gap);
         let clear = gap + bottom + gap;
+        // Inside the left card's border: its header, then the strip and the files under it.
+        let inner = gap + 1.;
+        let cell = strip.max(buttons) - 1.;
+        let header = Place { top: Some(inner), height: Some(z(HEAD)), ..Place::default() };
+        let below = Place { top: Some(inner + z(HEAD)), bottom: Some(inner), ..Place::default() };
         Self {
-            // The window buttons do not zoom, so their island never gets narrower than they need.
-            lights: room.lights.then_some(Place { left: Some(gap), width: Some(z(LIGHTS).max(LIGHTS)), ..row }),
-            head: left.map(|edge| Place { left: Some(after_lights), width: Some(edge - after_lights), ..row }),
-            left: left.map(|edge| Place { left: Some(gap), width: Some(edge - gap), ..below }),
+            lights: room.lights.then_some(match left {
+                Some(_) => Place { left: Some(inner), width: Some(cell), ..header },
+                None => Place { left: Some(gap), width: Some(buttons), ..row },
+            }),
+            head: left.map(|edge| {
+                let x = if room.lights { inner + cell } else { inner };
+                Place { left: Some(x), width: Some(edge - 1. - x), ..header }
+            }),
+            left: left.map(|edge| Place { left: Some(gap), top: Some(gap), bottom: Some(gap), width: Some(edge - gap), ..Place::default() }),
             strip: left.map(|_| Place { left: Some(gap), width: Some(strip), ..below }),
             files: room.files.map(|files| Place { left: Some(gap + strip), width: Some(files), ..below }),
             tabs: Place {
@@ -300,6 +318,13 @@ impl AppWindow {
         };
     }
 
+    /// How far right of the layout's `traffic_lights` the window buttons stand: they are centered
+    /// in their cell, which widens with the spaces strip.
+    pub(in crate::window) fn lights_shift(&self) -> f32 {
+        let wide = settings::get().shell.floats() && self.canvas_state.doc.panel.strip_open && self.shell.strip.is_some();
+        if wide { (STRIP[1] - STRIP[0]) * scale() / 2. } else { 0. }
+    }
+
     /// Before a frame: what everything in it reads.
     pub(in crate::window) fn place_shell(&mut self, window: &Window) {
         self.place_orchestrator(window);
@@ -385,6 +410,9 @@ impl AppWindow {
         });
         // A side that is on its way out is still drawn as it was.
         let side = match ends { Some([open, _]) if left.visible() => open, _ => r };
+        // The window buttons' cell at the top left of the card, which is all lines.
+        let cell = side.lights.filter(|_| side.left.is_some())
+            .map(|at| self.window_drag(self.region("lights-cell", at.on(div())), cx).border_r_1().border_b_1().border_color(border));
         let strip = side.strip.map(|at| self.region("strip", at.on(div())).flex().flex_col()
             .when(!floats, |d| d.bg(surfaces.panel.background))
             .border_r_1().border_color(border).child(self.spaces_strip(floats, at, cx)));
@@ -392,7 +420,7 @@ impl AppWindow {
             let width = at.width.unwrap_or_else(|| self.files_width());
             let column = |cx: &mut Context<Self>| div().id("files-column").debug_selector(|| "panel-tree".into()).track_focus(&self.panel_paste_focus)
                 .size_full().flex().flex_col()
-                .when(!floats, |d| d.child(self.space_head(cx).h(u(settings::get().shell.top)).px(u(8.))))
+                .when(!floats, |d| d.child(self.space_head(cx).h(u(settings::get().shell.top)).px(u(8.)).mb(u(FILES_HEAD_GAP)).border_b_1().border_color(border)))
                 .when(floats, |d| d.pt(u(8.)))
                 .child(self.file_column(cx));
             let shown = Place { width: None, ..at }.on(div());
@@ -404,7 +432,7 @@ impl AppWindow {
         let resizer = side.files.and_then(|at| at.width.map(|width| {
             let range = FILES_RANGE.map(|n| n * scale());
             let edge = Place { left: Some(at.left.unwrap_or(0.) + width), width: None, ..at };
-            edge.on(div()).when(floats, |d| d.py(u(16.))).child(Resizer::new("files-resize", Side::Left, width, range[0]..=range[1])
+            edge.on(div()).when(floats, |d| d.pt(u(21.)).pb(u(15.))).child(Resizer::new("files-resize", Side::Left, width, range[0]..=range[1])
                 .on_resize(self.act(cx, move |this, width: f32, window, cx| {
                     // The center keeps its room: the drag stops instead of closing the column under the pointer.
                     let spare = f32::from(window.viewport_size().width) - this.shell.strip.and_then(|s| s.width).unwrap_or(0.)
@@ -415,17 +443,20 @@ impl AppWindow {
                 })))
         }));
         let surface = if floats { side.left.map(|at| self.region("left", at.on(div()).surface(&surfaces.panel, rem))) } else { None };
-        let head = side.head.map(|at| bar(self.region("head", at.on(div()))).child(self.space_head(cx).size_full().pl(u(7.)).pr(u(5.))));
-        let lights = r.lights.map(|at| self.window_drag(bar(self.region("lights", at.on(div()))), cx));
+        let head = side.head.map(|at| self.region("head", at.on(div())).border_b_1().border_color(border)
+            .child(self.space_head(cx).size_full().pl(u(10.)).pr(u(8.))));
         match ends {
             Some([_, shut]) => {
+                // The window buttons' own island, which comes as the card goes.
+                let island = shut.lights.filter(|_| left.alpha < 1.)
+                    .map(|at| self.window_drag(bar(self.region("lights", at.on(div()))), cx).opacity(1. - left.alpha));
                 // The corner the side shrinks into: the middle of its icon.
                 let corner = shut.nubs[0].map(|at| [at.left, at.top].map(|n| n.unwrap_or(0.) + at.width.unwrap_or(0.) / 2.));
-                let layer = div().children(surface).children(files).children(strip).children(resizer).children(head);
-                root = root.children(lights)
+                let layer = div().children(surface).children(files).children(strip).children(resizer).children(head).children(cell);
+                root = root.children(island)
                     .children(corner.filter(|_| left.visible()).map(|corner| left.shrink(corner, layer)));
             }
-            None => root = root.children(files).children(strip).children(resizer).children(lights),
+            None => root = root.children(files).children(strip).children(resizer),
         }
         let tabs = match ends {
             Some([open, shut]) => {
@@ -563,7 +594,8 @@ impl AppWindow {
         let icon = |path: &'static str| Some(svg().path(path).size(u(16.)).text_color(c("foreground")).into_any_element());
         let spaces: Vec<_> = self.model.spaces.iter().filter(|s| !root_space(s)).map(|s| (s, self.model.space_name(s, &home()))).collect();
         // Search comes when the open list, Home and New included, is taller than what holds it.
-        let room = self.fields.window_height - at.top.unwrap_or(0.) - at.bottom.unwrap_or(0.) - (if floats { 7. } else { settings::get().shell.top } + FOOT) * scale();
+        let head_height = if floats { 7. } else { settings::get().shell.top + STRIP_HEAD_GAP };
+        let room = self.fields.window_height - at.top.unwrap_or(0.) - at.bottom.unwrap_or(0.) - (head_height + FOOT) * scale();
         let search = self.fields.search.as_ref().map(|input| (&input.0, input.0.read(cx).value().to_lowercase()))
             .filter(|(_, query)| !query.is_empty() || (spaces.len() + 2) as f32 * ROW * scale() > room);
         let query = search.as_ref().map_or("", |(_, query)| query.as_str()).to_owned();
@@ -597,7 +629,10 @@ impl AppWindow {
             this.canvas_changed(cx);
             cx.notify();
         });
-        let head = if floats { div().flex_none().h(u(7.)) } else { self.window_drag(div().flex_none().h(u(settings::get().shell.top)), cx) };
+        let line = Tokens::of(cx).border;
+        let head = if floats { div().flex_none().h(u(7.)) } else {
+            self.window_drag(div().flex_none().h(u(settings::get().shell.top)).mb(u(STRIP_HEAD_GAP)).border_b_1().border_color(line), cx)
+        };
         div().size_full().flex().flex_col().child(head).children(search).child(list)
             .child(div().flex().flex_none().items_center().h(u(FOOT)).px(u(8.)).when(!open, |d| d.justify_center())
                 .child(IconButton::icon("canvas-spaces-expand", "mods/workspace-chrome/panel-left.svg", "Expand or collapse spaces")
@@ -823,24 +858,27 @@ mod tests {
         let shell = shell(include_str!("../../../defaults/layouts/islands.json"));
         let r = Regions::new(&shell, Room { orchestrator: Some(356.), ..ROOM });
         let rect = |place: Option<Place>| place.unwrap().rect(WINDOW);
-        assert_eq!(rect(r.lights), [10., 10., 76., 40.]);
-        assert_eq!(rect(r.head), [96., 10., 246., 40.]);
-        assert_eq!(rect(r.left), [10., 60., 332., 830.]);
-        assert_eq!((rect(r.strip)[0], rect(r.strip)[2]), (10., 76.));
-        assert_eq!((rect(r.files)[0], rect(r.files)[2]), (86., 256.));
+        // One card: the window buttons' cell and the space's header on top of the strip and files.
+        assert_eq!(rect(r.left), [10., 10., 332., 880.]);
+        assert_eq!(rect(r.lights), [11., 11., 75., 44.]);
+        assert_eq!(rect(r.head), [86., 11., 255., 44.]);
+        assert_eq!(rect(r.strip), [10., 55., 76., 834.]);
+        assert_eq!(rect(r.files), [86., 55., 256., 834.]);
         assert_eq!(r.tabs.rect(WINDOW), [352., 10., 712., 40.]);
         assert_eq!(r.canvas.rect(WINDOW), [0., 0., 1440., 900.]);
         assert_eq!(r.page.rect(WINDOW), [352., 60., 712., 778.]);
         assert_eq!((r.bar.left, r.bar.bottom, r.bar.height), (Some(352.), Some(10.), Some(42.)));
         assert_eq!((r.free, r.under_bar, r.nubs, r.beside_canvas()), ([342., 50., 366., 0.], 52., [None; 2], 0.));
         let wide = Regions::new(&shell, Room { strip_open: true, orchestrator: Some(356.), ..ROOM });
-        assert_eq!((rect(wide.head)[2], wide.tabs.rect(WINDOW)), (378., [484., 10., 580., 40.]));
+        assert_eq!((rect(wide.lights)[2], rect(wide.head)[2]), (207., 255.));
+        assert_eq!(wide.tabs.rect(WINDOW), [484., 10., 580., 40.]);
 
         let bare = Regions::new(&shell, Room { files: None, ..ROOM });
         assert_eq!((bare.left, bare.strip, bare.files, bare.head), (None, None, None, None), "the whole side goes");
+        assert_eq!(rect(bare.lights), [10., 10., 76., 40.], "the window buttons get an island");
         assert_eq!(bare.nubs.map(rect), [[96., 10., 40., 40.], [1390., 10., 40., 40.]]);
         assert_eq!((bare.tabs.rect(WINDOW), bare.bar.left), ([146., 10., 1234., 40.], Some(10.)));
-        assert_eq!(Regions::new(&shell, Room { lights: false, ..ROOM }).head.unwrap().left, Some(10.), "no window buttons to clear");
+        assert_eq!(rect(Regions::new(&shell, Room { lights: false, ..ROOM }).head), [11., 11., 330., 44.], "no window buttons to clear");
     }
 
     #[test]
@@ -851,9 +889,9 @@ mod tests {
         assert_eq!((at(&docked, Some(356.)), at(&docked, None)), (Some([373., 44.]), Some([16., 44.])));
         assert_eq!((at(&islands, Some(356.)), at(&islands, None)), (Some([376., 64.]), Some([10., 64.])));
         assert_eq!(Regions::default().toast(1.), None);
-        // The window buttons do not shrink with the UI, so their island does not either.
-        let small = Regions::new(&islands, Room { scale: 0.8, ..ROOM });
-        assert_eq!(small.lights.unwrap().width, Some(76.));
+        // The window buttons do not shrink with the UI, so what holds them does not either.
+        let width = |files| Regions::new(&islands, Room { scale: 0.8, files, ..ROOM }).lights.unwrap().width;
+        assert_eq!((width(None), width(Some(FILES))), (Some(76.), Some(75.)));
     }
 
     const SIDES: &str = "window::canvas_view::shell::tests::sides_shrink_into_their_icons_headless";

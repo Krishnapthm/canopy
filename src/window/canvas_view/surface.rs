@@ -249,7 +249,7 @@ impl AppWindow {
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let [before, after]: [Option<Div>; 2] = { let _ = (right, window); [None, None] };
         let header = div().debug_selector(|| "chat-header".into()).flex_none().flex().items_center().gap(u(2.))
-            .h(u(44.)).w_full().pl(if lights { px(bar_inset(true, false)) } else { px(8. * shell::scale()) }).pr(u(8.))
+            .h(u(44.)).w_full().border_b_1().border_color(Tokens::of(cx).border).pl(if lights { px(bar_inset(true, false)) } else { px(8. * shell::scale()) }).pr(u(8.))
             .children(before)
             .child(div().flex().flex_1().min_w_0().children(project))
             .child(buttons)
