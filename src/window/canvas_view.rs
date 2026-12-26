@@ -5746,7 +5746,7 @@ impl AppWindow {
                             .gap(wpx(6.))
                             .text_size(wpx(12.))
                             .text_color(c("muted-foreground"))
-                            .when(blocked, |d| d.child(svg().path("frame/settings/bell.svg").size(wpx(12.)).text_color(c("muted-foreground"))))
+                            .when(blocked, |d| d.child(StatusDot::new(Status::NeedsUser)))
                             .child(summary),
                     )
                     .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
