@@ -5,8 +5,6 @@ description: One command installs canopy on your Mac.
 
 These docs cover macOS on Apple silicon only. Linux builds exist, but they are not tested yet.
 
-## install
-
 ```sh
 curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh
 ```
