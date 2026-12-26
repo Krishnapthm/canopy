@@ -32,17 +32,22 @@ impl Styled for Segments {
 impl RenderOnce for Segments {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = Tokens::of(cx);
+        // An item's side padding. In a narrow bar it goes first, and only then a name is cut.
+        let side = || div().w(u(9.)).min_w_0().flex_shrink(1000.);
         let mut root = div().flex().gap(u(2.)).p(u(2.)).rounded(u(9.)).bg(t.foreground.alpha(0.05)).text_size(u(13.)).line_height(u(18.));
         root.style().refine(&self.style);
         root.id(self.id.clone()).role(Role::TabList).children(self.items.into_iter().enumerate().map(|(i, (label, count))| {
             let (on, pick) = (i == self.selected, self.on_pick.clone());
-            div().id((self.id.clone(), i)).role(Role::Tab).aria_selected(on).aria_label(label.clone()).tab_index(0)
-                .flex().flex_auto().items_center().justify_center().gap(u(5.)).h(u(26.)).px(u(9.)).rounded(u(7.)).whitespace_nowrap().cursor_pointer()
+            let id = self.id.clone();
+            div().id((self.id.clone(), i)).debug_selector(move || format!("{id}-{i}")).role(Role::Tab).aria_selected(on).aria_label(label.clone()).tab_index(0)
+                .flex().flex_auto().items_center().justify_center().min_w_0().h(u(26.)).rounded(u(7.)).whitespace_nowrap().cursor_pointer()
                 .text_color(if on { t.foreground } else { t.muted_foreground })
                 .map(|d| if on { d.bg(t.selected) } else { d.hover(|d| d.text_color(t.foreground)) })
                 .focus_visible(|d| d.bg(t.selected))
-                .child(label)
-                .children(count.map(|n| div().text_color(t.faint).child(n.to_string())))
+                .child(side())
+                .child(div().min_w_0().truncate().child(label))
+                .children(count.map(|n| div().flex_none().ml(u(5.)).text_color(t.faint).child(n.to_string())))
+                .child(side())
                 .when_some(pick, |d, pick| d.on_click(move |_, window, cx| pick(i, window, cx)))
         }))
     }
@@ -175,6 +180,18 @@ mod tests {
         let other = cx.debug_bounds("tab-2").unwrap().center();
         cx.simulate_click(other, Modifiers::default());
         assert_eq!(*seen.borrow(), [("close", 1), ("click", 2)]);
+    }
+
+    #[gpui::test]
+    fn segments_stay_inside_a_bar_too_narrow_for_their_names(cx: &mut TestAppContext) {
+        let cx = open(cx, |_, _| div().flex().flex_col().children([400., 150., 60.].map(|width| {
+            div().w(px(width)).flex().flex_col().child(Segments::new(format!("s{width}"), 0).item("Files").counted("Changes", 1053).counted("Comments", 12))
+        })));
+        draw(cx);
+        for width in [400., 150., 60.] {
+            let last = cx.debug_bounds(&*Box::leak(format!("s{width}-2").into_boxed_str())).unwrap();
+            assert!(last.right() <= px(width), "{width}: the last one ends at {}", last.right());
+        }
     }
 
     #[gpui::test]

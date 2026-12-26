@@ -23,7 +23,7 @@ const STRIP_HEAD_GAP: f32 = 10.;
 const FILES_HEAD_GAP: f32 = 8.;
 /// The file column until the user drags it, and how far they can.
 const FILES: f32 = 256.;
-const FILES_RANGE: [f32; 2] = [200., 620.];
+const FILES_RANGE: [f32; 2] = [224., 620.];
 /// The file column gives way in a window narrower than this, or when it leaves the center less than that.
 const MIN_WINDOW: f32 = 820.;
 const MIN_CENTER: f32 = 360.;
