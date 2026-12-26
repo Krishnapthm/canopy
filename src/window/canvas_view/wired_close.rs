@@ -71,7 +71,7 @@ impl AppWindow {
         out
     }
 
-    /// One row of a close dialog: a terminal by its pill name and program icon, any other pane
+    /// One row of a close dialog: a terminal by its name and program icon, any other pane
     /// by its file name, address or mod label.
     pub(super) fn pane_row(&self, id: &str) -> Value {
         if let Some(rec) = self.live.get(id) {

@@ -91,7 +91,7 @@ impl AppWindow {
         }
     }
 
-    /// Every edge between shown cells: drawn wires, and born ones (sub-agents, `hc run` children).
+    /// Every edge between shown cells: drawn wires, and born ones (`hc run` children).
     pub(super) fn wire_edges(&self) -> Vec<Edge> {
         // A grid draws no wires.
         if self.canvas_state.locked() { return vec![]; }

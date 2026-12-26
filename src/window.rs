@@ -7222,12 +7222,12 @@ export default class Probe extends View {
         selected.sort();
         assert_eq!((selected, mode), (vec!["t1".to_owned(), "t2".to_owned()], true), "a box on empty canvas selects what it touches");
 
-        // Press near the pill's left edge: a selected pill shows its header buttons on the right.
+        // Press near the header's left edge: a selected pane shows its header buttons on the right.
         cx.simulate_mouse_down(at(110., 218.), MouseButton::Left, none);
         cx.simulate_mouse_move(at(140., 218.), MouseButton::Left, none);
         assert_eq!(state(cx).2, [[100., 200.], [500., 200.]], "input waits for a frame");
         cx.update(|window, cx| window.simulate_next_frame(cx));
-        assert_eq!(state(cx).2, [[130., 200.], [530., 200.]], "the drag follows the pointer over the pill itself");
+        assert_eq!(state(cx).2, [[130., 200.], [530., 200.]], "the drag follows the pointer over the header itself");
         for (x, y) in [(125., 238.), (180., 282.), (160., 268.)] {
             cx.simulate_mouse_move(at(x, y), MouseButton::Left, none);
         }

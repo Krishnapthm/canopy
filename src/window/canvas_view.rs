@@ -1674,7 +1674,7 @@ impl AppWindow {
                 }
                 if !written.is_empty() { return self.confirm_close_written(written, window, cx); }
                 if !files.is_empty() && self.targets(window).is_empty() { return; }
-                // Every target pane closes behind one dialog; only spaces and sub-agents take the single path.
+                // Every target pane closes behind one dialog; only spaces take the single path.
                 let panes: Vec<_> = self.targets(window).into_iter()
                     .filter(|k| self.canvas_state.doc.panes.iter().any(|c| &c.id == k && c.terminal().is_some())).collect();
                 if !panes.is_empty() { return self.close_panes(panes, window, cx); }
@@ -5396,7 +5396,7 @@ impl AppWindow {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                // Reached only on empty canvas: pills, space cards and controls stop propagation.
+                // Reached only on empty canvas: panes, space cards and controls stop propagation.
                 // A click takes the keyboard back to the canvas; dragging draws a selection box
                 // (Shift adds to the selection). Space+drag, middle drag and scrolling pan.
                 // A double-click fits every pane, and another one goes back (`canvas.fit_all`).
@@ -5451,7 +5451,7 @@ impl AppWindow {
                     cx.notify();
                 }),
             )
-            // A press may have opened a pill. Reconcile after the event so its drag has ended.
+            // A press may have entered a pane. Reconcile after the event so its drag has ended.
             .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, window, cx| {
                 if this.canvas_state.tile.is_some() && this.canvas_state.marquee.is_none() {
                     cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx));
@@ -6382,7 +6382,7 @@ fn panel_button(id: impl Into<SharedString>, icon: impl Into<SharedString>, fg: 
         .child(svg().path(icon).size(wpx(14.)).text_color(fg).group_hover(id, |s| s.text_color(c("foreground"))))
 }
 
-/// What a terminal is called on its pill, panel tab and quote row: a name the
+/// What a terminal is called on its header, panel tab and quote row: a name the
 /// person gave it, else a quick command's name (docs/site/content/quick-commands.md),
 /// else an agent's program name ("Claude Code"), else "terminal" for a shell,
 /// else the command's basename ("uv"), never its flags. An agent's own title is
@@ -10010,7 +10010,7 @@ mod scale_tests {
     use crate::canophy::{Camera, Intent};
     use gpui::{Bounds, Pixels, VisualTestContext};
     const TEST: &str = "window::canvas_view::scale_tests::panes_scale_as_pictures_headless";
-    /// Every pane part these name: a mod pane's card, header and icon, and a terminal pill.
+    /// Every pane part these name: a mod pane's card, header and icon, and a terminal header.
     const PARTS: [&str; 5] = ["pane-card", "pane-header", "pane-icon", "terminal-header", "cell-icon"];
 
     #[test]
