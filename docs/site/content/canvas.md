@@ -22,7 +22,9 @@ The toolbar in the middle follows what you are doing. With two or more panes sel
 
 ## fit a pane
 
-Select one pane and press `Cmd+Shift+F`. It sits in the middle of the room between the sides, and stays there as you open or resize them. Pan, zoom or press another pane to put it back.
+Select one pane and press `Cmd+Shift+F`. It sits in the middle of the room between the sides, and stays there as you open or resize them. The other panes line up beside it in number order. Press one of them, or the toolbar's arrows, to slide the row to it.
+
+Pan or zoom to put every pane back where it was, or press `Cmd+Shift+F` again to go back to your view too. Nothing about your arrangement changes, and a terminal beside the fitted one keeps its size.
 
 ## switch
 

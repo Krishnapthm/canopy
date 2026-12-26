@@ -185,7 +185,8 @@ Along the bottom are the pane list (every pane of the space by number, the `numb
 up) and the zoom; the `toolbar` floats on the canvas, between previous and next arrows once there
 are two panes. With two or more panes selected the toolbar offers Grid and Connect instead, and
 with a pane fitted it says which of how many. A pane's number stays its own until it closes.
-`canvas.fit` on one selected pane fits it between the sides (again to put it back); `ctrl-tab` and
+`canvas.fit` on one selected pane fits it between the sides, the other panes in a row beside it by
+number (again to put it back; a view only, every pane's saved place and size stay); `ctrl-tab` and
 `ctrl-shift-tab` (`canvas.switch:next`, `canvas.switch:prev`, the user's keys only) switch panes.
 The
 tab row's + menu opens a `mod:changes` tab (hidden when shared

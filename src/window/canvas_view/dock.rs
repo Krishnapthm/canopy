@@ -226,7 +226,7 @@ impl AppWindow {
             let next = state.panel_tabs().next_back().cloned();
             state.file = next;
         }
-        self.raise_pane(id, cx);
+        self.raise_pane(id, window, cx);
         self.solve_layout(Some(id), None, cx);
         self.canvas_changed(cx);
         self.sync(window, cx);

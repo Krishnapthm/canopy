@@ -55,16 +55,26 @@ pub fn layout(camera: Camera, pane: &Pane) -> Layout {
     let [x, y, ..] = screen(camera, pane, pane.rect.array());
     // The pane's own size, in the units its scale draws: world px, or screen px when pinned.
     let (scale, [w, h]) = match pane.pinned { Some([_, _, w, h]) => (1., [w, h]), None => (camera.zoom(), [pane.rect.w, pane.rect.h]) };
-    let (height, bottom) = match pane.kind {
-        Kind::Terminal { view: TermView::Open, .. } => terminal_header(),
-        _ => (traits(&pane.kind).header.unwrap_or(0.), false),
-    };
-    let header = height.min(h);
-    let body_world = [(w - 2. * BORDER).max(0.), (h - header - 2. * BORDER).max(0.)];
+    let (header, bottom) = header_of(pane, h);
+    let body_world = body_world(pane, [w, h]);
     let [sw, sh, header] = [w * scale, h * scale, header * scale];
     let inset = BORDER * scale;
     let body = [x + inset, y + if bottom { inset } else { header + inset }, body_world[0] * scale, body_world[1] * scale];
     Layout { screen: [x, y, sw, sh], header, body, scale, body_world }
+}
+
+/// The header's height in a pane `h` px tall, and whether it follows the body.
+fn header_of(pane: &Pane, h: f32) -> (f32, bool) {
+    let (height, bottom) = match pane.kind {
+        Kind::Terminal { view: TermView::Open, .. } => terminal_header(),
+        _ => (traits(&pane.kind).header.unwrap_or(0.), false),
+    };
+    (height.min(h), bottom)
+}
+
+/// The body of `pane` in world px when the pane is `size`: what its content is sized from.
+pub fn body_world(pane: &Pane, [w, h]: Point) -> Point {
+    [(w - 2. * BORDER).max(0.), (h - header_of(pane, h).0 - 2. * BORDER).max(0.)]
 }
 
 /// Expanded terminal header height in world pixels and whether it follows the body.

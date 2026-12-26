@@ -18,7 +18,8 @@
 //! - Law 11. A press moves a pane until a double-click enters it (`input::press_owner`). Escape leaves it, unless a program needs Escape (`input::escape_leaves`).
 //! - Law 12. Tile view locks the canvas camera and free placement (`Intent::by_hand`). Split dividers still resize adjacent panes.
 //! - Law 13. A fitted pane sits at 100% centered between the canvas's sides (`open::smart_fit`) and
-//!   follows them. The fit is a view: it ends on a pan or zoom, and the pane's saved place and size come back.
+//!   follows them, the others in one row beside it (`open::fit_row`). The fit is a view: it ends
+//!   on a pan or zoom, and every pane's saved place and size come back.
 //!
 //! # Step order
 //!
@@ -66,8 +67,8 @@ mod tests;
 
 pub use camera::{Camera, focus_fit, reveal, visible, widen, zoom_range};
 pub use input::{Placement, Owner, escape_leaves, pinch_owner, press_owner, wheel_owner};
-pub use layout::{Layout, layout, pane_camera};
-pub use open::{Natural, open_size, smart_fit};
+pub use layout::{Layout, body_world, layout, pane_camera};
+pub use open::{Natural, fit_row, open_size};
 pub use rules::{arrange, cascade, child_position, free_spot, solve, tile_pills};
 #[cfg(test)]
 pub use rules::tile;

@@ -27,7 +27,7 @@ use crate::mods::{self, Found, Instance, Request};
 use crate::menu::{MenuAt, MenuRequest, MenuTab};
 use crate::settings;
 use crate::layout_sync;
-use crate::terminal::{TerminalEvent, TerminalView, scroll_target};
+use crate::terminal::{Reflow, TerminalEvent, TerminalView, scroll_target};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use ai_elements::OnSurface as _;

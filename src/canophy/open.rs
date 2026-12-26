@@ -24,6 +24,31 @@ const FIT_TOP: f32 = 24.;
 const FIT_UNDER: f32 = 20.;
 const FIT_BOTTOM: f32 = 78.;
 
+/// Between the panes of a fitted row.
+const ROW_GAP: f32 = 32.;
+
+/// How wide a fitted pane of at most `cap` px is in `room`.
+fn fit_width(cap: f32, room: f32, most_side: f32) -> f32 {
+    (room - 2. * (room * FIT_SHARE).min(most_side)).min(cap)
+}
+
+/// The fitted row (law 13): every pane side by side in the order given, the same top, each
+/// centered in a slot `ROW_GAP` from the next one, so none overlap. The first stands where
+/// [`smart_fit`] puts a lone pane; the camera brings any other one there.
+pub fn fit_row(row: &[Traits], canvas: Point, free: [f32; 4], most_side: f32) -> Vec<Rect> {
+    let room = (canvas[0] - free[0] - free[2]).max(0.);
+    // A narrow kind (a phone) still takes a whole slot.
+    let slot = fit_width(FIT_WIDTH, room, most_side);
+    let (mut shift, mut last) = (0., None);
+    row.iter().map(|t| {
+        let [x, y, w, h] = smart_fit(t, canvas, free, most_side);
+        let own = w.max(slot);
+        if let Some(last) = last { shift += (last + own) / 2. + ROW_GAP; }
+        last = Some(own);
+        [x + shift, y, w, h]
+    }).collect()
+}
+
 /// Where a fitted pane goes (law 13), as canvas-local screen px at 100%. `canvas` is the canvas's
 /// size and `free` what its sides cover of it (left, top, right, bottom). The pane is centered in
 /// the room between the sides, so its left and right padding are always equal, and at most
@@ -31,7 +56,7 @@ const FIT_BOTTOM: f32 = 78.;
 pub fn smart_fit(t: &Traits, canvas: Point, free: [f32; 4], most_side: f32) -> Rect {
     let [left, top, right, _] = free;
     let room = (canvas[0] - left - right).max(0.);
-    let width = (room - 2. * (room * FIT_SHARE).min(most_side)).min(t.fit_width).max(t.min.w);
+    let width = fit_width(t.fit_width, room, most_side).max(t.min.w);
     let y = (top + FIT_UNDER).max(FIT_TOP);
     [left + (room - width) / 2., y, width, (canvas[1] - FIT_BOTTOM - y).max(t.min.h)]
 }

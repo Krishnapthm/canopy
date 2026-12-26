@@ -69,17 +69,18 @@ pub enum Intent {
 }
 
 impl Intent {
-    /// Law 13: whether this ends the fit of pane `fitted`, so its own place and size come back
-    /// first. A move or resize of the fitted pane itself is dropped instead (`State::step`).
-    pub fn ends_fit(&self, fitted: &str) -> bool {
+    /// Law 13: whether this ends a fit whose row holds the panes `in_row` names, so their own
+    /// places and sizes come back first. A move or resize of the fitted pane itself is dropped
+    /// instead (`State::step`).
+    pub fn ends_fit(&self, in_row: impl Fn(&str) -> bool) -> bool {
         match self {
             // A frame left over from an ease pans by nothing; only a pan that moves ends a fit.
             Intent::Pan(by) => *by != [0., 0.],
             Intent::ZoomAt { .. } | Intent::Go(_) | Intent::Restore(_) | Intent::PutBack { .. } => true,
             Intent::Move { .. } | Intent::Resize { .. } => true,
-            Intent::Place(rects) => rects.iter().any(|(id, _)| id == fitted),
+            Intent::Place(rects) => rects.iter().any(|(id, _)| in_row(id)),
             Intent::TerminalView { id, .. } | Intent::TerminalSize { id, .. } | Intent::Adopt { id, .. }
-            | Intent::Undock { id, .. } | Intent::Pin { id, .. } => id == fitted,
+            | Intent::Undock { id, .. } | Intent::Pin { id, .. } => in_row(id),
             Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_) | Intent::SyncSubs(_)
             | Intent::ViewportChanged { .. } => false,
         }
