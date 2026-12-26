@@ -19,11 +19,11 @@ On an SVG or image, double-click to enter it, then drag a box and type a comment
 
 An HTML visual depends on your system. On macOS, right-click its pane, choose **Annotate** and annotate the live page like a [web page](browser#annotate). On Linux and Windows, comment on its picture the same way as on an image. The picture needs Chromium, Chrome or Firefox installed. Double-click opens the live page in your browser.
 
-Send your comments and the agent redraws. If its terminal is closed, Canopy resumes the session when it can, and keeps your comments until it has.
+Send your comments and the agent redraws. If its terminal is closed, canopy resumes the session when it can, and keeps your comments until it has.
 
 ## versions
 
-Canopy keeps a version each time the agent finishes a turn. Right-click the pane and open **Versions** to look back, and click **Restore** to bring one back. Your current one is kept first.
+canopy keeps a version each time the agent finishes a turn. Right-click the pane and open **Versions** to look back, and click **Restore** to bring one back. Your current one is kept first.
 
 So you can say "like v3, but with the sidebar on the right".
 

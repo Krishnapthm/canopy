@@ -35,6 +35,6 @@ Two agents editing one checkout trip over each other. A worktree space gives eac
 1. Right-click the space in the strip and choose **New worktree**.
 2. Type a branch name and press `Enter`.
 
-Canopy creates the branch if needed, puts the checkout under `~/.canopy/worktrees` and opens it. **Open worktree** on the same menu reopens an existing one. These appear only for Git repositories.
+canopy creates the branch if needed, puts the checkout under `~/.canopy/worktrees` and opens it. **Open worktree** on the same menu reopens an existing one. These appear only for Git repositories.
 
 When you're done, choose **Remove worktree**. The branch stays, but the checkout folder and its terminals go, along with any uncommitted changes.

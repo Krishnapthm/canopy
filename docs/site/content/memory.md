@@ -18,7 +18,7 @@ The profile and a short index load when a session starts. The rest is looked up 
 
 ## save
 
-Tell the orchestrator "remember that we deploy on Fridays", "we deploy on Mondays now" or "forget that I prefer Codex". Canopy shows you the change on a card, and saves it when you allow it. The chat line shows what changed, with **Undo**. How it should behave goes in its [instructions](instructions) instead. Or run:
+Tell the orchestrator "remember that we deploy on Fridays", "we deploy on Mondays now" or "forget that I prefer Codex". canopy shows you the change on a card, and saves it when you allow it. The chat line shows what changed, with **Undo**. How it should behave goes in its [instructions](instructions) instead. Or run:
 
 ```sh
 canopy memory remember "Prefers short answers"
@@ -44,13 +44,13 @@ Only whole words match, in order: `port` does not remove a line about a "report"
 
 ## review
 
-Now and then Canopy tidies memory, merging duplicates and retiring old lines. Proposals wait in the Memory tab for you to **Accept** or **Reject**. The tidy uses a model turn. Set `memory.review` to `"off"` to skip it, or `"auto"` to apply without asking.
+Now and then canopy tidies memory, merging duplicates and retiring old lines. Proposals wait in the Memory tab for you to **Accept** or **Reject**. The tidy uses a model turn. Set `memory.review` to `"off"` to skip it, or `"auto"` to apply without asking.
 
 Helpers can read shared memory but cannot change it. To turn memory off, set `memory.enabled = false`.
 
 ## how it works
 
-A model forgets everything when a session ends. Canopy hands it a short summary at the start and lets it look up the rest, so memory never crowds out your task.
+A model forgets everything when a session ends. canopy hands it a short summary at the start and lets it look up the rest, so memory never crowds out your task.
 
 ## config
 

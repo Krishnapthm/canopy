@@ -1,15 +1,15 @@
 ---
 title: notifications
-description: Stop watching your agents. Canopy tells you when to look.
+description: Stop watching your agents. canopy tells you when to look.
 ---
 
-When an agent finishes or gets stuck, Canopy says so and says why, such as "Codex wants your approval".
+When an agent finishes or gets stuck, canopy says so and says why, such as "Codex wants your approval".
 
 ![A toast saying an agent needs you, with the pane's location](shots/toast)
 
 ## where
 
-Inside Canopy you get a toast, in the bottom corner beside the orchestrator. When Canopy is in the background you get a macOS notification. Click either one to jump to the agent. Nothing shows while you are already looking at it.
+Inside canopy you get a toast, in the bottom corner beside the orchestrator. When canopy is in the background you get a macOS notification. Click either one to jump to the agent. Nothing shows while you are already looking at it.
 
 Change desktop notifications and sounds in **Settings** > **Alerts**.
 
@@ -19,7 +19,7 @@ Claude Code and Codex, started from the **Agent** menu, report on their own, at 
 
 <!-- gap: Codex has no hooks for questions, errors or usage limits -->
 
-Codex asks you to trust Canopy's hooks once. Run `/hooks` inside it.
+Codex asks you to trust canopy's hooks once. Run `/hooks` inside it.
 
 ## orchestrator
 

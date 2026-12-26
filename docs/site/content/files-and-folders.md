@@ -1,9 +1,9 @@
 ---
 title: files and folders
-description: Where Canopy keeps your settings, data and terminals.
+description: Where canopy keeps your settings, data and terminals.
 ---
 
-Canopy keeps its files in one folder, the app home: `~/.config/canopy`. Set `CANOPY_HOME` to use another one. `XDG_CONFIG_HOME` moves it to `$XDG_CONFIG_HOME/canopy`.
+canopy keeps its files in one folder, the app home: `~/.config/canopy`. Set `CANOPY_HOME` to use another one. `XDG_CONFIG_HOME` moves it to `$XDG_CONFIG_HOME/canopy`.
 
 ## settings folder
 
@@ -17,7 +17,7 @@ Canopy keeps its files in one folder, the app home: `~/.config/canopy`. Set `CAN
 | `comments/` | Saved [comments](quotes-and-comments). |
 | `memory/` | The orchestrator's [memory](memory), in plain Markdown. |
 | `orchestrator/` | Your [instructions](instructions) for the orchestrator. |
-| `chat-attachments/` | Pictures you pasted into the chat. Canopy never deletes them. |
+| `chat-attachments/` | Pictures you pasted into the chat. canopy never deletes them. |
 | `traces/` | The orchestrator's [traces](traces-and-evals), when you turn them on. |
 
 A space's own quick commands live in `.canopy/commands.json` inside its folder.
@@ -28,12 +28,12 @@ A space's own quick commands live in `.canopy/commands.json` inside its folder.
 | --- | --- |
 | `CANOPY_HOME` | Picks the app home. |
 | `CANOPY_LOG` | Sets the log filter, such as `debug`. |
-| `CANOPY_NO_SOUND` | Keeps Canopy silent. |
+| `CANOPY_NO_SOUND` | Keeps canopy silent. |
 | `CANOPY_SKILL_HOME` | Replaces `~` when finding agent skill folders. |
 
 ## herdr-core
 
-Your terminals and agents run in [herdr-core](https://github.com/herdrdev/herdr-core), a small background program. Canopy is a window onto it, so closing or updating the app leaves your work running. Terminals stop when you close them, their program exits, or the Mac shuts down.
+Your terminals and agents run in [herdr-core](https://github.com/herdrdev/herdr-core), a small background program. canopy is a window onto it, so closing or updating the app leaves your work running. Terminals stop when you close them, their program exits, or the Mac shuts down.
 
 Its command is `hc`, handy from any terminal:
 

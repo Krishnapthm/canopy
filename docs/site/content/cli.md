@@ -1,5 +1,5 @@
 ---
-title: cli
+title: CLI
 description: Drive the app from any terminal, the way your agents do.
 ---
 
@@ -46,7 +46,7 @@ canopy do canvas.arrange --layout row
 | `canopy changes <terminal>` | What changed in its Git repository since it started, by anyone. |
 | `canopy notify "<text>"` | Sends you a short note. |
 | `canopy agent stop <terminal>` | Ends an agent you started. |
-| `canopy edit <file>` | The editor agents open. Markdown opens in Canopy. |
+| `canopy edit <file>` | The editor agents open. Markdown opens in canopy. |
 
 ## orchestrator
 
@@ -72,10 +72,10 @@ canopy do canvas.arrange --layout row
 
 | Command | What it does |
 | --- | --- |
-| `canopy update [--check]` | [Updates](updating) Canopy, or only checks. |
+| `canopy update [--check]` | [Updates](updating) canopy, or only checks. |
 | `canopy check <mod folder>` | Loads a mod and reports errors. |
 | `canopy config` | Prints every setting and its default. |
 | `canopy --skill` | Prints the guide agents use. |
-| `canopy skill remove` | Removes the skill Canopy installed. |
+| `canopy skill remove` | Removes the skill canopy installed. |
 | `canopy --version` | Prints the version. |
 | `canopy --help` | Prints help. |

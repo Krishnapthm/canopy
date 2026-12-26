@@ -34,7 +34,7 @@ Each report is a card in the chat that started the helper, even while another pr
 
 While a helper holds a device, other agents cannot drive it or reuse it with `canopy pane new`, though they can look. You and the orchestrator always can. The device is held from the moment it is picked, so two helpers started together get different ones; a helper that fails to start gives it back. Right-click the pane and choose **Release** to take it back. It frees itself after 5 idle minutes.
 
-A booted simulator uses over a gigabyte, so Canopy warns you when memory runs low. To reuse free simulators instead of opening new ones, set `verify.devices = "shared"`.
+A booted simulator uses over a gigabyte, so canopy warns you when memory runs low. To reuse free simulators instead of opening new ones, set `verify.devices = "shared"`.
 
 Codex helpers may ask permission before driving the device.
 
