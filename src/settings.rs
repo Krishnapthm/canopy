@@ -976,7 +976,6 @@ impl KeepCookies {
     }
 }
 
-/// Where a new browser or simulator opens.
 /// `canvas.pane_color`: how a free pane shows its color.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1009,6 +1008,7 @@ impl TilePaneColor {
     }
 }
 
+/// Where a new browser or simulator opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NewBrowser {
