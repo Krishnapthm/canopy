@@ -213,7 +213,7 @@ const INTRO = ["a wire is a line between two panes that introduces them. each ag
 
 // 1024 wide.
 export function docsWeb() {
-  const NAV = [["agents", "agents", "notifications", "wiring", "helpers", "quotes and comments", "plan review", "teach agents"], ["orchestrator", "orchestrator", "voice", "actions and approvals", "instructions", "attachments", "models", "memory"]];
+  const NAV = [["teamwork", "agents", "notifications", "wiring", "helpers", "quotes and comments", "plan review", "teach agents"], ["delegate", "orchestrator", "actions and approvals", "models", "voice", "attachments", "instructions", "memory"]];
   let y = 149, nav = "";
   for (const [head, ...pages] of NAV) {
     nav += tx(31, y, head, { size: 14.5, fill: D.dim });
