@@ -51,12 +51,14 @@ fn problem_report(message: &str, fix: Fix, plan: SwitchPlan, request: impl FnOnc
         Fix::KeyRefused => "The API key was refused",
         Fix::Config => "The brain's endpoint needs attention",
         Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => "The brain stopped",
+        Fix::StartOver => "The thread is too long",
     };
     let toast = |title: &str, body: String, level, action| Toast { title: title.into(), body: Some(body), level, action: Some(action) };
     let report = match fix {
         // A key problem is fixed in place: the toast opens the prompt for it, whatever fallback exists.
         Fix::KeyMissing | Fix::KeyRefused => toast(title, message.to_owned(), Level::Error, ("chat.api_key".into(), json!({}))),
         Fix::Config => toast(title, message.to_owned(), Level::Error, open_config()),
+        Fix::StartOver => toast(title, message.to_owned(), Level::Error, ("chat.start_over".into(), json!({}))),
         Fix::Login | Fix::Install | Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => match plan {
             SwitchPlan::Auto(next) => {
                 let switch = Switch::Brain(next.clone());
@@ -319,11 +321,13 @@ impl AppWindow {
             }
             "chat.api_key" => self.chat_api_key(text("name"), text("key"), &profiles, window, cx),
             "chat.api_key_remove" => self.chat_api_key_remove(text("name"), &profiles, window, cx),
-            "chat.new_thread" => {
-                self.chat.new_thread();
-                self.chat_picked(true, &profiles, window, cx);
-                self.chat_warm(window, cx);
-            }
+            "chat.start_over" => match self.chat.start_over() {
+                Ok(()) => {
+                    self.chat_picked(true, &profiles, window, cx);
+                    self.chat_warm(window, cx);
+                }
+                Err(e) => self.chat_toast("Could not start over", e, Level::Warning, Some(open_chat()), window, cx),
+            },
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
                     let mut args = json!({"argv": argv, "name": "Orchestrator"});
@@ -1034,6 +1038,7 @@ pub(in crate::window) struct ChatSlot {
 #[cfg(test)]
 mod tests {
     use super::{BrainEvent, Fix, Requested, Switch, SwitchPlan, coalesce, problem_report};
+    use serde_json::json;
 
     #[test]
     fn neighbouring_pieces_join_and_their_order_stays() {
@@ -1053,6 +1058,11 @@ mod tests {
         assert_eq!(made, Some(Switch::Brain(next())));
         let (queued, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Auto(next()), |_| Requested::Queued);
         assert_eq!((action(&queued).as_str(), made), ("chat.apply_now", None));
+        // A thread too long for its model gets a button, whatever brain it could switch to.
+        let (stuck, made) = problem_report("Too long.", Fix::StartOver, SwitchPlan::Auto(next()), |_| panic!("asked, not made"));
+        assert_eq!((action(&stuck).as_str(), made), ("chat.start_over", None));
+        let note = crate::window::toast_json(&stuck);
+        assert_eq!((&note["notification"]["actions"][0]["label"], &note["notification"]["action"]["name"]), (&json!("Start over"), &json!("canvas.pane_new")));
         let (key, _) = problem_report("No key.", Fix::KeyMissing, SwitchPlan::Auto(next()), |_| panic!("a key is fixed in place"));
         assert_eq!(action(&key), "chat.api_key");
     }

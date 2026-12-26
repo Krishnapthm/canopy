@@ -411,9 +411,9 @@ Show the chat thread of the project slug (thread: one of its other saved threads
 | `thread` | no |
 | `follow` | no |
 
-## `chat.new_thread`
+## `chat.start_over`
 
-Start a new, empty chat thread in the current project. During a turn it waits for the turn to end. Only the person can run it.
+Empty the chat thread, for one too long for its model. Its history stays in the project list as a thread of its own. Only the person can run it.
 
 No arguments.
 
@@ -425,7 +425,7 @@ No arguments.
 
 ## `chat.apply_now`
 
-Stop the chat's running turn and make what waits for it to end: a brain, model or effort change, or a project or new thread picked in the header. Only the person can run it.
+Stop the chat's running turn and make what waits for it to end: a brain, model or effort change, or a project picked in the header. Only the person can run it.
 
 No arguments.
 

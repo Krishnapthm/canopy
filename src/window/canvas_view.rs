@@ -7658,7 +7658,7 @@ mod input_tests {
         view.update_in(cx, |this, window, cx| {
             let generation = this.chat.start_act();
             // A pick waits for the list; "Apply now" changes the thread under it.
-            this.chat.new_thread();
+            this.chat.pick_project(Some("general"), Some("t1")).unwrap();
             this.chat.pick_now().unwrap();
             let outcome = crate::orchestrator::Outcome { text: "1. open: done (pane p1)\nNot run: 2. close".into(), ok: false,
                 line: "Opened a terminal".into(), undo: vec![crate::orchestrator::Reverse::Go(None)], steps: vec![], detail: String::new() };

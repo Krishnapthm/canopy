@@ -386,15 +386,16 @@ export default class Settings extends View {
               cx.notify();
             })
             .child(
+              // Tall enough for a 320 x 200 picture at this width, plus the border.
               div()
-                .h(125)
+                .h(126)
                 .w_full()
                 .rounded(8)
                 .overflow_hidden()
                 .border_1()
                 .border_color(t.border)
                 .bg(t.canvas)
-                .when(Boolean(picture), (el) => el.child(image(picture).w_full().h(125).rounded(7))),
+                .when(Boolean(picture), (el) => el.child(image(picture).w_full().h(124).rounded(7))),
             )
             .child(v_flex().px(4).pb(2).child(this.text(t.foreground, title)).child(this.text(t.dim, detail)));
         }),

@@ -363,7 +363,7 @@ impl Level {
 }
 
 /// The overlay spec `open_overlay` takes for a toast; absent fields are left out.
-fn toast_json(t: &Toast) -> Value {
+pub(crate) fn toast_json(t: &Toast) -> Value {
     let mut note = json!({"title": t.title, "level": t.level.name()});
     if let Some(body) = &t.body { note["body"] = json!(body); }
     if let Some((name, args)) = &t.action {
@@ -373,6 +373,11 @@ fn toast_json(t: &Toast) -> Value {
         if name == "chat.apply_now" { note["action"]["label"] = json!("Apply now"); }
         if name == "voice.download" { note["action"]["label"] = json!("Download"); }
         if name == "voice.setup" { note["action"]["label"] = json!("Open voice settings"); }
+        // A button of its own, shown on the closed toast too: a click elsewhere only opens the chat.
+        if name == "chat.start_over" {
+            note["actions"] = json!([{"label": "Start over", "name": name, "args": args}]);
+            note["action"] = json!({"name": "canvas.pane_new", "args": {"kind": "chat"}});
+        }
     }
     json!({"kind": "toast", "notification": note})
 }
@@ -3667,7 +3672,7 @@ impl AppWindow {
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
-            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
             "voice.toggle" | "voice.setup" | "voice.status" | "voice.key" | "voice.key_remove" | "voice.download" => {
