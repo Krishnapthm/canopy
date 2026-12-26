@@ -127,7 +127,7 @@ export function files(h) {
 
 // The orchestrator, 356 wide. A message is { me: [lines], w }, { step }, { say: [lines] }, { report } or
 // { ask: [actions] }.
-export function orchestrator({ x = 0, y = 0, h, msgs }) {
+export function orchestrator({ x = 0, y = 0, h, msgs, count }) {
   let at = 64, s = `<g transform="translate(${x} ${y})">${island(0, 0, 356, h, 16)}<path class="line-s" d="M1 44.5H355"/>
     ${ui(16, 26.6, "canopy", { w: 500 })}${ui(70, 26.6, "follows space", { c: "t3" })}${icon("i-down", 155, 15.5, { s: 13, c: "t3" })}${icon("i-newchat", 266, 14)}${icon("i-dots", 296, 14)}${icon("i-x", 326, 14)}`;
   const line = (ic, text) => `${icon(ic, 16, at + 4)}${ui(40, at + 16.6, text, { c: "t2" })}`;
@@ -156,7 +156,7 @@ export function orchestrator({ x = 0, y = 0, h, msgs }) {
   });
   const cy = h - 128;
   return `${s}${rect(10, cy, 336, 92, 14, "raised")}${outline(10, cy, 336, 92, 14)}${ui(24, cy + 25, "Ask the orchestrator", { c: "t3" })}
-    ${icon("i-plus", 24, cy + 61)}${icon("i-eye", 52, cy + 62, { s: 14, c: "t3" })}${ui(72, cy + 73.6, "5 on canvas", { c: "t3" })}${icon("i-mic", 282, cy + 61)}${rect(309, cy + 55, 28, 28, 9, "solid")}${icon("i-up", 315, cy + 61, { c: "on" })}
+    ${icon("i-plus", 24, cy + 61)}${icon("i-eye", 52, cy + 62, { s: 14, c: "t3" })}${ui(72, cy + 73.6, `${count} on canvas`, { c: "t3" })}${icon("i-mic", 282, cy + 61)}${rect(309, cy + 55, 28, 28, 9, "solid")}${icon("i-up", 315, cy + 61, { c: "on" })}
     ${ui(16, h - 13.4, "Opus 5.6", { c: "t2" })}${ui(75, h - 13.4, "High", { c: "t3" })}${icon("i-updown", 107, h - 25, { s: 14 })}${ui(340, h - 13.4, "31% context", { c: "t3", anchor: "end" })}</g>`;
 }
 
@@ -257,10 +257,43 @@ export function docsPhone() {
 
 // iPhone 17 Pro, 1 unit per point: `screen` (402 x 874) in a titanium band, 432 x 904 in all.
 export const iphone = (screen) => `
-    <defs><linearGradient id="titanium" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a6a70"/><stop offset=".45" stop-color="#2d2d31"/><stop offset="1" stop-color="#4c4c52"/></linearGradient>
+    <defs><linearGradient id="titanium" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c3c5ca"/><stop offset=".3" stop-color="#74777d"/><stop offset=".6" stop-color="#9b9ea4"/><stop offset="1" stop-color="#55585d"/></linearGradient>
       <clipPath id="ios-screen"><rect width="402" height="874" rx="55"/></clipPath></defs>
-    <rect x="0" y="178" width="4" height="34" rx="1.5" fill="#3a3a3e"/><rect x="0" y="236" width="4" height="62" rx="1.5" fill="#3a3a3e"/>
-    <rect x="0" y="312" width="4" height="62" rx="1.5" fill="#3a3a3e"/><rect x="428" y="262" width="4" height="96" rx="1.5" fill="#3a3a3e"/>
+    <rect x="0" y="178" width="4" height="34" rx="1.5" fill="#7b7e84"/><rect x="0" y="236" width="4" height="62" rx="1.5" fill="#7b7e84"/>
+    <rect x="0" y="312" width="4" height="62" rx="1.5" fill="#7b7e84"/><rect x="428" y="262" width="4" height="96" rx="1.5" fill="#7b7e84"/>
     <rect x="2.5" y="0" width="427" height="904" rx="68" fill="url(#titanium)"/>
-    <rect x="5" y="2.5" width="422" height="899" rx="65.5" fill="#0a0a0b"/>
+    <path d="M2.5 112h5M424.500 112h5M2.500 792h5M424.500 792h5" stroke="#4a4d52" stroke-width="4"/><rect x="3.100" y=".6" width="425.800" height="902.800" rx="67.400" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width=".8"/>
+    <rect x="6.500" y="4" width="419" height="896" rx="64" fill="#050506"/><rect x="7.500" y="5" width="417" height="894" rx="63" fill="none" stroke="#2b2d30"/>
     <svg x="15" y="15" width="402" height="874"><g clip-path="url(#ios-screen)">${screen}</g></svg>`;
+
+// --- a PDF and a visual ------------------------------------------------------------------------------
+// Page one of canophy's own design notes, with a passage highlighted.
+export const pdf = (w, h) => {
+  const line = (y, s, more = {}) => tx(40, y, s, { size: 12.5, fill: "#3c4247", weight: 400, ...more });
+  return `<rect width="${w}" height="${h}" fill="#3a3d40"/><rect x="16" y="16" width="${w - 32}" height="${h}" fill="#fff"/><g transform="translate(16 10)">
+    ${tx(40, 66, "canophy", { size: 26, fill: "#14171a" })}
+    ${["canophy decides where panes are, how big they are,", "and how the canvas is looked at."].map((l, i) => line(98 + i * 20, l)).join("")}
+    ${tx(40, 164, "The laws", { size: 17, fill: "#14171a" })}
+    <rect x="36" y="180" width="${w - 104}" height="42" fill="#ffd84d" fill-opacity=".55"/>
+    ${["Zoom is a picture. Everything inside a pane,", "header included, scales with the canvas."].map((l, i) => line(196 + i * 20, l, { fill: "#14171a" })).join("")}
+    ${["Panels beside the canvas shrink it.", "Zoom never changes a terminal's grid.", "Resizing reflows it during the drag.", "", "A new file-backed pane fits its content to the", "visible canvas at 100%. Images and first PDF", "pages keep their proportions."].map((l, i) => line(246 + i * 20, l)).join("")}</g>`;
+};
+// A drawing by an agent: how the camera should fit a pane between the two sides.
+export const fitDrawing = (w, h) => {
+  const ink = "#8fb2ff", soft = "#8fb2ff66", t = (x, y, s, c = ink) => tx(x, y, s, { size: 13, fill: c, anchor: "middle", cls: "mono", weight: 400 });
+  const dim = (x1, x2, y, s) => `<path d="M${x1} ${y - 5}v10M${x2} ${y - 5}v10M${x1} ${y}H${x2}" stroke="${ink}"/>${t((x1 + x2) / 2, y - 10, s)}`;
+  return `<rect width="${w}" height="${h}" fill="#10182b"/><g fill="none"><rect x="50.500" y="50.500" width="${w - 100}" height="${h - 110}" rx="10" stroke="${ink}"/>
+    <rect x="62.500" y="62.500" width="120" height="${h - 134}" rx="7" stroke="${soft}"/><rect x="${w - 210.5}" y="62.500" width="148" height="${h - 134}" rx="7" stroke="${soft}"/>
+    <rect x="245.500" y="130.500" width="${w - 518}" height="${h - 270}" rx="8" stroke="${ink}" stroke-width="2" fill="#8fb2ff1f"/></g>
+    ${t(122, h / 2, "files", soft)}${t(w - 136, h / 2, "chat", soft)}${t(w / 2 - 13, h / 2, "pane")}${dim(183, 245, 108, "a")}${dim(w - 272, w - 210, 108, "a")}
+    ${t(w / 2, h - 26, "fit to the open part, so both sides are a")}`;
+};
+
+// --- the page a design agent is drawing ---------------------------------------------------------------
+// This site's opener in small, 960 wide.
+export const opener = () => `<rect width="960" height="560" fill="#eff1f2"/><use href="#mark" x="48" y="26" width="20" height="20" fill="#14171a"/>${tx(76, 42, "canopy", { size: 17, fill: "#14171a" })}
+    ${tx(48, 124, "canopy is an agentic", { size: 34, fill: "#14171a" })}${tx(48, 166, "development environment.", { size: 34, fill: "#14171a" })}
+    <rect x="48" y="196" width="122" height="38" rx="19" fill="#14171a"/>${tx(109, 220, "get canopy", { size: 15, fill: "#eff1f2", anchor: "middle" })}
+    <image href="img/grille.webp" x="48" y="270" width="864" height="562" preserveAspectRatio="xMidYMin slice"/><g transform="translate(130 318)"><rect width="700" height="300" rx="10" fill="#0d0d0d"/>
+    <rect x="8" y="8" width="160" height="300" rx="8" fill="#1c1c1c"/>${lights(24, 24)}<rect x="532" y="8" width="160" height="300" rx="8" fill="#1c1c1c"/><rect x="560" y="44" width="116" height="26" rx="9" fill="#383838"/>
+    <rect x="190" y="50" width="150" height="104" rx="8" fill="#151515" stroke="#333"/><rect x="364" y="80" width="150" height="124" rx="8" fill="#151515" stroke="#333"/></g>`;

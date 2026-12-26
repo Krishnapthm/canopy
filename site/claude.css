@@ -1,5 +1,5 @@
 /* canopy landing page. One weight (450), three sizes, tracking that tightens as size grows. The page is
-   cold grey paper; full-width plates hold one part of the app each, drawn live and very large. */
+   cold grey paper. The app is drawn live, straight on, and some of its parts very large. */
 @font-face {
   font-family: Inter;
   src: url("claude/inter-latin.woff2") format("woff2");
@@ -61,6 +61,7 @@ svg { display: block; }
 .t-display { font-size: var(--t-display); line-height: 1.22; letter-spacing: -0.024em; text-wrap: balance; }
 .t-ui { font-size: var(--t-ui); line-height: 1.5; }
 .quiet { color: var(--quiet); }
+.nb { white-space: nowrap; }
 .quieter { color: var(--quieter); }
 .link {
   text-decoration-line: underline;
@@ -98,132 +99,136 @@ svg { display: block; }
 @media (hover: hover) { .header nav a:not(.pill):hover { color: var(--ink); } }
 .header .pill { height: 2.125rem; padding: 0 0.95rem; }
 
-/* Hero: the line, then the window edge to edge, cropped to its top left corner. */
-.hero-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 1.75rem 4rem; padding-block: clamp(2rem, 5vw, 4.5rem) clamp(2rem, 3.6vw, 3.25rem); }
-.hero-text .t-display { max-width: 25em; }
-.actions { display: flex; gap: 0.6rem; }
+/* ---------------------------------------------------------------------------------------------------
+   Drawings of the app. `--u` is the length of one app pixel, so a drawing is sized by setting it and stays
+   live text and vectors. Nothing is ever tilted: the app is always seen straight on. */
+.d { display: block; width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); overflow: visible; }
+.lead { padding-block: clamp(6rem, 12vw, 11rem) clamp(2.5rem, 4.5vw, 4.5rem); }
+.lead .t-display, .hero-text .t-display { max-width: 27em; text-wrap: pretty; }
+
+/* Opener: one paragraph, then the whole window on a radiator grille, inside a frame. */
+.hero-text { padding-block: clamp(4rem, 10vw, 9.5rem) clamp(3rem, 6vw, 5.5rem); }
+.actions { display: flex; gap: 0.6rem; margin-top: 2rem; }
+.frame { --fw: calc(100vw - 2 * var(--gutter)); --u: calc(var(--fw) * 0.86 / 1440); display: grid; justify-items: center; padding-block: calc(var(--fw) * 0.058); border-radius: 14px; overflow: hidden; background: #55595f url("img/grille.webp") center / cover; }
+.window { overflow: hidden; border-radius: calc(12 * var(--u)); box-shadow: 0 0 0 0.5px #0006, 0 calc(30 * var(--u)) calc(60 * var(--u)) calc(-6 * var(--u)) #000b, 0 calc(6 * var(--u)) calc(14 * var(--u)) #0006; }
 
 /* ---------------------------------------------------------------------------------------------------
-   Plates: full width, one part of the app each. `--u` is the length of one app pixel, so a plate is
-   sized by setting it, and everything stays live text and vectors. Perspective magnifies the near side of
-   a tilted plane, so those are laid out half as large again and scaled back, which keeps them sharp. */
-.plate {
-  --u: 1px;
-  --quiet: #e8ebedb8;
-  position: relative;
-  overflow: hidden;
-  height: min(100svh, 78vw);
-  min-height: 36rem;
-  max-height: 72rem;
-  background: #0d0d0d;
-  color: #e8ebed;
-}
-.say { position: relative; z-index: 2; padding: clamp(2.5rem, 5.5vw, 5rem) var(--gutter); }
-h2.say { max-width: calc(23em + 2 * var(--gutter)); }
-.scene { position: absolute; inset: 0; }
-.cam, .bar-over, .mod-pane { position: absolute; }
-.stage svg.ui, .plate svg.ui { display: block; width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); overflow: visible; }
+   The orchestrator: the app itself, edge to edge. claude.js moves the camera (the transform on .world) and
+   sets the states: .bg (the forest), .redrawn, .helper and .light. Without it the first task stands done. */
+.app { --u: clamp(1.06px, 100vw / 1240, 1.6px); --room: 366; position: relative; height: calc(100svh - 7.5rem); min-height: calc(640 * var(--u)); overflow: hidden; background: #0d0d0d; font: 400 calc(13 * var(--u))/1.46 Geist, system-ui, sans-serif; letter-spacing: -0.003em; color: var(--t1); }
+.app.light { background: #e6e6e6; }
+.app p { margin: 0; }
+.forest, .grid { position: absolute; inset: 0; }
+.forest { background: #081228 url("img/forest.webp") 50% 62% / cover; image-rendering: pixelated; clip-path: inset(0 0 100%); }
+.bg .forest { clip-path: none; }
+.grid { background: radial-gradient(rgb(var(--fg) / 0.1) calc(0.9 * var(--u)), #0000 calc(1.1 * var(--u))) 0 0 / calc(22 * var(--u)) calc(22 * var(--u)); }
+.bg .grid { opacity: 0; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: translate(calc(80 * var(--u)), calc(80 * var(--u))) scale(0.7); }
+.world .pane, .wires { position: absolute; left: calc(var(--x, 0) * var(--u)); top: calc(var(--y, 0) * var(--u)); }
+.world .pane { border-radius: calc(16 * var(--u)); box-shadow: 0 calc(8 * var(--u)) calc(26 * var(--u)) #0007; transition: opacity 180ms ease, scale 260ms cubic-bezier(0.22, 1, 0.36, 1), outline-color 180ms ease; outline: calc(2 * var(--u)) solid #0000; outline-offset: calc(1 * var(--u)); }
+.world .pane.on { outline-color: #74aefa; }
+.app:not(.redrawn) .after, .app.redrawn .before, .app:not(.helper) .five, .app.helper .four { display: none; }
+.app:not(.helper) [data-pane="shortcuts"] { opacity: 0; scale: 0.96; }
+.at { position: absolute; }
+.isle { background: var(--side); border-radius: calc(13 * var(--u)); box-shadow: inset 0 0 0 1px var(--edge), 0 calc(6 * var(--u)) calc(20 * var(--u)) #0005; }
+.light .isle { box-shadow: inset 0 0 0 1px var(--edge), 0 calc(3 * var(--u)) calc(12 * var(--u)) #0002; }
+.corner { left: 0; top: 0; }
+.tabs { left: calc(146 * var(--u)); right: calc((var(--room) + 10) * var(--u)); top: calc(10 * var(--u)); display: flex; justify-content: space-between; }
+.numbers { left: calc(10 * var(--u)); bottom: calc(10 * var(--u)); }
+.tools { left: calc((100% - var(--room) * var(--u)) / 2 + 40 * var(--u)); bottom: calc(10 * var(--u)); translate: -50%; }
+.chat { right: calc(10 * var(--u)); top: calc(10 * var(--u)); bottom: calc(10 * var(--u)); width: calc(356 * var(--u)); border-radius: calc(16 * var(--u)); display: flex; flex-direction: column; overflow: hidden; }
+.talk { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: calc(20 * var(--u)) calc(16 * var(--u)); }
+.talk::after { content: ""; flex: 1 0 0; }
+.turn { display: grid; gap: calc(14 * var(--u)); padding-bottom: calc(26 * var(--u)); }
+.turn p { text-wrap: pretty; }
+.me { justify-self: end; max-width: 82%; padding: calc(9 * var(--u)) calc(13 * var(--u)); border-radius: calc(14 * var(--u)); background: var(--line); }
+.did { display: flex; align-items: center; gap: calc(8 * var(--u)); color: var(--t2); }
+.did svg { width: calc(16 * var(--u)); height: calc(16 * var(--u)); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.did span { margin-left: auto; }
+.ask { position: relative; margin: 0 calc(10 * var(--u)) calc(4 * var(--u)); }
+.ask::before { content: ""; position: absolute; inset: 0 0 calc(26 * var(--u)); border-radius: calc(14 * var(--u)); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.ask p { position: absolute; left: calc(14 * var(--u)); right: calc(14 * var(--u)); top: calc(13 * var(--u)); color: var(--t1); }
+.ask p:not(.typing) { color: var(--t3); }
+.ask .d { position: relative; margin-top: calc(1 * var(--u)); }
 
-/* A plate waits, slightly off its mark, until it is on screen, then settles once (claude.js adds .wait).
-   Without the script, or with reduced motion, every plate is simply finished. */
-.cam { transition: transform 1100ms cubic-bezier(0.22, 1, 0.36, 1); }
-/* `--cw` x `--ch` is the plane's size; the margins keep it where its own size would. */
-.sharp { margin: calc(-0.25 * var(--ch) * var(--u)) calc(-0.25 * var(--cw) * var(--u)); }
-.plate .sharp svg.ui { width: calc(1.5 * var(--w) * var(--u)); height: calc(1.5 * var(--h) * var(--u)); }
+/* The new shortcut being pressed. */
+.keycap { position: absolute; left: calc((100% - var(--room) * var(--u)) / 2); top: 21%; translate: -50% -50%; display: flex; gap: calc(12 * var(--u)); visibility: hidden; }
+.keycap kbd { display: grid; place-items: center; width: calc(104 * var(--u)); height: calc(104 * var(--u)); border-radius: calc(20 * var(--u)); font: 450 calc(42 * var(--u))/1 var(--font); color: #fff; background: linear-gradient(160deg, #6f97f0, #315bc5 55%, #1d3f97); box-shadow: inset 0 calc(2 * var(--u)) calc(1 * var(--u)) #ffffff73, inset 0 calc(-7 * var(--u)) calc(9 * var(--u)) #0b1f5a80, 0 calc(9 * var(--u)) 0 #14306f, 0 calc(26 * var(--u)) calc(34 * var(--u)) #000a; transition: transform 90ms ease-out, box-shadow 90ms ease-out; }
+.keycap.down kbd { transform: translateY(calc(7 * var(--u))); box-shadow: inset 0 calc(2 * var(--u)) calc(1 * var(--u)) #ffffff59, inset 0 calc(-4 * var(--u)) calc(9 * var(--u)) #0b1f5a80, 0 calc(2 * var(--u)) 0 #14306f, 0 calc(8 * var(--u)) calc(14 * var(--u)) #0009; }
+
+/* What to ask. The line over a task fills while it plays. */
+.tasks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 4.5rem; gap: 0 1.75rem; padding-block: 1.25rem 0; min-height: 6rem; }
+.tasks button { --p: 0; position: relative; padding: 0.9rem 0 0; border: 0; background: none; text-align: left; line-height: 1.35; text-wrap: pretty; color: var(--quiet); align-self: start; transition: color 150ms ease; }
+.tasks button::before, .tasks button::after { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: #14171a2e; }
+.tasks button::after { height: 2px; background: var(--ink); transform: scaleX(var(--p)); transform-origin: 0 50%; }
+.tasks [aria-pressed="true"] { color: var(--ink); --p: 1; }
+.tasks .hold { text-align: right; }
+.tasks .hold::before, .tasks .hold::after { content: none; }
+@media (hover: hover) { .tasks button:hover { color: var(--ink); } }
+
+/* ---------------------------------------------------------------------------------------------------
+   One long canvas. claude.js pins it and lets the page's scroll pan it (.pinned); without that it is an
+   ordinary strip to scroll sideways. */
+.run { --u: calc(min(100svh, 62rem) / 760); }
+.view { height: calc(760 * var(--u)); overflow: auto hidden; background: #e4e7e9; }
+.long { position: relative; width: calc(6560 * var(--u)); height: 100%; background: radial-gradient(#14171a2b calc(0.9 * var(--u)), #0000 calc(1.1 * var(--u))) 0 0 / calc(22 * var(--u)) calc(22 * var(--u)); }
+.part, .long > p { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); }
+.part .d { filter: drop-shadow(0 calc(5 * var(--u)) calc(9 * var(--u)) #14171a24); }
+.long > p { width: calc(var(--cw) * var(--u)); font-size: calc(17 * var(--u)); line-height: 1.4; letter-spacing: -0.012em; color: var(--ink); text-wrap: pretty; }
+.slot { width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); border: calc(1.5 * var(--u)) dashed #14171a80; border-radius: calc(16 * var(--u)); }
+.pinned { height: calc(100svh + var(--travel) * 1px); }
+.pinned .view { position: sticky; top: calc((100svh - 760 * var(--u)) / 2); overflow: clip; }
+.view:focus-visible { outline-offset: -4px; }
+
+/* ---------------------------------------------------------------------------------------------------
+   The phone, life-size and larger, in front of a turned and drilled disc. */
+.point { --quiet: #e8ebedbd; --u: max(1.05px, min(100vw / 1150, 100svh / 700)); position: relative; height: max(100svh, 44rem); max-height: 78rem; margin-top: clamp(6rem, 12vw, 11rem); overflow: hidden; background: #1f2224; color: #e8ebed; }
+.disc { position: absolute; left: 73.5%; top: 50%; width: calc(860 * var(--u)); aspect-ratio: 1; translate: -50% -50%; background: url("img/disc.webp") center / 100%; border-radius: 50%; }
+.device { position: absolute; left: 73.5%; top: calc(46 * var(--u)); translate: -50%; }
+.device > .d { filter: drop-shadow(0 calc(26 * var(--u)) calc(34 * var(--u)) #000c); }
+.bar-over { position: absolute; left: 50%; top: calc(100svh - 46 * var(--u) - 84px); translate: -50%; --u: 1.1px; filter: drop-shadow(0 12px 20px #0008); }
+.point-text { position: relative; display: grid; align-content: space-between; height: 100%; padding-block: clamp(3.5rem, 6vw, 6rem); width: calc(32% + var(--gutter) / 2); padding-right: 0; pointer-events: none; }
+.point-text ul { margin: 0; padding: 0; list-style: none; }
+.point-text a { pointer-events: auto; display: block; padding: 0.7rem 0; box-shadow: 0 -1px 0 #ffffff26; max-width: 22rem; color: var(--quiet); transition: color 150ms ease; }
+@media (hover: hover) { .point-text a:hover { color: #fff; } }
+
+/* The strip, eight times its size, on the page itself. */
+.signal { padding-top: clamp(6rem, 12vw, 11rem); overflow: hidden; }
+.signal .t-display { max-width: calc(22em + 2 * var(--gutter)); }
+.signal .macro { --u: calc((100vw - var(--gutter)) / 128); margin: clamp(2.5rem, 5vw, 5rem) 0 0 var(--gutter); height: calc(48 * var(--u)); filter: drop-shadow(0 calc(1.4 * var(--u)) calc(1.8 * var(--u)) #14171a2b); }
+
+/* The wire, five times its size. */
+.wired { --u: max(2.1px, 100vw / 460); --quiet: #e8ebedbd; position: relative; height: min(100svh, 62vw); min-height: 36rem; margin-top: clamp(6rem, 12vw, 11rem); overflow: hidden; background: #0d0d0d; color: #e8ebed; }
+.wired .macro { position: absolute; left: 0; top: 0; }
+.wired h2 { position: absolute; left: calc(128 * var(--u)); bottom: 0; max-width: calc(100 * var(--u)); padding-bottom: clamp(2.5rem, 5vw, 4.5rem); }
+.msg { position: absolute; left: calc(-7 * var(--u)); top: calc(-1.25 * var(--u)); width: calc(14 * var(--u)); height: calc(2.5 * var(--u)); border-radius: 9px; background: #fff; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { .msg { animation: ride 5s 500ms linear infinite, along 5s 500ms cubic-bezier(0.5, 0, 0.3, 1) infinite; } }
+
+/* Marks and messages arrive once the section is on screen (claude.js adds .wait before that). */
 .step { transition: opacity 260ms ease-out calc(var(--i, 0) * 180ms + 250ms); }
 .wait .step { opacity: 0; transition: none; }
-.wait .cam { transition: none; }
 
-.hero-win { --u: max(1.05px, 100vw / 830); height: min(100svh, 62vw); min-height: 30rem; }
-.hero-win > .ui { position: absolute; left: 0; top: 0; }
-
-/* The field: eight panes on one tilted plane, sharp in the middle, soft at both ends. */
-.field { --u: max(0.8px, 100vw / 1180); height: min(110svh, 84vw); }
-.field .scene { perspective: 130vw; perspective-origin: 50% 30%; }
-.field .cam { left: 50%; top: 50%; width: calc(1720 * var(--u)); height: calc(1320 * var(--u)); margin: calc(-470 * var(--u)) 0 0 calc(-860 * var(--u)); transform: rotateX(52deg) rotateZ(-24deg); }
-.field.wait .cam { transform: translateY(3vw) rotateX(52deg) rotateZ(-24deg); }
-.field .wires { position: absolute; }
-.on-plane { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); }
-.on-plane.far { filter: blur(calc(2.4 * var(--u))); }
-.on-plane.near { filter: blur(calc(3 * var(--u))); }
-/* The far edge falls into the dark, which is where the type sits. */
-.field .scene::after { content: ""; position: absolute; inset: 0 0 62%; background: linear-gradient(#0d0d0d 40%, #0d0d0d00); }
-
-/* The wire: a straight-on macro. */
-.wire-plate { --u: max(2.1px, 100vw / 460); height: min(100svh, 62vw); }
-.wire-plate .cam { left: 0; top: 0; }
-.wire-plate .say { position: absolute; left: calc(128 * var(--u)); bottom: 0; max-width: calc(100 * var(--u)); padding: 0 0 clamp(2.5rem, 5vw, 4.5rem); }
-.msg { position: absolute; left: calc(-7 * var(--u)); top: calc(-1.25 * var(--u)); width: calc(14 * var(--u)); height: calc(2.5 * var(--u)); border-radius: 9px; background: #fff; opacity: 0; }
-@media (prefers-reduced-motion: no-preference) { .plate:not(.wait) .msg { animation: ride 5s 500ms linear infinite, along 5s 500ms cubic-bezier(0.5, 0, 0.3, 1) infinite; } }
-
-/* The orchestrator, in the light theme: a panel seen from its near edge. */
-/* Light plates have a fine moulded grain, a quieter cousin of the footer's. */
-.chat-plate, .mod-plate, .phone-plate { --quiet: #14171ab8; background: var(--stage) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='2' stitchTiles='stitch'/%3E%3CfeDiffuseLighting surfaceScale='.7' lighting-color='%23fff'%3E%3CfeDistantLight azimuth='235' elevation='62'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='.16'/%3E%3C/svg%3E"); color: var(--ink); }
-.chat-plate { --u: max(1.25px, min(100vw / 560, 100svh / 350)); }
-.chat-plate .say { display: grid; align-content: space-between; gap: 2rem; height: 100%; width: 41%; padding-right: 0; }
-.chat-plate .say p { max-width: 24em; }
-.chat-plate .scene { perspective: 110vw; perspective-origin: 30% 40%; }
-.chat-plate .cam { --cw: 356; --ch: 620; right: calc(-26 * var(--u)); top: calc(-34 * var(--u)); transform: rotateX(8deg) rotateY(-30deg) rotateZ(4deg) scale(0.6667); }
-.chat-plate.wait .cam { transform: translateX(2vw) rotateX(8deg) rotateY(-30deg) rotateZ(4deg) scale(0.6667); }
-
-/* The strip: an instrument, 12 times its size. */
-.strip-plate { --u: calc(100vw / 122); height: min(82svh, 58vw); }
-.strip-plate .cam { left: calc(-8 * var(--u)); bottom: calc(-6 * var(--u)); }
-
-/* Two ways to point at a bug, side by side. */
-.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.phone-plate { --u: max(1.35px, 100vw / 760); }
-.phone-plate .scene { perspective: 90vw; }
-.phone-plate .cam { left: 50%; top: 50%; margin: calc(-526 * var(--u)) 0 0 calc(-333 * var(--u)); transform: rotateX(46deg) rotateZ(-32deg) scale(0.6667); }
-.phone-plate.wait .cam { transform: translateY(2vw) rotateX(46deg) rotateZ(-32deg) scale(0.6667); }
-.page-plate { --u: max(1.4px, min(100vw / 760, 100svh / 475)); background: #0d0d0d; }
-.page-plate .cam { right: calc(-14 * var(--u)); top: 30%; }
-.bar-over { --u: max(1px, 100vw / 1000); left: 50%; bottom: clamp(1.5rem, 3vw, 2.75rem); transform: translateX(-50%); filter: drop-shadow(0 12px 20px #0006); }
-
-/* The diff: a low raking angle along the lines. */
-.diff-plate { --u: max(1.1px, min(100vw / 720, 100svh / 450)); }
-.diff-plate .scene { perspective: 80vw; perspective-origin: 60% 50%; }
-.diff-plate .cam { --cw: 760; --ch: 420; left: calc(-40 * var(--u)); top: calc(-78 * var(--u)); transform: rotateX(34deg) rotateY(18deg) rotateZ(-10deg) scale(0.6667); }
-.diff-plate.wait .cam { transform: translateX(-2vw) rotateX(34deg) rotateY(18deg) rotateZ(-10deg) scale(0.6667); }
-.diff-plate .say { position: absolute; right: 0; bottom: 0; max-width: calc(25em + var(--gutter)); padding: 0 var(--gutter) clamp(1.75rem, 3vw, 3rem) 0; }
-
-/* The note mod's source, and the pane it draws. */
-.mod-plate { --u: max(1.1px, 100vw / 700); }
-.mod-plate .scene { right: 40%; overflow: hidden; perspective: 90vw; background: #fff; }
-.mod-plate .cam { --cw: 860; --ch: 880; left: 0; top: 0; transform: rotateX(20deg) rotateY(24deg) rotateZ(-4deg) scale(0.6667); }
-.mod-plate.wait .cam { transform: translateX(-2vw) rotateX(20deg) rotateY(24deg) rotateZ(-4deg) scale(0.6667); }
-.mod-pane { --u: max(0.9px, 100vw / 1000); right: var(--gutter); bottom: 10%; filter: drop-shadow(0 calc(10 * var(--u)) calc(18 * var(--u)) #14171a2e); }
-.mod-plate .say { position: absolute; right: 0; top: 0; width: 40%; padding-left: 3vw; }
-.mod-plate .say p { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-top: 1.5rem; }
-
-/* ---------------------------------------------------------------------------------------------------
-   The whole window, which visitors can play with. canvas.js moves the panes and the canvas by setting
-   --x, --y, --px and --py, in app pixels. `--z` is the canvas zoom. */
-.play { padding-block: clamp(5rem, 10vw, 9rem) clamp(4rem, 8vw, 7rem); }
-.play p { max-width: calc(26em + 2 * var(--gutter)); }
-.stage { --u: min((100vw - 2 * var(--gutter)) / 1440, (100svh - 3rem) / 900); --z: 0.56; --ox: 362; --oy: 96; width: calc(1440 * var(--u)); height: calc(900 * var(--u)); margin: clamp(2rem, 4vw, 3.5rem) auto 0; overflow: hidden; border-radius: calc(12 * var(--u)); box-shadow: 0 calc(24 * var(--u)) calc(60 * var(--u)) calc(-20 * var(--u)) #14171a80; }
-.app { position: relative; width: 100%; height: 100%; overflow: hidden; background-color: #0d0d0d; background-image: radial-gradient(#ffffff17 calc(0.9 * var(--u)), #0000 calc(1 * var(--u))); background-size: calc(22 * var(--u)) calc(22 * var(--u)); background-position: calc(var(--px, 0) * var(--u)) calc(var(--py, 0) * var(--u)); -webkit-user-select: none; user-select: none; touch-action: pan-y pinch-zoom; cursor: grab; }
-.app:focus-visible { outline-offset: 4px; }
-.app.panning, .app.panning .pane-head, .pane.lifted .pane-head { cursor: grabbing; }
-.world { position: absolute; left: 0; top: 0; transform: translate(calc((var(--ox) + var(--px, 0)) * var(--u)), calc((var(--oy) + var(--py, 0)) * var(--u))); }
-.pane { --uz: calc(var(--u) * var(--z)); }
-.world .pane { position: absolute; left: 0; top: 0; transform: translate(calc(var(--x) * var(--uz)), calc(var(--y) * var(--uz))); }
-.world .pane svg.ui { width: calc(var(--w) * var(--uz)); height: calc(var(--h) * var(--uz)); }
-.edges { position: absolute; left: 0; top: 0; width: calc(var(--u) * var(--z)); height: calc(var(--u) * var(--z)); overflow: visible; pointer-events: none; }
-.pane.lifted { z-index: 5; filter: drop-shadow(0 14px 18px #000000b3); }
-.pane-head { position: absolute; inset: 0 0 auto; height: calc(40 * var(--u) * var(--z)); cursor: grab; touch-action: none; }
-.chrome { position: absolute; left: 0; top: 0; pointer-events: none; }
-.stage svg.narrow { display: none; }
+/* The data sheet: every feature, one line each. */
+.sheet { padding-top: clamp(6rem, 12vw, 11rem); }
+.sheet > h2 { margin-bottom: clamp(2.5rem, 5vw, 4.5rem); }
+.group { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: 1rem 2rem; padding-block: 1.5rem 3.5rem; box-shadow: 0 -1px 0 #14171a2e; }
+.group h3 { font-size: var(--t-body); letter-spacing: -0.012em; }
+.group ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.75rem 2rem; margin: 0; padding: 0; list-style: none; }
+.group li { line-height: 1.42; text-wrap: pretty; }
+.group li a { display: block; }
+@media (hover: hover) { .group li a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; } }
 
 /* ---------------------------------------------------------------------------------------------------
    The app's own colours and type (the islands layout, defaults/themes/canopy-dark.json and -light). */
 .ui {
+  --dim: #999; --green: #4aae72;
   --side: #1c1c1c; --term: #151515; --raised: #282828; --fg: 255 255 255;
   --t1: rgb(var(--fg) / 0.92); --t2: rgb(var(--fg) / 0.64); --t3: rgb(var(--fg) / 0.5);
   --line: rgb(var(--fg) / 0.1); --edge: rgb(var(--fg) / 0.09); --solid: #ededed; --on: #171717;
   --kw: #c3b6dd; --str: #a5c8ab; --ty: #9ec3de; --add: #8cd19e; --del: #ef9491; --amber: #e3a94f; --wire: rgb(var(--fg) / 0.45);
 }
 .ui.light {
+  --dim: #666; --green: #22793f;
   --side: #fff; --term: #fafafa; --raised: #fff; --fg: 0 0 0;
   --t1: rgb(var(--fg) / 0.88); --t2: rgb(var(--fg) / 0.66); --t3: rgb(var(--fg) / 0.57);
   --line: rgb(var(--fg) / 0.11); --solid: #1c1c1c; --on: #fafafa;
@@ -249,7 +254,7 @@ symbol[viewBox="0 0 24 24"] > * { stroke-width: 2.2; }
 .sel, .line { fill: var(--line); } .seg { fill: rgb(var(--fg) / 0.05); } .no { fill: rgb(var(--fg) / 0.08); }
 .edge, .edge2 { fill: none; stroke: var(--edge); } .edge2, .line-s { stroke: var(--line); } .line-s { fill: none; }
 .lit { fill: none; stroke: #fff; stroke-opacity: 0.05; }
-.dots { fill: url(#dots); }
+.dots { fill: url(#dots); } .ground { fill: #e6e6e6; }
 .kw { fill: var(--kw); } .str { fill: var(--str); } .ty { fill: var(--ty); } .add { fill: var(--add); } .del { fill: var(--del); }
 .add-bg { fill: var(--add); fill-opacity: 0.11; } .del-bg { fill: var(--del); fill-opacity: 0.11; }
 .wire { fill: none; stroke: var(--wire); stroke-width: 1.5; } .wire-end { fill: var(--wire); }
@@ -257,22 +262,22 @@ symbol[viewBox="0 0 24 24"] > * { stroke-width: 2.2; }
 .ring, .arc { fill: none; stroke: #dca04a; stroke-width: 1.5; } .ring { stroke-opacity: 0.3; }
 .spin { transform-box: fill-box; transform-origin: center; }
 .bar { fill: var(--t1); }
-.c-b { font-weight: 700; } .c-dim { fill: #999; color: #999; } .c-green { fill: #4aae72; color: #4aae72; } .c-cyan { fill: #8fc8d6; } .c-clawd { color: #d77757; }
+.c-b { font-weight: 700; } .c-dim { fill: var(--dim); color: var(--dim); } .c-green { fill: var(--green); color: var(--green); } .c-clawd { color: #d77757; }
 /* Off screen, and in a hidden tab, nothing moves (claude.js sets .live). */
 @media (prefers-reduced-motion: no-preference) {
   .spin { animation: spin 0.9s linear infinite; }
   .bar { animation: pulse 1.6s ease-in-out infinite alternate; }
 }
-[data-plate]:not(.live) :is(.spin, .bar, .msg) { animation-play-state: paused; }
+[data-live]:not(.live) :is(.spin, .bar, .msg) { animation-play-state: paused; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @keyframes pulse { from { opacity: 0.35; } }
 
 /* Speed: type only. Three numbers in the display size, each over its quiet line. */
 .speed { display: grid; gap: clamp(2.5rem, 5vw, 4.5rem); padding-top: clamp(5rem, 10vw, 9rem); }
 .speed h2 { max-width: 24em; }
-.numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem 4rem; margin: 0; padding: 0; list-style: none; }
-.numbers li { text-wrap: pretty; }
-.numbers strong { display: block; font-weight: inherit; font-variant-numeric: tabular-nums; }
+.speed .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem 4rem; margin: 0; padding: 0; list-style: none; }
+.speed li { text-wrap: pretty; }
+.speed strong { display: block; font-weight: inherit; font-variant-numeric: tabular-nums; }
 
 /* Questions */
 .faq {
@@ -363,40 +368,44 @@ symbol[viewBox="0 0 24 24"] > * { stroke-width: 2.2; }
 .links a { transition: opacity 150ms ease; }
 @media (hover: hover) { .links a:hover { opacity: 0.7; } }
 
-@media (max-width: 1000px) { .pair .plate, .mod-plate { height: 48rem; } }
+@media (max-width: 1000px) {
+  .app { --u: calc(100vw / 860); height: calc(660 * var(--u)); min-height: 0; }
+  .numbers { display: none; }
+  .point { --u: 1.02px; height: 60rem; }
+  .disc, .device { left: 50%; }
+  .disc { top: 43rem; width: 50rem; }
+  .device { --u: 0.88px; top: 21rem; }
+  .bar-over { --u: 1px; top: 31rem; }
+  .point-text { width: 100%; height: auto; padding: 3.5rem var(--gutter) 0; }
+  .point-text ul { display: none; }
+  .group { grid-template-columns: minmax(0, 1fr); }
+  .group ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
-/* On a phone each plate is cropped again to one detail, not shrunk. */
+/* On a phone the chat sits under the canvas, as a drawer, and each close-up is cropped again, not shrunk. */
 @media (max-width: 720px) {
-  .hero-text { grid-template-columns: minmax(0, 1fr); }
-  .stage { --u: calc((100vw - 2 * var(--gutter)) / 420); --z: 0.5; --ox: 14; --oy: 70; width: calc(420 * var(--u)); height: calc(640 * var(--u)); }
-  .stage svg.wide { display: none; }
-  .stage svg.narrow { display: block; }
-  .world .pane { --x: var(--nx); --y: var(--ny); }
-  .pane-head { height: calc(80 * var(--u) * var(--z)); }
-  .pair { grid-template-columns: minmax(0, 1fr); }
-  .plate:not(.hero-win) { height: 88svh; min-height: 40rem; }
-  .bar-over { --u: 0.96px; }
-  .plate.wire-plate { height: 46rem; }
-  .wire-plate .cam { left: calc(-168 * var(--u)); }
-  .wire-plate .say { left: 0; max-width: none; padding: 0 var(--gutter) 2.25rem; }
-  .plate.chat-plate { height: 50rem; }
-  .chat-plate .say { width: 100%; height: auto; padding-right: var(--gutter); gap: 1rem; }
-  .chat-plate .scene { top: 20rem; perspective: 260vw; }
-  .chat-plate .cam { right: auto; left: 6vw; top: 0; }
-  .strip-plate { --u: calc(100vw / 74); }
-  .plate.strip-plate { height: 34rem; min-height: 0; }
-  .diff-plate { --u: 1.3px; }
-  .diff-plate .scene { perspective: 240vw; }
-  .diff-plate .cam { left: calc(-84 * var(--u)); top: calc(-20 * var(--u)); }
-  .diff-plate .say { padding-left: var(--gutter); }
-  .plate.mod-plate { height: 54rem; max-height: none; }
-  .mod-plate .scene { inset: 0 0 24rem; perspective: 240vw; }
-  .mod-pane { --u: 0.82px; bottom: 19rem; }
-  .mod-plate .say { top: auto; bottom: 0; width: 100%; padding: 0 var(--gutter) 2.25rem; }
+  /* The window is cropped to its top left corner. */
+  .frame { --u: calc(var(--fw) / 760); justify-items: start; padding: calc(var(--fw) * 0.09) 0 0 calc(var(--fw) * 0.09); height: calc(var(--fw) * 1.12); }
+  .app { --u: calc(100vw / 376); --room: 0; height: calc(100svh - 4rem); min-height: calc(690 * var(--u)); max-height: calc(820 * var(--u)); }
+  .chat { top: auto; height: calc(372 * var(--u)); }
+  .tools { display: none; }
+  .world { transform: translate(calc(18 * var(--u)), calc(64 * var(--u))) scale(0.33); }
+  .keycap { top: 24%; }
+  .keycap kbd { width: calc(76 * var(--u)); height: calc(76 * var(--u)); font-size: calc(30 * var(--u)); }
+  .tasks { grid-template-columns: minmax(0, 1fr); }
+  .tasks button { width: 100%; padding-block: 0.85rem; }
+  .tasks .hold { text-align: left; }
+  .run { --u: 0.86px; }
+  .long > p { font-size: 1rem; }
+  .signal .macro { --u: calc((100vw - var(--gutter)) / 70); }
+  .wired { height: 46rem; }
+  .wired .macro { left: calc(-168 * var(--u)); }
+  .wired h2 { left: 0; max-width: none; padding: 0 var(--gutter) 2.25rem; }
+  .group ul { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
   .header nav { gap: 1.1rem; }
-  .header nav .pill, .header nav a[href="#features"] { display: none; }
-  .numbers, .faq, .install { grid-template-columns: minmax(0, 1fr); }
-  .install { gap: 1rem; }
+  .header nav a[href="#features"] { display: none; }
+  .speed .numbers, .faq, .install { grid-template-columns: minmax(0, 1fr); }
+  .install { gap: 1.75rem; align-content: center; }
   .command code { white-space: normal; overflow-wrap: anywhere; }
   #footer { min-height: max(37rem, 100dvh); }
   .links { flex-direction: column; }
