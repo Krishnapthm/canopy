@@ -43,10 +43,15 @@ pub(crate) fn socket() -> Option<&'static OsStr> {
     CALLER.get()?.as_ref().ok()?.socket.as_deref()
 }
 
+/// Accepts hook identifiers safe to use as label keys and file basenames.
+pub fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 fn resolve() -> Result<Caller, String> {
     let id = std::env::var("HC_TERMINAL_ID").ok().filter(|id| !id.is_empty())
         .ok_or("run this inside a Canopy terminal ($HC_TERMINAL_ID is not set)")?;
-    if !crate::subs::valid_id(&id) {
+    if !valid_id(&id) {
         return Err(format!("{id} is not a terminal id"));
     }
     let socket = std::env::var_os("HC_TERMINAL_SOCKET").filter(|s| !s.is_empty());

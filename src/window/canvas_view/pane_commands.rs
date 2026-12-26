@@ -135,7 +135,7 @@ impl AppWindow {
                 self.browser_opened(id, reply, window, cx)?;
                 Ok(true)
             }
-            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => Ok(false),
+            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => Ok(false),
         }
     }
 
@@ -402,7 +402,6 @@ impl AppWindow {
             canvas::Kind::Mod { kind, props } => Ok(json!({"text":canvas::envelope(id, kind, &[], props.get("text").and_then(Value::as_str).unwrap_or(""))})),
             canvas::Kind::Sim { udid } => Ok(json!({"text":self.sim_read(id, udid, cx)})),
             canvas::Kind::Terminal { .. } => Err(format!("pane {id} is a terminal: read it with hc read {id}")),
-            canvas::Kind::Sub { parent, .. } => Err(format!("pane {id} is a sub-agent cell: read its parent with hc read {parent}")),
             canvas::Kind::Browser { .. } => Err(format!("pane {id} is a browser pane: its page answers only `canopy pane read`")),
         }
     }
@@ -1031,8 +1030,8 @@ export default class extends View { render() { return div(); } }
             let kept = rect_of(this);
             let other = this.canvas_state.doc.panes.iter().find(|p| p.id != did && p.pinned.is_none()).unwrap().id.clone();
             this.canvas_state.doc.panes.iter_mut().find(|p| p.id == other).unwrap().rect = kept;
-            this.solve_layout_now(Some(&other), None, cx);
-            this.solve_layout_now(Some(&did), None, cx);
+            this.solve_layout_now(Some(&other), None);
+            this.solve_layout_now(Some(&did), None);
             assert_eq!(rect_of(this), kept);
             this.canvas_state.doc.place("t3", [5., 5.], [220., 36.]);
             this.canvas_state.doc.place("t4", [5., 5.], [220., 36.]);

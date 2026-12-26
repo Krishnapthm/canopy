@@ -61,7 +61,7 @@ export default class Pane extends View {
     const t = theme();
     const p = this.me();
     if (!p) return div();
-    // Same order as the canvas pill: the tab's name, then the running program.
+    // Same order as the canvas pane header: the tab's name, then the running program.
     const generic = !p.name || [p.program?.key, p.program?.name, "shell", "terminal"].includes(p.name);
     const name = (!generic && p.name) || p.program?.name || "terminal";
     const pic = icon(p.program, 14, t.dim);

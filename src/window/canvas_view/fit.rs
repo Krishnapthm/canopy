@@ -31,11 +31,11 @@ impl Saved {
     fn put_back(&self, doc: &mut Document) {
         let Some(pane) = doc.panes.iter_mut().find(|p| p.id == self.id) else { return };
         pane.rect = self.rect;
-        if let (Some(size), Some(saved)) = (self.size, pane.saved_size_mut()) { *saved = size; }
+        if let (Some(size), Some(saved)) = (self.size, pane.size_mut()) { *saved = size; }
     }
 }
 
-/// The middle of a pane's own box: an open terminal's is its saved size, not its pill's.
+/// The middle of a pane's own box.
 fn center(pane: &canvas::Pane) -> canophy::Point {
     let [w, h] = pane.size().unwrap_or([pane.rect.w, pane.rect.h]);
     [pane.rect.x + w / 2., pane.rect.y + h / 2.]
@@ -110,11 +110,10 @@ impl AppWindow {
     }
 
     /// Whether a fit stands `pane` in its row: every pane the canvas draws, but not one that
-    /// floats on its own (pinned, popped out, a sub-agent pill).
+    /// floats on its own (pinned, popped out).
     fn row_holds(&self, pane: &canvas::Pane) -> bool {
         let state = &self.canvas_state;
         state.doc.shown(pane) && pane.pinned.is_none() && !state.popped.contains_key(&pane.id) && !self.browser_popped(&pane.id)
-            && !matches!(pane.kind, canvas::Kind::Sub { .. })
             && (pane.terminal().is_none() || canvas::view_allows(&state.doc.view,
                 self.live.get(&pane.id).is_some_and(canvas_agent) || self.paused_agent(pane).is_some()))
     }
@@ -133,9 +132,6 @@ impl AppWindow {
         let shift = shift.unwrap_or_else(|| { let c = center(panes[at]); [c[0] - x - w / 2., c[1] - y - h / 2.] });
         let row: Vec<_> = panes.iter().map(|p| Saved { id: p.id.clone(), rect: p.rect, size: p.size() }).collect();
         let places: Vec<_> = panes.iter().zip(&rects).map(|(pane, &[x, y, w, h])| {
-            // A collapsed pane stays a pill; it only moves.
-            let pill = pane.terminal().is_some() && pane.size().is_none();
-            let [w, h] = if pill { [pane.rect.w, pane.rect.h] } else { [w, h] };
             (pane.id.clone(), canophy::WorldRect::new(x + shift[0], y + shift[1], w, h))
         }).collect();
         let state = &mut self.canvas_state;
@@ -152,24 +148,21 @@ impl AppWindow {
         Some(canophy::Camera::new(shift[0] + along, shift[1], 1.))
     }
 
-    /// Selects pane `id` and fits it. A pill shows its terminal first. A pane that floats on its
-    /// own (pinned, popped out, a sub-agent pill) is only brought into view.
+    /// Selects pane `id` and fits it. A pane that floats on its own (pinned, popped out) is only
+    /// brought into view.
     pub(super) fn fit_pane(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.uncover_orchestrator(window, cx);
         self.show_canvas(window, cx);
         if self.canvas_behind() { return; }
         if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
-        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id && self.canvas_state.doc.shown(p)) else { return };
-        let opens = pane.terminal().is_some() && pane.size().is_none();
+        if !self.canvas_state.doc.panes.iter().any(|p| p.id == id && self.canvas_state.doc.shown(p)) { return; }
         // What is on screen now, to ease from. Fitting from one pane to the next keeps the
         // row where it is and the camera from before the first.
         let state = &self.canvas_state;
         let (from, shown) = (state.doc.camera, state.doc.clone());
         let held = state.fit.as_ref().map(|fit| (fit.camera, fit.shift));
-        if opens { self.set_expanded(id, true, window, cx); }
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
-        let floats = pane.pinned.is_some() || self.canvas_state.popped.contains_key(id) || self.browser_popped(id)
-            || (pane.size().is_none() && !pane.boxed());
+        let floats = pane.pinned.is_some() || self.canvas_state.popped.contains_key(id) || self.browser_popped(id);
         self.canvas_state.selected = vec![id.to_owned()];
         self.canvas_state.mode = true;
         self.focus.focus(window, cx);

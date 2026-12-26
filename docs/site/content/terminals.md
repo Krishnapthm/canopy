@@ -19,7 +19,7 @@ Enter the terminal and drag over the text. It copies when you let go. If a full-
 
 ## resize
 
-Collapse a terminal into a small pill to keep a dev server or long build out of the way. Right-click and choose **Collapse**, or press `x` in canvas mode. **Expand** brings it back at its old size.
+Drag any edge or corner of a terminal to resize it.
 
 For a second monitor, right-click and choose **Pop out**. **Bring back** returns it.
 
@@ -48,7 +48,7 @@ Your terminals are still there. Plain shells come back with a fresh prompt and n
 | `select_modifier` | `"shift"` | Select in a mouse-reporting program with shift, alt or none (no modifier required). |
 | `cursor_color` | `"cursor"` | Caret color as a theme token or #rrggbb[aa]. "cursor" follows the theme. |
 | `trim_trailing_spaces` | `true` | Trim trailing spaces from copied terminal text. |
-| `size` | `[100, 30]` | New expanded terminal columns and rows (20..500, 5..200). |
+| `size` | `[100, 30]` | New terminal pane columns and rows (20..500, 5..200). |
 | `font` | unset | Terminal font where the layout leaves it unset. |
 | `font_size` | unset | Terminal font size where the layout leaves it unset. |
 | `font_ligatures` | `false` | Enable programming ligatures. |

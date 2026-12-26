@@ -77,7 +77,7 @@ impl ThreadId {
         if valid_slug(s) { Ok(Self(s.to_owned())) } else { Err(format!("{s:?} is not a thread")) }
     }
 
-    /// A new id for an extra thread of a project.
+    /// A new id for an extra thread of a project: where one that was started over keeps its history.
     pub fn fresh() -> Self { Self(format!("t{}", crate::model::now_ms())) }
 }
 
@@ -294,6 +294,17 @@ impl Thread {
         // One write of the whole line: a crash leaves at most one torn line, which reads skip.
         std::fs::OpenOptions::new().create(true).append(true).open(self.path("jsonl"))?.write_all(line.as_bytes())?;
         self.touch(|_| {})
+    }
+
+    /// Moves the thread's files to `id`, which leaves this one new.
+    pub fn set_aside(&self, id: &ThreadId) -> std::io::Result<()> {
+        for extension in ["jsonl", "summary.md", "meta.json"] {
+            match std::fs::rename(self.path(extension), self.dir.join(format!("{}.{extension}", id.0))) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                Ok(()) | Err(_) => {}
+            }
+        }
+        Ok(())
     }
 
     /// What the thread was first asked, to tell a project's threads apart. Reads no further.

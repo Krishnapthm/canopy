@@ -32,17 +32,22 @@ impl Styled for Segments {
 impl RenderOnce for Segments {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = Tokens::of(cx);
+        // An item's side padding. In a narrow bar it goes first, and only then a name is cut.
+        let side = || div().w(u(9.)).min_w_0().flex_shrink(1000.);
         let mut root = div().flex().gap(u(2.)).p(u(2.)).rounded(u(9.)).bg(t.foreground.alpha(0.05)).text_size(u(13.)).line_height(u(18.));
         root.style().refine(&self.style);
         root.id(self.id.clone()).role(Role::TabList).children(self.items.into_iter().enumerate().map(|(i, (label, count))| {
             let (on, pick) = (i == self.selected, self.on_pick.clone());
-            div().id((self.id.clone(), i)).role(Role::Tab).aria_selected(on).aria_label(label.clone()).tab_index(0)
-                .flex().flex_auto().items_center().justify_center().gap(u(5.)).h(u(26.)).px(u(9.)).rounded(u(7.)).whitespace_nowrap().cursor_pointer()
+            let id = self.id.clone();
+            div().id((self.id.clone(), i)).debug_selector(move || format!("{id}-{i}")).role(Role::Tab).aria_selected(on).aria_label(label.clone()).tab_index(0)
+                .flex().flex_auto().items_center().justify_center().min_w_0().h(u(26.)).rounded(u(7.)).whitespace_nowrap().cursor_pointer()
                 .text_color(if on { t.foreground } else { t.muted_foreground })
                 .map(|d| if on { d.bg(t.selected) } else { d.hover(|d| d.text_color(t.foreground)) })
                 .focus_visible(|d| d.bg(t.selected))
-                .child(label)
-                .children(count.map(|n| div().text_color(t.faint).child(n.to_string())))
+                .child(side())
+                .child(div().min_w_0().truncate().child(label))
+                .children(count.map(|n| div().flex_none().ml(u(5.)).text_color(t.faint).child(n.to_string())))
+                .child(side())
                 .when_some(pick, |d, pick| d.on_click(move |_, window, cx| pick(i, window, cx)))
         }))
     }
@@ -175,5 +180,46 @@ mod tests {
         let other = cx.debug_bounds("tab-2").unwrap().center();
         cx.simulate_click(other, Modifiers::default());
         assert_eq!(*seen.borrow(), [("close", 1), ("click", 2)]);
+    }
+
+    #[gpui::test]
+    fn segments_stay_inside_a_bar_too_narrow_for_their_names(cx: &mut TestAppContext) {
+        let cx = open(cx, |_, _| div().flex().flex_col().children([400., 150., 60.].map(|width| {
+            div().w(px(width)).flex().flex_col().child(Segments::new(format!("s{width}"), 0).item("Files").counted("Changes", 1053).counted("Comments", 12))
+        })));
+        draw(cx);
+        for width in [400., 150., 60.] {
+            let last = cx.debug_bounds(&*Box::leak(format!("s{width}-2").into_boxed_str())).unwrap();
+            assert!(last.right() <= px(width), "{width}: the last one ends at {}", last.right());
+        }
+    }
+
+    #[gpui::test]
+    fn hovering_a_tab_moves_its_name_and_nothing_else(cx: &mut TestAppContext) {
+        const LONG: &str = "a_file_with_quite_a_long_name_that_runs_past_the_cap_of_the_open_tab.rs";
+        const SHORT: &str = "camera.rs";
+        let cx = open(cx, |_, _| div().w(px(420.)).child(TabStrip::new("strip", 30., 1).tabs([
+            Tab::new("tab-0", "Canvas"), Tab::new("tab-1", LONG).on_close(|_, _| {}), Tab::new("tab-2", SHORT).on_close(|_, _| {})])));
+        cx.update(|_, cx| cx.set_reduce_motion(false));
+        draw(cx);
+        let widths = |cx: &mut gpui::VisualTestContext| ["tab-1", "tab-2"].map(|id| cx.debug_bounds(id).unwrap().size.width);
+        let name = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("text:a_file_with_quite_a_long_name_that_runs_past_the_cap_of_the_open_tab.rs").unwrap();
+        let (still, rest) = (widths(cx), name(cx));
+        // Near the tab's left end, which stays under the pointer even if the tab were to shrink.
+        let open_tab = cx.debug_bounds("tab-1").unwrap();
+        let (on, off) = (gpui::point(open_tab.left() + px(12.), open_tab.center().y), gpui::point(px(5.), px(200.)));
+        let mut furthest = px(0.);
+        // Long stays, then quick ones on and off.
+        for (at, frames) in [(on, 80), (off, 2), (on, 1), (off, 1), (on, 3), (off, 1), (on, 40), (off, 2)] {
+            cx.simulate_mouse_move(at, None, Modifiers::default());
+            for _ in 0..frames {
+                cx.executor().advance_clock(std::time::Duration::from_millis(100));
+                draw(cx);
+                assert_eq!(widths(cx), still, "hover changes no width");
+                furthest = furthest.max(rest.left() - name(cx).left());
+            }
+        }
+        assert!(furthest > px(20.), "the name slid: {furthest}");
+        assert_eq!(name(cx), rest, "and ends where it began");
     }
 }

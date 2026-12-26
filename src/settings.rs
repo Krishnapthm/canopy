@@ -461,7 +461,7 @@ pub fn config() -> String {
 person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
-    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Expanded terminal pane header edge: top, bottom or hidden.";
+    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Terminal pane header edge: top, bottom or hidden.";
     pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: on hover, always or never.";
     pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::Color, HeaderButton::OpenAsTab, HeaderButton::Fit, HeaderButton::Close], "pane.header" => "Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies.";
     pane_header_show_grip: bool = true, "pane.header" => "Show the grip for swapping panes in tile view.";
@@ -480,6 +480,7 @@ person_settings! {
     canvas_dots: bool = true, "canvas" => "Show the dot grid on the canvas.";
     canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
+    canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";
     canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
     canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
@@ -487,6 +488,7 @@ person_settings! {
     canvas_corner_radius: Option<f32> = None, "canvas" => "Pane corner radius on the free canvas in px (0..32); unset follows the layout.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
     tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
+    tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
@@ -522,7 +524,7 @@ person_settings! {
     agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
     agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
-    terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
+    terminal_size: [u16; 2] = [100, 30], "terminal" => "New terminal pane columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_false")]
     run_in_background: bool = false, "app" => "On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open.";
@@ -974,6 +976,38 @@ impl KeepCookies {
     }
 }
 
+/// `canvas.pane_color`: how a free pane shows its color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasPaneColor {
+    #[default]
+    Auto,
+    Border,
+    Haze,
+}
+
+impl CanvasPaneColor {
+    pub fn tint(self) -> Option<ai_elements::Tint> {
+        match self { Self::Auto => None, Self::Border => Some(ai_elements::Tint::Border), Self::Haze => Some(ai_elements::Tint::Haze) }
+    }
+}
+
+/// `tile.pane_color`: how a cell of the grid shows its pane's color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TilePaneColor {
+    #[default]
+    Off,
+    Border,
+    Haze,
+}
+
+impl TilePaneColor {
+    pub fn tint(self) -> Option<ai_elements::Tint> {
+        match self { Self::Off => None, Self::Border => Some(ai_elements::Tint::Border), Self::Haze => Some(ai_elements::Tint::Haze) }
+    }
+}
+
 /// Where a new browser or simulator opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1058,7 +1092,7 @@ pub struct Settings {
     pub browser_open_links: OpenLinks,
     /// Space background opacity.
     pub space_fill: f32,
-    /// Columns and rows of a newly expanded terminal.
+    /// Columns and rows of a new terminal pane.
     pub terminal_size: [u16; 2],
     pub font_family: String,
     pub font_size: f32,
@@ -1963,6 +1997,10 @@ mod tests {
             assert!(parse_person(invalid).unwrap_err().starts_with("config.toml"), "{invalid}");
         }
         assert_eq!(parse_person("[canvas]\npush = \"drop\"").unwrap().canvas_push, CanvasPush::Drop);
+        assert_eq!((defaults.canvas_pane_color, defaults.tile_pane_color), (CanvasPaneColor::Auto, TilePaneColor::Off));
+        let colors = parse_person("[canvas]\npane_color = \"haze\"\n[tile]\npane_color = \"border\"").unwrap();
+        assert_eq!((colors.canvas_pane_color, colors.tile_pane_color), (CanvasPaneColor::Haze, TilePaneColor::Border));
+        assert!(parse_person("[tile]\npane_color = \"auto\"").is_err());
         assert_eq!(parse_person("[canvas]\ngab = 24\n[app]\nzoom = 2").unwrap().zoom, 2., "an unknown key never drops the rest");
         assert_eq!(unknown_keys("[canvas]\ngab = 24").unwrap(), "config.toml: unknown key `canvas.gab`, did you mean `canvas.gap`?");
         assert_eq!(unknown_keys("unrelated = 24").unwrap(), "config.toml: unknown key `unrelated`");

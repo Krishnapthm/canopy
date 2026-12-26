@@ -50,6 +50,10 @@ fn side(cx: &App, open: bool) -> Div {
 /// A flat pane (ring) beside a glowing one (light), in one state. `colored` scenes and the rest
 /// share the panes: the first is colored.
 fn panes(window: &mut Window, cx: &mut App, state: PaneState, actions: bool, connect: bool) -> Div {
+    panes_tinted(window, cx, state, actions, connect, None)
+}
+
+fn panes_tinted(window: &mut Window, cx: &mut App, state: PaneState, actions: bool, connect: bool, tint: Option<Tint>) -> Div {
     let t = Tokens::of(cx);
     let rem = window.rem_size();
     let flat = Surface { elevation: Elevation::Flat, radius: 12., ..t.surfaces.pane };
@@ -62,26 +66,26 @@ fn panes(window: &mut Window, cx: &mut App, state: PaneState, actions: bool, con
             actions: if actions { vec![pane_action("close", "close", "icons/x.svg", "Close pane", false, cx).into_any_element()] } else { vec![] },
             ..Default::default()
         }.build(surface.background, cx).h(u(40.));
-        let body = PaneFrame { state, color, target: false, cell: None }.paint(div().relative().w(u(270.)).h(u(120.)).rounded(u(surface.radius)), &surface, &t, rem).child(header);
+        let body = PaneFrame { state, color, target: false, cell: None, tint }.paint(div().relative().w(u(270.)).h(u(120.)).rounded(u(surface.radius)), &surface, &t, rem).child(header);
         let ports = connect.then(|| wire_port(("port", surface.radius as usize), cx).absolute().top(u(-19.)).left(u(127.)));
         row = row.child(div().relative().child(body).children(ports));
     }
     row
 }
 
-/// A grid sheet's cells, parted by one line: the first is in use and lit in its color.
-fn cells(window: &mut Window, cx: &mut App) -> Div {
+/// A grid sheet's cells, parted by one line, with their color shown as `tint`: the first is in use.
+fn cells(window: &mut Window, cx: &mut App, tint: Option<Tint>) -> Div {
     let t = Tokens::of(cx);
     let rem = window.rem_size();
     let surface = Surface { elevation: Elevation::Glow, ..t.surfaces.pane };
-    let cell = |state, color: Option<Hsla>| {
-        let frame = PaneFrame { state, color, target: false, cell: Some(Cell::default()) };
+    let cell = |state, color: Option<Hsla>, tint| {
+        let frame = PaneFrame { state, color, target: false, cell: Some(Cell::default()), tint };
         let header = PaneHeader { number: Some(NumberBadge::new(1).into_any_element()), title: Some(div().child("zsh").into_any_element()), ..Default::default() }
             .build(frame.background(&surface, &t), cx).h(u(40.));
-        frame.paint(div().relative().w(u(270.)).h(u(150.)), &surface, &t, rem).child(header).children(frame.cell_glow(&surface, rem))
+        frame.paint(div().relative().w(u(270.)).h(u(150.)), &surface, &t, rem).child(header).children(frame.cell_tint(rem))
     };
     div().size_full().p(u(24.)).flex().bg(t.surfaces.canvas.background)
-        .child(cell(PaneState::Selected, Some(t.info))).child(div().w(px(1.)).h(u(150.)).bg(t.border)).child(cell(PaneState::Rest, Some(t.info)))
+        .child(cell(PaneState::Selected, Some(t.info), tint)).child(div().w(px(1.)).h(u(150.)).bg(t.border)).child(cell(PaneState::Rest, Some(t.info), tint))
 }
 
 const NAMES: [(&str, &str, Status); 3] = [("Claude Code", "bot", Status::Working), ("Codex", "bot", Status::NeedsUser), ("zsh", "file-code", Status::Idle)];
@@ -154,7 +158,11 @@ pub fn scenes() -> Vec<Scene> {
         scene("pane-selected", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Selected, false, false))),
         scene("pane-entered", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Entered, false, false))),
         scene("pane-colored", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, false, false))),
-        scene("pane-cells", (600., 200.), |_, cx| still(cx, cells)),
+        scene("pane-cells", (600., 200.), |_, cx| still(cx, |window, cx| cells(window, cx, None))),
+        scene("pane-cells-border", (600., 200.), |_, cx| still(cx, |window, cx| cells(window, cx, Some(Tint::Border)))),
+        scene("pane-cells-haze", (600., 200.), |_, cx| still(cx, |window, cx| cells(window, cx, Some(Tint::Haze)))),
+        scene("pane-border", (640., 200.), |_, cx| still(cx, |window, cx| panes_tinted(window, cx, PaneState::Selected, false, false, Some(Tint::Border)))),
+        scene("pane-haze", (640., 200.), |_, cx| still(cx, |window, cx| panes_tinted(window, cx, PaneState::Selected, false, false, Some(Tint::Haze)))),
         scene("pane-connect", (640., 200.), |_, cx| still(cx, |window, cx| panes(window, cx, PaneState::Rest, false, true))),
         scene("surfaces", (560., 180.), |_, cx| still(cx, |window, cx| {
             let t = Tokens::of(cx);

@@ -58,7 +58,7 @@ Canopy saves each pane's place, size, color and space, plus things like note tex
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `position` | `"top"` | Expanded terminal pane header edge: top, bottom or hidden. |
+| `position` | `"top"` | Terminal pane header edge: top, bottom or hidden. |
 | `buttons` | `"hover"` | Header controls: on hover, always or never. |
 | `button_list` | `["color", "open_as_tab", "fit", "close"]` | Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies. |
 | `show_grip` | `true` | Show the grip for swapping panes in tile view. |

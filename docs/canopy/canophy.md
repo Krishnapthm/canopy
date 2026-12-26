@@ -21,7 +21,7 @@ These are product decisions. Code that breaks one is a bug, whatever the test su
 Only overlay chrome keeps its screen size: helper bars, annotation controls, resize grips, the selection outline, wires and the marquee.
 The canvas places a horizontal annotation bar below its pane when possible and
 uses the shared helper placement to keep it clear of panes and window edges.
-An expanded terminal header can move below the body or be hidden. Its configured
+A terminal header can move below the body or be hidden. Its configured
 height applies in world pixels, and layout takes it out of the terminal grid area.
 
 **2. A pane the person opens eases the camera to 100%.** Panes an agent creates never move
@@ -30,8 +30,7 @@ the camera. When one lands out of view, a toast with a jump action says so.
 **3. Panels beside the canvas shrink it.** The canvas reveals the entered pane when one covers
 it. A panel that floats over the canvas takes no room, and fitting keeps clear of it.
 
-**4. Zoom and collapse never change a terminal's grid.** Resizing reflows it during the drag.
-Collapsing hides the grid but keeps its last open size for expansion.
+**4. Zoom never changes a terminal's grid.** Resizing reflows it during the drag.
 
 **5. With Zoom on pane entry enabled, entering a pane eases the camera to 100%.** Leaving
 restores the view from before entry unless you pan or zoom while inside.
@@ -55,7 +54,7 @@ tab and in a pop-out.
 
 **10. Plain scroll moves the content you're working in.** A pane gets the wheel when entered on
 the canvas (double-click), docked or popped out, even at the ends of its content, so the canvas
-never pans under it. Only a sub-agent pill has nothing to scroll. Over any other pane, plain
+never pans under it. Over any other pane, plain
 scroll pans the canvas, and Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, its
 tab) keeps its own scroll.
 
@@ -64,8 +63,7 @@ anywhere selects it and dragging moves it; its content never sees the press (`pr
 A double-click enters every kind the same way (`enter_pane`), and a pane being annotated takes
 its marks without it. `Traits.enter` says what entering gives: a `Program` (terminal, web page,
 live visual) keeps Escape and leaves by the leave key or a press outside; `Content` (file,
-image, PDF, note and mod, simulator) also leaves by Escape (`escape_leaves`); a sub-agent pill
-`Opens` its transcript.
+image, PDF, note and mod, simulator) also leaves by Escape (`escape_leaves`).
 
 **12. Tile view locks the canvas camera and free placement.** `State::step` drops hand
 intents for pan, zoom, move and pane edge resize. `glide_to` leaves the camera alone.
@@ -94,8 +92,7 @@ Every other pane of the place stands in one row with it (`open::fit_row`), in pa
 32 px apart, with the same top and height, so nothing overlaps. Stepping to another pane only moves
 the camera, and a press on a neighbour steps to it. Only the fitted terminal's grid is resized: a
 neighbour keeps its own grid, drawn in the row's box (`Reflow::Keep`). Panes that float (pinned,
-popped out, sub-agent pills, tabs) are not in the row, and only the pinned ones are drawn over it.
-A collapsed terminal stays a pill in its place. A pane that opens or closes joins or leaves the row.
+popped out, tabs) are not in the row, and only the pinned ones are drawn over it. A pane that opens or closes joins or leaves the row.
 
 ## The pieces
 
@@ -114,7 +111,7 @@ A collapsed terminal stays a pill in its place. A pane that opens or closes join
 | `check` | `check.rs` | The invariants (no bad rects, nothing below its min, zoom in range, the camera round trip, camera actions leaving panes where they are). |
 
 A frame goes like this. Input becomes an `Intent`, `step` applies it, the window runs push
-(`solve_layout`, which needs each pill's measured size), and render calls `layout` for each
+(`solve_layout`), and render calls `layout` for each
 pane and wraps its subtree in `ScaledPane::new(layout.scale, ...)`. `sync_panes` then hands
 each live view what it needs from the layout: a terminal its scale and `body_world` (its
 grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size

@@ -720,7 +720,7 @@ fn layout_previews_stay_inside_their_cards(cx: &mut TestAppContext) {
     ).unwrap();
     let lines: Vec<&str> = tree.lines().collect();
     let image = lines.iter().position(|l| l.contains("layouts/portrait.png")).unwrap();
-    assert!(lines[image].contains(".h[Number(125.0)]"), "a preview keeps the card's height: {}", lines[image]);
+    assert!(lines[image].contains(".h[Number(124.0)]"), "a preview keeps the card's height: {}", lines[image]);
     assert!(lines[image - 1].contains(".overflow_hidden"), "a preview cannot spill out of its card: {}", lines[image - 1]);
 }
 

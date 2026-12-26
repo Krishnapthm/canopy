@@ -4,7 +4,7 @@ use super::camera::Camera;
 use super::rules::resize_from;
 use super::traits::traits;
 use super::units::{Point, Rect, WorldRect};
-use crate::canvas::{Document, Rest, TermView};
+use crate::canvas::{Document, Rest};
 
 /// The canvas as the person sees it: its size and the part no floating chrome covers, both in
 /// screen px relative to the canvas's top-left. Every rule that asks "how big is the view"
@@ -47,19 +47,12 @@ pub enum Intent {
     Place(Vec<(String, WorldRect)>),
     /// Undo: put back the geometry of a snapshot (panes and spaces that still exist).
     Restore(Rest),
-    /// Collapse: put the panes `moved` made room for back where `base` had them, unless they
-    /// moved again since.
-    PutBack { base: Rest, moved: Rest },
-    /// Show or hide a terminal's grid while keeping its last open size.
-    TerminalView { id: String, view: TermView },
-    /// Set a terminal's saved open size in world px, header included.
+    /// Set a terminal's size in world px, header included.
     TerminalSize { id: String, size: Point },
     /// Put a core terminal on the canvas at `point` (or move it there when it already is).
     Adopt { id: String, point: Point, size: Point },
     /// Bring a docked pane back to the canvas, centered on `center` when it never had a rect.
     Undock { id: String, center: Point },
-    /// Add sub-agent panes beside their parents and drop the ones that ended (`sub_ids`).
-    SyncSubs(Vec<(String, Vec<String>)>),
     /// Pin a pane at a screen rect, or unpin it (None).
     Pin { id: String, screen: Option<Rect> },
     /// The canvas size or its uncovered part changed. The camera keeps the world point at the
@@ -76,12 +69,12 @@ impl Intent {
         match self {
             // A frame left over from an ease pans by nothing; only a pan that moves ends a fit.
             Intent::Pan(by) => *by != [0., 0.],
-            Intent::ZoomAt { .. } | Intent::Go(_) | Intent::Restore(_) | Intent::PutBack { .. } => true,
+            Intent::ZoomAt { .. } | Intent::Go(_) | Intent::Restore(_) => true,
             Intent::Move { .. } | Intent::Resize { .. } => true,
             Intent::Place(rects) => rects.iter().any(|(id, _)| in_row(id)),
-            Intent::TerminalView { id, .. } | Intent::TerminalSize { id, .. } | Intent::Adopt { id, .. }
+            Intent::TerminalSize { id, .. } | Intent::Adopt { id, .. }
             | Intent::Undock { id, .. } | Intent::Pin { id, .. } => in_row(id),
-            Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_) | Intent::SyncSubs(_)
+            Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_)
             | Intent::ViewportChanged { .. } => false,
         }
     }
@@ -92,9 +85,9 @@ impl Intent {
         match self {
             Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Move { .. } | Intent::Resize { .. } => true,
             Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_) | Intent::Go(_)
-            | Intent::Place(_) | Intent::Restore(_) | Intent::PutBack { .. } | Intent::TerminalView { .. }
+            | Intent::Place(_) | Intent::Restore(_)
             | Intent::TerminalSize { .. } | Intent::Adopt { .. } | Intent::Undock { .. }
-            | Intent::SyncSubs(_) | Intent::Pin { .. } | Intent::ViewportChanged { .. } => false,
+            | Intent::Pin { .. } | Intent::ViewportChanged { .. } => false,
         }
     }
 }
@@ -108,7 +101,7 @@ pub struct Effects {
 
 /// Applies `intent` to `doc`, then runs the laws in order: size, camera, pinned panes, and
 /// (debug builds) the invariants. Push (`rules::solve`) runs after this in the window, which
-/// knows each pill's measured size. Nothing here reads a clock or settings, so replaying the
+/// has the push settings. Nothing here reads a clock or settings, so replaying the
 /// same intents gives the same document.
 pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     #[cfg(debug_assertions)]
@@ -161,22 +154,15 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
                 if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) { p.rect = *rect; panes = true; }
             }
         }
-        Intent::TerminalView { id, view } => {
-            if let Some(pane) = doc.panes.iter_mut().find(|p| &p.id == id) {
-                panes = pane.set_term_view(*view);
-            }
-        }
         Intent::TerminalSize { id, size } => {
-            if let Some(slot) = doc.panes.iter_mut().find(|p| &p.id == id).and_then(|p| p.saved_size_mut()) {
+            if let Some(slot) = doc.panes.iter_mut().find(|p| &p.id == id).and_then(|p| p.size_mut()) {
                 *slot = *size;
                 panes = true;
             }
         }
         Intent::Restore(rest) => { rest.restore(doc); panes = true; }
-        Intent::PutBack { base, moved } => { base.put_back(moved, doc); panes = true; }
         Intent::Adopt { id, point, size } => { doc.place(id, *point, *size); panes = true; }
         Intent::Undock { id, center } => { doc.undock(id, *center); panes = true; }
-        Intent::SyncSubs(subs) => panes = doc.sync_subs(subs),
         Intent::Pin { id, screen } => {
             if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) { p.pinned = *screen; panes = true; }
         }
@@ -201,14 +187,13 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     Effects { camera, panes }
 }
 
-/// Grows a boxed pane, or an expanded terminal, to its kind's minimum. Pills (collapsed
-/// terminals and sub-agent cells) have their own fixed size and are left alone.
+/// Grows a pane to its kind's minimum.
 fn at_least_min(doc: &mut Document, id: &str) {
     let Some(p) = doc.panes.iter_mut().find(|p| p.id == id && p.pinned.is_none()) else { return };
     let min = traits(&p.kind).min;
     if let Some(size) = p.size_mut() {
         *size = [size[0].max(min.w), size[1].max(min.h)];
-    } else if p.boxed() {
+    } else {
         (p.rect.w, p.rect.h) = (p.rect.w.max(min.w), p.rect.h.max(min.h));
     }
 }

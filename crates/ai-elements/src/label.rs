@@ -55,12 +55,20 @@ impl RenderOnce for Label {
         let hidden = natural + css(TAIL) - room.get();
         let slides = self.running.unwrap_or(*hovered.read(cx)) && hidden > css(SLIDE_FROM) && !cx.reduce_motion();
         let background = self.background;
-        let text = div().flex_none().child(self.text);
+        // Where the text is drawn, for tests.
+        let text = div().flex_none().debug_selector({ let text = self.text.clone(); move || format!("text:{text}") }).child(self.text);
         root.id(self.id.clone()).relative().flex().min_w_0().overflow_hidden().whitespace_nowrap()
             .when(self.running.is_none(), |d| d.on_hover(move |over, _, cx| hovered.update(cx, |h, cx| if *h != *over { *h = *over; cx.notify(); })))
             .map(|d| if slides {
                 let trip = Duration::from_secs_f32((f32::from(hidden) / f32::from(css(38.))).max(1.6));
-                d.child(text.with_animation((self.id, "slide"), Animation::new(trip * 2).repeat(), move |text, t| text.ml(-hidden * slide(t))))
+                let animation = Animation::new(trip * 2).repeat();
+                // A test drives the clock: only a synced animation reads it, and only a capped one
+                // lets the test's executor park between frames.
+                #[cfg(test)]
+                let animation = animation.repeat_synced().with_max_fps(10.);
+                // Offset where it is drawn, never where it is laid out: a margin would narrow a tab sized by its
+                // name, which hides more of the name and slides it further.
+                d.child(text.relative().with_animation((self.id, "slide"), animation, move |text, t| text.left(-hidden * slide(t))))
             } else { d.child(text) })
             .child(canvas(move |bounds, _, _| room.set(bounds.size.width), move |mut bounds, _, window, _| {
                 if natural <= bounds.size.width { return; }

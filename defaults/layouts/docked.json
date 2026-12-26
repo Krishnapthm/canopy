@@ -3,7 +3,7 @@
   "type": "column",
   "preview": "layouts/docked.svg",
   "titlebar": "none",
-  "traffic_lights": [12, 16],
+  "traffic_lights": [7.5, 14.5],
   "terminal_padding": [16, 4],
   "shell": {
     "top": 44,

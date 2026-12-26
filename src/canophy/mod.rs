@@ -8,7 +8,6 @@
 //! - Law 2. Panes the person opens ease the camera to 100%. Panes agents open leave it in place.
 //! - Law 3. Panels beside the canvas shrink it.
 //! - Law 4. Terminal grids reflow during resize.
-//! - A terminal's collapsed view keeps its last open size and never changes its grid.
 //! - Law 5. Entering with zoom-on-enter enabled eases to 100%; leaving restores the prior view unless it changed.
 //! - Law 6. New file-backed panes use `open_size` to fit their content to the visible canvas at 100%.
 //! - Law 7. Content with its own zoom gets the pinch when entered, docked or popped out (`input::pinch_owner`).
@@ -41,7 +40,7 @@
 //!    builds skip the check and the ring.
 //!
 //! Every camera and pane-geometry change goes through `step(doc, Intent, &Viewport)`, which runs
-//! steps 1, 2, 4 and 5 in that order. Push (step 3) needs each pill's measured size, so the
+//! steps 1, 2, 4 and 5 in that order. Push (step 3) depends on the window's settings, so the
 //! window runs it right after `step` (`solve_layout`), before anything reads the result.
 //! Camera motion over time (eases, gestures) is one `Motion` value; time is passed in.
 //!
@@ -69,7 +68,7 @@ pub use camera::{Camera, focus_fit, reveal, visible, widen, zoom_range};
 pub use input::{Placement, Owner, escape_leaves, pinch_owner, press_owner, wheel_owner};
 pub use layout::{Layout, body_world, layout, pane_camera};
 pub use open::{Natural, fit_row, open_size};
-pub use rules::{arrange, cascade, child_position, free_spot, solve, tile_pills};
+pub use rules::{arrange, free_spot, solve, tile_cards};
 #[cfg(test)]
 pub use rules::tile;
 pub use split::{Arrangement, Direction, Divider, Split, drop_zone};

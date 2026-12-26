@@ -45,7 +45,6 @@ These work when you are not typing in a pane.
 | `f` | Fit the selection, press again to go back |
 | `Shift+1` / `Shift+0` | Fit everything / 100% |
 | `Shift+A` / `a` | Arrange again / choose an arrangement |
-| `x` | Collapse the selected terminal |
 | `Cmd+Enter` | Sync input across selected terminals |
 | `Backspace` | Close the selection |
 | `Esc` | Step back: stop sync, cancel, deselect, then Home |
