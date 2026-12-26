@@ -318,7 +318,8 @@ impl AppWindow {
         };
     }
 
-    /// How far from the layout's `traffic_lights` the window buttons stand: they are centered in
+    /// How far from the layout's `traffic_lights` (which center three 14 px buttons, 60 px in all, as
+    /// macOS 27 draws them) the window buttons stand: they are centered in
     /// their cell, which widens with the spaces strip, and in an island of their own once the left
     /// side is shut.
     pub(in crate::window) fn lights_shift(&self) -> [f32; 2] {
