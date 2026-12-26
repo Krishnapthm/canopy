@@ -219,7 +219,8 @@ fn take(scene: &Scene, theme: &str, out: &Path) {
     crate::mods::set_shared("files.auto_save_tip".into(), json!("seen"));
     let dir = person_home().join(FOLDER);
     for (path, text) in &scene.files {
-        let path = dir.join(path);
+        // Memory lives in Canopy's home, which is not where the space is with CANOPY_PICTURES_HOME.
+        let path = path.strip_prefix("../memory/").map_or_else(|| dir.join(path), |p| home.join("memory").join(p));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }

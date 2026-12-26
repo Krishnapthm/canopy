@@ -13,7 +13,7 @@ description: Point at the thing instead of describing it.
 
 **Ask** puts the selected text in the orchestrator's prompt box instead, ready for your question. Selecting text in a plan opens a comment straight away.
 
-![A selected line in a file with Comment and Ask beside it](shots/quote)
+![A comment being written under a line of a file](shots/comment)
 
 In a file, you can also point at a line and click **+**, or drag it to cover a range. The comment sits under its line until you send or delete it.
 
