@@ -223,8 +223,6 @@ impl AppWindow {
         let expanded = self.surface.expanded;
         let buttons = div().flex().flex_none().items_center().gap(u(2.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(button("orchestrator-new", "icons/newchat.svg", "New thread", Some("chat.new_thread"),
-                Box::new(cx.listener(|this, _, window, cx| this.run_key("chat.new_thread", json!({}), window, cx)))))
             .child(button("orchestrator-more", "icons/ellipsis.svg", "More", None, Box::new(cx.listener(move |this, _, window, cx| {
                 let mut items: Vec<Item> = [
                     ("icons/square.svg", "Stop the turn", "chat.stop"),

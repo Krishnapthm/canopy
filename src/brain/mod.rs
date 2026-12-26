@@ -130,6 +130,8 @@ pub enum Fix {
     KeyRefused,
     /// The thread outgrew the model's window: fold the older turns into the summary and send again.
     Compact,
+    /// It is still too long after folding: the thread can be started over.
+    StartOver,
     /// Something in config.toml is wrong (a URL, a model name): open it.
     Config,
 }

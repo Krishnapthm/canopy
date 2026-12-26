@@ -653,7 +653,7 @@ The main ones:
   history), `chat.send {text, spoken?}`, `voice.toggle` (start or stop dictation, `cmd-shift-space`, `ctrl-shift-space` off macOS), `voice.setup` (opens Settings at its Voice page; keys are typed only there), `voice.status`, `voice.key {provider, key}`, `voice.key_remove {provider}` and `voice.download` (what that page runs), `chat.stop`, `chat.approve {id, decision}` (allow, deny or always), `chat.brain
   {name?, model?}` (model picks one of that brain's models in the same switch), `chat.model {model?}`, `chat.effort {effort?}` (all three wait for the running turn to end;
   `chat.apply_now` stops it and applies the waiting change), `chat.project {slug, thread? | follow: true}`,
-  `chat.new_thread` (these two wait for the turn too, never ending it), `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
+  (it waits for the turn too, never ending it), `chat.start_over` (empties a thread too long for its model and keeps its history as another thread), `chat.terminal` (a terminal that resumes the thread's brain session), `chat.instructions` (opens the person's
   orchestrator `rules.md`, creating it and an example first), `chat.memory`
   (selects the Memory tab), `chat.answer {id, answers}` (picks among a question card's choices, one list per question), `chat.undo` (takes back what the orchestrator's last action
   changed), `chat.api_key {name?, key?}` (stores the key of
