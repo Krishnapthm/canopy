@@ -107,3 +107,42 @@ impl AppWindow {
             ))
     }
 }
+
+// macOS only: its text system can be made off the main thread (see `docs_pictures`).
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use gpui::{Context, HeadlessAppContext, IntoElement, Render, StyledText, TextLayout, Window, div, prelude::*, px, size};
+    use std::{cell::RefCell, rc::Rc};
+
+    /// A pane header's name is a one-line clamp: with room to spare it is never cut, whatever
+    /// the zoom. Real fonts, since a fake text system measures and truncates alike.
+    #[test]
+    fn a_name_with_room_is_never_cut() {
+        const NAMES: [&str; 5] = ["Codex", "Claude Code", "zsh", "OpenCode", "AVATAR.md"];
+        struct Names { size: f32, drawn: Rc<RefCell<Vec<TextLayout>>> }
+        impl Render for Names {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.drawn.borrow_mut().clear();
+                div().size_full().flex().flex_col().text_size(px(self.size)).children(NAMES.map(|name| {
+                    let text = StyledText::new(name);
+                    self.drawn.borrow_mut().push(text.layout().clone());
+                    div().flex().w_full().child(div().min_w_0().line_clamp(1).text_ellipsis().child(text)).child(div().flex_1())
+                }))
+            }
+        }
+        let mut cx = HeadlessAppContext::with_platform(
+            std::sync::Arc::new(gpui_macos::MacTextSystem::new()),
+            std::sync::Arc::new(()),
+            gpui_platform::current_headless_renderer,
+        );
+        for zoom in [0.5, 0.75, 1., 1.1, 1.244, 1.33, 1.5, 2.] {
+            let drawn = Rc::default();
+            let layouts = Rc::clone(&drawn);
+            let handle = cx.open_window(size(px(600.), px(300.)), |_, cx| cx.new(|_| Names { size: 13. * zoom, drawn })).unwrap();
+            cx.update_window(handle.into(), |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+            for (layout, name) in layouts.borrow().iter().zip(NAMES) {
+                assert_eq!(layout.text(), name, "at zoom {zoom}");
+            }
+        }
+    }
+}
