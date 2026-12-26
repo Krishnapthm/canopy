@@ -176,4 +176,33 @@ mod tests {
         cx.simulate_click(other, Modifiers::default());
         assert_eq!(*seen.borrow(), [("close", 1), ("click", 2)]);
     }
+
+    #[gpui::test]
+    fn hovering_a_tab_moves_its_name_and_nothing_else(cx: &mut TestAppContext) {
+        const LONG: &str = "a_file_with_quite_a_long_name_that_runs_past_the_cap_of_the_open_tab.rs";
+        const SHORT: &str = "camera.rs";
+        let cx = open(cx, |_, _| div().w(px(420.)).child(TabStrip::new("strip", 30., 1).tabs([
+            Tab::new("tab-0", "Canvas"), Tab::new("tab-1", LONG).on_close(|_, _| {}), Tab::new("tab-2", SHORT).on_close(|_, _| {})])));
+        cx.update(|_, cx| cx.set_reduce_motion(false));
+        draw(cx);
+        let widths = |cx: &mut gpui::VisualTestContext| ["tab-1", "tab-2"].map(|id| cx.debug_bounds(id).unwrap().size.width);
+        let name = |cx: &mut gpui::VisualTestContext| cx.debug_bounds("text:a_file_with_quite_a_long_name_that_runs_past_the_cap_of_the_open_tab.rs").unwrap();
+        let (still, rest) = (widths(cx), name(cx));
+        // Near the tab's left end, which stays under the pointer even if the tab were to shrink.
+        let open_tab = cx.debug_bounds("tab-1").unwrap();
+        let (on, off) = (gpui::point(open_tab.left() + px(12.), open_tab.center().y), gpui::point(px(5.), px(200.)));
+        let mut furthest = px(0.);
+        // Long stays, then quick ones on and off.
+        for (at, frames) in [(on, 80), (off, 2), (on, 1), (off, 1), (on, 3), (off, 1), (on, 40), (off, 2)] {
+            cx.simulate_mouse_move(at, None, Modifiers::default());
+            for _ in 0..frames {
+                cx.executor().advance_clock(std::time::Duration::from_millis(100));
+                draw(cx);
+                assert_eq!(widths(cx), still, "hover changes no width");
+                furthest = furthest.max(rest.left() - name(cx).left());
+            }
+        }
+        assert!(furthest > px(20.), "the name slid: {furthest}");
+        assert_eq!(name(cx), rest, "and ends where it began");
+    }
 }
