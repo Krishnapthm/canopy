@@ -1,4 +1,4 @@
-// Landing page behaviour: smooth scrolling and in-page links, the footer light that follows the
+// Landing page behaviour: smooth scrolling and in-page links, the plates, the footer light that follows the
 // pointer, and the install copy button. Needs gsap and lenis.
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -23,6 +23,23 @@ document.addEventListener("click", (e) => {
   else if (target === 0) scrollTo(0, 0);
   else target.scrollIntoView();
 });
+
+// --- plates ------------------------------------------------------------------------------------------
+// A plate below the fold waits (.wait) and settles when a quarter of it is on screen. Its small loops, the
+// spinners and the message on the wire, run only while it is in view (.live).
+const plates = document.querySelectorAll("[data-plate]");
+const live = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) target.classList.toggle("live", isIntersecting);
+});
+const arrive = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) if (isIntersecting) { target.classList.remove("wait"); arrive.unobserve(target); }
+}, { threshold: 0.25 });
+for (const plate of plates) {
+  live.observe(plate);
+  if (calm || plate.getBoundingClientRect().top < innerHeight) continue;
+  plate.classList.add("wait");
+  arrive.observe(plate);
+}
 
 // --- footer light ------------------------------------------------------------------------------------
 // The embossed icon and wordmark are lit by one distant light that turns to come from the pointer, and
