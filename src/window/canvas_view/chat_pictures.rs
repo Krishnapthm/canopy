@@ -27,7 +27,7 @@ pub(super) fn state(running: bool, listed: Listed) -> ChatState {
         vec![model("opus", "Opus 5.6", true), model("sonnet", "Sonnet 5.6", false), model("haiku", "Haiku 5.5", false), model("fable", "Fable 5.2", false)]);
     let codex = || group("codex", "Codex", Kind::Cli, Access::Ready, vec![model("gpt-6.1", "GPT-6.1-Codex", true), model("gpt-6.1-mini", "GPT-6.1-Codex-Mini", false)]);
     let groups = match listed {
-        Listed::Mixed => vec![claude(), codex(), group("anthropic", "Claude API", Kind::Api, Access::Ready, vec![model("claude-opus-5-6", "Opus 5.6", true)])],
+        Listed::Mixed => vec![claude(), codex(), group("anthropic", "Claude API", Kind::Api, Access::Ready, vec![model("claude-opus-5-5", "Opus 5.5", true)])],
         Listed::Codex => vec![codex()],
         Listed::Api => vec![group("local", "local", Kind::Api, Access::Ready, vec![model("qwen", "qwen3-coder:30b", true), model("llama", "llama4:8b", false)])],
         Listed::SignedOut => vec![claude(), group("local", "local", Kind::Api, Access::Ready, vec![]), group("codex", "Codex", Kind::Cli, Access::SignedOut, vec![]),
