@@ -33,7 +33,6 @@ Each section is explained on the page of the feature it changes.
 | `[canvas]` | [canvas](canvas#config) |
 | `[changes]` | [files](files#config) |
 | `[tile]` | [canvas](canvas#config) |
-| `[status]` | [agents](agents#config) |
 | `[browser]` | [browser](browser#config) |
 | `[visuals]` | [visuals](visuals#config) |
 | `[agents]` | [teach agents](teach-agents#config) |

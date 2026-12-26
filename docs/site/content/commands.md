@@ -1348,7 +1348,7 @@ Move a tab to a position in its space (1 = first).
 
 ## `pane.split`
 
-Open a terminal to the "right" or "down" of the pane. Defaults to the selected canvas pane or focused Classic pane. Classic also accepts a mod and its props.
+Open a terminal to the "right" or "down" of the pane. Defaults to the selected canvas pane or the focused pane of a layout with tabs, which also accepts a mod and its props.
 
 | Argument | Required |
 |---|---|
@@ -1471,7 +1471,7 @@ No arguments.
 
 ## `pane.zoom`
 
-Toggle a pane between its split and the full tile area or Classic tab. On the free canvas, expand or collapse a terminal pane.
+Toggle a pane between its split and the full tile area or its tab in a layout with tabs. On the free canvas, expand or collapse a terminal pane.
 
 | Argument | Required |
 |---|---|
@@ -1488,7 +1488,7 @@ Focus a pane (or the pane showing a terminal; a terminal's address works as its 
 
 ## `pane.go`
 
-Focus the neighboring pane to the "left", "right", "up" or "down". Classic also considers focusable mods.
+Focus the neighboring pane to the "left", "right", "up" or "down". A layout with tabs also considers focusable mods.
 
 | Argument | Required |
 |---|---|
@@ -1496,7 +1496,7 @@ Focus the neighboring pane to the "left", "right", "up" or "down". Classic also 
 
 ## `pane.swap`
 
-Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or focused Classic pane.
+Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs.
 
 | Argument | Required |
 |---|---|
